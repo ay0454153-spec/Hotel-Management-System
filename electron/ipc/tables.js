@@ -17,7 +17,7 @@ function registerTablesHandlers() {
       LEFT JOIN orders o ON o.id = (
         SELECT id FROM orders
         WHERE table_id = t.id
-          AND status IN ('open','held')
+          AND status IN ('open','held','billed')
           AND created_at >= datetime('now', '-24 hours', 'localtime')
         ORDER BY created_at DESC
         LIMIT 1

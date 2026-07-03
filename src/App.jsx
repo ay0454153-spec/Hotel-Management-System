@@ -1,5 +1,83 @@
 import React, { useEffect, useState } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { HashRouter, Routes, Route, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
+
+class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props)
+    this.state = { hasError: false, error: null }
+  }
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error }
+  }
+
+  componentDidCatch(error, info) {
+    console.error('App crashed:', error, info)
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          height: '100vh',
+          background: '#fafafa',
+          fontFamily: 'sans-serif',
+          padding: '40px',
+          textAlign: 'center',
+        }}>
+          <div style={{
+            fontSize: '48px',
+            marginBottom: '16px',
+          }}>⚠️</div>
+          <div style={{
+            fontSize: '18px',
+            fontWeight: '700',
+            color: '#111827',
+            marginBottom: '8px',
+          }}>
+            Something went wrong
+          </div>
+          <div style={{
+            fontSize: '13px',
+            color: '#6b7280',
+            marginBottom: '24px',
+            maxWidth: '400px',
+          }}>
+            {this.state.error?.message ||
+              'An unexpected error occurred'}
+          </div>
+          <button
+            onClick={() => window.location.reload()}
+            style={{
+              padding: '10px 24px',
+              borderRadius: '8px',
+              border: 'none',
+              background: '#f59e0b',
+              color: '#000',
+              fontSize: '14px',
+              fontWeight: '700',
+              cursor: 'pointer',
+            }}
+          >
+            Restart App
+          </button>
+          <div style={{
+            marginTop: '16px',
+            fontSize: '11px',
+            color: '#9ca3af',
+          }}>
+            Contact Ravi Chavan if this persists
+          </div>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
 import { ToastProvider } from './components/Toast'
 import { Sidebar } from './components/Sidebar'
 import { PinOverlay } from './components/PinOverlay'
@@ -177,6 +255,7 @@ function AppLoader() {
   const { setUser, setLoading, loadSession, saveSession, isSessionValid, loadOwnerAutologin, saveOwnerAutologin, updateLastActivity } = useAuthStore()
   const { loadSettings } = useSettingsStore()
   const [isSetup, setIsSetup] = useState(null)
+  const [skipSetup, setSkipSetup] = useState(false)
   const [checking, setChecking] = useState(true)
   const [showPinScreen, setShowPinScreen] = useState(false)
   const [showWelcomeBack, setShowWelcomeBack] = useState(false)
@@ -311,9 +390,9 @@ function AppLoader() {
   }
 
   return (
-    <BrowserRouter>
+    <HashRouter>
       <Routes>
-        <Route path="/login" element={<Login isSetup={isSetup} />} />
+        <Route path="/login" element={<Login isSetup={isSetup || skipSetup} onSkipSetup={() => setSkipSetup(true)} />} />
         <Route path="/pin" element={<PinScreen />} />
         <Route path="/" element={<AuthGuard><AppShell /></AuthGuard>}>
           <Route index element={<Navigate to="/dashboard" replace />} />
@@ -347,14 +426,16 @@ function AppLoader() {
               : <Navigate to="/dashboard" replace />
         } />
       </Routes>
-    </BrowserRouter>
+    </HashRouter>
   )
 }
 
 export default function App() {
   return (
-    <ToastProvider>
-      <AppLoader />
-    </ToastProvider>
+    <ErrorBoundary>
+      <ToastProvider>
+        <AppLoader />
+      </ToastProvider>
+    </ErrorBoundary>
   )
 }

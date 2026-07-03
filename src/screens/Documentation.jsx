@@ -10,6 +10,7 @@ export default function Documentation() {
     { id: 'installation', title: 'Installation Guide', icon: FileText },
     { id: 'user', title: 'User Guide', icon: BookOpen },
     { id: 'admin', title: 'Administrator Guide', icon: FileText },
+    { id: 'backup', title: 'Backup & Restore Guide', icon: Database },
   ];
 
   const loadGuide = async (guideId) => {

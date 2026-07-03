@@ -467,6 +467,177 @@ async function initDb() {
   // Auto-seed on first launch if DB is empty
   runAutoSeed()
   
+  // Auto-restore from backup or Registry if DB is empty (fresh install)
+  const userCount = db.prepare('SELECT COUNT(*) as count FROM users').get().count
+  const menuCount = db.prepare('SELECT COUNT(*) as count FROM menu_items').get().count
+  
+  if (userCount === 0 && menuCount === 0) {
+    console.log('DB is empty - checking for backups...')
+    
+    const { app } = require('electron')
+    const path = require('path')
+    const fs = require('fs')
+    
+    // Priority 1: Check Documents/SamindraBackups (survives uninstall)
+    const docsBackupDir = path.join(app.getPath('documents'), 'SamindraBackups')
+    let backupFound = false
+    
+    if (fs.existsSync(docsBackupDir)) {
+      const backupFiles = fs.readdirSync(docsBackupDir)
+        .filter(f => f.endsWith('.db'))
+        .map(f => ({ name: f, path: path.join(docsBackupDir, f) }))
+        .sort((a, b) => {
+          const statA = fs.statSync(a.path)
+          const statB = fs.statSync(b.path)
+          return statB.mtime - statA.mtime
+        })
+      
+      if (backupFiles.length > 0) {
+        const latestBackup = backupFiles[0]
+        console.log('Found backup in Documents:', latestBackup.name)
+        try {
+          const backupBuffer = fs.readFileSync(latestBackup.path)
+          const backupDb = new SQL.Database(backupBuffer)
+          const backupData = backupDb.export()
+          const backupBuffer2 = Buffer.from(backupData)
+          fs.writeFileSync(dbPath, backupBuffer2)
+          db.close()
+          db = new SQL.Database(backupBuffer2)
+          db.run('PRAGMA foreign_keys = ON')
+          console.log('Restored from backup:', latestBackup.name)
+          backupFound = true
+        } catch (e) {
+          console.error('Failed to restore from backup:', e.message)
+        }
+      }
+    }
+    
+    // Priority 2: Check AppData/backups/auto (auto-backups)
+    if (!backupFound) {
+      const autoBackupDir = path.join(path.dirname(dbPath), 'backups', 'auto')
+      if (fs.existsSync(autoBackupDir)) {
+        const backupFiles = fs.readdirSync(autoBackupDir)
+          .filter(f => f.endsWith('.db'))
+          .map(f => ({ name: f, path: path.join(autoBackupDir, f) }))
+          .sort((a, b) => {
+            const statA = fs.statSync(a.path)
+            const statB = fs.statSync(b.path)
+            return statB.mtime - statA.mtime
+          })
+        
+        if (backupFiles.length > 0) {
+          const latestBackup = backupFiles[0]
+          console.log('Found auto-backup:', latestBackup.name)
+          try {
+            const backupBuffer = fs.readFileSync(latestBackup.path)
+            const backupDb = new SQL.Database(backupBuffer)
+            const backupData = backupDb.export()
+            const backupBuffer2 = Buffer.from(backupData)
+            fs.writeFileSync(dbPath, backupBuffer2)
+            db.close()
+            db = new SQL.Database(backupBuffer2)
+            db.run('PRAGMA foreign_keys = ON')
+            console.log('Restored from auto-backup:', latestBackup.name)
+            backupFound = true
+          } catch (e) {
+            console.error('Failed to restore from auto-backup:', e.message)
+          }
+        }
+      }
+    }
+    
+    // Priority 3: Check AppData/backups (manual backups)
+    if (!backupFound) {
+      const backupDir = path.join(path.dirname(dbPath), 'backups')
+      if (fs.existsSync(backupDir)) {
+        const backupFiles = fs.readdirSync(backupDir)
+          .filter(f => f.endsWith('.db'))
+          .map(f => ({ name: f, path: path.join(backupDir, f) }))
+          .sort((a, b) => {
+            const statA = fs.statSync(a.path)
+            const statB = fs.statSync(b.path)
+            return statB.mtime - statA.mtime
+          })
+        
+        if (backupFiles.length > 0) {
+          const latestBackup = backupFiles[0]
+          console.log('Found manual backup:', latestBackup.name)
+          try {
+            const backupBuffer = fs.readFileSync(latestBackup.path)
+            const backupDb = new SQL.Database(backupBuffer)
+            const backupData = backupDb.export()
+            const backupBuffer2 = Buffer.from(backupData)
+            fs.writeFileSync(dbPath, backupBuffer2)
+            db.close()
+            db = new SQL.Database(backupBuffer2)
+            db.run('PRAGMA foreign_keys = ON')
+            console.log('Restored from manual backup:', latestBackup.name)
+            backupFound = true
+          } catch (e) {
+            console.error('Failed to restore from manual backup:', e.message)
+          }
+        }
+      }
+    }
+    
+    // Priority 4: Restore from Registry settings (basic config only)
+    if (!backupFound) {
+      console.log('No backup found - checking Registry for settings...')
+      try {
+        const { execSync } = require('child_process')
+        const settings = {}
+        const keys = [
+          'RestaurantName', 'RestaurantEmail', 'RestaurantPhone', 'RestaurantGSTIN',
+          'FoodGSTPercent', 'LiquorGSTPercent', 'CurrencySymbol', 'SetupComplete',
+          'InstallDate'
+        ]
+        
+        for (const key of keys) {
+          try {
+            const result = execSync(
+              `reg query "HKCU\\Software\\SamindraPos" /v ${key}`,
+              { encoding: 'utf8', stdio: 'pipe' }
+            )
+            const match = result.match(
+              new RegExp(`${key}\\s+REG_SZ\\s+(.+)`)
+            )
+            if (match) {
+              settings[key] = match[1].trim()
+            }
+          } catch (e) {
+            // Key not found, skip
+          }
+        }
+        
+        if (Object.keys(settings).length > 0) {
+          const keyMap = {
+            'RestaurantName': 'restaurant_name',
+            'RestaurantEmail': 'restaurant_email',
+            'RestaurantPhone': 'restaurant_phone',
+            'RestaurantGSTIN': 'restaurant_gstin',
+            'FoodGSTPercent': 'food_gst_percent',
+            'LiquorGSTPercent': 'liquor_gst_percent',
+            'CurrencySymbol': 'currency_symbol',
+            'SetupComplete': 'setup_complete',
+            'InstallDate': 'install_date'
+          }
+          
+          for (const [regKey, dbKey] of Object.entries(keyMap)) {
+            if (settings[regKey]) {
+              db.prepare(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)"
+              ).run(dbKey, settings[regKey])
+            }
+          }
+          saveDb()
+          console.log('Restored settings from Registry:', Object.keys(settings))
+        }
+      } catch (e) {
+        console.error('Failed to restore from Registry:', e.message)
+      }
+    }
+  }
+  
   // Save database to file
   saveDb();
   

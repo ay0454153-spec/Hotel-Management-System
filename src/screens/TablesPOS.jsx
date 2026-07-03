@@ -14,6 +14,26 @@ import { formatDistanceToNow, parseISO } from 'date-fns'
 
 function fmtPrice(n, sym = '₹') { return `${sym}${Number(n || 0).toFixed(2)}` }
 
+// Persistent state that survives unmount
+let _cartsByTable = {}
+let _activeCartTables = new Set()
+let _cartStartTime = {}
+let _selectedTableId = null
+
+const isLiquorItem = (menuItem) => {
+  if (menuItem?.is_liquor === 1 || menuItem?.is_liquor === true) return true
+  if (menuItem?.category_name === 'Liquor') return true
+  return false
+}
+
+const updateActiveCartTables = (updater) => {
+  setActiveCartTables(prev => {
+    const next = typeof updater === 'function' ? updater(prev) : updater
+    _activeCartTables = next
+    return next
+  })
+}
+
 const TABLE_STATUS_COLORS = {
   available: 'bg-white border-2 border-gray-200',
   occupied: 'bg-red-600 border-2 border-red-800',
@@ -98,8 +118,9 @@ export function TablesPOS() {
   const [lowCounterCount, setLowCounterCount] = useState(0)
   const searchInputRef = useRef(null)
   const [localCart, setLocalCart] = useState([])
-  const cartsByTable = useRef({})
-  const cartStartTime = useRef({})
+  const cartsByTable = useRef(_cartsByTable)
+  const cartStartTime = useRef(_cartStartTime)
+  const [activeCartTables, setActiveCartTables] = useState(new Set(_activeCartTables))
   const [barcodeBuffer, setBarcodeBuffer] = useState('')
   const [barcodeTimeout, setBarcodeTimeout] = useState(null)
   const [scannerActive, setScannerActive] = useState(false)
@@ -193,6 +214,7 @@ export function TablesPOS() {
   useEffect(() => {
     const init = async () => {
       setLoading(true)
+      await useSettingsStore.getState().loadSettings()
       await Promise.all([loadTables(), loadMenuData(), loadTodayStats()])
       setLoading(false)
     }
@@ -387,8 +409,25 @@ export function TablesPOS() {
   // Save cart to cartsByTable on every localCart change
   useEffect(() => {
     if (selectedTable) {
-      cartsByTable.current[selectedTable.id] =
-        localCart
+      cartsByTable.current[selectedTable.id] = localCart
+      _cartsByTable = cartsByTable.current
+    }
+  }, [localCart, selectedTable])
+
+  // Update activeCartTables when localCart changes
+  useEffect(() => {
+    if (selectedTable) {
+      if (localCart.length === 0) {
+        updateActiveCartTables(prev => {
+          const next = new Set(prev)
+          next.delete(selectedTable.id)
+          return next
+        })
+      } else {
+        updateActiveCartTables(prev =>
+          new Set([...prev, selectedTable.id])
+        )
+      }
     }
   }, [localCart, selectedTable])
 
@@ -400,12 +439,12 @@ export function TablesPOS() {
   // Calculate food and liquor subtotals
   const foodItems = localCart.filter(i => {
     const menuItem = allMenuItems.find(m => m.id === i.menu_item_id)
-    return menuItem && (menuItem.is_liquor !== 1 && menuItem.is_liquor !== true)
+    return menuItem && !isLiquorItem(menuItem)
   })
-  
+
   const liquorItems = localCart.filter(i => {
     const menuItem = allMenuItems.find(m => m.id === i.menu_item_id)
-    return menuItem && (menuItem.is_liquor === 1 || menuItem.is_liquor === true)
+    return menuItem && isLiquorItem(menuItem)
   })
   
   const foodSubtotal = foodItems.reduce((sum, i) => sum + (i.unit_price * i.quantity), 0)
@@ -579,6 +618,20 @@ export function TablesPOS() {
       return
     }
 
+    if (!selectedTable || !selectedTable.id) {
+      toast.error('No table selected')
+      return
+    }
+
+    const tableId = parseInt(selectedTable.id, 10)
+    if (isNaN(tableId) || tableId <= 0) {
+      toast.error(`Invalid table ID: ${selectedTable.id}`)
+      return
+    }
+
+    console.log('Generate Bill - selectedTable:', JSON.stringify(selectedTable))
+    console.log('table_id:', tableId)
+
     // Prepare items with inventory data
     const itemsWithInventory = localCart.map(item => {
       const menuItem = allMenuItems.find(m => m.id === item.menu_item_id)
@@ -587,14 +640,14 @@ export function TablesPOS() {
         name: item.item_name,
         quantity: item.quantity,
         unit_price: item.unit_price,
-        is_liquor: menuItem?.is_liquor === 1 || menuItem?.is_liquor === true,
+        is_liquor: isLiquorItem(menuItem),
         inventory_item_id: menuItem?.inventory_item_id,
         peg_size_ml: menuItem?.peg_size_ml,
       }
     })
 
     const billRes = await window.api.billing.generateBill({
-      table_id: selectedTable.id,
+      table_id: tableId,
       user_id: user?.id,
       items: itemsWithInventory,
       subtotal,
@@ -1389,13 +1442,21 @@ export function TablesPOS() {
               <div className="grid grid-cols-3 gap-2">
                 {tables.map(table => {
                   const isSelected = selectedTable?.id === table.id
-                  const statusStyle = TABLE_STATUS_COLORS[table.status] || TABLE_STATUS_COLORS.available
-                  const textStyle = TABLE_STATUS_TEXT[table.status] || TABLE_STATUS_TEXT.available
+                  const effectiveStatus =
+                    activeCartTables.has(table.id) &&
+                    table.status !== 'billing'
+                      ? 'occupied'
+                      : table.status
+                  const statusStyle = TABLE_STATUS_COLORS[effectiveStatus] || TABLE_STATUS_COLORS.available
+                  const textStyle = TABLE_STATUS_TEXT[effectiveStatus] || TABLE_STATUS_TEXT.available
 
                   return (
                     <div
                       key={table.id}
-                      onClick={() => setSelectedTable(table)}
+                      onClick={() => setSelectedTable({
+                        ...table,
+                        id: parseInt(table.id, 10)
+                      })}
                       onMouseEnter={() => setHoveredTable(table.id)}
                       onMouseLeave={() => setHoveredTable(null)}
                       className={`${statusStyle} ${isSelected ? 'shadow-[0_0_0_3px_#fff,0_0_0_5px_#111827]' : ''} ${flashTable === table.id ? 'success-flash' : ''} rounded-xl p-2 cursor-pointer transition-all relative`}

@@ -19,12 +19,22 @@ function registerBillingHandlers() {
     try {
       // Validate foreign keys
       if (table_id) {
+        const tid = parseInt(table_id, 10)
+        if (!tid || isNaN(tid)) {
+          return {
+            success: false,
+            error: `Invalid table ID: ${table_id}`
+          };
+        }
         const tableStmt = db.prepare('SELECT id FROM tables WHERE id=?');
-        tableStmt.bind([table_id]);
+        tableStmt.bind([tid]);
         const table = tableStmt.getAsObject();
         tableStmt.free();
         if (!table || !table.id) {
-          return { success: false, error: 'Invalid table ID' };
+          return {
+            success: false,
+            error: `Invalid table ID — received: ${JSON.stringify(table_id)}, type: ${typeof table_id}`
+          };
         }
       }
 

@@ -7,7 +7,7 @@ import { useToast } from '../components/Toast'
 import { useT } from '../hooks/useT'
 
 // ─── Setup Wizard ────────────────────────────────────────────────────
-function SetupWizard({ onComplete }) {
+function SetupWizard({ onComplete, onSkip }) {
   const toast = useToast()
   const t = useT()
   const [step, setStep] = useState(1)
@@ -258,6 +258,38 @@ function SetupWizard({ onComplete }) {
               </button>
             )}
           </div>
+
+          {/* Skip option */}
+          {step === 1 && (
+            <div style={{
+              textAlign: 'center',
+              marginTop: '20px',
+              paddingTop: '16px',
+              borderTop: '1px solid #f3f4f6',
+            }}>
+              <div style={{
+                fontSize: '12px',
+                color: '#6b7280',
+                marginBottom: '8px',
+              }}>
+                Already set up before?
+              </div>
+              <button
+                onClick={() => onSkip?.()}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#f59e0b',
+                  fontSize: '13px',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  textDecoration: 'underline',
+                }}
+              >
+                Sign in with existing account
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -265,7 +297,7 @@ function SetupWizard({ onComplete }) {
 }
 
 // ─── Login Screen ─────────────────────────────────────────────────────
-export function Login({ isSetup }) {
+export function Login({ isSetup, onSkipSetup }) {
   const navigate = useNavigate()
   const { setUser } = useAuthStore()
   const { loadSettings } = useSettingsStore()
@@ -303,7 +335,14 @@ export function Login({ isSetup }) {
     navigate('/dashboard')
   }
 
-  if (!isSetup) return <SetupWizard onComplete={handleSetupComplete} />
+  const handleSkipSetup = () => {
+    // Call parent callback to set skipSetup to true
+    if (onSkipSetup) {
+      onSkipSetup()
+    }
+  }
+
+  if (!isSetup) return <SetupWizard onComplete={handleSetupComplete} onSkip={handleSkipSetup} />
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 to-amber-50 flex items-center justify-center p-6">

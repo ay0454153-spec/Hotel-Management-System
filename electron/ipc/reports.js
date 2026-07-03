@@ -16,7 +16,7 @@ function registerReportsHandlers() {
     todaySalesStmt.free();
 
     const activeTablesStmt = db.prepare(
-      "SELECT COUNT(*) as count FROM tables WHERE status IN ('occupied','billing')"
+      "SELECT COUNT(*) as count FROM tables WHERE status = 'billing'"
     );
     const activeTables = activeTablesStmt.getAsObject();
     activeTablesStmt.free();

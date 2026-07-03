@@ -133,7 +133,7 @@ Setup Wizard runs automatically when:
 ### Re-running Setup Wizard
 
 **To Reset Setup:**
-1. Open database: `C:\Users\[YourName]\AppData\Local\samindra\samindra.db`
+1. Open database: `C:\Users\[YourName]\AppData\Roaming\samindra\samindra.db`
 2. Set `setup_complete` setting to 'false'
 3. Restart application
 4. Setup Wizard will appear again
@@ -758,7 +758,7 @@ Click "Backup" in the sidebar
 
 **Path:**
 ```
-C:\Users\[YourName]\AppData\Local\samindra\samindra.db
+C:\Users\[YourName]\AppData\Roaming\samindra\samindra.db
 ```
 
 **Size:**
@@ -1000,7 +1000,7 @@ Excise Register provides liquor movement tracking for regulatory compliance.
 
 **Direct Database Access:**
 - Use SQLite browser tool
-- Path: `C:\Users\[YourName]\AppData\Local\samindra\samindra.db`
+- Path: `C:\Users\[YourName]\AppData\Roaming\samindra\samindra.db`
 - Use with caution
 
 **Custom Queries:**
@@ -1300,7 +1300,7 @@ Excise Register provides liquor movement tracking for regulatory compliance.
 
 **Database:**
 ```
-C:\Users\[YourName]\AppData\Local\samindra\samindra.db
+C:\Users\[YourName]\AppData\Roaming\samindra\samindra.db
 ```
 
 **Application:**

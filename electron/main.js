@@ -51,7 +51,7 @@ const { registerShiftHandlers } = require('./ipc/shifts');
 const { registerExciseHandlers } = require('./ipc/excise');
 const { registerHelpHandlers } = require('./ipc/help');
 
-const isDev = process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== undefined && process.env.NODE_ENV !== '';
+const isDev = !app.isPackaged;
 
 let mainWindow;
 let windowMinimizedAt = null;
@@ -79,7 +79,6 @@ function createWindow() {
     mainWindow.webContents.openDevTools();
   } else {
     mainWindow.loadFile(path.join(process.resourcesPath, 'dist/index.html'));
-    mainWindow.webContents.openDevTools();
   }
 
   mainWindow.once('ready-to-show', () => {
