@@ -1,0 +1,945 @@
+// electron/ipc/billing.js
+const { ipcMain } = require('electron');
+const { getDb, saveDb } = require('../../database/db');
+
+function registerBillingHandlers() {
+  ipcMain.handle('billing:generateBill', (_, data) => {
+    const db = getDb();
+    const {
+      table_id, user_id, items,
+      subtotal, food_subtotal, liquor_subtotal,
+      gst_percent, gst_amount,
+      food_gst_percent, food_gst_amount,
+      liquor_excise_percent, liquor_excise_amount,
+      discount_type, discount_value, discount_amount,
+      grand_total, payment_method,
+      khata_customer_name, created_by,
+    } = data;
+
+    try {
+      // Validate foreign keys
+      if (table_id) {
+        const tableStmt = db.prepare('SELECT id FROM tables WHERE id=?');
+        tableStmt.bind([table_id]);
+        const table = tableStmt.getAsObject();
+        tableStmt.free();
+        if (!table || !table.id) {
+          return { success: false, error: 'Invalid table ID' };
+        }
+      }
+
+      if (user_id) {
+        const userStmt = db.prepare('SELECT id FROM users WHERE id=?');
+        userStmt.bind([user_id]);
+        const user = userStmt.getAsObject();
+        userStmt.free();
+        if (!user || !user.id) {
+          return { success: false, error: 'Invalid user ID' };
+        }
+      }
+
+      let billId, billNumber, orderId;
+      const lowCounterItems = [];
+
+      // Get next bill number BEFORE transaction
+      const lastBill = db.prepare(
+        "SELECT bill_number FROM bills ORDER BY id DESC LIMIT 1"
+      ).get();
+      const lastNum = (lastBill && lastBill.bill_number)
+        ? parseInt(
+            lastBill.bill_number.replace(/[^0-9]/g, '')
+          ) || 0
+        : 0;
+      billNumber = `BILL-${String(lastNum + 1).padStart(4, '0')}`;
+
+      // Start transaction (sql.js uses manual BEGIN/COMMIT/ROLLBACK)
+      db.run('BEGIN');
+
+      try {
+        // STEP A — Create order
+        db.prepare(`
+          INSERT INTO orders
+            (table_id, user_id, status, created_at, updated_at)
+          VALUES
+            (?, ?, 'billed',
+             datetime('now','localtime'),
+             datetime('now','localtime'))
+        `).run(table_id, user_id);
+
+        const orderResult = db.prepare(
+          'SELECT last_insert_rowid() as id'
+        ).get();
+        orderId = orderResult.id;
+
+        // Validate orderId was created successfully
+        if (!orderId) {
+          throw new Error('Failed to create order - invalid order ID returned');
+        }
+
+        // Update table status to 'billing'
+        if (table_id) {
+          db.prepare("UPDATE tables SET status='billing' WHERE id=?").run(table_id);
+        }
+
+        // STEP B — Insert order items
+        for (const item of items) {
+          db.prepare(`
+            INSERT INTO order_items
+              (order_id, menu_item_id, item_name,
+               quantity, unit_price)
+            VALUES (?, ?, ?, ?, ?)
+          `).run(
+            orderId,
+            item.menu_item_id,
+            item.name,
+            item.quantity,
+            item.unit_price
+          );
+        }
+
+        // STEP C — Deduct inventory for liquor items
+        for (const item of items) {
+          if (!item.is_liquor) continue;
+          if (!item.inventory_item_id) continue;
+          if (!item.peg_size_ml) continue;
+
+          const invItem = db.prepare(
+            `SELECT id, current_stock, counter_stock,
+              store_stock, bottle_size_ml
+             FROM inventory_items WHERE id = ?`
+          ).get(item.inventory_item_id);
+
+          if (!invItem) continue;
+
+          const pegsTotal = item.quantity * item.peg_size_ml;
+          const bottlesToDeduct =
+            pegsTotal / invItem.bottle_size_ml;
+
+          const newCounter =
+            invItem.counter_stock - bottlesToDeduct;
+          const newCurrent =
+            invItem.current_stock - bottlesToDeduct;
+
+          // Allow negative — owner updates later
+          db.prepare(`
+            UPDATE inventory_items
+            SET counter_stock = ?,
+                current_stock = ?,
+                updated_at = datetime('now','localtime')
+            WHERE id = ?
+          `).run(newCounter, newCurrent, invItem.id);
+
+          // Record stock movement
+          db.prepare(`
+            INSERT INTO stock_movements
+              (inventory_item_id, movement_type,
+               quantity, reference_type, reference_id,
+               notes, created_by)
+            VALUES (?, 'out', ?, 'bill', ?, ?, ?)
+          `).run(
+            invItem.id,
+            bottlesToDeduct,
+            orderId,
+            `${item.quantity}x ${item.peg_size_ml}ml`,
+            created_by
+          );
+
+          if (newCounter < 0) {
+            lowCounterItems.push(item.name);
+          }
+        }
+
+        // STEP D — Handle khata
+        const isKhata = payment_method === 'khata';
+        const actualPaymentMethod = isKhata
+          ? 'cash' : payment_method;
+        const khataStatus = isKhata ? 'pending' : null;
+        const khataName = isKhata
+          ? (khata_customer_name || 'Customer') : null;
+
+        // STEP E — Create bill
+        db.prepare(`
+          INSERT INTO bills
+            (order_id, bill_number, subtotal,
+             food_subtotal, liquor_subtotal,
+             gst_percent, gst_amount,
+             food_gst_percent, food_gst_amount,
+             liquor_excise_percent, liquor_excise_amount,
+             discount_type, discount_value,
+             discount_amount, grand_total,
+             payment_method, khata_customer_name,
+             khata_status, created_by)
+          VALUES
+            (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+             ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          orderId, billNumber, subtotal,
+          food_subtotal || 0, liquor_subtotal || 0,
+          gst_percent || 0, gst_amount || 0,
+          food_gst_percent || 0, food_gst_amount || 0,
+          liquor_excise_percent || 0,
+          liquor_excise_amount || 0,
+          discount_type || 'none',
+          discount_value || 0,
+          discount_amount || 0,
+          grand_total, actualPaymentMethod,
+          khataName, khataStatus, created_by
+        );
+
+        const billResult = db.prepare(
+          'SELECT last_insert_rowid() as id'
+        ).get();
+        billId = billResult.id;
+
+        // STEP F — Set table to billing (yellow)
+        db.prepare(
+          "UPDATE tables SET status='billing' WHERE id=?"
+        ).run(table_id);
+
+        // Commit transaction
+        db.run('COMMIT');
+        saveDb();
+
+        return {
+          success: true,
+          billId,
+          billNumber,
+          orderId,
+          lowCounterWarning: lowCounterItems.length > 0,
+          lowCounterItems,
+        };
+
+      } catch (txnError) {
+        // Rollback on any error
+        db.run('ROLLBACK');
+        throw txnError;
+      }
+
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
+  ipcMain.handle('billing:completePayment', (_, billId) => {
+    const db = getDb();
+    try {
+      const bill = db.prepare('SELECT * FROM bills WHERE id = ?').get(billId);
+      if (!bill) throw new Error('Bill not found');
+
+      const order = db.prepare('SELECT table_id FROM orders WHERE id = ?').get(bill.order_id);
+
+      // Start transaction
+      db.run('BEGIN');
+
+      try {
+        db.prepare(`
+          UPDATE orders
+          SET status = 'paid',
+              updated_at = datetime('now','localtime')
+          WHERE id = ?
+        `).run(bill.order_id);
+
+        db.prepare(`
+          UPDATE bills
+          SET paid_at = datetime('now','localtime')
+          WHERE id = ?
+        `).run(billId);
+
+        if (order?.table_id) {
+          db.prepare(`
+            UPDATE tables
+            SET status = 'available'
+            WHERE id = ?
+          `).run(order.table_id);
+        }
+
+        db.run('COMMIT');
+        saveDb();
+        return { success: true };
+      } catch (txnError) {
+        db.run('ROLLBACK');
+        throw txnError;
+      }
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
+  ipcMain.handle('billing:getBill', (_, id) => {
+    const db = getDb();
+    const billStmt = db.prepare(`
+      SELECT b.*, o.notes as order_notes, t.table_number, t.floor_name,
+        u.name as cashier_name,
+        rs.value as restaurant_name,
+        ra.value as restaurant_address,
+        rp.value as restaurant_phone,
+        rg.value as restaurant_gstin
+      FROM bills b
+      LEFT JOIN orders o ON b.order_id = o.id
+      LEFT JOIN tables t ON o.table_id = t.id
+      LEFT JOIN users u ON b.created_by = u.id
+      LEFT JOIN settings rs ON rs.key='restaurant_name'
+      LEFT JOIN settings ra ON ra.key='restaurant_address'
+      LEFT JOIN settings rp ON rp.key='restaurant_phone'
+      LEFT JOIN settings rg ON rg.key='restaurant_gstin'
+      WHERE b.id=?
+    `);
+    billStmt.bind([id]);
+    const bill = billStmt.getAsObject();
+    billStmt.free();
+
+    if (!bill || !bill.id) return null;
+
+    const itemsStmt = db.prepare(`
+      SELECT oi.item_name, oi.quantity, oi.unit_price, (oi.quantity * oi.unit_price) as total
+      FROM order_items oi WHERE oi.order_id=?
+    `);
+    itemsStmt.bind([bill.order_id]);
+    const items = [];
+    while (itemsStmt.step()) {
+      items.push(itemsStmt.getAsObject());
+    }
+    itemsStmt.free();
+    bill.items = items;
+
+    return bill;
+  });
+
+  ipcMain.handle('billing:getRecent', (_, limit) => {
+    const db = getDb();
+    const stmt = db.prepare(`
+      SELECT b.*, t.table_number, u.name as cashier_name
+      FROM bills b
+      LEFT JOIN orders o ON b.order_id = o.id
+      LEFT JOIN tables t ON o.table_id = t.id
+      LEFT JOIN users u ON b.created_by = u.id
+      ORDER BY b.paid_at DESC
+      LIMIT ?
+    `);
+    stmt.bind([limit || 20]);
+    const bills = [];
+    while (stmt.step()) {
+      bills.push(stmt.getAsObject());
+    }
+    stmt.free();
+    return bills;
+  });
+
+  ipcMain.handle('billing:getByDateRange', (_, startDate, endDate) => {
+    const db = getDb();
+    const stmt = db.prepare(`
+      SELECT b.*, t.table_number
+      FROM bills b
+      LEFT JOIN orders o ON b.order_id = o.id
+      LEFT JOIN tables t ON o.table_id = t.id
+      WHERE date(b.paid_at) BETWEEN date(?) AND date(?)
+      ORDER BY b.paid_at DESC
+    `);
+    stmt.bind([startDate, endDate]);
+    const bills = [];
+    while (stmt.step()) {
+      bills.push(stmt.getAsObject());
+    }
+    stmt.free();
+    return bills;
+  });
+
+  ipcMain.handle('billing:getTodayStats', () => {
+    const db = getDb();
+
+    const total = db.prepare(`
+      SELECT
+        COUNT(*) as bill_count,
+        COALESCE(SUM(grand_total), 0) as total_amount,
+        COALESCE(SUM(CASE WHEN khata_status = 'pending'
+          THEN grand_total ELSE 0 END), 0) as khata_amount,
+        COALESCE(SUM(CASE WHEN khata_status IS NULL
+          OR khata_status = 'collected'
+          THEN grand_total ELSE 0 END), 0) as cash_amount
+      FROM bills
+      WHERE date(paid_at) = date('now', 'localtime')
+    `).get();
+
+    return {
+      bill_count: total?.bill_count || 0,
+      total_amount: total?.total_amount || 0,
+      khata_amount: total?.khata_amount || 0,
+      cash_amount: total?.cash_amount || 0,
+    };
+  });
+
+  ipcMain.handle('billing:getTableKhata', (_, tableId) => {
+    try {
+      const db = getDb();
+      const result = db.prepare(`
+        SELECT
+          COUNT(*) as pendingCount,
+          COALESCE(SUM(b.grand_total), 0) as totalPending
+        FROM bills b
+        JOIN orders o ON b.order_id = o.id
+        WHERE o.table_id = ?
+          AND b.khata_status = 'pending'
+      `).get(tableId);
+      return result || { pendingCount: 0, totalPending: 0 };
+    } catch (e) {
+      return { pendingCount: 0, totalPending: 0 };
+    }
+  });
+
+  ipcMain.handle('billing:printBill', async (event, billId) => {
+    const db = getDb();
+
+    // Get full bill data
+    const bill = getBillData(db, billId);
+    if (!bill) return { success: false, error: 'Bill not found' };
+
+    // Get printer settings
+    const paperSize = db.prepare(
+      "SELECT value FROM settings WHERE key='thermal_paper_size'"
+    ).get()?.value || '80mm';
+
+    const copies = parseInt(
+      db.prepare(
+        "SELECT value FROM settings WHERE key='thermal_copies'"
+      ).get()?.value || '1'
+    );
+
+    const printerName = db.prepare(
+      "SELECT value FROM settings WHERE key='thermal_printer_name'"
+    ).get()?.value || '';
+
+    let printWin = null;
+
+    try {
+      const { BrowserWindow } = require('electron');
+      const win = BrowserWindow.fromWebContents(event.sender);
+
+      // Create a hidden window to render and print the receipt
+      printWin = new BrowserWindow({
+        width: 400,
+        height: 800,
+        show: false,
+        webPreferences: {
+          nodeIntegration: false,
+          contextIsolation: true,
+        }
+      });
+
+      // Build receipt HTML
+      const receiptHTML = buildReceiptHTML(bill, paperSize);
+
+      // Load the HTML content
+      await printWin.loadURL(
+        `data:text/html;charset=utf-8,${
+          encodeURIComponent(receiptHTML)
+        }`
+      );
+
+      // Wait for content to load
+      await new Promise(resolve =>
+        printWin.webContents.once('did-finish-load', resolve)
+      );
+
+      // Print options
+      const printOptions = {
+        silent: true,
+        printBackground: true,
+        deviceName: printerName || undefined,
+        copies: copies,
+        pageSize: {
+          width: paperSize === '58mm' ? 58000 : 80000,
+          height: 297000,
+        },
+        margins: {
+          marginType: 'custom',
+          top: 0, bottom: 0, left: 0, right: 0,
+        }
+      };
+
+      await Promise.race([
+        new Promise((resolve, reject) => {
+          printWin.webContents.print(printOptions,
+            (success, reason) => {
+              if (success) resolve()
+              else reject(new Error(reason || 'Print failed'))
+            }
+          )
+        }),
+        new Promise((_, reject) =>
+          setTimeout(
+            () => reject(new Error(
+              'Print timeout — check printer connection'
+            )),
+            15000
+          )
+        )
+      ])
+
+      printWin.close();
+      printWin = null;
+      return { success: true };
+
+    } catch (err) {
+      if (printWin) {
+        try { printWin.close() } catch (_) {}
+      }
+      return { success: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('billing:getPrinters', async (event) => {
+    try {
+      const { BrowserWindow } = require('electron');
+      const win = BrowserWindow.fromWebContents(event.sender);
+      const printers = await win.webContents.getPrintersAsync();
+      return printers.map(p => ({
+        name: p.name,
+        isDefault: p.isDefault,
+        status: p.status,
+      }));
+    } catch (err) {
+      return [];
+    }
+  });
+
+  ipcMain.handle('billing:getKhataBills', () => {
+    const db = getDb();
+    const stmt = db.prepare(`
+      SELECT b.*,
+        t.table_number,
+        t.floor_name,
+        u.name as cashier_name,
+        cu.name as collected_by_name
+      FROM bills b
+      LEFT JOIN orders o ON b.order_id = o.id
+      LEFT JOIN tables t ON o.table_id = t.id
+      LEFT JOIN users u ON b.created_by = u.id
+      LEFT JOIN users cu ON b.collected_by = cu.id
+      WHERE b.khata_status IS NOT NULL
+      ORDER BY b.paid_at DESC
+    `);
+    const bills = [];
+    while (stmt.step()) {
+      bills.push(stmt.getAsObject());
+    }
+    stmt.free();
+    return bills;
+  });
+
+  ipcMain.handle('billing:collectKhata', (_, billId, collectedBy, collectionMethod) => {
+    const db = getDb();
+    try {
+      db.prepare(`
+        UPDATE bills
+        SET
+          khata_status = 'collected',
+          collected_at = datetime('now','localtime'),
+          collected_by = ?,
+          collection_method = ?
+        WHERE id = ?
+          AND khata_status = 'pending'
+      `).run(collectedBy, collectionMethod, billId);
+      saveDb();
+      return { success: true };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
+  ipcMain.handle('billing:getKhataSummary', () => {
+    const db = getDb();
+
+    const totalPending = db.prepare(`
+      SELECT
+        COUNT(*) as bill_count,
+        COALESCE(SUM(grand_total), 0) as total_amount
+      FROM bills
+      WHERE khata_status = 'pending'
+    `).get();
+
+    const byCustomerStmt = db.prepare(`
+      SELECT
+        COALESCE(khata_customer_name, 'Unknown') as customer,
+        COUNT(*) as bill_count,
+        SUM(grand_total) as total_amount,
+        MIN(paid_at) as oldest_bill
+      FROM bills
+      WHERE khata_status = 'pending'
+      GROUP BY khata_customer_name
+      ORDER BY total_amount DESC
+    `);
+    const byCustomer = [];
+    while (byCustomerStmt.step()) {
+      byCustomer.push(byCustomerStmt.getAsObject());
+    }
+    byCustomerStmt.free();
+
+    const recentlyCollectedStmt = db.prepare(`
+      SELECT b.*,
+        t.table_number,
+        u.name as collected_by_name
+      FROM bills b
+      LEFT JOIN orders o ON b.order_id = o.id
+      LEFT JOIN tables t ON o.table_id = t.id
+      LEFT JOIN users u ON b.collected_by = u.id
+      WHERE b.khata_status = 'collected'
+      ORDER BY b.collected_at DESC
+      LIMIT 10
+    `);
+    const recentlyCollected = [];
+    while (recentlyCollectedStmt.step()) {
+      recentlyCollected.push(recentlyCollectedStmt.getAsObject());
+    }
+    recentlyCollectedStmt.free();
+
+    return {
+      totalPending: totalPending?.total_amount || 0,
+      pendingCount: totalPending?.bill_count || 0,
+      byCustomer,
+      recentlyCollected,
+    };
+  });
+
+  ipcMain.handle('billing:getKitchenHistory', (_, dateFilter) => {
+    const db = getDb();
+    try {
+      const date = dateFilter ||
+        new Date().toISOString().split('T')[0];
+
+      // Get all bills from today
+      const bills = db.prepare(`
+        SELECT b.id, b.bill_number,
+          b.grand_total, b.payment_method,
+          b.paid_at, b.khata_status,
+          b.khata_customer_name,
+          o.id as order_id,
+          t.table_number, t.floor_name
+        FROM bills b
+        JOIN orders o ON b.order_id = o.id
+        JOIN tables t ON o.table_id = t.id
+        WHERE date(b.paid_at) = date(?)
+        ORDER BY b.paid_at DESC
+      `).all(date);
+
+      const result = [];
+
+      for (const bill of bills) {
+        // Get food items for this order
+        const foodItems = db.prepare(`
+          SELECT oi.item_name, oi.quantity,
+            oi.unit_price, mi.is_liquor,
+            c.name as category_name
+          FROM order_items oi
+          LEFT JOIN menu_items mi
+            ON oi.menu_item_id = mi.id
+          LEFT JOIN inventory_items ii
+            ON mi.inventory_item_id = ii.id
+          LEFT JOIN categories c
+            ON mi.category_id = c.id
+          WHERE oi.order_id = ?
+            AND (mi.is_liquor IS NULL
+                 OR mi.is_liquor = 0)
+        `).all(bill.order_id);
+
+        if (foodItems.length > 0) {
+          result.push({
+            ...bill,
+            items: foodItems,
+          });
+        }
+      }
+
+      return result;
+    } catch (e) {
+      return [];
+    }
+  });
+
+  ipcMain.handle('billing:getBarHistory', (_, dateFilter) => {
+    const db = getDb();
+    try {
+      const date = dateFilter ||
+        new Date().toISOString().split('T')[0];
+
+      const bills = db.prepare(`
+        SELECT b.id, b.bill_number,
+          b.grand_total, b.payment_method,
+          b.paid_at, b.khata_status,
+          b.khata_customer_name,
+          o.id as order_id,
+          t.table_number, t.floor_name
+        FROM bills b
+        JOIN orders o ON b.order_id = o.id
+        JOIN tables t ON o.table_id = t.id
+        WHERE date(b.paid_at) = date(?)
+        ORDER BY b.paid_at DESC
+      `).all(date);
+
+      const result = [];
+
+      for (const bill of bills) {
+        // Get liquor items for this order
+        const liquorItems = db.prepare(`
+          SELECT oi.item_name, oi.quantity,
+            oi.unit_price, mi.peg_size_ml,
+            mi.is_liquor
+          FROM order_items oi
+          LEFT JOIN menu_items mi ON oi.menu_item_id = mi.id
+          LEFT JOIN inventory_items ii
+            ON mi.inventory_item_id = ii.id
+          WHERE oi.order_id = ?
+            AND mi.is_liquor = 1
+        `).all(bill.order_id);
+
+        if (liquorItems.length > 0) {
+          result.push({
+            ...bill,
+            items: liquorItems,
+          });
+        }
+      }
+
+      return result;
+    } catch (e) {
+      return [];
+    }
+  });
+
+  ipcMain.handle('billing:getBilledOrder', (_, tableId) => {
+    try {
+      const db = getDb();
+      const bill = db.prepare(`
+        SELECT b.id, b.bill_number,
+          b.grand_total, o.id as order_id,
+          o.table_id
+        FROM bills b
+        JOIN orders o ON b.order_id = o.id
+        WHERE o.table_id = ?
+          AND o.status = 'billed'
+        ORDER BY b.id DESC
+        LIMIT 1
+      `).get(tableId);
+      return bill || null;
+    } catch (e) {
+      return null;
+    }
+  });
+}
+
+// Helper function to get bill data
+function getBillData(db, billId) {
+  const bill = db.prepare(`
+    SELECT b.*,
+      o.notes as order_notes,
+      t.table_number, t.floor_name,
+      u.name as cashier_name,
+      rs.value as restaurant_name,
+      ra.value as restaurant_address,
+      rp.value as restaurant_phone,
+      rg.value as restaurant_gstin
+    FROM bills b
+    LEFT JOIN orders o ON b.order_id = o.id
+    LEFT JOIN tables t ON o.table_id = t.id
+    LEFT JOIN users u ON b.created_by = u.id
+    LEFT JOIN settings rs ON rs.key='restaurant_name'
+    LEFT JOIN settings ra ON ra.key='restaurant_address'
+    LEFT JOIN settings rp ON rp.key='restaurant_phone'
+    LEFT JOIN settings rg ON rg.key='restaurant_gstin'
+    WHERE b.id = ?
+  `).get(billId);
+
+  if (!bill) return null;
+
+  const itemsStmt = db.prepare(`
+    SELECT oi.item_name, oi.quantity,
+      oi.unit_price,
+      (oi.quantity * oi.unit_price) as total
+    FROM order_items oi
+    WHERE oi.order_id = ?
+    ORDER BY oi.id
+  `);
+  itemsStmt.bind([bill.order_id]);
+  const items = [];
+  while (itemsStmt.step()) {
+    items.push(itemsStmt.getAsObject());
+  }
+  itemsStmt.free();
+  bill.items = items;
+
+  return bill;
+}
+
+// Helper to build receipt HTML string
+function buildReceiptHTML(bill, paperSize) {
+  const widthMm = paperSize === '58mm' ? 52 : 72;
+  const fontSize = paperSize === '58mm' ? '10px' : '12px';
+
+  const itemRows = (bill.items || []).map(item => `
+    <tr>
+      <td style="word-break:break-word;padding:1px 2px">
+        ${item.item_name}
+      </td>
+      <td style="text-align:center;padding:1px 2px;
+        white-space:nowrap">
+        ${item.quantity}
+      </td>
+      <td style="text-align:right;padding:1px 2px;
+        white-space:nowrap">
+        ${Number(item.unit_price).toFixed(0)}
+      </td>
+      <td style="text-align:right;padding:1px 2px;
+        white-space:nowrap">
+        ${Number(item.total).toFixed(0)}
+      </td>
+    </tr>
+  `).join('');
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Courier New', monospace;
+    font-size: ${fontSize};
+    width: ${widthMm}mm;
+    color: #000;
+    background: #fff;
+    padding: 4px;
+  }
+  .center { text-align: center; }
+  .bold { font-weight: 700; }
+  .divider-dash { border-top: 1px dashed #000;
+    margin: 4px 0; }
+  .divider-solid { border-top: 1px solid #000;
+    margin: 4px 0; }
+  table { width: 100%; border-collapse: collapse;
+    font-size: ${fontSize}; }
+  .row-space { display: flex;
+    justify-content: space-between;
+    margin-bottom: 2px; }
+  .total-row { font-size: 14px; font-weight: 700; }
+</style>
+</head>
+<body>
+
+<div class="center bold" style="font-size:14px;
+  text-transform:uppercase;margin-bottom:4px">
+  ${bill.restaurant_name || 'Samindra Bar & Restaurant'}
+</div>
+${bill.restaurant_address
+  ? `<div class="center" style="font-size:10px">
+       ${bill.restaurant_address}
+     </div>` : ''}
+${bill.restaurant_phone
+  ? `<div class="center" style="font-size:10px">
+       Ph: ${bill.restaurant_phone}
+     </div>` : ''}
+${bill.restaurant_gstin
+  ? `<div class="center" style="font-size:10px">
+       GSTIN: ${bill.restaurant_gstin}
+     </div>` : ''}
+
+<div class="divider-dash"></div>
+
+<div class="row-space">
+  <span>Bill No:</span>
+  <span class="bold">${bill.bill_number}</span>
+</div>
+<div class="row-space">
+  <span>Table:</span>
+  <span>${bill.table_number || 'Takeaway'}</span>
+</div>
+<div class="row-space">
+  <span>Date:</span>
+  <span>${new Date(bill.paid_at).toLocaleString('en-IN',{
+    day:'2-digit', month:'2-digit', year:'numeric',
+    hour:'2-digit', minute:'2-digit', hour12:true
+  })}</span>
+</div>
+<div class="row-space">
+  <span>Cashier:</span>
+  <span>${bill.cashier_name || 'Staff'}</span>
+</div>
+
+<div class="divider-dash"></div>
+
+<table>
+  <thead>
+    <tr style="font-weight:700; border-bottom:1px solid #000">
+      <th style="text-align:left;padding:2px">Item</th>
+      <th style="text-align:center;padding:2px">Qty</th>
+      <th style="text-align:right;padding:2px">Rate</th>
+      <th style="text-align:right;padding:2px">Amt</th>
+    </tr>
+  </thead>
+  <tbody>${itemRows}</tbody>
+</table>
+
+<div class="divider-solid"></div>
+
+${bill.food_subtotal > 0 && bill.liquor_subtotal > 0
+  ? `<div class="row-space" style="font-size:10px">
+       <span>Food Items</span>
+       <span>Rs.${Number(bill.food_subtotal).toFixed(2)}</span>
+     </div>
+     <div class="row-space" style="font-size:10px">
+       <span>Liquor Items</span>
+       <span>Rs.${Number(bill.liquor_subtotal).toFixed(2)}</span>
+     </div>
+     <div class="row-space" style="font-size:10px; border-top:1px dashed #000; padding-top:3px; margin-top:2px">
+       <span>Subtotal</span>
+       <span>Rs.${Number(bill.subtotal).toFixed(2)}</span>
+     </div>`
+  : `<div class="row-space">
+       <span>Subtotal</span>
+       <span>Rs.${Number(bill.subtotal).toFixed(2)}</span>
+     </div>`
+}
+${bill.food_gst_amount > 0
+  ? `<div class="row-space" style="font-size:10px">
+       <span>Food GST (${bill.food_gst_percent}%)</span>
+       <span>Rs.${Number(bill.food_gst_amount).toFixed(2)}
+       </span>
+     </div>` : ''}
+${bill.liquor_excise_amount > 0
+  ? `<div class="row-space" style="font-size:10px">
+       <span>Excise (${bill.liquor_excise_percent}%)</span>
+       <span>
+         Rs.${Number(bill.liquor_excise_amount).toFixed(2)}
+       </span>
+     </div>` : ''}
+${bill.discount_amount > 0
+  ? `<div class="row-space">
+       <span>Discount</span>
+       <span>
+         -Rs.${Number(bill.discount_amount).toFixed(2)}
+       </span>
+     </div>` : ''}
+
+<div class="divider-solid"></div>
+
+<div class="row-space total-row">
+  <span>TOTAL</span>
+  <span>Rs.${Number(bill.grand_total).toFixed(2)}</span>
+</div>
+<div class="row-space">
+  <span>Payment</span>
+  <span style="text-transform:uppercase;font-weight:600">
+    ${bill.payment_method}
+  </span>
+</div>
+
+<div class="divider-dash" style="margin-top:8px"></div>
+
+<div class="center" style="margin:6px 0;font-size:10px">
+  <div>Thank you for visiting!</div>
+  <div>** Please visit again **</div>
+</div>
+
+</body>
+</html>`;
+}
+
+module.exports = { registerBillingHandlers };

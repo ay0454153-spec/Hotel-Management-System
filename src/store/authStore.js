@@ -1,0 +1,146 @@
+import { create } from 'zustand'
+
+const SESSION_KEY = 'samindra_session'
+const OWNER_AUTOLOGIN_KEY = 'samindra_owner_autologin'
+const LAST_ACTIVITY_KEY = 'samindra_last_activity'
+
+export const useAuthStore = create((set, get) => ({
+  user: null,
+  isLoading: true,
+  session: null,
+  ownerAutologin: null,
+
+  setUser: (user) => set({ user }),
+
+  logout: () => {
+    localStorage.removeItem(SESSION_KEY)
+    localStorage.removeItem(OWNER_AUTOLOGIN_KEY)
+    localStorage.removeItem(LAST_ACTIVITY_KEY)
+    set({ user: null, session: null, ownerAutologin: null })
+  },
+
+  setLoading: (isLoading) => set({ isLoading }),
+
+  saveSession: (user, restaurantName, timeoutHours = 12) => {
+    const loginTime = Date.now()
+    const expiresAt = loginTime + (timeoutHours * 60 * 60 * 1000)
+    const session = {
+      user,
+      restaurantName,
+      loginTime,
+      expiresAt
+    }
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session))
+    set({ session })
+  },
+
+  loadSession: () => {
+    try {
+      const saved = localStorage.getItem(SESSION_KEY)
+      if (!saved) return null
+      const session = JSON.parse(saved)
+      const now = Date.now()
+      if (now > session.expiresAt) {
+        localStorage.removeItem(SESSION_KEY)
+        return null
+      }
+      set({ session })
+      return session
+    } catch (e) {
+      localStorage.removeItem(SESSION_KEY)
+      return null
+    }
+  },
+
+  refreshSession: (timeoutHours = 12) => {
+    const { session } = get()
+    if (!session) return
+    const loginTime = Date.now()
+    const expiresAt = loginTime + (timeoutHours * 60 * 60 * 1000)
+    const updated = { ...session, loginTime, expiresAt }
+    localStorage.setItem(SESSION_KEY, JSON.stringify(updated))
+    set({ session: updated })
+  },
+
+  isSessionValid: () => {
+    const { session } = get()
+    if (!session) return false
+    return Date.now() <= session.expiresAt
+  },
+
+  // Owner auto-login methods
+  saveOwnerAutologin: (user, timeoutHours = 12) => {
+    if (user.role !== 'owner') return
+    const loginTime = Date.now()
+    const expiresAt = loginTime + (timeoutHours * 60 * 60 * 1000)
+    const ownerToken = {
+      userId: user.id,
+      role: user.role,
+      loginTime,
+      expiresAt
+    }
+    localStorage.setItem(OWNER_AUTOLOGIN_KEY, JSON.stringify(ownerToken))
+    localStorage.setItem(LAST_ACTIVITY_KEY, loginTime.toString())
+    set({ ownerAutologin: ownerToken })
+  },
+
+  loadOwnerAutologin: () => {
+    try {
+      const saved = localStorage.getItem(OWNER_AUTOLOGIN_KEY)
+      if (!saved) return null
+      const token = JSON.parse(saved)
+      const now = Date.now()
+      
+      // Check if token is expired
+      if (now > token.expiresAt) {
+        localStorage.removeItem(OWNER_AUTOLOGIN_KEY)
+        localStorage.removeItem(LAST_ACTIVITY_KEY)
+        return null
+      }
+
+      // Check last activity against session timeout
+      const lastActivity = parseInt(localStorage.getItem(LAST_ACTIVITY_KEY) || '0')
+      const timeoutMs = (token.expiresAt - token.loginTime)
+      if (now - lastActivity > timeoutMs) {
+        localStorage.removeItem(OWNER_AUTOLOGIN_KEY)
+        localStorage.removeItem(LAST_ACTIVITY_KEY)
+        return null
+      }
+
+      set({ ownerAutologin: token })
+      return token
+    } catch (e) {
+      localStorage.removeItem(OWNER_AUTOLOGIN_KEY)
+      localStorage.removeItem(LAST_ACTIVITY_KEY)
+      return null
+    }
+  },
+
+  refreshOwnerAutologin: (timeoutHours = 12) => {
+    const { ownerAutologin } = get()
+    if (!ownerAutologin) return
+    const loginTime = Date.now()
+    const expiresAt = loginTime + (timeoutHours * 60 * 60 * 1000)
+    const updated = { ...ownerAutologin, loginTime, expiresAt }
+    localStorage.setItem(OWNER_AUTOLOGIN_KEY, JSON.stringify(updated))
+    localStorage.setItem(LAST_ACTIVITY_KEY, loginTime.toString())
+    set({ ownerAutologin: updated })
+  },
+
+  updateLastActivity: () => {
+    const now = Date.now()
+    localStorage.setItem(LAST_ACTIVITY_KEY, now.toString())
+  },
+
+  isOwnerAutologinValid: () => {
+    const { ownerAutologin } = get()
+    if (!ownerAutologin) return false
+    return Date.now() <= ownerAutologin.expiresAt
+  },
+
+  clearOwnerAutologin: () => {
+    localStorage.removeItem(OWNER_AUTOLOGIN_KEY)
+    localStorage.removeItem(LAST_ACTIVITY_KEY)
+    set({ ownerAutologin: null })
+  },
+}))

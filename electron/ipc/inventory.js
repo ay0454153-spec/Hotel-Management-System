@@ -1,0 +1,326 @@
+// electron/ipc/inventory.js
+const { ipcMain } = require('electron');
+const { getDb, saveDb } = require('../../database/db');
+
+function registerInventoryHandlers() {
+  ipcMain.handle('inventory:getAll', (_, filter) => {
+    const db = getDb();
+    let query = 'SELECT * FROM inventory_items';
+    const params = [];
+    if (filter === 'low') {
+      query += ' WHERE current_stock <= min_stock_level';
+    } else if (filter === 'liquor') {
+      query += ' WHERE is_liquor=1';
+    } else if (filter === 'kitchen') {
+      query += ' WHERE is_liquor=0';
+    } else if (filter) {
+      query += ' WHERE category=?';
+      params.push(filter);
+    }
+    query += ' ORDER BY name';
+    const stmt = db.prepare(query);
+    stmt.bind(params);
+    const items = [];
+    while (stmt.step()) {
+      items.push(stmt.getAsObject());
+    }
+    stmt.free();
+    return items;
+  });
+
+  ipcMain.handle('inventory:add', (_, data) => {
+    const db = getDb();
+    const { name, category, current_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, store_stock, counter_stock } = data;
+    try {
+      const stmt = db.prepare(`
+        INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      stmt.run([name, category || 'General', current_stock || 0, store_stock || current_stock || 0, counter_stock || 0, unit || 'units', min_stock_level || 0,
+             cost_per_unit || 0, is_liquor ? 1 : 0, bottle_size_ml || 750, commission_type || 'fixed', commission_value || 0]);
+      const id = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
+      stmt.free();
+      saveDb();
+      return { success: true, id };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('inventory:update', (_, id, data) => {
+    const db = getDb();
+    try {
+      const stmt = db.prepare(`
+        UPDATE inventory_items SET name=?, category=?, unit=?, min_stock_level=?,
+          cost_per_unit=?, is_liquor=?, bottle_size_ml=?, commission_type=?, commission_value=?, store_stock=?, counter_stock=?, updated_at=datetime('now','localtime')
+        WHERE id=?
+      `);
+      stmt.run([data.name, data.category, data.unit, data.min_stock_level,
+             data.cost_per_unit || 0, data.is_liquor ? 1 : 0, data.bottle_size_ml || 750,
+             data.commission_type || 'fixed', data.commission_value || 0, data.store_stock || 0, data.counter_stock || 0, id]);
+      stmt.free();
+      saveDb();
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('inventory:delete', (_, id) => {
+    const db = getDb();
+    try {
+      const stmt = db.prepare('DELETE FROM inventory_items WHERE id=?');
+      stmt.run([id]);
+      stmt.free();
+      saveDb();
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('inventory:adjust', (_, data) => {
+    const db = getDb();
+    const { inventory_item_id, movement_type, quantity, notes, created_by } = data;
+
+    // Validate movement_type
+    const validTypes = ['in', 'out', 'adjustment', 'issue_to_counter', 'return_to_store'];
+    if (!movement_type || !validTypes.includes(movement_type)) {
+      return { success: false, error: 'Invalid movement_type. Must be one of: in, out, adjustment, issue_to_counter, return_to_store' };
+    }
+
+    try {
+      const moveStmt = db.prepare(`
+        INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, notes, created_by)
+        VALUES (?, ?, ?, ?, ?)
+      `);
+      moveStmt.run([inventory_item_id, movement_type, quantity, notes || '', created_by]);
+      moveStmt.free();
+
+      if (movement_type === 'in') {
+        const updateStmt = db.prepare(`
+          UPDATE inventory_items
+          SET current_stock = current_stock + ?,
+              store_stock = store_stock + ?,
+              updated_at = datetime('now','localtime')
+          WHERE id = ?
+        `);
+        updateStmt.run([quantity, quantity, inventory_item_id]);
+        updateStmt.free();
+      } else if (movement_type === 'out') {
+        const item = db.prepare(
+          'SELECT counter_stock, store_stock FROM inventory_items WHERE id = ?'
+        ).get(inventory_item_id);
+
+        const fromCounter = Math.min(item.counter_stock, quantity);
+        const fromStore = Math.max(0, quantity - fromCounter);
+
+        const updateStmt = db.prepare(`
+          UPDATE inventory_items
+          SET current_stock = MAX(0, current_stock - ?),
+              counter_stock = MAX(0, counter_stock - ?),
+              store_stock = MAX(0, store_stock - ?),
+              updated_at = datetime('now','localtime')
+          WHERE id = ?
+        `);
+        updateStmt.run([quantity, fromCounter, fromStore, inventory_item_id]);
+        updateStmt.free();
+      } else {
+        // adjustment — set absolute
+        const updateStmt = db.prepare(`
+          UPDATE inventory_items
+          SET current_stock = ?,
+              store_stock = ?,
+              counter_stock = 0,
+              updated_at = datetime('now','localtime')
+          WHERE id = ?
+        `);
+        updateStmt.run([quantity, quantity, inventory_item_id]);
+        updateStmt.free();
+      }
+      saveDb();
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('inventory:getMovements', (_, itemId, limit) => {
+    const db = getDb();
+    const stmt = db.prepare(`
+      SELECT sm.*, u.name as created_by_name
+      FROM stock_movements sm
+      LEFT JOIN users u ON sm.created_by=u.id
+      WHERE sm.inventory_item_id=?
+      ORDER BY sm.created_at DESC
+      LIMIT ?
+    `);
+    stmt.bind([itemId, limit || 50]);
+    const movements = [];
+    while (stmt.step()) {
+      movements.push(stmt.getAsObject());
+    }
+    stmt.free();
+    return movements;
+  });
+
+  ipcMain.handle('inventory:getLowStockCount', () => {
+    const db = getDb();
+    const stmt = db.prepare('SELECT COUNT(*) as count FROM inventory_items WHERE current_stock <= min_stock_level');
+    const r = stmt.getAsObject();
+    stmt.free();
+    return r?.count || 0;
+  });
+
+  ipcMain.handle('inventory:getCategories', () => {
+    const db = getDb();
+    const stmt = db.prepare('SELECT DISTINCT category FROM inventory_items ORDER BY category');
+    const categories = [];
+    while (stmt.step()) {
+      categories.push(stmt.getAsObject().category);
+    }
+    stmt.free();
+    return categories;
+  });
+
+  ipcMain.handle('inventory:issueToCounter', (_, data) => {
+    const db = getDb();
+    const { inventory_item_id, quantity, notes, created_by } = data;
+
+    if (!quantity || quantity <= 0) {
+      return { success: false, error: 'Invalid quantity' };
+    }
+
+    try {
+      // Check store stock is sufficient
+      const item = db.prepare(
+        'SELECT store_stock, name FROM inventory_items WHERE id = ?'
+      ).get(inventory_item_id);
+
+      if (!item) throw new Error('Item not found');
+
+      if (item.store_stock < quantity) {
+        throw new Error(
+          `Insufficient store stock for ${item.name}. ` +
+          `Available: ${item.store_stock.toFixed(2)} bottles, ` +
+          `Requested: ${quantity} bottles`
+        );
+      }
+
+      // Move from store to counter
+      db.prepare(`
+        UPDATE inventory_items
+        SET store_stock = store_stock - ?,
+            counter_stock = counter_stock + ?,
+            updated_at = datetime('now','localtime')
+        WHERE id = ?
+      `).run(quantity, quantity, inventory_item_id);
+
+      // Note: current_stock does NOT change
+      // current_stock = store_stock + counter_stock (total)
+      // Internal transfer only changes location
+
+      // Record movement
+      db.prepare(`
+        INSERT INTO stock_movements
+          (inventory_item_id, movement_type, quantity,
+           reference_type, notes, created_by)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(
+        inventory_item_id,
+        'issue_to_counter',
+        quantity,
+        'manual',
+        notes || 'Issued to bar counter',
+        created_by
+      );
+      saveDb();
+      return { success: true };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
+  ipcMain.handle('inventory:returnToStore', (_, data) => {
+    const db = getDb();
+    const { inventory_item_id, quantity, notes, created_by } = data;
+
+    if (!quantity || quantity <= 0) {
+      return { success: false, error: 'Invalid quantity' };
+    }
+
+    try {
+      const item = db.prepare(
+        'SELECT counter_stock, name FROM inventory_items WHERE id = ?'
+      ).get(inventory_item_id);
+
+      if (!item) throw new Error('Item not found');
+
+      if (item.counter_stock < quantity) {
+        throw new Error(
+          `Insufficient counter stock for ${item.name}. ` +
+          `Available: ${item.counter_stock.toFixed(2)} bottles, ` +
+          `Requested: ${quantity} bottles`
+        );
+      }
+
+      db.prepare(`
+        UPDATE inventory_items
+        SET counter_stock = counter_stock - ?,
+            store_stock = store_stock + ?,
+            updated_at = datetime('now','localtime')
+        WHERE id = ?
+      `).run(quantity, quantity, inventory_item_id);
+
+      db.prepare(`
+        INSERT INTO stock_movements
+          (inventory_item_id, movement_type, quantity,
+           reference_type, notes, created_by)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(
+        inventory_item_id,
+        'return_to_store',
+        quantity,
+        'manual',
+        notes || 'Returned to store',
+        created_by
+      );
+      saveDb();
+      return { success: true };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
+  ipcMain.handle('inventory:getLowCounterStockCount', () => {
+    const db = getDb();
+    try {
+      const r = db.prepare(`
+        SELECT COUNT(*) as count
+        FROM inventory_items
+        WHERE is_liquor = 1
+          AND counter_stock <= min_stock_level
+      `).get();
+      return r?.count || 0;
+    } catch (e) {
+      return 0;
+    }
+  });
+
+  ipcMain.handle('inventory:getCounterStatus', () => {
+    const db = getDb();
+    try {
+      const stmt = db.prepare(`
+        SELECT id, name, category,
+          store_stock, counter_stock,
+          current_stock, min_stock_level,
+          bottle_size_ml, unit
+        FROM inventory_items
+        WHERE is_liquor = 1
+        ORDER BY category, name
+      `);
+      const items = [];
+      while (stmt.step()) {
+        items.push(stmt.getAsObject());
+      }
+      stmt.free();
+      return items;
+    } catch (e) {
+      return [];
+    }
+  });
+}
+
+module.exports = { registerInventoryHandlers };

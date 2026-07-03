@@ -1,0 +1,185 @@
+import React, { useState, useEffect, useCallback } from 'react'
+import { Users as UsersIcon, Plus, Edit2, UserX, UserCheck, Key, Lock } from 'lucide-react'
+import { TopBar } from '../components/TopBar'
+import { Button } from '../components/shared/Button'
+import { EmptyState } from '../components/EmptyState'
+import { Modal } from '../components/Modal'
+import { Input, Select } from '../components/shared/Input'
+import { Badge } from '../components/shared/Badge'
+import { useToast } from '../components/Toast'
+import { useAuthStore } from '../store/authStore'
+import { useT } from '../hooks/useT'
+
+const ROLES = ['owner','manager','cashier','kitchen','bar']
+const ROLE_COLORS = { owner:'purple', manager:'blue', cashier:'amber', kitchen:'orange', bar:'green' }
+const ROLE_DESC = { owner:'Full access to all features', manager:'All except system settings', cashier:'POS, tables, billing only', kitchen:'Kitchen orders view', bar:'Bar orders view' }
+
+export function Users() {
+  const toast = useToast()
+  const t = useT()
+  const { user: currentUser } = useAuthStore()
+  const [users, setUsers] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [showAdd, setShowAdd] = useState(false)
+  const [editUser, setEditUser] = useState(null)
+  const [showPwd, setShowPwd] = useState(null)
+  const [showPin, setShowPin] = useState(null)
+  const [pwdForm, setPwdForm] = useState({ password: '', confirm: '' })
+  const [pinForm, setPinForm] = useState({ pin: '', confirm: '' })
+  const [form, setForm] = useState({ name: '', email: '', password: '', role: 'cashier' })
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    const data = await window.api.users.getAll()
+    setUsers(data); setLoading(false)
+  }, [])
+
+  useEffect(() => { load() }, [])
+
+  const handleSave = async () => {
+    if (!form.name || !form.email) { toast.error(t('users.nameEmailRequired')); return }
+    if (!editUser && !form.password) { toast.error(t('users.passwordRequired')); return }
+    if (!editUser && form.password.length < 6) { toast.error(t('users.passwordMinLength')); return }
+
+    if (editUser) {
+      const r = await window.api.users.update(editUser.id, form)
+      if (!r.success) { toast.error(r.error); return }
+      toast.success(t('users.userUpdated'))
+    } else {
+      const r = await window.api.users.add(form)
+      if (!r.success) { toast.error(r.error); return }
+      toast.success(t('users.userCreated'))
+    }
+    setShowAdd(false); setEditUser(null)
+    setForm({ name: '', email: '', password: '', role: 'cashier' }); load()
+  }
+
+  const handleToggle = async (user) => {
+    const r = await window.api.users.toggleActive(user.id)
+    if (!r.success) { toast.error(r.error); return }
+    toast.success(r.newState ? t('users.userActivated') : t('users.userDeactivated')); load()
+  }
+
+  const handleResetPwd = async () => {
+    if (!pwdForm.password || pwdForm.password.length < 6) { toast.error(t('users.passwordMinLength')); return }
+    if (pwdForm.password !== pwdForm.confirm) { toast.error(t('users.passwordsDoNotMatch')); return }
+    const r = await window.api.users.resetPassword(showPwd.id, pwdForm.password)
+    if (!r.success) { toast.error(r.error); return }
+    toast.success(t('users.passwordReset')); setShowPwd(null); setPwdForm({ password: '', confirm: '' })
+  }
+
+  const handleSetPin = async () => {
+    if (!pinForm.pin || !/^\d{4}$/.test(pinForm.pin)) { toast.error(t('pin.pinMustBe4Digits')); return }
+    if (pinForm.pin !== pinForm.confirm) { toast.error(t('pin.pinsDoNotMatch')); return }
+    const r = await window.api.auth.setPin({ userId: showPin.id, pin: pinForm.pin })
+    if (!r.success) { toast.error(r.error); return }
+    toast.success(t('pin.pinSetSuccessfully')); setShowPin(null); setPinForm({ pin: '', confirm: '' }); load()
+  }
+
+  const openEdit = (user) => { setEditUser(user); setForm({ name: user.name, email: user.email, password: '', role: user.role }); setShowAdd(true) }
+
+  return (
+    <div className="flex flex-col h-full overflow-hidden">
+      <TopBar title={t('users.title')} subtitle={t('users.subtitle')}
+        actions={<Button size="sm" icon={Plus} onClick={() => { setEditUser(null); setForm({ name:'',email:'',password:'',role:'cashier' }); setShowAdd(true) }}>{t('users.addUser')}</Button>}
+      />
+      <div className="flex-1 overflow-y-auto p-6">
+        {loading ? (
+          <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin"/></div>
+        ) : users.length === 0 ? (
+          <EmptyState icon={UsersIcon} title={t('users.noUsers')} description={t('users.noUsersDesc')} action={() => setShowAdd(true)} actionLabel={t('users.addFirstUser')} actionIcon={Plus} />
+        ) : (
+          <div className="grid grid-cols-1 gap-3 max-w-3xl">
+            {users.map(user => (
+              <div key={user.id} className={`bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-4 ${!user.is_active ? 'opacity-60' : ''}`}>
+                <div className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white flex-shrink-0 ${
+                  user.role==='owner'?'bg-purple-500':user.role==='manager'?'bg-blue-500':user.role==='cashier'?'bg-amber-500':user.role==='kitchen'?'bg-orange-500':'bg-emerald-500'
+                }`}>{user.name?.slice(0,2).toUpperCase()}</div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-bold text-gray-900">{user.name}</span>
+                    {user.id === currentUser?.id && <span className="text-xs text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded font-semibold">{t('users.you')}</span>}
+                    <Badge variant={ROLE_COLORS[user.role] || 'gray'}>{user.role}</Badge>
+                    {!user.is_active && <Badge variant="gray">{t('users.inactive')}</Badge>}
+                  </div>
+                  <div className="text-xs text-gray-500 mt-0.5">{user.email}</div>
+                </div>
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                  <button onClick={() => { setShowPin(user); setPinForm({pin:'',confirm:''}) }} className="p-2 rounded-lg text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors" title={t('users.tooltipSetPin')}><Lock className="w-3.5 h-3.5"/></button>
+                  <button onClick={() => { setShowPwd(user); setPwdForm({password:'',confirm:''}) }} className="p-2 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors" title={t('users.tooltipResetPassword')}><Key className="w-3.5 h-3.5"/></button>
+                  <button onClick={() => openEdit(user)} className="p-2 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors" title={t('users.tooltipEdit')}><Edit2 className="w-3.5 h-3.5"/></button>
+                  {user.id !== currentUser?.id && (
+                    <button onClick={() => handleToggle(user)} className={`p-2 rounded-lg transition-colors ${user.is_active ? 'text-gray-400 hover:text-red-600 hover:bg-red-50' : 'text-gray-400 hover:text-emerald-600 hover:bg-emerald-50'}`} title={user.is_active ? t('users.deactivate') : t('users.activate')}>
+                      {user.is_active ? <UserX className="w-3.5 h-3.5"/> : <UserCheck className="w-3.5 h-3.5"/>}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Role permission matrix */}
+        <div className="mt-8 max-w-3xl">
+          <h3 className="text-sm font-bold text-gray-900 mb-3">{t('users.rolePermissions')}</h3>
+          <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+            <div className="grid grid-cols-6 bg-gray-50 px-4 py-2.5 text-xs font-bold text-gray-500 uppercase tracking-wider border-b border-gray-200">
+              <div>{t('users.permission')}</div>{ROLES.map(r=><div key={r} className="capitalize">{r}</div>)}
+            </div>
+            {[
+              ['POS Billing', true,true,true,false,false],
+              ['Table Management', true,true,true,false,false],
+              ['Kitchen Orders', true,true,false,true,false],
+              ['Bar Orders', true,true,false,false,true],
+              ['Inventory', true,true,false,false,false],
+              ['Reports', true,true,false,false,false],
+              ['Users', true,true,false,false,false],
+              ['Settings', true,false,false,false,false],
+              ['Backup', true,false,false,false,false],
+            ].map(([label,...perms]) => (
+              <div key={label} className="grid grid-cols-6 px-4 py-2.5 border-b border-gray-100 last:border-0 text-sm">
+                <div className="text-gray-700 font-medium">{label}</div>
+                {perms.map((p,i) => <div key={i}>{p ? '✅' : '—'}</div>)}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Add/Edit User modal */}
+      <Modal isOpen={showAdd} onClose={() => { setShowAdd(false); setEditUser(null) }} title={editUser ? t('users.editUser') : t('users.addNewUser')} size="sm"
+        footer={<><Button variant="secondary" onClick={() => { setShowAdd(false); setEditUser(null) }}>{t('common.cancel')}</Button><Button onClick={handleSave}>{editUser ? t('common.save') : t('users.createUser')}</Button></>}
+      >
+        <div className="space-y-4">
+          <Input label={`${t('users.fullName')} *`} placeholder={t('users.fullNamePlaceholder')} value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} />
+          <Input label={`${t('users.email')} *`} type="email" placeholder={t('users.emailPlaceholder')} value={form.email} onChange={e=>setForm(f=>({...f,email:e.target.value}))} />
+          {!editUser && <Input label={`${t('users.password')} *`} type="password" placeholder={t('users.min6Chars')} value={form.password} onChange={e=>setForm(f=>({...f,password:e.target.value}))} />}
+          <Select label={`${t('users.role')} *`} value={form.role} onChange={e=>setForm(f=>({...f,role:e.target.value}))}>
+            {ROLES.map(r => <option key={r} value={r}>{r.charAt(0).toUpperCase()+r.slice(1)} — {ROLE_DESC[r]}</option>)}
+          </Select>
+        </div>
+      </Modal>
+
+      {/* Reset Password modal */}
+      <Modal isOpen={!!showPwd} onClose={() => setShowPwd(null)} title={`${t('users.resetPassword')} — ${showPwd?.name}`} size="sm"
+        footer={<><Button variant="secondary" onClick={() => setShowPwd(null)}>{t('common.cancel')}</Button><Button onClick={handleResetPwd}>{t('users.resetPassword')}</Button></>}
+      >
+        <div className="space-y-4">
+          <Input label={t('users.newPassword')} type="password" placeholder={t('users.min6Chars')} value={pwdForm.password} onChange={e=>setPwdForm(f=>({...f,password:e.target.value}))} />
+          <Input label={t('users.confirmPassword')} type="password" placeholder={t('users.repeatPassword')} value={pwdForm.confirm} onChange={e=>setPwdForm(f=>({...f,confirm:e.target.value}))} />
+        </div>
+      </Modal>
+
+      {/* Set PIN modal */}
+      <Modal isOpen={!!showPin} onClose={() => setShowPin(null)} title={`${t('pin.setPin')} — ${showPin?.name}`} size="sm"
+        footer={<><Button variant="secondary" onClick={() => setShowPin(null)}>{t('common.cancel')}</Button><Button onClick={handleSetPin}>{t('pin.setPin')}</Button></>}
+      >
+        <div className="space-y-4">
+          <Input label={t('setup.pinDigits')} type="text" inputMode="numeric" pattern="[0-9]*" maxLength={4} placeholder={t('login.pinPlaceholder')} value={pinForm.pin} onChange={e=>setPinForm(f=>({...f,pin:e.target.value}))} />
+          <Input label={t('setup.confirmPin')} type="text" inputMode="numeric" pattern="[0-9]*" maxLength={4} placeholder={t('login.pinPlaceholder')} value={pinForm.confirm} onChange={e=>setPinForm(f=>({...f,confirm:e.target.value}))} />
+          <p className="text-xs text-gray-500">{t('setup.pinSetupDesc')}</p>
+        </div>
+      </Modal>
+    </div>
+  )
+}

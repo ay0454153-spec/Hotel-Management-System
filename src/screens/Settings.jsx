@@ -1,0 +1,373 @@
+import React, { useState, useEffect } from 'react'
+import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Download, Upload, AlertTriangle } from 'lucide-react'
+import { TopBar } from '../components/TopBar'
+import { Button } from '../components/shared/Button'
+import { Input, Select, Textarea } from '../components/shared/Input'
+import { Modal, ConfirmDialog } from '../components/Modal'
+import { EmptyState } from '../components/EmptyState'
+import { useToast } from '../components/Toast'
+import { useSettingsStore } from '../store/settingsStore'
+import { useT } from '../hooks/useT'
+
+function Section({ title, children }) {
+  return (
+    <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
+      <h3 className="text-sm font-bold text-gray-900 mb-5 pb-3 border-b border-gray-100">{title}</h3>
+      {children}
+    </div>
+  )
+}
+
+export function Settings() {
+  const toast = useToast()
+  const t = useT()
+  const { loadSettings } = useSettingsStore()
+  const [settings, setSettings] = useState({})
+  const [categories, setCategories] = useState([])
+  const [showCatModal, setShowCatModal] = useState(false)
+  const [editCat, setEditCat] = useState(null)
+  const [deleteCat, setDeleteCat] = useState(null)
+  const [deleting, setDeleting] = useState(false)
+  const [catForm, setCatForm] = useState({ name: '', icon: '🍽️', sort_order: '0' })
+  const [loading, setLoading] = useState(true)
+  const [printers, setPrinters] = useState([])
+  const [showImportConfirm, setShowImportConfirm] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [exporting, setExporting] = useState(false)
+
+  const load = async () => {
+    setLoading(true)
+    const [s, cats, pr] = await Promise.all([
+      window.api.settings.getAll(),
+      window.api.menu.getCategories(),
+      window.api.billing.getPrinters()
+    ])
+    setSettings(s); setCategories(cats); setPrinters(pr); setLoading(false)
+  }
+
+  useEffect(() => { load() }, [])
+
+  const setSetting = (key, value) => setSettings(s => ({ ...s, [key]: value }))
+
+  const saveSection = async (keys) => {
+    const pairs = Object.fromEntries(keys.map(k => [k, settings[k] ?? '']))
+    const r = await window.api.settings.setMany(pairs)
+    if (!r.success) { toast.error(r.error); return }
+    await loadSettings()
+    toast.success(t('settings.saved'))
+  }
+
+  const handleSaveCat = async () => {
+    if (!catForm.name.trim()) { toast.error(t('toast.required')); return }
+    if (editCat) {
+      const r = await window.api.menu.updateCategory(editCat.id, { ...catForm, sort_order: parseInt(catForm.sort_order) || 0 })
+      if (!r.success) { toast.error(r.error); return }
+      toast.success(t('settings.categoryUpdated'))
+    } else {
+      const r = await window.api.menu.addCategory({ ...catForm, sort_order: parseInt(catForm.sort_order) || 0 })
+      if (!r.success) { toast.error(r.error); return }
+      toast.success(t('settings.categoryAdded'))
+    }
+    setShowCatModal(false); setEditCat(null); setCatForm({ name:'',icon:'🍽️',sort_order:'0' }); load()
+  }
+
+  const handleDeleteCat = async () => {
+    setDeleting(true)
+    const r = await window.api.menu.deleteCategory(deleteCat.id)
+    setDeleting(false)
+    if (!r.success) { toast.error(r.error); return }
+    toast.success(t('settings.categoryDeleted')); setDeleteCat(null); load()
+  }
+
+  const handleExportDatabase = async () => {
+    setExporting(true)
+    const r = await window.api.settings.exportDatabase()
+    setExporting(false)
+    if (r.canceled) return
+    if (!r.success) { toast.error(r.error); return }
+    toast.success('Database exported successfully')
+  }
+
+  const handleImportDatabase = async () => {
+    setImporting(true)
+    const r = await window.api.settings.importDatabase()
+    setImporting(false)
+    if (r.canceled) return
+    if (!r.success) { toast.error(r.error); return }
+    toast.success('Database imported successfully. Reloading application...')
+    setTimeout(() => window.location.reload(), 1500)
+  }
+
+  if (loading) return <div className="flex items-center justify-center h-full"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin"/></div>
+
+  return (
+    <div className="flex flex-col h-full overflow-hidden">
+      <TopBar title={t('settings.title')} subtitle={t('settings.subtitle')} />
+      <div className="flex-1 overflow-y-auto p-6 space-y-6">
+
+        {/* Restaurant Info */}
+        <Section title={t('settings.restaurantInfo')}>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="col-span-2"><Input label={t('settings.restaurantName')} value={settings.restaurant_name||''} onChange={e=>setSetting('restaurant_name',e.target.value)} /></div>
+            <div className="col-span-2"><Textarea label={t('settings.address')} rows={2} value={settings.restaurant_address||''} onChange={e=>setSetting('restaurant_address',e.target.value)} /></div>
+            <Input label={t('settings.phone')} value={settings.restaurant_phone||''} onChange={e=>setSetting('restaurant_phone',e.target.value)} />
+            <Input label={t('settings.email')} type="email" value={settings.restaurant_email||''} onChange={e=>setSetting('restaurant_email',e.target.value)} />
+            <div className="col-span-2"><Input label={t('settings.gstin')} value={settings.restaurant_gstin||''} onChange={e=>setSetting('restaurant_gstin',e.target.value)} /></div>
+          </div>
+          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['restaurant_name','restaurant_address','restaurant_phone','restaurant_email','restaurant_gstin'])}>{t('common.save')}</Button>
+        </Section>
+
+        {/* GST Settings */}
+        <Section title={t('settings.gstTaxSettings')}>
+          <div className="grid grid-cols-3 gap-4">
+            <Input label={t('settings.foodGst')} type="number" min="0" max="100" value={settings.food_gst_percent||'5'} onChange={e=>setSetting('food_gst_percent',e.target.value)} />
+            <Input label={t('settings.liquorGst')} type="number" min="0" max="100" value={settings.liquor_gst_percent||'28'} onChange={e=>setSetting('liquor_gst_percent',e.target.value)} />
+            <Select label={t('settings.currencySymbol')} value={settings.currency_symbol||'₹'} onChange={e=>setSetting('currency_symbol',e.target.value)}>
+              <option value="₹">₹ Indian Rupee</option>
+              <option value="$">$ US Dollar</option>
+              <option value="€">€ Euro</option>
+              <option value="£">£ British Pound</option>
+            </Select>
+          </div>
+          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['food_gst_percent','liquor_gst_percent','currency_symbol'])}>{t('common.save')}</Button>
+        </Section>
+
+        {/* Bill Settings */}
+        <Section title={t('settings.billSettings')}>
+          <div className="grid grid-cols-3 gap-4">
+            <Input label={t('settings.billPrefix')} placeholder={t('settings.billPrefixPlaceholder')} value={settings.bill_prefix||'BILL'} onChange={e=>setSetting('bill_prefix',e.target.value)} />
+            <Input label={t('settings.startingBillNumber')} type="number" min="1" value={settings.bill_starting_number||'1'} onChange={e=>setSetting('bill_starting_number',e.target.value)} />
+            <div className="flex flex-col gap-1.5">
+              <label className="text-sm font-semibold text-gray-700">{t('settings.serviceCharge')}</label>
+              <label className="flex items-center gap-2 cursor-pointer mt-1">
+                <input type="checkbox" checked={settings.service_charge_enabled==='true'} onChange={e=>setSetting('service_charge_enabled',String(e.target.checked))} className="w-4 h-4 accent-amber-500" />
+                <span className="text-sm text-gray-700">{t('settings.enableServiceCharge')}</span>
+              </label>
+            </div>
+            {settings.service_charge_enabled==='true' && <Input label={t('settings.serviceChargePercent')} type="number" min="0" max="100" value={settings.service_charge_percent||'10'} onChange={e=>setSetting('service_charge_percent',e.target.value)} />}
+          </div>
+          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['bill_prefix','bill_starting_number','service_charge_enabled','service_charge_percent'])}>{t('common.save')}</Button>
+        </Section>
+
+        {/* Printer Settings */}
+        <Section title="Printer Settings">
+          <div className="grid grid-cols-2 gap-4">
+            <div className="col-span-2">
+              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Thermal Printer</label>
+              <Select
+                value={settings.thermal_printer_name || ''}
+                onChange={e => setSetting('thermal_printer_name', e.target.value)}
+              >
+                <option value="">-- Select Printer --</option>
+                {printers.map(p => (
+                  <option key={p.name} value={p.name}>
+                    {p.name} {p.isDefault ? '(Default)' : ''}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Paper Size</label>
+              <Select
+                value={settings.thermal_paper_size || '80mm'}
+                onChange={e => setSetting('thermal_paper_size', e.target.value)}
+              >
+                <option value="58mm">58mm (Small)</option>
+                <option value="80mm">80mm (Standard)</option>
+              </Select>
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Copies</label>
+              <Select
+                value={settings.thermal_copies || '1'}
+                onChange={e => setSetting('thermal_copies', e.target.value)}
+              >
+                <option value="1">1 Copy</option>
+                <option value="2">2 Copies</option>
+              </Select>
+            </div>
+            <div className="col-span-2">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.thermal_auto_print === 'true'}
+                  onChange={e => setSetting('thermal_auto_print', String(e.target.checked))}
+                  className="w-4 h-4 accent-amber-500"
+                />
+                <span className="text-sm font-medium text-gray-900">Auto-print receipt after payment</span>
+              </label>
+              <p className="text-xs text-gray-500 mt-1 pl-6">When enabled, receipt prints automatically after successful payment. When disabled, a print button appears.</p>
+            </div>
+          </div>
+          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['thermal_printer_name', 'thermal_paper_size', 'thermal_copies', 'thermal_auto_print'])}>{t('common.save')}</Button>
+        </Section>
+
+        {/* Opening Hours */}
+        <Section title={t('settings.openingHours')}>
+          <div className="grid grid-cols-2 gap-4 max-w-xs">
+            <Input label={t('settings.openingTime')} type="time" value={settings.opening_time||'10:00'} onChange={e=>setSetting('opening_time',e.target.value)} />
+            <Input label={t('settings.closingTime')} type="time" value={settings.closing_time||'23:00'} onChange={e=>setSetting('closing_time',e.target.value)} />
+          </div>
+          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['opening_time','closing_time'])}>{t('common.save')}</Button>
+        </Section>
+
+        {/* Session & Security */}
+        <Section title={t('settings.sessionSecurity')}>
+          <div className="space-y-4">
+            <div className="flex flex-col gap-1.5">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={settings.owner_autologin_enabled!=='false'} onChange={e=>setSetting('owner_autologin_enabled',String(e.target.checked))} className="w-4 h-4 accent-amber-500" />
+                <span className="text-sm font-medium text-gray-900">{t('settings.ownerAutologin')}</span>
+              </label>
+              <p className="text-xs text-gray-500 pl-6">{t('settings.ownerAutologinDesc')}</p>
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-1.5">{t('settings.sessionDuration')}</label>
+              <Input type="number" min="1" max="24" value={settings.session_timeout_hours||'12'} onChange={e=>setSetting('session_timeout_hours',e.target.value)} />
+              <p className="text-xs text-gray-500 mt-1">{t('settings.sessionDurationDesc')}</p>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={settings.require_pin_on_resume==='true'} onChange={e=>setSetting('require_pin_on_resume',String(e.target.checked))} className="w-4 h-4 accent-amber-500" />
+                <span className="text-sm font-medium text-gray-900">{t('settings.requirePinOnResume')}</span>
+              </label>
+              <p className="text-xs text-gray-500 pl-6">{t('settings.requirePinOnResumeDesc')}</p>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={settings.lock_screen_after_idle==='true'} onChange={e=>setSetting('lock_screen_after_idle',String(e.target.checked))} className="w-4 h-4 accent-amber-500" />
+                <span className="text-sm font-medium text-gray-900">{t('settings.lockScreenAfterIdle')}</span>
+              </label>
+              <p className="text-xs text-gray-500 pl-6">{t('settings.lockScreenAfterIdleDesc')}</p>
+            </div>
+          </div>
+          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['owner_autologin_enabled','session_timeout_hours','require_pin_on_resume','lock_screen_after_idle'])}>{t('common.save')}</Button>
+        </Section>
+
+        {/* Excise & Licence Details */}
+        <Section title="Excise & Licence Details">
+          <div className="grid grid-cols-2 gap-4">
+            <div className="col-span-2">
+              <Input label="FL Licence Number" placeholder="FL-III/JALNA/2024/001" value={settings.excise_licence_number||''} onChange={e=>setSetting('excise_licence_number',e.target.value)} />
+            </div>
+            <Select label="Licence Type" value={settings.excise_licence_type||'FL-III'} onChange={e=>setSetting('excise_licence_type',e.target.value)}>
+              <option value="FL-III">FL-III (Bar & Restaurant)</option>
+              <option value="FL-BR-II">FL-BR-II (Bar Only)</option>
+              <option value="CL-III">CL-III (Club)</option>
+            </Select>
+            <Input label="Excise Zone/District" placeholder="Jalna" value={settings.excise_district||'Jalna'} onChange={e=>setSetting('excise_district',e.target.value)} />
+            <div className="col-span-2">
+              <Input label="Licensed Capacity" placeholder="50 persons" value={settings.excise_capacity||''} onChange={e=>setSetting('excise_capacity',e.target.value)} />
+            </div>
+          </div>
+          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['excise_licence_number','excise_licence_type','excise_district','excise_capacity'])}>{t('common.save')}</Button>
+        </Section>
+
+        {/* Menu Categories */}
+        <Section title={t('settings.menuCategories')}>
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-xs text-gray-500">{t('settings.menuCategoriesDesc')}</p>
+            <Button size="sm" icon={Plus} onClick={() => { setEditCat(null); setCatForm({name:'',icon:'🍽️',sort_order:'0'}); setShowCatModal(true) }}>{t('settings.addCategory')}</Button>
+          </div>
+          {categories.length === 0 ? (
+            <EmptyState icon={SettingsIcon} title={t('settings.noCategories')} description={t('settings.noCategoriesDesc')} />
+          ) : (
+            <div className="space-y-2">
+              {categories.map(cat => (
+                <div key={cat.id} className="flex items-center justify-between p-3 border border-gray-200 rounded-xl hover:border-amber-200 transition-colors group">
+                  <div className="flex items-center gap-3">
+                    <span className="text-xl">{cat.icon}</span>
+                    <div>
+                      <div className="text-sm font-semibold text-gray-900">{cat.name}</div>
+                      <div className="text-xs text-gray-500">Sort: {cat.sort_order}</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button onClick={() => { setEditCat(cat); setCatForm({name:cat.name,icon:cat.icon,sort_order:String(cat.sort_order)}); setShowCatModal(true) }} className="p-1.5 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors"><Edit2 className="w-3.5 h-3.5"/></button>
+                    <button onClick={() => setDeleteCat(cat)} className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"><Trash2 className="w-3.5 h-3.5"/></button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Section>
+
+        {/* Database Management */}
+        <Section title="Database Management">
+          <div className="space-y-4">
+            <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" />
+                <div className="text-sm text-amber-800">
+                  <p className="font-semibold mb-1">Important Notes</p>
+                  <ul className="list-disc list-inside space-y-1 text-amber-700">
+                    <li>Export creates a backup of your entire database</li>
+                    <li>Import replaces your current database completely</li>
+                    <li>All existing data will be lost on import</li>
+                    <li>Use export before importing to preserve current data</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+            <div className="flex gap-3">
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={Download}
+                onClick={handleExportDatabase}
+                disabled={exporting}
+                className="flex-1"
+              >
+                {exporting ? 'Exporting...' : 'Export Database'}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={Upload}
+                onClick={() => setShowImportConfirm(true)}
+                disabled={importing}
+                className="flex-1"
+              >
+                {importing ? 'Importing...' : 'Import Database'}
+              </Button>
+            </div>
+          </div>
+        </Section>
+      </div>
+
+      <Modal isOpen={showCatModal} onClose={() => { setShowCatModal(false); setEditCat(null) }} title={editCat ? t('settings.editCategory') : t('settings.addCategory')} size="sm"
+        footer={<><Button variant="secondary" onClick={() => { setShowCatModal(false); setEditCat(null) }}>{t('common.cancel')}</Button><Button onClick={handleSaveCat}>{editCat ? t('common.save') : t('common.add')}</Button></>}
+      >
+        <div className="space-y-4">
+          <Input label={`${t('settings.categoryName')} *`} placeholder={t('settings.categoryNamePlaceholder')} value={catForm.name} onChange={e=>setCatForm(f=>({...f,name:e.target.value}))} />
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1.5">{t('settings.iconEmoji')}</label>
+            <div className="flex items-center gap-3">
+              <input className="w-full px-3 py-2.5 text-sm bg-gray-50 border border-gray-200 rounded-lg focus:border-amber-500 outline-none" placeholder={t('settings.iconPlaceholder')} value={catForm.icon} onChange={e=>setCatForm(f=>({...f,icon:e.target.value}))} />
+              <span className="text-3xl">{catForm.icon}</span>
+            </div>
+          </div>
+          <Input label={t('settings.sortOrder')} type="number" min="0" placeholder={t('settings.sortOrderPlaceholder')} value={catForm.sort_order} onChange={e=>setCatForm(f=>({...f,sort_order:e.target.value}))} />
+        </div>
+      </Modal>
+
+      <ConfirmDialog isOpen={!!deleteCat} onClose={() => setDeleteCat(null)} onConfirm={handleDeleteCat} loading={deleting}
+        title={t('settings.deleteCategory')} message={t('settings.deleteCategoryConfirm').replace('{categoryName}', deleteCat?.name)}
+      />
+
+      <ConfirmDialog
+        isOpen={showImportConfirm}
+        onClose={() => setShowImportConfirm(false)}
+        onConfirm={handleImportDatabase}
+        loading={importing}
+        title="Import Database"
+        message="This will replace your entire database with the imported file. All existing data (orders, inventory, settings, users) will be lost. Are you sure you want to continue?"
+        confirmText="Yes, Import"
+        cancelText="Cancel"
+      />
+    </div>
+  )
+}

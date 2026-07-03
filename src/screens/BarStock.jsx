@@ -1,0 +1,517 @@
+import React, { useState, useEffect, useCallback } from 'react'
+import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight } from 'lucide-react'
+import { TopBar } from '../components/TopBar'
+import { Button } from '../components/shared/Button'
+import { EmptyState } from '../components/EmptyState'
+import { Modal, ConfirmDialog } from '../components/Modal'
+import { Input, Select } from '../components/shared/Input'
+import { Badge } from '../components/shared/Badge'
+import { useToast } from '../components/Toast'
+import { useAuthStore } from '../store/authStore'
+import { useSettingsStore } from '../store/settingsStore'
+import { useT } from '../hooks/useT'
+
+function HealthBadge({ item }) {
+  if (item.current_stock <= 0) return <Badge variant="red">Out of Stock</Badge>
+  if (item.current_stock <= item.min_stock_level) return <Badge variant="red">Critical</Badge>
+  if (item.current_stock <= item.min_stock_level * 1.5) return <Badge variant="orange">Low Stock</Badge>
+  return <Badge variant="green">In Stock</Badge>
+}
+
+export function BarStock() {
+  const toast = useToast()
+  const t = useT()
+  const { user } = useAuthStore()
+  const currency = useSettingsStore(s => s.currency())
+  const [items, setItems] = useState([])
+  const [categories, setCategories] = useState([])
+  const [filter, setFilter] = useState('all')
+  const [loading, setLoading] = useState(true)
+  const [showAdd, setShowAdd] = useState(false)
+  const [editItem, setEditItem] = useState(null)
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [showAdjust, setShowAdjust] = useState(null)
+  const [showIssueModal, setShowIssueModal] = useState(null)
+  const [issueQty, setIssueQty] = useState('')
+  const [issueNotes, setIssueNotes] = useState('')
+  const [deleting, setDeleting] = useState(false)
+  const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', quantity: '', notes: '', supplier: '', invoice: '' })
+  const [form, setForm] = useState({ name: '', category: 'Whisky', current_stock: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', commission_type: 'fixed', commission_value: '' })
+  const [lastUpdated, setLastUpdated] = useState(Date.now())
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    const [inv, cats] = await Promise.all([
+      window.api.inventory.getAll('liquor'),
+      window.api.inventory.getCategories(),
+    ])
+    setItems(inv)
+    setCategories(['all', ...cats.filter(c => c !== 'General')])
+    setLoading(false)
+    setLastUpdated(Date.now())
+  }, [])
+
+  useEffect(() => { load() }, [load])
+
+  // Auto-refresh every 30 seconds
+  useEffect(() => {
+    let isMounted = true
+
+    const loadWithCheck = async () => {
+      setLoading(true)
+      const [inv, cats] = await Promise.all([
+        window.api.inventory.getAll('liquor'),
+        window.api.inventory.getCategories(),
+      ])
+      if (isMounted) {
+        setItems(inv)
+        setCategories(['all', ...cats.filter(c => c !== 'General')])
+        setLoading(false)
+        setLastUpdated(Date.now())
+      }
+    }
+
+    loadWithCheck()
+
+    const interval = setInterval(loadWithCheck, 15000)
+    return () => {
+      isMounted = false
+      clearInterval(interval)
+    }
+  }, [])
+
+  const handleSave = async () => {
+    if (!form.name.trim()) { toast.error('Brand name is required'); return }
+    const data = { 
+      ...form, 
+      current_stock: parseFloat(form.current_stock) || 0, 
+      min_stock_level: parseFloat(form.min_stock_level) || 0, 
+      cost_per_unit: parseFloat(form.cost_per_unit) || 0, 
+      bottle_size_ml: parseInt(form.bottle_size_ml) || 750,
+      commission_type: form.commission_type || 'fixed',
+      commission_value: parseFloat(form.commission_value) || 0,
+      is_liquor: true 
+    }
+    if (editItem) {
+      const r = await window.api.inventory.update(editItem.id, data)
+      if (!r.success) { toast.error(r.error); return }
+      toast.success('Item updated')
+    } else {
+      const r = await window.api.inventory.add(data)
+      if (!r.success) { toast.error(r.error); return }
+      toast.success('Item added')
+    }
+    setShowAdd(false); setEditItem(null)
+    setForm({ name: '', category: 'Whisky', current_stock: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', commission_type: 'fixed', commission_value: '' })
+    load()
+  }
+
+  const handleDelete = async () => {
+    setDeleting(true)
+    const r = await window.api.inventory.delete(deleteTarget.id)
+    setDeleting(false)
+    if (!r.success) { toast.error(r.error); return }
+    toast.success('Item deleted'); setDeleteTarget(null); load()
+  }
+
+  const handleAdjust = async () => {
+    if (!adjustForm.quantity) { toast.error('Quantity is required'); return }
+    let notes = adjustForm.notes || ''
+    if (adjustForm.movement_type === 'in' && (adjustForm.supplier || adjustForm.invoice)) {
+      const parts = []
+      if (adjustForm.supplier) parts.push(`Supplier: ${adjustForm.supplier}`)
+      if (adjustForm.invoice) parts.push(`Invoice: ${adjustForm.invoice}`)
+      if (parts.length > 0) notes = notes ? `${notes} | ${parts.join(', ')}` : parts.join(', ')
+    }
+    const r = await window.api.inventory.adjust({
+      inventory_item_id: showAdjust.id,
+      movement_type: adjustForm.movement_type,
+      quantity: parseFloat(adjustForm.quantity),
+      notes,
+      created_by: user?.id,
+    })
+    if (!r.success) { toast.error(r.error); return }
+    toast.success('Stock adjusted'); setShowAdjust(null)
+    setAdjustForm({ movement_type: 'in', quantity: '', notes: '', supplier: '', invoice: '' }); load()
+  }
+
+  const openEdit = (item) => {
+    setEditItem(item);
+    setForm({
+      name: item.name,
+      category: item.category,
+      current_stock: String(item.current_stock),
+      unit: item.unit,
+      min_stock_level: String(item.min_stock_level),
+      cost_per_unit: String(item.cost_per_unit || ''),
+      is_liquor: true,
+      bottle_size_ml: String(item.bottle_size_ml || 750),
+      commission_type: item.commission_type || 'fixed',
+      commission_value: String(item.commission_value || '')
+    });
+    setShowAdd(true)
+  }
+
+  const handleIssueToCounter = async () => {
+    const qty = parseFloat(issueQty)
+    if (!qty || qty <= 0) {
+      toast.error('Enter a valid quantity')
+      return
+    }
+    if (qty > showIssueModal.store_stock) {
+      toast.error(
+        `Cannot issue more than ${showIssueModal.store_stock.toFixed(2)} bottles from store`
+      )
+      return
+    }
+
+    const r = await window.api.inventory.issueToCounter({
+      inventory_item_id: showIssueModal.id,
+      quantity: qty,
+      notes: issueNotes || 'Issued to bar counter',
+      created_by: user?.id,
+    })
+
+    if (!r.success) {
+      toast.error(r.error)
+      return
+    }
+
+    toast.success(
+      `${qty} bottle(s) of ${showIssueModal.name} issued to counter`
+    )
+    setShowIssueModal(null)
+    setIssueQty('')
+    setIssueNotes('')
+    load()
+  }
+
+  const totalBottles = items.reduce((sum, i) => sum + (i.current_stock || 0), 0)
+  const totalValue = items.reduce((sum, i) => sum + ((i.current_stock || 0) * (i.cost_per_unit || 0)), 0)
+  const lowStockCount = items.filter(i => i.current_stock <= i.min_stock_level).length
+  const counterEmptyCount = items.filter(i => i.counter_stock <= 0).length
+
+  return (
+    <div className="flex flex-col h-full overflow-hidden">
+      <TopBar
+        title="Bar Stock"
+        subtitle="Liquor and drink inventory"
+        actions={
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 mr-2">
+              <div className={`w-2 h-2 rounded-full ${Date.now() - lastUpdated < 60000 ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+              <span className="text-xs text-gray-500">
+                {Math.floor((Date.now() - lastUpdated) / 1000)}s ago
+              </span>
+            </div>
+            <Button variant="secondary" size="sm" icon={RefreshCw} onClick={load}>Refresh</Button>
+            <Button size="sm" icon={Plus} onClick={() => { setEditItem(null); setShowAdd(true) }}>Add Item</Button>
+          </div>
+        }
+      />
+
+      {/* Summary Cards */}
+      <div className="px-6 py-3 bg-white border-b border-gray-200 grid grid-cols-4 gap-4">
+        <div className="bg-purple-50 border border-purple-200 rounded-xl p-3">
+          <div className="text-xs text-purple-600 font-medium">Total Bottles</div>
+          <div className="text-lg font-bold text-purple-900">{totalBottles.toFixed(2)}</div>
+        </div>
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
+          <div className="text-xs text-amber-600 font-medium">Estimated Value</div>
+          <div className="text-lg font-bold text-amber-900">{currency}{totalValue.toFixed(2)}</div>
+        </div>
+        <div className="bg-red-50 border border-red-200 rounded-xl p-3">
+          <div className="text-xs text-red-600 font-medium">Below Minimum</div>
+          <div className="text-lg font-bold text-red-900">{lowStockCount} items</div>
+        </div>
+        <div className={counterEmptyCount > 0 ? "bg-red-50 border border-red-200 rounded-xl p-3" : "bg-green-50 border border-green-200 rounded-xl p-3"}>
+          <div className={counterEmptyCount > 0 ? "text-xs text-red-600 font-medium" : "text-xs text-green-600 font-medium"}>Counter Empty</div>
+          <div className={counterEmptyCount > 0 ? "text-lg font-bold text-red-900" : "text-lg font-bold text-green-900"}>{counterEmptyCount} items</div>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="px-6 py-3 bg-white border-b border-gray-200 flex items-center gap-2 flex-wrap">
+        <button 
+          onClick={() => setFilter('all')}
+          className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter==='all' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
+        >All Liquor</button>
+        <button 
+          onClick={() => setFilter('low')}
+          className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter==='low' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
+        >Low Stock</button>
+        {categories.filter(c=>c!=='all').map(c => (
+          <button key={c} onClick={() => setFilter(c)}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter===c ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
+          >{c}</button>
+        ))}
+      </div>
+
+      <div className="flex-1 overflow-y-auto">
+        {loading ? (
+          <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
+        ) : items.length === 0 ? (
+          <div className="p-6">
+            <EmptyState icon={Wine} title="No liquor items" description="Add your first liquor item to start tracking bar stock" action={() => setShowAdd(true)} actionLabel="Add Item" actionIcon={Plus} />
+          </div>
+        ) : (
+          <table className="w-full">
+            <thead>
+              <tr className="bg-gray-50 border-b border-gray-200">
+                {['Brand Name','Category','Bottle Size','Store Stock','Counter Stock','Total','Min Stock Level','Health','Actions'].map(h => (
+                  <th key={h} className="text-left px-5 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-50">
+              {items.filter(i => filter === 'all' || (filter === 'low' ? i.current_stock <= i.min_stock_level : i.category === filter)).map(item => (
+                <tr key={item.id} className="hover:bg-gray-50 transition-colors group">
+                  <td className="px-5 py-3.5">
+                    <div className="flex items-center gap-2">
+                      <div className={`w-2 h-2 rounded-full flex-shrink-0 ${item.current_stock <= item.min_stock_level ? 'bg-red-500' : item.current_stock <= item.min_stock_level * 1.5 ? 'bg-orange-400' : 'bg-emerald-500'}`} />
+                      <div className="text-sm font-semibold text-gray-900">{item.name}</div>
+                    </div>
+                  </td>
+                  <td className="px-5 py-3.5 text-sm text-gray-600">{item.category}</td>
+                  <td className="px-5 py-3.5 text-sm text-gray-600">{item.bottle_size_ml}ml</td>
+                  <td className="px-5 py-3.5">
+                    <span style={{ fontFamily: 'monospace', fontWeight: '700', fontSize: '13px', color: '#111827' }}>
+                      {item.store_stock.toFixed(2)}
+                    </span>
+                    <span style={{ fontSize: '10px', color: '#6b7280', marginLeft: '3px' }}>btl</span>
+                  </td>
+                  <td className="px-5 py-3.5">
+                    <span style={{ fontFamily: 'monospace', fontWeight: '700', fontSize: '13px', color: item.counter_stock <= 0 ? '#dc2626' : item.counter_stock <= item.min_stock_level ? '#d97706' : '#15803d' }}>
+                      {item.counter_stock.toFixed(2)}
+                    </span>
+                    <span style={{ fontSize: '10px', color: '#6b7280', marginLeft: '3px' }}>btl</span>
+                    {item.counter_stock <= 0 && (
+                      <span style={{ display: 'block', fontSize: '9px', fontWeight: '700', color: '#dc2626', marginTop: '1px' }}>COUNTER EMPTY</span>
+                    )}
+                  </td>
+                  <td className="px-5 py-3.5" style={{ fontSize: '12px', color: '#6b7280' }}>
+                    {item.current_stock.toFixed(2)}
+                  </td>
+                  <td className="px-5 py-3.5 text-sm text-gray-600">{item.min_stock_level}</td>
+                  <td className="px-5 py-3.5"><HealthBadge item={item} /></td>
+                  <td className="px-5 py-3.5">
+                    <div className="flex items-center gap-1">
+                      <button onClick={() => setShowIssueModal(item)} title="Issue to Counter" style={{ padding: '5px 7px', borderRadius: '7px', border: '1.5px solid #2563eb', background: '#eff6ff', color: '#1d4ed8', cursor: 'pointer', fontSize: '11px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '3px', marginRight: '4px' }}>
+                        <ArrowRight className="w-3.5 h-3.5" /> Issue
+                      </button>
+                      <button onClick={() => setShowAdjust(item)} className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors" title="Adjust Stock"><ArrowUpDown className="w-3.5 h-3.5" /></button>
+                      <button onClick={() => openEdit(item)} className="p-1.5 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors" title="Edit"><Edit2 className="w-3.5 h-3.5" /></button>
+                      <button onClick={() => setDeleteTarget(item)} className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors" title="Delete"><Trash2 className="w-3.5 h-3.5" /></button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* Add/Edit modal */}
+      <Modal isOpen={showAdd} onClose={() => { setShowAdd(false); setEditItem(null) }} title={editItem ? 'Edit Liquor Item' : 'Add Liquor Item'} size="3xl"
+        footer={<><Button variant="secondary" onClick={() => { setShowAdd(false); setEditItem(null) }}>Cancel</Button><Button onClick={handleSave}>{editItem ? 'Save' : 'Add Item'}</Button></>}
+      >
+        <div className="grid grid-cols-2 gap-4">
+          <div className="col-span-2"><Input label="Brand Name *" placeholder="e.g., Johnnie Walker Black Label" value={form.name} onChange={e => setForm(f=>({...f,name:e.target.value}))} /></div>
+          <Input label="Category" placeholder="e.g., Whisky" value={form.category} onChange={e => setForm(f=>({...f,category:e.target.value}))} />
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1.5">Bottle Size (ml) *</label>
+            <div className="flex gap-2 mb-2">
+              {[90, 180, 375, 750, 1000, 1500].map(size => (
+                <button key={size} onClick={() => setForm(f=>({...f,bottle_size_ml:String(size)}))} 
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${form.bottle_size_ml === String(size) ? 'bg-purple-500 text-white border-purple-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
+                  {size}ml
+                </button>
+              ))}
+            </div>
+            <Input type="number" placeholder="Or enter custom size" value={form.bottle_size_ml} onChange={e => setForm(f=>({...f,bottle_size_ml:e.target.value}))} />
+          </div>
+          <Input label="Opening Stock (Bottles)" type="number" min="0" step="0.01" placeholder="0.00" value={form.current_stock} onChange={e => setForm(f=>({...f,current_stock:e.target.value}))} />
+          <Input label="Min Stock Level (Bottles)" type="number" min="0" step="0.01" placeholder="0.00" value={form.min_stock_level} onChange={e => setForm(f=>({...f,min_stock_level:e.target.value}))} />
+          <Input label="Cost Price per Bottle (₹)" type="number" min="0" step="0.01" placeholder="0.00" value={form.cost_per_unit} onChange={e => setForm(f=>({...f,cost_per_unit:e.target.value}))} />
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1.5">Commission Type</label>
+            <div className="flex gap-2">
+              <button 
+                onClick={() => setForm(f=>({...f,commission_type:'fixed'}))} 
+                className={`flex-1 px-3 py-2 text-xs font-semibold rounded-lg border transition-all ${form.commission_type === 'fixed' ? 'bg-purple-500 text-white border-purple-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
+              >
+                Fixed ₹
+              </button>
+              <button 
+                onClick={() => setForm(f=>({...f,commission_type:'percent'}))} 
+                className={`flex-1 px-3 py-2 text-xs font-semibold rounded-lg border transition-all ${form.commission_type === 'percent' ? 'bg-purple-500 text-white border-purple-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
+              >
+                Percentage %
+              </button>
+            </div>
+          </div>
+          <Input 
+            label={form.commission_type === 'fixed' ? 'Commission per Bottle (₹)' : 'Commission (%)'} 
+            type="number" 
+            min="0" 
+            step="0.01" 
+            placeholder="0.00" 
+            value={form.commission_value} 
+            onChange={e => setForm(f=>({...f,commission_value:e.target.value}))} 
+          />
+          {form.cost_per_unit && form.bottle_size_ml && form.commission_value && (
+            <div className="bg-purple-50 border border-purple-200 rounded-xl p-3">
+              <div className="text-xs font-semibold text-purple-700 mb-2">Preview selling prices:</div>
+              {[30, 60, 90, 180].map(peg => {
+                const costPerMl = parseFloat(form.cost_per_unit) / parseInt(form.bottle_size_ml)
+                const pegCost = costPerMl * peg
+                let sellingPrice
+                if (form.commission_type === 'percent') {
+                  sellingPrice = pegCost * (1 + parseFloat(form.commission_value) / 100)
+                } else {
+                  const commissionPerMl = parseFloat(form.commission_value) / parseInt(form.bottle_size_ml)
+                  const pegCommission = commissionPerMl * peg
+                  sellingPrice = pegCost + pegCommission
+                }
+                return (
+                  <div key={peg} className="flex justify-between text-xs py-1">
+                    <span className="text-purple-600">{peg}ml:</span>
+                    <span className="font-bold text-purple-900">₹{Math.round(sellingPrice)}</span>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+          <div className="flex flex-col gap-1.5">
+            <label className="text-sm font-semibold text-gray-700">Liquor Item</label>
+            <label className="flex items-center gap-2 cursor-pointer mt-1">
+              <input type="checkbox" checked={form.is_liquor} disabled className="w-4 h-4 accent-purple-500" />
+              <span className="text-sm text-gray-700">This is a liquor item (locked)</span>
+            </label>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Adjust Stock modal */}
+      <Modal isOpen={!!showAdjust} onClose={() => setShowAdjust(null)} title={`Adjust Stock — ${showAdjust?.name}`} size="sm"
+        footer={<><Button variant="secondary" onClick={() => setShowAdjust(null)}>Cancel</Button><Button onClick={handleAdjust}>Apply Adjustment</Button></>}
+      >
+        <div className="space-y-4">
+          <div className="bg-gray-50 rounded-xl p-3 text-sm">
+            Current Stock: <span className="font-bold">{showAdjust?.current_stock?.toFixed(2) || 0} bottles</span>
+          </div>
+          <Select label="Movement Type" value={adjustForm.movement_type} onChange={e => setAdjustForm(f=>({...f,movement_type:e.target.value}))}>
+            <option value="in">Stock In (bottles received)</option>
+            <option value="out">Stock Out (manual removal)</option>
+            <option value="adjustment">Set Exact Count</option>
+          </Select>
+          <Input label="Quantity (Bottles)" type="number" min="0" step="0.01" placeholder="0.00" value={adjustForm.quantity} onChange={e => setAdjustForm(f=>({...f,quantity:e.target.value}))} />
+          {adjustForm.movement_type === 'in' && (
+            <>
+              <Input label="Supplier (optional)" placeholder="Supplier name" value={adjustForm.supplier} onChange={e => setAdjustForm(f=>({...f,supplier:e.target.value}))} />
+              <Input label="Invoice Number (optional)" placeholder="Invoice #" value={adjustForm.invoice} onChange={e => setAdjustForm(f=>({...f,invoice:e.target.value}))} />
+            </>
+          )}
+          <Input label="Notes" placeholder="Reason for adjustment" value={adjustForm.notes} onChange={e => setAdjustForm(f=>({...f,notes:e.target.value}))} />
+        </div>
+      </Modal>
+
+      {/* Issue to Counter modal */}
+      {showIssueModal && (
+        <Modal
+          isOpen={!!showIssueModal}
+          onClose={() => {
+            setShowIssueModal(null)
+            setIssueQty('')
+            setIssueNotes('')
+          }}
+          title={`Issue to Counter — ${showIssueModal.name}`}
+          size="sm"
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setShowIssueModal(null)}>Cancel</Button>
+              <Button onClick={handleIssueToCounter}>Issue to Counter</Button>
+            </>
+          }
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div style={{
+              background: '#eff6ff',
+              border: '1.5px solid #2563eb',
+              borderRadius: '8px',
+              padding: '10px 12px',
+              fontSize: '12px',
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                <span style={{ color: '#6b7280' }}>Store stock:</span>
+                <span style={{ fontWeight: '700', color: '#111827' }}>
+                  {showIssueModal.store_stock.toFixed(2)} bottles
+                </span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#6b7280' }}>Counter stock:</span>
+                <span style={{ fontWeight: '700', color: '#111827' }}>
+                  {showIssueModal.counter_stock.toFixed(2)} bottles
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label style={{
+                display: 'block', fontSize: '12px',
+                fontWeight: '600', color: '#374151', marginBottom: '6px'
+              }}>
+                Bottles to issue to counter *
+              </label>
+              <input
+                type="number"
+                min="0.5"
+                step="0.5"
+                max={showIssueModal.store_stock}
+                placeholder="e.g. 6"
+                value={issueQty}
+                onChange={e => setIssueQty(e.target.value)}
+                style={{
+                  width: '100%', padding: '9px 12px',
+                  border: '1.5px solid #e5e7eb', borderRadius: '8px',
+                  fontSize: '14px', fontFamily: 'inherit', outline: 'none',
+                }}
+                autoFocus
+              />
+              {parseFloat(issueQty) > showIssueModal.store_stock && (
+                <p style={{ fontSize: '11px', color: '#dc2626', marginTop: '4px' }}>
+                  ⚠️ Cannot exceed store stock of{' '}
+                  {showIssueModal.store_stock.toFixed(2)} bottles
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label style={{
+                display: 'block', fontSize: '12px',
+                fontWeight: '600', color: '#374151', marginBottom: '6px'
+              }}>
+                Notes (optional)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Evening shift issue"
+                value={issueNotes}
+                onChange={e => setIssueNotes(e.target.value)}
+                style={{
+                  width: '100%', padding: '9px 12px',
+                  border: '1.5px solid #e5e7eb', borderRadius: '8px',
+                  fontSize: '13px', fontFamily: 'inherit', outline: 'none',
+                }}
+              />
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      <ConfirmDialog isOpen={!!deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={handleDelete} loading={deleting}
+        title="Delete Liquor Item" message={`Are you sure you want to delete "${deleteTarget?.name}"? This action cannot be undone.`}
+      />
+    </div>
+  )
+}

@@ -1,0 +1,505 @@
+// database/db.js
+const path = require('path');
+const fs = require('fs');
+const { app } = require('electron');
+const initSqlJs = require('sql.js');
+
+// Resolve schema path based on environment
+// In dev mode, use __dirname. In production, use process.resourcesPath
+const isDev = process.env.NODE_ENV !== 'production';
+const databasePath = isDev ? __dirname : path.join(process.resourcesPath, 'database');
+const { SCHEMA } = require(path.join(databasePath, 'schema'));
+
+let db = null;
+let SQL = null;
+
+function getDbPath() {
+  const fs = require('fs')
+  const userDataPath = path.join(
+    app.getPath('appData'),
+    'samindra'
+  )
+  if (!fs.existsSync(userDataPath)) {
+    fs.mkdirSync(userDataPath, { recursive: true })
+  }
+  return path.join(userDataPath, 'samindra.db')
+}
+
+function getDatabasePath() {
+  // In production, database code is in resources/database
+  // In development, it's in the project directory
+  if (process.resourcesPath) {
+    return path.join(process.resourcesPath, 'database')
+  }
+  return path.join(__dirname, '..')
+}
+
+function getDb() {
+  if (!db) {
+    throw new Error('Database not initialized. Call initDb() first.');
+  }
+  return db;
+}
+
+function runAutoSeed() {
+  // Only seed if menu is completely empty
+  const menuCount = db.prepare(
+    'SELECT COUNT(*) as c FROM menu_items'
+  ).getAsObject({}).c
+
+  const alreadySeeded = db.prepare(
+    "SELECT value FROM settings WHERE key='auto_seeded'"
+  ).getAsObject({})?.value
+
+  if (menuCount > 0 || alreadySeeded === 'true') {
+    console.log('Auto-seed: already seeded, skipping')
+    return
+  }
+
+  console.log('Auto-seed: fresh database detected, seeding...')
+
+  try {
+    // STEP 1 — Insert categories
+    db.run(
+      "INSERT INTO categories (name, icon, sort_order) VALUES ('Starters', '🍢', 1)"
+    )
+    db.run(
+      "INSERT INTO categories (name, icon, sort_order) VALUES ('Main Course', '🍛', 2)"
+    )
+    db.run(
+      "INSERT INTO categories (name, icon, sort_order) VALUES ('Liquor', '🥃', 3)"
+    )
+
+    console.log('Auto-seed: inserted 3 categories')
+
+    // Get category IDs
+    const startersId = db.prepare(
+      "SELECT id FROM categories WHERE name='Starters'"
+    ).getAsObject({}).id
+
+    const mainId = db.prepare(
+      "SELECT id FROM categories WHERE name='Main Course'"
+    ).getAsObject({}).id
+
+    const liquorCatId = db.prepare(
+      "SELECT id FROM categories WHERE name='Liquor'"
+    ).getAsObject({}).id
+
+    if (!startersId || !mainId || !liquorCatId) {
+      console.error('Auto-seed: failed to get category IDs')
+      return
+    }
+
+    // STEP 2 — Insert starter items
+    const starters = [
+      ['Matki Fry', 100],
+      ['Chana Fry', 100],
+      ['Chana Garlic', 120],
+      ['Masala Papad', 40],
+      ['Roast Papad', 20],
+      ['Fry Papad', 30],
+      ['Chicken Fry', 150],
+      ['Chicken Roast', 150],
+    ]
+
+    for (const [name, price] of starters) {
+      db.run(
+        `INSERT INTO menu_items (category_id, name, price, is_available) VALUES (${startersId}, '${name}', ${price}, 1)`
+      )
+    }
+
+    console.log('Auto-seed: inserted 8 starter items')
+
+    // STEP 3 — Insert main course items
+    const mainCourse = [
+      ['Methi Masala', 120],
+      ['Baigan Masala', 120],
+      ['Dal Tadka', 130],
+      ['Dal Fry', 120],
+      ['Paneer Masala', 180],
+      ['Kaju Kari', 180],
+      ['Shev Bhaji', 120],
+      ['Chicken per plate', 180],
+      ['Chicken Handi Half', 500],
+      ['Chicken Handi Full', 1000],
+      ['Andakari', 150],
+    ]
+
+    for (const [name, price] of mainCourse) {
+      db.run(
+        `INSERT INTO menu_items (category_id, name, price, is_available) VALUES (${mainId}, '${name}', ${price}, 1)`
+      )
+    }
+
+    console.log('Auto-seed: inserted 11 main course items')
+
+    // STEP 4 — Insert liquor brands in inventory
+    const liquorBrands = [
+      { name: 'Royal Stag', category: 'Whisky',
+        bottle_size_ml: 750, price_90ml: 250 },
+      { name: 'Imperial Blue', category: 'Whisky',
+        bottle_size_ml: 750, price_90ml: 220 },
+      { name: 'Royal Green', category: 'Whisky',
+        bottle_size_ml: 750, price_90ml: 260 },
+      { name: 'Royal Barrel', category: 'Whisky',
+        bottle_size_ml: 750, price_90ml: 200 },
+      { name: 'Royal Challengers', category: 'Whisky',
+        bottle_size_ml: 750, price_90ml: 180 },
+      { name: 'Old Monk', category: 'Rum',
+        bottle_size_ml: 750, price_90ml: 150 },
+      { name: 'McDowells', category: 'Whisky',
+        bottle_size_ml: 750, price_90ml: 170 },
+      { name: 'After Dark', category: 'Whisky',
+        bottle_size_ml: 750, price_90ml: 160 },
+      { name: 'Black Bacardi', category: 'Rum',
+        bottle_size_ml: 750, price_90ml: 200 },
+      { name: 'Blenders Pride', category: 'Whisky',
+        bottle_size_ml: 750, price_90ml: 350 },
+      { name: 'Blenders Reserve', category: 'Whisky',
+        bottle_size_ml: 750, price_90ml: 400 },
+    ]
+
+    for (const brand of liquorBrands) {
+      db.run(`
+        INSERT INTO inventory_items
+          (name, category, current_stock, store_stock,
+           counter_stock, unit, min_stock_level,
+           cost_per_unit, is_liquor, bottle_size_ml,
+           commission_type, commission_value)
+        VALUES
+          ('${brand.name}', '${brand.category}',
+           0, 0, 0, 'bottles', 2, 0, 1,
+           ${brand.bottle_size_ml}, 'fixed', 0)
+      `)
+    }
+
+    console.log('Auto-seed: inserted 11 liquor brands')
+
+    // STEP 5 — Insert liquor menu items (4 sizes per brand)
+    // Peg sizes and price multipliers
+    const pegSizes = [
+      { ml: 90,  multiplier: 1.0 },
+      { ml: 180, multiplier: 1.9 },
+      { ml: 375, multiplier: 3.8 },
+      { ml: 750, multiplier: 7.2 },
+    ]
+
+    for (const brand of liquorBrands) {
+      // Get inventory item ID
+      const invItem = db.prepare(
+        `SELECT id FROM inventory_items WHERE name='${brand.name}' AND is_liquor=1 LIMIT 1`
+      ).getAsObject({})
+
+      if (!invItem?.id) continue
+
+      for (const peg of pegSizes) {
+        const price = Math.round(
+          brand.price_90ml * peg.multiplier / 10
+        ) * 10
+
+        db.run(`
+          INSERT INTO menu_items
+            (category_id, name, price, is_available,
+             inventory_item_id, peg_size_ml)
+          VALUES
+            (${liquorCatId},
+             '${brand.name} ${peg.ml}ml',
+             ${price}, 1,
+             ${invItem.id}, ${peg.ml})
+        `)
+      }
+    }
+
+    console.log('Auto-seed: inserted 44 liquor menu items')
+
+    // STEP 6 — Mark as seeded
+    db.run(
+      "INSERT OR REPLACE INTO settings (key, value) VALUES ('auto_seeded', 'true')"
+    )
+    db.run(
+      "INSERT OR REPLACE INTO settings (key, value) VALUES ('menu_seeded', 'true')"
+    )
+    db.run(
+      "INSERT OR REPLACE INTO settings (key, value) VALUES ('liquor_seeded', 'true')"
+    )
+    db.run(
+      "INSERT OR REPLACE INTO settings (key, value) VALUES ('liquor_sizes_seeded', 'true')"
+    )
+    db.run(
+      "INSERT OR REPLACE INTO settings (key, value) VALUES ('commission_seeded', 'true')"
+    )
+
+    // Save database
+    saveDb()
+
+    console.log('Auto-seed: complete — 3 categories, 63 menu items, 11 liquor brands')
+
+  } catch (e) {
+    console.error('Auto-seed failed:', e.message)
+    // Do not throw — app should still work even if seed fails
+  }
+}
+
+async function initDb() {
+  const dbPath = getDbPath();
+  
+  // Initialize sql.js
+  SQL = await initSqlJs();
+  
+  // Load existing database or create new one
+  let dbBuffer;
+  if (fs.existsSync(dbPath)) {
+    dbBuffer = fs.readFileSync(dbPath);
+    db = new SQL.Database(dbBuffer);
+  } else {
+    db = new SQL.Database();
+  }
+
+  // Enable foreign key enforcement
+  db.run('PRAGMA foreign_keys = ON');
+
+  // Run schema
+  db.run(SCHEMA);
+
+  // Migration: Add pin column to users table if not exists
+  try {
+    db.run("ALTER TABLE users ADD COLUMN pin TEXT");
+  } catch (e) {
+    // Column already exists, ignore error
+  }
+
+  // Migration: Add inventory_item_id and peg_size_ml to menu_items table
+  try {
+    db.run("ALTER TABLE menu_items ADD COLUMN inventory_item_id INTEGER REFERENCES inventory_items(id) ON DELETE SET NULL");
+  } catch (e) {
+    // Column already exists, ignore error
+  }
+  try {
+    db.run("ALTER TABLE menu_items ADD COLUMN peg_size_ml INTEGER DEFAULT NULL");
+  } catch (e) {
+    // Column already exists, ignore error
+  }
+
+  // Migration: Add food/liquor split columns to bills table
+  try {
+    db.run("ALTER TABLE bills ADD COLUMN food_subtotal REAL NOT NULL DEFAULT 0");
+  } catch (e) {
+    // Column already exists, ignore error
+  }
+  try {
+    db.run("ALTER TABLE bills ADD COLUMN liquor_subtotal REAL NOT NULL DEFAULT 0");
+  } catch (e) {
+    // Column already exists, ignore error
+  }
+  try {
+    db.run("ALTER TABLE bills ADD COLUMN food_gst_percent REAL NOT NULL DEFAULT 5");
+  } catch (e) {
+    // Column already exists, ignore error
+  }
+  try {
+    db.run("ALTER TABLE bills ADD COLUMN food_gst_amount REAL NOT NULL DEFAULT 0");
+  } catch (e) {
+    // Column already exists, ignore error
+  }
+  try {
+    db.run("ALTER TABLE bills ADD COLUMN liquor_excise_percent REAL NOT NULL DEFAULT 0");
+  } catch (e) {
+    // Column already exists, ignore error
+  }
+  try {
+    db.run("ALTER TABLE bills ADD COLUMN liquor_excise_amount REAL NOT NULL DEFAULT 0");
+  } catch (e) {
+    // Column already exists, ignore error
+  }
+
+  // Migration: Add commission fields to inventory_items table
+  try {
+    db.run("ALTER TABLE inventory_items ADD COLUMN commission_type TEXT DEFAULT 'fixed'");
+  } catch (e) {
+    // Column already exists, ignore error
+  }
+  try {
+    db.run("ALTER TABLE inventory_items ADD COLUMN commission_value REAL DEFAULT 0");
+  } catch (e) {
+    // Column already exists, ignore error
+  }
+
+  // Migration: Add cash reconciliation columns to shifts table
+  try {
+    db.run("ALTER TABLE shifts ADD COLUMN expected_closing_cash REAL DEFAULT 0");
+  } catch (e) {
+    // Column already exists, ignore error
+  }
+  try {
+    db.run("ALTER TABLE shifts ADD COLUMN cash_variance REAL DEFAULT 0");
+  } catch (e) {
+    // Column already exists, ignore error
+  }
+  try {
+    db.run("ALTER TABLE shifts ADD COLUMN shift_notes TEXT DEFAULT ''");
+  } catch (e) {
+    // Column already exists, ignore error
+  }
+
+  // Migration: Add barcode column to menu_items table
+  try {
+    db.run("ALTER TABLE menu_items ADD COLUMN barcode TEXT DEFAULT NULL");
+  } catch (e) {
+    // Column already exists, ignore error
+  }
+
+  // Migration: Add barcode column to inventory_items table
+  try {
+    db.run("ALTER TABLE inventory_items ADD COLUMN barcode TEXT DEFAULT NULL");
+  } catch (e) {
+    // Column already exists, ignore error
+  }
+
+  // Migration: Add khata columns to bills table
+  const billKhataColumns = [
+    ['khata_customer_name', 'TEXT DEFAULT NULL'],
+    ['khata_status', 'TEXT DEFAULT NULL'],
+    ['collected_at', 'TEXT DEFAULT NULL'],
+    ['collected_by', 'INTEGER DEFAULT NULL'],
+    ['collection_method', 'TEXT DEFAULT NULL'],
+  ]
+
+  for (const [col, def] of billKhataColumns) {
+    try {
+      db.run(`ALTER TABLE bills ADD COLUMN ${col} ${def}`)
+      console.log(`Migration: added ${col} to bills`)
+    } catch (e) {
+      console.log(`Migration ${col} skipped:`, e.message)
+    }
+  }
+
+  // Migration: Add store_stock column to inventory_items table
+  try {
+    db.run('ALTER TABLE inventory_items ADD COLUMN store_stock REAL NOT NULL DEFAULT 0')
+    // Migrate existing current_stock to store_stock
+    db.run('UPDATE inventory_items SET store_stock = current_stock WHERE store_stock = 0')
+    console.log('Migration: added store_stock to inventory_items, migrated from current_stock')
+  } catch (e) {
+    console.log('Migration store_stock skipped:', e.message)
+  }
+
+  // Migration: Add counter_stock column to inventory_items table
+  try {
+    db.run('ALTER TABLE inventory_items ADD COLUMN counter_stock REAL NOT NULL DEFAULT 0')
+    console.log('Migration: added counter_stock to inventory_items')
+  } catch (e) {
+    console.log('Migration counter_stock skipped:', e.message)
+  }
+
+  // Insert default settings if not present
+  const settingsStmt = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
+  const defaults = [
+    ['restaurant_name', 'Samindra Bar & Restaurant'],
+    ['restaurant_address', ''],
+    ['restaurant_phone', ''],
+    ['restaurant_email', ''],
+    ['restaurant_gstin', ''],
+    ['food_gst_percent', '5'],
+    ['liquor_gst_percent', '28'],
+    ['currency_symbol', '₹'],
+    ['bill_prefix', 'BILL'],
+    ['bill_starting_number', '1'],
+    ['service_charge_enabled', 'false'],
+    ['service_charge_percent', '10'],
+    ['thermal_printer_name', ''],
+    ['thermal_paper_size', '80mm'],
+    ['thermal_copies', '1'],
+    ['thermal_auto_print', 'false'],
+    ['opening_time', '10:00'],
+    ['closing_time', '23:00'],
+    ['last_restaurant_name', ''],
+    ['last_restaurant_logo', '🍷'],
+    ['session_timeout_hours', '12'],
+    ['require_pin_on_resume', 'false'],
+    ['lock_screen_after_idle', 'false'],
+    ['owner_autologin_enabled', 'true'],
+    ['setup_complete', 'false'],
+    ['excise_licence_number', ''],
+    ['excise_licence_type', 'FL-III'],
+    ['excise_district', 'Jalna'],
+    ['excise_capacity', ''],
+  ];
+  
+  for (const [key, value] of defaults) {
+    settingsStmt.run([key, value]);
+  }
+  settingsStmt.free();
+  
+  // Seed default 10 tables if none exist
+  try {
+    const tableCountStmt = db.prepare("SELECT COUNT(*) as count FROM tables");
+    let countResult = null;
+    if (tableCountStmt.step()) {
+      countResult = tableCountStmt.getAsObject();
+    }
+    tableCountStmt.free();
+    
+    if (!countResult || countResult.count === 0) {
+      const tableStmt = db.prepare('INSERT OR IGNORE INTO tables (table_number, capacity, floor_name, status) VALUES (?, ?, ?, ?)');
+      const defaultTables = [
+        ['T-01', 2, 'Ground Floor', 'available'],
+        ['T-02', 2, 'Ground Floor', 'available'],
+        ['T-03', 2, 'Ground Floor', 'available'],
+        ['T-04', 4, 'Ground Floor', 'available'],
+        ['T-05', 4, 'Ground Floor', 'available'],
+        ['T-06', 4, 'Ground Floor', 'available'],
+        ['T-07', 4, 'Ground Floor', 'available'],
+        ['T-08', 6, 'Ground Floor', 'available'],
+        ['T-09', 6, 'Ground Floor', 'available'],
+        ['T-10', 8, 'Ground Floor', 'available'],
+      ];
+      for (const table of defaultTables) {
+        tableStmt.run(table);
+      }
+      tableStmt.free();
+      saveDb();
+      console.log('Seeded 10 default tables');
+    }
+  } catch (e) {
+    console.error('Error seeding default tables:', e);
+  }
+
+  // Auto-seed on first launch if DB is empty
+  runAutoSeed()
+  
+  // Save database to file
+  saveDb();
+  
+  console.log('DB initialized at:', dbPath);
+  return db;
+}
+
+function saveDb() {
+  if (db) {
+    const dbPath = getDbPath();
+    const data = db.export();
+    const buffer = Buffer.from(data);
+    fs.writeFileSync(dbPath, buffer);
+  }
+}
+
+function closeDb() {
+  if (db) {
+    saveDb();
+    db.close();
+    db = null;
+  }
+}
+
+function reloadDb() {
+  if (db) {
+    db.close();
+  }
+  return initDb();
+}
+
+function getDbFilePath() {
+  return getDbPath();
+}
+
+module.exports = { initDb, getDb, closeDb, reloadDb, getDbFilePath, saveDb, getDbPath };

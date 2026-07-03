@@ -1,0 +1,71 @@
+// electron/ipc/help.js
+const { ipcMain, app } = require('electron');
+const { getDb, getDbPath } = require('../../database/db');
+const fs = require('fs');
+const path = require('path');
+
+function registerHelpHandlers() {
+  // Get about information
+  ipcMain.handle('help:getAboutInfo', () => {
+    const packageJson = require('../../package.json');
+    const dbPath = getDbPath();
+    const dbSize = fs.existsSync(dbPath) ? fs.statSync(dbPath).size : 0;
+    
+    return {
+      name: 'Samindra POS',
+      version: packageJson.version,
+      description: packageJson.description,
+      author: packageJson.author,
+      company: 'Mentark Tech Private Limited',
+      supportPhone: '9307614309',
+      supportContact: 'Ravi Chavan',
+      supportHours: '9 AM - 10 PM',
+      license: 'Custom license with annual maintenance ₹4,000 INR',
+      dbPath: dbPath,
+      dbSize: dbSize
+    };
+  });
+
+  // Get support information
+  ipcMain.handle('help:getSupportInfo', () => {
+    return {
+      phone: '9307614309',
+      contact: 'Ravi Chavan',
+      hours: '9 AM - 10 PM',
+      email: 'support@mentarktech.com',
+      whatsapp: '9307614309',
+      company: 'Mentark Tech Private Limited'
+    };
+  });
+
+  // Get diagnostics
+  ipcMain.handle('help:getDiagnostics', () => {
+    const dbPath = getDbPath();
+    const dbSize = fs.existsSync(dbPath) ? fs.statSync(dbPath).size : 0;
+    const os = require('os');
+    
+    return {
+      os: {
+        platform: os.platform(),
+        release: os.release(),
+        arch: os.arch()
+      },
+      database: {
+        path: dbPath,
+        size: dbSize,
+        exists: fs.existsSync(dbPath)
+      },
+      memory: {
+        total: os.totalmem(),
+        free: os.freemem()
+      },
+      app: {
+        version: require('../../package.json').version,
+        electronVersion: process.versions.electron,
+        nodeVersion: process.versions.node
+      }
+    };
+  });
+}
+
+module.exports = { registerHelpHandlers };

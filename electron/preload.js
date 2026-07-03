@@ -1,0 +1,196 @@
+// electron/preload.js
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('api', {
+  auth: {
+    isSetupComplete: () => ipcRenderer.invoke('auth:isSetupComplete'),
+    setup: (data) => ipcRenderer.invoke('auth:setup', data),
+    login: (data) => ipcRenderer.invoke('auth:login', data),
+    loginWithPin: (data) => ipcRenderer.invoke('auth:loginWithPin', data),
+    setPin: (data) => ipcRenderer.invoke('auth:setPin', data),
+    getActiveUsers: () => ipcRenderer.invoke('auth:getActiveUsers'),
+    checkSession: (data) => ipcRenderer.invoke('auth:checkSession', data),
+  },
+
+  menu: {
+    getCategories: () => ipcRenderer.invoke('menu:getCategories'),
+    addCategory: (data) => ipcRenderer.invoke('menu:addCategory', data),
+    updateCategory: (id, data) => ipcRenderer.invoke('menu:updateCategory', id, data),
+    deleteCategory: (id) => ipcRenderer.invoke('menu:deleteCategory', id),
+    getItems: (categoryId) => ipcRenderer.invoke('menu:getItems', categoryId),
+    addItem: (data) => ipcRenderer.invoke('menu:addItem', data),
+    updateItem: (id, data) => ipcRenderer.invoke('menu:updateItem', id, data),
+    deleteItem: (id) => ipcRenderer.invoke('menu:deleteItem', id),
+    toggleAvailable: (id) => ipcRenderer.invoke('menu:toggleAvailable', id),
+    calculatePrice: (data) => ipcRenderer.invoke('menu:calculatePrice', data),
+    findByBarcode: (barcode) => ipcRenderer.invoke('menu:findByBarcode', barcode),
+  },
+
+  tables: {
+    getAll: () => ipcRenderer.invoke('tables:getAll'),
+    add: (data) => ipcRenderer.invoke('tables:add', data),
+    update: (id, data) => ipcRenderer.invoke('tables:update', id, data),
+    delete: (id) => ipcRenderer.invoke('tables:delete', id),
+    setStatus: (id, status) => ipcRenderer.invoke('tables:setStatus', id, status),
+    getFloors: () => ipcRenderer.invoke('tables:getFloors'),
+  },
+
+  orders: {
+    create: (data) => ipcRenderer.invoke('orders:create', data),
+    getById: (id) => ipcRenderer.invoke('orders:getById', id),
+    getActiveByTable: (tableId) => ipcRenderer.invoke('orders:getActiveByTable', tableId),
+    addItems: (orderId, items) => ipcRenderer.invoke('orders:addItems', orderId, items),
+    updateItem: (itemId, data) => ipcRenderer.invoke('orders:updateItem', itemId, data),
+    removeItem: (itemId) => ipcRenderer.invoke('orders:removeItem', itemId),
+    hold: (orderId) => ipcRenderer.invoke('orders:hold', orderId),
+    cancel: (orderId) => ipcRenderer.invoke('orders:cancel', orderId),
+    getHeld: () => ipcRenderer.invoke('orders:getHeld'),
+  },
+
+  billing: {
+    generateBill: (data) => ipcRenderer.invoke('billing:generateBill', data),
+    completePayment: (billId) => ipcRenderer.invoke('billing:completePayment', billId),
+    getBill: (id) => ipcRenderer.invoke('billing:getBill', id),
+    getRecent: (limit) => ipcRenderer.invoke('billing:getRecent', limit),
+    getByDateRange: (start, end) => ipcRenderer.invoke('billing:getByDateRange', start, end),
+    getTodayStats: () => ipcRenderer.invoke('billing:getTodayStats'),
+    printBill: (billId) => ipcRenderer.invoke('billing:printBill', billId),
+    getPrinters: () => ipcRenderer.invoke('billing:getPrinters'),
+    getKhataBills: () => ipcRenderer.invoke('billing:getKhataBills'),
+    collectKhata: (billId, collectedBy, method) => ipcRenderer.invoke('billing:collectKhata', billId, collectedBy, method),
+    getKhataSummary: () => ipcRenderer.invoke('billing:getKhataSummary'),
+    getKitchenHistory: (date) => ipcRenderer.invoke('billing:getKitchenHistory', date),
+    getBarHistory: (date) => ipcRenderer.invoke('billing:getBarHistory', date),
+    getBilledOrder: (tableId) => ipcRenderer.invoke('billing:getBilledOrder', tableId),
+    getTableKhata: (tableId) => ipcRenderer.invoke('billing:getTableKhata', tableId),
+  },
+
+  kot: {
+    create: (data) => ipcRenderer.invoke('kot:create', data),
+    getAll: (status, dateFilter) => ipcRenderer.invoke('kot:getAll', status, dateFilter),
+    updateStatus: (id, status) => ipcRenderer.invoke('kot:updateStatus', id, status),
+    getPendingCount: () => ipcRenderer.invoke('kot:getPendingCount'),
+  },
+
+  bar: {
+    create: (data) => ipcRenderer.invoke('bar:create', data),
+    getAll: (status, dateFilter) => ipcRenderer.invoke('bar:getAll', status, dateFilter),
+    updateStatus: (id, status) => ipcRenderer.invoke('bar:updateStatus', id, status),
+    getPendingCount: () => ipcRenderer.invoke('bar:getPendingCount'),
+    getBartenders: () => ipcRenderer.invoke('bar:getBartenders'),
+  },
+
+  inventory: {
+    getAll: (filter) => ipcRenderer.invoke('inventory:getAll', filter),
+    add: (data) => ipcRenderer.invoke('inventory:add', data),
+    update: (id, data) => ipcRenderer.invoke('inventory:update', id, data),
+    delete: (id) => ipcRenderer.invoke('inventory:delete', id),
+    adjust: (data) => ipcRenderer.invoke('inventory:adjust', data),
+    getMovements: (itemId, limit) => ipcRenderer.invoke('inventory:getMovements', itemId, limit),
+    getLowStockCount: () => ipcRenderer.invoke('inventory:getLowStockCount'),
+    getCategories: () => ipcRenderer.invoke('inventory:getCategories'),
+    issueToCounter: (data) => ipcRenderer.invoke('inventory:issueToCounter', data),
+    returnToStore: (data) => ipcRenderer.invoke('inventory:returnToStore', data),
+    getLowCounterStockCount: () => ipcRenderer.invoke('inventory:getLowCounterStockCount'),
+    getCounterStatus: () => ipcRenderer.invoke('inventory:getCounterStatus'),
+  },
+
+  purchases: {
+    getSuppliers: () => ipcRenderer.invoke('purchases:getSuppliers'),
+    addSupplier: (data) => ipcRenderer.invoke('purchases:addSupplier', data),
+    getAll: () => ipcRenderer.invoke('purchases:getAll'),
+    getById: (id) => ipcRenderer.invoke('purchases:getById', id),
+    create: (data) => ipcRenderer.invoke('purchases:create', data),
+    updateStatus: (id, status, userId) => ipcRenderer.invoke('purchases:updateStatus', id, status, userId),
+    delete: (id) => ipcRenderer.invoke('purchases:delete', id),
+  },
+
+  reports: {
+    dashboard: () => ipcRenderer.invoke('reports:dashboard'),
+    salesByDate: (start, end) => ipcRenderer.invoke('reports:salesByDate', start, end),
+    paymentMethods: (start, end) => ipcRenderer.invoke('reports:paymentMethods', start, end),
+    topProducts: (start, end, limit) => ipcRenderer.invoke('reports:topProducts', start, end, limit),
+    categoryRevenue: (start, end) => ipcRenderer.invoke('reports:categoryRevenue', start, end),
+    inventoryValue: () => ipcRenderer.invoke('reports:inventoryValue'),
+    exportCSV: (type, start, end) => ipcRenderer.invoke('reports:exportCSV', type, start, end),
+    liquorMargin: (start, end) => ipcRenderer.invoke('reports:liquorMargin', start, end),
+    endOfDay: (date) => ipcRenderer.invoke('reports:endOfDay', date),
+  },
+
+  users: {
+    getAll: () => ipcRenderer.invoke('users:getAll'),
+    add: (data) => ipcRenderer.invoke('users:add', data),
+    update: (id, data) => ipcRenderer.invoke('users:update', id, data),
+    toggleActive: (id) => ipcRenderer.invoke('users:toggleActive', id),
+    resetPassword: (id, pwd) => ipcRenderer.invoke('users:resetPassword', id, pwd),
+  },
+
+  settings: {
+    getAll: () => ipcRenderer.invoke('settings:getAll'),
+    get: (key) => ipcRenderer.invoke('settings:get', key),
+    set: (key, value) => ipcRenderer.invoke('settings:set', key, value),
+    setMany: (pairs) => ipcRenderer.invoke('settings:setMany', pairs),
+    exportDatabase: () => ipcRenderer.invoke('settings:exportDatabase'),
+    importDatabase: () => ipcRenderer.invoke('settings:importDatabase'),
+  },
+
+  backup: {
+    getInfo: () => ipcRenderer.invoke('backup:getInfo'),
+    create: () => ipcRenderer.invoke('backup:create'),
+    exportToFolder: () => ipcRenderer.invoke('backup:exportToFolder'),
+    restore: () => ipcRenderer.invoke('backup:restore'),
+    list: () => ipcRenderer.invoke('backup:list'),
+    deleteBackup: (path) => ipcRenderer.invoke('backup:deleteBackup', path),
+  },
+
+  shifts: {
+    getHistory: () => ipcRenderer.invoke('shifts:getHistory'),
+    getCurrent: () => ipcRenderer.invoke('shifts:getCurrent'),
+    open: (data) => ipcRenderer.invoke('shifts:open', data),
+    close: (id, data) => ipcRenderer.invoke('shifts:close', id, data),
+    getById: (id) => ipcRenderer.invoke('shifts:getById', id),
+    getStats: (id) => ipcRenderer.invoke('shifts:getStats', id),
+  },
+
+  excise: {
+    getDailyRegister: (date) => ipcRenderer.invoke('excise:getDailyRegister', date),
+    getMonthlyStatement: (year, month) => ipcRenderer.invoke('excise:getMonthlyStatement', year, month),
+    getDateRange: () => ipcRenderer.invoke('excise:getDateRange'),
+  },
+
+  help: {
+    getAboutInfo: () => ipcRenderer.invoke('help:getAboutInfo'),
+    getSupportInfo: () => ipcRenderer.invoke('help:getSupportInfo'),
+    getDiagnostics: () => ipcRenderer.invoke('help:getDiagnostics'),
+  },
+
+  license: {
+    getMachineId: () => ipcRenderer.invoke('license:getMachineId'),
+    getStatus: () => ipcRenderer.invoke('license:getStatus'),
+    activate: (key) => ipcRenderer.invoke('license:activate', key),
+  },
+
+  onWindowResumed: (callback) => {
+    ipcRenderer.on('window-resumed-after-minimize', (event, data) => callback(data));
+  },
+
+  onShowAboutDialog: (callback) => {
+    ipcRenderer.on('show-about-dialog', (event, data) => callback(data));
+  },
+
+  onShowUserGuide: (callback) => {
+    ipcRenderer.on('show-user-guide', (event, data) => callback(data));
+  },
+
+  onShowContactSupport: (callback) => {
+    ipcRenderer.on('show-contact-support', (event, data) => callback(data));
+  },
+
+  onShowDiagnostics: (callback) => {
+    ipcRenderer.on('show-diagnostics', (event, data) => callback(data));
+  },
+
+  onDatabaseRestored: (callback) => {
+    ipcRenderer.on('database-restored', () => callback());
+  },
+});

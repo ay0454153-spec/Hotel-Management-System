@@ -1,0 +1,267 @@
+import React, { useState, useEffect, useCallback } from 'react'
+import { UtensilsCrossed, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle } from 'lucide-react'
+import { TopBar } from '../components/TopBar'
+import { Button } from '../components/shared/Button'
+import { EmptyState } from '../components/EmptyState'
+import { Modal, ConfirmDialog } from '../components/Modal'
+import { Input, Select } from '../components/shared/Input'
+import { Badge } from '../components/shared/Badge'
+import { useToast } from '../components/Toast'
+import { useAuthStore } from '../store/authStore'
+import { useSettingsStore } from '../store/settingsStore'
+import { useT } from '../hooks/useT'
+
+function HealthBadge({ item }) {
+  if (item.current_stock <= 0) return <Badge variant="red">Out of Stock</Badge>
+  if (item.current_stock <= item.min_stock_level) return <Badge variant="red">Critical</Badge>
+  if (item.current_stock <= item.min_stock_level * 1.5) return <Badge variant="orange">Low Stock</Badge>
+  return <Badge variant="green">In Stock</Badge>
+}
+
+export function KitchenStock() {
+  const toast = useToast()
+  const t = useT()
+  const { user } = useAuthStore()
+  const currency = useSettingsStore(s => s.currency())
+  const [items, setItems] = useState([])
+  const [categories, setCategories] = useState([])
+  const [filter, setFilter] = useState('all')
+  const [loading, setLoading] = useState(true)
+  const [showAdd, setShowAdd] = useState(false)
+  const [editItem, setEditItem] = useState(null)
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [showAdjust, setShowAdjust] = useState(null)
+  const [deleting, setDeleting] = useState(false)
+  const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', quantity: '', notes: '' })
+  const [form, setForm] = useState({ name: '', category: 'Vegetables', current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false })
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    const [inv, cats] = await Promise.all([
+      window.api.inventory.getAll('kitchen'),
+      window.api.inventory.getCategories(),
+    ])
+    setItems(inv)
+    setCategories(['all', ...cats.filter(c => c !== 'General')])
+    setLoading(false)
+  }, [])
+
+  useEffect(() => { load() }, [load])
+
+  const handleSave = async () => {
+    if (!form.name.trim()) { toast.error('Item name is required'); return }
+    const data = { 
+      ...form, 
+      current_stock: parseFloat(form.current_stock) || 0, 
+      min_stock_level: parseFloat(form.min_stock_level) || 0, 
+      cost_per_unit: parseFloat(form.cost_per_unit) || 0,
+      is_liquor: false 
+    }
+    if (editItem) {
+      const r = await window.api.inventory.update(editItem.id, data)
+      if (!r.success) { toast.error(r.error); return }
+      toast.success('Item updated')
+    } else {
+      const r = await window.api.inventory.add(data)
+      if (!r.success) { toast.error(r.error); return }
+      toast.success('Item added')
+    }
+    setShowAdd(false); setEditItem(null)
+    setForm({ name: '', category: 'Vegetables', current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false })
+    load()
+  }
+
+  const handleDelete = async () => {
+    setDeleting(true)
+    const r = await window.api.inventory.delete(deleteTarget.id)
+    setDeleting(false)
+    if (!r.success) { toast.error(r.error); return }
+    toast.success('Item deleted'); setDeleteTarget(null); load()
+  }
+
+  const handleAdjust = async () => {
+    if (!adjustForm.quantity) { toast.error('Quantity is required'); return }
+    const r = await window.api.inventory.adjust({
+      inventory_item_id: showAdjust.id,
+      movement_type: adjustForm.movement_type,
+      quantity: parseFloat(adjustForm.quantity),
+      notes: adjustForm.notes,
+      created_by: user?.id,
+    })
+    if (!r.success) { toast.error(r.error); return }
+    toast.success('Stock adjusted'); setShowAdjust(null)
+    setAdjustForm({ movement_type: 'in', quantity: '', notes: '' }); load()
+  }
+
+  const openEdit = (item) => { 
+    setEditItem(item); 
+    setForm({ 
+      name: item.name, 
+      category: item.category, 
+      current_stock: String(item.current_stock), 
+      unit: item.unit, 
+      min_stock_level: String(item.min_stock_level), 
+      cost_per_unit: String(item.cost_per_unit || ''), 
+      is_liquor: false 
+    }); 
+    setShowAdd(true) 
+  }
+
+  const totalItems = items.length
+  const totalValue = items.reduce((sum, i) => sum + ((i.current_stock || 0) * (i.cost_per_unit || 0)), 0)
+  const lowStockCount = items.filter(i => i.current_stock <= i.min_stock_level).length
+
+  return (
+    <div className="flex flex-col h-full overflow-hidden">
+      <TopBar
+        title="Kitchen Stock"
+        subtitle="Raw materials and kitchen ingredients"
+        actions={
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" size="sm" icon={RefreshCw} onClick={load}>Refresh</Button>
+            <Button size="sm" icon={Plus} onClick={() => { setEditItem(null); setShowAdd(true) }}>Add Item</Button>
+          </div>
+        }
+      />
+
+      {/* Summary Cards */}
+      <div className="px-6 py-3 bg-white border-b border-gray-200 grid grid-cols-3 gap-4">
+        <div className="bg-green-50 border border-green-200 rounded-xl p-3">
+          <div className="text-xs text-green-600 font-medium">Total Items</div>
+          <div className="text-lg font-bold text-green-900">{totalItems}</div>
+        </div>
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
+          <div className="text-xs text-amber-600 font-medium">Stock Value</div>
+          <div className="text-lg font-bold text-amber-900">{currency}{totalValue.toFixed(2)}</div>
+        </div>
+        <div className="bg-red-50 border border-red-200 rounded-xl p-3">
+          <div className="text-xs text-red-600 font-medium">Low Stock</div>
+          <div className="text-lg font-bold text-red-900">{lowStockCount} items</div>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="px-6 py-3 bg-white border-b border-gray-200 flex items-center gap-2 flex-wrap">
+        <button 
+          onClick={() => setFilter('all')}
+          className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter==='all' ? 'bg-green-500 text-white border-green-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
+        >All Kitchen</button>
+        <button 
+          onClick={() => setFilter('low')}
+          className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter==='low' ? 'bg-green-500 text-white border-green-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
+        >Low Stock</button>
+        {categories.filter(c=>c!=='all').map(c => (
+          <button key={c} onClick={() => setFilter(c)}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter===c ? 'bg-green-500 text-white border-green-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
+          >{c}</button>
+        ))}
+      </div>
+
+      <div className="flex-1 overflow-y-auto">
+        {loading ? (
+          <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
+        ) : items.length === 0 ? (
+          <div className="p-6">
+            <EmptyState icon={UtensilsCrossed} title="No kitchen items" description="Add your first kitchen ingredient to start tracking stock" action={() => setShowAdd(true)} actionLabel="Add Item" actionIcon={Plus} />
+          </div>
+        ) : (
+          <table className="w-full">
+            <thead>
+              <tr className="bg-gray-50 border-b border-gray-200">
+                {['Item Name','Category','Current Stock','Unit','Min Stock Level','Cost per Unit','Health','Actions'].map(h => (
+                  <th key={h} className="text-left px-5 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-50">
+              {items.filter(i => filter === 'all' || (filter === 'low' ? i.current_stock <= i.min_stock_level : i.category === filter)).map(item => (
+                <tr key={item.id} className="hover:bg-gray-50 transition-colors group">
+                  <td className="px-5 py-3.5">
+                    <div className="flex items-center gap-2">
+                      <div className={`w-2 h-2 rounded-full flex-shrink-0 ${item.current_stock <= item.min_stock_level ? 'bg-red-500' : item.current_stock <= item.min_stock_level * 1.5 ? 'bg-orange-400' : 'bg-emerald-500'}`} />
+                      <div className="text-sm font-semibold text-gray-900">{item.name}</div>
+                    </div>
+                  </td>
+                  <td className="px-5 py-3.5 text-sm text-gray-600">{item.category}</td>
+                  <td className="px-5 py-3.5">
+                    <span className={`text-sm font-bold font-mono ${item.current_stock <= item.min_stock_level ? 'text-red-600' : item.current_stock <= item.min_stock_level * 1.5 ? 'text-orange-600' : 'text-gray-900'}`}>
+                      {item.current_stock}
+                    </span>
+                  </td>
+                  <td className="px-5 py-3.5 text-sm text-gray-600">{item.unit}</td>
+                  <td className="px-5 py-3.5 text-sm text-gray-600">{item.min_stock_level}</td>
+                  <td className="px-5 py-3.5 text-sm text-gray-600">{item.cost_per_unit > 0 ? `${currency}${Number(item.cost_per_unit).toFixed(2)}` : '—'}</td>
+                  <td className="px-5 py-3.5"><HealthBadge item={item} /></td>
+                  <td className="px-5 py-3.5">
+                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <button onClick={() => setShowAdjust(item)} className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors" title="Adjust Stock"><ArrowUpDown className="w-3.5 h-3.5" /></button>
+                      <button onClick={() => openEdit(item)} className="p-1.5 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors" title="Edit"><Edit2 className="w-3.5 h-3.5" /></button>
+                      <button onClick={() => setDeleteTarget(item)} className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors" title="Delete"><Trash2 className="w-3.5 h-3.5" /></button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* Add/Edit modal */}
+      <Modal isOpen={showAdd} onClose={() => { setShowAdd(false); setEditItem(null) }} title={editItem ? 'Edit Kitchen Item' : 'Add Kitchen Item'} size="lg"
+        footer={<><Button variant="secondary" onClick={() => { setShowAdd(false); setEditItem(null) }}>Cancel</Button><Button onClick={handleSave}>{editItem ? 'Save' : 'Add Item'}</Button></>}
+      >
+        <div className="grid grid-cols-2 gap-4">
+          <div className="col-span-2"><Input label="Item Name *" placeholder="e.g., Tomatoes" value={form.name} onChange={e => setForm(f=>({...f,name:e.target.value}))} /></div>
+          <Input label="Category" placeholder="e.g., Vegetables" value={form.category} onChange={e => setForm(f=>({...f,category:e.target.value}))} />
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1.5">Unit *</label>
+            <div className="flex gap-2 mb-2 flex-wrap">
+              {['Kg','Grams','Liters','Pieces','Packets','Boxes'].map(unit => (
+                <button key={unit} onClick={() => setForm(f=>({...f,unit}))} 
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${form.unit === unit ? 'bg-green-500 text-white border-green-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
+                  {unit}
+                </button>
+              ))}
+            </div>
+            <Input placeholder="Or enter custom unit" value={form.unit} onChange={e => setForm(f=>({...f,unit:e.target.value}))} />
+          </div>
+          <Input label="Opening Stock" type="number" min="0" placeholder="0" value={form.current_stock} onChange={e => setForm(f=>({...f,current_stock:e.target.value}))} />
+          <Input label="Min Stock Level" type="number" min="0" placeholder="0" value={form.min_stock_level} onChange={e => setForm(f=>({...f,min_stock_level:e.target.value}))} />
+          <Input label="Cost per Unit" type="number" min="0" step="0.01" placeholder="0.00" value={form.cost_per_unit} onChange={e => setForm(f=>({...f,cost_per_unit:e.target.value}))} />
+          <div className="flex flex-col gap-1.5">
+            <label className="text-sm font-semibold text-gray-700">Liquor Item</label>
+            <label className="flex items-center gap-2 cursor-pointer mt-1">
+              <input type="checkbox" checked={form.is_liquor} disabled className="w-4 h-4 accent-green-500" />
+              <span className="text-sm text-gray-700">This is a kitchen item (locked)</span>
+            </label>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Adjust Stock modal */}
+      <Modal isOpen={!!showAdjust} onClose={() => setShowAdjust(null)} title={`Adjust Stock — ${showAdjust?.name}`} size="sm"
+        footer={<><Button variant="secondary" onClick={() => setShowAdjust(null)}>Cancel</Button><Button onClick={handleAdjust}>Apply Adjustment</Button></>}
+      >
+        <div className="space-y-4">
+          <div className="bg-gray-50 rounded-xl p-3 text-sm">
+            Current Stock: <span className="font-bold">{showAdjust?.current_stock || 0} {showAdjust?.unit}</span>
+          </div>
+          <Select label="Movement Type" value={adjustForm.movement_type} onChange={e => setAdjustForm(f=>({...f,movement_type:e.target.value}))}>
+            <option value="in">Stock In</option>
+            <option value="out">Stock Out</option>
+            <option value="adjustment">Set Exact Count</option>
+          </Select>
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1.5">Quantity ({showAdjust?.unit || 'units'})</label>
+            <Input type="number" min="0" step="0.01" placeholder="0" value={adjustForm.quantity} onChange={e => setAdjustForm(f=>({...f,quantity:e.target.value}))} />
+          </div>
+          <Input label="Notes" placeholder="Reason for adjustment" value={adjustForm.notes} onChange={e => setAdjustForm(f=>({...f,notes:e.target.value}))} />
+        </div>
+      </Modal>
+
+      <ConfirmDialog isOpen={!!deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={handleDelete} loading={deleting}
+        title="Delete Kitchen Item" message={`Are you sure you want to delete "${deleteTarget?.name}"? This action cannot be undone.`}
+      />
+    </div>
+  )
+}

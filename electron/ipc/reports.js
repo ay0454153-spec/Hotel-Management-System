@@ -1,0 +1,482 @@
+// electron/ipc/reports.js
+const { ipcMain } = require('electron');
+const { getDb } = require('../../database/db');
+
+function registerReportsHandlers() {
+  ipcMain.handle('reports:dashboard', () => {
+    const db = getDb();
+    try {
+      const today = new Date().toISOString().split('T')[0];
+
+      const todaySalesStmt = db.prepare(
+      "SELECT COALESCE(SUM(grand_total),0) as total, COUNT(*) as count FROM bills WHERE date(paid_at)=date(?)"
+    );
+    todaySalesStmt.bind([today]);
+    const todaySales = todaySalesStmt.getAsObject();
+    todaySalesStmt.free();
+
+    const activeTablesStmt = db.prepare(
+      "SELECT COUNT(*) as count FROM tables WHERE status IN ('occupied','billing')"
+    );
+    const activeTables = activeTablesStmt.getAsObject();
+    activeTablesStmt.free();
+
+    const lowStockStmt = db.prepare(
+      "SELECT COUNT(*) as count FROM inventory_items WHERE current_stock <= min_stock_level"
+    );
+    const lowStock = lowStockStmt.getAsObject();
+    lowStockStmt.free();
+
+    const barLowStockStmt = db.prepare(
+      "SELECT COUNT(*) as count FROM inventory_items WHERE current_stock <= min_stock_level AND is_liquor = 1"
+    );
+    const barLowStock = barLowStockStmt.getAsObject();
+    barLowStockStmt.free();
+
+    const kitchenLowStockStmt = db.prepare(
+      "SELECT COUNT(*) as count FROM inventory_items WHERE current_stock <= min_stock_level AND is_liquor = 0"
+    );
+    const kitchenLowStock = kitchenLowStockStmt.getAsObject();
+    kitchenLowStockStmt.free();
+
+    const khataPending = db.prepare(`
+      SELECT
+        COUNT(*) as count,
+        COALESCE(SUM(grand_total), 0) as amount
+      FROM bills
+      WHERE khata_status = 'pending'
+    `).get();
+
+    // Weekly revenue (last 7 days)
+    const weeklyRevenueStmt = db.prepare(`
+      SELECT date(paid_at) as date, SUM(grand_total) as total
+      FROM bills
+      WHERE paid_at >= datetime('now','-7 days','localtime')
+      GROUP BY date(paid_at)
+      ORDER BY date ASC
+    `);
+    const weeklyRevenue = [];
+    while (weeklyRevenueStmt.step()) {
+      weeklyRevenue.push(weeklyRevenueStmt.getAsObject());
+    }
+    weeklyRevenueStmt.free();
+
+    // Top items (last 30 days)
+    const topItemsStmt = db.prepare(`
+      SELECT oi.item_name, SUM(oi.quantity) as qty_sold, SUM(oi.quantity * oi.unit_price) as revenue
+      FROM order_items oi
+      JOIN orders o ON oi.order_id=o.id
+      WHERE o.status='paid' AND o.updated_at >= datetime('now','-30 days','localtime')
+      GROUP BY oi.item_name
+      ORDER BY revenue DESC
+      LIMIT 8
+    `);
+    const topItems = [];
+    while (topItemsStmt.step()) {
+      topItems.push(topItemsStmt.getAsObject());
+    }
+    topItemsStmt.free();
+
+    // Low stock items
+    const lowStockItemsStmt = db.prepare(`
+      SELECT name, current_stock, min_stock_level, unit
+      FROM inventory_items WHERE current_stock <= min_stock_level
+      ORDER BY (current_stock / MAX(min_stock_level, 0.01)) ASC
+      LIMIT 5
+    `);
+    const lowStockItems = [];
+    while (lowStockItemsStmt.step()) {
+      lowStockItems.push(lowStockItemsStmt.getAsObject());
+    }
+    lowStockItemsStmt.free();
+
+    // Recent transactions
+    const recentBillsStmt = db.prepare(`
+      SELECT b.bill_number, b.grand_total, b.payment_method, b.paid_at, t.table_number
+      FROM bills b
+      LEFT JOIN orders o ON b.order_id=o.id
+      LEFT JOIN tables t ON o.table_id=t.id
+      ORDER BY b.paid_at DESC LIMIT 8
+    `);
+    const recentBills = [];
+    while (recentBillsStmt.step()) {
+      recentBills.push(recentBillsStmt.getAsObject());
+    }
+    recentBillsStmt.free();
+
+    return {
+      todaySales: todaySales?.total || 0,
+      todayOrders: todaySales?.count || 0,
+      activeTables: activeTables?.count || 0,
+      lowStock: lowStock?.count || 0,
+      barLowStock: barLowStock?.count || 0,
+      kitchenLowStock: kitchenLowStock?.count || 0,
+      khataPending: khataPending?.amount || 0,
+      khataPendingCount: khataPending?.count || 0,
+      weeklyRevenue,
+      topItems,
+      lowStockItems,
+      recentBills,
+    };
+    } catch (e) {
+      console.error('reports:dashboard error:', e.message);
+      return {
+        todaySales: 0,
+        todayOrders: 0,
+        activeTables: 0,
+        lowStock: 0,
+        barLowStock: 0,
+        kitchenLowStock: 0,
+        khataPending: 0,
+        khataPendingCount: 0,
+        weeklyRevenue: [],
+        topItems: [],
+        lowStockItems: [],
+        recentBills: [],
+      };
+    }
+  });
+
+  ipcMain.handle('reports:salesByDate', (_, startDate, endDate) => {
+    const db = getDb();
+    try {
+      const stmt = db.prepare(`
+      SELECT date(paid_at) as date,
+        SUM(grand_total) as total,
+        COUNT(*) as bill_count,
+        SUM(gst_amount) as gst_total,
+        SUM(discount_amount) as discount_total
+      FROM bills
+      WHERE date(paid_at) BETWEEN date(?) AND date(?)
+      GROUP BY date(paid_at)
+      ORDER BY date ASC
+    `);
+    stmt.bind([startDate, endDate]);
+    const results = [];
+    while (stmt.step()) {
+      results.push(stmt.getAsObject());
+    }
+    stmt.free();
+    return results;
+    } catch (e) {
+      console.error('reports:salesByDate error:', e.message);
+      return [];
+    }
+  });
+
+  ipcMain.handle('reports:paymentMethods', (_, startDate, endDate) => {
+    const db = getDb();
+    try {
+      const stmt = db.prepare(`
+      SELECT payment_method, COUNT(*) as count, SUM(grand_total) as total
+      FROM bills
+      WHERE date(paid_at) BETWEEN date(?) AND date(?)
+      GROUP BY payment_method
+    `);
+    stmt.bind([startDate, endDate]);
+    const results = [];
+    while (stmt.step()) {
+      results.push(stmt.getAsObject());
+    }
+    stmt.free();
+    return results;
+    } catch (e) {
+      console.error('reports:paymentMethods error:', e.message);
+      return [];
+    }
+  });
+
+  ipcMain.handle('reports:topProducts', (_, startDate, endDate, limit) => {
+    const db = getDb();
+    try {
+      const stmt = db.prepare(`
+      SELECT oi.item_name, mi.price as current_price,
+        SUM(oi.quantity) as qty_sold,
+        SUM(oi.quantity * oi.unit_price) as revenue
+      FROM order_items oi
+      JOIN orders o ON oi.order_id=o.id
+      LEFT JOIN menu_items mi ON oi.menu_item_id=mi.id
+      WHERE o.status='paid' AND date(o.updated_at) BETWEEN date(?) AND date(?)
+      GROUP BY oi.item_name
+      ORDER BY revenue DESC
+      LIMIT ?
+    `);
+    stmt.bind([startDate, endDate, limit || 10]);
+    const results = [];
+    while (stmt.step()) {
+      results.push(stmt.getAsObject());
+    }
+    stmt.free();
+    return results;
+    } catch (e) {
+      console.error('reports:topProducts error:', e.message);
+      return [];
+    }
+  });
+
+  ipcMain.handle('reports:categoryRevenue', (_, startDate, endDate) => {
+    const db = getDb();
+    try {
+      const stmt = db.prepare(`
+      SELECT COALESCE(c.name,'Uncategorised') as category, c.icon,
+        SUM(oi.quantity * oi.unit_price) as revenue,
+        SUM(oi.quantity) as qty
+      FROM order_items oi
+      JOIN orders o ON oi.order_id=o.id
+      LEFT JOIN menu_items mi ON oi.menu_item_id=mi.id
+      LEFT JOIN categories c ON mi.category_id=c.id
+      WHERE o.status='paid' AND date(o.updated_at) BETWEEN date(?) AND date(?)
+      GROUP BY c.id
+      ORDER BY revenue DESC
+    `);
+    stmt.bind([startDate, endDate]);
+    const results = [];
+    while (stmt.step()) {
+      results.push(stmt.getAsObject());
+    }
+    stmt.free();
+    return results;
+    } catch (e) {
+      console.error('reports:categoryRevenue error:', e.message);
+      return [];
+    }
+  });
+
+  ipcMain.handle('reports:inventoryValue', () => {
+    const db = getDb();
+    try {
+      const stmt = db.prepare('SELECT name, current_stock, cost_per_unit, unit FROM inventory_items');
+    const items = [];
+    while (stmt.step()) {
+      items.push(stmt.getAsObject());
+    }
+    stmt.free();
+      const totalValue = items.reduce((s, i) => s + i.current_stock * (i.cost_per_unit || 0), 0);
+      return { items, totalValue };
+    } catch (e) {
+      console.error('reports:inventoryValue error:', e.message);
+      return { items: [], totalValue: 0 };
+    }
+  });
+
+  ipcMain.handle('reports:exportCSV', (_, type, startDate, endDate) => {
+    const db = getDb();
+    try {
+      let rows = [];
+      let headers = [];
+
+    if (type === 'sales') {
+      headers = ['Date', 'Bill Number', 'Table', 'Grand Total', 'Payment Method', 'GST', 'Discount'];
+      const stmt = db.prepare(`
+        SELECT date(b.paid_at) as date, b.bill_number, t.table_number,
+          b.grand_total, b.payment_method, b.gst_amount, b.discount_amount
+        FROM bills b
+        LEFT JOIN orders o ON b.order_id=o.id
+        LEFT JOIN tables t ON o.table_id=t.id
+        WHERE date(b.paid_at) BETWEEN date(?) AND date(?)
+        ORDER BY b.paid_at DESC
+      `);
+      stmt.bind([startDate, endDate]);
+      while (stmt.step()) {
+        rows.push(stmt.getAsObject());
+      }
+      stmt.free();
+    } else if (type === 'inventory') {
+      headers = ['Name', 'Category', 'Current Stock', 'Unit', 'Min Level', 'Cost/Unit', 'Total Value'];
+      const stmt = db.prepare('SELECT name, category, current_stock, unit, min_stock_level, cost_per_unit, (current_stock*cost_per_unit) as total_value FROM inventory_items ORDER BY name');
+      while (stmt.step()) {
+        rows.push(stmt.getAsObject());
+      }
+      stmt.free();
+    }
+
+    const csvLines = [headers.join(',')];
+    for (const row of rows) {
+      csvLines.push(Object.values(row).map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
+    }
+    return csvLines.join('\n');
+    } catch (e) {
+      console.error('reports:exportCSV error:', e.message);
+      return '';
+    }
+  });
+
+  ipcMain.handle('reports:liquorMargin', (_, startDate, endDate) => {
+    const db = getDb();
+    try {
+      const stmt = db.prepare(`
+      SELECT
+        mi.name as item_name,
+        ii.name as brand_name,
+        ii.commission_type,
+        ii.commission_value,
+        SUM(oi.quantity) as units_sold,
+        SUM(oi.quantity * oi.unit_price) as revenue,
+        SUM(oi.quantity * (
+          ii.cost_per_unit / ii.bottle_size_ml * mi.peg_size_ml
+        )) as total_cost,
+        SUM(oi.quantity * oi.unit_price) -
+        SUM(oi.quantity * (
+          ii.cost_per_unit / ii.bottle_size_ml * mi.peg_size_ml
+        )) as total_margin
+      FROM order_items oi
+      JOIN orders o ON oi.order_id = o.id
+      JOIN menu_items mi ON oi.menu_item_id = mi.id
+      JOIN inventory_items ii ON mi.inventory_item_id = ii.id
+      WHERE o.status = 'paid'
+        AND date(o.updated_at) BETWEEN date(?) AND date(?)
+        AND ii.is_liquor = 1
+      GROUP BY mi.id
+        ORDER BY total_margin DESC
+      `);
+      stmt.bind([startDate, endDate]);
+      const results = [];
+      while (stmt.step()) {
+        results.push(stmt.getAsObject());
+      }
+      stmt.free();
+      return results;
+    } catch (e) {
+      console.error('reports:liquorMargin error:', e.message);
+      return [];
+    }
+  });
+
+  ipcMain.handle('reports:endOfDay', (_, date) => {
+    const db = getDb();
+    try {
+      const targetDate = date || new Date().toISOString().split('T')[0];
+
+    // Total sales
+    const totalSales = db.prepare(`
+      SELECT
+        COUNT(*) as bill_count,
+        COALESCE(SUM(grand_total), 0) as grand_total,
+        COALESCE(SUM(food_subtotal), 0) as food_total,
+        COALESCE(SUM(food_gst_amount), 0) as food_gst,
+        COALESCE(SUM(liquor_subtotal), 0) as liquor_total,
+        COALESCE(SUM(discount_amount), 0) as total_discount
+      FROM bills
+      WHERE date(paid_at) = date(?)
+    `).get(targetDate);
+
+    // Payment method breakdown
+    const paymentBreakdownStmt = db.prepare(`
+      SELECT
+        payment_method,
+        COUNT(*) as count,
+        SUM(grand_total) as total
+      FROM bills
+      WHERE date(paid_at) = date(?)
+      GROUP BY payment_method
+      ORDER BY total DESC
+    `);
+    paymentBreakdownStmt.bind([targetDate]);
+    const paymentBreakdown = [];
+    while (paymentBreakdownStmt.step()) {
+      paymentBreakdown.push(paymentBreakdownStmt.getAsObject());
+    }
+    paymentBreakdownStmt.free();
+
+    // Top selling items today
+    const topItemsStmt = db.prepare(`
+      SELECT
+        oi.item_name,
+        SUM(oi.quantity) as qty,
+        SUM(oi.quantity * oi.unit_price) as revenue
+      FROM order_items oi
+      JOIN orders o ON oi.order_id = o.id
+      WHERE o.status = 'paid'
+        AND date(o.updated_at) = date(?)
+      GROUP BY oi.item_name
+      ORDER BY revenue DESC
+      LIMIT 10
+    `);
+    topItemsStmt.bind([targetDate]);
+    const topItems = [];
+    while (topItemsStmt.step()) {
+      topItems.push(topItemsStmt.getAsObject());
+    }
+    topItemsStmt.free();
+
+    // Hourly breakdown
+    const hourlyBreakdownStmt = db.prepare(`
+      SELECT
+        strftime('%H', paid_at, 'localtime') as hour,
+        COUNT(*) as bill_count,
+        SUM(grand_total) as total
+      FROM bills
+      WHERE date(paid_at) = date(?)
+      GROUP BY hour
+      ORDER BY hour ASC
+    `);
+    hourlyBreakdownStmt.bind([targetDate]);
+    const hourlyBreakdown = [];
+    while (hourlyBreakdownStmt.step()) {
+      hourlyBreakdown.push(hourlyBreakdownStmt.getAsObject());
+    }
+    hourlyBreakdownStmt.free();
+
+    // Tables summary
+    const tablesSummaryStmt = db.prepare(`
+      SELECT
+        t.table_number,
+        COUNT(b.id) as bill_count,
+        SUM(b.grand_total) as total
+      FROM bills b
+      JOIN orders o ON b.order_id = o.id
+      JOIN tables t ON o.table_id = t.id
+      WHERE date(b.paid_at) = date(?)
+      GROUP BY t.id
+      ORDER BY total DESC
+    `);
+    tablesSummaryStmt.bind([targetDate]);
+    const tablesSummary = [];
+    while (tablesSummaryStmt.step()) {
+      tablesSummary.push(tablesSummaryStmt.getAsObject());
+    }
+    tablesSummaryStmt.free();
+
+    // Yesterday comparison
+    const yesterday = new Date(targetDate);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const yesterdayDate = yesterday.toISOString().split('T')[0];
+
+    const yesterdaySales = db.prepare(`
+      SELECT COALESCE(SUM(grand_total), 0) as total,
+        COUNT(*) as bill_count
+      FROM bills
+      WHERE date(paid_at) = date(?)
+    `).get(yesterdayDate);
+
+    // Shift info for the day
+    const shiftInfo = db.prepare(`
+      SELECT s.*,
+        u1.name as opened_by_name,
+        u2.name as closed_by_name
+      FROM shifts s
+      LEFT JOIN users u1 ON s.opened_by = u1.id
+      LEFT JOIN users u2 ON s.closed_by = u2.id
+      WHERE date(s.opening_time) = date(?)
+      ORDER BY s.opening_time DESC
+      LIMIT 1
+    `).get(targetDate);
+
+    return {
+      date: targetDate,
+      totalSales,
+      paymentBreakdown,
+      topItems,
+      hourlyBreakdown,
+      tablesSummary,
+        yesterdaySales,
+        shiftInfo,
+      };
+    } catch (e) {
+      console.error('reports:endOfDay error:', e.message);
+      return null;
+    }
+  });
+}
+
+module.exports = { registerReportsHandlers };

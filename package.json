@@ -1,0 +1,71 @@
+{
+  "name": "samindra",
+  "version": "1.0.0",
+  "description": "Samindra Bar & Restaurant Management System",
+  "main": "electron/main.js",
+  "homepage": "./",
+  "author": "Samindra POS",
+  "scripts": {
+    "dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && run-electron.bat .",
+    "build": "cross-env NODE_ENV=production vite build && electron-builder",
+    "electron": "run-electron.bat .",
+    "vite": "vite"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "date-fns": "^3.6.0",
+    "drizzle-orm": "^0.30.10",
+    "lucide-react": "^0.368.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-router-dom": "^6.22.3",
+    "recharts": "^2.12.3",
+    "sql.js": "^1.8.0",
+    "zustand": "^4.5.2"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.2.1",
+    "autoprefixer": "^10.4.19",
+    "concurrently": "^8.2.2",
+    "cross-env": "^10.1.0",
+    "dotenv": "^17.4.2",
+    "electron": "^28.3.3",
+    "electron-builder": "^24.13.3",
+    "postcss": "^8.4.38",
+    "tailwindcss": "^3.4.3",
+    "vite": "^5.2.10",
+    "wait-on": "^7.2.0"
+  },
+  "build": {
+    "appId": "com.samindra.pos",
+    "productName": "Samindra",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "database/**/*",
+      "node_modules/**/*",
+      "public/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "database",
+        "to": "database"
+      },
+      {
+        "from": "dist",
+        "to": "dist"
+      }
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
+    }
+  }
+}

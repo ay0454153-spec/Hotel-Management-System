@@ -1,0 +1,103 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --amber: #F59E0B;
+  --amber-dark: #D97706;
+  --bg: #FAFAFA;
+  --card: #FFFFFF;
+  --border: #E5E7EB;
+  --text: #111827;
+  --text2: #6B7280;
+  --text3: #9CA3AF;
+  --green: #059669;
+  --red: #DC2626;
+  --blue: #2563EB;
+  --orange: #EA580C;
+  --purple: #7C3AED;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  margin: 0;
+  overflow: hidden;
+  height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+
+#root { height: 100vh; overflow: hidden; }
+
+/* Scrollbars */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #E5E7EB; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #D1D5DB; }
+
+/* Mono font for bill numbers etc */
+.font-mono { font-family: 'JetBrains Mono', monospace; }
+
+/* Custom focus ring */
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.15);
+  border-color: #F59E0B !important;
+}
+
+/* Animations */
+@keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes slideIn { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes scaleIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.animate-fadeIn { animation: fadeIn 0.2s ease; }
+.animate-slideIn { animation: slideIn 0.2s ease; }
+.animate-scaleIn { animation: scaleIn 0.15s ease; }
+.animate-spin { animation: spin 0.8s linear infinite; }
+
+/* Toast animations */
+@keyframes toastIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes toastOut { from { opacity: 1; } to { opacity: 0; } }
+.toast-enter { animation: toastIn 0.2s ease forwards; }
+.toast-exit { animation: toastOut 0.2s ease forwards; }
+
+/* Button pulse animation */
+@keyframes btnPulse {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+.btn-pulse-active {
+  animation: btnPulse 0.18s ease-out;
+}
+
+/* Menu grid fade animation */
+@keyframes menuFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.menu-grid-fade {
+  animation: menuFadeIn 0.18s ease-out;
+}
+
+/* Success flash animation */
+@keyframes successFlash {
+  0% { background-color: inherit; }
+  30% { background-color: #bbf7d0; }
+  100% { background-color: inherit; }
+}
+.success-flash {
+  animation: successFlash 0.6s ease-out;
+}

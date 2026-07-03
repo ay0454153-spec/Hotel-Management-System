@@ -1,0 +1,234 @@
+// database/schema.js
+// Pure SQL schema definitions for better-sqlite3
+
+const SCHEMA = `
+PRAGMA journal_mode=DELETE;
+PRAGMA foreign_keys=ON;
+
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  email TEXT UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  pin TEXT,
+  role TEXT NOT NULL DEFAULT 'cashier' CHECK(role IN ('owner','manager','cashier','kitchen','bar')),
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS categories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  icon TEXT DEFAULT '🍽️',
+  sort_order INTEGER DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS menu_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  description TEXT DEFAULT '',
+  price REAL NOT NULL DEFAULT 0,
+  is_available INTEGER NOT NULL DEFAULT 1,
+  inventory_item_id INTEGER REFERENCES inventory_items(id) ON DELETE SET NULL,
+  peg_size_ml INTEGER DEFAULT NULL,
+  barcode TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS tables (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  table_number TEXT NOT NULL UNIQUE,
+  capacity INTEGER NOT NULL DEFAULT 4,
+  status TEXT NOT NULL DEFAULT 'available' CHECK(status IN ('available','occupied','billing','reserved')),
+  floor_name TEXT DEFAULT 'Ground Floor',
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  table_id INTEGER REFERENCES tables(id) ON DELETE SET NULL,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','held','billed','paid','cancelled')),
+  notes TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS order_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  menu_item_id INTEGER REFERENCES menu_items(id) ON DELETE SET NULL,
+  item_name TEXT NOT NULL,
+  quantity INTEGER NOT NULL DEFAULT 1,
+  unit_price REAL NOT NULL,
+  notes TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS bills (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+  bill_number TEXT NOT NULL UNIQUE,
+  subtotal REAL NOT NULL DEFAULT 0,
+  food_subtotal REAL NOT NULL DEFAULT 0,
+  liquor_subtotal REAL NOT NULL DEFAULT 0,
+  gst_percent REAL NOT NULL DEFAULT 5,
+  gst_amount REAL NOT NULL DEFAULT 0,
+  food_gst_percent REAL NOT NULL DEFAULT 5,
+  food_gst_amount REAL NOT NULL DEFAULT 0,
+  liquor_excise_percent REAL NOT NULL DEFAULT 0,
+  liquor_excise_amount REAL NOT NULL DEFAULT 0,
+  discount_type TEXT DEFAULT 'none' CHECK(discount_type IN ('percent','fixed','none')),
+  discount_value REAL DEFAULT 0,
+  discount_amount REAL DEFAULT 0,
+  grand_total REAL NOT NULL DEFAULT 0,
+  payment_method TEXT DEFAULT 'cash',
+  paid_at TEXT DEFAULT (datetime('now','localtime')),
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  khata_customer_name TEXT DEFAULT NULL,
+  khata_status TEXT DEFAULT NULL,
+  collected_at TEXT DEFAULT NULL,
+  collected_by INTEGER REFERENCES users(id) ON DELETE SET NULL DEFAULT NULL,
+  collection_method TEXT DEFAULT NULL
+);
+
+CREATE TABLE IF NOT EXISTS kot_tickets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
+  table_id INTEGER REFERENCES tables(id) ON DELETE SET NULL,
+  ticket_number TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'new' CHECK(status IN ('new','preparing','ready','delivered')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS kot_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kot_id INTEGER NOT NULL REFERENCES kot_tickets(id) ON DELETE CASCADE,
+  menu_item_id INTEGER REFERENCES menu_items(id) ON DELETE SET NULL,
+  item_name TEXT NOT NULL,
+  quantity INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','done'))
+);
+
+CREATE TABLE IF NOT EXISTS bar_orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
+  table_id INTEGER REFERENCES tables(id) ON DELETE SET NULL,
+  bartender_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'new' CHECK(status IN ('new','preparing','ready','served')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS bar_order_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  bar_order_id INTEGER NOT NULL REFERENCES bar_orders(id) ON DELETE CASCADE,
+  menu_item_id INTEGER REFERENCES menu_items(id) ON DELETE SET NULL,
+  item_name TEXT NOT NULL,
+  quantity INTEGER NOT NULL DEFAULT 1,
+  peg_size TEXT DEFAULT '',
+  unit_price REAL NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS inventory_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  category TEXT DEFAULT 'General',
+  current_stock REAL NOT NULL DEFAULT 0,
+  store_stock REAL NOT NULL DEFAULT 0,
+  counter_stock REAL NOT NULL DEFAULT 0,
+  unit TEXT DEFAULT 'units',
+  min_stock_level REAL NOT NULL DEFAULT 0,
+  cost_per_unit REAL DEFAULT 0,
+  is_liquor INTEGER NOT NULL DEFAULT 0,
+  bottle_size_ml INTEGER DEFAULT 750,
+  commission_type TEXT DEFAULT 'fixed',
+  commission_value REAL DEFAULT 0,
+  barcode TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS stock_movements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  inventory_item_id INTEGER REFERENCES inventory_items(id) ON DELETE CASCADE,
+  movement_type TEXT NOT NULL CHECK(movement_type IN ('in','out','adjustment','issue_to_counter','return_to_store')),
+  quantity REAL NOT NULL,
+  reference_type TEXT DEFAULT '',
+  reference_id INTEGER DEFAULT NULL,
+  notes TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS suppliers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  phone TEXT DEFAULT '',
+  email TEXT DEFAULT '',
+  address TEXT DEFAULT '',
+  gstin TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS purchases (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+  invoice_number TEXT DEFAULT '',
+  invoice_date TEXT DEFAULT (date('now','localtime')),
+  due_date TEXT DEFAULT '',
+  subtotal REAL DEFAULT 0,
+  tax_amount REAL DEFAULT 0,
+  total_amount REAL DEFAULT 0,
+  status TEXT DEFAULT 'draft' CHECK(status IN ('draft','confirmed','paid')),
+  notes TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS purchase_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  purchase_id INTEGER NOT NULL REFERENCES purchases(id) ON DELETE CASCADE,
+  inventory_item_id INTEGER REFERENCES inventory_items(id) ON DELETE SET NULL,
+  item_name TEXT NOT NULL,
+  quantity REAL NOT NULL DEFAULT 1,
+  unit TEXT DEFAULT 'units',
+  rate REAL NOT NULL DEFAULT 0,
+  tax_percent REAL DEFAULT 0,
+  total_amount REAL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS shifts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  opened_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  closed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  shift_name TEXT DEFAULT 'Day Shift',
+  opening_time TEXT DEFAULT (datetime('now','localtime')),
+  closing_time TEXT DEFAULT NULL,
+  opening_cash REAL DEFAULT 0,
+  closing_cash REAL DEFAULT 0,
+  expected_closing_cash REAL DEFAULT 0,
+  cash_variance REAL DEFAULT 0,
+  shift_notes TEXT DEFAULT '',
+  notes TEXT DEFAULT ''
+);
+
+-- Indexes for performance
+CREATE INDEX IF NOT EXISTS idx_orders_table ON orders(table_id);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
+CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
+CREATE INDEX IF NOT EXISTS idx_bills_paid_at ON bills(paid_at);
+CREATE INDEX IF NOT EXISTS idx_kot_status ON kot_tickets(status);
+CREATE INDEX IF NOT EXISTS idx_bar_status ON bar_orders(status);
+CREATE INDEX IF NOT EXISTS idx_inv_stock ON inventory_items(current_stock, min_stock_level);
+`;
+
+module.exports = { SCHEMA };
