@@ -66,6 +66,29 @@ function registerHelpHandlers() {
       }
     };
   });
+
+  // Get documentation file content
+  ipcMain.handle('help:getDocumentation', (_, fileName) => {
+    try {
+      // In production, docs are in the resources folder
+      // In development, they're in the public folder
+      let docsPath;
+      if (process.resourcesPath) {
+        docsPath = path.join(process.resourcesPath, 'docs', fileName);
+      } else {
+        docsPath = path.join(__dirname, '../../public/docs', fileName);
+      }
+      
+      if (fs.existsSync(docsPath)) {
+        const content = fs.readFileSync(docsPath, 'utf-8');
+        return { success: true, content };
+      } else {
+        return { success: false, error: 'Documentation file not found' };
+      }
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
+  });
 }
 
 module.exports = { registerHelpHandlers };

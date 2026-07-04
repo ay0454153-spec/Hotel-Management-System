@@ -99,6 +99,19 @@ function SetupWizard({ onComplete, onSkip }) {
               <div className="text-4xl mb-4">🍷</div>
               <h2 className="text-xl font-extrabold text-gray-900 mb-2">{t('login.title')}</h2>
               <p className="text-gray-500 text-sm">{t('setup.setupDescription')}</p>
+              
+              {/* Skip option */}
+              <div className="mt-6 pt-4 border-t border-gray-100">
+                <div className="text-xs text-gray-500 mb-2">
+                  Already set up before?
+                </div>
+                <button
+                  onClick={() => onSkip?.()}
+                  className="text-amber-600 text-sm font-bold hover:text-amber-700 underline cursor-pointer"
+                >
+                  Sign in with existing account
+                </button>
+              </div>
             </div>
           )}
 
@@ -258,38 +271,6 @@ function SetupWizard({ onComplete, onSkip }) {
               </button>
             )}
           </div>
-
-          {/* Skip option */}
-          {step === 1 && (
-            <div style={{
-              textAlign: 'center',
-              marginTop: '20px',
-              paddingTop: '16px',
-              borderTop: '1px solid #f3f4f6',
-            }}>
-              <div style={{
-                fontSize: '12px',
-                color: '#6b7280',
-                marginBottom: '8px',
-              }}>
-                Already set up before?
-              </div>
-              <button
-                onClick={() => onSkip?.()}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: '#f59e0b',
-                  fontSize: '13px',
-                  fontWeight: '700',
-                  cursor: 'pointer',
-                  textDecoration: 'underline',
-                }}
-              >
-                Sign in with existing account
-              </button>
-            </div>
-          )}
         </div>
       </div>
     </div>

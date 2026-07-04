@@ -82,6 +82,7 @@ function registerAuthHandlers() {
   });
 
   ipcMain.handle('auth:login', async (_, { email, password }) => {
+    console.log('Login attempt:', { email, passwordLength: password?.length });
     const db = getDb();
     const stmt = db.prepare('SELECT * FROM users WHERE email=? AND is_active=1');
     stmt.bind([email]);
@@ -90,9 +91,11 @@ function registerAuthHandlers() {
       user = stmt.getAsObject();
     }
     stmt.free();
+    console.log('User object:', JSON.stringify(user));
     if (!user) return { success: false, error: 'Invalid email or password' };
 
     const valid = bcrypt.compareSync(password, user.password_hash);
+    console.log('Password valid:', valid);
     if (!valid) return { success: false, error: 'Invalid email or password' };
 
     return {
@@ -102,6 +105,7 @@ function registerAuthHandlers() {
   });
 
   ipcMain.handle('auth:loginWithPin', async (_, { userId, pin }) => {
+    console.log('PIN login attempt:', { userId, pin });
     const db = getDb();
     const stmt = db.prepare('SELECT * FROM users WHERE id=? AND is_active=1');
     stmt.bind([userId]);
@@ -110,8 +114,10 @@ function registerAuthHandlers() {
       user = stmt.getAsObject();
     }
     stmt.free();
+    console.log('User object:', JSON.stringify(user));
     if (!user || !user.id) return { success: false, error: 'User not found' };
 
+    console.log('User PIN:', user.pin);
     if (!user.pin) return { success: false, error: 'PIN not set. Please login with password.' };
     if (user.pin !== pin) return { success: false, error: 'Incorrect PIN' };
 

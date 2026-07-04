@@ -10,7 +10,6 @@ export default function Documentation() {
     { id: 'installation', title: 'Installation Guide', icon: FileText },
     { id: 'user', title: 'User Guide', icon: BookOpen },
     { id: 'admin', title: 'Administrator Guide', icon: FileText },
-    { id: 'backup', title: 'Backup & Restore Guide', icon: Database },
   ];
 
   const loadGuide = async (guideId) => {
@@ -72,7 +71,7 @@ export default function Documentation() {
 
         <div className="flex gap-6">
           {/* Sidebar */}
-          <div className="w-64 flex-shrink-0">
+          <div className="w-64 flex-shrink-0 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 120px)' }}>
             <div className="bg-white rounded-lg shadow-md p-4">
               <h2 className="text-sm font-bold text-gray-500 uppercase tracking-widest mb-4">Guides</h2>
               <div className="space-y-2">
@@ -106,7 +105,7 @@ export default function Documentation() {
           </div>
 
           {/* Content */}
-          <div className="flex-1 bg-white rounded-lg shadow-md p-8">
+          <div className="flex-1 bg-white rounded-lg shadow-md p-8 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 120px)' }}>
             <div className="prose max-w-none">
               <div dangerouslySetInnerHTML={{ __html: formatMarkdown(content) }} />
             </div>

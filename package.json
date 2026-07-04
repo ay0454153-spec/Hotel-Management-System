@@ -46,14 +46,14 @@
       "dist/**/*",
       "electron/**/*",
       "database/**/*",
-      "node_modules/**/*",
-      "public/**/*"
+      "docs/**/*",
+      "node_modules/**/*"
+    ],
+    "asarUnpack": [
+      "node_modules/sql.js/dist/*.wasm",
+      "node_modules/sql.js/dist/*.js"
     ],
     "extraResources": [
-      {
-        "from": "database",
-        "to": "database"
-      },
       {
         "from": "dist",
         "to": "dist"
@@ -65,7 +65,8 @@
     },
     "nsis": {
       "deleteAppDataOnUninstall": false,
-      "oneClick": true,
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "perMachine": false

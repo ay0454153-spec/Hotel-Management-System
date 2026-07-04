@@ -16,7 +16,7 @@ function registerReportsHandlers() {
     todaySalesStmt.free();
 
     const activeTablesStmt = db.prepare(
-      "SELECT COUNT(*) as count FROM tables WHERE status = 'billing'"
+      "SELECT COUNT(*) as count FROM tables WHERE status IN ('occupied','billing')"
     );
     const activeTables = activeTablesStmt.getAsObject();
     activeTablesStmt.free();
@@ -38,6 +38,18 @@ function registerReportsHandlers() {
     );
     const kitchenLowStock = kitchenLowStockStmt.getAsObject();
     kitchenLowStockStmt.free();
+
+    const pendingKotStmt = db.prepare(
+      "SELECT COUNT(*) as count FROM kot_tickets WHERE status IN ('new','preparing')"
+    );
+    const pendingKot = pendingKotStmt.getAsObject();
+    pendingKotStmt.free();
+
+    const pendingBarStmt = db.prepare(
+      "SELECT COUNT(*) as count FROM bar_orders WHERE status IN ('new','preparing')"
+    );
+    const pendingBar = pendingBarStmt.getAsObject();
+    pendingBarStmt.free();
 
     const khataPending = db.prepare(`
       SELECT
@@ -111,6 +123,8 @@ function registerReportsHandlers() {
       lowStock: lowStock?.count || 0,
       barLowStock: barLowStock?.count || 0,
       kitchenLowStock: kitchenLowStock?.count || 0,
+      pendingKot: pendingKot?.count || 0,
+      pendingBar: pendingBar?.count || 0,
       khataPending: khataPending?.amount || 0,
       khataPendingCount: khataPending?.count || 0,
       weeklyRevenue,
@@ -127,6 +141,8 @@ function registerReportsHandlers() {
         lowStock: 0,
         barLowStock: 0,
         kitchenLowStock: 0,
+        pendingKot: 0,
+        pendingBar: 0,
         khataPending: 0,
         khataPendingCount: 0,
         weeklyRevenue: [],
@@ -304,7 +320,7 @@ function registerReportsHandlers() {
   ipcMain.handle('reports:liquorMargin', (_, startDate, endDate) => {
     const db = getDb();
     try {
-      const stmt = db.prepare(`
+      return db.prepare(`
       SELECT
         mi.name as item_name,
         ii.name as brand_name,
@@ -328,14 +344,7 @@ function registerReportsHandlers() {
         AND ii.is_liquor = 1
       GROUP BY mi.id
         ORDER BY total_margin DESC
-      `);
-      stmt.bind([startDate, endDate]);
-      const results = [];
-      while (stmt.step()) {
-        results.push(stmt.getAsObject());
-      }
-      stmt.free();
-      return results;
+      `).all(startDate, endDate);
     } catch (e) {
       console.error('reports:liquorMargin error:', e.message);
       return [];
@@ -361,7 +370,7 @@ function registerReportsHandlers() {
     `).get(targetDate);
 
     // Payment method breakdown
-    const paymentBreakdownStmt = db.prepare(`
+    const paymentBreakdown = db.prepare(`
       SELECT
         payment_method,
         COUNT(*) as count,
@@ -370,16 +379,10 @@ function registerReportsHandlers() {
       WHERE date(paid_at) = date(?)
       GROUP BY payment_method
       ORDER BY total DESC
-    `);
-    paymentBreakdownStmt.bind([targetDate]);
-    const paymentBreakdown = [];
-    while (paymentBreakdownStmt.step()) {
-      paymentBreakdown.push(paymentBreakdownStmt.getAsObject());
-    }
-    paymentBreakdownStmt.free();
+    `).all(targetDate);
 
     // Top selling items today
-    const topItemsStmt = db.prepare(`
+    const topItems = db.prepare(`
       SELECT
         oi.item_name,
         SUM(oi.quantity) as qty,
@@ -391,16 +394,10 @@ function registerReportsHandlers() {
       GROUP BY oi.item_name
       ORDER BY revenue DESC
       LIMIT 10
-    `);
-    topItemsStmt.bind([targetDate]);
-    const topItems = [];
-    while (topItemsStmt.step()) {
-      topItems.push(topItemsStmt.getAsObject());
-    }
-    topItemsStmt.free();
+    `).all(targetDate);
 
     // Hourly breakdown
-    const hourlyBreakdownStmt = db.prepare(`
+    const hourlyBreakdown = db.prepare(`
       SELECT
         strftime('%H', paid_at, 'localtime') as hour,
         COUNT(*) as bill_count,
@@ -409,16 +406,10 @@ function registerReportsHandlers() {
       WHERE date(paid_at) = date(?)
       GROUP BY hour
       ORDER BY hour ASC
-    `);
-    hourlyBreakdownStmt.bind([targetDate]);
-    const hourlyBreakdown = [];
-    while (hourlyBreakdownStmt.step()) {
-      hourlyBreakdown.push(hourlyBreakdownStmt.getAsObject());
-    }
-    hourlyBreakdownStmt.free();
+    `).all(targetDate);
 
     // Tables summary
-    const tablesSummaryStmt = db.prepare(`
+    const tablesSummary = db.prepare(`
       SELECT
         t.table_number,
         COUNT(b.id) as bill_count,
@@ -429,13 +420,7 @@ function registerReportsHandlers() {
       WHERE date(b.paid_at) = date(?)
       GROUP BY t.id
       ORDER BY total DESC
-    `);
-    tablesSummaryStmt.bind([targetDate]);
-    const tablesSummary = [];
-    while (tablesSummaryStmt.step()) {
-      tablesSummary.push(tablesSummaryStmt.getAsObject());
-    }
-    tablesSummaryStmt.free();
+    `).all(targetDate);
 
     // Yesterday comparison
     const yesterday = new Date(targetDate);

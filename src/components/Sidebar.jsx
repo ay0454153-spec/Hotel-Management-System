@@ -34,7 +34,7 @@ const navItems = [
   { group: 'nav.help', items: [
     { to: '/documentation', icon: HelpCircle, labelKey: 'nav.documentation' },
     { to: '/support', icon: LifeBuoy, labelKey: 'nav.support' },
-    { to: '/diagnostics', icon: Activity, labelKey: 'nav.diagnostics' },
+    { to: '/diagnostics', icon: Activity, labelKey: 'nav.diagnostics', roles: ['owner','manager'] },
   ]},
 ]
 

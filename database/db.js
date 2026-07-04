@@ -4,11 +4,8 @@ const fs = require('fs');
 const { app } = require('electron');
 const initSqlJs = require('sql.js');
 
-// Resolve schema path based on environment
-// In dev mode, use __dirname. In production, use process.resourcesPath
-const isDev = process.env.NODE_ENV !== 'production';
-const databasePath = isDev ? __dirname : path.join(process.resourcesPath, 'database');
-const { SCHEMA } = require(path.join(databasePath, 'schema'));
+// Resolve schema path - simple relative require
+const { SCHEMA } = require('./schema');
 
 let db = null;
 let SQL = null;
@@ -242,9 +239,38 @@ function runAutoSeed() {
 
 async function initDb() {
   const dbPath = getDbPath();
+  const os = require('os');
+  const logPath = path.join(os.homedir(), 'samindra-debug.log');
+  const log = (msg) => {
+    const timestamp = new Date().toISOString();
+    const logMsg = `[${timestamp}] ${msg}\n`;
+    try {
+      fs.appendFileSync(logPath, logMsg);
+    } catch (e) {
+      // Ignore if log file can't be written
+    }
+    console.log(msg);
+  };
   
-  // Initialize sql.js
-  SQL = await initSqlJs();
+  log('DB: initDb started, dbPath: ' + dbPath);
+  
+  // Initialize sql.js with WASM file location
+  const sqlJsWasmPath = app.isPackaged
+    ? path.join(
+        process.resourcesPath,
+        'app.asar.unpacked',
+        'node_modules',
+        'sql.js',
+        'dist'
+      )
+    : path.join(__dirname, '../node_modules/sql.js/dist');
+
+  log('DB: sqlJsPath:', sqlJsWasmPath);
+  log('DB: calling initSqlJs with locateFile...');
+  SQL = await initSqlJs({
+    locateFile: file => path.join(sqlJsWasmPath, file)
+  });
+  log('DB: initSqlJs completed successfully');
   
   // Load existing database or create new one
   let dbBuffer;
@@ -466,22 +492,22 @@ async function initDb() {
 
   // Auto-seed on first launch if DB is empty
   runAutoSeed()
-  
+
   // Auto-restore from backup or Registry if DB is empty (fresh install)
   const userCount = db.prepare('SELECT COUNT(*) as count FROM users').get().count
   const menuCount = db.prepare('SELECT COUNT(*) as count FROM menu_items').get().count
-  
+
   if (userCount === 0 && menuCount === 0) {
     console.log('DB is empty - checking for backups...')
-    
+
     const { app } = require('electron')
     const path = require('path')
     const fs = require('fs')
-    
+
     // Priority 1: Check Documents/SamindraBackups (survives uninstall)
     const docsBackupDir = path.join(app.getPath('documents'), 'SamindraBackups')
     let backupFound = false
-    
+
     if (fs.existsSync(docsBackupDir)) {
       const backupFiles = fs.readdirSync(docsBackupDir)
         .filter(f => f.endsWith('.db'))
@@ -491,7 +517,7 @@ async function initDb() {
           const statB = fs.statSync(b.path)
           return statB.mtime - statA.mtime
         })
-      
+
       if (backupFiles.length > 0) {
         const latestBackup = backupFiles[0]
         console.log('Found backup in Documents:', latestBackup.name)
@@ -511,7 +537,7 @@ async function initDb() {
         }
       }
     }
-    
+
     // Priority 2: Check AppData/backups/auto (auto-backups)
     if (!backupFound) {
       const autoBackupDir = path.join(path.dirname(dbPath), 'backups', 'auto')
@@ -524,7 +550,7 @@ async function initDb() {
             const statB = fs.statSync(b.path)
             return statB.mtime - statA.mtime
           })
-        
+
         if (backupFiles.length > 0) {
           const latestBackup = backupFiles[0]
           console.log('Found auto-backup:', latestBackup.name)
@@ -545,7 +571,7 @@ async function initDb() {
         }
       }
     }
-    
+
     // Priority 3: Check AppData/backups (manual backups)
     if (!backupFound) {
       const backupDir = path.join(path.dirname(dbPath), 'backups')
@@ -558,7 +584,7 @@ async function initDb() {
             const statB = fs.statSync(b.path)
             return statB.mtime - statA.mtime
           })
-        
+
         if (backupFiles.length > 0) {
           const latestBackup = backupFiles[0]
           console.log('Found manual backup:', latestBackup.name)
@@ -579,7 +605,7 @@ async function initDb() {
         }
       }
     }
-    
+
     // Priority 4: Restore from Registry settings (basic config only)
     if (!backupFound) {
       console.log('No backup found - checking Registry for settings...')
@@ -591,7 +617,7 @@ async function initDb() {
           'FoodGSTPercent', 'LiquorGSTPercent', 'CurrencySymbol', 'SetupComplete',
           'InstallDate'
         ]
-        
+
         for (const key of keys) {
           try {
             const result = execSync(
@@ -608,7 +634,7 @@ async function initDb() {
             // Key not found, skip
           }
         }
-        
+
         if (Object.keys(settings).length > 0) {
           const keyMap = {
             'RestaurantName': 'restaurant_name',
@@ -621,7 +647,7 @@ async function initDb() {
             'SetupComplete': 'setup_complete',
             'InstallDate': 'install_date'
           }
-          
+
           for (const [regKey, dbKey] of Object.entries(keyMap)) {
             if (settings[regKey]) {
               db.prepare(
@@ -637,7 +663,7 @@ async function initDb() {
       }
     }
   }
-  
+
   // Save database to file
   saveDb();
   

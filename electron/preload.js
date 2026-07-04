@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('api', {
     update: (id, data) => ipcRenderer.invoke('tables:update', id, data),
     delete: (id) => ipcRenderer.invoke('tables:delete', id),
     setStatus: (id, status) => ipcRenderer.invoke('tables:setStatus', id, status),
+    forceReset: (id) => ipcRenderer.invoke('tables:forceReset', id),
     getFloors: () => ipcRenderer.invoke('tables:getFloors'),
   },
 
@@ -61,8 +62,8 @@ contextBridge.exposeInMainWorld('api', {
     getKhataSummary: () => ipcRenderer.invoke('billing:getKhataSummary'),
     getKitchenHistory: (date) => ipcRenderer.invoke('billing:getKitchenHistory', date),
     getBarHistory: (date) => ipcRenderer.invoke('billing:getBarHistory', date),
-    getBilledOrder: (tableId) => ipcRenderer.invoke('billing:getBilledOrder', tableId),
     getTableKhata: (tableId) => ipcRenderer.invoke('billing:getTableKhata', tableId),
+    getBilledOrder: (tableId) => ipcRenderer.invoke('billing:getBilledOrder', tableId),
   },
 
   kot: {
@@ -165,9 +166,15 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   license: {
-    getMachineId: () => ipcRenderer.invoke('license:getMachineId'),
     getStatus: () => ipcRenderer.invoke('license:getStatus'),
     activate: (key) => ipcRenderer.invoke('license:activate', key),
+    getMachineId: () => ipcRenderer.invoke('license:getMachineId'),
+  },
+
+  registry: {
+    saveSettings: () => ipcRenderer.invoke('registry:saveSettings'),
+    getSettings: () => ipcRenderer.invoke('registry:getSettings'),
+    restoreSettings: () => ipcRenderer.invoke('registry:restoreSettings'),
   },
 
   onWindowResumed: (callback) => {
@@ -188,9 +195,5 @@ contextBridge.exposeInMainWorld('api', {
 
   onShowDiagnostics: (callback) => {
     ipcRenderer.on('show-diagnostics', (event, data) => callback(data));
-  },
-
-  onDatabaseRestored: (callback) => {
-    ipcRenderer.on('database-restored', () => callback());
   },
 });

@@ -3,11 +3,28 @@
 // Must be first — before any other require
 process.env.ELECTRON_DISABLE_SANDBOX = '1'
 
-const { app } = require('electron')
+const { app, dialog } = require('electron')
+
+const fs = require('fs')
+const path = require('path')
+const os = require('os')
+const logPath = path.join(os.homedir(), 'samindra-debug.log')
+const log = (msg) => {
+  const timestamp = new Date().toISOString()
+  const logMsg = `[${timestamp}] ${msg}\n`
+  try {
+    fs.appendFileSync(logPath, logMsg)
+  } catch (e) {
+    // Ignore if log file can't be written yet
+  }
+  console.log(msg)
+}
+
+log('MAIN: main.js started loading')
+log('MAIN: app required successfully')
 
 process.on('uncaughtException', (error) => {
   console.error('Uncaught Exception:', error)
-  const { dialog } = require('electron')
   dialog.showErrorBox(
     'Samindra POS — Unexpected Error',
     `An unexpected error occurred:\n\n${error.message}\n\nPlease restart the application.\n\nIf this keeps happening contact support.`
@@ -32,9 +49,10 @@ app.commandLine.appendSwitch('disable-gl-drawing-for-tests')
 app.commandLine.appendSwitch('in-process-gpu')
 
 // Now load everything else
-const path = require('path')
 const { ipcMain, BrowserWindow, Menu } = require('electron')
+log('MAIN: electron modules required')
 const { initDb, closeDb } = require('../database/db');
+log('MAIN: db module required')
 const { registerLicenseHandlers } = require('./ipc/license');
 const { registerAuthHandlers } = require('./ipc/auth');
 const { registerMenuHandlers } = require('./ipc/menu');
@@ -68,6 +86,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       webGL: false,
+      webSecurity: false,
     },
     icon: path.join(__dirname, '../public/icon.png'),
     show: false,
@@ -119,8 +138,6 @@ function createWindow() {
 }
 
 function createMenu() {
-  const isDev = process.env.NODE_ENV !== 'production';
-  
   const template = [
     {
       label: 'File',
@@ -198,11 +215,17 @@ function createMenu() {
 }
 
 app.whenReady().then(async () => {
+  log('APP: app.whenReady called')
+  console.log('APP: Starting initDb...')
+  log('APP: Starting initDb...')
   // Initialize database
   try {
     await initDb()
+    console.log('APP: initDb completed successfully')
+    log('APP: initDb completed successfully')
   } catch (e) {
-    const { dialog } = require('electron')
+    console.error('APP: initDb failed:', e)
+    log('APP: initDb failed: ' + e.message)
     dialog.showErrorBox(
       'Samindra POS — Database Error',
       `Failed to initialize database:\n\n${e.message}\n\nPlease check that the application has write permission to:\nC:\\Users\\[username]\\AppData\\Roaming\\samindra\\\n\nContact support if this issue persists.`

@@ -238,7 +238,7 @@ export function Dashboard() {
                       <div className="text-xs text-gray-500">{bill.table_number || 'N/A'} · {bill.paid_at ? format(parseISO(bill.paid_at), 'h:mm a') : '—'}</div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <StatusBadge status={bill.payment_method || 'cash'} />
+                      <span className="text-xs font-medium text-gray-600 capitalize">{bill.payment_method || 'cash'}</span>
                       <span className="text-sm font-bold text-gray-900">{currency}{Number(bill.grand_total).toLocaleString('en-IN')}</span>
                     </div>
                   </div>

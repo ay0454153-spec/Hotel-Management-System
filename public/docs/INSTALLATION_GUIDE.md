@@ -157,7 +157,7 @@ Samindra POS uses SQLite database stored locally:
 
 **Database Path:**
 ```
-C:\Users\[YourName]\AppData\Roaming\samindra\samindra.db
+C:\Users\[YourName]\AppData\Local\samindra\samindra.db
 ```
 
 **Database Features:**
@@ -180,7 +180,7 @@ C:\Users\[YourName]\AppData\Roaming\samindra\samindra.db
 
 **Warning:** This will delete all your data.
 
-1. Navigate to: `C:\Users\[YourName]\AppData\Roaming\samindra`
+1. Navigate to: `C:\Users\[YourName]\AppData\Local\samindra`
 2. Delete the `samindra.db` file
 3. Delete the entire `samindra` folder
 

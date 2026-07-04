@@ -11,6 +11,7 @@ function registerOrdersHandlers() {
       if (table_id) {
         const tableStmt = db.prepare('SELECT id FROM tables WHERE id=?');
         tableStmt.bind([table_id]);
+        tableStmt.step();
         const table = tableStmt.getAsObject();
         tableStmt.free();
         if (!table || !table.id) {
@@ -21,6 +22,7 @@ function registerOrdersHandlers() {
       if (user_id) {
         const userStmt = db.prepare('SELECT id FROM users WHERE id=?');
         userStmt.bind([user_id]);
+        userStmt.step();
         const user = userStmt.getAsObject();
         userStmt.free();
         if (!user || !user.id) {
@@ -36,6 +38,7 @@ function registerOrdersHandlers() {
           ORDER BY created_at DESC LIMIT 1
         `);
         activeStmt.bind([table_id]);
+        activeStmt.step();
         const activeOrder = activeStmt.getAsObject();
         activeStmt.free();
         if (activeOrder && activeOrder.id) {
@@ -80,6 +83,7 @@ function registerOrdersHandlers() {
       WHERE o.id=?
     `);
     orderStmt.bind([id]);
+    orderStmt.step();
     const order = orderStmt.getAsObject();
     orderStmt.free();
     if (!order || !order.id) return null;
@@ -111,6 +115,7 @@ function registerOrdersHandlers() {
       ORDER BY o.created_at DESC LIMIT 1
     `);
     orderStmt.bind([tableId]);
+    orderStmt.step();
     const order = orderStmt.getAsObject();
     orderStmt.free();
     if (!order || !order.id) return null;
@@ -186,6 +191,7 @@ function registerOrdersHandlers() {
     try {
       const orderStmt = db.prepare('SELECT table_id FROM orders WHERE id=?');
       orderStmt.bind([orderId]);
+      orderStmt.step();
       const order = orderStmt.getAsObject();
       orderStmt.free();
       if (!order || !order.id) return { success: false, error: 'Order not found' };
@@ -195,6 +201,7 @@ function registerOrdersHandlers() {
       if (order?.table_id) {
         const anotherStmt = db.prepare("SELECT id FROM orders WHERE table_id=? AND status IN ('open','held') AND id!=?");
         anotherStmt.bind([order.table_id, orderId]);
+        anotherStmt.step();
         const another = anotherStmt.getAsObject();
         anotherStmt.free();
         if (!another || !another.id) {

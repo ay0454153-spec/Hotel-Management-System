@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, Minus, Trash2, CreditCard, Banknote, Smartphone, Tag, Search, Printer, Grid3X3, RefreshCw, Clock, GripVertical, Settings, BookOpen, Play, Square, X, AlertTriangle, CheckCircle, Calculator, ArrowLeftRight, TrendingUp, Wine } from 'lucide-react'
+import { Plus, Minus, Trash2, CreditCard, Banknote, Smartphone, Tag, Search, Pause, Printer, Grid3X3, RefreshCw, Users, Clock, GripVertical, Settings, BookOpen, Play, Square, X, AlertTriangle, CheckCircle, Calculator, ArrowLeftRight, TrendingUp, Wine } from 'lucide-react'
 import { EmptyState } from '../components/EmptyState'
 import { Modal } from '../components/Modal'
 import { Button } from '../components/shared/Button'
@@ -14,25 +14,10 @@ import { formatDistanceToNow, parseISO } from 'date-fns'
 
 function fmtPrice(n, sym = '₹') { return `${sym}${Number(n || 0).toFixed(2)}` }
 
-// Persistent state that survives unmount
+// Module-level persistence for cart state
 let _cartsByTable = {}
-let _activeCartTables = new Set()
 let _cartStartTime = {}
-let _selectedTableId = null
-
-const isLiquorItem = (menuItem) => {
-  if (menuItem?.is_liquor === 1 || menuItem?.is_liquor === true) return true
-  if (menuItem?.category_name === 'Liquor') return true
-  return false
-}
-
-const updateActiveCartTables = (updater) => {
-  setActiveCartTables(prev => {
-    const next = typeof updater === 'function' ? updater(prev) : updater
-    _activeCartTables = next
-    return next
-  })
-}
+let _activeCartTables = new Set()
 
 const TABLE_STATUS_COLORS = {
   available: 'bg-white border-2 border-gray-200',
@@ -85,6 +70,7 @@ export function TablesPOS() {
   const [allMenuItems, setAllMenuItems] = useState([])
   const [selectedTable, setSelectedTable] = useState(null)
   const [activeCat, setActiveCat] = useState('all')
+  const [activeCartTables, setActiveCartTables] = useState(new Set(_activeCartTables))
   const [search, setSearch] = useState('')
   const [discountType, setDiscountType] = useState('none')
   const [discountValue, setDiscountValue] = useState('')
@@ -107,6 +93,14 @@ export function TablesPOS() {
       }
     }
   }
+
+  const updateActiveCartTables = (updater) => {
+    setActiveCartTables(prev => {
+      const next = typeof updater === 'function' ? updater(prev) : updater
+      _activeCartTables = next
+      return next
+    })
+  }
   const [generatedBillId, setGeneratedBillId] = useState(null)
   const [showPayModal, setShowPayModal] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -120,7 +114,6 @@ export function TablesPOS() {
   const [localCart, setLocalCart] = useState([])
   const cartsByTable = useRef(_cartsByTable)
   const cartStartTime = useRef(_cartStartTime)
-  const [activeCartTables, setActiveCartTables] = useState(new Set(_activeCartTables))
   const [barcodeBuffer, setBarcodeBuffer] = useState('')
   const [barcodeTimeout, setBarcodeTimeout] = useState(null)
   const [scannerActive, setScannerActive] = useState(false)
@@ -153,11 +146,19 @@ export function TablesPOS() {
     capacity: '4',
     floor_name: 'Ground Floor',
   })
+  const [showEditTableModal, setShowEditTableModal] = useState(false)
+  const [editingTable, setEditingTable] = useState(null)
+  const [editTableForm, setEditTableForm] = useState({
+    table_number: '',
+    floor_name: '',
+    capacity: '4',
+  })
   const [pulsedItem, setPulsedItem] = useState(null)
   const [hoveredTable, setHoveredTable] = useState(null)
   const [flashTable, setFlashTable] = useState(null)
-  const [billingTableId, setBillingTableId] = useState(null)
-  const [isLoadingTables, setIsLoadingTables] = useState(false)
+  const [showHeldModal, setShowHeldModal] = useState(false)
+  const [heldOrders, setHeldOrders] = useState([])
+  const [contextMenu, setContextMenu] = useState(null)
 
   // Resizing state
   const [resizing, setResizing] = useState(null) // 'left' or 'right'
@@ -168,10 +169,8 @@ export function TablesPOS() {
 
   // Load data
   const loadTables = useCallback(async () => {
-    setIsLoadingTables(true)
     const t = await window.api.tables.getAll()
     setTables(t)
-    setIsLoadingTables(false)
   }, [])
 
   const loadMenuData = useCallback(async () => {
@@ -214,7 +213,6 @@ export function TablesPOS() {
   useEffect(() => {
     const init = async () => {
       setLoading(true)
-      await useSettingsStore.getState().loadSettings()
       await Promise.all([loadTables(), loadMenuData(), loadTodayStats()])
       setLoading(false)
     }
@@ -230,14 +228,14 @@ export function TablesPOS() {
     return () => window.removeEventListener('focus', handleFocus)
   }, [loadMenuData])
 
-  // Real-time sync every 5 seconds
+  // Real-time sync every 15 seconds
   useEffect(() => {
     const sync = async () => {
       await Promise.all([loadTables(), loadTodayStats(), loadLowStockCounts(), loadLowCounterCount()])
       setLastUpdated(Date.now())
     }
     sync()
-    intervalRef.current = setInterval(sync, 5000)
+    intervalRef.current = setInterval(sync, 15000)
     return () => clearInterval(intervalRef.current)
   }, [loadTables, loadTodayStats, loadLowStockCounts, loadLowCounterCount])
 
@@ -406,15 +404,33 @@ export function TablesPOS() {
     }
   }, [selectedTable])
 
+  // Update activeCartTables when table is selected based on saved cart
+  useEffect(() => {
+    if (selectedTable) {
+      const savedCart =
+        cartsByTable.current[selectedTable.id] || []
+
+      // Update activeCartTables based on
+      // whether table has items in its cart
+      if (savedCart.length > 0) {
+        updateActiveCartTables(prev =>
+          new Set([...prev, selectedTable.id])
+        )
+      }
+      // If no items — leave activeCartTables as is
+      // (other tables keep their RED status)
+    }
+  }, [selectedTable])
+
   // Save cart to cartsByTable on every localCart change
   useEffect(() => {
     if (selectedTable) {
-      cartsByTable.current[selectedTable.id] = localCart
-      _cartsByTable = cartsByTable.current
+      cartsByTable.current[selectedTable.id] =
+        localCart
     }
   }, [localCart, selectedTable])
 
-  // Update activeCartTables when localCart changes
+  // Update activeCartTables when cart becomes empty or has items
   useEffect(() => {
     if (selectedTable) {
       if (localCart.length === 0) {
@@ -439,12 +455,12 @@ export function TablesPOS() {
   // Calculate food and liquor subtotals
   const foodItems = localCart.filter(i => {
     const menuItem = allMenuItems.find(m => m.id === i.menu_item_id)
-    return menuItem && !isLiquorItem(menuItem)
+    return menuItem && (menuItem.is_liquor !== 1 && menuItem.is_liquor !== true)
   })
-
+  
   const liquorItems = localCart.filter(i => {
     const menuItem = allMenuItems.find(m => m.id === i.menu_item_id)
-    return menuItem && isLiquorItem(menuItem)
+    return menuItem && (menuItem.is_liquor === 1 || menuItem.is_liquor === true)
   })
   
   const foodSubtotal = foodItems.reduce((sum, i) => sum + (i.unit_price * i.quantity), 0)
@@ -565,6 +581,9 @@ export function TablesPOS() {
     setPulsedItem(item.id)
     setTimeout(() => setPulsedItem(null), 200)
 
+    // Add table to active cart tables
+    updateActiveCartTables(prev => new Set([...prev, selectedTable.id]))
+
     // Set cart start time if this is the first item
     if (!cartsByTable.current[selectedTable.id] ||
         cartsByTable.current[selectedTable.id].length === 0) {
@@ -618,20 +637,6 @@ export function TablesPOS() {
       return
     }
 
-    if (!selectedTable || !selectedTable.id) {
-      toast.error('No table selected')
-      return
-    }
-
-    const tableId = parseInt(selectedTable.id, 10)
-    if (isNaN(tableId) || tableId <= 0) {
-      toast.error(`Invalid table ID: ${selectedTable.id}`)
-      return
-    }
-
-    console.log('Generate Bill - selectedTable:', JSON.stringify(selectedTable))
-    console.log('table_id:', tableId)
-
     // Prepare items with inventory data
     const itemsWithInventory = localCart.map(item => {
       const menuItem = allMenuItems.find(m => m.id === item.menu_item_id)
@@ -640,14 +645,14 @@ export function TablesPOS() {
         name: item.item_name,
         quantity: item.quantity,
         unit_price: item.unit_price,
-        is_liquor: isLiquorItem(menuItem),
+        is_liquor: menuItem?.is_liquor === 1 || menuItem?.is_liquor === true,
         inventory_item_id: menuItem?.inventory_item_id,
         peg_size_ml: menuItem?.peg_size_ml,
       }
     })
 
     const billRes = await window.api.billing.generateBill({
-      table_id: tableId,
+      table_id: selectedTable.id,
       user_id: user?.id,
       items: itemsWithInventory,
       subtotal,
@@ -671,19 +676,25 @@ export function TablesPOS() {
     if (billRes.success) {
       toast.success(`Bill ${billRes.billNumber} generated!`)
       setGeneratedBillId(billRes.billId)
-      setLocalCart([])
 
       // Load khata info for this table
       window.api.billing.getTableKhata(selectedTable.id)
         .then(info => setTableKhataInfo(info))
         .catch(() => {})
 
-      // Clear saved cart for this table
-      delete cartsByTable.current[selectedTable.id]
-      delete cartStartTime.current[selectedTable.id]
+      // Optimistically turn table yellow immediately
+      setTables(prev => prev.map(t =>
+        t.id === selectedTable.id
+          ? { ...t, status: 'billing' }
+          : t
+      ))
 
-      // Set billing table ID for panel persistence
-      setBillingTableId(selectedTable.id)
+      // Remove from activeCartTables since cart is now billed
+      updateActiveCartTables(prev => {
+        const next = new Set(prev)
+        next.delete(selectedTable.id)
+        return next
+      })
 
       await syncAll()
       if (billRes.lowCounterWarning) {
@@ -737,6 +748,11 @@ export function TablesPOS() {
         })
       }
 
+      setTables(prev => prev.map(t =>
+        t.id === selectedTable?.id
+          ? { ...t, status: 'available' }
+          : t
+      ))
       await loadTables()
       await loadTodayStats()
       setFlashTable(selectedTable.id)
@@ -745,11 +761,104 @@ export function TablesPOS() {
       setShowPayModal(false)
       setKhataCustomerName('')
       setGeneratedBillId(null)
-      setBillingTableId(null)
+      setLocalCart([])
+      delete cartsByTable.current[selectedTable?.id]
+      delete cartStartTime.current[selectedTable?.id]
+      updateActiveCartTables(prev => {
+        const next = new Set(prev)
+        next.delete(selectedTable?.id)
+        return next
+      })
     } else {
       toast.error(payRes.error)
     }
   }
+
+  const handleHoldOrder = async () => {
+    if (localCart.length === 0) {
+      toast.error(t('pos.noItems'))
+      return
+    }
+
+    // Prepare items with inventory data
+    const itemsWithInventory = localCart.map(item => {
+      const menuItem = allMenuItems.find(m => m.id === item.menu_item_id)
+      return {
+        menu_item_id: item.menu_item_id,
+        name: item.item_name,
+        quantity: item.quantity,
+        unit_price: item.unit_price,
+        is_liquor: menuItem?.is_liquor === 1 || menuItem?.is_liquor === true,
+        inventory_item_id: menuItem?.inventory_item_id,
+        peg_size_ml: menuItem?.peg_size_ml,
+      }
+    })
+
+    try {
+      const res = await window.api.orders.create({
+        table_id: selectedTable?.id || null,
+        user_id: user?.id,
+        items: itemsWithInventory,
+        status: 'held',
+      })
+
+      if (!res.success) {
+        toast.error(res.error)
+        return
+      }
+
+      // Hold the order
+      await window.api.orders.hold(res.orderId)
+
+      // Clear cart
+      setLocalCart([])
+      delete cartsByTable.current[selectedTable?.id]
+
+      toast.success('Order held successfully')
+      await loadTables()
+    } catch (e) {
+      toast.error('Failed to hold order: ' + e.message)
+    }
+  }
+
+  const loadHeldOrders = async () => {
+    const held = await window.api.orders.getHeld()
+    setHeldOrders(held)
+    setShowHeldModal(true)
+  }
+
+  const resumeHeldOrder = async (order) => {
+    const full = await window.api.orders.getById(order.id)
+    
+    // Get table object if exists
+    const table = full.table_id ? tables.find(t => t.id === full.table_id) : null
+    
+    // Clear current cart
+    setLocalCart([])
+    
+    // Set selected table if exists
+    if (table) {
+      setSelectedTable(table)
+    }
+
+    // Add items to cart
+    const cartItems = full.items.map(item => ({
+      menu_item_id: item.menu_item_id,
+      item_name: item.item_name,
+      quantity: item.quantity,
+      unit_price: item.unit_price,
+    }))
+    setLocalCart(cartItems)
+
+    // Save to cartsByTable using the table object directly (not state)
+    if (table) {
+      cartsByTable.current[table.id] = cartItems
+    }
+
+    setShowHeldModal(false)
+    toast.success(`Resumed order for ${full.table_number || 'Takeaway'}`)
+  }
+
 
   // TopBar: Shift handler functions
   const handleOpenShift = async () => {
@@ -1427,7 +1536,7 @@ export function TablesPOS() {
 
           {/* Table grid */}
           <div className="flex-1 overflow-y-auto p-2">
-            {isLoadingTables ? (
+            {loading ? (
               <div className="flex items-center justify-center h-32"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
             ) : tables.length === 0 ? (
               <EmptyState icon={Grid3X3} title={t('tables.noTables')} description={t('tables.noTablesDesc')} action={() => {
@@ -1442,21 +1551,15 @@ export function TablesPOS() {
               <div className="grid grid-cols-3 gap-2">
                 {tables.map(table => {
                   const isSelected = selectedTable?.id === table.id
-                  const effectiveStatus =
-                    activeCartTables.has(table.id) &&
-                    table.status !== 'billing'
-                      ? 'occupied'
-                      : table.status
-                  const statusStyle = TABLE_STATUS_COLORS[effectiveStatus] || TABLE_STATUS_COLORS.available
-                  const textStyle = TABLE_STATUS_TEXT[effectiveStatus] || TABLE_STATUS_TEXT.available
-
+                  const hasLocalCart = activeCartTables.has(table.id)
+                  const localStatus = hasLocalCart ? 'occupied' : table.status
+                  const statusStyle = TABLE_STATUS_COLORS[localStatus] || TABLE_STATUS_COLORS.available
+                  const textStyle = TABLE_STATUS_TEXT[localStatus] || TABLE_STATUS_TEXT.available
+                  
                   return (
                     <div
                       key={table.id}
-                      onClick={() => setSelectedTable({
-                        ...table,
-                        id: parseInt(table.id, 10)
-                      })}
+                      onClick={() => setSelectedTable(table)}
                       onMouseEnter={() => setHoveredTable(table.id)}
                       onMouseLeave={() => setHoveredTable(null)}
                       className={`${statusStyle} ${isSelected ? 'shadow-[0_0_0_3px_#fff,0_0_0_5px_#111827]' : ''} ${flashTable === table.id ? 'success-flash' : ''} rounded-xl p-2 cursor-pointer transition-all relative`}
@@ -1471,37 +1574,73 @@ export function TablesPOS() {
                             : '0 1px 3px rgba(0,0,0,0.06)',
                       }}
                     >
-                      <div className="font-bold" style={{ color: textStyle.color, fontSize: '14px' }}>{table.table_number}</div>
+                      <div
+                        onContextMenu={(e) => {
+                          e.preventDefault()
+                          setContextMenu({
+                            x: e.clientX,
+                            y: e.clientY,
+                            table
+                          })
+                        }}
+                        style={{ width: '100%', height: '100%' }}
+                      >
+                        <div className="font-bold" style={{ color: textStyle.color, fontSize: '14px' }}>{table.table_number}</div>
                       <div className="h-px my-1" style={{ backgroundColor: table.status === 'available' ? '#e5e7eb' : 'rgba(255,255,255,0.3)' }}></div>
                       <div className="font-semibold" style={{ color: textStyle.color, fontSize: '11px' }}>
-                        {table.capacity} seats · {table.status}
+                        {table.capacity} seats · {localStatus}
                       </div>
                       {table.status === 'billing' && (
                         <span style={{
                           display: 'inline-block',
-                          background: '#fff',
-                          color: '#ca8a04',
+                          background: 'rgba(255,255,255,0.25)',
+                          color: '#fff',
                           fontSize: '9px',
                           fontWeight: '800',
-                          padding: '1px 5px',
+                          padding: '2px 6px',
                           borderRadius: '4px',
                           marginTop: '2px',
                           letterSpacing: '0.05em',
+                          border: '1px solid rgba(255,255,255,0.4)',
                         }}>
                           BILL READY
                         </span>
                       )}
-                      {(table.status === 'occupied' || table.status === 'billing') && table.current_bill && (
-                        <div className="font-bold mt-1" style={{ color: textStyle.color, fontSize: '13px' }}>{fmtPrice(table.current_bill, currency)}</div>
+                      {table.status === 'billing' && table.current_bill > 0 && (
+                        <div style={{
+                          fontWeight: '700',
+                          fontSize: '13px',
+                          color: '#fff',
+                          marginTop: '2px',
+                        }}>
+                          {fmtPrice(table.current_bill, currency)}
+                        </div>
                       )}
-                      {(table.status === 'occupied' || table.status === 'billing') && (() => {
-                        const displayTime = table.order_created_at || cartStartTime.current[table.id] || null
-                        return displayTime && (
-                          <div className="font-medium mt-1" style={{ color: textStyle.color, fontSize: '10px' }}>
-                            {formatDistanceToNow(parseISO(displayTime), { addSuffix: true })}
-                          </div>
-                        )
-                      })()}
+                      {localStatus === 'occupied' && cartStartTime.current[table.id] && (
+                        <div style={{
+                          fontSize: '10px',
+                          color: 'rgba(255,255,255,0.85)',
+                          marginTop: '2px',
+                        }}>
+                          {formatDistanceToNow(
+                            parseISO(cartStartTime.current[table.id]),
+                            { addSuffix: true }
+                          )}
+                        </div>
+                      )}
+                      {table.status === 'billing' && table.order_created_at && (
+                        <div style={{
+                          fontSize: '10px',
+                          color: 'rgba(255,255,255,0.85)',
+                          marginTop: '2px',
+                        }}>
+                          {formatDistanceToNow(
+                            parseISO(table.order_created_at),
+                            { addSuffix: true }
+                          )}
+                        </div>
+                      )}
+                      </div>
                     </div>
                   )
                 })}
@@ -1892,7 +2031,7 @@ export function TablesPOS() {
                   </div>
 
                   {/* Payment method */}
-                  {generatedBillId || (selectedTable?.status === 'billing' && billingTableId === selectedTable.id) && (
+                  {generatedBillId && (
                     <>
                       <div style={{
                         background: '#f0fdf4',
@@ -2009,6 +2148,21 @@ export function TablesPOS() {
                   <div className="space-y-2">
                     {!generatedBillId && (
                       <>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            onClick={handleHoldOrder}
+                            className="flex items-center justify-center gap-1.5 py-2 text-xs font-semibold text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
+                          >
+                            <Pause className="w-3.5 h-3.5" /> {t('pos.holdOrder')}
+                          </button>
+                          <button
+                            onClick={loadHeldOrders}
+                            className="flex items-center justify-center gap-1.5 py-2 text-xs font-semibold text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
+                            title={t('users.tooltipHeldOrders')}
+                          >
+                            <Users className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                         <button
                           onClick={handleGenerateBill}
                           className="w-full py-3 bg-yellow-500 hover:bg-yellow-600 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors"
@@ -2281,6 +2435,155 @@ export function TablesPOS() {
         </div>
       )}
 
+      {/* Edit Table Modal */}
+      {showEditTableModal && editingTable && (
+        <div style={{
+          position: 'fixed', inset: 0,
+          background: 'rgba(0,0,0,0.5)',
+          display: 'flex', alignItems: 'center',
+          justifyContent: 'center', zIndex: 1000,
+        }}>
+          <div style={{
+            background: '#fff', borderRadius: '14px',
+            padding: '24px', width: '340px',
+            boxShadow: '0 20px 60px rgba(0,0,0,0.2)',
+          }}>
+            <div style={{
+              fontSize: '16px', fontWeight: '700',
+              color: '#111827', marginBottom: '20px',
+            }}>
+              Edit — {editingTable.table_number}
+            </div>
+            <div style={{
+              display: 'flex', flexDirection: 'column',
+              gap: '14px',
+            }}>
+              <div>
+                <label style={{
+                  display: 'block', fontSize: '12px',
+                  fontWeight: '600', color: '#371512',
+                  marginBottom: '5px',
+                }}>Table Number</label>
+                <input
+                  type="text"
+                  value={editTableForm.table_number}
+                  onChange={e => setEditTableForm(f =>
+                    ({ ...f, table_number: e.target.value })
+                  )}
+                  style={{
+                    width: '100%', padding: '9px 12px',
+                    border: '1.5px solid #e5e7eb',
+                    borderRadius: '8px', fontSize: '14px',
+                    fontFamily: 'inherit', outline: 'none',
+                    boxSizing: 'border-box',
+                  }}
+                />
+              </div>
+              <div>
+                <label style={{
+                  display: 'block', fontSize: '12px',
+                  fontWeight: '600', color: '#371512',
+                  marginBottom: '5px',
+                }}>Floor Name</label>
+                <input
+                  type="text"
+                  value={editTableForm.floor_name}
+                  onChange={e => setEditTableForm(f =>
+                    ({ ...f, floor_name: e.target.value })
+                  )}
+                  style={{
+                    width: '100%', padding: '9px 12px',
+                    border: '1.5px solid #e5e7eb',
+                    borderRadius: '8px', fontSize: '14px',
+                    fontFamily: 'inherit', outline: 'none',
+                    boxSizing: 'border-box',
+                  }}
+                />
+              </div>
+              <div>
+                <label style={{
+                  display: 'block', fontSize: '12px',
+                  fontWeight: '600', color: '#371512',
+                  marginBottom: '5px',
+                }}>Capacity</label>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  {['2','4','6','8','10'].map(cap => (
+                    <button key={cap}
+                      onClick={() => setEditTableForm(f =>
+                        ({ ...f, capacity: cap })
+                      )}
+                      style={{
+                        flex: '1', padding: '7px 0',
+                        borderRadius: '7px',
+                        border: '1.5px solid',
+                        borderColor: editTableForm.capacity === cap
+                          ? '#f59e0b' : '#e5e7eb',
+                        background: editTableForm.capacity === cap
+                          ? '#fef3c7' : '#f9fafb',
+                        color: editTableForm.capacity === cap
+                          ? '#92400e' : '#6b7280',
+                        fontSize: '13px', fontWeight: '700',
+                        cursor: 'pointer',
+                      }}
+                    >{cap}</button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div style={{
+              display: 'flex', gap: '10px',
+              marginTop: '20px',
+            }}>
+              <button
+                onClick={() => setShowEditTableModal(false)}
+                style={{
+                  flex: '1', padding: '10px',
+                  borderRadius: '9px',
+                  border: '1.5px solid #e5e7eb',
+                  background: '#f9fafb', color: '#6b7280',
+                  fontSize: '13px', fontWeight: '600',
+                  cursor: 'pointer',
+                }}
+              >Cancel</button>
+              <button
+                onClick={async () => {
+                  if (!editTableForm.table_number.trim()) {
+                    toast.error('Enter table number')
+                    return
+                  }
+                  const r = await window.api.tables.update(
+                    editingTable.id,
+                    {
+                      table_number:
+                        editTableForm.table_number.trim(),
+                      floor_name:
+                        editTableForm.floor_name.trim() ||
+                        'Ground Floor',
+                      capacity:
+                        parseInt(editTableForm.capacity) || 4,
+                    }
+                  )
+                  if (r.success) {
+                    toast.success('Table updated')
+                    setShowEditTableModal(false)
+                    await loadTables()
+                  } else {
+                    toast.error(r.error || 'Update failed')
+                  }
+                }}
+                style={{
+                  flex: '2', padding: '10px',
+                  borderRadius: '9px', border: 'none',
+                  background: '#f59e0b', color: '#000',
+                  fontSize: '13px', fontWeight: '700',
+                  cursor: 'pointer',
+                }}
+              >Save</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Close Shift Modal */}
       {showShiftCloseModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
@@ -2414,6 +2717,179 @@ export function TablesPOS() {
               >
                 Confirm Close Shift
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Held Orders Modal */}
+      {showHeldModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
+            <div className="p-6 border-b border-gray-200 flex items-center justify-between">
+              <h2 className="text-lg font-bold text-gray-900">{t('pos.heldOrders')}</h2>
+              <button onClick={() => setShowHeldModal(false)} className="p-2 hover:bg-gray-100 rounded-lg">
+                <X className="w-5 h-5 text-gray-500" />
+              </button>
+            </div>
+
+            <div className="p-6">
+              {heldOrders.length === 0 ? (
+                <EmptyState icon={Pause} title={t('pos.noHeldOrders')} description={t('pos.noHeldOrdersDesc')} />
+              ) : (
+                <div className="space-y-2">
+                  {heldOrders.map(order => (
+                    <div key={order.id} className="flex items-center justify-between p-4 border border-gray-200 rounded-xl hover:border-amber-300 transition-colors">
+                      <div>
+                        <div className="text-sm font-bold text-gray-900">Order #{order.id} — {order.table_number || t('pos.takeaway')}</div>
+                        <div className="text-xs text-gray-500">{order.created_at} · {currency}{Number(order.total || 0).toFixed(2)}</div>
+                      </div>
+                      <Button size="sm" onClick={() => resumeHeldOrder(order)}>{t('pos.resume')}</Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="p-6 border-t border-gray-200 flex justify-end">
+              <button
+                onClick={() => setShowHeldModal(false)}
+                className="px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
+              >
+                {t('common.close')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Context Menu */}
+      {contextMenu && (
+        <div
+          onClick={() => setContextMenu(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9999,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute',
+              left: contextMenu.x,
+              top: contextMenu.y,
+              background: '#fff',
+              borderRadius: '8px',
+              boxShadow: '0 4px 20px rgba(0,0,0,0.15)',
+              minWidth: '160px',
+              overflow: 'hidden',
+              border: '1px solid #e5e7eb',
+            }}
+          >
+            <div
+              onClick={async () => {
+                setContextMenu(null)
+                setEditingTable(contextMenu.table)
+                setEditTableForm({
+                  table_number: contextMenu.table.table_number,
+                  floor_name: contextMenu.table.floor_name || 'Ground Floor',
+                  capacity: String(contextMenu.table.capacity || 4),
+                })
+                setShowEditTableModal(true)
+              }}
+              style={{
+                padding: '10px 16px',
+                fontSize: '13px',
+                color: '#111827',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                transition: 'background 0.15s',
+              }}
+              onMouseEnter={(e) => e.currentTarget.style.background = '#f3f4f6'}
+              onMouseLeave={(e) => e.currentTarget.style.background = '#fff'}
+            >
+              ✏️ Edit Table
+            </div>
+            <div
+              onClick={async () => {
+                setContextMenu(null)
+                if (contextMenu.table.status !== 'available') {
+                  toast.error('Cannot delete occupied table')
+                  return
+                }
+                if (!window.confirm(`Delete ${contextMenu.table.table_number}?`)) return
+                const r = await window.api.tables.delete(contextMenu.table.id)
+                if (r.success) {
+                  toast.success('Table deleted')
+                  await loadTables()
+                } else {
+                  toast.error(r.error || 'Delete failed')
+                }
+              }}
+              style={{
+                padding: '10px 16px',
+                fontSize: '13px',
+                color: '#dc2626',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                transition: 'background 0.15s',
+                borderTop: '1px solid #e5e7eb',
+              }}
+              onMouseEnter={(e) => e.currentTarget.style.background = '#fef2f2'}
+              onMouseLeave={(e) => e.currentTarget.style.background = '#fff'}
+            >
+              🗑️ Delete Table
+            </div>
+            <div
+              onClick={async () => {
+                setContextMenu(null)
+                if (contextMenu.table.status === 'available') {
+                  toast.error('Table is already available')
+                  return
+                }
+                if (!window.confirm(
+                  `Force reset ${contextMenu.table.table_number}? This will cancel all active orders for this table.`
+                )) return
+                const r = await window.api.tables.forceReset(contextMenu.table.id)
+                if (r.success) {
+                  toast.success(`Table reset. ${r.cancelledOrders} order(s) cancelled.`)
+                  delete cartsByTable.current[contextMenu.table.id]
+                  delete cartStartTime.current[contextMenu.table.id]
+                  updateActiveCartTables(prev => {
+                    const next = new Set(prev)
+                    next.delete(contextMenu.table.id)
+                    return next
+                  })
+                  if (selectedTable?.id === contextMenu.table.id) {
+                    setSelectedTable(null)
+                    setLocalCart([])
+                    setGeneratedBillId(null)
+                  }
+                  await loadTables()
+                } else {
+                  toast.error(r.error || 'Reset failed')
+                }
+              }}
+              style={{
+                padding: '10px 16px',
+                fontSize: '13px',
+                color: '#dc2626',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                transition: 'background 0.15s',
+                borderTop: '1px solid #e5e7eb',
+              }}
+              onMouseEnter={(e) => e.currentTarget.style.background = '#fef2f2'}
+              onMouseLeave={(e) => e.currentTarget.style.background = '#fff'}
+            >
+              🔄 Force Reset
             </div>
           </div>
         </div>

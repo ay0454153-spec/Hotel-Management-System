@@ -96,14 +96,8 @@ function registerPurchasesHandlers() {
       if (status === 'confirmed') {
         for (const item of items) {
           if (item.inventory_item_id) {
-            const invStmt = db.prepare(`
-              UPDATE inventory_items
-              SET current_stock = current_stock + ?,
-                  store_stock = store_stock + ?,
-                  updated_at = datetime('now','localtime')
-              WHERE id = ?
-            `);
-            invStmt.run([item.quantity, item.quantity, item.inventory_item_id]);
+            const invStmt = db.prepare("UPDATE inventory_items SET current_stock=current_stock+?, updated_at=datetime('now','localtime') WHERE id=?");
+            invStmt.run([item.quantity, item.inventory_item_id]);
             invStmt.free();
             const moveStmt = db.prepare("INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, reference_id, notes, created_by) VALUES (?,?,?,?,?,?,?)");
             moveStmt.run([item.inventory_item_id, 'in', item.quantity, 'purchase', purchaseId, `Purchase ${invoice_number || purchaseId}`, created_by]);
@@ -141,14 +135,8 @@ function registerPurchasesHandlers() {
         itemsStmt.free();
         for (const item of items) {
           if (item.inventory_item_id) {
-            const invStmt = db.prepare(`
-              UPDATE inventory_items
-              SET current_stock = current_stock + ?,
-                  store_stock = store_stock + ?,
-                  updated_at = datetime('now','localtime')
-              WHERE id = ?
-            `);
-            invStmt.run([item.quantity, item.quantity, item.inventory_item_id]);
+            const invStmt = db.prepare("UPDATE inventory_items SET current_stock=current_stock+?, updated_at=datetime('now','localtime') WHERE id=?");
+            invStmt.run([item.quantity, item.inventory_item_id]);
             invStmt.free();
             const moveStmt = db.prepare("INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, reference_id, notes, created_by) VALUES (?,?,?,?,?,?,?)");
             moveStmt.run([item.inventory_item_id, 'in', item.quantity, 'purchase', id, `Purchase confirmed`, userId]);

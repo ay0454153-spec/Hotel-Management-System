@@ -7,6 +7,7 @@ const { execSync } = require('child_process')
 
 const TRIAL_DAYS = 2
 
+// Registry backup functions
 function saveKeyToRegistry(key) {
   try {
     execSync(
@@ -53,7 +54,7 @@ function getSettingsFromRegistry() {
     'FoodGSTPercent', 'LiquorGSTPercent', 'CurrencySymbol', 'SetupComplete',
     'InstallDate'
   ]
-  
+
   for (const key of keys) {
     try {
       const result = execSync(
@@ -70,7 +71,7 @@ function getSettingsFromRegistry() {
       // Key not found, skip
     }
   }
-  
+
   return settings
 }
 
@@ -202,13 +203,13 @@ function registerLicenseHandlers() {
     try {
       const { getDb } = require('../../database/db')
       const db = getDb()
-      
+
       const settingsKeys = [
         'restaurant_name', 'restaurant_email', 'restaurant_phone', 'restaurant_gstin',
         'food_gst_percent', 'liquor_gst_percent', 'currency_symbol', 'setup_complete',
         'install_date'
       ]
-      
+
       const settings = {}
       for (const key of settingsKeys) {
         const row = db.prepare('SELECT value FROM settings WHERE key=?').get(key)
@@ -218,7 +219,7 @@ function registerLicenseHandlers() {
           settings[regKey] = row.value
         }
       }
-      
+
       saveSettingsToRegistry(settings)
       return { success: true }
     } catch (e) {
@@ -239,9 +240,9 @@ function registerLicenseHandlers() {
     try {
       const { getDb, saveDb } = require('../../database/db')
       const db = getDb()
-      
+
       const regSettings = getSettingsFromRegistry()
-      
+
       // Convert Registry keys back to DB keys
       const keyMap = {
         'RestaurantName': 'restaurant_name',
@@ -254,7 +255,7 @@ function registerLicenseHandlers() {
         'SetupComplete': 'setup_complete',
         'InstallDate': 'install_date'
       }
-      
+
       for (const [regKey, dbKey] of Object.entries(keyMap)) {
         if (regSettings[regKey]) {
           db.prepare(
@@ -262,7 +263,7 @@ function registerLicenseHandlers() {
           ).run(dbKey, regSettings[regKey])
         }
       }
-      
+
       saveDb()
       return { success: true }
     } catch (e) {

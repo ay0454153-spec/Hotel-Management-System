@@ -1,83 +1,5 @@
 import React, { useEffect, useState } from 'react'
 import { HashRouter, Routes, Route, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
-
-class ErrorBoundary extends React.Component {
-  constructor(props) {
-    super(props)
-    this.state = { hasError: false, error: null }
-  }
-
-  static getDerivedStateFromError(error) {
-    return { hasError: true, error }
-  }
-
-  componentDidCatch(error, info) {
-    console.error('App crashed:', error, info)
-  }
-
-  render() {
-    if (this.state.hasError) {
-      return (
-        <div style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          height: '100vh',
-          background: '#fafafa',
-          fontFamily: 'sans-serif',
-          padding: '40px',
-          textAlign: 'center',
-        }}>
-          <div style={{
-            fontSize: '48px',
-            marginBottom: '16px',
-          }}>⚠️</div>
-          <div style={{
-            fontSize: '18px',
-            fontWeight: '700',
-            color: '#111827',
-            marginBottom: '8px',
-          }}>
-            Something went wrong
-          </div>
-          <div style={{
-            fontSize: '13px',
-            color: '#6b7280',
-            marginBottom: '24px',
-            maxWidth: '400px',
-          }}>
-            {this.state.error?.message ||
-              'An unexpected error occurred'}
-          </div>
-          <button
-            onClick={() => window.location.reload()}
-            style={{
-              padding: '10px 24px',
-              borderRadius: '8px',
-              border: 'none',
-              background: '#f59e0b',
-              color: '#000',
-              fontSize: '14px',
-              fontWeight: '700',
-              cursor: 'pointer',
-            }}
-          >
-            Restart App
-          </button>
-          <div style={{
-            marginTop: '16px',
-            fontSize: '11px',
-            color: '#9ca3af',
-          }}>
-            Contact Ravi Chavan if this persists
-          </div>
-        </div>
-      )
-    }
-    return this.props.children
-  }
-}
 import { ToastProvider } from './components/Toast'
 import { Sidebar } from './components/Sidebar'
 import { PinOverlay } from './components/PinOverlay'
@@ -265,8 +187,13 @@ function AppLoader() {
   useEffect(() => {
     const init = async () => {
       try {
-        // Check license first
-        const licenseStatus = await window.api.license.getStatus()
+        // Check license first with timeout
+        const licenseStatus = await Promise.race([
+          window.api.license.getStatus(),
+          new Promise(resolve =>
+            setTimeout(() => resolve({ status: 'trial' }), 5000)
+          )
+        ])
         const isValid = licenseStatus.status === 'activated'
         setLicenseValid(isValid)
         setLicenseChecked(true)
@@ -432,10 +359,8 @@ function AppLoader() {
 
 export default function App() {
   return (
-    <ErrorBoundary>
-      <ToastProvider>
-        <AppLoader />
-      </ToastProvider>
-    </ErrorBoundary>
+    <ToastProvider>
+      <AppLoader />
+    </ToastProvider>
   )
 }

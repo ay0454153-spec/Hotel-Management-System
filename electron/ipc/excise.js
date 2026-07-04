@@ -7,18 +7,13 @@ function registerExciseHandlers() {
     const db = getDb();
     try {
       // Get all liquor inventory items
-    const brandsStmt = db.prepare(`
+    const brands = db.prepare(`
       SELECT id, name, category, bottle_size_ml,
         current_stock
       FROM inventory_items
       WHERE is_liquor = 1
       ORDER BY category, name
-    `);
-    const brands = [];
-    while (brandsStmt.step()) {
-      brands.push(brandsStmt.getAsObject());
-    }
-    brandsStmt.free();
+    `).all();
 
     const result = [];
 
@@ -86,7 +81,7 @@ function registerExciseHandlers() {
 
       // Get purchase details for today
       // (invoice numbers for the register)
-      const purchaseDetailsStmt = db.prepare(`
+      const purchaseDetails = db.prepare(`
         SELECT p.invoice_number, pi.quantity, p.supplier_id,
           s.name as supplier_name
         FROM stock_movements sm
@@ -97,17 +92,11 @@ function registerExciseHandlers() {
         WHERE sm.inventory_item_id = ?
           AND sm.movement_type = 'in'
           AND date(sm.created_at) = date(?)
-      `);
-      purchaseDetailsStmt.bind([brand.id, date]);
-      const purchaseDetails = [];
-      while (purchaseDetailsStmt.step()) {
-        purchaseDetails.push(purchaseDetailsStmt.getAsObject());
-      }
-      purchaseDetailsStmt.free();
+      `).all(brand.id, date);
 
       // Get bar order details for today
       // (how many pegs of each size were sold)
-      const salesDetailsStmt = db.prepare(`
+      const salesDetails = db.prepare(`
         SELECT boi.peg_size, SUM(boi.quantity) as total_pegs,
           mi.peg_size_ml,
           SUM(boi.quantity * mi.peg_size_ml) as total_ml
@@ -121,13 +110,7 @@ function registerExciseHandlers() {
           AND date(sm.created_at) = date(?)
           AND mi.peg_size_ml IS NOT NULL
         GROUP BY mi.peg_size_ml
-      `);
-      salesDetailsStmt.bind([brand.id, date]);
-      const salesDetails = [];
-      while (salesDetailsStmt.step()) {
-        salesDetails.push(salesDetailsStmt.getAsObject());
-      }
-      salesDetailsStmt.free();
+      `).all(brand.id, date);
 
       result.push({
         brand_id: brand.id,
@@ -170,17 +153,12 @@ function registerExciseHandlers() {
     const lastDay = new Date(year, month, 0).getDate()
     const endDate = `${year}-${String(month).padStart(2,'0')}-${String(lastDay).padStart(2,'0')}`
 
-    const brandsStmt = db.prepare(`
+    const brands = db.prepare(`
       SELECT id, name, category, bottle_size_ml
       FROM inventory_items
       WHERE is_liquor = 1
       ORDER BY category, name
-    `);
-    const brands = [];
-    while (brandsStmt.step()) {
-      brands.push(brandsStmt.getAsObject());
-    }
-    brandsStmt.free();
+    `).all();
 
     const result = [];
 
@@ -269,7 +247,7 @@ function registerExciseHandlers() {
   ipcMain.handle('excise:getDateRange', () => {
     const db = getDb();
     try {
-      const dateStmt = db.prepare(`
+      return db.prepare(`
       SELECT DISTINCT date(created_at) as date
       FROM stock_movements
       WHERE inventory_item_id IN (
@@ -277,13 +255,7 @@ function registerExciseHandlers() {
       )
         ORDER BY date DESC
         LIMIT 90
-      `);
-      const dates = [];
-      while (dateStmt.step()) {
-        dates.push(dateStmt.getAsObject());
-      }
-      dateStmt.free();
-      return dates;
+      `).all();
     } catch (e) {
       console.error('excise:getDateRange error:', e.message);
       return [];

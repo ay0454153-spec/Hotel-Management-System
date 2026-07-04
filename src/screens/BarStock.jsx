@@ -295,13 +295,13 @@ export function BarStock() {
                   <td className="px-5 py-3.5 text-sm text-gray-600">{item.min_stock_level}</td>
                   <td className="px-5 py-3.5"><HealthBadge item={item} /></td>
                   <td className="px-5 py-3.5">
-                    <div className="flex items-center gap-1">
-                      <button onClick={() => setShowIssueModal(item)} title="Issue to Counter" style={{ padding: '5px 7px', borderRadius: '7px', border: '1.5px solid #2563eb', background: '#eff6ff', color: '#1d4ed8', cursor: 'pointer', fontSize: '11px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '3px', marginRight: '4px' }}>
-                        <ArrowRight className="w-3.5 h-3.5" /> Issue
+                    <div className="flex items-center gap-2">
+                      <button onClick={() => setShowIssueModal(item)} title="Issue to Counter" style={{ padding: '8px 14px', borderRadius: '8px', border: '2px solid #2563eb', background: '#2563eb', color: '#ffffff', cursor: 'pointer', fontSize: '13px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '4px', boxShadow: '0 2px 4px rgba(37, 99, 235, 0.2)' }}>
+                        <ArrowRight className="w-4 h-4" /> Issue
                       </button>
-                      <button onClick={() => setShowAdjust(item)} className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors" title="Adjust Stock"><ArrowUpDown className="w-3.5 h-3.5" /></button>
-                      <button onClick={() => openEdit(item)} className="p-1.5 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors" title="Edit"><Edit2 className="w-3.5 h-3.5" /></button>
-                      <button onClick={() => setDeleteTarget(item)} className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors" title="Delete"><Trash2 className="w-3.5 h-3.5" /></button>
+                      <button onClick={() => setShowAdjust(item)} style={{ padding: '8px', borderRadius: '8px', border: '2px solid #e5e7eb', background: '#ffffff', color: '#4b5563', cursor: 'pointer', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)' }} title="Adjust Stock" className="hover:border-blue-300 hover:text-blue-600 transition-colors"><ArrowUpDown className="w-4 h-4" /></button>
+                      <button onClick={() => openEdit(item)} style={{ padding: '8px', borderRadius: '8px', border: '2px solid #e5e7eb', background: '#ffffff', color: '#4b5563', cursor: 'pointer', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)' }} title="Edit" className="hover:border-amber-300 hover:text-amber-600 transition-colors"><Edit2 className="w-4 h-4" /></button>
+                      <button onClick={() => setDeleteTarget(item)} style={{ padding: '8px', borderRadius: '8px', border: '2px solid #fee2e2', background: '#fef2f2', color: '#dc2626', cursor: 'pointer', boxShadow: '0 1px 2px rgba(220, 38, 38, 0.1)' }} title="Delete" className="hover:border-red-300 hover:bg-red-50 transition-colors"><Trash2 className="w-4 h-4" /></button>
                     </div>
                   </td>
                 </tr>

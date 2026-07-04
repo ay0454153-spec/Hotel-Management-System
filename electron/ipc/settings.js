@@ -1,8 +1,6 @@
 // electron/ipc/settings.js
-const { ipcMain, dialog, app } = require('electron');
-const { getDb, saveDb, getDbPath } = require('../../database/db');
-const fs = require('fs');
-const path = require('path');
+const { ipcMain } = require('electron');
+const { getDb, saveDb } = require('../../database/db');
 
 function registerSettingsHandlers() {
   ipcMain.handle('settings:getAll', () => {
@@ -47,59 +45,6 @@ function registerSettingsHandlers() {
       saveDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
-  });
-
-  ipcMain.handle('settings:exportDatabase', async () => {
-    try {
-      const dbPath = getDbPath();
-      const result = await dialog.showSaveDialog({
-        title: 'Export Database',
-        defaultPath: path.join(app.getPath('downloads'), 'samindra-backup.db'),
-        filters: [{ name: 'Database Files', extensions: ['db'] }]
-      });
-
-      if (result.canceled || !result.filePath) {
-        return { success: false, canceled: true };
-      }
-
-      fs.copyFileSync(dbPath, result.filePath);
-      return { success: true, path: result.filePath };
-    } catch (e) {
-      return { success: false, error: e.message };
-    }
-  });
-
-  ipcMain.handle('settings:importDatabase', async () => {
-    try {
-      const result = await dialog.showOpenDialog({
-        title: 'Import Database',
-        filters: [{ name: 'Database Files', extensions: ['db'] }],
-        properties: ['openFile']
-      });
-
-      if (result.canceled || result.filePaths.length === 0) {
-        return { success: false, canceled: true };
-      }
-
-      const sourcePath = result.filePaths[0];
-      const dbPath = getDbPath();
-
-      // Validate the database file
-      if (!fs.existsSync(sourcePath)) {
-        return { success: false, error: 'File not found' };
-      }
-
-      // Copy the database file
-      fs.copyFileSync(sourcePath, dbPath);
-
-      // Reload the database
-      const { reloadDb } = require('../../database/db');
-      reloadDb();
-
-      return { success: true };
-    } catch (e) {
-      return { success: false, error: e.message };
-    }
   });
 }
 
