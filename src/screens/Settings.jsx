@@ -224,7 +224,7 @@ export function Settings() {
 
             <div>
               <label className="block text-sm font-semibold text-gray-700 mb-1.5">{t('settings.sessionDuration')}</label>
-              <Input type="number" min="1" max="24" value={settings.session_timeout_hours||'12'} onChange={e=>setSetting('session_timeout_hours',e.target.value)} />
+              <Input type="number" min="1" max="24" value={settings.session_timeout_hours||'24'} onChange={e=>setSetting('session_timeout_hours',e.target.value)} />
               <p className="text-xs text-gray-500 mt-1">{t('settings.sessionDurationDesc')}</p>
             </div>
 

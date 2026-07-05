@@ -570,13 +570,6 @@ export function TablesPOS() {
       return
     }
 
-    if (generatedBillId) {
-      toast.error(
-        'Bill already generated. Complete payment first.'
-      )
-      return
-    }
-
     // Trigger pulse animation
     setPulsedItem(item.id)
     setTimeout(() => setPulsedItem(null), 200)
@@ -635,6 +628,16 @@ export function TablesPOS() {
     if (localCart.length === 0) {
       toast.error(t('pos.noItems'))
       return
+    }
+
+    // Cancel existing bill if regenerating
+    if (generatedBillId) {
+      const cancelRes = await window.api.billing.cancelBill(generatedBillId)
+      if (!cancelRes.success) {
+        toast.error('Failed to cancel old bill: ' + cancelRes.error)
+        return
+      }
+      setGeneratedBillId(null)
     }
 
     // Prepare items with inventory data
@@ -700,6 +703,30 @@ export function TablesPOS() {
       if (billRes.lowCounterWarning) {
         toast.warning(`Low counter stock: ${billRes.lowCounterItems.join(', ')}`)
       }
+
+      // Auto print if enabled
+      const autoPrint = settings?.thermal_auto_print === 'true'
+      if (autoPrint) {
+        try {
+          const printResult = await window.api.billing.printBill(billRes.billId)
+          if (!printResult.success) {
+            toast.warning('Bill generated but print failed: ' + printResult.error)
+          } else {
+            toast.success('Receipt printed!')
+          }
+        } catch (err) {
+          toast.warning('Print failed: ' + err.message)
+        }
+      } else {
+        // Show print button in toast
+        toast.info('Tap to print receipt', {
+          action: {
+            label: 'Print',
+            onClick: () => window.api.billing.printBill(billRes.billId)
+          },
+          duration: 8000,
+        })
+      }
     } else {
       toast.error(billRes.error)
     }
@@ -714,6 +741,44 @@ export function TablesPOS() {
     const payRes = await window.api.billing.completePayment(generatedBillId)
 
     if (payRes.success) {
+      const paidTableId = selectedTable?.id
+
+      // 1. Update table from backend response (reliable, no race condition)
+      if (payRes.table) {
+        setTables(prev => prev.map(t =>
+          t.id === payRes.table.id ? payRes.table : t
+        ))
+      }
+
+      // 2. Clear cart state
+      setLocalCart([])
+      setGeneratedBillId(null)
+      if (paidTableId) {
+        delete cartsByTable.current[paidTableId]
+        delete cartStartTime.current[paidTableId]
+      }
+      updateActiveCartTables(prev => {
+        const next = new Set(prev)
+        next.delete(paidTableId)
+        return next
+      })
+
+      // 3. Close modal and clear fields
+      setShowPayModal(false)
+      setKhataCustomerName('')
+      setTableKhataInfo(null)
+
+      // 4. Deselect table LAST
+      setSelectedTable(null)
+
+      // 5. Refresh stats
+      await loadTodayStats()
+
+      // 6. Flash animation
+      setFlashTable(paidTableId)
+      setTimeout(() => setFlashTable(null), 700)
+
+      // 7. Toast
       if (paymentMethod === 'khata') {
         toast.success(
           `Khata added — ₹${grandTotal.toFixed(0)} pending` +
@@ -722,53 +787,6 @@ export function TablesPOS() {
       } else {
         toast.success(`Payment complete! ${fmtPrice(grandTotal, currency)}`)
       }
-      setTableKhataInfo(null)
-
-      // Auto print if enabled
-      const autoPrint = settings?.thermal_auto_print === 'true'
-      if (autoPrint) {
-        try {
-          const printResult = await window.api.billing.printBill(generatedBillId)
-          if (!printResult.success) {
-            toast.warning('Payment done but print failed: ' + printResult.error)
-          } else {
-            toast.success('Receipt printed!')
-          }
-        } catch (err) {
-          toast.warning('Print failed: ' + err.message)
-        }
-      } else {
-        // Show print button in toast
-        toast.info('Tap to print receipt', {
-          action: {
-            label: 'Print',
-            onClick: () => window.api.billing.printBill(generatedBillId)
-          },
-          duration: 8000,
-        })
-      }
-
-      setTables(prev => prev.map(t =>
-        t.id === selectedTable?.id
-          ? { ...t, status: 'available' }
-          : t
-      ))
-      await loadTables()
-      await loadTodayStats()
-      setFlashTable(selectedTable.id)
-      setTimeout(() => setFlashTable(null), 700)
-      setSelectedTable(null)
-      setShowPayModal(false)
-      setKhataCustomerName('')
-      setGeneratedBillId(null)
-      setLocalCart([])
-      delete cartsByTable.current[selectedTable?.id]
-      delete cartStartTime.current[selectedTable?.id]
-      updateActiveCartTables(prev => {
-        const next = new Set(prev)
-        next.delete(selectedTable?.id)
-        return next
-      })
     } else {
       toast.error(payRes.error)
     }
@@ -1552,7 +1570,7 @@ export function TablesPOS() {
                 {tables.map(table => {
                   const isSelected = selectedTable?.id === table.id
                   const hasLocalCart = activeCartTables.has(table.id)
-                  const localStatus = hasLocalCart ? 'occupied' : table.status
+                  const localStatus = hasLocalCart && table.status !== 'billing' ? 'occupied' : table.status
                   const statusStyle = TABLE_STATUS_COLORS[localStatus] || TABLE_STATUS_COLORS.available
                   const textStyle = TABLE_STATUS_TEXT[localStatus] || TABLE_STATUS_TEXT.available
                   
@@ -1777,15 +1795,12 @@ export function TablesPOS() {
                                 <button
                                   key={item.id}
                                   onClick={() => handleAddToCart(item)}
-                                  disabled={!!generatedBillId}
                                   className={`bg-white border rounded-lg p-2 text-left hover:shadow-md transition-all group relative cursor-pointer flex flex-col items-center justify-center ${
                                     inOrder ? 'border-2 border-emerald-500' : 'border-gray-200 hover:border-amber-300'
                                   }`}
                                   style={{
                                     minWidth: '70px',
                                     minHeight: '60px',
-                                    opacity: generatedBillId ? 0.4 : 1,
-                                    cursor: generatedBillId ? 'not-allowed' : 'pointer',
                                   }}
                                 >
                                   {inOrder && (
@@ -1818,10 +1833,6 @@ export function TablesPOS() {
                             className={`bg-white border rounded-xl p-3 text-left hover:shadow-md transition-all group relative cursor-pointer ${
                               inOrder ? 'border-l-4 border-l-emerald-500 border-gray-200' : 'border-gray-200 hover:border-amber-300'
                             } hover:-translate-y-0.5`}
-                            style={{
-                              opacity: generatedBillId ? 0.4 : 1,
-                              cursor: generatedBillId ? 'not-allowed' : 'pointer',
-                            }}
                           >
                             {inOrder && (
                               <div className="absolute -top-2 -right-2 w-6 h-6 bg-red-500 rounded-full flex items-center justify-center text-xs font-bold text-white">
@@ -2004,28 +2015,28 @@ export function TablesPOS() {
                     {/* Show split only if both food and liquor exist */}
                     {foodSubtotal > 0 && liquorSubtotal > 0 ? (
                       <>
-                        <div style={{ display:'flex', justifyContent:'space-between', fontSize:'11px', color:'#6b7280' }}>
-                          <span>🍛 Food</span>
-                          <span style={{ fontWeight:'600' }}>{fmtPrice(foodSubtotal, currency)}</span>
+                        <div style={{ display:'flex', justifyContent:'space-between', fontSize:'13px', color:'#374151' }}>
+                          <span className="font-semibold text-emerald-700">🍛 Food</span>
+                          <span className="font-semibold text-emerald-700">{fmtPrice(foodSubtotal, currency)}</span>
                         </div>
-                        <div style={{ display:'flex', justifyContent:'space-between', fontSize:'11px', color:'#6b7280' }}>
-                          <span>🥃 Liquor</span>
-                          <span style={{ fontWeight:'600' }}>{fmtPrice(liquorSubtotal, currency)}</span>
+                        <div style={{ display:'flex', justifyContent:'space-between', fontSize:'13px', color:'#374151' }}>
+                          <span className="font-semibold text-purple-700">🥃 Liquor</span>
+                          <span className="font-semibold text-purple-700">{fmtPrice(liquorSubtotal, currency)}</span>
                         </div>
-                        <div style={{ display:'flex', justifyContent:'space-between', fontSize:'11px', color:'#374151', borderTop:'1px solid #e5e7eb', paddingTop:'4px', marginTop:'2px' }}>
-                          <span>{t('pos.subtotal')}</span>
-                          <span style={{ fontWeight:'700' }}>{fmtPrice(subtotal, currency)}</span>
+                        <div style={{ display:'flex', justifyContent:'space-between', fontSize:'13px', color:'#374151', borderTop:'1px solid #e5e7eb', paddingTop:'4px', marginTop:'2px' }}>
+                          <span className="font-semibold">{t('pos.subtotal')}</span>
+                          <span className="font-bold">{fmtPrice(subtotal, currency)}</span>
                         </div>
                       </>
                     ) : (
-                      <div style={{ display:'flex', justifyContent:'space-between', fontSize:'11px', color:'#6b7280' }}>
-                        <span>{t('pos.subtotal')}</span>
-                        <span style={{ fontWeight:'600' }}>{fmtPrice(subtotal, currency)}</span>
+                      <div style={{ display:'flex', justifyContent:'space-between', fontSize:'13px', color:'#374151' }}>
+                        <span className="font-semibold">{t('pos.subtotal')}</span>
+                        <span className="font-semibold">{fmtPrice(subtotal, currency)}</span>
                       </div>
                     )}
                     {discountAmount > 0 && <div className="flex justify-between text-emerald-600"><span>{t('pos.discount')}</span><span className="font-semibold">−{fmtPrice(discountAmount, currency)}</span></div>}
-                    <div className="flex justify-between text-gray-600"><span>{t('pos.gst')} ({gstRate}%)</span><span className="font-semibold">{fmtPrice(gstAmount, currency)}</span></div>
-                    <div className="flex justify-between text-base font-extrabold text-gray-900 pt-2 border-t border-gray-200">
+                    <div className="flex justify-between text-gray-700"><span>{t('pos.gst')} ({gstRate}%)</span><span className="font-semibold">{fmtPrice(gstAmount, currency)}</span></div>
+                    <div className="flex justify-between text-base font-extrabold text-gray-900 pt-2 border-t-2 border-gray-200 bg-amber-50 px-2 py-1 rounded-lg">
                       <span>{t('pos.grandTotal')}</span><span className="text-amber-600" style={{ fontSize: '16px' }}>{fmtPrice(grandTotal, currency)}</span>
                     </div>
                   </div>
@@ -2172,12 +2183,29 @@ export function TablesPOS() {
                       </>
                     )}
                     {generatedBillId && (
-                      <button
-                        onClick={() => setShowPayModal(true)}
-                        className="w-full py-3 bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors shadow-sm shadow-amber-200"
-                      >
-                        <CreditCard className="w-4 h-4" /> {t('pos.completePayment')} · {fmtPrice(grandTotal, currency)}
-                      </button>
+                      <>
+                        <button
+                          onClick={async () => {
+                            if (!window.confirm('Regenerate bill? This will cancel the current bill and create a new one with all items.')) return
+                            const cancelRes = await window.api.billing.cancelBill(generatedBillId)
+                            if (cancelRes.success) {
+                              setGeneratedBillId(null)
+                              toast.success('Old bill cancelled. Add items and generate new bill.')
+                            } else {
+                              toast.error(cancelRes.error || 'Failed to cancel bill')
+                            }
+                          }}
+                          className="w-full py-2.5 bg-blue-500 hover:bg-blue-600 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors shadow-sm shadow-blue-200"
+                        >
+                          <RefreshCw className="w-4 h-4" /> Regenerate Bill
+                        </button>
+                        <button
+                          onClick={() => setShowPayModal(true)}
+                          className="w-full py-3 bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors shadow-sm shadow-amber-200"
+                        >
+                          <CreditCard className="w-4 h-4" /> {t('pos.completePayment')} · {fmtPrice(grandTotal, currency)}
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>

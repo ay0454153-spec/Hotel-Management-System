@@ -440,7 +440,7 @@ async function initDb() {
     ['closing_time', '23:00'],
     ['last_restaurant_name', ''],
     ['last_restaurant_logo', '🍷'],
-    ['session_timeout_hours', '12'],
+    ['session_timeout_hours', '24'],
     ['require_pin_on_resume', 'false'],
     ['lock_screen_after_idle', 'false'],
     ['owner_autologin_enabled', 'true'],

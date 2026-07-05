@@ -64,13 +64,13 @@ function AppShell() {
   useEffect(() => {
     // Refresh session on navigation if valid
     if (isSessionValid()) {
-      const timeoutHours = parseInt(settings?.session_timeout_hours || '12')
+      const timeoutHours = parseInt(settings?.session_timeout_hours || '24')
       refreshSession(timeoutHours)
     }
     
     // Refresh owner auto-login token on navigation if owner
     if (user?.role === 'owner') {
-      const timeoutHours = parseInt(settings?.session_timeout_hours || '12')
+      const timeoutHours = parseInt(settings?.session_timeout_hours || '24')
       refreshOwnerAutologin(timeoutHours)
     }
     

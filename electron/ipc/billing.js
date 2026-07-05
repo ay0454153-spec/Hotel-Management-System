@@ -269,6 +269,19 @@ function registerBillingHandlers() {
           `);
           tableUpdateStmt.run(order.table_id);
           tableUpdateStmt.free();
+
+          // Fetch updated table to return to frontend
+          const updatedTableStmt = db.prepare(`
+            SELECT * FROM tables WHERE id = ?
+          `);
+          updatedTableStmt.bind([order.table_id]);
+          updatedTableStmt.step();
+          const updatedTable = updatedTableStmt.getAsObject();
+          updatedTableStmt.free();
+
+          db.run('COMMIT');
+          saveDb();
+          return { success: true, table: updatedTable };
         }
 
         db.run('COMMIT');
@@ -883,7 +896,7 @@ function registerBillingHandlers() {
         new Date().toISOString().split('T')[0];
 
       // Get all bills from today
-      const bills = db.prepare(`
+      const billsStmt = db.prepare(`
         SELECT b.id, b.bill_number,
           b.grand_total, b.payment_method,
           b.paid_at, b.khata_status,
@@ -895,13 +908,19 @@ function registerBillingHandlers() {
         JOIN tables t ON o.table_id = t.id
         WHERE date(b.paid_at) = date(?)
         ORDER BY b.paid_at DESC
-      `).all(date);
+      `);
+      billsStmt.bind([date]);
+      const bills = [];
+      while (billsStmt.step()) {
+        bills.push(billsStmt.getAsObject());
+      }
+      billsStmt.free();
 
       const result = [];
 
       for (const bill of bills) {
         // Get food items for this order
-        const foodItems = db.prepare(`
+        const foodItemsStmt = db.prepare(`
           SELECT oi.item_name, oi.quantity,
             oi.unit_price, ii.is_liquor,
             c.name as category_name
@@ -915,7 +934,13 @@ function registerBillingHandlers() {
           WHERE oi.order_id = ?
             AND (ii.is_liquor IS NULL
                  OR ii.is_liquor = 0)
-        `).all(bill.order_id);
+        `);
+        foodItemsStmt.bind([bill.order_id]);
+        const foodItems = [];
+        while (foodItemsStmt.step()) {
+          foodItems.push(foodItemsStmt.getAsObject());
+        }
+        foodItemsStmt.free();
 
         if (foodItems.length > 0) {
           result.push({
@@ -937,7 +962,7 @@ function registerBillingHandlers() {
       const date = dateFilter ||
         new Date().toISOString().split('T')[0];
 
-      const bills = db.prepare(`
+      const billsStmt = db.prepare(`
         SELECT b.id, b.bill_number,
           b.grand_total, b.payment_method,
           b.paid_at, b.khata_status,
@@ -949,13 +974,19 @@ function registerBillingHandlers() {
         JOIN tables t ON o.table_id = t.id
         WHERE date(b.paid_at) = date(?)
         ORDER BY b.paid_at DESC
-      `).all(date);
+      `);
+      billsStmt.bind([date]);
+      const bills = [];
+      while (billsStmt.step()) {
+        bills.push(billsStmt.getAsObject());
+      }
+      billsStmt.free();
 
       const result = [];
 
       for (const bill of bills) {
         // Get liquor items for this order
-        const liquorItems = db.prepare(`
+        const liquorItemsStmt = db.prepare(`
           SELECT oi.item_name, oi.quantity,
             oi.unit_price, mi.peg_size_ml,
             ii.is_liquor
@@ -965,7 +996,13 @@ function registerBillingHandlers() {
             ON mi.inventory_item_id = ii.id
           WHERE oi.order_id = ?
             AND ii.is_liquor = 1
-        `).all(bill.order_id);
+        `);
+        liquorItemsStmt.bind([bill.order_id]);
+        const liquorItems = [];
+        while (liquorItemsStmt.step()) {
+          liquorItems.push(liquorItemsStmt.getAsObject());
+        }
+        liquorItemsStmt.free();
 
         if (liquorItems.length > 0) {
           result.push({
@@ -1002,6 +1039,32 @@ function registerBillingHandlers() {
       return bill || null;
     } catch (e) {
       return null;
+    }
+  });
+
+  ipcMain.handle('billing:cancelBill', (_, billId) => {
+    const db = getDb();
+    try {
+      // Get the bill to find the order
+      const billStmt = db.prepare('SELECT order_id FROM bills WHERE id = ?');
+      billStmt.bind([billId]);
+      billStmt.step();
+      const bill = billStmt.getAsObject();
+      billStmt.free();
+
+      if (!bill) {
+        return { success: false, error: 'Bill not found' };
+      }
+
+      // Mark order as cancelled
+      const orderStmt = db.prepare("UPDATE orders SET status='cancelled' WHERE id=?");
+      orderStmt.run([bill.order_id]);
+      orderStmt.free();
+
+      saveDb();
+      return { success: true };
+    } catch (e) {
+      return { success: false, error: e.message };
     }
   });
 }

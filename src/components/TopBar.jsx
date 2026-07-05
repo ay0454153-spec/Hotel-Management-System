@@ -2,10 +2,12 @@ import React, { useState, useEffect, useRef } from 'react'
 import { Bell, Search, Play, Square, X, AlertTriangle, CheckCircle, Calculator, ArrowLeftRight, GlassWater, TrendingUp } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { useLangStore } from '../store/langStore'
+import { useToast } from '../components/Toast'
 
 export function TopBar({ title, subtitle, actions }) {
   const { user } = useAuthStore()
   const { lang, toggleLang } = useLangStore()
+  const toast = useToast()
   const [time, setTime] = useState(new Date())
   const [currentShift, setCurrentShift] = useState(null)
   const [showCloseModal, setShowCloseModal] = useState(false)
@@ -118,7 +120,7 @@ export function TopBar({ title, subtitle, actions }) {
   }
 
   const handleCloseShiftClick = async () => {
-    if (!currentShift) return
+    if (!currentShift || !currentShift.id) return
     setLoadingStats(true)
     setShowCloseModal(true)
     try {
@@ -126,6 +128,7 @@ export function TopBar({ title, subtitle, actions }) {
       setShiftStats(stats)
     } catch (e) {
       console.error('Error loading shift stats:', e)
+      toast.error('Failed to load shift stats. Please try again.')
     }
     setLoadingStats(false)
   }

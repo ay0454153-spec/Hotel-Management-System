@@ -83,6 +83,7 @@ function registerShiftHandlers() {
   });
 
   ipcMain.handle('shifts:getStats', (_, shiftId) => {
+    if (!shiftId) return null;
     const db = getDb();
     const shiftStmt = db.prepare('SELECT opening_time, closing_time, opening_cash FROM shifts WHERE id=?');
     shiftStmt.bind([shiftId]);

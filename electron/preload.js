@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('api', {
   billing: {
     generateBill: (data) => ipcRenderer.invoke('billing:generateBill', data),
     completePayment: (billId) => ipcRenderer.invoke('billing:completePayment', billId),
+    cancelBill: (billId) => ipcRenderer.invoke('billing:cancelBill', billId),
     getBill: (id) => ipcRenderer.invoke('billing:getBill', id),
     getRecent: (limit) => ipcRenderer.invoke('billing:getRecent', limit),
     getByDateRange: (start, end) => ipcRenderer.invoke('billing:getByDateRange', start, end),
@@ -131,8 +132,8 @@ contextBridge.exposeInMainWorld('api', {
     get: (key) => ipcRenderer.invoke('settings:get', key),
     set: (key, value) => ipcRenderer.invoke('settings:set', key, value),
     setMany: (pairs) => ipcRenderer.invoke('settings:setMany', pairs),
-    exportDatabase: () => ipcRenderer.invoke('settings:exportDatabase'),
-    importDatabase: () => ipcRenderer.invoke('settings:importDatabase'),
+    exportDatabase: () => ipcRenderer.invoke('backup:exportToFolder'),
+    importDatabase: () => ipcRenderer.invoke('backup:restore'),
   },
 
   backup: {

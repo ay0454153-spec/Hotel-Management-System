@@ -370,7 +370,7 @@ function registerReportsHandlers() {
     `).get(targetDate);
 
     // Payment method breakdown
-    const paymentBreakdown = db.prepare(`
+    const paymentBreakdownStmt = db.prepare(`
       SELECT
         payment_method,
         COUNT(*) as count,
@@ -379,10 +379,16 @@ function registerReportsHandlers() {
       WHERE date(paid_at) = date(?)
       GROUP BY payment_method
       ORDER BY total DESC
-    `).all(targetDate);
+    `);
+    paymentBreakdownStmt.bind([targetDate]);
+    const paymentBreakdown = [];
+    while (paymentBreakdownStmt.step()) {
+      paymentBreakdown.push(paymentBreakdownStmt.getAsObject());
+    }
+    paymentBreakdownStmt.free();
 
     // Top selling items today
-    const topItems = db.prepare(`
+    const topItemsStmt = db.prepare(`
       SELECT
         oi.item_name,
         SUM(oi.quantity) as qty,
@@ -394,10 +400,16 @@ function registerReportsHandlers() {
       GROUP BY oi.item_name
       ORDER BY revenue DESC
       LIMIT 10
-    `).all(targetDate);
+    `);
+    topItemsStmt.bind([targetDate]);
+    const topItems = [];
+    while (topItemsStmt.step()) {
+      topItems.push(topItemsStmt.getAsObject());
+    }
+    topItemsStmt.free();
 
     // Hourly breakdown
-    const hourlyBreakdown = db.prepare(`
+    const hourlyBreakdownStmt = db.prepare(`
       SELECT
         strftime('%H', paid_at, 'localtime') as hour,
         COUNT(*) as bill_count,
@@ -406,10 +418,16 @@ function registerReportsHandlers() {
       WHERE date(paid_at) = date(?)
       GROUP BY hour
       ORDER BY hour ASC
-    `).all(targetDate);
+    `);
+    hourlyBreakdownStmt.bind([targetDate]);
+    const hourlyBreakdown = [];
+    while (hourlyBreakdownStmt.step()) {
+      hourlyBreakdown.push(hourlyBreakdownStmt.getAsObject());
+    }
+    hourlyBreakdownStmt.free();
 
     // Tables summary
-    const tablesSummary = db.prepare(`
+    const tablesSummaryStmt = db.prepare(`
       SELECT
         t.table_number,
         COUNT(b.id) as bill_count,
@@ -420,7 +438,13 @@ function registerReportsHandlers() {
       WHERE date(b.paid_at) = date(?)
       GROUP BY t.id
       ORDER BY total DESC
-    `).all(targetDate);
+    `);
+    tablesSummaryStmt.bind([targetDate]);
+    const tablesSummary = [];
+    while (tablesSummaryStmt.step()) {
+      tablesSummary.push(tablesSummaryStmt.getAsObject());
+    }
+    tablesSummaryStmt.free();
 
     // Yesterday comparison
     const yesterday = new Date(targetDate);

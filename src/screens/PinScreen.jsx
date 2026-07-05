@@ -111,11 +111,11 @@ export function PinScreen() {
       const res = await window.api.auth.loginWithPin({ userId: selectedUser.id, pin })
       if (res.success) {
         setUser(res.user)
-        saveSession(res.user, restaurantName, parseInt(settings?.session_timeout_hours || '12'))
+        saveSession(res.user, restaurantName, parseInt(settings?.session_timeout_hours || '24'))
         
         // Save owner auto-login token if user is owner
         if (res.user.role === 'owner') {
-          saveOwnerAutologin(res.user, parseInt(settings?.session_timeout_hours || '12'))
+          saveOwnerAutologin(res.user, parseInt(settings?.session_timeout_hours || '24'))
         }
         
         navigate('/dashboard')
@@ -165,7 +165,7 @@ export function PinScreen() {
           </div>
           <PasswordLogin onLogin={(user) => {
             setUser(user)
-            saveSession(user, restaurantName, parseInt(settings?.session_timeout_hours || '12'))
+            saveSession(user, restaurantName, parseInt(settings?.session_timeout_hours || '24'))
             navigate('/dashboard')
           }} />
         </div>
