@@ -243,6 +243,8 @@ function registerBillingHandlers() {
       // Start transaction
       db.run('BEGIN TRANSACTION');
 
+      let updatedTable = null;
+
       try {
         const orderUpdateStmt = db.prepare(`
           UPDATE orders
@@ -261,36 +263,34 @@ function registerBillingHandlers() {
         billUpdateStmt.run(billId);
         billUpdateStmt.free();
 
-        if (order?.table_id) {
-          const tableUpdateStmt = db.prepare(`
-            UPDATE tables
-            SET status = 'available'
-            WHERE id = ?
-          `);
-          tableUpdateStmt.run(order.table_id);
-          tableUpdateStmt.free();
-
-          // Fetch updated table to return to frontend
-          const updatedTableStmt = db.prepare(`
-            SELECT * FROM tables WHERE id = ?
-          `);
-          updatedTableStmt.bind([order.table_id]);
-          updatedTableStmt.step();
-          const updatedTable = updatedTableStmt.getAsObject();
-          updatedTableStmt.free();
-
-          db.run('COMMIT');
-          saveDb();
-          return { success: true, table: updatedTable };
-        }
-
         db.run('COMMIT');
-        saveDb();
-        return { success: true };
       } catch (txnError) {
         try { db.run('ROLLBACK') } catch(re) {}
         return { success: false, error: 'Failed to complete payment: ' + txnError.message };
       }
+
+      // Update table status using direct SQL (prepared statements don't work for UPDATE in sql.js)
+      if (order?.table_id) {
+        db.run(`UPDATE tables SET status = 'available' WHERE id = ${order.table_id}`);
+
+        // Fetch updated table to return to frontend
+        const updatedTableStmt = db.prepare(`
+          SELECT * FROM tables WHERE id = ?
+        `);
+        updatedTableStmt.bind([order.table_id]);
+        updatedTableStmt.step();
+        updatedTable = updatedTableStmt.getAsObject();
+        updatedTableStmt.free();
+      }
+
+      // Save database after successful transaction
+      saveDb();
+
+      // Return table if we have it, otherwise just success
+      if (updatedTable) {
+        return { success: true, table: updatedTable };
+      }
+      return { success: true };
     } catch (e) {
       return { success: false, error: e.message };
     }
@@ -493,11 +493,6 @@ function registerBillingHandlers() {
         `data:text/html;charset=utf-8,${
           encodeURIComponent(receiptHTML)
         }`
-      );
-
-      // Wait for content to load
-      await new Promise(resolve =>
-        printWin.webContents.once('did-finish-load', resolve)
       );
 
       // Print options

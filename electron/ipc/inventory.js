@@ -177,6 +177,7 @@ function registerInventoryHandlers() {
   ipcMain.handle('inventory:getLowStockCount', () => {
     const db = getDb();
     const stmt = db.prepare('SELECT COUNT(*) as count FROM inventory_items WHERE current_stock <= min_stock_level');
+    stmt.step();
     const r = stmt.getAsObject();
     stmt.free();
     return r?.count || 0;

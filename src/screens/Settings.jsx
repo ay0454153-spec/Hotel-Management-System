@@ -177,13 +177,13 @@ export function Settings() {
               </Select>
             </div>
             <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Copies</label>
+              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Print Copies</label>
               <Select
                 value={settings.thermal_copies || '1'}
                 onChange={e => setSetting('thermal_copies', e.target.value)}
               >
-                <option value="1">1 Copy</option>
-                <option value="2">2 Copies</option>
+                <option value="1">1 Copy (default)</option>
+                <option value="2">2 Copies (customer + kitchen)</option>
               </Select>
             </div>
             <div className="col-span-2">
@@ -194,9 +194,9 @@ export function Settings() {
                   onChange={e => setSetting('thermal_auto_print', String(e.target.checked))}
                   className="w-4 h-4 accent-amber-500"
                 />
-                <span className="text-sm font-medium text-gray-900">Auto-print receipt after payment</span>
+                <span className="text-sm font-medium text-gray-900">Auto-print receipt on Generate Bill</span>
               </label>
-              <p className="text-xs text-gray-500 mt-1 pl-6">When enabled, receipt prints automatically after successful payment. When disabled, a print button appears.</p>
+              <p className="text-xs text-gray-500 mt-1 pl-6">When enabled, receipt prints automatically when Generate Bill is clicked. When disabled, a Print button appears in the notification.</p>
             </div>
           </div>
           <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['thermal_printer_name', 'thermal_paper_size', 'thermal_copies', 'thermal_auto_print'])}>{t('common.save')}</Button>

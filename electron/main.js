@@ -105,6 +105,13 @@ function createWindow() {
     mainWindow.maximize();
   });
 
+  // Open DevTools with Ctrl+Shift+I in production
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.control && input.shift && input.key.toLowerCase() === 'i') {
+      mainWindow.webContents.openDevTools();
+    }
+  });
+
   mainWindow.on('closed', () => {
     // Keep mainWindow reference for menu to work
     // mainWindow = null;

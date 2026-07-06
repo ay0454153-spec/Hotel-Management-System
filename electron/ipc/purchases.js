@@ -53,6 +53,7 @@ function registerPurchasesHandlers() {
       FROM purchases p LEFT JOIN suppliers s ON p.supplier_id=s.id WHERE p.id=?
     `);
     purchaseStmt.bind([id]);
+    purchaseStmt.step();
     const purchase = purchaseStmt.getAsObject();
     purchaseStmt.free();
     if (!purchase || !purchase.id) return null;
@@ -116,6 +117,7 @@ function registerPurchasesHandlers() {
     try {
       const purchaseStmt = db.prepare('SELECT * FROM purchases WHERE id=?');
       purchaseStmt.bind([id]);
+      purchaseStmt.step();
       const purchase = purchaseStmt.getAsObject();
       purchaseStmt.free();
       if (!purchase || !purchase.id) throw new Error('Purchase not found');

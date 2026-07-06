@@ -12,42 +12,49 @@ function registerReportsHandlers() {
       "SELECT COALESCE(SUM(grand_total),0) as total, COUNT(*) as count FROM bills WHERE date(paid_at)=date(?)"
     );
     todaySalesStmt.bind([today]);
+    todaySalesStmt.step();
     const todaySales = todaySalesStmt.getAsObject();
     todaySalesStmt.free();
 
     const activeTablesStmt = db.prepare(
       "SELECT COUNT(*) as count FROM tables WHERE status IN ('occupied','billing')"
     );
+    activeTablesStmt.step();
     const activeTables = activeTablesStmt.getAsObject();
     activeTablesStmt.free();
 
     const lowStockStmt = db.prepare(
       "SELECT COUNT(*) as count FROM inventory_items WHERE current_stock <= min_stock_level"
     );
+    lowStockStmt.step();
     const lowStock = lowStockStmt.getAsObject();
     lowStockStmt.free();
 
     const barLowStockStmt = db.prepare(
       "SELECT COUNT(*) as count FROM inventory_items WHERE current_stock <= min_stock_level AND is_liquor = 1"
     );
+    barLowStockStmt.step();
     const barLowStock = barLowStockStmt.getAsObject();
     barLowStockStmt.free();
 
     const kitchenLowStockStmt = db.prepare(
       "SELECT COUNT(*) as count FROM inventory_items WHERE current_stock <= min_stock_level AND is_liquor = 0"
     );
+    kitchenLowStockStmt.step();
     const kitchenLowStock = kitchenLowStockStmt.getAsObject();
     kitchenLowStockStmt.free();
 
     const pendingKotStmt = db.prepare(
       "SELECT COUNT(*) as count FROM kot_tickets WHERE status IN ('new','preparing')"
     );
+    pendingKotStmt.step();
     const pendingKot = pendingKotStmt.getAsObject();
     pendingKotStmt.free();
 
     const pendingBarStmt = db.prepare(
       "SELECT COUNT(*) as count FROM bar_orders WHERE status IN ('new','preparing')"
     );
+    pendingBarStmt.step();
     const pendingBar = pendingBarStmt.getAsObject();
     pendingBarStmt.free();
 

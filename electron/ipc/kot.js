@@ -11,6 +11,7 @@ function registerKotHandlers() {
       if (order_id) {
         const orderStmt = db.prepare('SELECT id FROM orders WHERE id=?');
         orderStmt.bind([order_id]);
+        orderStmt.step();
         const order = orderStmt.getAsObject();
         orderStmt.free();
         if (!order || !order.id) {
@@ -21,6 +22,7 @@ function registerKotHandlers() {
       if (table_id) {
         const tableStmt = db.prepare('SELECT id FROM tables WHERE id=?');
         tableStmt.bind([table_id]);
+        tableStmt.step();
         const table = tableStmt.getAsObject();
         tableStmt.free();
         if (!table || !table.id) {
@@ -36,6 +38,7 @@ function registerKotHandlers() {
           ORDER BY created_at DESC LIMIT 1
         `);
         activeStmt.bind([order_id]);
+        activeStmt.step();
         const activeOrder = activeStmt.getAsObject();
         activeStmt.free();
         if (activeOrder && activeOrder.id) {
@@ -45,6 +48,7 @@ function registerKotHandlers() {
 
       // Generate ticket number
       const lastStmt = db.prepare("SELECT ticket_number FROM kot_tickets ORDER BY id DESC LIMIT 1");
+      lastStmt.step();
       const last = lastStmt.getAsObject();
       lastStmt.free();
       let num = 1;
@@ -191,6 +195,7 @@ function registerKotHandlers() {
   ipcMain.handle('kot:getPendingCount', () => {
     const db = getDb();
     const stmt = db.prepare("SELECT COUNT(*) as count FROM kot_tickets WHERE status IN ('new','preparing')");
+    stmt.step();
     const r = stmt.getAsObject();
     stmt.free();
     return r?.count || 0;

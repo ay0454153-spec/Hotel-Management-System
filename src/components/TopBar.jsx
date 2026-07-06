@@ -50,7 +50,7 @@ export function TopBar({ title, subtitle, actions }) {
         const shift = await window.api.shifts.getCurrent()
         setCurrentShift(shift)
       } catch (e) {
-        console.error('Error loading current shift:', e)
+        // Silent fail - shift loading is not critical
       }
     }
     loadCurrentShift()
@@ -115,7 +115,7 @@ export function TopBar({ title, subtitle, actions }) {
         setCurrentShift(shift)
       }
     } catch (e) {
-      console.error('Error opening shift:', e)
+      toast.error('Failed to open shift. Please try again.')
     }
   }
 
@@ -127,7 +127,6 @@ export function TopBar({ title, subtitle, actions }) {
       const stats = await window.api.shifts.getStats(currentShift.id)
       setShiftStats(stats)
     } catch (e) {
-      console.error('Error loading shift stats:', e)
       toast.error('Failed to load shift stats. Please try again.')
     }
     setLoadingStats(false)
@@ -155,7 +154,7 @@ export function TopBar({ title, subtitle, actions }) {
         setShiftStats(null)
       }
     } catch (e) {
-      console.error('Error closing shift:', e)
+      toast.error('Failed to close shift. Please try again.')
     }
   }
 

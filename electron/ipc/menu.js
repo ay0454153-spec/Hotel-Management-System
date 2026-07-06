@@ -89,6 +89,7 @@ function registerMenuHandlers() {
       if (category_id) {
         const catStmt = db.prepare('SELECT id FROM categories WHERE id=?');
         catStmt.bind([category_id]);
+        catStmt.step();
         const cat = catStmt.getAsObject();
         catStmt.free();
         if (!cat || !cat.id) {
@@ -99,6 +100,7 @@ function registerMenuHandlers() {
       if (inventory_item_id) {
         const invStmt = db.prepare('SELECT id FROM inventory_items WHERE id=?');
         invStmt.bind([inventory_item_id]);
+        invStmt.step();
         const inv = invStmt.getAsObject();
         invStmt.free();
         if (!inv || !inv.id) {
@@ -145,6 +147,7 @@ function registerMenuHandlers() {
     const db = getDb();
     const stmt = db.prepare('SELECT is_available FROM menu_items WHERE id=?');
     stmt.bind([id]);
+    stmt.step();
     const item = stmt.getAsObject();
     stmt.free();
     if (!item || !item.is_available === undefined) return { success: false, error: 'Not found' };

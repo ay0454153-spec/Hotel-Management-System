@@ -630,13 +630,7 @@ export function TablesPOS() {
       return
     }
 
-    // Cancel existing bill if regenerating
     if (generatedBillId) {
-      const cancelRes = await window.api.billing.cancelBill(generatedBillId)
-      if (!cancelRes.success) {
-        toast.error('Failed to cancel old bill: ' + cancelRes.error)
-        return
-      }
       setGeneratedBillId(null)
     }
 
@@ -723,6 +717,8 @@ export function TablesPOS() {
           action: {
             label: 'Print',
             onClick: () => window.api.billing.printBill(billRes.billId)
+              .then(r => { if (!r.success) toast.warning('Print failed: ' + r.error) })
+              .catch(err => toast.warning('Print failed: ' + err.message))
           },
           duration: 8000,
         })
@@ -2186,14 +2182,9 @@ export function TablesPOS() {
                       <>
                         <button
                           onClick={async () => {
-                            if (!window.confirm('Regenerate bill? This will cancel the current bill and create a new one with all items.')) return
-                            const cancelRes = await window.api.billing.cancelBill(generatedBillId)
-                            if (cancelRes.success) {
-                              setGeneratedBillId(null)
-                              toast.success('Old bill cancelled. Add items and generate new bill.')
-                            } else {
-                              toast.error(cancelRes.error || 'Failed to cancel bill')
-                            }
+                            if (!window.confirm('Regenerate bill? This will create a new bill with all current items.')) return
+                            setGeneratedBillId(null)
+                            toast.success('Ready to generate new bill. Click Generate Bill.')
                           }}
                           className="w-full py-2.5 bg-blue-500 hover:bg-blue-600 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors shadow-sm shadow-blue-200"
                         >

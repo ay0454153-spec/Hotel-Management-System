@@ -11,6 +11,7 @@ function registerBarHandlers() {
       if (order_id) {
         const orderStmt = db.prepare('SELECT id FROM orders WHERE id=?');
         orderStmt.bind([order_id]);
+        orderStmt.step();
         const order = orderStmt.getAsObject();
         orderStmt.free();
         if (!order || !order.id) {
@@ -21,6 +22,7 @@ function registerBarHandlers() {
       if (table_id) {
         const tableStmt = db.prepare('SELECT id FROM tables WHERE id=?');
         tableStmt.bind([table_id]);
+        tableStmt.step();
         const table = tableStmt.getAsObject();
         tableStmt.free();
         if (!table || !table.id) {
@@ -31,6 +33,7 @@ function registerBarHandlers() {
       if (bartender_id) {
         const userStmt = db.prepare('SELECT id FROM users WHERE id=?');
         userStmt.bind([bartender_id]);
+        userStmt.step();
         const user = userStmt.getAsObject();
         userStmt.free();
         if (!user || !user.id) {
@@ -46,6 +49,7 @@ function registerBarHandlers() {
           ORDER BY created_at DESC LIMIT 1
         `);
         activeStmt.bind([order_id]);
+        activeStmt.step();
         const activeOrder = activeStmt.getAsObject();
         activeStmt.free();
         if (activeOrder && activeOrder.id) {
@@ -221,6 +225,7 @@ function registerBarHandlers() {
   ipcMain.handle('bar:getPendingCount', () => {
     const db = getDb();
     const stmt = db.prepare("SELECT COUNT(*) as count FROM bar_orders WHERE status IN ('new','preparing')");
+    stmt.step();
     const r = stmt.getAsObject();
     stmt.free();
     return r?.count || 0;

@@ -292,19 +292,15 @@ export function Login({ isSetup, onSkipSetup }) {
 
   const handleLogin = async (e) => {
     e.preventDefault()
-    console.log('Login button clicked:', { email, passwordLength: password?.length })
     if (!email || !password) { toast.error(t('toast.required')); return }
     setLoading(true)
     try {
-      console.log('Calling auth.login with:', { email, password: '***' })
       const res = await window.api.auth.login({ email, password })
-      console.log('Login response:', res)
       if (!res.success) { toast.error(res.error); setLoading(false); return }
       setUser(res.user)
       await loadSettings()
       navigate('/dashboard')
     } catch (err) {
-      console.error('Login error:', err)
       toast.error(err.message)
     }
     setLoading(false)
