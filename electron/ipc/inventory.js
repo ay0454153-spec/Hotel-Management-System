@@ -114,9 +114,18 @@ function registerInventoryHandlers() {
         updateStmt.run([quantity, quantity, inventory_item_id]);
         updateStmt.free();
       } else if (movement_type === 'out') {
-        const item = db.prepare(
+        const itemStmt = db.prepare(
           'SELECT counter_stock, store_stock FROM inventory_items WHERE id = ?'
-        ).get(inventory_item_id);
+        );
+        itemStmt.bind([inventory_item_id]);
+        itemStmt.step();
+        const item = itemStmt.getAsObject();
+        itemStmt.free();
+
+        if (!item) {
+          db.run('ROLLBACK');
+          return { success: false, error: 'Item not found' };
+        }
 
         const fromCounter = Math.min(item.counter_stock, quantity);
         const fromStore = Math.max(0, quantity - fromCounter);
@@ -203,55 +212,57 @@ function registerInventoryHandlers() {
     }
 
     try {
-      const txn = db.transaction(() => {
-        // Check store stock is sufficient
-        const item = db.prepare(
-          'SELECT store_stock, name FROM inventory_items WHERE id = ?'
-        ).get(inventory_item_id);
+      db.run('BEGIN');
 
-        if (!item) throw new Error('Item not found');
+      // Check store stock is sufficient
+      const itemStmt = db.prepare('SELECT store_stock, name FROM inventory_items WHERE id = ?');
+      itemStmt.bind([inventory_item_id]);
+      itemStmt.step();
+      const item = itemStmt.getAsObject();
+      itemStmt.free();
 
-        if (item.store_stock < quantity) {
-          throw new Error(
-            `Insufficient store stock for ${item.name}. ` +
-            `Available: ${item.store_stock.toFixed(2)} bottles, ` +
+      if (!item || !item.name) {
+        db.run('ROLLBACK');
+        return { success: false, error: 'Item not found' };
+      }
+
+      if (item.store_stock < quantity) {
+        db.run('ROLLBACK');
+        return {
+          success: false,
+          error: `Insufficient store stock for ${item.name}. ` +
+            `Available: ${Number(item.store_stock).toFixed(2)} bottles, ` +
             `Requested: ${quantity} bottles`
-          );
-        }
+        };
+      }
 
-        // Move from store to counter
-        db.prepare(`
-          UPDATE inventory_items
-          SET store_stock = store_stock - ?,
-              counter_stock = counter_stock + ?,
-              updated_at = datetime('now','localtime')
-          WHERE id = ?
-        `).run(quantity, quantity, inventory_item_id);
+      // Move from store to counter
+      // Note: current_stock does NOT change — it's store_stock + counter_stock (total)
+      const updateStmt = db.prepare(`
+        UPDATE inventory_items
+        SET store_stock = store_stock - ?,
+            counter_stock = counter_stock + ?,
+            updated_at = datetime('now','localtime')
+        WHERE id = ?
+      `);
+      updateStmt.run([quantity, quantity, inventory_item_id]);
+      updateStmt.free();
 
-        // Note: current_stock does NOT change
-        // current_stock = store_stock + counter_stock (total)
-        // Internal transfer only changes location
+      // Record movement
+      const moveStmt = db.prepare(`
+        INSERT INTO stock_movements
+          (inventory_item_id, movement_type, quantity,
+           reference_type, notes, created_by)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `);
+      moveStmt.run([inventory_item_id, 'issue_to_counter', quantity, 'manual', notes || 'Issued to bar counter', created_by]);
+      moveStmt.free();
 
-        // Record movement
-        db.prepare(`
-          INSERT INTO stock_movements
-            (inventory_item_id, movement_type, quantity,
-             reference_type, notes, created_by)
-          VALUES (?, ?, ?, ?, ?, ?)
-        `).run(
-          inventory_item_id,
-          'issue_to_counter',
-          quantity,
-          'manual',
-          notes || 'Issued to bar counter',
-          created_by
-        );
-      });
-
-      txn();
+      db.run('COMMIT');
       saveDb();
       return { success: true };
     } catch (e) {
+      db.run('ROLLBACK');
       return { success: false, error: e.message };
     }
   });
@@ -265,48 +276,53 @@ function registerInventoryHandlers() {
     }
 
     try {
-      const txn = db.transaction(() => {
-        const item = db.prepare(
-          'SELECT counter_stock, name FROM inventory_items WHERE id = ?'
-        ).get(inventory_item_id);
+      db.run('BEGIN');
 
-        if (!item) throw new Error('Item not found');
+      const itemStmt = db.prepare('SELECT counter_stock, name FROM inventory_items WHERE id = ?');
+      itemStmt.bind([inventory_item_id]);
+      itemStmt.step();
+      const item = itemStmt.getAsObject();
+      itemStmt.free();
 
-        if (item.counter_stock < quantity) {
-          throw new Error(
-            `Insufficient counter stock for ${item.name}. ` +
-            `Available: ${item.counter_stock.toFixed(2)} bottles, ` +
+      if (!item || !item.name) {
+        db.run('ROLLBACK');
+        return { success: false, error: 'Item not found' };
+      }
+
+      if (item.counter_stock < quantity) {
+        db.run('ROLLBACK');
+        return {
+          success: false,
+          error: `Insufficient counter stock for ${item.name}. ` +
+            `Available: ${Number(item.counter_stock).toFixed(2)} bottles, ` +
             `Requested: ${quantity} bottles`
-          );
-        }
+        };
+      }
 
-        db.prepare(`
-          UPDATE inventory_items
-          SET counter_stock = counter_stock - ?,
-              store_stock = store_stock + ?,
-              updated_at = datetime('now','localtime')
-          WHERE id = ?
-        `).run(quantity, quantity, inventory_item_id);
+      const updateStmt = db.prepare(`
+        UPDATE inventory_items
+        SET counter_stock = counter_stock - ?,
+            store_stock = store_stock + ?,
+            updated_at = datetime('now','localtime')
+        WHERE id = ?
+      `);
+      updateStmt.run([quantity, quantity, inventory_item_id]);
+      updateStmt.free();
 
-        db.prepare(`
-          INSERT INTO stock_movements
-            (inventory_item_id, movement_type, quantity,
-             reference_type, notes, created_by)
-          VALUES (?, ?, ?, ?, ?, ?)
-        `).run(
-          inventory_item_id,
-          'return_to_store',
-          quantity,
-          'manual',
-          notes || 'Returned to store',
-          created_by
-        );
-      });
+      const moveStmt = db.prepare(`
+        INSERT INTO stock_movements
+          (inventory_item_id, movement_type, quantity,
+           reference_type, notes, created_by)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `);
+      moveStmt.run([inventory_item_id, 'return_to_store', quantity, 'manual', notes || 'Returned to store', created_by]);
+      moveStmt.free();
 
-      txn();
+      db.run('COMMIT');
       saveDb();
       return { success: true };
     } catch (e) {
+      db.run('ROLLBACK');
       return { success: false, error: e.message };
     }
   });
@@ -314,12 +330,15 @@ function registerInventoryHandlers() {
   ipcMain.handle('inventory:getLowCounterStockCount', () => {
     const db = getDb();
     try {
-      const r = db.prepare(`
+      const stmt = db.prepare(`
         SELECT COUNT(*) as count
         FROM inventory_items
         WHERE is_liquor = 1
           AND counter_stock <= min_stock_level
-      `).get();
+      `);
+      stmt.step();
+      const r = stmt.getAsObject();
+      stmt.free();
       return r?.count || 0;
     } catch (e) {
       return 0;

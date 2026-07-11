@@ -37,6 +37,14 @@ process.on('unhandledRejection', (reason) => {
 
 app.setName('samindra')
 
+// Prevent concurrent Electron instances from writing to the same local DB file.
+const gotSingleInstanceLock = app.requestSingleInstanceLock()
+if (!gotSingleInstanceLock) {
+  log('APP: second instance blocked, quitting')
+  app.quit()
+  process.exit(0)
+}
+
 // Must be before whenReady and before any window
 app.disableHardwareAcceleration()
 app.commandLine.appendSwitch('disable-gpu')
@@ -74,6 +82,14 @@ const isDev = !app.isPackaged;
 let mainWindow;
 let windowMinimizedAt = null;
 
+app.on('second-instance', () => {
+  if (!mainWindow) return
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore()
+  }
+  mainWindow.focus()
+})
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -88,7 +104,9 @@ function createWindow() {
       webGL: false,
       webSecurity: false,
     },
-    icon: path.join(__dirname, '../public/icon.png'),
+    icon: isDev
+      ? path.join(__dirname, '../public/icon.png')
+      : path.join(process.resourcesPath, 'public/icon.png'),
     show: false,
     backgroundColor: '#FAFAFA',
   });
@@ -222,6 +240,7 @@ function createMenu() {
 }
 
 app.whenReady().then(async () => {
+  if (!gotSingleInstanceLock) return
   log('APP: app.whenReady called')
   console.log('APP: Starting initDb...')
   log('APP: Starting initDb...')

@@ -58,13 +58,16 @@ function registerReportsHandlers() {
     const pendingBar = pendingBarStmt.getAsObject();
     pendingBarStmt.free();
 
-    const khataPending = db.prepare(`
+    const khataPendingStmt = db.prepare(`
       SELECT
         COUNT(*) as count,
         COALESCE(SUM(grand_total), 0) as amount
       FROM bills
       WHERE khata_status = 'pending'
-    `).get();
+    `);
+    khataPendingStmt.step();
+    const khataPending = khataPendingStmt.getAsObject();
+    khataPendingStmt.free();
 
     // Weekly revenue (last 7 days)
     const weeklyRevenueStmt = db.prepare(`

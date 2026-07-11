@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Plus, Minus, Trash2, CreditCard, Banknote, Smartphone, Tag, Search, Pause, Printer, Grid3X3, RefreshCw, Users, Clock, GripVertical, Settings, BookOpen, Play, Square, X, AlertTriangle, CheckCircle, Calculator, ArrowLeftRight, TrendingUp, Wine } from 'lucide-react'
 import { EmptyState } from '../components/EmptyState'
-import { Modal } from '../components/Modal'
+import { Modal, ConfirmDialog } from '../components/Modal'
 import { Button } from '../components/shared/Button'
 import { useCartStore } from '../store/cartStore'
 import { useAuthStore } from '../store/authStore'
@@ -101,6 +101,7 @@ export function TablesPOS() {
       return next
     })
   }
+  const [currentOrderId, setCurrentOrderId] = useState(null)
   const [generatedBillId, setGeneratedBillId] = useState(null)
   const [showPayModal, setShowPayModal] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -114,9 +115,13 @@ export function TablesPOS() {
   const [localCart, setLocalCart] = useState([])
   const cartsByTable = useRef(_cartsByTable)
   const cartStartTime = useRef(_cartStartTime)
-  const [barcodeBuffer, setBarcodeBuffer] = useState('')
-  const [barcodeTimeout, setBarcodeTimeout] = useState(null)
+  const barcodeBufferRef = useRef('')
+  const barcodeTimeoutRef = useRef(null)
   const [scannerActive, setScannerActive] = useState(false)
+  const scannerStateRef = useRef({})
+  const hydratingOrderRef = useRef(false)
+  const creatingOrderRef = useRef(false)
+  const billedToastShownRef = useRef(new Set())
 
   // TopBar state variables
   const [time, setTime] = useState(new Date())
@@ -159,6 +164,11 @@ export function TablesPOS() {
   const [showHeldModal, setShowHeldModal] = useState(false)
   const [heldOrders, setHeldOrders] = useState([])
   const [contextMenu, setContextMenu] = useState(null)
+  const [confirmDeleteTable, setConfirmDeleteTable] = useState(null)
+  const [confirmResetTable, setConfirmResetTable] = useState(null)
+  const [confirmRegenerateBill, setConfirmRegenerateBill] = useState(false)
+  const [deletingTable, setDeletingTable] = useState(false)
+  const [resettingTable, setResettingTable] = useState(false)
 
   // Resizing state
   const [resizing, setResizing] = useState(null) // 'left' or 'right'
@@ -178,7 +188,6 @@ export function TablesPOS() {
       window.api.menu.getCategories(),
       window.api.menu.getItems(),
     ])
-    // Deduplicate categories by ID to prevent React key warnings
     const uniqueCategories = Array.from(
       new Map(cats.map(cat => [cat.id, cat])).values()
     )
@@ -202,8 +211,6 @@ export function TablesPOS() {
     setLowCounterCount(count)
   }, [])
 
-
-
   const syncAll = useCallback(async () => {
     await Promise.all([loadTables(), loadMenuData(), loadTodayStats(), loadLowStockCounts(), loadLowCounterCount()])
     setLastUpdated(Date.now())
@@ -218,6 +225,87 @@ export function TablesPOS() {
     }
     init()
   }, [loadTables, loadMenuData, loadTodayStats])
+
+  // Load persisted order state when table selected
+  useEffect(() => {
+    let cancelled = false
+
+    const restoreTableState = async () => {
+      if (!selectedTable) {
+        setLocalCart([])
+        setGeneratedBillId(null)
+        setCurrentOrderId(null)
+        return
+      }
+
+      hydratingOrderRef.current = true
+
+      let restoredCart = cartsByTable.current[selectedTable.id] || []
+      let restoredBillId = null
+      let restoredOrderId = null
+
+      const selectedTableStatus = selectedTable.order_status
+        ? selectedTable.order_status === 'billed' ? 'billing' : 'occupied'
+        : selectedTable.status
+
+      if (selectedTableStatus === 'billing') {
+        try {
+          const bill = await window.api.billing.getBilledOrder(selectedTable.id)
+          if (!cancelled && bill?.id) {
+            restoredBillId = bill.id
+            restoredOrderId = bill.order_id
+            restoredCart = bill.items || []
+            if (!billedToastShownRef.current.has(bill.id)) {
+              billedToastShownRef.current.add(bill.id)
+              toast.info(
+                `Bill ${bill.bill_number} found - select payment to complete`
+              )
+            }
+          }
+        } catch (e) {
+          // Ignore recovery errors
+        }
+      } else {
+        try {
+          const openOrder = await window.api.orders.getActiveByTable(selectedTable.id)
+          if (!cancelled && openOrder?.id) {
+            restoredOrderId = openOrder.id
+            restoredCart = (openOrder.items || []).map(item => ({
+              menu_item_id: item.menu_item_id,
+              item_name: item.item_name,
+              quantity: item.quantity,
+              unit_price: item.unit_price,
+            }))
+            if (!cartStartTime.current[selectedTable.id]) {
+              cartStartTime.current[selectedTable.id] = openOrder.created_at || new Date().toISOString()
+            }
+          }
+        } catch (e) {
+          // Ignore recovery errors
+        }
+      }
+
+      if (cancelled) return
+
+      cartsByTable.current[selectedTable.id] = restoredCart
+      setCurrentOrderId(restoredOrderId)
+      setGeneratedBillId(restoredBillId)
+      setLocalCart(restoredCart)
+
+      hydratingOrderRef.current = false
+      setTimeout(() => searchInputRef.current?.focus(), 100)
+    }
+
+    restoreTableState().finally(() => {
+      if (!cancelled) {
+        hydratingOrderRef.current = false
+      }
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [selectedTable])
 
   // Reload menu data when window regains focus (e.g., after adding menu items)
   useEffect(() => {
@@ -269,6 +357,21 @@ export function TablesPOS() {
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
+  // Escape key handler for all custom (non-Modal) overlays
+  useEffect(() => {
+    const handleEscape = (e) => {
+      if (e.key !== 'Escape') return
+      if (showPayModal) return
+      if (contextMenu) { setContextMenu(null); return }
+      if (showHeldModal) { setShowHeldModal(false); return }
+      if (showShiftCloseModal) { setShowShiftCloseModal(false); return }
+      if (showEditTableModal) { setShowEditTableModal(false); return }
+      if (showAddTableModal) { setShowAddTableModal(false); return }
+    }
+    window.addEventListener('keydown', handleEscape)
+    return () => window.removeEventListener('keydown', handleEscape)
+  }, [contextMenu, showHeldModal, showShiftCloseModal, showEditTableModal, showAddTableModal, showPayModal])
+
   // TopBar: Fetch quick stats when stats panel opens
   useEffect(() => {
     if (activeUtil === 'stats') {
@@ -283,9 +386,16 @@ export function TablesPOS() {
     }
   }, [activeUtil])
 
-  // Barcode scanner listener (HID keyboard emulation)
+  // Keep a ref in sync with latest state so the barcode listener (registered once) always reads fresh values
+  useEffect(() => {
+    scannerStateRef.current = { selectedTable, localCart, showPayModal, generatedBillId }
+  })
+
+  // Barcode scanner listener (HID keyboard emulation) — registered ONCE, reads state via refs
   useEffect(() => {
     const handleKeyDown = async (e) => {
+      const { showPayModal, selectedTable, localCart, generatedBillId } = scannerStateRef.current
+
       // Skip if any modal is open
       if (showPayModal) return
 
@@ -294,10 +404,10 @@ export function TablesPOS() {
 
       // Barcode scanners send rapid keystrokes ending with Enter
       if (e.key === 'Enter') {
-        if (barcodeBuffer.length >= 3) {
+        if (barcodeBufferRef.current.length >= 3) {
           // Process barcode
-          const barcode = barcodeBuffer.trim()
-          setBarcodeBuffer('')
+          const barcode = barcodeBufferRef.current.trim()
+          barcodeBufferRef.current = ''
           setScannerActive(true)
 
           try {
@@ -342,67 +452,31 @@ export function TablesPOS() {
           }
 
           setScannerActive(false)
+        } else {
+          barcodeBufferRef.current = ''
         }
       } else if (e.key.length === 1) {
         // Regular character - add to buffer
-        setBarcodeBuffer(prev => prev + e.key)
+        barcodeBufferRef.current += e.key
         setScannerActive(true)
 
         // Clear buffer after 100ms of no input (scanner timeout)
-        if (barcodeTimeout) {
-          clearTimeout(barcodeTimeout)
-        }
-        const timeout = setTimeout(() => {
-          setBarcodeBuffer('')
+        clearTimeout(barcodeTimeoutRef.current)
+        barcodeTimeoutRef.current = setTimeout(() => {
+          barcodeBufferRef.current = ''
           setScannerActive(false)
         }, 100)
-        setBarcodeTimeout(timeout)
       }
     }
 
     window.addEventListener('keydown', handleKeyDown)
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
-      if (barcodeTimeout) {
-        clearTimeout(barcodeTimeout)
-      }
+      clearTimeout(barcodeTimeoutRef.current)
     }
-  }, [barcodeBuffer, barcodeTimeout, selectedTable, localCart, showPayModal])
+  }, []) // Registered once — state is read via scannerStateRef
 
-  // Load order when table selected
-  useEffect(() => {
-    if (selectedTable) {
-      setGeneratedBillId(null)
-
-      // Restore cart for this table if exists
-      const savedCart =
-        cartsByTable.current[selectedTable.id] || []
-      setLocalCart(savedCart)
-
-      // If table is yellow — recover bill
-      if (selectedTable.status === 'billing') {
-        window.api.billing
-          .getBilledOrder(selectedTable.id)
-          .then(bill => {
-            if (bill?.id) {
-              setGeneratedBillId(bill.id)
-              toast.info(
-                `Bill ${bill.bill_number} found — select payment to complete`
-              )
-            }
-          })
-          .catch(() => {})
-      }
-
-      setTimeout(() =>
-        searchInputRef.current?.focus(), 100
-      )
-    } else {
-      // No table selected — clear everything
-      setLocalCart([])
-      setGeneratedBillId(null)
-    }
-  }, [selectedTable])
+  // Table restore is handled by the persisted-order effect above.
 
   // Update activeCartTables when table is selected based on saved cart
   useEffect(() => {
@@ -429,6 +503,54 @@ export function TablesPOS() {
         localCart
     }
   }, [localCart, selectedTable])
+
+  useEffect(() => {
+    if (!selectedTable || hydratingOrderRef.current || generatedBillId) {
+      return
+    }
+
+    const timer = setTimeout(async () => {
+      const items = localCart.map(item => ({
+        menu_item_id: item.menu_item_id,
+        name: item.item_name,
+        quantity: item.quantity,
+        unit_price: item.unit_price,
+      }))
+
+      if (localCart.length === 0) {
+        if (currentOrderId) {
+          const cancelRes = await window.api.orders.cancel(currentOrderId)
+          if (cancelRes?.success) {
+            setCurrentOrderId(null)
+            await loadTables()
+          }
+        }
+        return
+      }
+
+      if (!currentOrderId) {
+        if (creatingOrderRef.current) return
+
+        creatingOrderRef.current = true
+        const createRes = await window.api.orders.create({
+          table_id: selectedTable.id,
+          user_id: user?.id,
+          items,
+        })
+        creatingOrderRef.current = false
+
+        if (createRes?.success) {
+          setCurrentOrderId(createRes.orderId)
+          await loadTables()
+        }
+        return
+      }
+
+      await window.api.orders.replaceItems(currentOrderId, items)
+    }, 150)
+
+    return () => clearTimeout(timer)
+  }, [selectedTable, localCart, generatedBillId, currentOrderId, user?.id, loadTables])
 
   // Update activeCartTables when cart becomes empty or has items
   useEffect(() => {
@@ -649,6 +771,7 @@ export function TablesPOS() {
     })
 
     const billRes = await window.api.billing.generateBill({
+      order_id: currentOrderId,
       table_id: selectedTable.id,
       user_id: user?.id,
       items: itemsWithInventory,
@@ -673,6 +796,7 @@ export function TablesPOS() {
     if (billRes.success) {
       toast.success(`Bill ${billRes.billNumber} generated!`)
       setGeneratedBillId(billRes.billId)
+      setCurrentOrderId(billRes.orderId)
 
       // Load khata info for this table
       window.api.billing.getTableKhata(selectedTable.id)
@@ -748,7 +872,9 @@ export function TablesPOS() {
 
       // 2. Clear cart state
       setLocalCart([])
+      billedToastShownRef.current.delete(generatedBillId)
       setGeneratedBillId(null)
+      setCurrentOrderId(null)
       if (paidTableId) {
         delete cartsByTable.current[paidTableId]
         delete cartStartTime.current[paidTableId]
@@ -764,11 +890,12 @@ export function TablesPOS() {
       setKhataCustomerName('')
       setTableKhataInfo(null)
 
-      // 4. Deselect table LAST
-      setSelectedTable(null)
-
-      // 5. Refresh stats
+      // 4. Refresh tables and stats after payment to ensure state sync
+      await syncAll()
       await loadTodayStats()
+
+      // 5. Deselect table LAST
+      setSelectedTable(null)
 
       // 6. Flash animation
       setFlashTable(paidTableId)
@@ -786,6 +913,22 @@ export function TablesPOS() {
     } else {
       toast.error(payRes.error)
     }
+  }
+
+  const handleRegenerateBill = async () => {
+    if (!generatedBillId) return
+
+    const cancelRes = await window.api.billing.cancelBill(generatedBillId)
+    if (!cancelRes?.success) {
+      toast.error(cancelRes?.error || 'Failed to void existing bill')
+      return
+    }
+
+    billedToastShownRef.current.delete(generatedBillId)
+    setGeneratedBillId(null)
+    setCurrentOrderId(null)
+    await loadTables()
+    toast.success('Previous bill voided. You can generate a new bill now.')
   }
 
   const handleHoldOrder = async () => {
@@ -994,6 +1137,85 @@ export function TablesPOS() {
     }
   }
 
+
+  const handleSaveNewTable = async () => {
+    if (!newTableForm.table_number.trim()) {
+      toast.error('Enter a table number')
+      return
+    }
+    const r = await window.api.tables.add({
+      table_number: newTableForm.table_number.trim(),
+      capacity: parseInt(newTableForm.capacity) || 4,
+      floor_name: newTableForm.floor_name.trim() || 'Ground Floor',
+    })
+    if (r.success) {
+      toast.success('Table added')
+      setShowAddTableModal(false)
+      await loadTables()
+    } else {
+      toast.error(r.error || 'Failed to add table')
+    }
+  }
+
+  const handleSaveEditTable = async () => {
+    if (!editTableForm.table_number.trim()) {
+      toast.error('Enter table number')
+      return
+    }
+    const r = await window.api.tables.update(editingTable.id, {
+      table_number: editTableForm.table_number.trim(),
+      floor_name: editTableForm.floor_name.trim() || 'Ground Floor',
+      capacity: parseInt(editTableForm.capacity) || 4,
+    })
+    if (r.success) {
+      toast.success('Table updated')
+      setShowEditTableModal(false)
+      await loadTables()
+    } else {
+      toast.error(r.error || 'Update failed')
+    }
+  }
+
+  const handleDeleteTable = async () => {
+    if (!confirmDeleteTable) return
+    setDeletingTable(true)
+    const r = await window.api.tables.delete(confirmDeleteTable.id)
+    setDeletingTable(false)
+    setConfirmDeleteTable(null)
+    if (r.success) {
+      toast.success('Table deleted')
+      await loadTables()
+    } else {
+      toast.error(r.error || 'Delete failed')
+    }
+  }
+
+  const handleResetTable = async () => {
+    if (!confirmResetTable) return
+    setResettingTable(true)
+    const r = await window.api.tables.forceReset(confirmResetTable.id)
+    setResettingTable(false)
+    setConfirmResetTable(null)
+    if (r.success) {
+      toast.success(`Table reset. ${r.cancelledOrders} order(s) cancelled.`)
+      delete cartsByTable.current[confirmResetTable.id]
+      delete cartStartTime.current[confirmResetTable.id]
+      updateActiveCartTables(prev => {
+        const next = new Set(prev)
+        next.delete(confirmResetTable.id)
+        return next
+      })
+      if (selectedTable?.id === confirmResetTable.id) {
+        setSelectedTable(null)
+        setLocalCart([])
+        setGeneratedBillId(null)
+        setCurrentOrderId(null)
+      }
+      await loadTables()
+    } else {
+      toast.error(r.error || 'Reset failed')
+    }
+  }
 
   const tableStats = {
     available: tables.filter(t => t.status === 'available').length,
@@ -1566,7 +1788,12 @@ export function TablesPOS() {
                 {tables.map(table => {
                   const isSelected = selectedTable?.id === table.id
                   const hasLocalCart = activeCartTables.has(table.id)
-                  const localStatus = hasLocalCart && table.status !== 'billing' ? 'occupied' : table.status
+                  const derivedStatus = table.order_status
+                    ? table.order_status === 'billed' ? 'billing' : 'occupied'
+                    : table.status
+                  const localStatus = hasLocalCart && derivedStatus !== 'billing'
+                    ? 'occupied'
+                    : derivedStatus
                   const statusStyle = TABLE_STATUS_COLORS[localStatus] || TABLE_STATUS_COLORS.available
                   const textStyle = TABLE_STATUS_TEXT[localStatus] || TABLE_STATUS_TEXT.available
                   
@@ -1600,11 +1827,11 @@ export function TablesPOS() {
                         style={{ width: '100%', height: '100%' }}
                       >
                         <div className="font-bold" style={{ color: textStyle.color, fontSize: '14px' }}>{table.table_number}</div>
-                      <div className="h-px my-1" style={{ backgroundColor: table.status === 'available' ? '#e5e7eb' : 'rgba(255,255,255,0.3)' }}></div>
+                      <div className="h-px my-1" style={{ backgroundColor: localStatus === 'available' ? '#e5e7eb' : 'rgba(255,255,255,0.3)' }}></div>
                       <div className="font-semibold" style={{ color: textStyle.color, fontSize: '11px' }}>
                         {table.capacity} seats · {localStatus}
                       </div>
-                      {table.status === 'billing' && (
+                      {derivedStatus === 'billing' && (
                         <span style={{
                           display: 'inline-block',
                           background: 'rgba(255,255,255,0.25)',
@@ -1620,7 +1847,7 @@ export function TablesPOS() {
                           BILL READY
                         </span>
                       )}
-                      {table.status === 'billing' && table.current_bill > 0 && (
+                      {derivedStatus === 'billing' && table.current_bill > 0 && (
                         <div style={{
                           fontWeight: '700',
                           fontSize: '13px',
@@ -1642,7 +1869,7 @@ export function TablesPOS() {
                           )}
                         </div>
                       )}
-                      {table.status === 'billing' && table.order_created_at && (
+                      {derivedStatus === 'billing' && table.order_created_at && (
                         <div style={{
                           fontSize: '10px',
                           color: 'rgba(255,255,255,0.85)',
@@ -2105,49 +2332,40 @@ export function TablesPOS() {
                         ))}
                       </div>
 
-                      {/* Khata customer name input */}
-                      {paymentMethod === 'khata' && (
-                        <div style={{
-                          marginTop: '12px',
-                          padding: '12px',
-                          background: '#fef9c3',
-                          border: '2px solid #ca8a04',
-                          borderRadius: '10px',
-                        }}>
+                      {/* Customer name input - show for all payment methods */}
+                      <div style={{
+                        marginTop: '12px',
+                        padding: '10px',
+                        background: '#f3f4f6',
+                        border: '1px solid #d1d5db',
+                        borderRadius: '8px',
+                      }}>
+                        <input
+                          type="text"
+                          placeholder="Customer name (optional)"
+                          value={khataCustomerName}
+                          onChange={e => setKhataCustomerName(e.target.value)}
+                          style={{
+                            width: '100%',
+                            padding: '8px 12px',
+                            border: '1px solid #d1d5db',
+                            borderRadius: '6px',
+                            fontSize: '13px',
+                            fontFamily: 'inherit',
+                            outline: 'none',
+                            background: '#fff',
+                          }}
+                        />
+                        {paymentMethod === 'khata' && (
                           <div style={{
-                            fontSize: '12px',
-                            fontWeight: '700',
-                            color: '#713f12',
-                            marginBottom: '8px',
-                          }}>
-                            🪙 Khata — Customer will pay later
-                          </div>
-                          <input
-                            type="text"
-                            placeholder="Customer name (optional)"
-                            value={khataCustomerName}
-                            onChange={e => setKhataCustomerName(e.target.value)}
-                            style={{
-                              width: '100%',
-                              padding: '8px 12px',
-                              border: '1.5px solid #ca8a04',
-                              borderRadius: '8px',
-                              fontSize: '13px',
-                              fontFamily: 'inherit',
-                              outline: 'none',
-                              background: '#fff',
-                            }}
-                          />
-                          <div style={{
-                            fontSize: '11px',
-                            color: '#92400e',
+                            fontSize: '10px',
+                            color: '#ca8a04',
                             marginTop: '6px',
                           }}>
-                            Bill will be saved as pending.
-                            Table will be freed immediately.
+                            🪙 Khata — Bill will be saved as pending. Table will be freed.
                           </div>
-                        </div>
-                      )}
+                        )}
+                      </div>
                     </>
                   )}
 
@@ -2181,11 +2399,7 @@ export function TablesPOS() {
                     {generatedBillId && (
                       <>
                         <button
-                          onClick={async () => {
-                            if (!window.confirm('Regenerate bill? This will create a new bill with all current items.')) return
-                            setGeneratedBillId(null)
-                            toast.success('Ready to generate new bill. Click Generate Bill.')
-                          }}
+                          onClick={() => setConfirmRegenerateBill(true)}
                           className="w-full py-2.5 bg-blue-500 hover:bg-blue-600 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors shadow-sm shadow-blue-200"
                         >
                           <RefreshCw className="w-4 h-4" /> Regenerate Bill
@@ -2313,6 +2527,7 @@ export function TablesPOS() {
                   onChange={e => setNewTableForm(f => ({
                     ...f, table_number: e.target.value
                   }))}
+                  onKeyDown={e => { if (e.key === 'Enter') handleSaveNewTable() }}
                   autoFocus
                   style={{
                     width: '100%', padding: '9px 12px',
@@ -2410,39 +2625,11 @@ export function TablesPOS() {
                 Cancel
               </button>
               <button
-                onClick={async () => {
-                  if (!newTableForm.table_number.trim()) {
-                    toast.error('Enter a table number')
-                    return
-                  }
-                  const r = await window.api.tables.add({
-                    table_number:
-                      newTableForm.table_number.trim(),
-                    capacity:
-                      parseInt(newTableForm.capacity) || 4,
-                    floor_name:
-                      newTableForm.floor_name.trim()
-                      || 'Ground Floor',
-                  })
-                  if (r.success) {
-                    toast.success('Table added successfully')
-                    setShowAddTableModal(false)
-                    setNewTableForm({
-                      table_number: '',
-                      capacity: '4',
-                      floor_name: 'Ground Floor',
-                    })
-                    await loadTables()
-                  } else {
-                    toast.error(r.error || 'Failed to add table')
-                  }
-                }}
+                onClick={handleSaveNewTable}
                 style={{
                   flex: '2', padding: '10px',
-                  borderRadius: '9px',
-                  border: 'none',
-                  background: '#f59e0b',
-                  color: '#000',
+                  borderRadius: '9px', border: 'none',
+                  background: '#f59e0b', color: '#000',
                   fontSize: '13px', fontWeight: '700',
                   cursor: 'pointer',
                 }}
@@ -2453,6 +2640,7 @@ export function TablesPOS() {
           </div>
         </div>
       )}
+
 
       {/* Edit Table Modal */}
       {showEditTableModal && editingTable && (
@@ -2485,10 +2673,12 @@ export function TablesPOS() {
                 }}>Table Number</label>
                 <input
                   type="text"
+                  autoFocus
                   value={editTableForm.table_number}
                   onChange={e => setEditTableForm(f =>
                     ({ ...f, table_number: e.target.value })
                   )}
+                  onKeyDown={e => { if (e.key === 'Enter') handleSaveEditTable() }}
                   style={{
                     width: '100%', padding: '9px 12px',
                     border: '1.5px solid #e5e7eb',
@@ -2565,31 +2755,7 @@ export function TablesPOS() {
                 }}
               >Cancel</button>
               <button
-                onClick={async () => {
-                  if (!editTableForm.table_number.trim()) {
-                    toast.error('Enter table number')
-                    return
-                  }
-                  const r = await window.api.tables.update(
-                    editingTable.id,
-                    {
-                      table_number:
-                        editTableForm.table_number.trim(),
-                      floor_name:
-                        editTableForm.floor_name.trim() ||
-                        'Ground Floor',
-                      capacity:
-                        parseInt(editTableForm.capacity) || 4,
-                    }
-                  )
-                  if (r.success) {
-                    toast.success('Table updated')
-                    setShowEditTableModal(false)
-                    await loadTables()
-                  } else {
-                    toast.error(r.error || 'Update failed')
-                  }
-                }}
+                onClick={handleSaveEditTable}
                 style={{
                   flex: '2', padding: '10px',
                   borderRadius: '9px', border: 'none',
@@ -2606,15 +2772,15 @@ export function TablesPOS() {
       {/* Close Shift Modal */}
       {showShiftCloseModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
-            <div className="p-6 border-b border-gray-200 flex items-center justify-between">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col" role="dialog" aria-modal="true">
+            <div className="p-6 border-b border-gray-200 flex items-center justify-between flex-shrink-0">
               <h2 className="text-lg font-bold text-gray-900">Close Shift</h2>
               <button onClick={() => setShowShiftCloseModal(false)} className="p-2 hover:bg-gray-100 rounded-lg">
                 <X className="w-5 h-5 text-gray-500" />
               </button>
             </div>
 
-            <div className="p-6 space-y-6">
+            <div className="p-6 space-y-6 flex-1 overflow-y-auto">
               {loadingShiftStats ? (
                 <div className="flex items-center justify-center py-8">
                   <div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" />
@@ -2718,7 +2884,7 @@ export function TablesPOS() {
               ) : null}
             </div>
 
-            <div className="p-6 border-t border-gray-200 flex justify-end gap-3">
+            <div className="p-6 border-t border-gray-200 flex justify-end gap-3 flex-shrink-0">
               <button
                 onClick={() => setShowShiftCloseModal(false)}
                 className="px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
@@ -2833,20 +2999,14 @@ export function TablesPOS() {
               ✏️ Edit Table
             </div>
             <div
-              onClick={async () => {
-                setContextMenu(null)
+              onClick={() => {
                 if (contextMenu.table.status !== 'available') {
                   toast.error('Cannot delete occupied table')
+                  setContextMenu(null)
                   return
                 }
-                if (!window.confirm(`Delete ${contextMenu.table.table_number}?`)) return
-                const r = await window.api.tables.delete(contextMenu.table.id)
-                if (r.success) {
-                  toast.success('Table deleted')
-                  await loadTables()
-                } else {
-                  toast.error(r.error || 'Delete failed')
-                }
+                setConfirmDeleteTable(contextMenu.table)
+                setContextMenu(null)
               }}
               style={{
                 padding: '10px 16px',
@@ -2865,34 +3025,14 @@ export function TablesPOS() {
               🗑️ Delete Table
             </div>
             <div
-              onClick={async () => {
-                setContextMenu(null)
+              onClick={() => {
                 if (contextMenu.table.status === 'available') {
                   toast.error('Table is already available')
+                  setContextMenu(null)
                   return
                 }
-                if (!window.confirm(
-                  `Force reset ${contextMenu.table.table_number}? This will cancel all active orders for this table.`
-                )) return
-                const r = await window.api.tables.forceReset(contextMenu.table.id)
-                if (r.success) {
-                  toast.success(`Table reset. ${r.cancelledOrders} order(s) cancelled.`)
-                  delete cartsByTable.current[contextMenu.table.id]
-                  delete cartStartTime.current[contextMenu.table.id]
-                  updateActiveCartTables(prev => {
-                    const next = new Set(prev)
-                    next.delete(contextMenu.table.id)
-                    return next
-                  })
-                  if (selectedTable?.id === contextMenu.table.id) {
-                    setSelectedTable(null)
-                    setLocalCart([])
-                    setGeneratedBillId(null)
-                  }
-                  await loadTables()
-                } else {
-                  toast.error(r.error || 'Reset failed')
-                }
+                setConfirmResetTable(contextMenu.table)
+                setContextMenu(null)
               }}
               style={{
                 padding: '10px 16px',
@@ -2913,6 +3053,44 @@ export function TablesPOS() {
           </div>
         </div>
       )}
+
+      {/* Confirm: Regenerate Bill */}
+      <ConfirmDialog
+        isOpen={confirmRegenerateBill}
+        onClose={() => setConfirmRegenerateBill(false)}
+        onConfirm={async () => {
+          setConfirmRegenerateBill(false)
+          await handleRegenerateBill()
+        }}
+        title="Regenerate Bill?"
+        message="This will void the current bill and let you create a new one with all current items."
+        confirmLabel="Regenerate"
+        confirmVariant="primary"
+      />
+
+      {/* Confirm: Delete Table */}
+      <ConfirmDialog
+        isOpen={!!confirmDeleteTable}
+        onClose={() => setConfirmDeleteTable(null)}
+        onConfirm={handleDeleteTable}
+        title={`Delete ${confirmDeleteTable?.table_number}?`}
+        message="This action cannot be undone."
+        confirmLabel="Delete Table"
+        confirmVariant="danger"
+        loading={deletingTable}
+      />
+
+      {/* Confirm: Force Reset Table */}
+      <ConfirmDialog
+        isOpen={!!confirmResetTable}
+        onClose={() => setConfirmResetTable(null)}
+        onConfirm={handleResetTable}
+        title={`Force Reset ${confirmResetTable?.table_number}?`}
+        message="This will cancel all active orders for this table."
+        confirmLabel="Force Reset"
+        confirmVariant="danger"
+        loading={resettingTable}
+      />
     </div>
   )
 }

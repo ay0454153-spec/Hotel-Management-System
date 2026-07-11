@@ -12,6 +12,7 @@ import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
 
 function HealthBadge({ item }) {
+  if (item.store_stock < 0 || item.counter_stock < 0) return <Badge variant="red">⚠️ Negative</Badge>
   if (item.current_stock <= 0) return <Badge variant="red">Out of Stock</Badge>
   if (item.current_stock <= item.min_stock_level) return <Badge variant="red">Critical</Badge>
   if (item.current_stock <= item.min_stock_level * 1.5) return <Badge variant="orange">Low Stock</Badge>
@@ -265,38 +266,81 @@ export function BarStock() {
             </thead>
             <tbody className="divide-y divide-gray-50">
               {items.filter(i => filter === 'all' || (filter === 'low' ? i.current_stock <= i.min_stock_level : i.category === filter)).map(item => (
-                <tr key={item.id} className="hover:bg-gray-50 transition-colors group">
+                <tr key={item.id} className={`transition-colors group ${
+                  item.store_stock < 0 || item.counter_stock < 0
+                    ? 'bg-red-50 hover:bg-red-100'
+                    : item.current_stock <= 0
+                    ? 'bg-gray-50/60 hover:bg-gray-100/60 opacity-70'
+                    : 'hover:bg-gray-50'
+                }`}>
                   <td className="px-5 py-3.5">
                     <div className="flex items-center gap-2">
-                      <div className={`w-2 h-2 rounded-full flex-shrink-0 ${item.current_stock <= item.min_stock_level ? 'bg-red-500' : item.current_stock <= item.min_stock_level * 1.5 ? 'bg-orange-400' : 'bg-emerald-500'}`} />
+                      <div className={`w-2 h-2 rounded-full flex-shrink-0 ${
+                        item.store_stock < 0 || item.counter_stock < 0
+                          ? 'bg-red-600 animate-pulse'
+                          : item.current_stock <= item.min_stock_level
+                          ? 'bg-red-500'
+                          : item.current_stock <= item.min_stock_level * 1.5
+                          ? 'bg-orange-400'
+                          : 'bg-emerald-500'
+                      }`} />
                       <div className="text-sm font-semibold text-gray-900">{item.name}</div>
                     </div>
                   </td>
                   <td className="px-5 py-3.5 text-sm text-gray-600">{item.category}</td>
                   <td className="px-5 py-3.5 text-sm text-gray-600">{item.bottle_size_ml}ml</td>
                   <td className="px-5 py-3.5">
-                    <span style={{ fontFamily: 'monospace', fontWeight: '700', fontSize: '13px', color: '#111827' }}>
-                      {item.store_stock.toFixed(2)}
-                    </span>
-                    <span style={{ fontSize: '10px', color: '#6b7280', marginLeft: '3px' }}>btl</span>
+                    <div style={{
+                      display: 'inline-flex', flexDirection: 'column', alignItems: 'center',
+                      background: item.store_stock < 0 ? '#fef2f2' : item.store_stock === 0 ? '#f9fafb' : '#f0f9ff',
+                      border: `1.5px solid ${item.store_stock < 0 ? '#fecaca' : item.store_stock === 0 ? '#e5e7eb' : '#bae6fd'}`,
+                      borderRadius: '8px', padding: '4px 10px', minWidth: '64px', textAlign: 'center',
+                    }}>
+                      <span style={{ fontFamily: 'monospace', fontWeight: '800', fontSize: '15px', color: item.store_stock < 0 ? '#dc2626' : item.store_stock === 0 ? '#9ca3af' : '#0369a1', lineHeight: 1.2 }}>
+                        {item.store_stock.toFixed(2)}
+                      </span>
+                      <span style={{ fontSize: '9px', fontWeight: '600', color: item.store_stock < 0 ? '#dc2626' : '#6b7280', marginTop: '1px' }}>
+                        {item.store_stock < 0 ? '⚠️ NEGATIVE' : 'btl'}
+                      </span>
+                    </div>
                   </td>
                   <td className="px-5 py-3.5">
-                    <span style={{ fontFamily: 'monospace', fontWeight: '700', fontSize: '13px', color: item.counter_stock <= 0 ? '#dc2626' : item.counter_stock <= item.min_stock_level ? '#d97706' : '#15803d' }}>
-                      {item.counter_stock.toFixed(2)}
-                    </span>
-                    <span style={{ fontSize: '10px', color: '#6b7280', marginLeft: '3px' }}>btl</span>
-                    {item.counter_stock <= 0 && (
-                      <span style={{ display: 'block', fontSize: '9px', fontWeight: '700', color: '#dc2626', marginTop: '1px' }}>COUNTER EMPTY</span>
-                    )}
+                    <div style={{
+                      display: 'inline-flex', flexDirection: 'column', alignItems: 'center',
+                      background: item.counter_stock < 0 ? '#fef2f2' : item.counter_stock === 0 ? '#fffbeb' : item.counter_stock <= item.min_stock_level ? '#fffbeb' : '#f0fdf4',
+                      border: `1.5px solid ${item.counter_stock < 0 ? '#fecaca' : item.counter_stock === 0 ? '#fde68a' : item.counter_stock <= item.min_stock_level ? '#fde68a' : '#bbf7d0'}`,
+                      borderRadius: '8px', padding: '4px 10px', minWidth: '64px', textAlign: 'center',
+                    }}>
+                      <span style={{ fontFamily: 'monospace', fontWeight: '800', fontSize: '15px', color: item.counter_stock < 0 ? '#dc2626' : item.counter_stock === 0 ? '#d97706' : item.counter_stock <= item.min_stock_level ? '#d97706' : '#15803d', lineHeight: 1.2 }}>
+                        {item.counter_stock.toFixed(2)}
+                      </span>
+                      <span style={{ fontSize: '9px', fontWeight: '600', color: item.counter_stock < 0 ? '#dc2626' : item.counter_stock === 0 ? '#d97706' : '#6b7280', marginTop: '1px' }}>
+                        {item.counter_stock < 0 ? '⚠️ NEGATIVE' : item.counter_stock === 0 ? 'EMPTY' : 'btl'}
+                      </span>
+                    </div>
                   </td>
-                  <td className="px-5 py-3.5" style={{ fontSize: '12px', color: '#6b7280' }}>
-                    {item.current_stock.toFixed(2)}
+                  <td className="px-5 py-3.5">
+                    <div style={{
+                      display: 'inline-flex', flexDirection: 'column', alignItems: 'center',
+                      background: item.current_stock < 0 ? '#fef2f2' : '#f9fafb',
+                      border: `1.5px solid ${item.current_stock < 0 ? '#fecaca' : '#e5e7eb'}`,
+                      borderRadius: '8px', padding: '4px 10px', minWidth: '52px', textAlign: 'center',
+                    }}>
+                      <span style={{ fontFamily: 'monospace', fontWeight: '700', fontSize: '14px', color: item.current_stock < 0 ? '#dc2626' : item.current_stock === 0 ? '#9ca3af' : '#374151', lineHeight: 1.2 }}>
+                        {item.current_stock.toFixed(2)}
+                      </span>
+                      <span style={{ fontSize: '9px', color: '#9ca3af', marginTop: '1px' }}>total</span>
+                    </div>
                   </td>
                   <td className="px-5 py-3.5 text-sm text-gray-600">{item.min_stock_level}</td>
                   <td className="px-5 py-3.5"><HealthBadge item={item} /></td>
                   <td className="px-5 py-3.5">
                     <div className="flex items-center gap-2">
-                      <button onClick={() => setShowIssueModal(item)} title="Issue to Counter" style={{ padding: '8px 14px', borderRadius: '8px', border: '2px solid #2563eb', background: '#2563eb', color: '#ffffff', cursor: 'pointer', fontSize: '13px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '4px', boxShadow: '0 2px 4px rgba(37, 99, 235, 0.2)' }}>
+                      <button
+                        onClick={() => item.store_stock > 0 && setShowIssueModal(item)}
+                        disabled={item.store_stock <= 0}
+                        title={item.store_stock <= 0 ? 'No store stock available to issue' : 'Issue to Counter'}
+                        style={{ padding: '8px 14px', borderRadius: '8px', border: `2px solid ${item.store_stock <= 0 ? '#e5e7eb' : '#2563eb'}`, background: item.store_stock <= 0 ? '#f9fafb' : '#2563eb', color: item.store_stock <= 0 ? '#9ca3af' : '#ffffff', cursor: item.store_stock <= 0 ? 'not-allowed' : 'pointer', fontSize: '13px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '4px', opacity: item.store_stock <= 0 ? 0.55 : 1 }}>
                         <ArrowRight className="w-4 h-4" /> Issue
                       </button>
                       <button onClick={() => setShowAdjust(item)} style={{ padding: '8px', borderRadius: '8px', border: '2px solid #e5e7eb', background: '#ffffff', color: '#4b5563', cursor: 'pointer', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)' }} title="Adjust Stock" className="hover:border-blue-300 hover:text-blue-600 transition-colors"><ArrowUpDown className="w-4 h-4" /></button>

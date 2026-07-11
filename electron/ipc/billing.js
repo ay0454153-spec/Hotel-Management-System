@@ -6,7 +6,7 @@ function registerBillingHandlers() {
   ipcMain.handle('billing:generateBill', (_, data) => {
     const db = getDb()
     const {
-      table_id, user_id, items,
+      table_id, user_id, items, order_id,
       subtotal, food_subtotal, liquor_subtotal,
       gst_percent, gst_amount,
       food_gst_percent, food_gst_amount,
@@ -49,24 +49,93 @@ function registerBillingHandlers() {
       const billNumber =
         `${prefix}-${String(nextNum).padStart(4, '0')}` 
 
-      // STEP A — Create order
-      const orderStmt = db.prepare(`
-        INSERT INTO orders
-          (table_id, user_id, status,
-           created_at, updated_at)
-        VALUES
-          (?, ?, 'billed',
-           datetime('now','localtime'),
-           datetime('now','localtime'))
-    `)
-      orderStmt.run([table_id, user_id || null])
-      orderStmt.free()
+      let orderId = order_id || null
 
-      // Get order ID
-      const orderIdResult = db.exec(
-        'SELECT last_insert_rowid() as id'
-      )
-      const orderId = orderIdResult[0].values[0][0]
+      if (orderId) {
+        const existingOrderStmt = db.prepare(`
+          SELECT id, status FROM orders
+          WHERE id = ? AND table_id = ?
+          LIMIT 1
+        `)
+        existingOrderStmt.bind([orderId, table_id])
+        const hasExistingOrder = existingOrderStmt.step()
+        const existingOrder = hasExistingOrder
+          ? existingOrderStmt.getAsObject() : null
+        existingOrderStmt.free()
+
+        if (existingOrder?.id && existingOrder.status === 'billed') {
+          return {
+            success: false,
+            error: 'Bill already generated for this table. Complete payment first.'
+          }
+        }
+
+        if (!existingOrder?.id || !['open', 'held'].includes(existingOrder.status)) {
+          orderId = null
+        }
+      }
+
+      // Hard guard: never allow a second billed order for the same table.
+      if (!orderId) {
+        const existingBilledStmt = db.prepare(`
+          SELECT o.id
+          FROM orders o
+          LEFT JOIN bills b ON b.order_id = o.id
+          WHERE o.table_id = ?
+            AND o.status = 'billed'
+            AND (b.paid_at IS NULL OR b.paid_at = '')
+          ORDER BY o.created_at DESC
+          LIMIT 1
+        `)
+        existingBilledStmt.bind([table_id])
+        const hasBilled = existingBilledStmt.step()
+        const billedOrder = hasBilled
+          ? existingBilledStmt.getAsObject() : null
+        existingBilledStmt.free()
+
+        if (billedOrder?.id) {
+          return {
+            success: false,
+            error: 'Bill already generated for this table. Complete payment first.'
+          }
+        }
+      }
+
+      if (!orderId) {
+        const existingOpenStmt = db.prepare(`
+          SELECT id FROM orders
+          WHERE table_id = ?
+            AND status IN ('open', 'held')
+          ORDER BY created_at DESC
+          LIMIT 1
+        `)
+        existingOpenStmt.bind([table_id])
+        const hasOpenOrder = existingOpenStmt.step()
+        const openOrder = hasOpenOrder
+          ? existingOpenStmt.getAsObject() : null
+        existingOpenStmt.free()
+
+        orderId = openOrder?.id || null
+      }
+
+      if (!orderId) {
+        const orderStmt = db.prepare(`
+          INSERT INTO orders
+            (table_id, user_id, status,
+             created_at, updated_at)
+          VALUES
+            (?, ?, 'open',
+             datetime('now','localtime'),
+             datetime('now','localtime'))
+      `)
+        orderStmt.run([table_id, user_id || null])
+        orderStmt.free()
+
+        const orderIdResult = db.exec(
+          'SELECT last_insert_rowid() as id'
+        )
+        orderId = orderIdResult[0].values[0][0]
+      }
 
       if (!orderId) {
         return {
@@ -75,7 +144,11 @@ function registerBillingHandlers() {
         }
       }
 
-      // STEP B — Insert order items
+      // STEP B — Replace order items with the current cart snapshot
+      const deleteItemsStmt = db.prepare('DELETE FROM order_items WHERE order_id = ?')
+      deleteItemsStmt.run([orderId])
+      deleteItemsStmt.free()
+
       for (const item of items) {
         const itemStmt = db.prepare(`
           INSERT INTO order_items
@@ -92,6 +165,15 @@ function registerBillingHandlers() {
         ])
         itemStmt.free()
       }
+
+      const orderStatusStmt = db.prepare(`
+        UPDATE orders
+        SET status = 'billed',
+            updated_at = datetime('now','localtime')
+        WHERE id = ?
+      `)
+      orderStatusStmt.run([orderId])
+      orderStatusStmt.free()
 
       // STEP C — Deduct inventory for liquor
       const lowCounterItems = []
@@ -173,10 +255,10 @@ function registerBillingHandlers() {
            discount_type, discount_value,
            discount_amount, grand_total,
            payment_method, khata_customer_name,
-           khata_status, created_by)
+           khata_status, paid_at, created_by)
         VALUES
           (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-           ?, ?, ?, ?, ?, ?, ?, ?)
+           ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       billStmt.run([
         orderId, billNumber, subtotal,
@@ -190,6 +272,7 @@ function registerBillingHandlers() {
         discount_amount || 0,
         grand_total, actualPaymentMethod,
         khataName, khataStatus,
+        null,
         created_by || null
       ])
       billStmt.free()
@@ -229,51 +312,132 @@ function registerBillingHandlers() {
     try {
       const billStmt = db.prepare('SELECT * FROM bills WHERE id = ?');
       billStmt.bind([billId]);
-      billStmt.step();
-      const bill = billStmt.getAsObject();
+      const hasBill = billStmt.step();
+      const bill = hasBill ? billStmt.getAsObject() : null;
       billStmt.free();
-      if (!bill) throw new Error('Bill not found');
+      if (!bill?.id) {
+        return { success: false, error: 'Bill not found' };
+      }
 
-      const orderStmt = db.prepare('SELECT table_id FROM orders WHERE id = ?');
+      const orderStmt = db.prepare('SELECT id, table_id, status FROM orders WHERE id = ?');
       orderStmt.bind([bill.order_id]);
-      orderStmt.step();
-      const order = orderStmt.getAsObject();
+      const hasOrder = orderStmt.step();
+      const order = hasOrder ? orderStmt.getAsObject() : null;
       orderStmt.free();
+      if (!order?.id) {
+        return { success: false, error: 'Order not found for this bill' };
+      }
 
-      // Start transaction
+      // Start transaction and include table reset in the same atomic operation.
       db.run('BEGIN TRANSACTION');
 
       let updatedTable = null;
+      const wasAlreadyPaid = !!bill.paid_at;
 
       try {
-        const orderUpdateStmt = db.prepare(`
-          UPDATE orders
-          SET status = 'paid',
-              updated_at = datetime('now','localtime')
-          WHERE id = ?
-        `);
-        orderUpdateStmt.run(bill.order_id);
-        orderUpdateStmt.free();
+        if (order.status !== 'paid') {
+          const orderUpdateStmt = db.prepare(`
+            UPDATE orders
+            SET status = 'paid',
+                updated_at = datetime('now','localtime')
+            WHERE id = ?
+          `);
+          orderUpdateStmt.run([bill.order_id]);
+          orderUpdateStmt.free();
 
-        const billUpdateStmt = db.prepare(`
-          UPDATE bills
-          SET paid_at = datetime('now','localtime')
-          WHERE id = ?
+          if (db.getRowsModified() !== 1) {
+            throw new Error('Order was not updated to paid');
+          }
+        }
+
+        if (!wasAlreadyPaid) {
+          const billUpdateStmt = db.prepare(`
+            UPDATE bills
+            SET paid_at = datetime('now','localtime')
+            WHERE id = ? AND paid_at IS NULL
+          `);
+          billUpdateStmt.run([billId]);
+          billUpdateStmt.free();
+
+          if (db.getRowsModified() !== 1) {
+            throw new Error('Bill was not updated to paid');
+          }
+        }
+
+        if (order?.table_id) {
+          // Clean up any stale billed leftovers on this table so payment completion
+          // deterministically frees the table when no other real active order exists.
+          const cancelStaleBilledStmt = db.prepare(`
+            UPDATE orders
+            SET status = 'cancelled',
+                updated_at = datetime('now','localtime')
+            WHERE table_id = ?
+              AND id != ?
+              AND status = 'billed'
+          `);
+          cancelStaleBilledStmt.run([order.table_id, bill.order_id]);
+          cancelStaleBilledStmt.free();
+
+          const nextStatusStmt = db.prepare(`
+            SELECT status
+            FROM orders
+            WHERE table_id = ?
+              AND id != ?
+              AND status IN ('open', 'held', 'billed')
+            ORDER BY created_at DESC
+            LIMIT 1
+          `);
+          nextStatusStmt.bind([order.table_id, bill.order_id]);
+          const hasAnotherActive = nextStatusStmt.step();
+          const nextOrder = hasAnotherActive
+            ? nextStatusStmt.getAsObject() : null;
+          nextStatusStmt.free();
+
+          const tableStatus = !nextOrder?.status
+            ? 'available'
+            : nextOrder.status === 'billed'
+              ? 'billing'
+              : 'occupied';
+
+          const tableUpdateStmt = db.prepare(`
+            UPDATE tables
+            SET status = ?
+            WHERE id = ?
+          `);
+          tableUpdateStmt.run([tableStatus, order.table_id]);
+          tableUpdateStmt.free();
+        }
+
+        const verifyStmt = db.prepare(`
+          SELECT b.paid_at, o.status as order_status
+          FROM bills b
+          JOIN orders o ON o.id = b.order_id
+          WHERE b.id = ?
+          LIMIT 1
         `);
-        billUpdateStmt.run(billId);
-        billUpdateStmt.free();
+        verifyStmt.bind([billId]);
+        const hasVerifyRow = verifyStmt.step();
+        const verifyRow = hasVerifyRow
+          ? verifyStmt.getAsObject() : null;
+        verifyStmt.free();
+
+        if (!verifyRow?.paid_at || verifyRow.order_status !== 'paid') {
+          throw new Error('Payment verification failed after update');
+        }
 
         db.run('COMMIT');
       } catch (txnError) {
-        try { db.run('ROLLBACK') } catch(re) {}
+        try { db.run('ROLLBACK') } catch (re) {}
+        console.error('completePayment transaction error:', {
+          billId,
+          orderId: bill.order_id,
+          tableId: order?.table_id,
+          error: txnError.message,
+        });
         return { success: false, error: 'Failed to complete payment: ' + txnError.message };
       }
 
-      // Update table status using direct SQL (prepared statements don't work for UPDATE in sql.js)
       if (order?.table_id) {
-        db.run(`UPDATE tables SET status = 'available' WHERE id = ${order.table_id}`);
-
-        // Fetch updated table to return to frontend
         const updatedTableStmt = db.prepare(`
           SELECT * FROM tables WHERE id = ?
         `);
@@ -285,6 +449,13 @@ function registerBillingHandlers() {
 
       // Save database after successful transaction
       saveDb();
+
+      console.log('completePayment success:', {
+        billId,
+        orderId: bill.order_id,
+        tableId: order?.table_id,
+        alreadyPaid: wasAlreadyPaid,
+      });
 
       // Return table if we have it, otherwise just success
       if (updatedTable) {
@@ -549,12 +720,16 @@ function registerBillingHandlers() {
 
       printWin.close();
       printWin = null;
+      // Restore focus to main window after print — prevents "first click ignored" bug
+      if (win && !win.isDestroyed()) win.focus();
       return { success: true };
 
     } catch (err) {
       if (printWin) {
         try { printWin.close() } catch (_) {}
       }
+      // Always restore focus to main window even on print failure
+      if (win && !win.isDestroyed()) win.focus();
       return { success: false, error: err.message };
     }
   });
@@ -1031,7 +1206,21 @@ function registerBillingHandlers() {
       billStmt.step();
       const bill = billStmt.getAsObject();
       billStmt.free();
-      return bill || null;
+      if (!bill || !bill.id) return null;
+
+      const itemsStmt = db.prepare(`
+        SELECT oi.menu_item_id, oi.item_name, oi.quantity, oi.unit_price
+        FROM order_items oi
+        WHERE oi.order_id = ?
+      `);
+      itemsStmt.bind([bill.order_id]);
+      const items = [];
+      while (itemsStmt.step()) {
+        items.push(itemsStmt.getAsObject());
+      }
+      itemsStmt.free();
+      bill.items = items;
+      return bill;
     } catch (e) {
       return null;
     }
@@ -1040,8 +1229,14 @@ function registerBillingHandlers() {
   ipcMain.handle('billing:cancelBill', (_, billId) => {
     const db = getDb();
     try {
-      // Get the bill to find the order
-      const billStmt = db.prepare('SELECT order_id FROM bills WHERE id = ?');
+      // Get the bill to find the order and table.
+      const billStmt = db.prepare(`
+        SELECT b.order_id, o.table_id
+        FROM bills b
+        LEFT JOIN orders o ON o.id = b.order_id
+        WHERE b.id = ?
+        LIMIT 1
+      `);
       billStmt.bind([billId]);
       billStmt.step();
       const bill = billStmt.getAsObject();
@@ -1052,9 +1247,45 @@ function registerBillingHandlers() {
       }
 
       // Mark order as cancelled
-      const orderStmt = db.prepare("UPDATE orders SET status='cancelled' WHERE id=?");
+      const orderStmt = db.prepare(`
+        UPDATE orders
+        SET status='cancelled',
+            updated_at=datetime('now','localtime')
+        WHERE id=?
+      `);
       orderStmt.run([bill.order_id]);
       orderStmt.free();
+
+      if (bill.table_id) {
+        const nextStatusStmt = db.prepare(`
+          SELECT status
+          FROM orders
+          WHERE table_id = ?
+            AND id != ?
+            AND status IN ('open', 'held', 'billed')
+          ORDER BY created_at DESC
+          LIMIT 1
+        `);
+        nextStatusStmt.bind([bill.table_id, bill.order_id]);
+        const hasAnotherActive = nextStatusStmt.step();
+        const nextOrder = hasAnotherActive
+          ? nextStatusStmt.getAsObject() : null;
+        nextStatusStmt.free();
+
+        const tableStatus = !nextOrder?.status
+          ? 'available'
+          : nextOrder.status === 'billed'
+            ? 'billing'
+            : 'occupied';
+
+        const tableUpdateStmt = db.prepare(`
+          UPDATE tables
+          SET status = ?
+          WHERE id = ?
+        `);
+        tableUpdateStmt.run([tableStatus, bill.table_id]);
+        tableUpdateStmt.free();
+      }
 
       saveDb();
       return { success: true };
@@ -1074,7 +1305,9 @@ function getBillData(db, billId) {
       rs.value as restaurant_name,
       ra.value as restaurant_address,
       rp.value as restaurant_phone,
-      rg.value as restaurant_gstin
+      rg.value as restaurant_gstin,
+      rl.value as restaurant_license,
+      rlogo.value as restaurant_logo
     FROM bills b
     LEFT JOIN orders o ON b.order_id = o.id
     LEFT JOIN tables t ON o.table_id = t.id
@@ -1083,6 +1316,8 @@ function getBillData(db, billId) {
     LEFT JOIN settings ra ON ra.key='restaurant_address'
     LEFT JOIN settings rp ON rp.key='restaurant_phone'
     LEFT JOIN settings rg ON rg.key='restaurant_gstin'
+    LEFT JOIN settings rl ON rl.key='license_number'
+    LEFT JOIN settings rlogo ON rlogo.key='last_restaurant_logo'
     WHERE b.id = ?
   `);
   billStmt.bind([billId]);
@@ -1111,6 +1346,16 @@ function getBillData(db, billId) {
   return bill;
 }
 
+// Helper to format cashier name as "First L."
+function formatCashierName(fullName) {
+  if (!fullName) return 'Staff';
+  const parts = fullName.trim().split(' ');
+  if (parts.length === 1) return parts[0];
+  const firstName = parts[0];
+  const lastNameInitial = parts[parts.length - 1].charAt(0).toUpperCase();
+  return `${firstName} ${lastNameInitial}.`;
+}
+
 // Helper to build receipt HTML string
 function buildReceiptHTML(bill, paperSize, fontSize = 'medium', footerText = '') {
   const widthMm = paperSize === '58mm' ? 52 : 72;
@@ -1120,23 +1365,20 @@ function buildReceiptHTML(bill, paperSize, fontSize = 'medium', footerText = '')
     'large': paperSize === '58mm' ? '12px' : '14px'
   };
   const baseFontSize = fontSizeMap[fontSize] || fontSizeMap['medium'];
-  const customFooter = footerText.trim() || 'Thank you for visiting! ** Please visit again **';
+  const customFooter = footerText.trim() || 'You made our day! Hope we made yours too. Visit again!';
 
   const itemRows = (bill.items || []).map(item => `
     <tr>
-      <td style="word-break:break-word;padding:1px 2px">
+      <td style="text-align:left;padding:3px 2px;vertical-align:top">
         ${item.item_name}
       </td>
-      <td style="text-align:center;padding:1px 2px;
-        white-space:nowrap">
+      <td style="text-align:center;padding:3px 2px;vertical-align:top">
         ${item.quantity}
       </td>
-      <td style="text-align:right;padding:1px 2px;
-        white-space:nowrap">
+      <td style="text-align:right;padding:3px 2px;vertical-align:top">
         ${Number(item.unit_price).toFixed(0)}
       </td>
-      <td style="text-align:right;padding:1px 2px;
-        white-space:nowrap">
+      <td style="text-align:right;padding:3px 2px;vertical-align:top">
         ${Number(item.total).toFixed(0)}
       </td>
     </tr>
@@ -1149,29 +1391,39 @@ function buildReceiptHTML(bill, paperSize, fontSize = 'medium', footerText = '')
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
-    font-family: 'Courier New', monospace;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
     font-size: ${baseFontSize};
     width: ${widthMm}mm;
     color: #000;
     background: #fff;
-    padding: 4px;
+    padding: 6px;
+    line-height: 1.3;
   }
   .center { text-align: center; }
   .bold { font-weight: 700; }
-  .divider-dash { border-top: 1px dashed #000;
-    margin: 4px 0; }
-  .divider-solid { border-top: 1px solid #000;
-    margin: 4px 0; }
-  table { width: 100%; border-collapse: collapse;
-    font-size: ${baseFontSize}; }
-  .row-space { display: flex;
-    justify-content: space-between;
-    margin-bottom: 2px; }
-  .total-row { font-size: calc(${baseFontSize} + 2px); font-weight: 700; }
+  .upper { text-transform: uppercase; letter-spacing: 0.5px; }
+  .divider-thick { border-top: 2px solid #000; margin: 6px 0; }
+  .divider-thin { border-top: 1px solid #000; margin: 4px 0; }
+  .divider-dashed { border-top: 1px dashed #000; margin: 4px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: ${baseFontSize}; }
+  .row-space { display: flex; justify-content: space-between; margin-bottom: 3px; }
+  .section-header { 
+    font-size: calc(${baseFontSize} - 1px); 
+    font-weight: 700; 
+    text-transform: uppercase; 
+    letter-spacing: 0.3px;
+    margin: 6px 0 3px 0;
+  }
+  .total-row { font-size: calc(${baseFontSize} + 3px); font-weight: 700; margin-top: 4px; }
+  .small-text { font-size: calc(${baseFontSize} - 1px); }
 </style>
 </head>
 <body>
 
+${bill.restaurant_logo
+  ? `<div class="center" style="font-size:32px;margin-bottom:4px">
+       ${bill.restaurant_logo}
+     </div>` : ''}
 <div class="center bold" style="font-size:14px;
   text-transform:uppercase;margin-bottom:4px">
   ${bill.restaurant_name || 'Samindra Bar & Restaurant'}
@@ -1188,12 +1440,20 @@ ${bill.restaurant_gstin
   ? `<div class="center" style="font-size:10px">
        GSTIN: ${bill.restaurant_gstin}
      </div>` : ''}
+${bill.restaurant_license
+  ? `<div class="center" style="font-size:10px">
+       License: ${bill.restaurant_license}
+     </div>` : ''}
 
-<div class="divider-dash"></div>
+<div class="divider-thick"></div>
 
 <div class="row-space">
   <span>Bill No:</span>
   <span class="bold">${bill.bill_number}</span>
+</div>
+<div class="row-space">
+  <span>Customer:</span>
+  <span>${bill.khata_customer_name || 'Walk-in'}</span>
 </div>
 <div class="row-space">
   <span>Table:</span>
@@ -1208,24 +1468,26 @@ ${bill.restaurant_gstin
 </div>
 <div class="row-space">
   <span>Cashier:</span>
-  <span>${bill.cashier_name || 'Staff'}</span>
+  <span>${formatCashierName(bill.cashier_name)}</span>
 </div>
 
-<div class="divider-dash"></div>
+<div class="divider-thin"></div>
+
+<div class="section-header">Items</div>
 
 <table>
   <thead>
     <tr style="font-weight:700; border-bottom:1px solid #000">
-      <th style="text-align:left;padding:2px">Item</th>
-      <th style="text-align:center;padding:2px">Qty</th>
-      <th style="text-align:right;padding:2px">Rate</th>
-      <th style="text-align:right;padding:2px">Amt</th>
+      <th style="text-align:left;padding:3px 2px;width:45%">Item</th>
+      <th style="text-align:center;padding:3px 2px;width:15%">Qty</th>
+      <th style="text-align:right;padding:3px 2px;width:20%">Rate</th>
+      <th style="text-align:right;padding:3px 2px;width:20%">Amt</th>
     </tr>
   </thead>
   <tbody>${itemRows}</tbody>
 </table>
 
-<div class="divider-solid"></div>
+<div class="divider-thin"></div>
 
 ${bill.food_subtotal > 0 && bill.liquor_subtotal > 0
   ? `<div class="row-space" style="font-size:10px">
@@ -1245,13 +1507,13 @@ ${bill.food_subtotal > 0 && bill.liquor_subtotal > 0
        <span>Rs.${Number(bill.subtotal).toFixed(2)}</span>
      </div>`
 }
-${bill.food_gst_amount > 0
+${bill.food_gst_percent > 0
   ? `<div class="row-space" style="font-size:10px">
        <span>Food GST (${bill.food_gst_percent}%)</span>
        <span>Rs.${Number(bill.food_gst_amount).toFixed(2)}
        </span>
      </div>` : ''}
-${bill.liquor_excise_amount > 0
+${bill.liquor_excise_percent > 0
   ? `<div class="row-space" style="font-size:10px">
        <span>Excise (${bill.liquor_excise_percent}%)</span>
        <span>
@@ -1266,7 +1528,7 @@ ${bill.discount_amount > 0
        </span>
      </div>` : ''}
 
-<div class="divider-solid"></div>
+<div class="divider-thick"></div>
 
 <div class="row-space total-row">
   <span>TOTAL</span>
@@ -1279,7 +1541,7 @@ ${bill.discount_amount > 0
   </span>
 </div>
 
-<div class="divider-dash" style="margin-top:8px"></div>
+<div class="divider-dash" style="margin-top:10px"></div>
 
 <div class="center" style="margin:6px 0;font-size:10px">
   ${customFooter.split('\n').map(line => `<div>${line}</div>`).join('')}

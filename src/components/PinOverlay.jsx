@@ -22,8 +22,18 @@ export function PinOverlay({ visible, onDismiss }) {
       setPin('')
       setWrongAttempts(0)
       setLockedUntil(null)
+
+      // Safety: if user has no PIN configured, dismiss immediately
+      // Prevents invisible overlay from blocking all input
+      if (user) {
+        window.api.auth.hasPin({ userId: user.id })
+          .then(res => {
+            if (!res.hasPin) onDismiss()
+          })
+          .catch(() => {})
+      }
     }
-  }, [visible])
+  }, [visible, user, onDismiss])
 
   useEffect(() => {
     if (lockedUntil) {

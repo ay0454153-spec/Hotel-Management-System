@@ -1,9 +1,10 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useRef } from 'react'
 import { X } from 'lucide-react'
 import { useT } from '../hooks/useT'
 
 export function Modal({ isOpen, onClose, title, children, footer, size = 'md', className = '' }) {
   const sizes = { sm: 'max-w-sm', md: 'max-w-md', lg: 'max-w-lg', xl: 'max-w-xl', '2xl': 'max-w-2xl', '3xl': 'max-w-3xl' }
+  const dialogRef = useRef(null)
 
   useEffect(() => {
     if (!isOpen) return
@@ -11,6 +12,29 @@ export function Modal({ isOpen, onClose, title, children, footer, size = 'md', c
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
   }, [isOpen, onClose])
+
+  useEffect(() => {
+    if (!isOpen || !dialogRef.current) return
+    const focusable = dialogRef.current.querySelectorAll(
+      'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])'
+    )
+    if (focusable.length > 0) setTimeout(() => focusable[0].focus(), 50)
+  }, [isOpen])
+
+  const handleKeyDown = (e) => {
+    if (e.key !== 'Tab' || !dialogRef.current) return
+    const focusable = Array.from(dialogRef.current.querySelectorAll(
+      'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])'
+    ))
+    if (focusable.length === 0) return
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    if (e.shiftKey) {
+      if (document.activeElement === first) { e.preventDefault(); last.focus() }
+    } else {
+      if (document.activeElement === last) { e.preventDefault(); first.focus() }
+    }
+  }
 
   if (!isOpen) return null
 
@@ -20,9 +44,15 @@ export function Modal({ isOpen, onClose, title, children, footer, size = 'md', c
       style={{ background: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(2px)' }}
       onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
     >
-      <div className={`bg-white rounded-2xl shadow-2xl w-full ${sizes[size]} max-h-[90vh] flex flex-col animate-scaleIn ${className}`}>
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        onKeyDown={handleKeyDown}
+        className={`bg-white rounded-2xl shadow-2xl w-full ${sizes[size]} max-h-[90vh] flex flex-col animate-scaleIn ${className}`}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 flex-shrink-0">
           <h2 className="text-base font-bold text-gray-900">{title}</h2>
           <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors">
             <X className="w-4 h-4" />
@@ -31,7 +61,7 @@ export function Modal({ isOpen, onClose, title, children, footer, size = 'md', c
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
         {/* Footer */}
-        {footer && <div className="px-6 py-4 border-t border-gray-100 flex items-center justify-end gap-3">{footer}</div>}
+        {footer && <div className="px-6 py-4 border-t border-gray-100 flex items-center justify-end gap-3 flex-shrink-0">{footer}</div>}
       </div>
     </div>
   )
@@ -39,6 +69,17 @@ export function Modal({ isOpen, onClose, title, children, footer, size = 'md', c
 
 export function ConfirmDialog({ isOpen, onClose, onConfirm, title, message, confirmLabel = 'Delete', confirmVariant = 'danger', loading = false }) {
   const t = useT()
+
+  useEffect(() => {
+    if (!isOpen) return
+    const handler = (e) => {
+      if (e.key === 'Escape') { onClose(); return }
+      if (e.key === 'Enter' && !loading) onConfirm()
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [isOpen, onClose, onConfirm, loading])
+
   if (!isOpen) return null
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.35)', backdropFilter: 'blur(2px)' }}>
@@ -55,7 +96,12 @@ export function ConfirmDialog({ isOpen, onClose, onConfirm, title, message, conf
           <button
             onClick={onConfirm}
             disabled={loading}
-            className="flex-1 px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-semibold transition-colors disabled:opacity-50"
+            autoFocus
+            className={`flex-1 px-4 py-2.5 ${
+              confirmVariant === 'primary'
+                ? 'bg-amber-500 hover:bg-amber-600'
+                : 'bg-red-600 hover:bg-red-700'
+            } text-white rounded-lg text-sm font-semibold transition-colors disabled:opacity-50`}
           >
             {loading ? t('common.deleting') : confirmLabel}
           </button>

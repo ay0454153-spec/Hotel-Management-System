@@ -594,8 +594,8 @@ export function TopBar({ title, subtitle, actions }) {
 
       {/* Close Shift Modal */}
       {showCloseModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onKeyDown={(e) => { if (e.key === 'Escape') setShowCloseModal(false) }}>
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col" role="dialog" aria-modal="true">
             <div className="p-6 border-b border-gray-200 flex items-center justify-between">
               <h2 className="text-lg font-bold text-gray-900">Close Shift</h2>
               <button onClick={() => setShowCloseModal(false)} className="p-2 hover:bg-gray-100 rounded-lg">
@@ -603,7 +603,7 @@ export function TopBar({ title, subtitle, actions }) {
               </button>
             </div>
 
-            <div className="p-6 space-y-6">
+            <div className="p-6 space-y-6 flex-1 overflow-y-auto">
               {loadingStats ? (
                 <div className="flex items-center justify-center py-8">
                   <div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" />

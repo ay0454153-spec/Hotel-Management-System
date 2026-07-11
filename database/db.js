@@ -10,6 +10,42 @@ const { SCHEMA } = require('./schema');
 let db = null;
 let SQL = null;
 
+function reconcileOrderAndTableState() {
+  if (!db) return;
+
+  // A billed order is, by definition, still unpaid.
+  db.run(`
+    UPDATE bills
+    SET paid_at = NULL
+    WHERE order_id IN (
+      SELECT id FROM orders WHERE status = 'billed'
+    )
+  `);
+
+  // Rebuild cached table status from active order state.
+  db.run("UPDATE tables SET status='available'");
+  db.run(`
+    UPDATE tables
+    SET status='occupied'
+    WHERE id IN (
+      SELECT DISTINCT table_id
+      FROM orders
+      WHERE table_id IS NOT NULL
+        AND status IN ('open','held')
+    )
+  `);
+  db.run(`
+    UPDATE tables
+    SET status='billing'
+    WHERE id IN (
+      SELECT DISTINCT table_id
+      FROM orders
+      WHERE table_id IS NOT NULL
+        AND status = 'billed'
+    )
+  `);
+}
+
 function getDbPath() {
   const fs = require('fs')
   const userDataPath = path.join(
@@ -663,6 +699,8 @@ async function initDb() {
       }
     }
   }
+
+  reconcileOrderAndTableState()
 
   // Save database to file
   saveDb();

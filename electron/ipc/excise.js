@@ -25,43 +25,59 @@ function registerExciseHandlers() {
     for (const brand of brands) {
 
       // Total OUT on this date (bar sales)
-      const outOnDate = db.prepare(`
+      const outOnDateStmt = db.prepare(`
         SELECT COALESCE(SUM(quantity), 0) as total
         FROM stock_movements
         WHERE inventory_item_id = ?
           AND movement_type = 'out'
           AND date(created_at) = date(?)
-      `).get(brand.id, date);
+      `);
+      outOnDateStmt.bind([brand.id, date]);
+      outOnDateStmt.step();
+      const outOnDate = outOnDateStmt.getAsObject();
+      outOnDateStmt.free();
 
       // Total IN on this date (purchases received)
-      const inOnDate = db.prepare(`
+      const inOnDateStmt = db.prepare(`
         SELECT COALESCE(SUM(quantity), 0) as total
         FROM stock_movements
         WHERE inventory_item_id = ?
           AND movement_type = 'in'
           AND date(created_at) = date(?)
-      `).get(brand.id, date);
+      `);
+      inOnDateStmt.bind([brand.id, date]);
+      inOnDateStmt.step();
+      const inOnDate = inOnDateStmt.getAsObject();
+      inOnDateStmt.free();
 
       // Opening stock = current stock
       // + total out after this date
       // - total in after this date
       // This reconstructs what opening was on that date
 
-      const outAfterDate = db.prepare(`
+      const outAfterDateStmt = db.prepare(`
         SELECT COALESCE(SUM(quantity), 0) as total
         FROM stock_movements
         WHERE inventory_item_id = ?
           AND movement_type = 'out'
           AND date(created_at) > date(?)
-      `).get(brand.id, date);
+      `);
+      outAfterDateStmt.bind([brand.id, date]);
+      outAfterDateStmt.step();
+      const outAfterDate = outAfterDateStmt.getAsObject();
+      outAfterDateStmt.free();
 
-      const inAfterDate = db.prepare(`
+      const inAfterDateStmt = db.prepare(`
         SELECT COALESCE(SUM(quantity), 0) as total
         FROM stock_movements
         WHERE inventory_item_id = ?
           AND movement_type = 'in'
           AND date(created_at) > date(?)
-      `).get(brand.id, date);
+      `);
+      inAfterDateStmt.bind([brand.id, date]);
+      inAfterDateStmt.step();
+      const inAfterDate = inAfterDateStmt.getAsObject();
+      inAfterDateStmt.free();
 
       const openingStock = parseFloat(
         (brand.current_stock
@@ -185,42 +201,62 @@ function registerExciseHandlers() {
     const result = [];
 
     for (const brand of brands) {
-      const totalIn = db.prepare(`
+      const totalInStmt = db.prepare(`
         SELECT COALESCE(SUM(quantity), 0) as total
         FROM stock_movements
         WHERE inventory_item_id = ?
           AND movement_type = 'in'
           AND date(created_at) BETWEEN date(?) AND date(?)
-      `).get(brand.id, startDate, endDate);
+      `);
+      totalInStmt.bind([brand.id, startDate, endDate]);
+      totalInStmt.step();
+      const totalIn = totalInStmt.getAsObject();
+      totalInStmt.free();
 
-      const totalOut = db.prepare(`
+      const totalOutStmt = db.prepare(`
         SELECT COALESCE(SUM(quantity), 0) as total
         FROM stock_movements
         WHERE inventory_item_id = ?
           AND movement_type = 'out'
           AND date(created_at) BETWEEN date(?) AND date(?)
-      `).get(brand.id, startDate, endDate);
+      `);
+      totalOutStmt.bind([brand.id, startDate, endDate]);
+      totalOutStmt.step();
+      const totalOut = totalOutStmt.getAsObject();
+      totalOutStmt.free();
 
       // Opening stock for month = reconstruct same way
-      const outAfter = db.prepare(`
+      const outAfterStmt = db.prepare(`
         SELECT COALESCE(SUM(quantity), 0) as total
         FROM stock_movements
         WHERE inventory_item_id = ?
           AND movement_type = 'out'
           AND date(created_at) > date(?)
-      `).get(brand.id, endDate);
+      `);
+      outAfterStmt.bind([brand.id, endDate]);
+      outAfterStmt.step();
+      const outAfter = outAfterStmt.getAsObject();
+      outAfterStmt.free();
 
-      const inAfter = db.prepare(`
+      const inAfterStmt = db.prepare(`
         SELECT COALESCE(SUM(quantity), 0) as total
         FROM stock_movements
         WHERE inventory_item_id = ?
           AND movement_type = 'in'
           AND date(created_at) > date(?)
-      `).get(brand.id, endDate);
+      `);
+      inAfterStmt.bind([brand.id, endDate]);
+      inAfterStmt.step();
+      const inAfter = inAfterStmt.getAsObject();
+      inAfterStmt.free();
 
-      const currentStock = db.prepare(
+      const currentStockStmt = db.prepare(
         'SELECT current_stock FROM inventory_items WHERE id = ?'
-      ).get(brand.id);
+      );
+      currentStockStmt.bind([brand.id]);
+      currentStockStmt.step();
+      const currentStock = currentStockStmt.getAsObject();
+      currentStockStmt.free();
 
       const closingStock = parseFloat(
         (currentStock.current_stock + outAfter.total

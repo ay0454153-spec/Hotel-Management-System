@@ -145,8 +145,9 @@ export function Settings() {
               </label>
             </div>
             {settings.service_charge_enabled==='true' && <Input label={t('settings.serviceChargePercent')} type="number" min="0" max="100" value={settings.service_charge_percent||'10'} onChange={e=>setSetting('service_charge_percent',e.target.value)} />}
+            <Input label="License Number" placeholder="e.g., L-12345" value={settings.license_number||''} onChange={e=>setSetting('license_number',e.target.value)} />
           </div>
-          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['bill_prefix','bill_starting_number','service_charge_enabled','service_charge_percent'])}>{t('common.save')}</Button>
+          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['bill_prefix','bill_starting_number','service_charge_enabled','service_charge_percent','license_number'])}>{t('common.save')}</Button>
         </Section>
 
         {/* Printer Settings */}

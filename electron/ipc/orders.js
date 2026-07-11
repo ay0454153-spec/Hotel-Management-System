@@ -34,7 +34,7 @@ function registerOrdersHandlers() {
       if (table_id) {
         const activeStmt = db.prepare(`
           SELECT id FROM orders
-          WHERE table_id = ? AND status IN ('open', 'held')
+          WHERE table_id = ? AND status IN ('open', 'held', 'billed')
           ORDER BY created_at DESC LIMIT 1
         `);
         activeStmt.bind([table_id]);
@@ -153,6 +153,63 @@ function registerOrdersHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
+  ipcMain.handle('orders:replaceItems', (_, orderId, items) => {
+    const db = getDb();
+    try {
+      const orderStmt = db.prepare('SELECT table_id, status FROM orders WHERE id=?');
+      orderStmt.bind([orderId]);
+      orderStmt.step();
+      const order = orderStmt.getAsObject();
+      orderStmt.free();
+
+      if (!order || !orderId) {
+        return { success: false, error: 'Order not found' };
+      }
+
+      const deleteStmt = db.prepare('DELETE FROM order_items WHERE order_id=?');
+      deleteStmt.run([orderId]);
+      deleteStmt.free();
+
+      if (items.length > 0) {
+        const insertStmt = db.prepare(
+          'INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price, notes) VALUES (?, ?, ?, ?, ?, ?)'
+        );
+        for (const item of items) {
+          insertStmt.run([
+            orderId,
+            item.menu_item_id,
+            item.name,
+            item.quantity,
+            item.unit_price,
+            item.notes || ''
+          ]);
+        }
+        insertStmt.free();
+      }
+
+      const updateStmt = db.prepare(`
+        UPDATE orders
+        SET status = CASE WHEN status = 'held' THEN 'held' ELSE 'open' END,
+            updated_at = datetime('now','localtime')
+        WHERE id = ?
+      `);
+      updateStmt.run([orderId]);
+      updateStmt.free();
+
+      if (order.table_id) {
+        const tableStatus = items.length > 0 ? 'occupied' : 'available';
+        const tableStmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
+        tableStmt.run([tableStatus, order.table_id]);
+        tableStmt.free();
+      }
+
+      saveDb();
+      return { success: true };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
   ipcMain.handle('orders:updateItem', (_, itemId, data) => {
     const db = getDb();
     try {
@@ -199,7 +256,7 @@ function registerOrdersHandlers() {
       updateStmt.run([orderId]);
       updateStmt.free();
       if (order?.table_id) {
-        const anotherStmt = db.prepare("SELECT id FROM orders WHERE table_id=? AND status IN ('open','held') AND id!=?");
+        const anotherStmt = db.prepare("SELECT id FROM orders WHERE table_id=? AND status IN ('open','held','billed') AND id!=?");
         anotherStmt.bind([order.table_id, orderId]);
         anotherStmt.step();
         const another = anotherStmt.getAsObject();

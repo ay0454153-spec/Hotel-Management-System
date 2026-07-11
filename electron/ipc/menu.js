@@ -161,9 +161,13 @@ function registerMenuHandlers() {
   ipcMain.handle('menu:calculatePrice', (_, data) => {
     const db = getDb();
     const { inventory_item_id, peg_size_ml } = data;
-    const item = db.prepare(
+    const itemStmt = db.prepare(
       'SELECT cost_per_unit, bottle_size_ml, commission_type, commission_value FROM inventory_items WHERE id = ?'
-    ).get(inventory_item_id);
+    );
+    itemStmt.bind([inventory_item_id]);
+    itemStmt.step();
+    const item = itemStmt.getAsObject();
+    itemStmt.free();
 
     if (!item) return { success: false, error: 'Item not found' };
 
@@ -181,14 +185,18 @@ function registerMenuHandlers() {
 
   ipcMain.handle('menu:findByBarcode', (_, barcode) => {
     const db = getDb();
-    const item = db.prepare(`
+    const itemStmt = db.prepare(`
       SELECT mi.*, c.name as category_name, c.icon as category_icon
       FROM menu_items mi
       LEFT JOIN categories c ON mi.category_id = c.id
       WHERE mi.barcode = ?
         AND mi.is_available = 1
       LIMIT 1
-    `).get(barcode.trim());
+    `);
+    itemStmt.bind([barcode.trim()]);
+    itemStmt.step();
+    const item = itemStmt.getAsObject();
+    itemStmt.free();
     return item || null;
   });
 }

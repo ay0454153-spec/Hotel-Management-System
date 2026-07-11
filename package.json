@@ -6,7 +6,9 @@
   "homepage": "./",
   "author": "Samindra POS",
   "scripts": {
-    "dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && run-electron.bat .",
+    "dev": "concurrently \"npm:dev:vite\" \"npm:dev:electron\"",
+    "dev:vite": "vite --strictPort",
+    "dev:electron": "wait-on tcp:5173 && npm run electron",
     "build": "cross-env NODE_ENV=production vite build && electron-builder",
     "electron": "run-electron.bat .",
     "vite": "vite"
@@ -47,7 +49,8 @@
       "electron/**/*",
       "database/**/*",
       "docs/**/*",
-      "node_modules/**/*"
+      "node_modules/**/*",
+      "public/**/*"
     ],
     "asarUnpack": [
       "node_modules/sql.js/dist/*.wasm",
@@ -67,7 +70,7 @@
       "deleteAppDataOnUninstall": false,
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
+      "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
       "perMachine": false
     }

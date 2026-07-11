@@ -105,7 +105,7 @@ function AppShell() {
     const checkIdle = () => {
       const lastActivity = parseInt(localStorage.getItem('samindra_last_activity') || '0')
       const now = Date.now()
-      const idleThreshold = 5 * 60 * 1000 // 5 minutes
+      const idleThreshold = 15 * 60 * 1000 // 15 minutes
       
       if (now - lastActivity > idleThreshold && !showPinOverlay) {
         setShowPinOverlay(true)
@@ -183,6 +183,12 @@ function AppLoader() {
   const [showWelcomeBack, setShowWelcomeBack] = useState(false)
   const [licenseChecked, setLicenseChecked] = useState(false)
   const [licenseValid, setLicenseValid] = useState(false)
+
+  useEffect(() => {
+    // Always reset last_activity on startup — prevents idle lock firing immediately
+    // if the app was previously shut down without a clean exit
+    localStorage.setItem('samindra_last_activity', Date.now().toString())
+  }, [])
 
   useEffect(() => {
     const init = async () => {

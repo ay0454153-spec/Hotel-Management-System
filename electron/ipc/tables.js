@@ -9,6 +9,7 @@ function registerTablesHandlers() {
       SELECT t.*,
         o.id as active_order_id,
         o.status as order_status,
+        o.created_at as order_created_at,
         (SELECT COALESCE(SUM(oi.quantity * oi.unit_price), 0)
          FROM order_items oi
          WHERE oi.order_id = o.id) as current_bill
@@ -16,7 +17,7 @@ function registerTablesHandlers() {
       LEFT JOIN orders o ON o.id = (
         SELECT id FROM orders
         WHERE table_id = t.id
-          AND status IN ('open','held')
+          AND status IN ('open','held','billed')
         ORDER BY created_at DESC
         LIMIT 1
       )
@@ -27,6 +28,34 @@ function registerTablesHandlers() {
       rows.push(stmt.getAsObject());
     }
     stmt.free();
+
+    let changed = false;
+
+    // Project table status from active order state for non-manual statuses.
+    for (const row of rows) {
+      const isManualStatus = row.status === 'reserved' || row.status === 'inactive';
+      if (isManualStatus) {
+        continue;
+      }
+
+      const projectedStatus = row.order_status
+        ? (row.order_status === 'billed' ? 'billing' : 'occupied')
+        : 'available';
+
+      if (row.status !== projectedStatus) {
+        const updateStmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
+        updateStmt.run([projectedStatus, row.id]);
+        updateStmt.free();
+        row.status = projectedStatus;
+        changed = true;
+      }
+    }
+
+    // Persist only when reconciliation actually changed rows.
+    if (changed) {
+      saveDb();
+    }
+
     return rows;
   });
 

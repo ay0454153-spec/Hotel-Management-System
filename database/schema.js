@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS bills (
   discount_amount REAL DEFAULT 0,
   grand_total REAL NOT NULL DEFAULT 0,
   payment_method TEXT DEFAULT 'cash',
-  paid_at TEXT DEFAULT (datetime('now','localtime')),
+  paid_at TEXT DEFAULT NULL,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   khata_customer_name TEXT DEFAULT NULL,
   khata_status TEXT DEFAULT NULL,

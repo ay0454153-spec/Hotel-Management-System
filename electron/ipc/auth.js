@@ -135,6 +135,18 @@ function registerAuthHandlers() {
     return { success: true };
   });
 
+  ipcMain.handle('auth:hasPin', (_, { userId }) => {
+    const db = getDb();
+    const stmt = db.prepare('SELECT pin FROM users WHERE id=? AND is_active=1');
+    stmt.bind([userId]);
+    let pin = null;
+    if (stmt.step()) {
+      pin = stmt.getAsObject().pin;
+    }
+    stmt.free();
+    return { hasPin: !!pin };
+  });
+
   ipcMain.handle('auth:getActiveUsers', () => {
     const db = getDb();
     const stmt = db.prepare('SELECT id, name, role, pin FROM users WHERE is_active=1 ORDER BY name');

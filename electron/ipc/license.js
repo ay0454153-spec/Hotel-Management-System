@@ -88,9 +88,13 @@ function registerLicenseHandlers() {
       const machineId = getMachineId()
 
       // First check DB
-      const savedKey = db.prepare(
+      const savedKeyStmt = db.prepare(
         "SELECT value FROM settings WHERE key='activation_key'"
-      ).get()?.value || ''
+      );
+      savedKeyStmt.step();
+      const savedKeyRow = savedKeyStmt.getAsObject();
+      savedKeyStmt.free();
+      const savedKey = savedKeyRow?.value || '';
 
       // If not in DB — check Registry
       let keyToValidate = savedKey
@@ -117,9 +121,13 @@ function registerLicenseHandlers() {
       }
 
       // Check trial period
-      let installDate = db.prepare(
+      const installDateStmt = db.prepare(
         "SELECT value FROM settings WHERE key='install_date'"
-      ).get()?.value
+      );
+      installDateStmt.step();
+      const installDateRow = installDateStmt.getAsObject();
+      installDateStmt.free();
+      let installDate = installDateRow?.value;
 
       if (!installDate) {
         // First launch — record install date
@@ -212,7 +220,11 @@ function registerLicenseHandlers() {
 
       const settings = {}
       for (const key of settingsKeys) {
-        const row = db.prepare('SELECT value FROM settings WHERE key=?').get(key)
+        const rowStmt = db.prepare('SELECT value FROM settings WHERE key=?');
+        rowStmt.bind([key]);
+        rowStmt.step();
+        const row = rowStmt.getAsObject();
+        rowStmt.free();
         if (row) {
           // Convert key to PascalCase for Registry
           const regKey = key.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join('')
