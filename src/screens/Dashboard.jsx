@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   IndianRupee, Receipt, Grid3X3, Package, ChefHat, Wine,
@@ -38,21 +38,28 @@ export function Dashboard() {
   const t = useT()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
+  const refreshInFlightRef = useRef(false)
 
-  const load = async () => {
-    setLoading(true)
+  const load = async ({ showSpinner = false } = {}) => {
+    if (refreshInFlightRef.current) return
+    refreshInFlightRef.current = true
+
+    if (showSpinner) setLoading(true)
+
     try {
       const d = await window.api.reports.dashboard()
       setData(d)
     } catch (e) {
       console.error(e)
+    } finally {
+      if (showSpinner) setLoading(false)
+      refreshInFlightRef.current = false
     }
-    setLoading(false)
   }
 
   useEffect(() => {
-    load()
-    const interval = setInterval(load, 30000)
+    load({ showSpinner: true })
+    const interval = setInterval(() => load(), 30000)
     return () => clearInterval(interval)
   }, [])
 
@@ -126,7 +133,7 @@ export function Dashboard() {
       <TopBar
         title={t('dashboard.title')}
         subtitle={`${format(new Date(), 'EEEE, d MMMM yyyy')}`}
-        actions={<Button variant="secondary" size="sm" icon={RefreshCw} onClick={load}>{t('common.refresh')}</Button>}
+        actions={<Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => load()}>{t('common.refresh')}</Button>}
       />
       <div className="flex-1 overflow-y-auto p-6 space-y-6">
         {/* KPI Grid */}

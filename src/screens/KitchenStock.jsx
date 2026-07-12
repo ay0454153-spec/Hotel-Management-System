@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { UtensilsCrossed, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
@@ -23,6 +23,7 @@ export function KitchenStock() {
   const t = useT()
   const { user } = useAuthStore()
   const currency = useSettingsStore(s => s.currency())
+  const refreshInFlightRef = useRef(false)
   const [items, setItems] = useState([])
   const [categories, setCategories] = useState([])
   const [filter, setFilter] = useState('all')
@@ -35,18 +36,26 @@ export function KitchenStock() {
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', quantity: '', notes: '' })
   const [form, setForm] = useState({ name: '', category: 'Vegetables', current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false })
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    const [inv, cats] = await Promise.all([
-      window.api.inventory.getAll('kitchen'),
-      window.api.inventory.getCategories(),
-    ])
-    setItems(inv)
-    setCategories(['all', ...cats.filter(c => c !== 'General')])
-    setLoading(false)
+  const load = useCallback(async ({ showSpinner = false } = {}) => {
+    if (refreshInFlightRef.current) return
+    refreshInFlightRef.current = true
+
+    if (showSpinner) setLoading(true)
+
+    try {
+      const [inv, cats] = await Promise.all([
+        window.api.inventory.getAll('kitchen'),
+        window.api.inventory.getCategories(),
+      ])
+      setItems(inv)
+      setCategories(['all', ...cats.filter(c => c !== 'General')])
+    } finally {
+      if (showSpinner) setLoading(false)
+      refreshInFlightRef.current = false
+    }
   }, [])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => { load({ showSpinner: true }) }, [load])
 
   const handleSave = async () => {
     if (!form.name.trim()) { toast.error('Item name is required'); return }
@@ -118,7 +127,7 @@ export function KitchenStock() {
         subtitle="Raw materials and kitchen ingredients"
         actions={
           <div className="flex items-center gap-2">
-            <Button variant="secondary" size="sm" icon={RefreshCw} onClick={load}>Refresh</Button>
+            <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => load()}>Refresh</Button>
             <Button size="sm" icon={Plus} onClick={() => { setEditItem(null); setShowAdd(true) }}>Add Item</Button>
           </div>
         }
@@ -158,7 +167,7 @@ export function KitchenStock() {
       </div>
 
       <div className="flex-1 overflow-y-auto">
-        {loading ? (
+        {loading && items.length === 0 ? (
           <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
         ) : items.length === 0 ? (
           <div className="p-6">

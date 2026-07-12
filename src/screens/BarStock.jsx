@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
@@ -24,6 +24,7 @@ export function BarStock() {
   const t = useT()
   const { user } = useAuthStore()
   const currency = useSettingsStore(s => s.currency())
+  const refreshInFlightRef = useRef(false)
   const [items, setItems] = useState([])
   const [categories, setCategories] = useState([])
   const [filter, setFilter] = useState('all')
@@ -40,46 +41,35 @@ export function BarStock() {
   const [form, setForm] = useState({ name: '', category: 'Whisky', current_stock: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', commission_type: 'fixed', commission_value: '' })
   const [lastUpdated, setLastUpdated] = useState(Date.now())
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    const [inv, cats] = await Promise.all([
-      window.api.inventory.getAll('liquor'),
-      window.api.inventory.getCategories(),
-    ])
-    setItems(inv)
-    setCategories(['all', ...cats.filter(c => c !== 'General')])
-    setLoading(false)
-    setLastUpdated(Date.now())
-  }, [])
+  const load = useCallback(async ({ showSpinner = false } = {}) => {
+    if (refreshInFlightRef.current) return
+    refreshInFlightRef.current = true
 
-  useEffect(() => { load() }, [load])
+    if (showSpinner) setLoading(true)
 
-  // Auto-refresh every 30 seconds
-  useEffect(() => {
-    let isMounted = true
-
-    const loadWithCheck = async () => {
-      setLoading(true)
+    try {
       const [inv, cats] = await Promise.all([
         window.api.inventory.getAll('liquor'),
         window.api.inventory.getCategories(),
       ])
-      if (isMounted) {
-        setItems(inv)
-        setCategories(['all', ...cats.filter(c => c !== 'General')])
-        setLoading(false)
-        setLastUpdated(Date.now())
-      }
-    }
-
-    loadWithCheck()
-
-    const interval = setInterval(loadWithCheck, 15000)
-    return () => {
-      isMounted = false
-      clearInterval(interval)
+      setItems(inv)
+      setCategories(['all', ...cats.filter(c => c !== 'General')])
+      setLastUpdated(Date.now())
+    } finally {
+      if (showSpinner) setLoading(false)
+      refreshInFlightRef.current = false
     }
   }, [])
+
+  useEffect(() => { load({ showSpinner: true }) }, [load])
+
+  // Auto-refresh every 30 seconds
+  useEffect(() => {
+    const interval = setInterval(() => load(), 15000)
+    return () => {
+      clearInterval(interval)
+    }
+  }, [load])
 
   const handleSave = async () => {
     if (!form.name.trim()) { toast.error('Brand name is required'); return }
@@ -205,7 +195,7 @@ export function BarStock() {
                 {Math.floor((Date.now() - lastUpdated) / 1000)}s ago
               </span>
             </div>
-            <Button variant="secondary" size="sm" icon={RefreshCw} onClick={load}>Refresh</Button>
+            <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => load()}>Refresh</Button>
             <Button size="sm" icon={Plus} onClick={() => { setEditItem(null); setShowAdd(true) }}>Add Item</Button>
           </div>
         }
@@ -249,7 +239,7 @@ export function BarStock() {
       </div>
 
       <div className="flex-1 overflow-y-auto">
-        {loading ? (
+        {loading && items.length === 0 ? (
           <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
         ) : items.length === 0 ? (
           <div className="p-6">

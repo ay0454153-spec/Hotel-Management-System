@@ -70,17 +70,41 @@ function registerPurchasesHandlers() {
 
   ipcMain.handle('purchases:create', (_, data) => {
     const db = getDb();
-    const { supplier_id, invoice_number, invoice_date, due_date, items, notes, status, created_by } = data;
+    const {
+      supplier_id,
+      invoice_number,
+      tp_number,
+      tp_date,
+      invoice_date,
+      due_date,
+      items,
+      notes,
+      status,
+      created_by,
+    } = data;
     try {
       const subtotal = items.reduce((s, i) => s + (i.total_amount || 0), 0);
       const tax_amount = items.reduce((s, i) => s + (i.quantity * i.rate * (i.tax_percent || 0) / 100), 0);
       const total = subtotal;
 
       const pStmt = db.prepare(`
-        INSERT INTO purchases (supplier_id, invoice_number, invoice_date, due_date, subtotal, tax_amount, total_amount, status, notes, created_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO purchases (supplier_id, invoice_number, tp_number, tp_date, invoice_date, due_date, subtotal, tax_amount, total_amount, status, notes, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
-      pStmt.run([supplier_id, invoice_number || '', invoice_date, due_date || '', subtotal, tax_amount, total, status || 'draft', notes || '', created_by]);
+      pStmt.run([
+        supplier_id,
+        invoice_number || '',
+        tp_number || '',
+        tp_date || '',
+        invoice_date,
+        due_date || '',
+        subtotal,
+        tax_amount,
+        total,
+        status || 'draft',
+        notes || '',
+        created_by,
+      ]);
       const purchaseId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       pStmt.free();
 
@@ -101,7 +125,8 @@ function registerPurchasesHandlers() {
             invStmt.run([item.quantity, item.inventory_item_id]);
             invStmt.free();
             const moveStmt = db.prepare("INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, reference_id, notes, created_by) VALUES (?,?,?,?,?,?,?)");
-            moveStmt.run([item.inventory_item_id, 'in', item.quantity, 'purchase', purchaseId, `Purchase ${invoice_number || purchaseId}`, created_by]);
+            const ref = tp_number || invoice_number || purchaseId;
+            moveStmt.run([item.inventory_item_id, 'in', item.quantity, 'purchase', purchaseId, `Purchase ${ref}`, created_by]);
             moveStmt.free();
           }
         }
@@ -141,7 +166,8 @@ function registerPurchasesHandlers() {
             invStmt.run([item.quantity, item.inventory_item_id]);
             invStmt.free();
             const moveStmt = db.prepare("INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, reference_id, notes, created_by) VALUES (?,?,?,?,?,?,?)");
-            moveStmt.run([item.inventory_item_id, 'in', item.quantity, 'purchase', id, `Purchase confirmed`, userId]);
+            const ref = purchase.tp_number || purchase.invoice_number || id;
+            moveStmt.run([item.inventory_item_id, 'in', item.quantity, 'purchase', id, `Purchase confirmed ${ref}`, userId]);
             moveStmt.free();
           }
         }
@@ -161,6 +187,19 @@ function registerPurchasesHandlers() {
       saveDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('purchases:updateTp', (_, id, tpNumber, tpDate) => {
+    const db = getDb();
+    try {
+      const stmt = db.prepare('UPDATE purchases SET tp_number=?, tp_date=? WHERE id=?');
+      stmt.run([tpNumber || '', tpDate || '', id]);
+      stmt.free();
+      saveDb();
+      return { success: true };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
   });
 }
 

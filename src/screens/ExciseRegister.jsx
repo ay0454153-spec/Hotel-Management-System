@@ -2,11 +2,13 @@ import React, { useState, useEffect, useCallback } from 'react'
 import { FileText, Printer, Download, ChevronLeft, ChevronRight, Calendar, FileSpreadsheet } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
+import { useToast } from '../components/Toast'
 import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
 
 export function ExciseRegister() {
   const t = useT()
+  const toast = useToast()
   const { settings } = useSettingsStore()
   const [activeTab, setActiveTab] = useState('daily')
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0])
@@ -81,14 +83,18 @@ export function ExciseRegister() {
       `Restaurant: ${restaurantName}`,
       `Licence: ${licenceNumber}`,
       '',
-      'Brand,Bottle Size,Opening Stock,Purchased,Sold,Closing Stock,Remarks'
+      'Brand,Bottle Size,Opening Stock,Purchased,Sold,Closing Stock,TP No,Remarks'
     ]
     registerData.register.forEach(row => {
+      const tpNos = row.purchase_details
+        .map(p => (p.tp_number || '').trim())
+        .filter(Boolean)
+      const tpNo = [...new Set(tpNos)].join('; ')
       const remarks = row.purchase_details.length > 0
         ? row.purchase_details.map(p => `Inv: ${p.invoice_number}`).join('; ')
         : ''
       rows.push(
-        `"${row.brand_name}",${row.bottle_size_ml}ml,${row.opening_stock.toFixed(3)},${row.purchased_today.toFixed(3)},${row.sold_today.toFixed(3)},${row.closing_stock.toFixed(3)},"${remarks}"`
+        `"${row.brand_name}",${row.bottle_size_ml}ml,${row.opening_stock.toFixed(3)},${row.purchased_today.toFixed(3)},${row.sold_today.toFixed(3)},${row.closing_stock.toFixed(3)},"${tpNo}","${remarks}"`
       )
     })
     const csvContent = rows.join('\n')
@@ -120,6 +126,26 @@ export function ExciseRegister() {
     link.click()
   }
 
+  const exportDailyPDF = async () => {
+    if (!registerData) return
+    const result = await window.api.excise.exportDailyPDF(selectedDate)
+    if (result?.success) {
+      toast.success(`PDF exported: ${result.path}`)
+    } else if (!result?.canceled) {
+      toast.error(result?.error || 'Failed to export PDF')
+    }
+  }
+
+  const exportMonthlyPDF = async () => {
+    if (!monthlyData) return
+    const result = await window.api.excise.exportMonthlyPDF(selectedYear, selectedMonth)
+    if (result?.success) {
+      toast.success(`PDF exported: ${result.path}`)
+    } else if (!result?.canceled) {
+      toast.error(result?.error || 'Failed to export PDF')
+    }
+  }
+
   const getRowClass = (row) => {
     if (row.closing_stock < 0) return 'bg-red-50'
     if (row.purchased_today > 0) return 'bg-blue-50'
@@ -146,6 +172,7 @@ export function ExciseRegister() {
         actions={
           <div className="flex items-center gap-2 no-print">
             <Button variant="secondary" size="sm" icon={Printer} onClick={handlePrint}>Print</Button>
+            <Button variant="secondary" size="sm" icon={FileText} onClick={activeTab === 'daily' ? exportDailyPDF : exportMonthlyPDF}>Export PDF</Button>
             <Button variant="secondary" size="sm" icon={FileSpreadsheet} onClick={activeTab === 'daily' ? exportDailyCSV : exportMonthlyCSV}>Export CSV</Button>
           </div>
         }
@@ -232,6 +259,7 @@ export function ExciseRegister() {
                       <th className="px-4 py-3 text-right text-xs font-bold text-gray-600 uppercase">Purchased</th>
                       <th className="px-4 py-3 text-right text-xs font-bold text-gray-600 uppercase">Sold</th>
                       <th className="px-4 py-3 text-right text-xs font-bold text-gray-600 uppercase">Closing Stock</th>
+                      <th className="px-4 py-3 text-left text-xs font-bold text-gray-600 uppercase">TP No</th>
                       <th className="px-4 py-3 text-left text-xs font-bold text-gray-600 uppercase">Remarks</th>
                     </tr>
                   </thead>
@@ -255,13 +283,16 @@ export function ExciseRegister() {
     ⚠️ Stock variance detected
   </span>
 )}</td>
+                          <td className="px-4 py-3 text-xs text-gray-600 font-mono">
+                            {[...new Set(row.purchase_details.map(p => (p.tp_number || '').trim()).filter(Boolean))].join(', ') || '—'}
+                          </td>
                           <td className="px-4 py-3 text-xs text-gray-500">
                             {row.purchase_details.length > 0 && row.purchase_details.map(p => `Inv: ${p.invoice_number}`).join(', ')}
                           </td>
                         </tr>
                         {row.sales_breakdown.length > 0 && expandedBrands[row.brand_id] && (
                           <tr className="bg-gray-50">
-                            <td colSpan={7} className="px-4 py-3">
+                            <td colSpan={8} className="px-4 py-3">
                               <div className="text-xs text-gray-600 space-y-1">
                                 <div className="font-semibold">Sales Breakdown:</div>
                                 {row.sales_breakdown.map((breakdown, bidx) => (
@@ -275,7 +306,7 @@ export function ExciseRegister() {
                         )}
                         {row.sales_breakdown.length > 0 && (
                           <tr className="no-print">
-                            <td colSpan={7} className="px-4 py-2">
+                            <td colSpan={8} className="px-4 py-2">
                               <button
                                 onClick={() => toggleBrandExpansion(row.brand_id)}
                                 className="text-xs text-amber-600 hover:text-amber-700 font-semibold"

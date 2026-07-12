@@ -453,6 +453,20 @@ async function initDb() {
     console.log('Migration counter_stock skipped:', e.message)
   }
 
+  // Migration: Add TP compliance fields to purchases table
+  try {
+    db.run("ALTER TABLE purchases ADD COLUMN tp_number TEXT DEFAULT ''")
+    console.log('Migration: added tp_number to purchases')
+  } catch (e) {
+    console.log('Migration tp_number skipped:', e.message)
+  }
+  try {
+    db.run("ALTER TABLE purchases ADD COLUMN tp_date TEXT DEFAULT ''")
+    console.log('Migration: added tp_date to purchases')
+  } catch (e) {
+    console.log('Migration tp_date skipped:', e.message)
+  }
+
   // Insert default settings if not present
   const settingsStmt = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
   const defaults = [

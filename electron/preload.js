@@ -106,6 +106,7 @@ contextBridge.exposeInMainWorld('api', {
     getById: (id) => ipcRenderer.invoke('purchases:getById', id),
     create: (data) => ipcRenderer.invoke('purchases:create', data),
     updateStatus: (id, status, userId) => ipcRenderer.invoke('purchases:updateStatus', id, status, userId),
+    updateTp: (id, tpNumber, tpDate) => ipcRenderer.invoke('purchases:updateTp', id, tpNumber, tpDate),
     delete: (id) => ipcRenderer.invoke('purchases:delete', id),
   },
 
@@ -160,6 +161,8 @@ contextBridge.exposeInMainWorld('api', {
     getDailyRegister: (date) => ipcRenderer.invoke('excise:getDailyRegister', date),
     getMonthlyStatement: (year, month) => ipcRenderer.invoke('excise:getMonthlyStatement', year, month),
     getDateRange: () => ipcRenderer.invoke('excise:getDateRange'),
+    exportDailyPDF: (date) => ipcRenderer.invoke('excise:exportDailyPDF', date),
+    exportMonthlyPDF: (year, month) => ipcRenderer.invoke('excise:exportMonthlyPDF', year, month),
   },
 
   help: {

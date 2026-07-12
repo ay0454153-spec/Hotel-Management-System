@@ -23,10 +23,12 @@ export function Purchases() {
   const [loading, setLoading] = useState(true)
   const [showAdd, setShowAdd] = useState(false)
   const [showSupplier, setShowSupplier] = useState(false)
+  const [showTpConfirm, setShowTpConfirm] = useState(false)
   const [viewPurchase, setViewPurchase] = useState(null)
   const [supplierForm, setSupplierForm] = useState({ name: '', phone: '', email: '', address: '', gstin: '' })
   const today = format(new Date(), 'yyyy-MM-dd')
-  const [form, setForm] = useState({ supplier_id: '', invoice_number: '', invoice_date: today, due_date: '', notes: '', status: 'draft' })
+  const [form, setForm] = useState({ supplier_id: '', invoice_number: '', tp_number: '', tp_date: today, invoice_date: today, due_date: '', notes: '', status: 'draft' })
+  const [tpConfirmForm, setTpConfirmForm] = useState({ purchase_id: null, tp_number: '', tp_date: today })
   const [lines, setLines] = useState([{ inventory_item_id: '', item_name: '', quantity: '1', unit: t('inventory.unitBottles'), rate: '', tax_percent: '0', total_amount: 0 }])
 
   const load = useCallback(async () => {
@@ -66,6 +68,7 @@ export function Purchases() {
   const handleSave = async (status) => {
     if (!form.supplier_id) { toast.error(t('purchases.selectSupplier')); return }
     if (lines.some(l => !l.item_name || !l.quantity || !l.rate)) { toast.error(t('purchases.fillLineItems')); return }
+    if (status === 'confirmed' && !form.tp_number.trim()) { toast.error('TP No is required for confirmed purchase'); return }
     const r = await window.api.purchases.create({
       ...form,
       supplier_id: parseInt(form.supplier_id),
@@ -77,7 +80,7 @@ export function Purchases() {
     toast.success(status === 'confirmed' ? 'Purchase confirmed & inventory updated!' : 'Purchase saved as draft')
     setShowAdd(false)
     setLines([{ inventory_item_id: '', item_name: '', quantity: '1', unit: t('inventory.unitBottles'), rate: '', tax_percent: '0', total_amount: 0 }])
-    setForm({ supplier_id: '', invoice_number: '', invoice_date: today, due_date: '', notes: '', status: 'draft' })
+    setForm({ supplier_id: '', invoice_number: '', tp_number: '', tp_date: today, invoice_date: today, due_date: '', notes: '', status: 'draft' })
     load()
   }
 
@@ -85,6 +88,34 @@ export function Purchases() {
     const r = await window.api.purchases.updateStatus(id, 'confirmed', user?.id)
     if (!r.success) { toast.error(r.error); return }
     toast.success('Purchase confirmed & stock updated!'); load()
+  }
+
+  const openConfirmPurchase = (purchase) => {
+    if ((purchase.tp_number || '').trim()) {
+      confirmPurchase(purchase.id)
+      return
+    }
+    setTpConfirmForm({ purchase_id: purchase.id, tp_number: '', tp_date: today })
+    setShowTpConfirm(true)
+  }
+
+  const confirmWithTp = async () => {
+    if (!tpConfirmForm.tp_number.trim()) {
+      toast.error('TP No is required to confirm purchase')
+      return
+    }
+    const tpRes = await window.api.purchases.updateTp(
+      tpConfirmForm.purchase_id,
+      tpConfirmForm.tp_number.trim(),
+      tpConfirmForm.tp_date || ''
+    )
+    if (!tpRes.success) {
+      toast.error(tpRes.error || 'Failed to save TP details')
+      return
+    }
+    await confirmPurchase(tpConfirmForm.purchase_id)
+    setShowTpConfirm(false)
+    setTpConfirmForm({ purchase_id: null, tp_number: '', tp_date: today })
   }
 
   const handleAddSupplier = async () => {
@@ -109,7 +140,7 @@ export function Purchases() {
           <table className="w-full">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-200">
-                {[t('purchases.invoiceNo'),t('purchases.supplier'),t('purchases.date'),t('purchases.total'),t('purchases.status'),t('common.actions')].map(h=>(
+                {[t('purchases.invoiceNo'),'TP No',t('purchases.supplier'),t('purchases.date'),t('purchases.total'),t('purchases.status'),t('common.actions')].map(h=>(
                   <th key={h} className="text-left px-5 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider">{h}</th>
                 ))}
               </tr>
@@ -118,6 +149,7 @@ export function Purchases() {
               {purchases.map(p => (
                 <tr key={p.id} className="hover:bg-gray-50 group">
                   <td className="px-5 py-4"><span className="text-sm font-bold text-gray-900 font-mono">{p.invoice_number || `PO-${String(p.id).padStart(4,'0')}`}</span></td>
+                  <td className="px-5 py-4"><span className="text-sm font-semibold text-gray-700 font-mono">{p.tp_number || '—'}</span></td>
                   <td className="px-5 py-4 text-sm text-gray-700">{p.supplier_name}</td>
                   <td className="px-5 py-4 text-sm text-gray-500">{p.invoice_date}</td>
                   <td className="px-5 py-4 text-sm font-bold text-gray-900">{currency}{Number(p.total_amount).toFixed(2)}</td>
@@ -125,7 +157,7 @@ export function Purchases() {
                   <td className="px-5 py-4">
                     <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
                       <button onClick={async () => { const full = await window.api.purchases.getById(p.id); setViewPurchase(full) }} className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"><Eye className="w-3.5 h-3.5" /></button>
-                      {p.status === 'draft' && <button onClick={() => confirmPurchase(p.id)} className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 transition-colors"><CheckCircle className="w-3 h-3" /> {t('purchases.confirm')}</button>}
+                      {p.status === 'draft' && <button onClick={() => openConfirmPurchase(p)} className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 transition-colors"><CheckCircle className="w-3 h-3" /> {t('purchases.confirm')}</button>}
                     </div>
                   </td>
                 </tr>
@@ -149,7 +181,7 @@ export function Purchases() {
         }
       >
         <div className="space-y-5">
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-5 gap-4">
             <div>
               <label className="block text-xs font-semibold text-gray-700 mb-1.5">{t('purchases.supplier')} *</label>
               <div className="flex gap-2">
@@ -161,6 +193,8 @@ export function Purchases() {
               </div>
             </div>
             <Input label={t('purchases.invoiceNumber')} placeholder={t('purchases.invoiceNumberPlaceholder')} value={form.invoice_number} onChange={e => setForm(f=>({...f,invoice_number:e.target.value}))} />
+            <Input label="TP Number" placeholder="Enter TP No" value={form.tp_number} onChange={e => setForm(f=>({...f,tp_number:e.target.value}))} />
+            <Input label="TP Date" type="date" value={form.tp_date} onChange={e => setForm(f=>({...f,tp_date:e.target.value}))} />
             <Input label={t('purchases.invoiceDate')} type="date" value={form.invoice_date} onChange={e => setForm(f=>({...f,invoice_date:e.target.value}))} />
           </div>
 
@@ -224,6 +258,8 @@ export function Purchases() {
             <div className="grid grid-cols-3 gap-3 bg-gray-50 rounded-xl p-4 text-sm">
               <div><span className="text-gray-500">{t('purchases.supplier')}</span><div className="font-bold">{viewPurchase.supplier_name}</div></div>
               <div><span className="text-gray-500">{t('purchases.invoice')}</span><div className="font-bold font-mono">{viewPurchase.invoice_number}</div></div>
+              <div><span className="text-gray-500">TP No</span><div className="font-bold font-mono">{viewPurchase.tp_number || '—'}</div></div>
+              <div><span className="text-gray-500">TP Date</span><div className="font-bold">{viewPurchase.tp_date || '—'}</div></div>
               <div><span className="text-gray-500">{t('purchases.status')}</span><div className="mt-1"><StatusBadge status={viewPurchase.status} /></div></div>
             </div>
             <table className="w-full text-sm">
@@ -234,6 +270,35 @@ export function Purchases() {
           </div>
         </Modal>
       )}
+
+      {/* TP confirmation modal for legacy drafts */}
+      <Modal
+        isOpen={showTpConfirm}
+        onClose={() => setShowTpConfirm(false)}
+        title="Confirm Purchase with TP"
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowTpConfirm(false)}>{t('common.cancel')}</Button>
+            <Button onClick={confirmWithTp}>{t('purchases.confirm')}</Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Input
+            label="TP Number *"
+            placeholder="Enter TP No"
+            value={tpConfirmForm.tp_number}
+            onChange={e => setTpConfirmForm(f => ({ ...f, tp_number: e.target.value }))}
+          />
+          <Input
+            label="TP Date"
+            type="date"
+            value={tpConfirmForm.tp_date}
+            onChange={e => setTpConfirmForm(f => ({ ...f, tp_date: e.target.value }))}
+          />
+        </div>
+      </Modal>
     </div>
   )
 }

@@ -177,6 +177,8 @@ CREATE TABLE IF NOT EXISTS purchases (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
   invoice_number TEXT DEFAULT '',
+  tp_number TEXT DEFAULT '',
+  tp_date TEXT DEFAULT '',
   invoice_date TEXT DEFAULT (date('now','localtime')),
   due_date TEXT DEFAULT '',
   subtotal REAL DEFAULT 0,
