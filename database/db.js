@@ -311,8 +311,15 @@ async function initDb() {
   // Load existing database or create new one
   let dbBuffer;
   if (fs.existsSync(dbPath)) {
-    dbBuffer = fs.readFileSync(dbPath);
-    db = new SQL.Database(dbBuffer);
+    // Validate database before loading
+    if (!isValidSQLiteDatabase(dbPath)) {
+      log('DB: existing database is corrupted, preserving and creating fresh database');
+      preserveCorruptedDatabase(dbPath);
+      db = new SQL.Database();
+    } else {
+      dbBuffer = fs.readFileSync(dbPath);
+      db = new SQL.Database(dbBuffer);
+    }
   } else {
     db = new SQL.Database();
   }
@@ -320,8 +327,17 @@ async function initDb() {
   // Enable foreign key enforcement
   db.run('PRAGMA foreign_keys = ON');
 
-  // Run schema
-  db.run(SCHEMA);
+  // Run schema only on truly empty databases (no tables)
+  const tableCheckStmt = db.prepare("SELECT name FROM sqlite_master WHERE type='table' LIMIT 1");
+  const hasTables = tableCheckStmt.step();
+  tableCheckStmt.free();
+  
+  if (!hasTables) {
+    log('DB: empty database, running schema');
+    db.run(SCHEMA);
+  } else {
+    log('DB: existing database found, skipping schema');
+  }
 
   // Migration: Add pin column to users table if not exists
   try {
@@ -467,88 +483,17 @@ async function initDb() {
     console.log('Migration tp_date skipped:', e.message)
   }
 
-  // Insert default settings if not present
-  const settingsStmt = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
-  const defaults = [
-    ['restaurant_name', 'Samindra Bar & Restaurant'],
-    ['restaurant_address', ''],
-    ['restaurant_phone', ''],
-    ['restaurant_email', ''],
-    ['restaurant_gstin', ''],
-    ['food_gst_percent', '5'],
-    ['liquor_gst_percent', '28'],
-    ['currency_symbol', '₹'],
-    ['bill_prefix', 'BILL'],
-    ['bill_starting_number', '1'],
-    ['service_charge_enabled', 'false'],
-    ['service_charge_percent', '10'],
-    ['thermal_printer_name', ''],
-    ['thermal_paper_size', '80mm'],
-    ['thermal_copies', '1'],
-    ['thermal_auto_print', 'false'],
-    ['opening_time', '10:00'],
-    ['closing_time', '23:00'],
-    ['last_restaurant_name', ''],
-    ['last_restaurant_logo', '🍷'],
-    ['session_timeout_hours', '24'],
-    ['require_pin_on_resume', 'false'],
-    ['lock_screen_after_idle', 'false'],
-    ['owner_autologin_enabled', 'true'],
-    ['setup_complete', 'false'],
-    ['excise_licence_number', ''],
-    ['excise_licence_type', 'FL-III'],
-    ['excise_district', 'Jalna'],
-    ['excise_capacity', ''],
-  ];
-  
-  for (const [key, value] of defaults) {
-    settingsStmt.run([key, value]);
-  }
-  settingsStmt.free();
-  
-  // Seed default 10 tables if none exist
-  try {
-    const tableCountStmt = db.prepare("SELECT COUNT(*) as count FROM tables");
-    let countResult = null;
-    if (tableCountStmt.step()) {
-      countResult = tableCountStmt.getAsObject();
-    }
-    tableCountStmt.free();
-    
-    if (!countResult || countResult.count === 0) {
-      const tableStmt = db.prepare('INSERT OR IGNORE INTO tables (table_number, capacity, floor_name, status) VALUES (?, ?, ?, ?)');
-      const defaultTables = [
-        ['T-01', 2, 'Ground Floor', 'available'],
-        ['T-02', 2, 'Ground Floor', 'available'],
-        ['T-03', 2, 'Ground Floor', 'available'],
-        ['T-04', 4, 'Ground Floor', 'available'],
-        ['T-05', 4, 'Ground Floor', 'available'],
-        ['T-06', 4, 'Ground Floor', 'available'],
-        ['T-07', 4, 'Ground Floor', 'available'],
-        ['T-08', 6, 'Ground Floor', 'available'],
-        ['T-09', 6, 'Ground Floor', 'available'],
-        ['T-10', 8, 'Ground Floor', 'available'],
-      ];
-      for (const table of defaultTables) {
-        tableStmt.run(table);
-      }
-      tableStmt.free();
-      saveDb();
-      console.log('Seeded 10 default tables');
-    }
-  } catch (e) {
-    console.error('Error seeding default tables:', e);
-  }
-
-  // Auto-seed on first launch if DB is empty
-  runAutoSeed()
-
   // Auto-restore from backup or Registry if DB is empty (fresh install)
-  const userCount = db.prepare('SELECT COUNT(*) as count FROM users').get().count
-  const menuCount = db.prepare('SELECT COUNT(*) as count FROM menu_items').get().count
+  // Must run BEFORE any seeding to prevent seeding from blocking restore
+  const userCountStmt = db.prepare('SELECT COUNT(*) as count FROM users');
+  userCountStmt.step();
+  const userCount = userCountStmt.getAsObject().count;
+  userCountStmt.free();
 
-  if (userCount === 0 && menuCount === 0) {
-    console.log('DB is empty - checking for backups...')
+  let backupFound = false
+
+  if (userCount === 0) {
+    console.log('DB: no users found - checking for backups...')
 
     const { app } = require('electron')
     const path = require('path')
@@ -556,7 +501,6 @@ async function initDb() {
 
     // Priority 1: Check Documents/SamindraBackups (survives uninstall)
     const docsBackupDir = path.join(app.getPath('documents'), 'SamindraBackups')
-    let backupFound = false
 
     if (fs.existsSync(docsBackupDir)) {
       const backupFiles = fs.readdirSync(docsBackupDir)
@@ -570,20 +514,25 @@ async function initDb() {
 
       if (backupFiles.length > 0) {
         const latestBackup = backupFiles[0]
-        console.log('Found backup in Documents:', latestBackup.name)
+        console.log('DB: found backup in Documents:', latestBackup.name)
         try {
-          const backupBuffer = fs.readFileSync(latestBackup.path)
-          const backupDb = new SQL.Database(backupBuffer)
-          const backupData = backupDb.export()
-          const backupBuffer2 = Buffer.from(backupData)
-          fs.writeFileSync(dbPath, backupBuffer2)
-          db.close()
-          db = new SQL.Database(backupBuffer2)
-          db.run('PRAGMA foreign_keys = ON')
-          console.log('Restored from backup:', latestBackup.name)
-          backupFound = true
+          // Validate backup before restoring
+          if (!isValidSQLiteDatabase(latestBackup.path)) {
+            console.log('DB: backup is corrupted, skipping:', latestBackup.name)
+          } else {
+            const backupBuffer = fs.readFileSync(latestBackup.path)
+            const backupDb = new SQL.Database(backupBuffer)
+            const backupData = backupDb.export()
+            const backupBuffer2 = Buffer.from(backupData)
+            fs.writeFileSync(dbPath, backupBuffer2)
+            db.close()
+            db = new SQL.Database(backupBuffer2)
+            db.run('PRAGMA foreign_keys = ON')
+            console.log('DB: restored from backup:', latestBackup.name)
+            backupFound = true
+          }
         } catch (e) {
-          console.error('Failed to restore from backup:', e.message)
+          console.error('DB: failed to restore from backup:', e.message)
         }
       }
     }
@@ -603,20 +552,25 @@ async function initDb() {
 
         if (backupFiles.length > 0) {
           const latestBackup = backupFiles[0]
-          console.log('Found auto-backup:', latestBackup.name)
+          console.log('DB: found auto-backup:', latestBackup.name)
           try {
-            const backupBuffer = fs.readFileSync(latestBackup.path)
-            const backupDb = new SQL.Database(backupBuffer)
-            const backupData = backupDb.export()
-            const backupBuffer2 = Buffer.from(backupData)
-            fs.writeFileSync(dbPath, backupBuffer2)
-            db.close()
-            db = new SQL.Database(backupBuffer2)
-            db.run('PRAGMA foreign_keys = ON')
-            console.log('Restored from auto-backup:', latestBackup.name)
-            backupFound = true
+            // Validate backup before restoring
+            if (!isValidSQLiteDatabase(latestBackup.path)) {
+              console.log('DB: auto-backup is corrupted, skipping:', latestBackup.name)
+            } else {
+              const backupBuffer = fs.readFileSync(latestBackup.path)
+              const backupDb = new SQL.Database(backupBuffer)
+              const backupData = backupDb.export()
+              const backupBuffer2 = Buffer.from(backupData)
+              fs.writeFileSync(dbPath, backupBuffer2)
+              db.close()
+              db = new SQL.Database(backupBuffer2)
+              db.run('PRAGMA foreign_keys = ON')
+              console.log('DB: restored from auto-backup:', latestBackup.name)
+              backupFound = true
+            }
           } catch (e) {
-            console.error('Failed to restore from auto-backup:', e.message)
+            console.error('DB: failed to restore from auto-backup:', e.message)
           }
         }
       }
@@ -637,20 +591,25 @@ async function initDb() {
 
         if (backupFiles.length > 0) {
           const latestBackup = backupFiles[0]
-          console.log('Found manual backup:', latestBackup.name)
+          console.log('DB: found manual backup:', latestBackup.name)
           try {
-            const backupBuffer = fs.readFileSync(latestBackup.path)
-            const backupDb = new SQL.Database(backupBuffer)
-            const backupData = backupDb.export()
-            const backupBuffer2 = Buffer.from(backupData)
-            fs.writeFileSync(dbPath, backupBuffer2)
-            db.close()
-            db = new SQL.Database(backupBuffer2)
-            db.run('PRAGMA foreign_keys = ON')
-            console.log('Restored from manual backup:', latestBackup.name)
-            backupFound = true
+            // Validate backup before restoring
+            if (!isValidSQLiteDatabase(latestBackup.path)) {
+              console.log('DB: manual backup is corrupted, skipping:', latestBackup.name)
+            } else {
+              const backupBuffer = fs.readFileSync(latestBackup.path)
+              const backupDb = new SQL.Database(backupBuffer)
+              const backupData = backupDb.export()
+              const backupBuffer2 = Buffer.from(backupData)
+              fs.writeFileSync(dbPath, backupBuffer2)
+              db.close()
+              db = new SQL.Database(backupBuffer2)
+              db.run('PRAGMA foreign_keys = ON')
+              console.log('DB: restored from manual backup:', latestBackup.name)
+              backupFound = true
+            }
           } catch (e) {
-            console.error('Failed to restore from manual backup:', e.message)
+            console.error('DB: failed to restore from manual backup:', e.message)
           }
         }
       }
@@ -658,7 +617,7 @@ async function initDb() {
 
     // Priority 4: Restore from Registry settings (basic config only)
     if (!backupFound) {
-      console.log('No backup found - checking Registry for settings...')
+      console.log('DB: no backup found - checking Registry for settings...')
       try {
         const { execSync } = require('child_process')
         const settings = {}
@@ -706,13 +665,98 @@ async function initDb() {
             }
           }
           saveDb()
-          console.log('Restored settings from Registry:', Object.keys(settings))
+          console.log('DB: restored settings from Registry:', Object.keys(settings))
         }
       } catch (e) {
-        console.error('Failed to restore from Registry:', e.message)
+        console.error('DB: failed to restore from Registry:', e.message)
       }
+    } else {
+      console.log('DB: backup restored successfully, skipping default seeding')
     }
   }
+
+  // Insert default settings if not present (only if no backup was restored)
+  if (!backupFound) {
+    console.log('DB: no backup restored, inserting default settings...')
+    const settingsStmt = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
+    const defaults = [
+      ['restaurant_name', 'Samindra Bar & Restaurant'],
+      ['restaurant_address', ''],
+      ['restaurant_phone', ''],
+      ['restaurant_email', ''],
+      ['restaurant_gstin', ''],
+      ['food_gst_percent', '5'],
+      ['liquor_gst_percent', '28'],
+      ['currency_symbol', '₹'],
+      ['bill_prefix', 'BILL'],
+      ['bill_starting_number', '1'],
+      ['service_charge_enabled', 'false'],
+      ['service_charge_percent', '10'],
+      ['thermal_printer_name', ''],
+      ['thermal_paper_size', '80mm'],
+      ['thermal_copies', '1'],
+      ['thermal_auto_print', 'false'],
+      ['opening_time', '10:00'],
+      ['closing_time', '23:00'],
+      ['last_restaurant_name', ''],
+      ['last_restaurant_logo', '🍷'],
+      ['session_timeout_hours', '24'],
+      ['require_pin_on_resume', 'false'],
+      ['lock_screen_after_idle', 'false'],
+      ['owner_autologin_enabled', 'true'],
+      ['setup_complete', 'false'],
+      ['excise_licence_number', ''],
+      ['excise_licence_type', 'FL-III'],
+      ['excise_district', 'Jalna'],
+      ['excise_capacity', ''],
+    ];
+    
+    for (const [key, value] of defaults) {
+      settingsStmt.run([key, value]);
+    }
+    settingsStmt.free();
+    console.log('DB: inserted default settings');
+  }
+
+  // Seed default 10 tables if none exist (only if no backup was restored)
+  if (!backupFound) {
+    console.log('DB: no backup restored, seeding default tables...')
+    try {
+      const tableCountStmt = db.prepare("SELECT COUNT(*) as count FROM tables");
+      let countResult = null;
+      if (tableCountStmt.step()) {
+        countResult = tableCountStmt.getAsObject();
+      }
+      tableCountStmt.free();
+      
+      if (!countResult || countResult.count === 0) {
+        const tableStmt = db.prepare('INSERT OR IGNORE INTO tables (table_number, capacity, floor_name, status) VALUES (?, ?, ?, ?)');
+        const defaultTables = [
+          ['T-01', 2, 'Ground Floor', 'available'],
+          ['T-02', 2, 'Ground Floor', 'available'],
+          ['T-03', 2, 'Ground Floor', 'available'],
+          ['T-04', 4, 'Ground Floor', 'available'],
+          ['T-05', 4, 'Ground Floor', 'available'],
+          ['T-06', 4, 'Ground Floor', 'available'],
+          ['T-07', 4, 'Ground Floor', 'available'],
+          ['T-08', 6, 'Ground Floor', 'available'],
+          ['T-09', 6, 'Ground Floor', 'available'],
+          ['T-10', 8, 'Ground Floor', 'available'],
+        ];
+        for (const table of defaultTables) {
+          tableStmt.run(table);
+        }
+        tableStmt.free();
+        saveDb();
+        console.log('DB: seeded 10 default tables');
+      }
+    } catch (e) {
+      console.error('DB: error seeding default tables:', e);
+    }
+  }
+
+  // Auto-seed on first launch if DB is empty (only after backup restore attempt)
+  runAutoSeed()
 
   reconcileOrderAndTableState()
 
@@ -728,7 +772,11 @@ function saveDb() {
     const dbPath = getDbPath();
     const data = db.export();
     const buffer = Buffer.from(data);
-    fs.writeFileSync(dbPath, buffer);
+    
+    // Atomic write: write to temp file first, then rename
+    const tempPath = `${dbPath}.tmp`;
+    fs.writeFileSync(tempPath, buffer);
+    fs.renameSync(tempPath, dbPath);
   }
 }
 
@@ -747,8 +795,58 @@ function reloadDb() {
   return initDb();
 }
 
+function isValidSQLiteDatabase(filePath) {
+  try {
+    if (!fs.existsSync(filePath)) {
+      return false;
+    }
+
+    const stats = fs.statSync(filePath);
+    if (stats.size < 100) {
+      console.log('DB validation: file too small', stats.size);
+      return false;
+    }
+
+    // Check SQLite header (first 16 bytes should be "SQLite format 3\0")
+    const fd = fs.openSync(filePath, 'r');
+    const header = Buffer.alloc(16);
+    fs.readSync(fd, header, 0, 16, 0);
+    fs.closeSync(fd);
+
+    const sqliteHeader = 'SQLite format 3\0';
+    if (header.toString('utf8', 0, 16) !== sqliteHeader) {
+      console.log('DB validation: invalid SQLite header');
+      console.log('Header bytes:', header.slice(0, 16).toString('hex'));
+      return false;
+    }
+
+    // Try to open with sql.js to validate
+    const buffer = fs.readFileSync(filePath);
+    const testDb = new SQL.Database(buffer);
+    testDb.close();
+
+    return true;
+  } catch (e) {
+    console.log('DB validation failed:', e.message);
+    return false;
+  }
+}
+
+function preserveCorruptedDatabase(dbPath) {
+  try {
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const corruptedPath = `${dbPath}.corrupted.${timestamp}`;
+    fs.renameSync(dbPath, corruptedPath);
+    console.log('Preserved corrupted database to:', corruptedPath);
+    return corruptedPath;
+  } catch (e) {
+    console.error('Failed to preserve corrupted database:', e.message);
+    return null;
+  }
+}
+
 function getDbFilePath() {
   return getDbPath();
 }
 
-module.exports = { initDb, getDb, closeDb, reloadDb, getDbFilePath, saveDb, getDbPath };
+module.exports = { initDb, getDb, closeDb, reloadDb, getDbFilePath, saveDb, getDbPath, isValidSQLiteDatabase, preserveCorruptedDatabase };

@@ -56,7 +56,7 @@ function registerMenuHandlers() {
     const rows = [];
     if (categoryId) {
       const stmt = db.prepare(`
-        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor
+        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor, ii.category as liquor_family
         FROM menu_items mi LEFT JOIN categories c ON mi.category_id = c.id
         LEFT JOIN inventory_items ii ON mi.inventory_item_id = ii.id
         WHERE mi.category_id = ? ORDER BY mi.name
@@ -68,7 +68,7 @@ function registerMenuHandlers() {
       stmt.free();
     } else {
       const stmt = db.prepare(`
-        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor
+        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor, ii.category as liquor_family
         FROM menu_items mi LEFT JOIN categories c ON mi.category_id = c.id
         LEFT JOIN inventory_items ii ON mi.inventory_item_id = ii.id
         ORDER BY c.sort_order, mi.name

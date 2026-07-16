@@ -14,6 +14,32 @@ import { formatDistanceToNow, parseISO } from 'date-fns'
 
 function fmtPrice(n, sym = '₹') { return `${sym}${Number(n || 0).toFixed(2)}` }
 
+const LIQUOR_FAMILY_ORDER = ['Whisky', 'Rum', 'Beer', 'Vodka', 'Wine', 'Brandy', 'Gin', 'Other']
+
+const LIQUOR_FAMILY_META = {
+  Whisky: { chip: 'bg-amber-100 text-amber-800 border-amber-200', accent: 'text-amber-700' },
+  Rum: { chip: 'bg-rose-100 text-rose-800 border-rose-200', accent: 'text-rose-700' },
+  Beer: { chip: 'bg-emerald-100 text-emerald-800 border-emerald-200', accent: 'text-emerald-700' },
+  Vodka: { chip: 'bg-sky-100 text-sky-800 border-sky-200', accent: 'text-sky-700' },
+  Wine: { chip: 'bg-purple-100 text-purple-800 border-purple-200', accent: 'text-purple-700' },
+  Brandy: { chip: 'bg-orange-100 text-orange-800 border-orange-200', accent: 'text-orange-700' },
+  Gin: { chip: 'bg-teal-100 text-teal-800 border-teal-200', accent: 'text-teal-700' },
+  Other: { chip: 'bg-gray-100 text-gray-700 border-gray-200', accent: 'text-gray-600' },
+}
+
+const normalizeLiquorFamily = (value) => {
+  const text = String(value || '').toLowerCase().trim()
+  if (!text) return 'Other'
+  if (text.includes('whisky') || text.includes('scotch') || text.includes('bourbon')) return 'Whisky'
+  if (text.includes('rum')) return 'Rum'
+  if (text.includes('beer')) return 'Beer'
+  if (text.includes('vodka')) return 'Vodka'
+  if (text.includes('wine')) return 'Wine'
+  if (text.includes('brandy')) return 'Brandy'
+  if (text.includes('gin')) return 'Gin'
+  return 'Other'
+}
+
 // Module-level persistence for cart state
 let _cartsByTable = {}
 let _cartStartTime = {}
@@ -72,14 +98,23 @@ export function TablesPOS() {
   const [activeCat, setActiveCat] = useState('all')
   const [activeCartTables, setActiveCartTables] = useState(new Set(_activeCartTables))
   const [search, setSearch] = useState('')
+  const [activeLiquorFamily, setActiveLiquorFamily] = useState('all')
   const [discountType, setDiscountType] = useState('none')
   const [discountValue, setDiscountValue] = useState('')
   const [paymentMethod, setPaymentMethod] = useState('cash')
+  const paymentMethodRef = useRef('cash')
   const [khataCustomerName, setKhataCustomerName] = useState('')
   const [tableKhataInfo, setTableKhataInfo] = useState(null)
 
   const handlePaymentMethodChange = async (method) => {
+    const logMsg = `=== PAYMENT METHOD CHANGE ===\nButton clicked: ${method}\nBefore update - paymentMethod: ${paymentMethod}\nBefore update - paymentMethodRef.current: ${paymentMethodRef.current}`
+    console.log(logMsg)
+    window.api?.debug?.log?.(logMsg)
+    paymentMethodRef.current = method
     setPaymentMethod(method)
+    const logMsg2 = `After update - paymentMethod: ${paymentMethod}\nAfter update - paymentMethodRef.current: ${paymentMethodRef.current}\n=============================`
+    console.log(logMsg2)
+    window.api?.debug?.log?.(logMsg2)
     if (method === 'khata') {
       try {
         const existing = await window.api.billing.getTableKhata(selectedTable.id)
@@ -609,10 +644,12 @@ export function TablesPOS() {
   // Displayed items based on search and category filter
   const displayedItems = useMemo(() => {
     if (search.trim()) {
+      const searchTerm = search.toLowerCase()
       return allMenuItems.filter(i =>
         i.is_available && (
-          i.name.toLowerCase().includes(search.toLowerCase()) ||
-          i.category_name?.toLowerCase().includes(search.toLowerCase())
+          i.name.toLowerCase().includes(searchTerm) ||
+          i.category_name?.toLowerCase().includes(searchTerm) ||
+          i.liquor_family?.toLowerCase().includes(searchTerm)
         )
       )
     }
@@ -627,6 +664,8 @@ export function TablesPOS() {
     categories.find(c => c.name === 'Liquor')?.id
   , [categories])
 
+  const isLiquorCategoryActive = activeCat === liquorCatId
+
   // Extract brand name from item name (strip size suffix)
   const getBrandName = (itemName) =>
     itemName
@@ -636,17 +675,44 @@ export function TablesPOS() {
       .replace(' 750ml', '')
       .trim()
 
-  // Group liquor items by brand (only when Liquor category is active and no search)
-  const groupedByBrand = useMemo(() => {
-    if (activeCat !== liquorCatId || search.trim()) return null
+  const liquorFamilyCounts = useMemo(() => {
+    if (!isLiquorCategoryActive) return {}
+    const counts = {}
+    allMenuItems.forEach(item => {
+      if (!item.is_available || item.category_id !== liquorCatId) return
+      const family = normalizeLiquorFamily(item.liquor_family || item.category_name || item.name)
+      counts[family] = (counts[family] || 0) + 1
+    })
+    return counts
+  }, [allMenuItems, isLiquorCategoryActive, liquorCatId])
+
+  const liquorItemsForDisplay = useMemo(() => {
+    if (!isLiquorCategoryActive) return []
+    return displayedItems.filter(item => {
+      if (item.category_id !== liquorCatId) return false
+      if (activeLiquorFamily === 'all') return true
+      return normalizeLiquorFamily(item.liquor_family || item.category_name || item.name) === activeLiquorFamily
+    })
+  }, [displayedItems, isLiquorCategoryActive, liquorCatId, activeLiquorFamily])
+
+  const groupedLiquorByFamily = useMemo(() => {
+    if (!isLiquorCategoryActive) return null
     const groups = {}
-    displayedItems.forEach(item => {
+    liquorItemsForDisplay.forEach(item => {
+      const family = normalizeLiquorFamily(item.liquor_family || item.category_name || item.name)
+      if (!groups[family]) groups[family] = {}
       const brand = getBrandName(item.name)
-      if (!groups[brand]) groups[brand] = []
-      groups[brand].push(item)
+      if (!groups[family][brand]) groups[family][brand] = []
+      groups[family][brand].push(item)
     })
     return groups
-  }, [displayedItems, activeCat, liquorCatId, search])
+  }, [liquorItemsForDisplay, isLiquorCategoryActive])
+
+  useEffect(() => {
+    if (activeCat !== liquorCatId && activeLiquorFamily !== 'all') {
+      setActiveLiquorFamily('all')
+    }
+  }, [activeCat, liquorCatId, activeLiquorFamily])
 
   // Resizing handlers
   const handleResizeStart = (e, side) => {
@@ -724,6 +790,10 @@ export function TablesPOS() {
       }]
     })
   }, [selectedTable, toast, t])
+
+  const searchPlaceholder = isLiquorCategoryActive
+    ? 'Search whisky, rum, beer, brand...' 
+    : 'Search items — matki fry, dal tadka, royal stag...'
 
   const handleUpdateQty = (orderItem, delta) => {
     const newQty = orderItem.quantity + delta
@@ -858,7 +928,19 @@ export function TablesPOS() {
       return
     }
 
-    const payRes = await window.api.billing.completePayment(generatedBillId)
+    const logMsg = `handleCompletePayment: State values - paymentMethod: ${paymentMethod}, paymentMethodRef.current: ${paymentMethodRef.current}, khataCustomerName: ${khataCustomerName}`
+    console.log(logMsg)
+    window.api?.debug?.log?.(logMsg)
+
+    // Use ref value to guarantee the selected payment method is available
+    const actualPaymentMethod = paymentMethodRef.current || 'cash'
+    const actualKhataCustomerName = khataCustomerName || null
+
+    const logMsg2 = `handleCompletePayment: Sending to backend - actualPaymentMethod: ${actualPaymentMethod}, actualKhataCustomerName: ${actualKhataCustomerName}`
+    console.log(logMsg2)
+    window.api?.debug?.log?.(logMsg2)
+
+    const payRes = await window.api.billing.completePayment(generatedBillId, actualPaymentMethod, actualKhataCustomerName)
 
     if (payRes.success) {
       const paidTableId = selectedTable?.id
@@ -1926,7 +2008,7 @@ export function TablesPOS() {
                   <input
                     ref={searchInputRef}
                     className="w-full pl-10 pr-10 py-3 text-sm font-medium bg-gray-50 border border-gray-200 rounded-lg focus:border-amber-500 outline-none"
-                    placeholder="Search items — matki fry, dal tadka, royal stag..."
+                    placeholder={searchPlaceholder}
                     value={search}
                     onChange={e => setSearch(e.target.value)}
                     style={{ height: '44px', fontSize: '14px' }}
@@ -1973,6 +2055,40 @@ export function TablesPOS() {
                 </div>
               </div>
 
+              {isLiquorCategoryActive && (
+                <div className="px-3 py-3 bg-gradient-to-r from-amber-50 via-orange-50 to-rose-50 border-b border-gray-200">
+                  <div className="flex items-center justify-between mb-2">
+                    <div>
+                      <div className="text-[11px] font-black uppercase tracking-[0.18em] text-gray-500">Liquor families</div>
+                      <div className="text-[12px] text-gray-600">Pick whisky, rum, beer, or another family first</div>
+                    </div>
+                  </div>
+                  <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollBehavior: 'smooth', WebkitOverflowScrolling: 'touch' }}>
+                    <button
+                      onClick={() => setActiveLiquorFamily('all')}
+                      className={`px-3 py-2 rounded-full text-[11px] font-bold whitespace-nowrap border transition-all ${activeLiquorFamily === 'all' ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-600 border-gray-200'}`}
+                      style={{ minHeight: '32px' }}
+                    >
+                      All ({Object.values(liquorFamilyCounts).reduce((sum, count) => sum + count, 0)})
+                    </button>
+                    {LIQUOR_FAMILY_ORDER.map(family => {
+                      if (family !== 'Other' && !liquorFamilyCounts[family]) return null
+                      const meta = LIQUOR_FAMILY_META[family] || LIQUOR_FAMILY_META.Other
+                      return (
+                        <button
+                          key={family}
+                          onClick={() => setActiveLiquorFamily(family)}
+                          className={`px-3 py-2 rounded-full text-[11px] font-bold whitespace-nowrap border transition-all ${activeLiquorFamily === family ? 'bg-gray-900 text-white border-gray-900' : `${meta.chip}`}`}
+                          style={{ minHeight: '32px' }}
+                        >
+                          {family} ({liquorFamilyCounts[family] || 0})
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Menu items grid */}
               <div className="flex-1 overflow-y-auto p-3">
                 {categories.length === 0 ? (
@@ -1989,7 +2105,7 @@ export function TablesPOS() {
                     <EmptyState 
                       icon={Search} 
                       title={`No items found for '${search}'`}
-                      description="Try searching by category name or item name"
+                      description={isLiquorCategoryActive ? 'Try searching by brand, family, or item name' : 'Try searching by category name or item name'}
                       action={() => setSearch('')}
                       actionLabel="Clear search"
                       actionIcon={Trash2}
@@ -2005,41 +2121,65 @@ export function TablesPOS() {
                     />
                   )
                 ) : (
-                  groupedByBrand ? (
-                    // Brand-grouped layout for Liquor category
+                  groupedLiquorByFamily ? (
                     <div className="space-y-4">
-                      {Object.entries(groupedByBrand).map(([brandName, items]) => (
-                        <div key={brandName}>
-                          <div className="font-bold text-gray-900 mb-2" style={{ fontSize: '13px' }}>{brandName}</div>
-                          <div className="flex gap-2 flex-wrap">
-                            {items.map(item => {
-                              const inOrder = localCart.find(i => i.menu_item_id === item.id)
-                              return (
-                                <button
-                                  key={item.id}
-                                  onClick={() => handleAddToCart(item)}
-                                  className={`bg-white border rounded-lg p-2 text-left hover:shadow-md transition-all group relative cursor-pointer flex flex-col items-center justify-center ${
-                                    inOrder ? 'border-2 border-emerald-500' : 'border-gray-200 hover:border-amber-300'
-                                  }`}
-                                  style={{
-                                    minWidth: '70px',
-                                    minHeight: '60px',
-                                  }}
-                                >
-                                  {inOrder && (
-                                    <div className="absolute -top-2 -right-2 w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[10px] font-bold text-white">
-                                      {inOrder.quantity}
+                      {LIQUOR_FAMILY_ORDER.map(family => {
+                        const familyGroups = groupedLiquorByFamily[family]
+                        if (!familyGroups) return null
+                        const familyMeta = LIQUOR_FAMILY_META[family] || LIQUOR_FAMILY_META.Other
+                        const brands = Object.entries(familyGroups).sort((a, b) => a[0].localeCompare(b[0]))
+                        return (
+                          <div key={family} className="rounded-2xl border border-gray-200 bg-white p-3 shadow-sm">
+                            <div className="flex items-center justify-between mb-3">
+                              <div>
+                                <div className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-[0.12em] border ${familyMeta.chip}`}>{family}</div>
+                                <div className="text-[11px] text-gray-500 mt-1">{familyGroups ? Object.values(familyGroups).reduce((sum, items) => sum + items.length, 0) : 0} size options</div>
+                              </div>
+                            </div>
+                            <div className="space-y-3">
+                              {brands.map(([brandName, items]) => {
+                                const sortedItems = [...items].sort((a, b) => (a.peg_size_ml || 0) - (b.peg_size_ml || 0))
+                                return (
+                                  <div key={brandName}>
+                                    <div className="flex items-center justify-between mb-2">
+                                      <div className="font-bold text-gray-900" style={{ fontSize: '13px' }}>{brandName}</div>
+                                      <div className={`text-[10px] font-bold ${familyMeta.accent}`}>{family}</div>
                                     </div>
-                                  )}
-                                  <div className="text-[11px] font-bold text-gray-700">{item.peg_size_ml}ml</div>
-                                  <div className="text-[13px] font-extrabold text-amber-600">{fmtPrice(item.price, currency)}</div>
-                                  <Plus className="w-4 h-4 text-gray-400 group-hover:text-amber-500 mt-1 opacity-0 group-hover:opacity-100 transition-opacity" />
-                                </button>
-                              )
-                            })}
+                                    <div className="flex gap-2 flex-wrap">
+                                      {sortedItems.map(item => {
+                                        const inOrder = localCart.find(i => i.menu_item_id === item.id)
+                                        return (
+                                          <button
+                                            key={item.id}
+                                            onClick={() => handleAddToCart(item)}
+                                            className={`bg-white border rounded-lg p-2 text-left hover:shadow-md transition-all group relative cursor-pointer flex flex-col items-center justify-center ${
+                                              inOrder ? 'border-2 border-emerald-500' : 'border-gray-200 hover:border-amber-300'
+                                            }`}
+                                            style={{
+                                              minWidth: '76px',
+                                              minHeight: '64px',
+                                            }}
+                                          >
+                                            {inOrder && (
+                                              <div className="absolute -top-2 -right-2 w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[10px] font-bold text-white">
+                                                {inOrder.quantity}
+                                              </div>
+                                            )}
+                                            <div className="text-[10px] font-black uppercase tracking-[0.08em] text-gray-500">{family}</div>
+                                            <div className="text-[11px] font-bold text-gray-700">{item.peg_size_ml}ml</div>
+                                            <div className="text-[13px] font-extrabold text-amber-600">{fmtPrice(item.price, currency)}</div>
+                                            <Plus className="w-4 h-4 text-gray-400 group-hover:text-amber-500 mt-1 opacity-0 group-hover:opacity-100 transition-opacity" />
+                                          </button>
+                                        )
+                                      })}
+                                    </div>
+                                  </div>
+                                )
+                              })}
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        )
+                      })}
                     </div>
                   ) : (
                     // Normal grid for other categories or search
@@ -2405,7 +2545,12 @@ export function TablesPOS() {
                           <RefreshCw className="w-4 h-4" /> Regenerate Bill
                         </button>
                         <button
-                          onClick={() => setShowPayModal(true)}
+                          onClick={() => {
+                            const logMsg = `=== PAYMENT MODAL OPENING ===\npaymentMethod state: ${paymentMethod}\npaymentMethodRef.current: ${paymentMethodRef.current}\nkhataCustomerName: ${khataCustomerName}\n============================`
+                            console.log(logMsg)
+                            window.api?.debug?.log?.(logMsg)
+                            setShowPayModal(true)
+                          }}
                           className="w-full py-3 bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors shadow-sm shadow-amber-200"
                         >
                           <CreditCard className="w-4 h-4" /> {t('pos.completePayment')} · {fmtPrice(grandTotal, currency)}

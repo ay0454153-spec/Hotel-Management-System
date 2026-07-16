@@ -3,6 +3,11 @@ const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 
 function registerBillingHandlers() {
+  // Debug logging handler for frontend
+  ipcMain.handle('debug:log', (_, message) => {
+    console.log('[FRONTEND DEBUG]', message);
+  });
+
   ipcMain.handle('billing:generateBill', (_, data) => {
     const db = getDb()
     const {
@@ -307,28 +312,35 @@ function registerBillingHandlers() {
     }
   })
 
-  ipcMain.handle('billing:completePayment', (_, billId) => {
+  ipcMain.handle('billing:completePayment', (_, billId, paymentMethod, khataCustomerName = null) => {
+    console.log('completePayment: Called with', { billId, paymentMethod, khataCustomerName });
+
     const db = getDb();
     try {
+      console.log('completePayment: Fetching bill', { billId });
       const billStmt = db.prepare('SELECT * FROM bills WHERE id = ?');
       billStmt.bind([billId]);
       const hasBill = billStmt.step();
       const bill = hasBill ? billStmt.getAsObject() : null;
       billStmt.free();
+      console.log('completePayment: Bill fetched', { billId, bill: !!bill, paidAt: bill?.paid_at });
       if (!bill?.id) {
         return { success: false, error: 'Bill not found' };
       }
 
+      console.log('completePayment: Fetching order', { orderId: bill.order_id });
       const orderStmt = db.prepare('SELECT id, table_id, status FROM orders WHERE id = ?');
       orderStmt.bind([bill.order_id]);
       const hasOrder = orderStmt.step();
       const order = hasOrder ? orderStmt.getAsObject() : null;
       orderStmt.free();
+      console.log('completePayment: Order fetched', { orderId: bill.order_id, order: !!order, status: order?.status });
       if (!order?.id) {
         return { success: false, error: 'Order not found for this bill' };
       }
 
       // Start transaction and include table reset in the same atomic operation.
+      console.log('completePayment: Starting transaction');
       db.run('BEGIN TRANSACTION');
 
       let updatedTable = null;
@@ -336,6 +348,7 @@ function registerBillingHandlers() {
 
       try {
         if (order.status !== 'paid') {
+          console.log('completePayment: Updating order status to paid', { orderId: bill.order_id, currentStatus: order.status });
           const orderUpdateStmt = db.prepare(`
             UPDATE orders
             SET status = 'paid',
@@ -344,24 +357,44 @@ function registerBillingHandlers() {
           `);
           orderUpdateStmt.run([bill.order_id]);
           orderUpdateStmt.free();
-
-          if (db.getRowsModified() !== 1) {
-            throw new Error('Order was not updated to paid');
-          }
+          console.log('completePayment: Order status updated successfully');
         }
 
         if (!wasAlreadyPaid) {
+          // Handle payment method and khata status
+          const isKhata = paymentMethod === 'khata';
+          const finalPaymentMethod = isKhata ? 'cash' : paymentMethod;
+          const khataStatus = isKhata ? 'pending' : null;
+          const khataName = isKhata ? (khataCustomerName || 'Customer') : null;
+
+          console.log('completePayment: Updating bill payment details', {
+            billId,
+            paymentMethod,
+            isKhata,
+            finalPaymentMethod,
+            khataStatus,
+            khataName
+          });
+
           const billUpdateStmt = db.prepare(`
             UPDATE bills
-            SET paid_at = datetime('now','localtime')
+            SET paid_at = datetime('now','localtime'),
+                payment_method = ?,
+                khata_status = ?,
+                khata_customer_name = ?
             WHERE id = ? AND paid_at IS NULL
           `);
-          billUpdateStmt.run([billId]);
+          billUpdateStmt.run([finalPaymentMethod, khataStatus, khataName, billId]);
           billUpdateStmt.free();
 
-          if (db.getRowsModified() !== 1) {
-            throw new Error('Bill was not updated to paid');
-          }
+          // Verify the update
+          const verifyBillStmt = db.prepare('SELECT id, payment_method, khata_status, khata_customer_name, paid_at FROM bills WHERE id = ?');
+          verifyBillStmt.bind([billId]);
+          verifyBillStmt.step();
+          const verifyBill = verifyBillStmt.getAsObject();
+          verifyBillStmt.free();
+          console.log('completePayment: Database verification after update', { billId, verifyBill });
+          console.log('completePayment: Bill payment details updated successfully');
         }
 
         if (order?.table_id) {
@@ -411,7 +444,7 @@ function registerBillingHandlers() {
         const verifyStmt = db.prepare(`
           SELECT b.paid_at, o.status as order_status
           FROM bills b
-          JOIN orders o ON o.id = b.order_id
+          LEFT JOIN orders o ON o.id = b.order_id
           WHERE b.id = ?
           LIMIT 1
         `);
@@ -421,7 +454,22 @@ function registerBillingHandlers() {
           ? verifyStmt.getAsObject() : null;
         verifyStmt.free();
 
+        console.log('completePayment: Verification step', {
+          billId,
+          verifyRow,
+          hasVerifyRow,
+          paidAt: verifyRow?.paid_at,
+          orderStatus: verifyRow?.order_status
+        });
+
         if (!verifyRow?.paid_at || verifyRow.order_status !== 'paid') {
+          console.error('completePayment: Verification failed', {
+            billId,
+            verifyRow,
+            hasVerifyRow,
+            paidAt: verifyRow?.paid_at,
+            orderStatus: verifyRow?.order_status
+          });
           throw new Error('Payment verification failed after update');
         }
 
@@ -982,27 +1030,85 @@ function registerBillingHandlers() {
     return bills;
   });
 
-  ipcMain.handle('billing:collectKhata', (_, billId, collectedBy, collectionMethod) => {
+  ipcMain.handle('billing:collectKhata', (_, billId, collectedBy, collectionMethod, partialAmount = null) => {
+    console.log('collectKhata: Called with', { billId, collectedBy, collectionMethod, partialAmount });
     const db = getDb();
     try {
-      db.prepare(`
-        UPDATE bills
-        SET
-          khata_status = 'collected',
-          collected_at = datetime('now','localtime'),
-          collected_by = ?,
-          collection_method = ?
-        WHERE id = ?
-          AND khata_status = 'pending'
-      `).run(collectedBy, collectionMethod, billId);
+      if (partialAmount !== null && partialAmount > 0) {
+        // Partial payment - update grand_total and keep khata_status as pending
+        const billStmt = db.prepare('SELECT grand_total FROM bills WHERE id = ?');
+        billStmt.bind([billId]);
+        billStmt.step();
+        const bill = billStmt.getAsObject();
+        billStmt.free();
+
+        const remainingAmount = bill.grand_total - partialAmount;
+        console.log('collectKhata: Payment calculation', { billId, originalAmount: bill.grand_total, paidAmount: partialAmount, remainingAmount });
+
+        // Use a small epsilon for floating point comparison
+        if (remainingAmount < 0.01) {
+          // Full payment collected (including floating point tolerance)
+          console.log('collectKhata: Full payment via partial amount', { billId, originalAmount: bill.grand_total, paidAmount: partialAmount });
+          const updateStmt = db.prepare(`
+            UPDATE bills
+            SET
+              khata_status = 'collected',
+              collected_at = datetime('now','localtime'),
+              collected_by = ?,
+              collection_method = ?
+            WHERE id = ?
+          `);
+          const result = updateStmt.run([collectedBy, collectionMethod, billId]);
+          console.log('collectKhata: Update result', { billId, changes: result.changes, rowsModified: result.rowsModified });
+          updateStmt.free();
+        } else {
+          // Partial payment - reduce grand_total
+          console.log('collectKhata: Partial payment', { billId, originalAmount: bill.grand_total, paidAmount: partialAmount, remainingAmount });
+          const updateStmt = db.prepare(`
+            UPDATE bills
+            SET grand_total = ?
+            WHERE id = ?
+          `);
+          const result = updateStmt.run([remainingAmount, billId]);
+          console.log('collectKhata: Update result', { billId, changes: result.changes, rowsModified: result.rowsModified });
+          updateStmt.free();
+        }
+      } else {
+        // Full payment
+        console.log('collectKhata: Full payment', { billId, collectedBy, collectionMethod });
+        const updateStmt = db.prepare(`
+          UPDATE bills
+          SET
+            khata_status = 'collected',
+            collected_at = datetime('now','localtime'),
+            collected_by = ?,
+            collection_method = ?
+          WHERE id = ?
+        `);
+        const result = updateStmt.run([collectedBy, collectionMethod, billId]);
+        console.log('collectKhata: Update result', { billId, changes: result.changes, rowsModified: result.rowsModified });
+        updateStmt.free();
+      }
+
+      // Verify the update
+      const verifyStmt = db.prepare('SELECT id, khata_status, collected_at, collected_by, collection_method, grand_total FROM bills WHERE id = ?');
+      verifyStmt.bind([billId]);
+      verifyStmt.step();
+      const verifyBill = verifyStmt.getAsObject();
+      verifyStmt.free();
+      console.log('collectKhata: Database verification after update', { billId, verifyBill });
+
       saveDb();
+      console.log('collectKhata: Success', { billId });
       return { success: true };
     } catch (e) {
+      console.error('collectKhata: Error', { billId, error: e.message, stack: e.stack });
       return { success: false, error: e.message };
     }
   });
 
   ipcMain.handle('billing:getKhataSummary', () => {
+    console.log('getKhataSummary: Called');
     const db = getDb();
 
     const totalPendingStmt = db.prepare(`
@@ -1015,6 +1121,7 @@ function registerBillingHandlers() {
     totalPendingStmt.step();
     const totalPending = totalPendingStmt.getAsObject();
     totalPendingStmt.free();
+    console.log('getKhataSummary: totalPending', totalPending);
 
     const byCustomerStmt = db.prepare(`
       SELECT
@@ -1032,6 +1139,40 @@ function registerBillingHandlers() {
       byCustomer.push(byCustomerStmt.getAsObject());
     }
     byCustomerStmt.free();
+    console.log('getKhataSummary: byCustomer', byCustomer);
+
+    // Fetch individual bills with details
+    const billsStmt = db.prepare(`
+      SELECT
+        b.id,
+        b.bill_number,
+        b.grand_total,
+        b.paid_at,
+        b.khata_customer_name,
+        b.khata_status,
+        t.table_number
+      FROM bills b
+      LEFT JOIN orders o ON b.order_id = o.id
+      LEFT JOIN tables t ON o.table_id = t.id
+      WHERE b.khata_status = 'pending'
+      ORDER BY b.paid_at DESC
+    `);
+    const allBills = [];
+    while (billsStmt.step()) {
+      allBills.push(billsStmt.getAsObject());
+    }
+    billsStmt.free();
+    console.log('getKhataSummary: allBills', allBills);
+
+    // Group bills by customer (case-insensitive, trimmed)
+    const byCustomerWithBills = byCustomer.map(customer => ({
+      ...customer,
+      bills: allBills.filter(bill =>
+        (bill.khata_customer_name || 'Unknown').toLowerCase().trim() ===
+        customer.customer.toLowerCase().trim()
+      )
+    }));
+    console.log('getKhataSummary: byCustomerWithBills', byCustomerWithBills);
 
     const recentlyCollectedStmt = db.prepare(`
       SELECT b.*,
@@ -1050,13 +1191,16 @@ function registerBillingHandlers() {
       recentlyCollected.push(recentlyCollectedStmt.getAsObject());
     }
     recentlyCollectedStmt.free();
+    console.log('getKhataSummary: recentlyCollected', recentlyCollected);
 
-    return {
+    const result = {
       totalPending: totalPending?.total_amount || 0,
       pendingCount: totalPending?.bill_count || 0,
-      byCustomer,
+      byCustomer: byCustomerWithBills,
       recentlyCollected,
     };
+    console.log('getKhataSummary: Returning', result);
+    return result;
   });
 
   ipcMain.handle('billing:getKitchenHistory', (_, dateFilter) => {

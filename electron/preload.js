@@ -52,7 +52,7 @@ contextBridge.exposeInMainWorld('api', {
 
   billing: {
     generateBill: (data) => ipcRenderer.invoke('billing:generateBill', data),
-    completePayment: (billId) => ipcRenderer.invoke('billing:completePayment', billId),
+    completePayment: (billId, paymentMethod, khataCustomerName) => ipcRenderer.invoke('billing:completePayment', billId, paymentMethod, khataCustomerName),
     cancelBill: (billId) => ipcRenderer.invoke('billing:cancelBill', billId),
     getBill: (id) => ipcRenderer.invoke('billing:getBill', id),
     getRecent: (limit) => ipcRenderer.invoke('billing:getRecent', limit),
@@ -61,7 +61,7 @@ contextBridge.exposeInMainWorld('api', {
     printBill: (billId) => ipcRenderer.invoke('billing:printBill', billId),
     getPrinters: () => ipcRenderer.invoke('billing:getPrinters'),
     getKhataBills: () => ipcRenderer.invoke('billing:getKhataBills'),
-    collectKhata: (billId, collectedBy, method) => ipcRenderer.invoke('billing:collectKhata', billId, collectedBy, method),
+    collectKhata: (billId, collectedBy, method, partialAmount) => ipcRenderer.invoke('billing:collectKhata', billId, collectedBy, method, partialAmount),
     getKhataSummary: () => ipcRenderer.invoke('billing:getKhataSummary'),
     getKitchenHistory: (date) => ipcRenderer.invoke('billing:getKitchenHistory', date),
     getBarHistory: (date) => ipcRenderer.invoke('billing:getBarHistory', date),

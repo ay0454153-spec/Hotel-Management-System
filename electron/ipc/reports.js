@@ -367,7 +367,7 @@ function registerReportsHandlers() {
       const targetDate = date || new Date().toISOString().split('T')[0];
 
     // Total sales
-    const totalSales = db.prepare(`
+    const totalSalesStmt = db.prepare(`
       SELECT
         COUNT(*) as bill_count,
         COALESCE(SUM(grand_total), 0) as grand_total,
@@ -377,7 +377,11 @@ function registerReportsHandlers() {
         COALESCE(SUM(discount_amount), 0) as total_discount
       FROM bills
       WHERE date(paid_at) = date(?)
-    `).get(targetDate);
+    `);
+    totalSalesStmt.bind([targetDate]);
+    totalSalesStmt.step();
+    const totalSales = totalSalesStmt.getAsObject();
+    totalSalesStmt.free();
 
     // Payment method breakdown
     const paymentBreakdownStmt = db.prepare(`
@@ -461,15 +465,19 @@ function registerReportsHandlers() {
     yesterday.setDate(yesterday.getDate() - 1);
     const yesterdayDate = yesterday.toISOString().split('T')[0];
 
-    const yesterdaySales = db.prepare(`
+    const yesterdaySalesStmt = db.prepare(`
       SELECT COALESCE(SUM(grand_total), 0) as total,
         COUNT(*) as bill_count
       FROM bills
       WHERE date(paid_at) = date(?)
-    `).get(yesterdayDate);
+    `);
+    yesterdaySalesStmt.bind([yesterdayDate]);
+    yesterdaySalesStmt.step();
+    const yesterdaySales = yesterdaySalesStmt.getAsObject();
+    yesterdaySalesStmt.free();
 
     // Shift info for the day
-    const shiftInfo = db.prepare(`
+    const shiftInfoStmt = db.prepare(`
       SELECT s.*,
         u1.name as opened_by_name,
         u2.name as closed_by_name
@@ -479,7 +487,11 @@ function registerReportsHandlers() {
       WHERE date(s.opening_time) = date(?)
       ORDER BY s.opening_time DESC
       LIMIT 1
-    `).get(targetDate);
+    `);
+    shiftInfoStmt.bind([targetDate]);
+    shiftInfoStmt.step();
+    const shiftInfo = shiftInfoStmt.getAsObject();
+    shiftInfoStmt.free();
 
     return {
       date: targetDate,
