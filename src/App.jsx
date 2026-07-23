@@ -23,6 +23,7 @@ import { Backup } from './screens/Backup'
 import { MenuItems } from './screens/MenuItems'
 import { ExciseRegister } from './screens/ExciseRegister'
 import { Khata } from './screens/Khata'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import ContactSupport from './screens/ContactSupport'
 import Diagnostics from './screens/Diagnostics'
 import Documentation from './screens/Documentation'
@@ -329,27 +330,27 @@ function AppLoader() {
         <Route path="/pin" element={<PinScreen />} />
         <Route path="/" element={<AuthGuard><AppShell /></AuthGuard>}>
           <Route index element={<Navigate to="/dashboard" replace />} />
-          <Route path="dashboard" element={<Dashboard />} />
-          <Route path="tables" element={<TablesPOS />} />
-          <Route path="kitchen" element={<KitchenOrders />} />
-          <Route path="bar" element={<BarOrders />} />
-          <Route path="khata" element={<Khata />} />
-          <Route path="bar-stock" element={<BarStock />} />
-          <Route path="kitchen-stock" element={<KitchenStock />} />
-          <Route path="purchases" element={<Purchases />} />
-          <Route path="reports" element={<Reports />} />
-          <Route path="menu" element={<MenuItems />} />
-          <Route path="users" element={<Users />} />
-          <Route path="settings" element={<Settings />} />
-          <Route path="backup" element={<Backup />} />
+          <Route path="dashboard" element={<ErrorBoundary><Dashboard /></ErrorBoundary>} />
+          <Route path="tables" element={<ErrorBoundary><TablesPOS /></ErrorBoundary>} />
+          <Route path="kitchen" element={<ErrorBoundary><KitchenOrders /></ErrorBoundary>} />
+          <Route path="bar" element={<ErrorBoundary><BarOrders /></ErrorBoundary>} />
+          <Route path="khata" element={<ErrorBoundary><Khata /></ErrorBoundary>} />
+          <Route path="bar-stock" element={<ErrorBoundary><BarStock /></ErrorBoundary>} />
+          <Route path="kitchen-stock" element={<ErrorBoundary><KitchenStock /></ErrorBoundary>} />
+          <Route path="purchases" element={<ErrorBoundary><Purchases /></ErrorBoundary>} />
+          <Route path="reports" element={<ErrorBoundary><Reports /></ErrorBoundary>} />
+          <Route path="menu" element={<ErrorBoundary><MenuItems /></ErrorBoundary>} />
+          <Route path="users" element={<ErrorBoundary><Users /></ErrorBoundary>} />
+          <Route path="settings" element={<ErrorBoundary><Settings /></ErrorBoundary>} />
+          <Route path="backup" element={<ErrorBoundary><Backup /></ErrorBoundary>} />
           <Route path="excise" element={
             <RoleGuard roles={['owner','manager']}>
-              <ExciseRegister />
+              <ErrorBoundary><ExciseRegister /></ErrorBoundary>
             </RoleGuard>
           } />
-          <Route path="support" element={<ContactSupport />} />
-          <Route path="diagnostics" element={<Diagnostics />} />
-          <Route path="documentation" element={<Documentation />} />
+          <Route path="support" element={<ErrorBoundary><ContactSupport /></ErrorBoundary>} />
+          <Route path="diagnostics" element={<ErrorBoundary><Diagnostics /></ErrorBoundary>} />
+          <Route path="documentation" element={<ErrorBoundary><Documentation /></ErrorBoundary>} />
         </Route>
         <Route path="*" element={
           isSetup === false 

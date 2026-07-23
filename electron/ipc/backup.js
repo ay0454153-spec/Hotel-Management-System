@@ -2,7 +2,7 @@
 const { ipcMain, dialog, app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { getDbFilePath, reloadDb } = require('../../database/db');
+const { getDbFilePath, reloadDb, isValidSQLiteDatabase, rotateBackups, createBackupMetadata } = require('../../database/db');
 
 function registerBackupHandlers() {
   ipcMain.handle('backup:getInfo', () => {
@@ -22,17 +22,63 @@ function registerBackupHandlers() {
 
   ipcMain.handle('backup:create', async () => {
     const dbPath = getDbFilePath();
+
+    // Local backup directory (survives reinstall, does not survive Windows reset)
     const backupDir = path.join(app.getPath('userData'), 'backups');
     if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
 
+    // Documents backup directory (survives uninstall and most user actions)
+    const docsBackupDir = path.join(app.getPath('documents'), 'SamindraBackups');
+    if (!fs.existsSync(docsBackupDir)) fs.mkdirSync(docsBackupDir, { recursive: true });
+
     const now = new Date();
     const timestamp = now.toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    const backupPath = path.join(backupDir, `samindra-backup-${timestamp}.db`);
+    const appVersion = app.getVersion();
+    const fileName = `samindra-manual-v${appVersion}-${timestamp}.db`;
+    const localBackupPath = path.join(backupDir, fileName);
+    const docsBackupPath = path.join(docsBackupDir, fileName);
 
     try {
-      fs.copyFileSync(dbPath, backupPath);
-      return { success: true, path: backupPath };
+      // Atomic backup write with validation for local location
+      const localTempPath = localBackupPath + '.tmp'
+      fs.copyFileSync(dbPath, localTempPath)
+      if (isValidSQLiteDatabase(localTempPath)) {
+        fs.renameSync(localTempPath, localBackupPath)
+        createBackupMetadata(localBackupPath, 'manual', null)
+      } else {
+        fs.unlinkSync(localTempPath)
+        return { success: false, error: 'Local backup validation failed' }
+      }
+
+      // Atomic backup write with validation for Documents location
+      const docsTempPath = docsBackupPath + '.tmp'
+      fs.copyFileSync(dbPath, docsTempPath)
+      if (isValidSQLiteDatabase(docsTempPath)) {
+        fs.renameSync(docsTempPath, docsBackupPath)
+        createBackupMetadata(docsBackupPath, 'manual', null)
+      } else {
+        fs.unlinkSync(docsTempPath)
+        // Clean up local backup if docs backup failed
+        if (fs.existsSync(localBackupPath)) {
+          try { fs.unlinkSync(localBackupPath) } catch (cleanupError) { console.error('Failed to cleanup local backup:', cleanupError.message) }
+        }
+        return { success: false, error: 'Documents backup validation failed' }
+      }
+
+      // Prevent unbounded backup growth
+      rotateBackups(backupDir, 15, 'samindra-')
+      rotateBackups(docsBackupDir, 20, 'samindra-')
+      return { success: true, paths: [localBackupPath, docsBackupPath] };
     } catch (e) {
+      // Clean up temp files if they exist
+      const localTempPath = localBackupPath + '.tmp'
+      const docsTempPath = docsBackupPath + '.tmp'
+      if (fs.existsSync(localTempPath)) {
+        try { fs.unlinkSync(localTempPath) } catch (cleanupError) { console.error('Failed to cleanup temp file:', cleanupError.message) }
+      }
+      if (fs.existsSync(docsTempPath)) {
+        try { fs.unlinkSync(docsTempPath) } catch (cleanupError) { console.error('Failed to cleanup temp file:', cleanupError.message) }
+      }
       return { success: false, error: e.message };
     }
   });
@@ -68,6 +114,31 @@ function registerBackupHandlers() {
     const srcPath = result.filePaths[0];
 
     try {
+      // Validate backup before restore
+      if (!isValidSQLiteDatabase(srcPath)) {
+        return { success: false, error: 'Backup file is corrupted or invalid' };
+      }
+
+      // Get backup metadata for confirmation
+      const backupStats = fs.statSync(srcPath);
+      const backupSize = (backupStats.size / 1024 / 1024).toFixed(2); // MB
+      const backupDate = backupStats.mtime.toLocaleString();
+
+      // Show confirmation dialog
+      const confirmResult = await dialog.showMessageBox(win, {
+        type: 'warning',
+        title: 'Confirm Restore',
+        message: 'Restore Database Backup',
+        detail: `Backup Date: ${backupDate}\nBackup Size: ${backupSize} MB\n\nThis will replace ALL current data with the selected backup.\n\nAre you sure you want to continue?`,
+        buttons: ['Cancel', 'Restore'],
+        defaultId: 0,
+        cancelId: 0
+      });
+
+      if (confirmResult.response !== 1) {
+        return { success: false, canceled: true };
+      }
+
       // Backup current before restoring
       const safePath = dbPath + '.before-restore-' + Date.now();
       fs.copyFileSync(dbPath, safePath);

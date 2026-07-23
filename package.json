@@ -39,7 +39,7 @@
     "wait-on": "^7.2.0"
   },
   "build": {
-    "appId": "com.samindra.pos",
+    "appId": "samindra",
     "productName": "Samindra",
     "directories": {
       "output": "dist-electron"

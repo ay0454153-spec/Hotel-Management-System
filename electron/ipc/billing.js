@@ -5,10 +5,10 @@ const { getDb, saveDb } = require('../../database/db');
 function registerBillingHandlers() {
   // Debug logging handler for frontend
   ipcMain.handle('debug:log', (_, message) => {
-    console.log('[FRONTEND DEBUG]', message);
+    // console.log('[FRONTEND DEBUG]', message);
   });
 
-  ipcMain.handle('billing:generateBill', (_, data) => {
+  ipcMain.handle('billing:generateBill', async (_, data, print = true) => {
     const db = getDb()
     const {
       table_id, user_id, items, order_id,
@@ -263,7 +263,7 @@ function registerBillingHandlers() {
            khata_status, paid_at, created_by)
         VALUES
           (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-           ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'), ?)
       `)
       billStmt.run([
         orderId, billNumber, subtotal,
@@ -277,7 +277,6 @@ function registerBillingHandlers() {
         discount_amount || 0,
         grand_total, actualPaymentMethod,
         khataName, khataStatus,
-        null,
         created_by || null
       ])
       billStmt.free()
@@ -297,6 +296,17 @@ function registerBillingHandlers() {
 
       saveDb()
 
+      // Handle printing if requested
+      let printResult = null
+      if (print) {
+        try {
+          printResult = await printBillInternal(db, billId)
+        } catch (printError) {
+          console.error('Print error in generateBill:', printError)
+          // Don't fail billing if print fails
+        }
+      }
+
       return {
         success: true,
         billId,
@@ -304,6 +314,7 @@ function registerBillingHandlers() {
         orderId,
         lowCounterWarning: lowCounterItems.length > 0,
         lowCounterItems,
+        printResult,
       }
 
     } catch (e) {
@@ -312,43 +323,134 @@ function registerBillingHandlers() {
     }
   })
 
+  // Internal print function (shared with printBill handler)
+  async function printBillInternal(db, billId) {
+    const bill = getBillData(db, billId)
+    if (!bill) throw new Error('Bill not found')
+
+    // Get printer settings
+    const paperSizeStmt = db.prepare("SELECT value FROM settings WHERE key='thermal_paper_size'")
+    paperSizeStmt.step()
+    const paperSize = paperSizeStmt.getAsObject()?.value || '80mm'
+    paperSizeStmt.free()
+
+    const fontSizeStmt = db.prepare("SELECT value FROM settings WHERE key='thermal_font_size'")
+    fontSizeStmt.step()
+    const fontSize = fontSizeStmt.getAsObject()?.value || 'medium'
+    fontSizeStmt.free()
+
+    const copiesStmt = db.prepare("SELECT value FROM settings WHERE key='thermal_copies'")
+    copiesStmt.step()
+    const copies = parseInt(copiesStmt.getAsObject()?.value || '1')
+    copiesStmt.free()
+
+    const footerTextStmt = db.prepare("SELECT value FROM settings WHERE key='receipt_footer_text'")
+    footerTextStmt.step()
+    const footerText = footerTextStmt.getAsObject()?.value || ''
+    footerTextStmt.free()
+
+    const printerNameStmt = db.prepare("SELECT value FROM settings WHERE key='thermal_printer_name'")
+    printerNameStmt.step()
+    const printerName = printerNameStmt.getAsObject()?.value || ''
+    printerNameStmt.free()
+
+    const { BrowserWindow } = require('electron')
+    let printWin = null
+
+    try {
+      const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0]
+
+      printWin = new BrowserWindow({
+        width: 400,
+        height: 800,
+        show: false,
+        webPreferences: {
+          nodeIntegration: false,
+          contextIsolation: true,
+        }
+      })
+
+      const receiptHTML = buildReceiptHTML(bill, paperSize, fontSize, footerText)
+      await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(receiptHTML)}`)
+
+      const printOptions = {
+        silent: true,
+        printBackground: true,
+        deviceName: printerName || undefined,
+        copies: copies,
+        pageSize: {
+          width: paperSize === '58mm' ? 58000 : 80000,
+          height: 297000,
+        },
+        margins: {
+          marginType: 'custom',
+          top: 0, bottom: 0, left: 0, right: 0,
+        }
+      }
+
+      await Promise.race([
+        new Promise((resolve, reject) => {
+          printWin.webContents.print(printOptions, (success, reason) => {
+            if (success) resolve()
+            else reject(new Error(reason || 'Print failed'))
+          })
+        }),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Print timeout')), 15000)
+        )
+      ])
+
+      printWin.close()
+      printWin = null
+      if (win && !win.isDestroyed()) win.focus()
+      return { success: true }
+    } catch (err) {
+      if (printWin) {
+        try { printWin.close() } catch (_) {}
+      }
+      const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0]
+      if (win && !win.isDestroyed()) win.focus()
+      return { success: false, error: err.message }
+    }
+  }
+
   ipcMain.handle('billing:completePayment', (_, billId, paymentMethod, khataCustomerName = null) => {
-    console.log('completePayment: Called with', { billId, paymentMethod, khataCustomerName });
+    // console.log('completePayment: Called with', { billId, paymentMethod, khataCustomerName });
 
     const db = getDb();
     try {
-      console.log('completePayment: Fetching bill', { billId });
+      // console.log('completePayment: Fetching bill', { billId });
       const billStmt = db.prepare('SELECT * FROM bills WHERE id = ?');
       billStmt.bind([billId]);
       const hasBill = billStmt.step();
       const bill = hasBill ? billStmt.getAsObject() : null;
       billStmt.free();
-      console.log('completePayment: Bill fetched', { billId, bill: !!bill, paidAt: bill?.paid_at });
+      // console.log('completePayment: Bill fetched', { billId, bill: !!bill, paidAt: bill?.paid_at });
       if (!bill?.id) {
         return { success: false, error: 'Bill not found' };
       }
 
-      console.log('completePayment: Fetching order', { orderId: bill.order_id });
+      // console.log('completePayment: Fetching order', { orderId: bill.order_id });
       const orderStmt = db.prepare('SELECT id, table_id, status FROM orders WHERE id = ?');
       orderStmt.bind([bill.order_id]);
       const hasOrder = orderStmt.step();
       const order = hasOrder ? orderStmt.getAsObject() : null;
       orderStmt.free();
-      console.log('completePayment: Order fetched', { orderId: bill.order_id, order: !!order, status: order?.status });
+      // console.log('completePayment: Order fetched', { orderId: bill.order_id, order: !!order, status: order?.status });
       if (!order?.id) {
         return { success: false, error: 'Order not found for this bill' };
       }
 
       // Start transaction and include table reset in the same atomic operation.
-      console.log('completePayment: Starting transaction');
+      // console.log('completePayment: Starting transaction');
       db.run('BEGIN TRANSACTION');
 
       let updatedTable = null;
-      const wasAlreadyPaid = !!bill.paid_at;
+      const wasAlreadyPaid = order.status === 'paid';
 
       try {
         if (order.status !== 'paid') {
-          console.log('completePayment: Updating order status to paid', { orderId: bill.order_id, currentStatus: order.status });
+          // console.log('completePayment: Updating order status to paid', { orderId: bill.order_id, currentStatus: order.status });
           const orderUpdateStmt = db.prepare(`
             UPDATE orders
             SET status = 'paid',
@@ -357,7 +459,7 @@ function registerBillingHandlers() {
           `);
           orderUpdateStmt.run([bill.order_id]);
           orderUpdateStmt.free();
-          console.log('completePayment: Order status updated successfully');
+          // console.log('completePayment: Order status updated successfully');
         }
 
         if (!wasAlreadyPaid) {
@@ -367,14 +469,14 @@ function registerBillingHandlers() {
           const khataStatus = isKhata ? 'pending' : null;
           const khataName = isKhata ? (khataCustomerName || 'Customer') : null;
 
-          console.log('completePayment: Updating bill payment details', {
-            billId,
-            paymentMethod,
-            isKhata,
-            finalPaymentMethod,
-            khataStatus,
-            khataName
-          });
+          // console.log('completePayment: Updating bill payment details', {
+          //   billId,
+          //   paymentMethod,
+          //   isKhata,
+          //   finalPaymentMethod,
+          //   khataStatus,
+          //   khataName
+          // });
 
           const billUpdateStmt = db.prepare(`
             UPDATE bills
@@ -382,7 +484,7 @@ function registerBillingHandlers() {
                 payment_method = ?,
                 khata_status = ?,
                 khata_customer_name = ?
-            WHERE id = ? AND paid_at IS NULL
+            WHERE id = ?
           `);
           billUpdateStmt.run([finalPaymentMethod, khataStatus, khataName, billId]);
           billUpdateStmt.free();
@@ -393,8 +495,8 @@ function registerBillingHandlers() {
           verifyBillStmt.step();
           const verifyBill = verifyBillStmt.getAsObject();
           verifyBillStmt.free();
-          console.log('completePayment: Database verification after update', { billId, verifyBill });
-          console.log('completePayment: Bill payment details updated successfully');
+          // console.log('completePayment: Database verification after update', { billId, verifyBill });
+          // console.log('completePayment: Bill payment details updated successfully');
         }
 
         if (order?.table_id) {
@@ -454,34 +556,34 @@ function registerBillingHandlers() {
           ? verifyStmt.getAsObject() : null;
         verifyStmt.free();
 
-        console.log('completePayment: Verification step', {
-          billId,
-          verifyRow,
-          hasVerifyRow,
-          paidAt: verifyRow?.paid_at,
-          orderStatus: verifyRow?.order_status
-        });
+        // console.log('completePayment: Verification step', {
+        //   billId,
+        //   verifyRow,
+        //   hasVerifyRow,
+        //   paidAt: verifyRow?.paid_at,
+        //   orderStatus: verifyRow?.order_status
+        // });
 
         if (!verifyRow?.paid_at || verifyRow.order_status !== 'paid') {
-          console.error('completePayment: Verification failed', {
-            billId,
-            verifyRow,
-            hasVerifyRow,
-            paidAt: verifyRow?.paid_at,
-            orderStatus: verifyRow?.order_status
-          });
+          // console.error('completePayment: Verification failed', {
+          //   billId,
+          //   verifyRow,
+          //   hasVerifyRow,
+          //   paidAt: verifyRow?.paid_at,
+          //   orderStatus: verifyRow?.order_status
+          // });
           throw new Error('Payment verification failed after update');
         }
 
         db.run('COMMIT');
       } catch (txnError) {
         try { db.run('ROLLBACK') } catch (re) {}
-        console.error('completePayment transaction error:', {
-          billId,
-          orderId: bill.order_id,
-          tableId: order?.table_id,
-          error: txnError.message,
-        });
+        // console.error('completePayment transaction error:', {
+        //   billId,
+        //   orderId: bill.order_id,
+        //   tableId: order?.table_id,
+        //   error: txnError.message,
+        // });
         return { success: false, error: 'Failed to complete payment: ' + txnError.message };
       }
 
@@ -498,12 +600,12 @@ function registerBillingHandlers() {
       // Save database after successful transaction
       saveDb();
 
-      console.log('completePayment success:', {
-        billId,
-        orderId: bill.order_id,
-        tableId: order?.table_id,
-        alreadyPaid: wasAlreadyPaid,
-      });
+      // console.log('completePayment success:', {
+      //   billId,
+      //   orderId: bill.order_id,
+      //   tableId: order?.table_id,
+      //   alreadyPaid: wasAlreadyPaid,
+      // });
 
       // Return table if we have it, otherwise just success
       if (updatedTable) {
@@ -1031,7 +1133,7 @@ function registerBillingHandlers() {
   });
 
   ipcMain.handle('billing:collectKhata', (_, billId, collectedBy, collectionMethod, partialAmount = null) => {
-    console.log('collectKhata: Called with', { billId, collectedBy, collectionMethod, partialAmount });
+    // console.log('collectKhata: Called with', { billId, collectedBy, collectionMethod, partialAmount });
     const db = getDb();
     try {
       if (partialAmount !== null && partialAmount > 0) {
@@ -1043,12 +1145,12 @@ function registerBillingHandlers() {
         billStmt.free();
 
         const remainingAmount = bill.grand_total - partialAmount;
-        console.log('collectKhata: Payment calculation', { billId, originalAmount: bill.grand_total, paidAmount: partialAmount, remainingAmount });
+        // console.log('collectKhata: Payment calculation', { billId, originalAmount: bill.grand_total, paidAmount: partialAmount, remainingAmount });
 
         // Use a small epsilon for floating point comparison
         if (remainingAmount < 0.01) {
           // Full payment collected (including floating point tolerance)
-          console.log('collectKhata: Full payment via partial amount', { billId, originalAmount: bill.grand_total, paidAmount: partialAmount });
+          // console.log('collectKhata: Full payment via partial amount', { billId, originalAmount: bill.grand_total, paidAmount: partialAmount });
           const updateStmt = db.prepare(`
             UPDATE bills
             SET
@@ -1059,23 +1161,23 @@ function registerBillingHandlers() {
             WHERE id = ?
           `);
           const result = updateStmt.run([collectedBy, collectionMethod, billId]);
-          console.log('collectKhata: Update result', { billId, changes: result.changes, rowsModified: result.rowsModified });
+          // console.log('collectKhata: Update result', { billId, changes: result.changes, rowsModified: result.rowsModified });
           updateStmt.free();
         } else {
           // Partial payment - reduce grand_total
-          console.log('collectKhata: Partial payment', { billId, originalAmount: bill.grand_total, paidAmount: partialAmount, remainingAmount });
+          // console.log('collectKhata: Partial payment', { billId, originalAmount: bill.grand_total, paidAmount: partialAmount, remainingAmount });
           const updateStmt = db.prepare(`
             UPDATE bills
             SET grand_total = ?
             WHERE id = ?
           `);
           const result = updateStmt.run([remainingAmount, billId]);
-          console.log('collectKhata: Update result', { billId, changes: result.changes, rowsModified: result.rowsModified });
+          // console.log('collectKhata: Update result', { billId, changes: result.changes, rowsModified: result.rowsModified });
           updateStmt.free();
         }
       } else {
         // Full payment
-        console.log('collectKhata: Full payment', { billId, collectedBy, collectionMethod });
+        // console.log('collectKhata: Full payment', { billId, collectedBy, collectionMethod });
         const updateStmt = db.prepare(`
           UPDATE bills
           SET
@@ -1086,7 +1188,7 @@ function registerBillingHandlers() {
           WHERE id = ?
         `);
         const result = updateStmt.run([collectedBy, collectionMethod, billId]);
-        console.log('collectKhata: Update result', { billId, changes: result.changes, rowsModified: result.rowsModified });
+        // console.log('collectKhata: Update result', { billId, changes: result.changes, rowsModified: result.rowsModified });
         updateStmt.free();
       }
 
@@ -1096,10 +1198,10 @@ function registerBillingHandlers() {
       verifyStmt.step();
       const verifyBill = verifyStmt.getAsObject();
       verifyStmt.free();
-      console.log('collectKhata: Database verification after update', { billId, verifyBill });
+      // console.log('collectKhata: Database verification after update', { billId, verifyBill });
 
       saveDb();
-      console.log('collectKhata: Success', { billId });
+      // console.log('collectKhata: Success', { billId });
       return { success: true };
     } catch (e) {
       console.error('collectKhata: Error', { billId, error: e.message, stack: e.stack });
@@ -1108,7 +1210,7 @@ function registerBillingHandlers() {
   });
 
   ipcMain.handle('billing:getKhataSummary', () => {
-    console.log('getKhataSummary: Called');
+    // console.log('getKhataSummary: Called');
     const db = getDb();
 
     const totalPendingStmt = db.prepare(`
@@ -1121,7 +1223,7 @@ function registerBillingHandlers() {
     totalPendingStmt.step();
     const totalPending = totalPendingStmt.getAsObject();
     totalPendingStmt.free();
-    console.log('getKhataSummary: totalPending', totalPending);
+    // console.log('getKhataSummary: totalPending', totalPending);
 
     const byCustomerStmt = db.prepare(`
       SELECT
@@ -1139,7 +1241,7 @@ function registerBillingHandlers() {
       byCustomer.push(byCustomerStmt.getAsObject());
     }
     byCustomerStmt.free();
-    console.log('getKhataSummary: byCustomer', byCustomer);
+    // console.log('getKhataSummary: byCustomer', byCustomer);
 
     // Fetch individual bills with details
     const billsStmt = db.prepare(`
@@ -1162,7 +1264,7 @@ function registerBillingHandlers() {
       allBills.push(billsStmt.getAsObject());
     }
     billsStmt.free();
-    console.log('getKhataSummary: allBills', allBills);
+    // console.log('getKhataSummary: allBills', allBills);
 
     // Group bills by customer (case-insensitive, trimmed)
     const byCustomerWithBills = byCustomer.map(customer => ({
@@ -1172,7 +1274,7 @@ function registerBillingHandlers() {
         customer.customer.toLowerCase().trim()
       )
     }));
-    console.log('getKhataSummary: byCustomerWithBills', byCustomerWithBills);
+    // console.log('getKhataSummary: byCustomerWithBills', byCustomerWithBills);
 
     const recentlyCollectedStmt = db.prepare(`
       SELECT b.*,
@@ -1191,7 +1293,7 @@ function registerBillingHandlers() {
       recentlyCollected.push(recentlyCollectedStmt.getAsObject());
     }
     recentlyCollectedStmt.free();
-    console.log('getKhataSummary: recentlyCollected', recentlyCollected);
+    // console.log('getKhataSummary: recentlyCollected', recentlyCollected);
 
     const result = {
       totalPending: totalPending?.total_amount || 0,
@@ -1199,7 +1301,7 @@ function registerBillingHandlers() {
       byCustomer: byCustomerWithBills,
       recentlyCollected,
     };
-    console.log('getKhataSummary: Returning', result);
+    // console.log('getKhataSummary: Returning', result);
     return result;
   });
 
@@ -1503,6 +1605,11 @@ function formatCashierName(fullName) {
 // Helper to build receipt HTML string
 function buildReceiptHTML(bill, paperSize, fontSize = 'medium', footerText = '') {
   const widthMm = paperSize === '58mm' ? 52 : 72;
+  const pageSizeMm = paperSize === '58mm' ? '58mm' : '80mm';
+  const itemColWidth = paperSize === '58mm' ? '40%' : '45%';
+  const qtyColWidth = paperSize === '58mm' ? '15%' : '12%';
+  const rateColWidth = paperSize === '58mm' ? '22%' : '20%';
+  const amtColWidth = '23%';
   const fontSizeMap = {
     'small': paperSize === '58mm' ? '8px' : '10px',
     'medium': paperSize === '58mm' ? '10px' : '12px',
@@ -1513,16 +1620,16 @@ function buildReceiptHTML(bill, paperSize, fontSize = 'medium', footerText = '')
 
   const itemRows = (bill.items || []).map(item => `
     <tr>
-      <td style="text-align:left;padding:3px 2px;vertical-align:top">
+      <td style="text-align:left;padding:3px 2px;vertical-align:top;word-break:break-word;width:${itemColWidth}">
         ${item.item_name}
       </td>
-      <td style="text-align:center;padding:3px 2px;vertical-align:top">
+      <td style="text-align:center;padding:3px 2px;vertical-align:top;width:${qtyColWidth}">
         ${item.quantity}
       </td>
-      <td style="text-align:right;padding:3px 2px;vertical-align:top">
+      <td style="text-align:right;padding:3px 2px;vertical-align:top;width:${rateColWidth}">
         ${Number(item.unit_price).toFixed(0)}
       </td>
-      <td style="text-align:right;padding:3px 2px;vertical-align:top">
+      <td style="text-align:right;padding:3px 2px;vertical-align:top;width:${amtColWidth}">
         ${Number(item.total).toFixed(0)}
       </td>
     </tr>
@@ -1533,14 +1640,19 @@ function buildReceiptHTML(bill, paperSize, fontSize = 'medium', footerText = '')
 <head>
 <meta charset="utf-8">
 <style>
+  @page {
+    size: ${pageSizeMm} auto;
+    margin: 0;
+  }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
     font-size: ${baseFontSize};
     width: ${widthMm}mm;
+    margin: 0 auto;
+    padding: 2mm 2mm 2mm 3mm;
     color: #000;
     background: #fff;
-    padding: 6px;
     line-height: 1.3;
   }
   .center { text-align: center; }
@@ -1605,7 +1717,7 @@ ${bill.restaurant_license
 </div>
 <div class="row-space">
   <span>Date:</span>
-  <span>${new Date(bill.paid_at).toLocaleString('en-IN',{
+  <span>${new Date(bill.paid_at || new Date()).toLocaleString('en-IN',{
     day:'2-digit', month:'2-digit', year:'numeric',
     hour:'2-digit', minute:'2-digit', hour12:true
   })}</span>
@@ -1622,10 +1734,10 @@ ${bill.restaurant_license
 <table>
   <thead>
     <tr style="font-weight:700; border-bottom:1px solid #000">
-      <th style="text-align:left;padding:3px 2px;width:45%">Item</th>
-      <th style="text-align:center;padding:3px 2px;width:15%">Qty</th>
-      <th style="text-align:right;padding:3px 2px;width:20%">Rate</th>
-      <th style="text-align:right;padding:3px 2px;width:20%">Amt</th>
+      <th style="text-align:left;padding:3px 2px;width:${itemColWidth}">Item</th>
+      <th style="text-align:center;padding:3px 2px;width:${qtyColWidth}">Qty</th>
+      <th style="text-align:right;padding:3px 2px;width:${rateColWidth}">Rate</th>
+      <th style="text-align:right;padding:3px 2px;width:${amtColWidth}">Amt</th>
     </tr>
   </thead>
   <tbody>${itemRows}</tbody>

@@ -13,14 +13,9 @@ let SQL = null;
 function reconcileOrderAndTableState() {
   if (!db) return;
 
-  // A billed order is, by definition, still unpaid.
-  db.run(`
-    UPDATE bills
-    SET paid_at = NULL
-    WHERE order_id IN (
-      SELECT id FROM orders WHERE status = 'billed'
-    )
-  `);
+  // NOTE: We deliberately DO NOT reset paid_at for 'billed' orders.
+  // paid_at is set at bill generation time and updated again at payment completion.
+  // Resetting it here would undo the bill-generation date and regress the date fix.
 
   // Rebuild cached table status from active order state.
   db.run("UPDATE tables SET status='available'");
@@ -74,6 +69,522 @@ function getDb() {
   return db;
 }
 
+function hasColumn(db, tableName, columnName) {
+  const stmt = db.prepare(`PRAGMA table_info(${tableName})`)
+  let found = false
+  while (stmt.step()) {
+    const row = stmt.getAsObject()
+    if (row.name === columnName) {
+      found = true
+      break
+    }
+  }
+  stmt.free()
+  return found
+}
+
+function getSchemaVersion(db) {
+  try {
+    const stmt = db.prepare('SELECT MAX(version) as v FROM schema_version')
+    if (stmt.step()) {
+      const row = stmt.getAsObject()
+      stmt.free()
+      return row.v || 0
+    }
+    stmt.free()
+    return 0
+  } catch (e) {
+    // schema_version table doesn't exist - check if this is an old database
+    // that already has all the columns from migrations
+    console.log('DB: schema_version table not found, checking for backward compatibility')
+    return 0
+  }
+}
+
+function runMigrations(db, preUpgradeBackupPath = null) {
+  const migrations = [
+    {
+      version: 1,
+      description: 'Add pin to users table',
+      up: (db) => {
+        if (!hasColumn(db, 'users', 'pin')) {
+          db.run('ALTER TABLE users ADD COLUMN pin TEXT')
+        }
+      }
+    },
+    {
+      version: 2,
+      description: 'Add inventory_item_id to menu_items table',
+      up: (db) => {
+        if (!hasColumn(db, 'menu_items', 'inventory_item_id')) {
+          db.run('ALTER TABLE menu_items ADD COLUMN inventory_item_id INTEGER REFERENCES inventory_items(id) ON DELETE SET NULL')
+        }
+      }
+    },
+    {
+      version: 3,
+      description: 'Add peg_size_ml to menu_items table',
+      up: (db) => {
+        if (!hasColumn(db, 'menu_items', 'peg_size_ml')) {
+          db.run('ALTER TABLE menu_items ADD COLUMN peg_size_ml INTEGER DEFAULT NULL')
+        }
+      }
+    },
+    {
+      version: 4,
+      description: 'Add food/liquor split columns to bills table',
+      up: (db) => {
+        if (!hasColumn(db, 'bills', 'food_subtotal')) {
+          db.run('ALTER TABLE bills ADD COLUMN food_subtotal REAL NOT NULL DEFAULT 0')
+        }
+        if (!hasColumn(db, 'bills', 'liquor_subtotal')) {
+          db.run('ALTER TABLE bills ADD COLUMN liquor_subtotal REAL NOT NULL DEFAULT 0')
+        }
+        if (!hasColumn(db, 'bills', 'food_gst_percent')) {
+          db.run('ALTER TABLE bills ADD COLUMN food_gst_percent REAL NOT NULL DEFAULT 5')
+        }
+        if (!hasColumn(db, 'bills', 'food_gst_amount')) {
+          db.run('ALTER TABLE bills ADD COLUMN food_gst_amount REAL NOT NULL DEFAULT 0')
+        }
+        if (!hasColumn(db, 'bills', 'liquor_excise_percent')) {
+          db.run('ALTER TABLE bills ADD COLUMN liquor_excise_percent REAL NOT NULL DEFAULT 0')
+        }
+        if (!hasColumn(db, 'bills', 'liquor_excise_amount')) {
+          db.run('ALTER TABLE bills ADD COLUMN liquor_excise_amount REAL NOT NULL DEFAULT 0')
+        }
+      }
+    },
+    {
+      version: 5,
+      description: 'Add commission fields to inventory_items table',
+      up: (db) => {
+        if (!hasColumn(db, 'inventory_items', 'commission_type')) {
+          db.run("ALTER TABLE inventory_items ADD COLUMN commission_type TEXT DEFAULT 'fixed'")
+        }
+        if (!hasColumn(db, 'inventory_items', 'commission_value')) {
+          db.run('ALTER TABLE inventory_items ADD COLUMN commission_value REAL DEFAULT 0')
+        }
+      }
+    },
+    {
+      version: 6,
+      description: 'Add cash reconciliation columns to shifts table',
+      up: (db) => {
+        if (!hasColumn(db, 'shifts', 'expected_closing_cash')) {
+          db.run('ALTER TABLE shifts ADD COLUMN expected_closing_cash REAL DEFAULT 0')
+        }
+        if (!hasColumn(db, 'shifts', 'cash_variance')) {
+          db.run('ALTER TABLE shifts ADD COLUMN cash_variance REAL DEFAULT 0')
+        }
+        if (!hasColumn(db, 'shifts', 'shift_notes')) {
+          db.run("ALTER TABLE shifts ADD COLUMN shift_notes TEXT DEFAULT ''")
+        }
+      }
+    },
+    {
+      version: 7,
+      description: 'Add barcode columns',
+      up: (db) => {
+        if (!hasColumn(db, 'menu_items', 'barcode')) {
+          db.run('ALTER TABLE menu_items ADD COLUMN barcode TEXT DEFAULT NULL')
+        }
+        if (!hasColumn(db, 'inventory_items', 'barcode')) {
+          db.run('ALTER TABLE inventory_items ADD COLUMN barcode TEXT DEFAULT NULL')
+        }
+      }
+    },
+    {
+      version: 8,
+      description: 'Add khata columns to bills table',
+      up: (db) => {
+        const khataColumns = [
+          ['khata_customer_name', 'TEXT DEFAULT NULL'],
+          ['khata_status', 'TEXT DEFAULT NULL'],
+          ['collected_at', 'TEXT DEFAULT NULL'],
+          ['collected_by', 'INTEGER DEFAULT NULL'],
+          ['collection_method', 'TEXT DEFAULT NULL']
+        ]
+        for (const [col, def] of khataColumns) {
+          if (!hasColumn(db, 'bills', col)) {
+            db.run(`ALTER TABLE bills ADD COLUMN ${col} ${def}`)
+          }
+        }
+      }
+    },
+    {
+      version: 9,
+      description: 'Add store_stock and migrate from current_stock',
+      up: (db) => {
+        if (!hasColumn(db, 'inventory_items', 'store_stock')) {
+          db.run('ALTER TABLE inventory_items ADD COLUMN store_stock REAL NOT NULL DEFAULT 0')
+          db.run('UPDATE inventory_items SET store_stock = current_stock WHERE store_stock = 0')
+        }
+      }
+    },
+    {
+      version: 10,
+      description: 'Add counter_stock to inventory_items table',
+      up: (db) => {
+        if (!hasColumn(db, 'inventory_items', 'counter_stock')) {
+          db.run('ALTER TABLE inventory_items ADD COLUMN counter_stock REAL NOT NULL DEFAULT 0')
+        }
+      }
+    },
+    {
+      version: 11,
+      description: 'Add TP compliance fields to purchases table',
+      up: (db) => {
+        if (!hasColumn(db, 'purchases', 'tp_number')) {
+          db.run("ALTER TABLE purchases ADD COLUMN tp_number TEXT DEFAULT ''")
+        }
+        if (!hasColumn(db, 'purchases', 'tp_date')) {
+          db.run("ALTER TABLE purchases ADD COLUMN tp_date TEXT DEFAULT ''")
+        }
+      }
+    },
+    {
+      version: 12,
+      description: 'Seed missing liquor inventory items for F.L.R. compliance',
+      up: (db) => {
+        // Get existing inventory items to avoid duplicates
+        const existingStmt = db.prepare('SELECT name FROM inventory_items')
+        const existingItems = new Set()
+        while(existingStmt.step()) {
+          existingItems.add(existingStmt.getAsObject().name.toLowerCase())
+        }
+        existingStmt.free()
+
+        // Missing liquor items from F.L.R. report
+        const missingLiquor = [
+          // BEER
+          { name: 'Casberg', category: 'Beer', bottle_size_ml: 650, cost_per_unit: 120, commission_value: 30 },
+          { name: 'Kingfisher', category: 'Beer', bottle_size_ml: 650, cost_per_unit: 130, commission_value: 30 },
+          { name: 'Tuborg', category: 'Beer', bottle_size_ml: 500, cost_per_unit: 110, commission_value: 30 },
+          { name: 'Cannon 1000', category: 'Beer', bottle_size_ml: 1000, cost_per_unit: 180, commission_value: 40 },
+          { name: 'KJ', category: 'Beer', bottle_size_ml: 650, cost_per_unit: 125, commission_value: 30 },
+          { name: 'S. BEER', category: 'Beer', bottle_size_ml: 650, cost_per_unit: 120, commission_value: 30 },
+          // GIN
+          { name: 'Gin', category: 'Gin', bottle_size_ml: 750, cost_per_unit: 450, commission_value: 100 },
+          { name: 'Goa gin', category: 'Gin', bottle_size_ml: 750, cost_per_unit: 380, commission_value: 80 },
+          { name: 'S. GIN', category: 'Gin', bottle_size_ml: 750, cost_per_unit: 400, commission_value: 90 },
+          // RUM
+          { name: 'Mcdowells', category: 'Rum', bottle_size_ml: 750, cost_per_unit: 350, commission_value: 80 },
+          { name: 'X5', category: 'Rum', bottle_size_ml: 750, cost_per_unit: 420, commission_value: 100 },
+          { name: 'S. RUM', category: 'Rum', bottle_size_ml: 750, cost_per_unit: 380, commission_value: 90 },
+          { name: 'Old Monk', category: 'Rum', bottle_size_ml: 750, cost_per_unit: 320, commission_value: 70 },
+          { name: 'Bacardi White', category: 'Rum', bottle_size_ml: 750, cost_per_unit: 380, commission_value: 85 },
+          // VODKA
+          { name: 'Romanov jamun', category: 'Vodka', bottle_size_ml: 750, cost_per_unit: 450, commission_value: 100 },
+          { name: 'Magic moments jamun', category: 'Vodka', bottle_size_ml: 750, cost_per_unit: 480, commission_value: 110 },
+          { name: 'Magic moments choclate', category: 'Vodka', bottle_size_ml: 750, cost_per_unit: 500, commission_value: 120 },
+          { name: 'Magic moments cranberry', category: 'Vodka', bottle_size_ml: 750, cost_per_unit: 520, commission_value: 120 },
+          { name: 'Magic moments green apple', category: 'Vodka', bottle_size_ml: 750, cost_per_unit: 510, commission_value: 120 },
+          { name: 'Magic moments orange', category: 'Vodka', bottle_size_ml: 750, cost_per_unit: 490, commission_value: 110 },
+          { name: 'Magic moments plain', category: 'Vodka', bottle_size_ml: 750, cost_per_unit: 460, commission_value: 100 },
+          { name: 'Empire green apple', category: 'Vodka', bottle_size_ml: 750, cost_per_unit: 550, commission_value: 130 },
+          { name: 'Empire orange', category: 'Vodka', bottle_size_ml: 750, cost_per_unit: 540, commission_value: 130 },
+          { name: 'Grandmasters mango', category: 'Vodka', bottle_size_ml: 750, cost_per_unit: 580, commission_value: 140 },
+          { name: 'Grandmasters strawberry', category: 'Vodka', bottle_size_ml: 750, cost_per_unit: 590, commission_value: 140 },
+          { name: 'Grandmasters melon', category: 'Vodka', bottle_size_ml: 750, cost_per_unit: 570, commission_value: 130 },
+          { name: 'Grandmasters lemon', category: 'Vodka', bottle_size_ml: 750, cost_per_unit: 560, commission_value: 130 },
+          { name: 'Simrnoff jamun', category: 'Vodka', bottle_size_ml: 750, cost_per_unit: 520, commission_value: 120 },
+          { name: 'S. VODKA', category: 'Vodka', bottle_size_ml: 750, cost_per_unit: 450, commission_value: 100 },
+          // WHISKY
+          { name: 'Amber', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 680, commission_value: 150 },
+          { name: 'Antiquity', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 720, commission_value: 160 },
+          { name: 'Ballantian', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 850, commission_value: 190 },
+          { name: 'Barrel', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 580, commission_value: 130 },
+          { name: 'Black dog centenry', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 1200, commission_value: 250 },
+          { name: 'Black dog gold', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 950, commission_value: 200 },
+          { name: 'Black white', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 620, commission_value: 140 },
+          { name: 'DR.brandy', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 550, commission_value: 120 },
+          { name: 'Derby special', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 480, commission_value: 110 },
+          { name: 'Dsp', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 520, commission_value: 120 },
+          { name: 'Green label', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 780, commission_value: 170 },
+          { name: 'Iconiq white-1-1', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 1500, commission_value: 300 },
+          { name: 'Jim beam', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 890, commission_value: 190 },
+          { name: 'Masters delight', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 650, commission_value: 140 },
+          { name: 'Oaken glow', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 920, commission_value: 200 },
+          { name: 'Oaksmith gold', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 880, commission_value: 190 },
+          { name: 'Oaksmith silver', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 820, commission_value: 180 },
+          { name: 'Oc blue', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 750, commission_value: 160 },
+          { name: 'Old bombay', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 690, commission_value: 150 },
+          { name: 'RSB', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 540, commission_value: 120 },
+          { name: 'Rockford classic', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 760, commission_value: 170 },
+          { name: 'Teachers', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 870, commission_value: 190 },
+          { name: 'XCL br', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 950, commission_value: 200 },
+          { name: 'XCL gin', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 720, commission_value: 160 },
+          { name: 'Signature', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 620, commission_value: 140 },
+          { name: 'Blenders Pride', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 580, commission_value: 130 },
+          { name: 'Royal Stag', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 540, commission_value: 120 },
+          { name: 'Imperial Blue', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 480, commission_value: 110 },
+          { name: 'Officer Choice', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 460, commission_value: 100 },
+          { name: '8PM', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 520, commission_value: 115 },
+          { name: 'Director Special', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 500, commission_value: 110 },
+          { name: 'Pernod', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 560, commission_value: 125 },
+          { name: 'Black Dog', category: 'Whisky', bottle_size_ml: 750, cost_per_unit: 680, commission_value: 150 },
+          // WINE
+          { name: 'Khatakhat', category: 'Wine', bottle_size_ml: 750, cost_per_unit: 380, commission_value: 80 },
+          { name: 'Let\'s go', category: 'Wine', bottle_size_ml: 750, cost_per_unit: 420, commission_value: 90 },
+          { name: 'Red wine', category: 'Wine', bottle_size_ml: 750, cost_per_unit: 450, commission_value: 100 },
+          { name: 'Rose wine', category: 'Wine', bottle_size_ml: 750, cost_per_unit: 480, commission_value: 110 },
+          { name: 'Stylman', category: 'Wine', bottle_size_ml: 750, cost_per_unit: 520, commission_value: 120 },
+          { name: 'Zipp', category: 'Wine', bottle_size_ml: 750, cost_per_unit: 400, commission_value: 90 },
+          // XCL RUM
+          { name: 'XCL rum', category: 'Rum', bottle_size_ml: 750, cost_per_unit: 850, commission_value: 180 },
+        ]
+
+        const insertStmt = db.prepare(`
+          INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+
+        let addedCount = 0
+        for (const item of missingLiquor) {
+          const normalizedName = item.name.toLowerCase()
+          if (existingItems.has(normalizedName)) {
+            continue
+          }
+
+          insertStmt.run([
+            item.name,
+            item.category,
+            0, // current_stock
+            0, // store_stock
+            0, // counter_stock
+            'bottles', // unit
+            2, // min_stock_level
+            item.cost_per_unit,
+            1, // is_liquor
+            item.bottle_size_ml,
+            'fixed', // commission_type
+            item.commission_value
+          ])
+          addedCount++
+        }
+
+        insertStmt.free()
+        console.log('DB: migration 12 added ' + addedCount + ' liquor inventory items')
+      }
+    },
+    {
+      version: 13,
+      description: 'Add category and is_liquor columns to menu_items for liquor family tracking',
+      up: (db) => {
+        if (!hasColumn(db, 'menu_items', 'category')) {
+          db.run('ALTER TABLE menu_items ADD COLUMN category TEXT DEFAULT NULL')
+          console.log('DB: migration 13 added category column to menu_items')
+        }
+        if (!hasColumn(db, 'menu_items', 'is_liquor')) {
+          db.run('ALTER TABLE menu_items ADD COLUMN is_liquor INTEGER DEFAULT 0')
+          console.log('DB: migration 13 added is_liquor column to menu_items')
+        }
+      }
+    },
+    {
+      version: 14,
+      description: 'Generate menu items for all liquor inventory with standard peg sizes',
+      up: (db) => {
+        // Standard peg sizes per category
+        const pegSizes = {
+          'Beer': [330, 500, 650, 1000],
+          'Gin': [60, 90, 180, 375, 750],
+          'Rum': [60, 90, 180, 375, 750],
+          'Vodka': [60, 90, 180, 375, 750],
+          'Whisky': [60, 90, 180, 375, 750],
+          'Wine': [180, 375, 750]
+        }
+
+        // Get all liquor inventory items
+        const inventoryStmt = db.prepare('SELECT id, name, category, cost_per_unit, commission_value FROM inventory_items WHERE is_liquor = 1')
+        const inventoryItems = []
+        while(inventoryStmt.step()) {
+          inventoryItems.push(inventoryStmt.getAsObject())
+        }
+        inventoryStmt.free()
+
+        // Get existing menu items to avoid duplicates
+        const existingMenuStmt = db.prepare('SELECT name FROM menu_items')
+        const existingMenuItems = new Set()
+        while(existingMenuStmt.step()) {
+          existingMenuItems.add(existingMenuStmt.getAsObject().name.toLowerCase())
+        }
+        existingMenuStmt.free()
+
+        // Calculate selling price based on cost + commission
+        function calculateSellingPrice(cost, commission, bottleSize, pegSize) {
+          const costPerMl = cost / bottleSize
+          const pegCost = costPerMl * pegSize
+          return Math.round(pegCost + commission)
+        }
+
+        const insertStmt = db.prepare(`
+          INSERT INTO menu_items (name, category, price, inventory_item_id, peg_size_ml, is_liquor)
+          VALUES (?, ?, ?, ?, ?, 1)
+        `)
+
+        let addedCount = 0
+        for (const item of inventoryItems) {
+          const sizes = pegSizes[item.category] || [60, 90, 180, 375, 750]
+
+          for (const size of sizes) {
+            const menuName = `${item.name} ${size}ml`
+            const normalizedName = menuName.toLowerCase()
+
+            if (existingMenuItems.has(normalizedName)) {
+              continue
+            }
+
+            const price = calculateSellingPrice(
+              item.cost_per_unit,
+              item.commission_value,
+              750, // default bottle size
+              size
+            )
+
+            insertStmt.run([
+              menuName,
+              item.category,
+              price,
+              item.id,
+              size
+            ])
+            addedCount++
+          }
+        }
+
+        insertStmt.free()
+        console.log('DB: migration 14 added ' + addedCount + ' liquor menu items')
+      }
+    },
+    {
+      version: 15,
+      description: 'Add liquor categories to categories table and set all liquor items to Liquor category',
+      up: (db) => {
+        // Add liquor categories if they don't exist
+        const liquorCategories = [
+          { name: 'Beer', icon: '🍺', sort_order: 4 },
+          { name: 'Gin', icon: '🍸', sort_order: 5 },
+          { name: 'Rum', icon: '🥃', sort_order: 6 },
+          { name: 'Vodka', icon: '🧊', sort_order: 7 },
+          { name: 'Whisky', icon: '🥃', sort_order: 8 },
+          { name: 'Wine', icon: '🍷', sort_order: 9 }
+        ]
+
+        const categoryInsertStmt = db.prepare(`
+          INSERT OR IGNORE INTO categories (name, icon, sort_order)
+          VALUES (?, ?, ?)
+        `)
+
+        for (const cat of liquorCategories) {
+          categoryInsertStmt.run([cat.name, cat.icon, cat.sort_order])
+        }
+        categoryInsertStmt.free()
+
+        // Get Liquor category ID
+        const liquorCatStmt = db.prepare("SELECT id FROM categories WHERE name = 'Liquor'")
+        let liquorCatId = null
+        if (liquorCatStmt.step()) {
+          liquorCatId = liquorCatStmt.getAsObject().id
+        }
+        liquorCatStmt.free()
+
+        // Update all liquor menu items to have category_id = Liquor category
+        // Keep the 'category' field for family filtering
+        if (liquorCatId) {
+          const updateStmt = db.prepare(`
+            UPDATE menu_items
+            SET category_id = ?
+            WHERE category IN ('Beer', 'Gin', 'Rum', 'Vodka', 'Whisky', 'Wine')
+          `)
+          updateStmt.run([liquorCatId])
+          updateStmt.free()
+        }
+
+        console.log('DB: migration 15 added liquor categories and set all liquor items to Liquor category')
+      }
+    },
+    {
+      version: 16,
+      description: 'Fix liquor menu items to have category_id = Liquor category for existing databases',
+      up: (db) => {
+        // Get Liquor category ID
+        const liquorCatStmt = db.prepare("SELECT id FROM categories WHERE name = 'Liquor'")
+        let liquorCatId = null
+        if (liquorCatStmt.step()) {
+          liquorCatId = liquorCatStmt.getAsObject().id
+        }
+        liquorCatStmt.free()
+
+        // Update all liquor menu items to have category_id = Liquor category
+        // This fixes databases that already have Migration 15 with wrong category_ids
+        if (liquorCatId) {
+          const updateStmt = db.prepare(`
+            UPDATE menu_items
+            SET category_id = ?
+            WHERE category IN ('Beer', 'Gin', 'Rum', 'Vodka', 'Whisky', 'Wine')
+          `)
+          updateStmt.run([liquorCatId])
+          updateStmt.free()
+        }
+
+        console.log('DB: migration 16 fixed liquor menu items to have category_id = Liquor category')
+      }
+    }
+  ]
+
+  const currentVersion = getSchemaVersion(db)
+  console.log('DB: current schema version:', currentVersion)
+
+  // Create schema_version table if it doesn't exist (for backward compatibility)
+  try {
+    db.run("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY, applied_at TEXT, description TEXT)")
+  } catch (e) {
+    console.log('DB: failed to create schema_version table:', e.message)
+  }
+
+  for (const migration of migrations) {
+    if (migration.version <= currentVersion) {
+      continue
+    }
+    console.log('DB: running migration ' + migration.version + ': ' + migration.description)
+    try {
+      db.run('BEGIN TRANSACTION')
+      migration.up(db)
+      const stmt = db.prepare("INSERT INTO schema_version (version, applied_at, description) VALUES (?, datetime('now','localtime'), ?)")
+      stmt.run([migration.version, migration.description])
+      stmt.free()
+      db.run('COMMIT')
+      console.log('DB: migration ' + migration.version + ' completed')
+    } catch (e) {
+      try { db.run('ROLLBACK') } catch (_) {}
+      console.log('DB: migration ' + migration.version + ' failed: ' + e.message)
+      console.log('DB: migration error details:', e.stack)
+      
+      // If pre-upgrade backup exists, restore it
+      if (preUpgradeBackupPath && fs.existsSync(preUpgradeBackupPath)) {
+        console.log('DB: attempting rollback from pre-upgrade backup:', preUpgradeBackupPath)
+        try {
+          const dbPath = getDbPath()
+          const backupBuffer = fs.readFileSync(preUpgradeBackupPath)
+          const backupDb = new SQL.Database(backupBuffer)
+          const backupData = backupDb.export()
+          const backupBuffer2 = Buffer.from(backupData)
+          fs.writeFileSync(dbPath, backupBuffer2)
+          db.close()
+          db = new SQL.Database(backupBuffer2)
+          db.run('PRAGMA foreign_keys = ON')
+          console.log('DB: successfully restored from pre-upgrade backup')
+        } catch (restoreError) {
+          console.log('DB: failed to restore from pre-upgrade backup:', restoreError.message)
+        }
+      }
+      
+      throw new Error(`Migration ${migration.version} (${migration.description}) failed: ${e.message}`)
+    }
+  }
+}
+
 function runAutoSeed() {
   // Only seed if menu is completely empty
   const menuCount = db.prepare(
@@ -84,7 +595,7 @@ function runAutoSeed() {
     "SELECT value FROM settings WHERE key='auto_seeded'"
   ).getAsObject({})?.value
 
-  if (menuCount > 0 || alreadySeeded === 'true') {
+  if (alreadySeeded === 'true') {
     console.log('Auto-seed: already seeded, skipping')
     return
   }
@@ -137,7 +648,7 @@ function runAutoSeed() {
 
     for (const [name, price] of starters) {
       db.run(
-        `INSERT INTO menu_items (category_id, name, price, is_available) VALUES (${startersId}, '${name}', ${price}, 1)`
+        `INSERT INTO menu_items (category_id, name, price, is_available, category) VALUES (${startersId}, '${name}', ${price}, 1, 'Starters')`
       )
     }
 
@@ -160,112 +671,24 @@ function runAutoSeed() {
 
     for (const [name, price] of mainCourse) {
       db.run(
-        `INSERT INTO menu_items (category_id, name, price, is_available) VALUES (${mainId}, '${name}', ${price}, 1)`
+        `INSERT INTO menu_items (category_id, name, price, is_available, category) VALUES (${mainId}, '${name}', ${price}, 1, 'Main Course')`
       )
     }
 
     console.log('Auto-seed: inserted 11 main course items')
 
-    // STEP 4 — Insert liquor brands in inventory
-    const liquorBrands = [
-      { name: 'Royal Stag', category: 'Whisky',
-        bottle_size_ml: 750, price_90ml: 250 },
-      { name: 'Imperial Blue', category: 'Whisky',
-        bottle_size_ml: 750, price_90ml: 220 },
-      { name: 'Royal Green', category: 'Whisky',
-        bottle_size_ml: 750, price_90ml: 260 },
-      { name: 'Royal Barrel', category: 'Whisky',
-        bottle_size_ml: 750, price_90ml: 200 },
-      { name: 'Royal Challengers', category: 'Whisky',
-        bottle_size_ml: 750, price_90ml: 180 },
-      { name: 'Old Monk', category: 'Rum',
-        bottle_size_ml: 750, price_90ml: 150 },
-      { name: 'McDowells', category: 'Whisky',
-        bottle_size_ml: 750, price_90ml: 170 },
-      { name: 'After Dark', category: 'Whisky',
-        bottle_size_ml: 750, price_90ml: 160 },
-      { name: 'Black Bacardi', category: 'Rum',
-        bottle_size_ml: 750, price_90ml: 200 },
-      { name: 'Blenders Pride', category: 'Whisky',
-        bottle_size_ml: 750, price_90ml: 350 },
-      { name: 'Blenders Reserve', category: 'Whisky',
-        bottle_size_ml: 750, price_90ml: 400 },
-    ]
-
-    for (const brand of liquorBrands) {
-      db.run(`
-        INSERT INTO inventory_items
-          (name, category, current_stock, store_stock,
-           counter_stock, unit, min_stock_level,
-           cost_per_unit, is_liquor, bottle_size_ml,
-           commission_type, commission_value)
-        VALUES
-          ('${brand.name}', '${brand.category}',
-           0, 0, 0, 'bottles', 2, 0, 1,
-           ${brand.bottle_size_ml}, 'fixed', 0)
-      `)
-    }
-
-    console.log('Auto-seed: inserted 11 liquor brands')
-
-    // STEP 5 — Insert liquor menu items (4 sizes per brand)
-    // Peg sizes and price multipliers
-    const pegSizes = [
-      { ml: 90,  multiplier: 1.0 },
-      { ml: 180, multiplier: 1.9 },
-      { ml: 375, multiplier: 3.8 },
-      { ml: 750, multiplier: 7.2 },
-    ]
-
-    for (const brand of liquorBrands) {
-      // Get inventory item ID
-      const invItem = db.prepare(
-        `SELECT id FROM inventory_items WHERE name='${brand.name}' AND is_liquor=1 LIMIT 1`
-      ).getAsObject({})
-
-      if (!invItem?.id) continue
-
-      for (const peg of pegSizes) {
-        const price = Math.round(
-          brand.price_90ml * peg.multiplier / 10
-        ) * 10
-
-        db.run(`
-          INSERT INTO menu_items
-            (category_id, name, price, is_available,
-             inventory_item_id, peg_size_ml)
-          VALUES
-            (${liquorCatId},
-             '${brand.name} ${peg.ml}ml',
-             ${price}, 1,
-             ${invItem.id}, ${peg.ml})
-        `)
-      }
-    }
-
-    console.log('Auto-seed: inserted 44 liquor menu items')
-
-    // STEP 6 — Mark as seeded
+    // STEP 4 — Mark as seeded
     db.run(
       "INSERT OR REPLACE INTO settings (key, value) VALUES ('auto_seeded', 'true')"
     )
     db.run(
       "INSERT OR REPLACE INTO settings (key, value) VALUES ('menu_seeded', 'true')"
     )
-    db.run(
-      "INSERT OR REPLACE INTO settings (key, value) VALUES ('liquor_seeded', 'true')"
-    )
-    db.run(
-      "INSERT OR REPLACE INTO settings (key, value) VALUES ('liquor_sizes_seeded', 'true')"
-    )
-    db.run(
-      "INSERT OR REPLACE INTO settings (key, value) VALUES ('commission_seeded', 'true')"
-    )
 
     // Save database
     saveDb()
 
-    console.log('Auto-seed: complete — 3 categories, 63 menu items, 11 liquor brands')
+    console.log('Auto-seed: complete — 3 categories, 19 menu items')
 
   } catch (e) {
     console.error('Auto-seed failed:', e.message)
@@ -288,7 +711,7 @@ async function initDb() {
     console.log(msg);
   };
   
-  log('DB: initDb started, dbPath: ' + dbPath);
+  console.log('DB: initDb started, dbPath: ' + dbPath);
   
   // Initialize sql.js with WASM file location
   const sqlJsWasmPath = app.isPackaged
@@ -301,26 +724,97 @@ async function initDb() {
       )
     : path.join(__dirname, '../node_modules/sql.js/dist');
 
-  log('DB: sqlJsPath:', sqlJsWasmPath);
-  log('DB: calling initSqlJs with locateFile...');
+  console.log('DB: sqlJsPath:', sqlJsWasmPath);
+  console.log('DB: calling initSqlJs with locateFile...');
   SQL = await initSqlJs({
     locateFile: file => path.join(sqlJsWasmPath, file)
   });
-  log('DB: initSqlJs completed successfully');
+  console.log('DB: initSqlJs completed successfully');
   
   // Load existing database or create new one
   let dbBuffer;
+  let validationFailed = false;
+  let autoRestored = false;
+  
   if (fs.existsSync(dbPath)) {
-    // Validate database before loading
+    // Validate database BEFORE backup (production principle: only backup healthy databases)
+    console.log('DB: validating existing database...');
     if (!isValidSQLiteDatabase(dbPath)) {
-      log('DB: existing database is corrupted, preserving and creating fresh database');
-      preserveCorruptedDatabase(dbPath);
-      db = new SQL.Database();
+      console.log('DB: validation failed - database appears corrupted');
+      validationFailed = true;
+      
+      // Try to auto-restore from backup before marking as corrupted
+      const backups = discoverBackups(dbPath);
+      let restoredFromBackup = false;
+      
+      if (backups.length > 0) {
+        console.log('DB: attempting auto-restore from backup...');
+        for (const backup of backups) {
+          if (isValidSQLiteDatabase(backup.path)) {
+            try {
+              console.log('DB: restoring from backup:', backup.path);
+              const backupBuffer = fs.readFileSync(backup.path);
+              db = new SQL.Database(backupBuffer);
+              dbBuffer = backupBuffer;
+              restoredFromBackup = true;
+              autoRestored = true;
+              console.log('DB: successfully restored from backup');
+              break;
+            } catch (restoreError) {
+              console.log('DB: failed to restore from backup:', restoreError.message);
+            }
+          }
+        }
+      }
+      
+      if (!restoredFromBackup) {
+        console.log('DB: no valid backup found, preserving corrupted database');
+        // Preserve corrupted database for manual recovery
+        preserveCorruptedDatabase(dbPath);
+        // Create empty database - will trigger recovery dialog
+        db = new SQL.Database();
+      }
     } else {
+      console.log('DB: validation passed');
       dbBuffer = fs.readFileSync(dbPath);
       db = new SQL.Database(dbBuffer);
+
+      // Create POST-VALIDATION backup (only after validation passes)
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const appVersion = app.getVersion()
+      const autoBackupDir = path.join(path.dirname(dbPath), 'backups', 'auto')
+      if (!fs.existsSync(autoBackupDir)) {
+        fs.mkdirSync(autoBackupDir, { recursive: true })
+      }
+      const postValidationBackupPath = path.join(autoBackupDir, `samindra-post-validation-v${appVersion}-${timestamp}.db`)
+      try {
+        // Atomic backup write: temp file + rename
+        const tempBackupPath = postValidationBackupPath + '.tmp'
+        fs.copyFileSync(dbPath, tempBackupPath)
+        // Validate the backup before committing
+        if (isValidSQLiteDatabase(tempBackupPath)) {
+          fs.renameSync(tempBackupPath, postValidationBackupPath)
+          console.log('DB: post-validation backup created:', postValidationBackupPath)
+          createBackupMetadata(postValidationBackupPath, 'post-validation', db)
+        } else {
+          fs.unlinkSync(tempBackupPath)
+          console.log('DB: backup validation failed, backup not saved')
+        }
+      } catch (e) {
+        console.log('DB: failed to create post-validation backup:', e.message)
+        // Clean up temp file if it exists
+        const tempBackupPath = postValidationBackupPath + '.tmp'
+        if (fs.existsSync(tempBackupPath)) {
+          try {
+            fs.unlinkSync(tempBackupPath)
+          } catch (cleanupError) {
+            console.log('DB: failed to cleanup temp backup file:', cleanupError.message)
+          }
+        }
+      }
     }
   } else {
+    console.log('DB: no existing database found, creating new one');
     db = new SQL.Database();
   }
 
@@ -333,438 +827,267 @@ async function initDb() {
   tableCheckStmt.free();
   
   if (!hasTables) {
-    log('DB: empty database, running schema');
+    console.log('DB: empty database, running schema');
     db.run(SCHEMA);
   } else {
-    log('DB: existing database found, skipping schema');
+    console.log('DB: existing database found, skipping schema');
   }
 
-  // Migration: Add pin column to users table if not exists
-  try {
-    db.run("ALTER TABLE users ADD COLUMN pin TEXT");
-  } catch (e) {
-    // Column already exists, ignore error
+  // Automatic pre-upgrade backup: if app version changed and database has data,
+  // create a tagged backup before any migrations run.
+  const appVersion = app.getVersion()
+  const lastVersionStmt = db.prepare("SELECT value FROM settings WHERE key='app_version_last_run'")
+  let lastVersion = null
+  if (lastVersionStmt.step()) {
+    lastVersion = lastVersionStmt.getAsObject().value
   }
+  lastVersionStmt.free()
 
-  // Migration: Add inventory_item_id and peg_size_ml to menu_items table
-  try {
-    db.run("ALTER TABLE menu_items ADD COLUMN inventory_item_id INTEGER REFERENCES inventory_items(id) ON DELETE SET NULL");
-  } catch (e) {
-    // Column already exists, ignore error
-  }
-  try {
-    db.run("ALTER TABLE menu_items ADD COLUMN peg_size_ml INTEGER DEFAULT NULL");
-  } catch (e) {
-    // Column already exists, ignore error
-  }
+  const userCountForUpgradeStmt = db.prepare('SELECT COUNT(*) as count FROM users')
+  userCountForUpgradeStmt.step()
+  const userCountForUpgrade = userCountForUpgradeStmt.getAsObject().count
+  userCountForUpgradeStmt.free()
 
-  // Migration: Add food/liquor split columns to bills table
-  try {
-    db.run("ALTER TABLE bills ADD COLUMN food_subtotal REAL NOT NULL DEFAULT 0");
-  } catch (e) {
-    // Column already exists, ignore error
-  }
-  try {
-    db.run("ALTER TABLE bills ADD COLUMN liquor_subtotal REAL NOT NULL DEFAULT 0");
-  } catch (e) {
-    // Column already exists, ignore error
-  }
-  try {
-    db.run("ALTER TABLE bills ADD COLUMN food_gst_percent REAL NOT NULL DEFAULT 5");
-  } catch (e) {
-    // Column already exists, ignore error
-  }
-  try {
-    db.run("ALTER TABLE bills ADD COLUMN food_gst_amount REAL NOT NULL DEFAULT 0");
-  } catch (e) {
-    // Column already exists, ignore error
-  }
-  try {
-    db.run("ALTER TABLE bills ADD COLUMN liquor_excise_percent REAL NOT NULL DEFAULT 0");
-  } catch (e) {
-    // Column already exists, ignore error
-  }
-  try {
-    db.run("ALTER TABLE bills ADD COLUMN liquor_excise_amount REAL NOT NULL DEFAULT 0");
-  } catch (e) {
-    // Column already exists, ignore error
-  }
+  let preUpgradeBackupPath = null
+  if (lastVersion && lastVersion !== appVersion && userCountForUpgrade > 0 && fs.existsSync(dbPath)) {
+    const upgradeBackupDir = path.join(app.getPath('documents'), 'SamindraBackups')
+    const localUpgradeBackupDir = path.join(path.dirname(dbPath), 'backups', 'auto')
+    if (!fs.existsSync(upgradeBackupDir)) fs.mkdirSync(upgradeBackupDir, { recursive: true })
+    if (!fs.existsSync(localUpgradeBackupDir)) fs.mkdirSync(localUpgradeBackupDir, { recursive: true })
 
-  // Migration: Add commission fields to inventory_items table
-  try {
-    db.run("ALTER TABLE inventory_items ADD COLUMN commission_type TEXT DEFAULT 'fixed'");
-  } catch (e) {
-    // Column already exists, ignore error
-  }
-  try {
-    db.run("ALTER TABLE inventory_items ADD COLUMN commission_value REAL DEFAULT 0");
-  } catch (e) {
-    // Column already exists, ignore error
-  }
-
-  // Migration: Add cash reconciliation columns to shifts table
-  try {
-    db.run("ALTER TABLE shifts ADD COLUMN expected_closing_cash REAL DEFAULT 0");
-  } catch (e) {
-    // Column already exists, ignore error
-  }
-  try {
-    db.run("ALTER TABLE shifts ADD COLUMN cash_variance REAL DEFAULT 0");
-  } catch (e) {
-    // Column already exists, ignore error
-  }
-  try {
-    db.run("ALTER TABLE shifts ADD COLUMN shift_notes TEXT DEFAULT ''");
-  } catch (e) {
-    // Column already exists, ignore error
-  }
-
-  // Migration: Add barcode column to menu_items table
-  try {
-    db.run("ALTER TABLE menu_items ADD COLUMN barcode TEXT DEFAULT NULL");
-  } catch (e) {
-    // Column already exists, ignore error
-  }
-
-  // Migration: Add barcode column to inventory_items table
-  try {
-    db.run("ALTER TABLE inventory_items ADD COLUMN barcode TEXT DEFAULT NULL");
-  } catch (e) {
-    // Column already exists, ignore error
-  }
-
-  // Migration: Add khata columns to bills table
-  const billKhataColumns = [
-    ['khata_customer_name', 'TEXT DEFAULT NULL'],
-    ['khata_status', 'TEXT DEFAULT NULL'],
-    ['collected_at', 'TEXT DEFAULT NULL'],
-    ['collected_by', 'INTEGER DEFAULT NULL'],
-    ['collection_method', 'TEXT DEFAULT NULL'],
-  ]
-
-  for (const [col, def] of billKhataColumns) {
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+    const fileName = `samindra-pre-upgrade-v${lastVersion}-to-v${appVersion}-${timestamp}.db`
     try {
-      db.run(`ALTER TABLE bills ADD COLUMN ${col} ${def}`)
-      console.log(`Migration: added ${col} to bills`)
+      // Atomic backup write with validation for Documents location
+      const docsBackupPath = path.join(upgradeBackupDir, fileName)
+      const docsTempPath = docsBackupPath + '.tmp'
+      fs.copyFileSync(dbPath, docsTempPath)
+      if (isValidSQLiteDatabase(docsTempPath)) {
+        fs.renameSync(docsTempPath, docsBackupPath)
+        console.log('DB: pre-upgrade backup created in Documents for version change ' + lastVersion + ' -> ' + appVersion)
+        createBackupMetadata(docsBackupPath, 'pre-upgrade', db)
+      } else {
+        fs.unlinkSync(docsTempPath)
+        console.log('DB: pre-upgrade backup validation failed in Documents, backup not saved')
+      }
+
+      // Atomic backup write with validation for AppData location
+      const localBackupPath = path.join(localUpgradeBackupDir, fileName)
+      const localTempPath = localBackupPath + '.tmp'
+      fs.copyFileSync(dbPath, localTempPath)
+      if (isValidSQLiteDatabase(localTempPath)) {
+        fs.renameSync(localTempPath, localBackupPath)
+        console.log('DB: pre-upgrade backup created in AppData for version change ' + lastVersion + ' -> ' + appVersion)
+        createBackupMetadata(localBackupPath, 'pre-upgrade', db)
+        preUpgradeBackupPath = localBackupPath
+      } else {
+        fs.unlinkSync(localTempPath)
+        console.log('DB: pre-upgrade backup validation failed in AppData, backup not saved')
+      }
     } catch (e) {
-      console.log(`Migration ${col} skipped:`, e.message)
-    }
-  }
-
-  // Migration: Add store_stock column to inventory_items table
-  try {
-    db.run('ALTER TABLE inventory_items ADD COLUMN store_stock REAL NOT NULL DEFAULT 0')
-    // Migrate existing current_stock to store_stock
-    db.run('UPDATE inventory_items SET store_stock = current_stock WHERE store_stock = 0')
-    console.log('Migration: added store_stock to inventory_items, migrated from current_stock')
-  } catch (e) {
-    console.log('Migration store_stock skipped:', e.message)
-  }
-
-  // Migration: Add counter_stock column to inventory_items table
-  try {
-    db.run('ALTER TABLE inventory_items ADD COLUMN counter_stock REAL NOT NULL DEFAULT 0')
-    console.log('Migration: added counter_stock to inventory_items')
-  } catch (e) {
-    console.log('Migration counter_stock skipped:', e.message)
-  }
-
-  // Migration: Add TP compliance fields to purchases table
-  try {
-    db.run("ALTER TABLE purchases ADD COLUMN tp_number TEXT DEFAULT ''")
-    console.log('Migration: added tp_number to purchases')
-  } catch (e) {
-    console.log('Migration tp_number skipped:', e.message)
-  }
-  try {
-    db.run("ALTER TABLE purchases ADD COLUMN tp_date TEXT DEFAULT ''")
-    console.log('Migration: added tp_date to purchases')
-  } catch (e) {
-    console.log('Migration tp_date skipped:', e.message)
-  }
-
-  // Auto-restore from backup or Registry if DB is empty (fresh install)
-  // Must run BEFORE any seeding to prevent seeding from blocking restore
-  const userCountStmt = db.prepare('SELECT COUNT(*) as count FROM users');
-  userCountStmt.step();
-  const userCount = userCountStmt.getAsObject().count;
-  userCountStmt.free();
-
-  let backupFound = false
-
-  if (userCount === 0) {
-    console.log('DB: no users found - checking for backups...')
-
-    const { app } = require('electron')
-    const path = require('path')
-    const fs = require('fs')
-
-    // Priority 1: Check Documents/SamindraBackups (survives uninstall)
-    const docsBackupDir = path.join(app.getPath('documents'), 'SamindraBackups')
-
-    if (fs.existsSync(docsBackupDir)) {
-      const backupFiles = fs.readdirSync(docsBackupDir)
-        .filter(f => f.endsWith('.db'))
-        .map(f => ({ name: f, path: path.join(docsBackupDir, f) }))
-        .sort((a, b) => {
-          const statA = fs.statSync(a.path)
-          const statB = fs.statSync(b.path)
-          return statB.mtime - statA.mtime
-        })
-
-      if (backupFiles.length > 0) {
-        const latestBackup = backupFiles[0]
-        console.log('DB: found backup in Documents:', latestBackup.name)
-        try {
-          // Validate backup before restoring
-          if (!isValidSQLiteDatabase(latestBackup.path)) {
-            console.log('DB: backup is corrupted, skipping:', latestBackup.name)
-          } else {
-            const backupBuffer = fs.readFileSync(latestBackup.path)
-            const backupDb = new SQL.Database(backupBuffer)
-            const backupData = backupDb.export()
-            const backupBuffer2 = Buffer.from(backupData)
-            fs.writeFileSync(dbPath, backupBuffer2)
-            db.close()
-            db = new SQL.Database(backupBuffer2)
-            db.run('PRAGMA foreign_keys = ON')
-            console.log('DB: restored from backup:', latestBackup.name)
-            backupFound = true
-          }
-        } catch (e) {
-          console.error('DB: failed to restore from backup:', e.message)
-        }
+      console.log('DB: failed to create pre-upgrade backup: ' + e.message)
+      // Clean up temp files if they exist
+      const docsTempPath = path.join(upgradeBackupDir, fileName + '.tmp')
+      const localTempPath = path.join(localUpgradeBackupDir, fileName + '.tmp')
+      if (fs.existsSync(docsTempPath)) {
+        try { fs.unlinkSync(docsTempPath) } catch (cleanupError) { console.log('DB: failed to cleanup temp file:', cleanupError.message) }
+      }
+      if (fs.existsSync(localTempPath)) {
+        try { fs.unlinkSync(localTempPath) } catch (cleanupError) { console.log('DB: failed to cleanup temp file:', cleanupError.message) }
       }
     }
+  }
 
-    // Priority 2: Check AppData/backups/auto (auto-backups)
-    if (!backupFound) {
-      const autoBackupDir = path.join(path.dirname(dbPath), 'backups', 'auto')
-      if (fs.existsSync(autoBackupDir)) {
-        const backupFiles = fs.readdirSync(autoBackupDir)
-          .filter(f => f.endsWith('.db'))
-          .map(f => ({ name: f, path: path.join(autoBackupDir, f) }))
-          .sort((a, b) => {
-            const statA = fs.statSync(a.path)
-            const statB = fs.statSync(b.path)
-            return statB.mtime - statA.mtime
-          })
+  // Persist current app version (after potential pre-upgrade backup)
+  try {
+    const versionStmt = db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)')
+    versionStmt.run(['app_version_last_run', appVersion])
+    versionStmt.free()
+  } catch (e) {
+    console.log('DB: failed to save app_version_last_run: ' + e.message)
+  }
 
-        if (backupFiles.length > 0) {
-          const latestBackup = backupFiles[0]
-          console.log('DB: found auto-backup:', latestBackup.name)
-          try {
-            // Validate backup before restoring
-            if (!isValidSQLiteDatabase(latestBackup.path)) {
-              console.log('DB: auto-backup is corrupted, skipping:', latestBackup.name)
-            } else {
-              const backupBuffer = fs.readFileSync(latestBackup.path)
-              const backupDb = new SQL.Database(backupBuffer)
-              const backupData = backupDb.export()
-              const backupBuffer2 = Buffer.from(backupData)
-              fs.writeFileSync(dbPath, backupBuffer2)
-              db.close()
-              db = new SQL.Database(backupBuffer2)
-              db.run('PRAGMA foreign_keys = ON')
-              console.log('DB: restored from auto-backup:', latestBackup.name)
-              backupFound = true
-            }
-          } catch (e) {
-            console.error('DB: failed to restore from auto-backup:', e.message)
-          }
-        }
-      }
+  // Run versioned, transactional migrations
+  runMigrations(db, preUpgradeBackupPath)
+
+  // NOTE: Automatic backup restore removed from initDb
+  // Recovery is now handled via user-facing recovery dialog in main.js
+  // This prevents unexpected data replacement without user consent
+  // The discoverBackups() function is available for the recovery dialog
+
+  // Insert default settings if not present
+  console.log('DB: inserting default settings if not present...')
+  const settingsStmt = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
+  const defaults = [
+    ['restaurant_name', 'Samindra Bar & Restaurant'],
+    ['restaurant_address', ''],
+    ['restaurant_phone', ''],
+    ['restaurant_email', ''],
+    ['restaurant_gstin', ''],
+    ['food_gst_percent', '5'],
+    ['liquor_gst_percent', '28'],
+    ['currency_symbol', '₹'],
+    ['bill_prefix', 'BILL'],
+    ['bill_starting_number', '1'],
+    ['service_charge_enabled', 'false'],
+    ['service_charge_percent', '10'],
+    ['thermal_printer_name', ''],
+    ['thermal_paper_size', '80mm'],
+    ['thermal_copies', '1'],
+    ['thermal_auto_print', 'false'],
+    ['opening_time', '10:00'],
+    ['closing_time', '23:00'],
+    ['last_restaurant_name', ''],
+    ['last_restaurant_logo', '🍷'],
+    ['session_timeout_hours', '24'],
+    ['require_pin_on_resume', 'false'],
+    ['lock_screen_after_idle', 'false'],
+    ['owner_autologin_enabled', 'true'],
+    ['setup_complete', 'false'],
+    ['excise_licence_number', ''],
+    ['excise_licence_type', 'FL-III'],
+    ['excise_district', 'Jalna'],
+    ['excise_capacity', ''],
+  ];
+
+  for (const [key, value] of defaults) {
+    settingsStmt.run([key, value]);
+  }
+  settingsStmt.free();
+  console.log('DB: inserted default settings');
+
+  // Seed default 10 tables if none exist
+  console.log('DB: seeding default tables if none exist...')
+  try {
+    const tableCountStmt = db.prepare("SELECT COUNT(*) as count FROM tables");
+    let countResult = null;
+    if (tableCountStmt.step()) {
+      countResult = tableCountStmt.getAsObject();
     }
+    tableCountStmt.free();
 
-    // Priority 3: Check AppData/backups (manual backups)
-    if (!backupFound) {
-      const backupDir = path.join(path.dirname(dbPath), 'backups')
-      if (fs.existsSync(backupDir)) {
-        const backupFiles = fs.readdirSync(backupDir)
-          .filter(f => f.endsWith('.db'))
-          .map(f => ({ name: f, path: path.join(backupDir, f) }))
-          .sort((a, b) => {
-            const statA = fs.statSync(a.path)
-            const statB = fs.statSync(b.path)
-            return statB.mtime - statA.mtime
-          })
-
-        if (backupFiles.length > 0) {
-          const latestBackup = backupFiles[0]
-          console.log('DB: found manual backup:', latestBackup.name)
-          try {
-            // Validate backup before restoring
-            if (!isValidSQLiteDatabase(latestBackup.path)) {
-              console.log('DB: manual backup is corrupted, skipping:', latestBackup.name)
-            } else {
-              const backupBuffer = fs.readFileSync(latestBackup.path)
-              const backupDb = new SQL.Database(backupBuffer)
-              const backupData = backupDb.export()
-              const backupBuffer2 = Buffer.from(backupData)
-              fs.writeFileSync(dbPath, backupBuffer2)
-              db.close()
-              db = new SQL.Database(backupBuffer2)
-              db.run('PRAGMA foreign_keys = ON')
-              console.log('DB: restored from manual backup:', latestBackup.name)
-              backupFound = true
-            }
-          } catch (e) {
-            console.error('DB: failed to restore from manual backup:', e.message)
-          }
-        }
+    if (!countResult || countResult.count === 0) {
+      console.log('DB: no tables found, seeding 10 default tables')
+      const tableStmt = db.prepare('INSERT OR IGNORE INTO tables (table_number, capacity, floor_name, status) VALUES (?, ?, ?, ?)');
+      const defaultTables = [
+        ['T-01', 2, 'Ground Floor', 'available'],
+        ['T-02', 2, 'Ground Floor', 'available'],
+        ['T-03', 2, 'Ground Floor', 'available'],
+        ['T-04', 4, 'Ground Floor', 'available'],
+        ['T-05', 4, 'Ground Floor', 'available'],
+        ['T-06', 4, 'Ground Floor', 'available'],
+        ['T-07', 4, 'Ground Floor', 'available'],
+        ['T-08', 6, 'Ground Floor', 'available'],
+        ['T-09', 6, 'Ground Floor', 'available'],
+        ['T-10', 8, 'Ground Floor', 'available'],
+      ];
+      for (const table of defaultTables) {
+        tableStmt.run(table);
       }
-    }
-
-    // Priority 4: Restore from Registry settings (basic config only)
-    if (!backupFound) {
-      console.log('DB: no backup found - checking Registry for settings...')
-      try {
-        const { execSync } = require('child_process')
-        const settings = {}
-        const keys = [
-          'RestaurantName', 'RestaurantEmail', 'RestaurantPhone', 'RestaurantGSTIN',
-          'FoodGSTPercent', 'LiquorGSTPercent', 'CurrencySymbol', 'SetupComplete',
-          'InstallDate'
-        ]
-
-        for (const key of keys) {
-          try {
-            const result = execSync(
-              `reg query "HKCU\\Software\\SamindraPos" /v ${key}`,
-              { encoding: 'utf8', stdio: 'pipe' }
-            )
-            const match = result.match(
-              new RegExp(`${key}\\s+REG_SZ\\s+(.+)`)
-            )
-            if (match) {
-              settings[key] = match[1].trim()
-            }
-          } catch (e) {
-            // Key not found, skip
-          }
-        }
-
-        if (Object.keys(settings).length > 0) {
-          const keyMap = {
-            'RestaurantName': 'restaurant_name',
-            'RestaurantEmail': 'restaurant_email',
-            'RestaurantPhone': 'restaurant_phone',
-            'RestaurantGSTIN': 'restaurant_gstin',
-            'FoodGSTPercent': 'food_gst_percent',
-            'LiquorGSTPercent': 'liquor_gst_percent',
-            'CurrencySymbol': 'currency_symbol',
-            'SetupComplete': 'setup_complete',
-            'InstallDate': 'install_date'
-          }
-
-          for (const [regKey, dbKey] of Object.entries(keyMap)) {
-            if (settings[regKey]) {
-              db.prepare(
-                "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)"
-              ).run(dbKey, settings[regKey])
-            }
-          }
-          saveDb()
-          console.log('DB: restored settings from Registry:', Object.keys(settings))
-        }
-      } catch (e) {
-        console.error('DB: failed to restore from Registry:', e.message)
-      }
+      tableStmt.free();
+      saveDb();
+      console.log('DB: seeded 10 default tables');
     } else {
-      console.log('DB: backup restored successfully, skipping default seeding')
+      console.log('DB: tables already exist, skipping default table seeding')
     }
-  }
-
-  // Insert default settings if not present (only if no backup was restored)
-  if (!backupFound) {
-    console.log('DB: no backup restored, inserting default settings...')
-    const settingsStmt = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
-    const defaults = [
-      ['restaurant_name', 'Samindra Bar & Restaurant'],
-      ['restaurant_address', ''],
-      ['restaurant_phone', ''],
-      ['restaurant_email', ''],
-      ['restaurant_gstin', ''],
-      ['food_gst_percent', '5'],
-      ['liquor_gst_percent', '28'],
-      ['currency_symbol', '₹'],
-      ['bill_prefix', 'BILL'],
-      ['bill_starting_number', '1'],
-      ['service_charge_enabled', 'false'],
-      ['service_charge_percent', '10'],
-      ['thermal_printer_name', ''],
-      ['thermal_paper_size', '80mm'],
-      ['thermal_copies', '1'],
-      ['thermal_auto_print', 'false'],
-      ['opening_time', '10:00'],
-      ['closing_time', '23:00'],
-      ['last_restaurant_name', ''],
-      ['last_restaurant_logo', '🍷'],
-      ['session_timeout_hours', '24'],
-      ['require_pin_on_resume', 'false'],
-      ['lock_screen_after_idle', 'false'],
-      ['owner_autologin_enabled', 'true'],
-      ['setup_complete', 'false'],
-      ['excise_licence_number', ''],
-      ['excise_licence_type', 'FL-III'],
-      ['excise_district', 'Jalna'],
-      ['excise_capacity', ''],
-    ];
-    
-    for (const [key, value] of defaults) {
-      settingsStmt.run([key, value]);
-    }
-    settingsStmt.free();
-    console.log('DB: inserted default settings');
-  }
-
-  // Seed default 10 tables if none exist (only if no backup was restored)
-  if (!backupFound) {
-    console.log('DB: no backup restored, seeding default tables...')
-    try {
-      const tableCountStmt = db.prepare("SELECT COUNT(*) as count FROM tables");
-      let countResult = null;
-      if (tableCountStmt.step()) {
-        countResult = tableCountStmt.getAsObject();
-      }
-      tableCountStmt.free();
-      
-      if (!countResult || countResult.count === 0) {
-        const tableStmt = db.prepare('INSERT OR IGNORE INTO tables (table_number, capacity, floor_name, status) VALUES (?, ?, ?, ?)');
-        const defaultTables = [
-          ['T-01', 2, 'Ground Floor', 'available'],
-          ['T-02', 2, 'Ground Floor', 'available'],
-          ['T-03', 2, 'Ground Floor', 'available'],
-          ['T-04', 4, 'Ground Floor', 'available'],
-          ['T-05', 4, 'Ground Floor', 'available'],
-          ['T-06', 4, 'Ground Floor', 'available'],
-          ['T-07', 4, 'Ground Floor', 'available'],
-          ['T-08', 6, 'Ground Floor', 'available'],
-          ['T-09', 6, 'Ground Floor', 'available'],
-          ['T-10', 8, 'Ground Floor', 'available'],
-        ];
-        for (const table of defaultTables) {
-          tableStmt.run(table);
-        }
-        tableStmt.free();
-        saveDb();
-        console.log('DB: seeded 10 default tables');
-      }
-    } catch (e) {
-      console.error('DB: error seeding default tables:', e);
-    }
+  } catch (e) {
+    console.error('DB: error seeding default tables:', e);
   }
 
   // Auto-seed on first launch if DB is empty (only after backup restore attempt)
+  console.log('DB: running auto-seed...')
   runAutoSeed()
 
   reconcileOrderAndTableState()
 
   // Save database to file
+  console.log('DB: saving database to file...')
   saveDb();
-  
+  console.log('DB: database saved successfully');
+
+  // Daily auto-backup on startup (if no backup in last 24 hours)
+  const backupDir = path.join(app.getPath('userData'), 'backups');
+  const autoBackupDir = path.join(backupDir, 'auto');
+  const docsBackupDir = path.join(app.getPath('documents'), 'SamindraBackups');
+  if (fs.existsSync(dbPath)) {
+    const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000
+    let latestBackupTime = 0
+    if (fs.existsSync(docsBackupDir)) {
+      const files = fs.readdirSync(docsBackupDir)
+        .filter(f => f.endsWith('.db'))
+        .map(f => ({ path: path.join(docsBackupDir, f) }))
+      for (const f of files) {
+        try {
+          const stat = fs.statSync(f.path)
+          if (stat.mtimeMs > latestBackupTime) latestBackupTime = stat.mtimeMs
+        } catch (_) {}
+      }
+    }
+    if (latestBackupTime < oneDayAgo) {
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+      const appVersion = app.getVersion()
+      const fileName = `samindra-auto-v${appVersion}-${timestamp}.db`
+      try {
+        if (!fs.existsSync(docsBackupDir)) fs.mkdirSync(docsBackupDir, { recursive: true })
+        if (!fs.existsSync(autoBackupDir)) fs.mkdirSync(autoBackupDir, { recursive: true })
+
+        // Atomic backup write with validation for Documents location
+        const docsBackupPath = path.join(docsBackupDir, fileName)
+        const docsTempPath = docsBackupPath + '.tmp'
+        fs.copyFileSync(dbPath, docsTempPath)
+        if (isValidSQLiteDatabase(docsTempPath)) {
+          fs.renameSync(docsTempPath, docsBackupPath)
+          console.log('DB: daily auto-backup created in Documents:', fileName)
+          createBackupMetadata(docsBackupPath, 'auto', db)
+        } else {
+          fs.unlinkSync(docsTempPath)
+          console.log('DB: daily auto-backup validation failed in Documents, backup not saved')
+        }
+
+        // Atomic backup write with validation for AppData location
+        const localBackupPath = path.join(autoBackupDir, fileName)
+        const localTempPath = localBackupPath + '.tmp'
+        fs.copyFileSync(dbPath, localTempPath)
+        if (isValidSQLiteDatabase(localTempPath)) {
+          fs.renameSync(localTempPath, localBackupPath)
+          console.log('DB: daily auto-backup created in AppData:', fileName)
+          createBackupMetadata(localBackupPath, 'auto', db)
+        } else {
+          fs.unlinkSync(localTempPath)
+          console.log('DB: daily auto-backup validation failed in AppData, backup not saved')
+        }
+      } catch (e) {
+        console.log('DB: daily auto-backup failed: ' + e.message)
+        // Clean up temp files if they exist
+        const docsTempPath = path.join(docsBackupDir, fileName + '.tmp')
+        const localTempPath = path.join(autoBackupDir, fileName + '.tmp')
+        if (fs.existsSync(docsTempPath)) {
+          try { fs.unlinkSync(docsTempPath) } catch (cleanupError) { console.log('DB: failed to cleanup temp file:', cleanupError.message) }
+        }
+        if (fs.existsSync(localTempPath)) {
+          try { fs.unlinkSync(localTempPath) } catch (cleanupError) { console.log('DB: failed to cleanup temp file:', cleanupError.message) }
+        }
+      }
+    } else {
+      console.log('DB: recent backup exists, skipping daily auto-backup')
+    }
+  }
+
+  // Cleanup temp files and old restore backups on startup
+  console.log('DB: cleaning up temp files in:', backupDir);
+  cleanupTempFiles(backupDir);
+  console.log('DB: cleaning up old restore backups...')
+  cleanupOldRestoreBackups(dbPath);
+  console.log('DB: rotating local auto-backups...')
+  rotateBackups(autoBackupDir, 10, 'samindra-')
+  console.log('DB: rotating Documents backups...')
+  rotateBackups(docsBackupDir, 15, 'samindra-')
+
   console.log('DB initialized at:', dbPath);
-  return db;
+  console.log('DB: initialization complete at:', dbPath);
+  console.log('DB: validationFailed:', validationFailed);
+  console.log('DB: autoRestored:', autoRestored);
+  return { db, autoRestored, validationFailed };
 }
 
 function saveDb() {
@@ -823,8 +1146,35 @@ function isValidSQLiteDatabase(filePath) {
     // Try to open with sql.js to validate
     const buffer = fs.readFileSync(filePath);
     const testDb = new SQL.Database(buffer);
-    testDb.close();
 
+    // Run integrity check
+    const integrityStmt = testDb.prepare('PRAGMA integrity_check');
+    let integrityOk = false;
+    if (integrityStmt.step()) {
+      const integrityResult = integrityStmt.getAsObject();
+      integrityOk = integrityResult.integrity_check === 'ok';
+    }
+    integrityStmt.free();
+    if (!integrityOk) {
+      console.log('DB validation: integrity_check failed');
+      testDb.close();
+      return false;
+    }
+
+    // Verify database has at least some tables (lenient validation for backward compatibility)
+    // Don't require specific table names - old databases may have different schemas
+    // Just check if it's a valid database with tables, not an empty/corrupted file
+    const tableCountStmt = testDb.prepare("SELECT COUNT(*) as count FROM sqlite_master WHERE type='table'");
+    const tableCountResult = tableCountStmt.getAsObject();
+    tableCountStmt.free();
+    
+    if (!tableCountResult || tableCountResult.count === 0) {
+      console.log('DB validation: database has no tables');
+      testDb.close();
+      return false;
+    }
+
+    testDb.close();
     return true;
   } catch (e) {
     console.log('DB validation failed:', e.message);
@@ -845,8 +1195,227 @@ function preserveCorruptedDatabase(dbPath) {
   }
 }
 
+function createBackupMetadata(backupPath, backupType, dbInstance) {
+  try {
+    const metadata = {
+      version: app.getVersion(),
+      type: backupType,
+      created_at: new Date().toISOString(),
+      file_size: fs.statSync(backupPath).size,
+      schema_version: 0,
+      user_count: 0,
+      table_count: 0,
+      order_count: 0
+    };
+
+    // Read database metadata if database instance provided
+    if (dbInstance) {
+      try {
+        // Get schema version
+        const schemaVersionStmt = dbInstance.prepare('SELECT MAX(version) as v FROM schema_version');
+        if (schemaVersionStmt.step()) {
+          metadata.schema_version = schemaVersionStmt.getAsObject().v || 0;
+        }
+        schemaVersionStmt.free();
+
+        // Get user count
+        const userCountStmt = dbInstance.prepare('SELECT COUNT(*) as c FROM users');
+        if (userCountStmt.step()) {
+          metadata.user_count = userCountStmt.getAsObject().c;
+        }
+        userCountStmt.free();
+
+        // Get table count
+        const tableCountStmt = dbInstance.prepare('SELECT COUNT(*) as c FROM tables');
+        if (tableCountStmt.step()) {
+          metadata.table_count = tableCountStmt.getAsObject().c;
+        }
+        tableCountStmt.free();
+
+        // Get order count
+        const orderCountStmt = dbInstance.prepare('SELECT COUNT(*) as c FROM orders');
+        if (orderCountStmt.step()) {
+          metadata.order_count = orderCountStmt.getAsObject().c;
+        }
+        orderCountStmt.free();
+      } catch (e) {
+        console.warn('Failed to read database metadata for backup:', e.message);
+      }
+    }
+
+    // Write metadata JSON file
+    const metadataPath = backupPath + '.json';
+    fs.writeFileSync(metadataPath, JSON.stringify(metadata, null, 2));
+    console.log('Backup metadata created:', metadataPath);
+    return metadataPath;
+  } catch (e) {
+    console.error('Failed to create backup metadata:', e.message);
+    return null;
+  }
+}
+
 function getDbFilePath() {
   return getDbPath();
 }
 
-module.exports = { initDb, getDb, closeDb, reloadDb, getDbFilePath, saveDb, getDbPath, isValidSQLiteDatabase, preserveCorruptedDatabase };
+function getFreeDiskSpace(folderPath) {
+  try {
+    const stats = fs.statSync(folderPath);
+    // On Windows, we can't easily get free space without native modules
+    // Return a large number to indicate unknown but assume sufficient
+    // This is a conservative approach - we'll check actual file operations
+    return Number.MAX_SAFE_INTEGER;
+  } catch (e) {
+    console.warn('Could not check disk space:', e.message);
+    return Number.MAX_SAFE_INTEGER;
+  }
+}
+
+function rotateBackups(backupDir, maxCount, filePattern = 'samindra-') {
+  try {
+    if (!fs.existsSync(backupDir)) return;
+    
+    const files = fs.readdirSync(backupDir)
+      .filter(f => f.startsWith(filePattern) && f.endsWith('.db'))
+      .map(f => ({
+        name: f,
+        path: path.join(backupDir, f),
+        mtime: fs.statSync(path.join(backupDir, f)).mtime
+      }))
+      .sort((a, b) => b.mtime - a.mtime); // Newest first
+    
+    if (files.length > maxCount) {
+      const toDelete = files.slice(maxCount);
+      toDelete.forEach(file => {
+        try {
+          fs.unlinkSync(file.path);
+          console.log('Deleted old backup:', file.name);
+        } catch (e) {
+          console.warn('Failed to delete backup:', file.name, e.message);
+        }
+      });
+    }
+  } catch (e) {
+    console.warn('Backup rotation failed:', e.message);
+  }
+}
+
+function cleanupTempFiles(backupDir) {
+  try {
+    if (!fs.existsSync(backupDir)) return;
+    
+    const files = fs.readdirSync(backupDir)
+      .filter(f => f.endsWith('.tmp'));
+    
+    files.forEach(f => {
+      try {
+        fs.unlinkSync(path.join(backupDir, f));
+        console.log('Cleaned up temp file:', f);
+      } catch (e) {
+        console.warn('Failed to cleanup temp file:', f);
+      }
+    });
+  } catch (e) {
+    console.warn('Temp file cleanup failed:', e.message);
+  }
+}
+
+function cleanupOldRestoreBackups(dbPath, daysToKeep = 7) {
+  try {
+    const dbDir = path.dirname(dbPath);
+    const files = fs.readdirSync(dbDir)
+      .filter(f => f.startsWith(path.basename(dbPath) + '.before-restore-'));
+    
+    const cutoffTime = Date.now() - (daysToKeep * 24 * 60 * 60 * 1000);
+    
+    files.forEach(f => {
+      try {
+        const filePath = path.join(dbDir, f);
+        const stats = fs.statSync(filePath);
+        if (stats.mtimeMs < cutoffTime) {
+          fs.unlinkSync(filePath);
+          console.log('Deleted old restore backup:', f);
+        }
+      } catch (e) {
+        console.warn('Failed to delete old restore backup:', f);
+      }
+    });
+  } catch (e) {
+    console.warn('Old restore backup cleanup failed:', e.message);
+  }
+}
+
+function discoverBackups(dbPath) {
+  // Use top-level app variable (already required at module level)
+  // to avoid circular dependency issues in error handler context
+  const backups = []
+  const dirs = [
+    path.join(app.getPath('documents'), 'SamindraBackups'),
+    path.join(path.dirname(dbPath), 'backups', 'auto'),
+    path.join(path.dirname(dbPath), 'backups')
+  ]
+  for (const dir of dirs) {
+    if (!fs.existsSync(dir)) continue
+    try {
+      const files = fs.readdirSync(dir)
+        .filter(f => f.endsWith('.db'))
+        .map(f => {
+          const fp = path.join(dir, f)
+          try {
+            const stat = fs.statSync(fp)
+            return {
+              name: f,
+              path: fp,
+              size: stat.size,
+              mtime: stat.mtimeMs,
+              modified: stat.mtime.toLocaleString(),
+              source: dir.includes('Documents') ? 'Documents' : dir.includes('auto') ? 'Auto' : 'Local'
+            }
+          } catch (_) {
+            return null
+          }
+        })
+        .filter(Boolean)
+      backups.push(...files)
+    } catch (e) {
+      console.warn('discoverBackups: failed to read', dir, e.message)
+    }
+  }
+  return backups.sort((a, b) => b.mtime - a.mtime)
+}
+
+function restoreFromBackup(backupPath, dbPath) {
+  // Validate backup before restore
+  // Note: isValidSQLiteDatabase now excludes schema_version from required tables
+  // for backward compatibility with existing backups that don't have the new migration system
+  if (!isValidSQLiteDatabase(backupPath)) {
+    throw new Error('Selected backup is corrupted or invalid')
+  }
+  try {
+    // Preserve current database before restoring
+    const beforeRestorePath = dbPath + '.before-restore-' + Date.now()
+    if (fs.existsSync(dbPath)) {
+      fs.copyFileSync(dbPath, beforeRestorePath)
+    }
+    const backupBuffer = fs.readFileSync(backupPath)
+    fs.writeFileSync(dbPath, backupBuffer)
+    return { success: true, beforeRestorePath }
+  } catch (e) {
+    throw new Error('Failed to restore backup: ' + e.message)
+  }
+}
+
+function resetDatabase(dbPath) {
+  try {
+    if (fs.existsSync(dbPath)) {
+      const resetPath = dbPath + '.reset-' + Date.now()
+      fs.renameSync(dbPath, resetPath)
+      return { success: true, resetPath }
+    }
+    return { success: true, resetPath: null }
+  } catch (e) {
+    throw new Error('Failed to reset database: ' + e.message)
+  }
+}
+
+module.exports = { initDb, getDb, closeDb, reloadDb, getDbFilePath, saveDb, getDbPath, isValidSQLiteDatabase, preserveCorruptedDatabase, getFreeDiskSpace, rotateBackups, cleanupTempFiles, cleanupOldRestoreBackups, discoverBackups, restoreFromBackup, resetDatabase };

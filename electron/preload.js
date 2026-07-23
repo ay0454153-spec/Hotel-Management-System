@@ -51,7 +51,7 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   billing: {
-    generateBill: (data) => ipcRenderer.invoke('billing:generateBill', data),
+    generateBill: (data, print = true) => ipcRenderer.invoke('billing:generateBill', data, print),
     completePayment: (billId, paymentMethod, khataCustomerName) => ipcRenderer.invoke('billing:completePayment', billId, paymentMethod, khataCustomerName),
     cancelBill: (billId) => ipcRenderer.invoke('billing:cancelBill', billId),
     getBill: (id) => ipcRenderer.invoke('billing:getBill', id),

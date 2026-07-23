@@ -8,7 +8,7 @@ const Receipt = ({ bill, paperWidth = '80mm' }) => {
       width: colWidth,
       fontFamily: 'monospace',
       fontSize: paperWidth === '58mm' ? '10px' : '12px',
-      padding: '4px',
+      padding: '4px 4px 4px 0',
       color: '#000',
       background: '#fff',
     }}>
@@ -58,7 +58,7 @@ const Receipt = ({ bill, paperWidth = '80mm' }) => {
           justifyContent:'space-between'}}>
           <span>Date:</span>
           <span>
-            {new Date(bill.paid_at).toLocaleString('en-IN',{
+            {new Date(bill.paid_at || new Date()).toLocaleString('en-IN',{
               day:'2-digit', month:'2-digit', year:'numeric',
               hour:'2-digit', minute:'2-digit', hour12:true
             })}
@@ -79,13 +79,13 @@ const Receipt = ({ bill, paperWidth = '80mm' }) => {
       <div style={{display:'flex', fontSize:'10px',
         fontWeight:'700', marginBottom:'2px'}}>
         <span style={{flex:'1'}}>Item</span>
-        <span style={{width:'30px', textAlign:'center'}}>
+        <span style={{width:'25px', textAlign:'center'}}>
           Qty
         </span>
-        <span style={{width:'40px', textAlign:'right'}}>
+        <span style={{width:'35px', textAlign:'right'}}>
           Rate
         </span>
-        <span style={{width:'45px', textAlign:'right'}}>
+        <span style={{width:'40px', textAlign:'right'}}>
           Amt
         </span>
       </div>
@@ -99,15 +99,15 @@ const Receipt = ({ bill, paperWidth = '80mm' }) => {
           <span style={{flex:'1', wordBreak:'break-word'}}>
             {item.item_name}
           </span>
-          <span style={{width:'30px', textAlign:'center',
+          <span style={{width:'25px', textAlign:'center',
             flexShrink:0}}>
             {item.quantity}
           </span>
-          <span style={{width:'40px', textAlign:'right',
+          <span style={{width:'35px', textAlign:'right',
             flexShrink:0}}>
             {Number(item.unit_price).toFixed(0)}
           </span>
-          <span style={{width:'45px', textAlign:'right',
+          <span style={{width:'40px', textAlign:'right',
             flexShrink:0}}>
             {Number(item.total).toFixed(0)}
           </span>

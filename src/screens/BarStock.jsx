@@ -354,8 +354,8 @@ export function BarStock() {
           <Input label="Category" placeholder="e.g., Whisky" value={form.category} onChange={e => setForm(f=>({...f,category:e.target.value}))} />
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Bottle Size (ml) *</label>
-            <div className="flex gap-2 mb-2">
-              {[90, 180, 375, 750, 1000, 1500].map(size => (
+            <div className="flex gap-2 mb-2 flex-wrap">
+              {[60, 90, 180, 275, 330, 375, 500, 650, 750, 1000, 2000].map(size => (
                 <button key={size} onClick={() => setForm(f=>({...f,bottle_size_ml:String(size)}))} 
                   className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${form.bottle_size_ml === String(size) ? 'bg-purple-500 text-white border-purple-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
                   {size}ml

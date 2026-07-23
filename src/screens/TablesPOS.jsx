@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, Minus, Trash2, CreditCard, Banknote, Smartphone, Tag, Search, Pause, Printer, Grid3X3, RefreshCw, Users, Clock, GripVertical, Settings, BookOpen, Play, Square, X, AlertTriangle, CheckCircle, Calculator, ArrowLeftRight, TrendingUp, Wine } from 'lucide-react'
+import { Plus, Minus, Trash2, CreditCard, Banknote, Smartphone, Tag, Search, Pause, Printer, Grid3X3, RefreshCw, Users, Clock, GripVertical, Settings, BookOpen, Play, Square, X, AlertTriangle, CheckCircle, Calculator, ArrowLeftRight, TrendingUp, Wine, Save } from 'lucide-react'
 import { EmptyState } from '../components/EmptyState'
 import { Modal, ConfirmDialog } from '../components/Modal'
 import { Button } from '../components/shared/Button'
@@ -226,7 +226,11 @@ export function TablesPOS() {
     const uniqueCategories = Array.from(
       new Map(cats.map(cat => [cat.id, cat])).values()
     )
-    setCategories(uniqueCategories)
+    // Only show main categories: Starters, Main Course, Liquor
+    const mainCategories = uniqueCategories.filter(cat => 
+      ['Starters', 'Main Course', 'Liquor'].includes(cat.name)
+    )
+    setCategories(mainCategories)
     setAllMenuItems(items)
   }, [])
 
@@ -669,10 +673,15 @@ export function TablesPOS() {
   // Extract brand name from item name (strip size suffix)
   const getBrandName = (itemName) =>
     itemName
+      .replace(' 60ml', '')
       .replace(' 90ml', '')
       .replace(' 180ml', '')
+      .replace(' 330ml', '')
       .replace(' 375ml', '')
+      .replace(' 500ml', '')
+      .replace(' 650ml', '')
       .replace(' 750ml', '')
+      .replace(' 1000ml', '')
       .trim()
 
   const liquorFamilyCounts = useMemo(() => {
@@ -817,6 +826,14 @@ export function TablesPOS() {
 
 
   const handleGenerateBill = async () => {
+    await handleBillGeneration(true)
+  }
+
+  const handleSaveBill = async () => {
+    await handleBillGeneration(false)
+  }
+
+  const handleBillGeneration = async (print) => {
     if (localCart.length === 0) {
       toast.error(t('pos.noItems'))
       return
@@ -861,7 +878,7 @@ export function TablesPOS() {
       payment_method: paymentMethod,
       khata_customer_name: khataCustomerName,
       created_by: user?.id,
-    })
+    }, print)
 
     if (billRes.success) {
       toast.success(`Bill ${billRes.billNumber} generated!`)
@@ -892,21 +909,15 @@ export function TablesPOS() {
         toast.warning(`Low counter stock: ${billRes.lowCounterItems.join(', ')}`)
       }
 
-      // Auto print if enabled
-      const autoPrint = settings?.thermal_auto_print === 'true'
-      if (autoPrint) {
-        try {
-          const printResult = await window.api.billing.printBill(billRes.billId)
-          if (!printResult.success) {
-            toast.warning('Bill generated but print failed: ' + printResult.error)
-          } else {
-            toast.success('Receipt printed!')
-          }
-        } catch (err) {
-          toast.warning('Print failed: ' + err.message)
+      // Handle print result
+      if (print) {
+        if (billRes.printResult?.success) {
+          toast.success('Receipt printed!')
+        } else if (billRes.printResult?.error) {
+          toast.warning('Bill generated but print failed: ' + billRes.printResult.error)
         }
       } else {
-        // Show print button in toast
+        // Show print button in toast for saved bills
         toast.info('Tap to print receipt', {
           action: {
             label: 'Print',
@@ -1134,8 +1145,10 @@ export function TablesPOS() {
   const handleCloseShift = async () => {
     if (!currentShift) return
     const actualCash = parseFloat(actualClosingCash) || 0
-    const expectedCash = (currentShift.opening_cash || 0) + (shiftStats?.cash_sales || 0)
-    const variance = actualCash - expectedCash
+    const expectedCash = shiftStats 
+      ? (currentShift.opening_cash || 0) + (shiftStats.cash_sales || 0)
+      : actualCash // Use actual as expected when stats unavailable
+    const variance = shiftStats ? actualCash - expectedCash : 0
 
     try {
       const result = await window.api.shifts.close(currentShift.id, {
@@ -1152,6 +1165,8 @@ export function TablesPOS() {
         setShiftNotes('')
         setShiftStats(null)
         toast.success('Shift closed')
+      } else {
+        toast.error(result.error || 'Failed to close shift')
       }
     } catch (e) {
       toast.error('Failed to close shift')
@@ -1633,13 +1648,13 @@ export function TablesPOS() {
                 <div style={{ fontSize: '11px', fontWeight: '700', color: '#6b7280', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Pegs Calculator</div>
                 <div style={{ marginBottom: '10px' }}>
                   <label style={{ fontSize: '11px', fontWeight: '600', color: '#374151', display: 'block', marginBottom: '5px' }}>Bottle Size (ml)</label>
-                  <div style={{ display: 'flex', gap: '6px', marginBottom: '6px' }}>
-                    {['180','375','750','1000'].map(size => (
+                  <div style={{ display: 'flex', gap: '6px', marginBottom: '6px', flexWrap: 'wrap' }}>
+                    {['60','90','180','275','330','375','500','650','750','1000','2000'].map(size => (
                       <button
                         key={size}
                         onClick={() => setBottleSize(size)}
                         style={{
-                          flex: '1', padding: '6px 0', borderRadius: '7px', border: '1.5px solid',
+                          flex: '0 0 auto', padding: '6px 8px', borderRadius: '7px', border: '1.5px solid',
                           borderColor: bottleSize === size ? '#f59e0b' : '#e5e7eb',
                           background: bottleSize === size ? '#fef3c7' : '#f9fafb',
                           color: bottleSize === size ? '#92400e' : '#6b7280',
@@ -1651,13 +1666,13 @@ export function TablesPOS() {
                 </div>
                 <div style={{ marginBottom: '10px' }}>
                   <label style={{ fontSize: '11px', fontWeight: '600', color: '#374151', display: 'block', marginBottom: '5px' }}>Peg Size (ml)</label>
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    {['30','60','90','180'].map(size => (
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    {['60','90','180','275','330','375','500','650','750','1000','2000'].map(size => (
                       <button
                         key={size}
                         onClick={() => setPegSize(size)}
                         style={{
-                          flex: '1', padding: '6px 0', borderRadius: '7px', border: '1.5px solid',
+                          flex: '0 0 auto', padding: '6px 8px', borderRadius: '7px', border: '1.5px solid',
                           borderColor: pegSize === size ? '#f59e0b' : '#e5e7eb',
                           background: pegSize === size ? '#fef3c7' : '#f9fafb',
                           color: pegSize === size ? '#92400e' : '#6b7280',
@@ -2140,35 +2155,32 @@ export function TablesPOS() {
                               {brands.map(([brandName, items]) => {
                                 const sortedItems = [...items].sort((a, b) => (a.peg_size_ml || 0) - (b.peg_size_ml || 0))
                                 return (
-                                  <div key={brandName}>
+                                  <div key={brandName} style={{ maxWidth: '600px' }}>
                                     <div className="flex items-center justify-between mb-2">
                                       <div className="font-bold text-gray-900" style={{ fontSize: '13px' }}>{brandName}</div>
                                       <div className={`text-[10px] font-bold ${familyMeta.accent}`}>{family}</div>
                                     </div>
-                                    <div className="flex gap-2 flex-wrap">
+                                    <div className="grid grid-cols-4 gap-2">
                                       {sortedItems.map(item => {
                                         const inOrder = localCart.find(i => i.menu_item_id === item.id)
                                         return (
                                           <button
                                             key={item.id}
                                             onClick={() => handleAddToCart(item)}
-                                            className={`bg-white border rounded-lg p-2 text-left hover:shadow-md transition-all group relative cursor-pointer flex flex-col items-center justify-center ${
+                                            className={`bg-white border rounded-lg p-2 text-left hover:shadow-md transition-all group relative cursor-pointer flex items-center gap-2 ${
                                               inOrder ? 'border-2 border-emerald-500' : 'border-gray-200 hover:border-amber-300'
                                             }`}
-                                            style={{
-                                              minWidth: '76px',
-                                              minHeight: '64px',
-                                            }}
                                           >
                                             {inOrder && (
                                               <div className="absolute -top-2 -right-2 w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[10px] font-bold text-white">
                                                 {inOrder.quantity}
                                               </div>
                                             )}
-                                            <div className="text-[10px] font-black uppercase tracking-[0.08em] text-gray-500">{family}</div>
-                                            <div className="text-[11px] font-bold text-gray-700">{item.peg_size_ml}ml</div>
-                                            <div className="text-[13px] font-extrabold text-amber-600">{fmtPrice(item.price, currency)}</div>
-                                            <Plus className="w-4 h-4 text-gray-400 group-hover:text-amber-500 mt-1 opacity-0 group-hover:opacity-100 transition-opacity" />
+                                            <div className="flex-1">
+                                              <div className="text-[11px] font-bold text-gray-700">{item.peg_size_ml}ml</div>
+                                              <div className="text-[13px] font-extrabold text-amber-600">{fmtPrice(item.price, currency)}</div>
+                                            </div>
+                                            <Plus className="w-4 h-4 text-gray-400 group-hover:text-amber-500 opacity-0 group-hover:opacity-100 transition-opacity" />
                                           </button>
                                         )
                                       })}
@@ -2515,10 +2527,10 @@ export function TablesPOS() {
                       <>
                         <div className="grid grid-cols-2 gap-2">
                           <button
-                            onClick={handleHoldOrder}
-                            className="flex items-center justify-center gap-1.5 py-2 text-xs font-semibold text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
+                            onClick={handleSaveBill}
+                            className="flex items-center justify-center gap-1.5 py-2 text-xs font-semibold text-white bg-green-600 hover:bg-green-700 rounded-lg transition-colors"
                           >
-                            <Pause className="w-3.5 h-3.5" /> {t('pos.holdOrder')}
+                            <Save className="w-3.5 h-3.5" /> {t('pos.saveBill')}
                           </button>
                           <button
                             onClick={loadHeldOrders}
@@ -3026,7 +3038,54 @@ export function TablesPOS() {
                     </div>
                   )}
                 </>
-              ) : null}
+              ) : (
+                /* Fallback when shiftStats fails to load */
+                <>
+                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 flex items-start gap-2">
+                    <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+                    <div className="text-sm text-amber-800">
+                      <p className="font-semibold mb-1">Unable to load shift statistics</p>
+                      <p className="text-amber-700">You can still close the shift manually. Enter the actual cash amount below.</p>
+                    </div>
+                  </div>
+
+                  <div className="bg-gray-50 rounded-lg p-4 space-y-2">
+                    <div className="flex justify-between text-sm">
+                      <span className="text-gray-600">Shift Started:</span>
+                      <span className="text-gray-900 font-medium">{new Date(currentShift.opening_time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-gray-600">Opening Cash:</span>
+                      <span className="text-gray-900 font-medium">₹{Number(currentShift.opening_cash || 0).toLocaleString('en-IN')}</span>
+                    </div>
+                  </div>
+
+                  <div className="border border-gray-200 rounded-lg p-4 space-y-3">
+                    <div className="text-sm font-semibold text-gray-900">Manual Cash Entry</div>
+                    <div className="space-y-1">
+                      <label className="text-sm text-gray-600">Actual Closing Cash:</label>
+                      <input
+                        type="number"
+                        value={actualClosingCash}
+                        onChange={e => setActualClosingCash(e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-medium focus:border-amber-500 outline-none"
+                        placeholder="Enter actual cash amount"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-sm text-gray-600">Notes (optional):</label>
+                    <textarea
+                      value={shiftNotes}
+                      onChange={e => setShiftNotes(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:border-amber-500 outline-none resize-none"
+                      rows={2}
+                      placeholder="Any notes about this shift..."
+                    />
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="p-6 border-t border-gray-200 flex justify-end gap-3 flex-shrink-0">

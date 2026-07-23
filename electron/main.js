@@ -8,6 +8,8 @@ const { app, dialog } = require('electron')
 const fs = require('fs')
 const path = require('path')
 const os = require('os')
+
+let db = null
 const logPath = path.join(os.homedir(), 'samindra-debug.log')
 const log = (msg) => {
   const timestamp = new Date().toISOString()
@@ -59,7 +61,7 @@ app.commandLine.appendSwitch('in-process-gpu')
 // Now load everything else
 const { ipcMain, BrowserWindow, Menu } = require('electron')
 log('MAIN: electron modules required')
-const { initDb, closeDb } = require('../database/db');
+const { initDb, closeDb, getDbPath, discoverBackups, restoreFromBackup, resetDatabase } = require('../database/db');
 log('MAIN: db module required')
 const { registerLicenseHandlers } = require('./ipc/license');
 const { registerAuthHandlers } = require('./ipc/auth');
@@ -246,18 +248,224 @@ app.whenReady().then(async () => {
   log('APP: Starting initDb...')
   // Initialize database
   try {
-    await initDb()
+    const result = await initDb()
+    db = result.db
+    
+    // Show notification if database was auto-restored from backup
+    if (result.autoRestored) {
+      const { dialog } = require('electron')
+      dialog.showMessageBox({
+        type: 'warning',
+        title: 'Samindra POS — Database Restored',
+        message: 'Database Automatically Restored',
+        detail: 'Your database was corrupted and has been automatically restored from a backup. Your data should be intact. If you notice any issues, please contact support.',
+        buttons: ['OK']
+      })
+    }
+    
     console.log('APP: initDb completed successfully')
     log('APP: initDb completed successfully')
   } catch (e) {
     console.error('APP: initDb failed:', e)
     log('APP: initDb failed: ' + e.message)
-    dialog.showErrorBox(
-      'Samindra POS — Database Error',
-      `Failed to initialize database:\n\n${e.message}\n\nPlease check that the application has write permission to:\nC:\\Users\\[username]\\AppData\\Roaming\\samindra\\\n\nContact support if this issue persists.`
-    )
-    app.quit()
-    return
+
+    const dbPath = getDbPath()
+    const backups = discoverBackups(dbPath)
+
+    // Check if this is a migration error
+    const isMigrationError = e.message.includes('Migration') && e.message.includes('failed')
+
+    let message = ''
+    if (isMigrationError) {
+      // Parse migration error details
+      const migrationMatch = e.message.match(/Migration (\d+) \((.+?)\) failed: (.+)/)
+      if (migrationMatch) {
+        const migrationVersion = migrationMatch[1]
+        const migrationDescription = migrationMatch[2]
+        const migrationError = migrationMatch[3]
+
+        message = `Database Migration Failed\n\n`
+        message += `Migration Version: ${migrationVersion}\n`
+        message += `Migration Description: ${migrationDescription}\n`
+        message += `Error: ${migrationError}\n\n`
+        message += `The application attempted to roll back to the pre-upgrade backup.\n`
+        message += `If the rollback was successful, your data should be intact.\n\n`
+        message += `Pre-upgrade backups are located in:\n`
+        message += `- Documents/SamindraBackups/\n`
+        message += `- AppData/samindra/backups/auto/\n\n`
+        message += `If the issue persists, please contact support with the error details above.`
+      } else {
+        message = `Database Migration Failed:\n\n${e.message}\n\nPlease contact support with this error.`
+      }
+    } else {
+      // Generic database error
+      message = `Failed to initialize database:\n\n${e.message}\n\nDatabase path: ${dbPath}\n\n`
+      if (backups.length > 0) {
+        message += `Found ${backups.length} backup(s):\n\n`
+        backups.slice(0, 3).forEach((b, i) => {
+          const sizeMB = (b.size / (1024 * 1024)).toFixed(2)
+          message += `${i + 1}. ${b.name}\n`
+          message += `   Source: ${b.source}\n`
+          message += `   Date: ${b.modified}\n`
+          message += `   Size: ${sizeMB} MB\n\n`
+        })
+        if (backups.length > 3) {
+          message += `... and ${backups.length - 3} more backups\n\n`
+        }
+      } else {
+        message += `No backups found.\n\n`
+      }
+      message += `Choose an option below to recover your data.`
+    }
+
+    const response = dialog.showMessageBoxSync({
+      type: 'error',
+      title: isMigrationError ? 'Samindra POS — Migration Failed' : 'Samindra POS — Database Error',
+      message: isMigrationError ? 'Database Migration Failed' : 'Database Initialization Failed',
+      detail: message,
+      buttons: isMigrationError ? ['Quit'] : (backups.length > 0 ? ['Quit', 'Restore Latest Backup', 'Choose Backup'] : ['Quit', 'Start Fresh']),
+      defaultId: 0,
+      cancelId: 0
+    })
+
+    if (response === 1 && backups.length > 0) {
+      // Restore latest backup - show confirmation dialog first
+      const backup = backups[0]
+      const sizeMB = (backup.size / (1024 * 1024)).toFixed(2)
+      const confirmMessage = `You are about to restore your database from a backup.\n\nBackup Details:\n`
+        + `Name: ${backup.name}\n`
+        + `Source: ${backup.source}\n`
+        + `Date: ${backup.modified}\n`
+        + `Size: ${sizeMB} MB\n\n`
+        + `⚠️ WARNING: This will replace your current database.\n`
+        + `Your current database will be saved as a backup before restoring.\n\n`
+        + `Do you want to continue?`
+
+      const confirmResponse = dialog.showMessageBoxSync({
+        type: 'warning',
+        title: 'Confirm Backup Restore',
+        message: 'Restore Backup',
+        detail: confirmMessage,
+        buttons: ['Cancel', 'Restore'],
+        defaultId: 0,
+        cancelId: 0
+      })
+
+      if (confirmResponse === 1) {
+        try {
+          const result = restoreFromBackup(backup.path, dbPath)
+          dialog.showMessageBoxSync({
+            type: 'info',
+            title: 'Backup Restored',
+            message: 'Backup restored successfully',
+            detail: `Restored from: ${backup.name}\n\nPrevious database saved to: ${result.beforeRestorePath}\n\nPlease restart the application.`
+          })
+          app.quit()
+          return
+        } catch (restoreError) {
+          dialog.showErrorBox(
+            'Restore Failed',
+            `Failed to restore backup:\n\n${restoreError.message}`
+          )
+          app.quit()
+          return
+        }
+      } else {
+        app.quit()
+        return
+      }
+    } else if (response === 2 && backups.length > 0) {
+      // Show file picker to choose backup
+      const result = dialog.showOpenDialogSync({
+        title: 'Select Backup to Restore',
+        filters: [{ name: 'SQLite Database', extensions: ['db'] }],
+        properties: ['openFile']
+      })
+      if (result && result[0]) {
+        const selectedBackupPath = result[0]
+        const selectedBackupName = path.basename(selectedBackupPath)
+
+        // Get backup metadata
+        let backupSize = 0
+        let backupDate = 'Unknown'
+        try {
+          const stats = fs.statSync(selectedBackupPath)
+          backupSize = stats.size
+          backupDate = stats.mtime.toLocaleString()
+        } catch (e) {
+          console.error('Failed to get backup stats:', e.message)
+        }
+
+        const sizeMB = (backupSize / (1024 * 1024)).toFixed(2)
+        const confirmMessage = `You are about to restore your database from a backup.\n\nBackup Details:\n`
+          + `Name: ${selectedBackupName}\n`
+          + `Date: ${backupDate}\n`
+          + `Size: ${sizeMB} MB\n\n`
+          + `⚠️ WARNING: This will replace your current database.\n`
+          + `Your current database will be saved as a backup before restoring.\n\n`
+          + `Do you want to continue?`
+
+        const confirmResponse = dialog.showMessageBoxSync({
+          type: 'warning',
+          title: 'Confirm Backup Restore',
+          message: 'Restore Backup',
+          detail: confirmMessage,
+          buttons: ['Cancel', 'Restore'],
+          defaultId: 0,
+          cancelId: 0
+        })
+
+        if (confirmResponse === 1) {
+          try {
+            const restoreResult = restoreFromBackup(selectedBackupPath, dbPath)
+            dialog.showMessageBoxSync({
+              type: 'info',
+              title: 'Backup Restored',
+              message: 'Backup restored successfully',
+              detail: `Previous database saved to: ${restoreResult.beforeRestorePath}\n\nPlease restart the application.`
+            })
+            app.quit()
+            return
+          } catch (restoreError) {
+            dialog.showErrorBox(
+              'Restore Failed',
+              `Failed to restore backup:\n\n${restoreError.message}`
+            )
+            app.quit()
+            return
+          }
+        } else {
+          app.quit()
+          return
+        }
+      } else {
+        app.quit()
+        return
+      }
+    } else if (response === 1 && backups.length === 0) {
+      // Start fresh
+      try {
+        const resetResult = resetDatabase(dbPath)
+        dialog.showMessageBoxSync({
+          type: 'info',
+          title: 'Database Reset',
+          message: 'Database reset successfully',
+          detail: resetResult.resetPath ? `Previous database saved to: ${resetResult.resetPath}\n\nPlease restart the application.` : 'Please restart the application.'
+        })
+        app.quit()
+        return
+      } catch (resetError) {
+        dialog.showErrorBox(
+          'Reset Failed',
+          `Failed to reset database:\n\n${resetError.message}`
+        )
+        app.quit()
+        return
+      }
+    } else {
+      app.quit()
+      return
+    }
   }
 
   // Register all IPC handlers

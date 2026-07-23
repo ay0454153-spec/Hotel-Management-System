@@ -6,7 +6,13 @@ import { Button } from '../components/shared/Button'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { useToast } from '../components/Toast'
-import { formatDistanceToNow, parseISO, differenceInDays } from 'date-fns'
+import { formatDistanceToNow, parseISO, differenceInDays, isValid } from 'date-fns'
+
+function safeDate(value) {
+  if (!value) return null
+  const d = parseISO(value)
+  return isValid(d) ? d : null
+}
 import { EmptyState } from '../components/EmptyState'
 
 function fmtPrice(n, sym = '₹') { return `${sym}${Number(n || 0).toFixed(2)}` }
@@ -210,7 +216,8 @@ export function Khata() {
                 </button>
 
                 {filteredCustomers.map((c, idx) => {
-                  const days = c.oldest_bill ? differenceInDays(new Date(), parseISO(c.oldest_bill)) : 0
+                  const oldestDate = safeDate(c.oldest_bill)
+                  const days = oldestDate ? differenceInDays(new Date(), oldestDate) : 0
                   const agingColor = getAgingColor(days)
                   const agingLabel = getAgingLabel(days)
                   return (
@@ -271,7 +278,8 @@ export function Khata() {
                             .find(c => c.customer === customer.customer)
                             ?.bills?.filter(b => b.khata_status === 'pending')
                             .map(bill => {
-                              const days = bill.paid_at ? differenceInDays(new Date(), parseISO(bill.paid_at)) : 0
+                              const billPaidAt = safeDate(bill.paid_at)
+                              const days = billPaidAt ? differenceInDays(new Date(), billPaidAt) : 0
                               const agingColor = getAgingColor(days)
                               const agingLabel = getAgingLabel(days)
                               return (
@@ -296,7 +304,7 @@ export function Khata() {
                                       </div>
                                       <div className="text-xs text-gray-400 mt-1 flex items-center gap-1">
                                         <Clock className="w-3 h-3" />
-                                        {formatDistanceToNow(parseISO(bill.paid_at), { addSuffix: true })}
+                                        {billPaidAt ? formatDistanceToNow(billPaidAt, { addSuffix: true }) : 'Unknown date'}
                                       </div>
                                     </div>
                                     <div className="text-right ml-4">
@@ -405,7 +413,10 @@ export function Khata() {
                         </div>
                         <div className="text-xs text-gray-400 mt-1 flex items-center gap-1">
                           <Clock className="w-3 h-3" />
-                          {formatDistanceToNow(parseISO(bill.collected_at), { addSuffix: true })}
+                          {(() => {
+                            const collectedAt = safeDate(bill.collected_at)
+                            return collectedAt ? formatDistanceToNow(collectedAt, { addSuffix: true }) : 'Unknown date'
+                          })()}
                         </div>
                       </div>
                       <div className="text-right ml-4">

@@ -1,6 +1,8 @@
 // electron/ipc/shifts.js
-const { ipcMain } = require('electron');
-const { getDb, saveDb } = require('../../database/db');
+const { ipcMain, app } = require('electron');
+const { getDb, saveDb, getDbFilePath, isValidSQLiteDatabase, rotateBackups } = require('../../database/db');
+const fs = require('fs');
+const path = require('path');
 
 function registerShiftHandlers() {
   ipcMain.handle('shifts:getHistory', () => {
@@ -32,6 +34,10 @@ function registerShiftHandlers() {
     `);
     const shift = stmt.getAsObject();
     stmt.free();
+    // Check if shift actually exists (sql.js returns undefined fields when no rows)
+    if (!shift || !shift.id) {
+      return null;
+    }
     return shift;
   });
 
@@ -63,8 +69,45 @@ function registerShiftHandlers() {
       stmt.run([closed_by, closing_cash || 0, expected_closing_cash || 0, cash_variance || 0, shift_notes || '', id]);
       stmt.free();
       saveDb();
+      
+      // Auto-backup on shift close
+      try {
+        const dbPath = getDbFilePath();
+        const backupDir = path.join(app.getPath('userData'), 'backups', 'shifts');
+        if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
+        
+        // Validate database before backup
+        if (!isValidSQLiteDatabase(dbPath)) {
+          console.warn('Shift close backup skipped: database validation failed');
+        } else {
+          const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+          const tempPath = path.join(backupDir, `samindra-shift-${timestamp}.tmp`);
+          const finalPath = path.join(backupDir, `samindra-shift-${timestamp}.db`);
+          
+          // Atomic backup
+          fs.copyFileSync(dbPath, tempPath);
+          
+          // Validate temp backup
+          if (isValidSQLiteDatabase(tempPath)) {
+            fs.renameSync(tempPath, finalPath);
+            console.log('Shift close backup created:', finalPath);
+            
+            // Rotate backups (keep last 90)
+            rotateBackups(backupDir, 90, 'samindra-shift-');
+          } else {
+            fs.unlinkSync(tempPath);
+            console.warn('Shift close backup validation failed, temp file deleted');
+          }
+        }
+      } catch (backupError) {
+        console.warn('Shift close backup failed:', backupError.message);
+        // Don't fail shift close if backup fails
+      }
+      
       return { success: true };
-    } catch (e) { return { success: false, error: e.message }; }
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
   });
 
   ipcMain.handle('shifts:getById', (_, id) => {
