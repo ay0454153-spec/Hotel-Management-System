@@ -55,7 +55,7 @@ function SetupWizard({ onComplete, onSkip }) {
         await window.api.auth.setPin({ userId: res.user.id, pin: form.pin })
       }
       
-      toast.success('Setup complete! Welcome to Samindra.')
+      toast.success('Setup complete! Welcome to HotelBarDost.')
       onComplete(res.user)
     } catch (e) {
       toast.error(e.message)
@@ -75,7 +75,7 @@ function SetupWizard({ onComplete, onSkip }) {
               <UtensilsCrossed className="w-6 h-6 text-white" />
             </div>
             <div>
-              <div className="text-white font-extrabold text-lg">Samindra</div>
+              <div className="text-white font-extrabold text-lg">HotelBarDost</div>
               <div className="text-amber-100 text-xs">{t('setup.step1')}</div>
             </div>
           </div>
@@ -328,7 +328,7 @@ export function Login({ isSetup, onSkipSetup }) {
           <div className="w-14 h-14 bg-white/20 rounded-2xl flex items-center justify-center mx-auto mb-3">
             <UtensilsCrossed className="w-8 h-8 text-white" />
           </div>
-          <div className="text-white font-extrabold text-xl">Samindra</div>
+          <div className="text-white font-extrabold text-xl">HotelBarDost</div>
           <div className="text-amber-100 text-xs mt-1">{t('login.subtitle')}</div>
         </div>
 

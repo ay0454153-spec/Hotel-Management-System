@@ -1366,7 +1366,7 @@ export function TablesPOS() {
             color: '#6b7280',
             marginTop: '2px',
           }}>
-            Samindra Bar & Restaurant
+            HotelBarDost Bar & Restaurant
           </div>
         </div>
 

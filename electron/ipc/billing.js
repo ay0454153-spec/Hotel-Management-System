@@ -928,7 +928,7 @@ function registerBillingHandlers() {
       "SELECT value FROM settings WHERE key='restaurant_name'"
     );
     restaurantNameStmt.step();
-    const restaurantName = restaurantNameStmt.getAsObject()?.value || 'Samindra Bar & Restaurant';
+    const restaurantName = restaurantNameStmt.getAsObject()?.value || 'HotelBarDost Bar & Restaurant';
     restaurantNameStmt.free();
 
     const footerTextStmt = db.prepare(
@@ -1682,7 +1682,7 @@ ${bill.restaurant_logo
      </div>` : ''}
 <div class="center bold" style="font-size:14px;
   text-transform:uppercase;margin-bottom:4px">
-  ${bill.restaurant_name || 'Samindra Bar & Restaurant'}
+  ${bill.restaurant_name || 'HotelBarDost Bar & Restaurant'}
 </div>
 ${bill.restaurant_address
   ? `<div class="center" style="font-size:10px">

@@ -6,7 +6,7 @@
 
 ## 1. Pain points of the target customer
 
-### Before Samindra (manual / paper / Excel)
+### Before HotelBarDost (manual / paper / Excel)
 
 | # | Pain Point | Business Impact | Who feels it |
 |---|---|---|---|
@@ -22,9 +22,9 @@
 | P10 | Staff access control | Too much or too little access for staff | Owner |
 | P11 | Data loss risk | No backups, hard disk crash = total data loss | Owner |
 
-### After Samindra
+### After HotelBarDost
 
-| # | Pain Point | Samindra Solution |
+| # | Pain Point | HotelBarDost Solution |
 |---|---|---|
 | P1 | Manual bill calculation | Auto bill with itemized totals, GST, discount |
 | P2 | Manual peg-to-bottle math | Auto bottle-to-peg deduction on billing |
@@ -149,7 +149,7 @@
 
 ## 4. Decision criteria for buyers
 
-| Criteria | How Samindra scores |
+| Criteria | How HotelBarDost scores |
 |---|---|
 | Indian tax/excise fit | Strong |
 | Ease of setup | Strong (6-step wizard) |
@@ -184,7 +184,7 @@
 
 | Finding | Confidence |
 |---|---|
-| 11 pre-Samindra pain points | High (inferred from features) |
+| 11 pre-HotelBarDost pain points | High (inferred from features) |
 | 6 primary use cases | High |
 | 10 aspirational use cases | High (from gap analysis) |
 | Buyer decision criteria | High (inferred from product) |

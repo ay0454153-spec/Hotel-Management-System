@@ -56,7 +56,7 @@ export default function ContactSupport() {
           </button>
           <div>
             <h1 className="text-3xl font-bold text-gray-800">Contact Support</h1>
-            <p className="text-gray-600 mt-1">Get help with Samindra POS</p>
+            <p className="text-gray-600 mt-1">Get help with HotelBarDost POS</p>
           </div>
         </div>
 

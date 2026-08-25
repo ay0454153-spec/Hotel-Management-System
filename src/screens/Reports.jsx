@@ -65,7 +65,7 @@ export function Reports() {
     const blob = new Blob([csv], { type: 'text/csv' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
-    a.href = url; a.download = `samindra-${type}-${range.start}-${range.end}.csv`; a.click()
+    a.href = url; a.download = `hotelbardost-${type}-${range.start}-${range.end}.csv`; a.click()
     URL.revokeObjectURL(url)
     toast.success('CSV exported')
   }
@@ -77,7 +77,7 @@ export function Reports() {
   const handleShareText = () => {
     if (!eodData) return
     const d = eodData
-    const text = `SAMINDRA BAR - ${new Date(d.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+    const text = `HOTELBARDOST BAR - ${new Date(d.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
 Total Bills: ${d.totalSales.bill_count}
 Food: ₹${Number(d.totalSales.food_total).toLocaleString('en-IN')} | Liquor: ₹${Number(d.totalSales.liquor_total).toLocaleString('en-IN')}
 Total: ₹${Number(d.totalSales.grand_total).toLocaleString('en-IN')}

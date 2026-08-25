@@ -39,7 +39,7 @@ export function PinScreen() {
   const [showPasswordLogin, setShowPasswordLogin] = useState(false)
   const [shake, setShake] = useState(false)
 
-  const restaurantName = settings?.restaurant_name || 'Samindra POS'
+  const restaurantName = settings?.restaurant_name || 'HotelBarDost POS'
   const restaurantLogo = settings?.last_restaurant_logo || '🍷'
 
   useEffect(() => {
@@ -310,7 +310,7 @@ export function PinScreen() {
         <div className="max-w-4xl mx-auto flex items-center justify-between text-xs text-gray-500">
           <div className="flex items-center gap-2">
             <UtensilsCrossed className="w-4 h-4" />
-            <span className="font-semibold">Samindra POS</span>
+            <span className="font-semibold">HotelBarDost POS</span>
           </div>
           <span>v1.0.0</span>
         </div>

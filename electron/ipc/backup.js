@@ -87,7 +87,7 @@ function registerBackupHandlers() {
     const win = require('electron').BrowserWindow.fromWebContents(event.sender);
     const result = await dialog.showSaveDialog(win, {
       title: 'Export Database Backup',
-      defaultPath: `samindra-backup-${Date.now()}.db`,
+      defaultPath: `hotelbardost-backup-${Date.now()}.db`,
       filters: [{ name: 'SQLite Database', extensions: ['db'] }],
     });
     if (result.canceled) return { success: false, canceled: true };

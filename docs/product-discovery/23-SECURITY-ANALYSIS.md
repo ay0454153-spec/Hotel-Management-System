@@ -8,7 +8,7 @@
 
 ## 1. Security posture summary
 
-Samindra is a **local-first desktop application** with a **moderate security posture**. It uses standard Electron security practices (contextIsolation, no nodeIntegration) but disables sandbox and webSecurity for compatibility. Authentication and authorization are enforced primarily at the UI layer, not at the IPC handler layer.
+HotelBarDost is a **local-first desktop application** with a **moderate security posture**. It uses standard Electron security practices (contextIsolation, no nodeIntegration) but disables sandbox and webSecurity for compatibility. Authentication and authorization are enforced primarily at the UI layer, not at the IPC handler layer.
 
 ---
 

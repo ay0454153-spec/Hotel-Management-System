@@ -1,8 +1,8 @@
-# Samindra POS - User Guide
+# HotelBarDost POS - User Guide
 
 **Version:** 1.0.0  
 **Company:** Mentark Tech Private Limited  
-**Support:** 9307614309 (Ravi Chavan) | 9 AM - 10 PM  
+**Support:** 8421470722 (HotelBarDost) | 9 AM - 10 PM  
 **License:** Custom license with annual maintenance ₹4,000 INR
 
 ---
@@ -32,9 +32,9 @@
 
 ## 1. Introduction
 
-### What is Samindra POS?
+### What is HotelBarDost POS?
 
-Samindra POS is a comprehensive bar and restaurant management system designed for:
+HotelBarDost POS is a comprehensive bar and restaurant management system designed for:
 - Table-based order management
 - Kitchen and bar order tracking
 - Inventory management
@@ -54,7 +54,7 @@ This guide is for:
 
 ### User Roles
 
-Samindra POS has 5 user roles:
+HotelBarDost POS has 5 user roles:
 
 1. **Owner** - Full access to all features
 2. **Manager** - Access to all features except user deletion
@@ -92,7 +92,7 @@ Samindra POS has 5 user roles:
 2. System automatically logs you in
 
 **Forgot Password:**
-- Contact support at 9307614309
+- Contact support at 8421470722
 - Owner can reset password in Users screen
 
 ### Session Management
@@ -113,7 +113,7 @@ Samindra POS has 5 user roles:
 
 ### Setup Wizard
 
-If this is your first time using Samindra POS, the Setup Wizard will appear:
+If this is your first time using HotelBarDost POS, the Setup Wizard will appear:
 
 **Step 1: Welcome**
 - Click "Get Started"
@@ -933,7 +933,7 @@ Click "Users" in the sidebar
 
 ### Overview
 
-Settings screen allows you to configure Samindra POS.
+Settings screen allows you to configure HotelBarDost POS.
 
 ### Access
 
@@ -1083,7 +1083,7 @@ Click "Excise Register" in the sidebar
 ### Common Issues
 
 **Login Issues**
-- **Forgot Password:** Contact support at 9307614309
+- **Forgot Password:** Contact support at 8421470722
 - **PIN Not Working:** Use email/password login, then reset PIN
 
 **Database Issues**
@@ -1119,7 +1119,7 @@ Click "Excise Register" in the sidebar
 ### Getting Help
 
 **Contact Support:**
-- Phone: 9307614309 (Ravi Chavan)
+- Phone: 8421470722 (HotelBarDost)
 - Support Hours: 9 AM - 10 PM
 - Company: Mentark Tech Private Limited
 
@@ -1139,11 +1139,11 @@ Click "Excise Register" in the sidebar
 
 ## Support Information
 
-**Contact:** 9307614309 (Ravi Chavan)  
+**Contact:** 8421470722 (HotelBarDost)  
 **Support Hours:** 9 AM - 10 PM  
 **Company:** Mentark Tech Private Limited  
 **License:** Custom license with annual maintenance ₹4,000 INR
 
 ---
 
-*This guide covers all features of Samindra POS. For installation and setup, refer to the Installation Guide and Quick Start Guide.*
+*This guide covers all features of HotelBarDost POS. For installation and setup, refer to the Installation Guide and Quick Start Guide.*

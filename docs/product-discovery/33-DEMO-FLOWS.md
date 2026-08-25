@@ -278,7 +278,7 @@ Demo flows should be **short (3-5 minutes each)**, **end-to-end**, and **show bu
 
 After demo, provide:
 1. 2-day trial installation
-2. Support contact card: Ravi Chavan, 9307614309
+2. Support contact card: HotelBarDost, 8421470722
 3. Quick Start Guide
 4. Pricing sheet (₹4,000/year maintenance)
 

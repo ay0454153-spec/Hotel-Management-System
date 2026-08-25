@@ -1,8 +1,8 @@
-# Samindra POS - Installation Guide
+# HotelBarDost POS - Installation Guide
 
 **Version:** 1.0.0  
 **Company:** Mentark Tech Private Limited  
-**Support:** 9307614309 (Ravi Chavan) | 9 AM - 10 PM
+**Support:** 8421470722 (HotelBarDost) | 9 AM - 10 PM
 
 ---
 
@@ -12,7 +12,7 @@
 - Windows 10 (64-bit) or later
 - Windows 11 (64-bit) or later
 
-**Note:** Samindra POS is not compatible with macOS or Linux.
+**Note:** HotelBarDost POS is not compatible with macOS or Linux.
 
 ### Hardware Requirements
 
@@ -51,13 +51,13 @@
 
 ### Step 1: Download Installer
 
-1. Contact support at 9307614309 to receive the installer
-2. Download the installer file: `Samindra Setup 1.0.0.exe`
+1. Contact support at 8421470722 to receive the installer
+2. Download the installer file: `HotelBarDost Setup 1.0.0.exe`
 3. Save the file to your desktop or downloads folder
 
 ### Step 2: Run Installer
 
-1. Double-click `Samindra Setup 1.0.0.exe`
+1. Double-click `HotelBarDost Setup 1.0.0.exe`
 2. If Windows SmartScreen appears, click "More info" then "Run anyway"
 3. Click "Next" to begin installation
 
@@ -69,7 +69,7 @@
 
 ### Step 4: Select Start Menu Folder
 
-1. Default: "Samindra"
+1. Default: "HotelBarDost"
 2. Click "Next" to continue
 
 ### Step 5: Create Desktop Shortcut
@@ -81,7 +81,7 @@
 
 1. Click "Install" to begin installation
 2. Wait for installation to complete (approximately 2-3 minutes)
-3. Click "Finish" to launch Samindra POS
+3. Click "Finish" to launch HotelBarDost POS
 
 ---
 
@@ -89,7 +89,7 @@
 
 ### Setup Wizard
 
-When you first launch Samindra POS, the Setup Wizard will appear automatically.
+When you first launch HotelBarDost POS, the Setup Wizard will appear automatically.
 
 #### Welcome Screen
 - Click "Get Started" to begin
@@ -123,7 +123,7 @@ When you first launch Samindra POS, the Setup Wizard will appear automatically.
 #### Completion
 - Review your settings
 - Click "Complete Setup"
-- Samindra POS will initialize and load the dashboard
+- HotelBarDost POS will initialize and load the dashboard
 
 ---
 
@@ -153,7 +153,7 @@ When you first launch Samindra POS, the Setup Wizard will appear automatically.
 
 ## Database Location
 
-Samindra POS uses SQLite database stored locally:
+HotelBarDost POS uses SQLite database stored locally:
 
 **Database Path:**
 ```
@@ -172,7 +172,7 @@ C:\Users\[YourName]\AppData\Local\samindra\samindra.db
 ### Step 1: Uninstall Application
 
 1. Go to Control Panel > Programs and Features
-2. Find "Samindra" in the list
+2. Find "HotelBarDost" in the list
 3. Right-click and select "Uninstall"
 4. Follow the uninstall wizard
 
@@ -207,12 +207,12 @@ C:\Users\[YourName]\AppData\Local\samindra\samindra.db
 **Issue:** Application crashes on startup
 - **Solution:** Check Windows Event Viewer for error logs
 - **Solution:** Reinstall the application
-- **Solution:** Contact support at 9307614309
+- **Solution:** Contact support at 8421470722
 
 **Issue:** Database initialization fails
 - **Solution:** Ensure write permissions to AppData folder
 - **Solution:** Delete database file and restart (will recreate)
-- **Solution:** Contact support at 9307614309
+- **Solution:** Contact support at 8421470722
 
 ### Performance Issues
 
@@ -224,13 +224,13 @@ C:\Users\[YourName]\AppData\Local\samindra\samindra.db
 **Issue:** Application freezes
 - **Solution:** Restart the application
 - **Solution:** Check for Windows updates
-- **Solution:** Contact support at 9307614309
+- **Solution:** Contact support at 8421470722
 
 ---
 
 ## Network Configuration
 
-**Note:** Samindra POS currently runs as a single-terminal application.
+**Note:** HotelBarDost POS currently runs as a single-terminal application.
 
 **Current Status:**
 - No network configuration required
@@ -271,7 +271,7 @@ C:\Users\[YourName]\AppData\Local\samindra\samindra.db
 **Annual Maintenance:** ₹4,000 INR
 
 **Activation Process:**
-1. Contact support at 9307614309
+1. Contact support at 8421470722
 2. Provide your restaurant details
 3. Receive license key
 4. Enter license key in Settings (feature to be implemented)
@@ -282,7 +282,7 @@ C:\Users\[YourName]\AppData\Local\samindra\samindra.db
 
 ## Support
 
-**Contact:** 9307614309 (Ravi Chavan)  
+**Contact:** 8421470722 (HotelBarDost)  
 **Support Hours:** 9 AM - 10 PM  
 **Company:** Mentark Tech Private Limited
 

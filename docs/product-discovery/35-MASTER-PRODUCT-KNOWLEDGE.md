@@ -1,6 +1,6 @@
 # 35 — MASTER PRODUCT KNOWLEDGE
 
-**Product:** Samindra Bar & Restaurant Management System / Samindra POS
+**Product:** HotelBarDost Bar & Restaurant Management System / HotelBarDost POS
 **Version:** 1.0.0
 **Company:** Mentark Tech Private Limited
 **Document date:** 2026-08-14
@@ -12,14 +12,14 @@
 
 | Attribute | Verified value | Source |
 |---|---|---|
-| Product name | Samindra Bar & Restaurant Management System / Samindra POS | `package.json` |
-| App name | Samindra | `package.json` |
+| Product name | HotelBarDost Bar & Restaurant Management System / HotelBarDost POS | `package.json` |
+| App name | HotelBarDost | `package.json` |
 | Version | 1.0.0 | `package.json` |
 | Company | Mentark Tech Private Limited | `electron/ipc/help.js:23` |
-| Support contact | Ravi Chavan | `electron/ipc/help.js` |
-| Phone/WhatsApp | 9307614309 | `electron/ipc/help.js:30-39` |
+| Support contact | HotelBarDost | `electron/ipc/help.js` |
+| Phone/WhatsApp | 8421470722 | `electron/ipc/help.js:30-39` |
 | Support hours | 9 AM - 10 PM | `electron/ipc/help.js` |
-| Email | support@mentarktech.com | `electron/ipc/help.js` |
+| Email | hotelbardost@gmail.com | `electron/ipc/help.js` |
 | Platform | Windows desktop (Electron) | `package.json`, `electron/main.js` |
 | License | Perpetual, machine-bound | `electron/ipc/license.js`, `machineId.js` |
 | Annual maintenance | **₹4,000 INR** | `help.js:23`, `ADMIN_GUIDE.md`, `INSTALLATION_GUIDE.md` |
@@ -31,7 +31,7 @@
 
 ## 2. One-sentence positioning
 
-**Samindra is an offline-first Windows desktop POS for Indian bars and restaurants that automates billing, peg-to-bottle liquor stock, GST/excise, Khata credit, and cash reconciliation.**
+**HotelBarDost is an offline-first Windows desktop POS for Indian bars and restaurants that automates billing, peg-to-bottle liquor stock, GST/excise, Khata credit, and cash reconciliation.**
 
 ---
 
@@ -141,16 +141,16 @@
 | Annual maintenance | **₹4,000 INR** |
 | Trial | 2 days full-featured |
 | License | Machine-bound, one-time activation (contact support) |
-| Support | Phone/WhatsApp 9307614309, 9 AM - 10 PM |
-| Support email | support@mentarktech.com |
+| Support | Phone/WhatsApp 8421470722, 9 AM - 10 PM |
+| Support email | hotelbardost@gmail.com |
 
 ---
 
 ## 10. Support & contact
 
-- **Phone/WhatsApp:** 9307614309
-- **Email:** support@mentarktech.com
-- **Contact:** Ravi Chavan
+- **Phone/WhatsApp:** 8421470722
+- **Email:** hotelbardost@gmail.com
+- **Contact:** HotelBarDost
 - **Hours:** 9 AM - 10 PM
 - **Company:** Mentark Tech Private Limited
 

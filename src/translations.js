@@ -61,7 +61,7 @@ export const translations = {
     },
     // Login
     login: {
-      title: 'Samindra POS',
+      title: 'HotelBarDost POS',
       subtitle: 'Bar & Restaurant Management',
       email: 'Email',
       password: 'Password',
@@ -103,7 +103,7 @@ export const translations = {
       pinSkip: 'Skip this step if you prefer to use only your password for login.',
       pinMatch: 'PINs do not match',
       pinInvalid: 'PIN must be exactly 4 digits',
-      restaurantNamePlaceholder: 'Samindra Bar & Restaurant',
+      restaurantNamePlaceholder: 'HotelBarDost Bar & Restaurant',
       addressPlaceholder: '123 Main St, City',
       phonePlaceholder: '+91 98765 43210',
       emailPlaceholder: 'info@restaurant.in',
@@ -687,7 +687,7 @@ export const translations = {
     },
     // Login
     login: {
-      title: 'समिंद्र पीओएस',
+      title: 'होटेलबारडोस्ट पीओएस',
       subtitle: 'बार आणि रेस्टॉरंट व्यवस्थापन',
       email: 'ईमेल',
       password: 'पासवर्ड',
@@ -729,7 +729,7 @@ export const translations = {
       pinSkip: 'जर आपण फक्त पासवर्ड वापरून लॉग इन करू इच्छित असाल तर हे चरण वगळा.',
       pinMatch: 'पीएन जुळत नाहीत',
       pinInvalid: 'पीएन नक्की 4 अंकांचा असावा',
-      restaurantNamePlaceholder: 'समिंद्र बार आणि रेस्टॉरंट',
+      restaurantNamePlaceholder: 'होटेलबारडोस्ट बार आणि रेस्टॉरंट',
       addressPlaceholder: '१२३ मुख्य स्ट्रीट, शहर',
       phonePlaceholder: '+९१ ९८७६५ ४३२१०',
       emailPlaceholder: 'info@restaurant.in',

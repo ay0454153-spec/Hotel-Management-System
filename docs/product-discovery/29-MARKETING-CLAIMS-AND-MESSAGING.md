@@ -11,7 +11,7 @@
 These claims can be used on the website, brochures, ads, and sales decks.
 
 ### Core positioning
-- **"Samindra is a Windows desktop POS and operations system for Indian bars, restaurants, and bar-restaurants."**
+- **"HotelBarDost is a Windows desktop POS and operations system for Indian bars, restaurants, and bar-restaurants."**
 - **"Built in India, for India — with GST, liquor excise, peg billing, and Khata built in."**
 - **"Works completely offline — no internet, no cloud, no subscriptions."**
 
@@ -100,7 +100,7 @@ These must NOT appear in marketing materials.
 - Hero: "India's offline POS for bars & restaurants"
 - 3 benefits: Fast billing, excise compliance, no internet
 - Social proof: trusted by X venues (if available)
-- CTA: "Start 2-day free trial" / "Call 9307614309"
+- CTA: "Start 2-day free trial" / "Call 8421470722"
 
 ### Features page
 - POS & Billing
@@ -115,7 +115,7 @@ These must NOT appear in marketing materials.
 - ₹4,000/year maintenance
 - One-time activation (contact support)
 - 2-day trial
-- Phone/WhatsApp: 9307614309
+- Phone/WhatsApp: 8421470722
 
 ### Industries / Use cases
 - Bars
@@ -123,7 +123,7 @@ These must NOT appear in marketing materials.
 - Bar & restaurants
 - Pubs
 
-### Why Samindra
+### Why HotelBarDost
 - India-specific
 - Offline
 - Affordable
@@ -169,7 +169,7 @@ These must NOT appear in marketing materials.
 
 1. **Slide 1:** Title + tagline
 2. **Slide 2:** The problem (manual billing, excise, stock)
-3. **Slide 3:** The solution (Samindra overview)
+3. **Slide 3:** The solution (HotelBarDost overview)
 4. **Slide 4:** Key features (5-6 bullets)
 5. **Slide 5:** Who it’s for (target customer)
 6. **Slide 6:** How it works (POS workflow)
@@ -179,32 +179,32 @@ These must NOT appear in marketing materials.
 10. **Slide 10:** Data safety (backups)
 11. **Slide 11:** Pricing (₹4,000/year, trial)
 12. **Slide 12:** Support (phone/WhatsApp/email)
-13. **Slide 13:** CTA (call 9307614309)
+13. **Slide 13:** CTA (call 8421470722)
 
 ---
 
 ## 7. Customer-facing FAQ
 
-### Q: Does Samindra need internet?
-A: No. Samindra runs completely offline on your Windows PC.
+### Q: Does HotelBarDost need internet?
+A: No. HotelBarDost runs completely offline on your Windows PC.
 
 ### Q: Can I use it on multiple computers?
-A: Samindra is designed for one computer per outlet. Each activation is machine-bound.
+A: HotelBarDost is designed for one computer per outlet. Each activation is machine-bound.
 
 ### Q: Does it work on Mac?
-A: No. Samindra is Windows-only.
+A: No. HotelBarDost is Windows-only.
 
 ### Q: How much is the annual maintenance?
 A: ₹4,000 INR per year. Activation cost is quoted by support.
 
 ### Q: Can I print kitchen/bar tickets?
-A: Currently, Samindra shows kitchen and bar order history. Live KOT/bar ticket printing is not yet available.
+A: Currently, HotelBarDost shows kitchen and bar order history. Live KOT/bar ticket printing is not yet available.
 
 ### Q: Is the excise register legally valid?
-A: Samindra generates FLR 1/A and FLR-4 style excise registers. You should verify the output matches your state excise department's current template.
+A: HotelBarDost generates FLR 1/A and FLR-4 style excise registers. You should verify the output matches your state excise department's current template.
 
 ### Q: What happens if my PC crashes?
-A: Samindra creates automatic backups in two locations and can auto-restore from a valid backup when you reinstall.
+A: HotelBarDost creates automatic backups in two locations and can auto-restore from a valid backup when you reinstall.
 
 ### Q: Is there a trial?
 A: Yes, 2 days full-featured trial.

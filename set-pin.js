@@ -8,10 +8,10 @@ initSqlJs().then(SQL => {
   const fileBuffer = fs.readFileSync(dbPath);
   const db = new SQL.Database(fileBuffer);
 
-  console.log('Setting PIN to 1122 for user cravi4655@gmail.com...');
+  console.log('Setting PIN to 1122 for user hotelbardost@gmail.com...');
   
   const stmt = db.prepare('UPDATE users SET pin=? WHERE email=?');
-  stmt.run(['1122', 'cravi4655@gmail.com']);
+  stmt.run(['1122', 'hotelbardost@gmail.com']);
   stmt.free();
 
   const data = db.export();

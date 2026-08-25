@@ -253,7 +253,7 @@ Return result → IPC → React state update → UI re-render
 ```json
 "build": {
   "appId": "samindra",
-  "productName": "Samindra",
+  "productName": "HotelBarDost",
   "directories": { "output": "dist-electron" },
   "files": ["dist/**/*", "electron/**/*", "database/**/*", "docs/**/*"],
   "win": {

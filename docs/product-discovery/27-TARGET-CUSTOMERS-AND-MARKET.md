@@ -83,7 +83,7 @@
   - No visibility of what's been ordered
 - **What they want:**
   - Clear list of ordered food items
-- **Limitation:** Samindra shows kitchen order **history**, not a live KOT queue
+- **Limitation:** HotelBarDost shows kitchen order **history**, not a live KOT queue
 
 ### Persona 5: The Bartender
 - **Who:** Prepares drinks at the bar counter
@@ -94,11 +94,11 @@
 - **What they want:**
   - Peg calculator
   - Counter stock visibility
-- **Limitation:** Samindra shows bar order **history**, not a live bar ticket queue
+- **Limitation:** HotelBarDost shows bar order **history**, not a live bar ticket queue
 
 ---
 
-## 3. Why customers choose Samindra
+## 3. Why customers choose HotelBarDost
 
 ### Functional fit
 1. **Peg-size billing** — most generic POS systems don't handle Indian peg measurements
@@ -123,7 +123,7 @@
 
 ---
 
-## 4. Why customers might NOT choose Samindra
+## 4. Why customers might NOT choose HotelBarDost
 
 ### Functional gaps
 1. **No live KOT/bar queue** — kitchens needing display system will look elsewhere
@@ -183,8 +183,8 @@
 - **Excel sheets** — semi-manual
 - **Generic POS** (Tally, etc.) — not bar-restaurant specific
 
-### Samindra differentiation
-| Factor | Samindra | Cloud competitors |
+### HotelBarDost differentiation
+| Factor | HotelBarDost | Cloud competitors |
 |---|---|---|
 | Deployment | Offline desktop | Cloud/web |
 | Pricing | ₹4,000/year | ₹500-2000/month |
@@ -202,7 +202,7 @@
 
 ### Awareness
 - Word of mouth (other bar owners)
-- Support contact (Ravi Chavan: 9307614309)
+- Support contact (HotelBarDost: 8421470722)
 - Local advertising (if any — not found in repo)
 
 ### Evaluation
@@ -223,9 +223,9 @@
 - Start billing
 
 ### Support
-- Phone: 9307614309 (Ravi Chavan)
-- WhatsApp: 9307614309
-- Email: support@mentarktech.com
+- Phone: 8421470722 (HotelBarDost)
+- WhatsApp: 8421470722
+- Email: hotelbardost@gmail.com
 - Hours: 9 AM - 10 PM
 - Annual maintenance: ₹4,000
 

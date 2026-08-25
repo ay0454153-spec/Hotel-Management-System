@@ -9,7 +9,7 @@ initSqlJs().then(SQL => {
   const db = new SQL.Database(fileBuffer);
 
   const stmt = db.prepare('SELECT id, name, email, pin FROM users WHERE email=?');
-  stmt.bind(['cravi4655@gmail.com']);
+  stmt.bind(['hotelbardost@gmail.com']);
   if (stmt.step()) {
     const user = stmt.getAsObject();
     console.log('User:', user);

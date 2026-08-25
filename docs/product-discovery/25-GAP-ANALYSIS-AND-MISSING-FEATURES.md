@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-This document catalogs features that are **NOT FOUND** in the Samindra codebase. Each entry has been verified by:
+This document catalogs features that are **NOT FOUND** in the HotelBarDost codebase. Each entry has been verified by:
 - Direct reading of relevant source files
 - Grep/search for related terms
 - Second-pass scan for hidden routes, handlers, exports

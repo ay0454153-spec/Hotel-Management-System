@@ -8,7 +8,7 @@
 
 ## Module map
 
-Samindra is organised into **16 functional modules**, grouped in the sidebar under 4 sections.
+HotelBarDost is organised into **16 functional modules**, grouped in the sidebar under 4 sections.
 
 | # | Module | Route | Screen file | IPC module | Primary roles |
 |---|---|---|---|---|---|
@@ -262,7 +262,7 @@ Plus non-routed screens: `Login.jsx`, `PinScreen.jsx`, `Activation.jsx`, and the
 
 **Purpose:** Contact support.
 
-**Info displayed:** Mentark Tech Private Limited, phone 9307614309 (Ravi Chavan), 9 AM–10 PM, email support@mentarktech.com, WhatsApp 9307614309.
+**Info displayed:** Mentark Tech Private Limited, phone 8421470722 (HotelBarDost), 9 AM–10 PM, email hotelbardost@gmail.com, WhatsApp 8421470722.
 
 **Actions:** Call, Chat (WhatsApp), Email.
 

@@ -109,7 +109,7 @@ export function Activation({ onActivated }) {
               fontWeight: '800',
               color: '#111827',
             }}>
-              Samindra POS
+              HotelBarDost POS
             </div>
             <div style={{
               fontSize: '13px',
@@ -175,9 +175,9 @@ export function Activation({ onActivated }) {
               color: '#991b1b',
               lineHeight: '1.5',
             }}>
-              Contact Karan on WhatsApp to get
+              Contact HotelBarDost on WhatsApp to get
               your activation key and continue
-              using Samindra POS.
+              using HotelBarDost POS.
             </div>
           </div>
         )}
@@ -246,7 +246,7 @@ export function Activation({ onActivated }) {
             color: '#9ca3af',
             marginTop: '5px',
           }}>
-            Send this to Karan via WhatsApp
+            Send this to HotelBarDost via WhatsApp
             to get your activation key
           </div>
         </div>
@@ -363,11 +363,11 @@ export function Activation({ onActivated }) {
           textAlign: 'center',
           lineHeight: '1.7',
         }}>
-          Samindra Bar & Restaurant Management System
+          HotelBarDost Bar & Restaurant Management System
           <br />
           Licensed Software · Unauthorized use prohibited
           <br />
-          Contact Karan: 9307614309
+          Contact HotelBarDost: 8421470722
         </div>
       </div>
     </div>

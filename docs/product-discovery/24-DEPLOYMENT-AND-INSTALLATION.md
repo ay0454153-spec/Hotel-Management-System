@@ -28,15 +28,15 @@
 ### Method 1: NSIS Installer (primary)
 > Source: `package.json:41-77`
 
-**File:** `Samindra Setup 1.0.0.exe` (output of `electron-builder`)
+**File:** `HotelBarDost Setup 1.0.0.exe` (output of `electron-builder`)
 
 **Process:**
 1. Download installer from support
-2. Run `Samindra Setup 1.0.0.exe`
+2. Run `HotelBarDost Setup 1.0.0.exe`
 3. NSIS wizard:
    - Welcome screen
    - License agreement
-   - Installation directory (default: `C:\Program Files\Samindra`)
+   - Installation directory (default: `C:\Program Files\HotelBarDost`)
    - Install
    - Complete
 4. Desktop shortcut created
@@ -83,8 +83,8 @@
 
 ### Installed files
 ```
-C:\Program Files\Samindra\ (or chosen directory)
-├── Samindra.exe                    # Main executable
+C:\Program Files\HotelBarDost\ (or chosen directory)
+├── HotelBarDost.exe                    # Main executable
 ├── resources/
 │   ├── app.asar                    # Packed app code
 │   └── app.asar.unpacked/
@@ -136,7 +136,7 @@ npm run dev
 ```bash
 npm run build
 # 1. vite build → dist/
-# 2. electron-builder → dist-electron/Samindra Setup 1.0.0.exe
+# 2. electron-builder → dist-electron/HotelBarDost Setup 1.0.0.exe
 ```
 
 ### Build output
@@ -172,9 +172,9 @@ npm run build
 ## 7. Uninstall
 
 ### Process
-- Windows Add/Remove Programs → Samindra → Uninstall
+- Windows Add/Remove Programs → HotelBarDost → Uninstall
 - NSIS uninstaller removes:
-  - `C:\Program Files\Samindra\` (install directory)
+  - `C:\Program Files\HotelBarDost\` (install directory)
   - Desktop shortcut
   - Start menu entry
 
@@ -208,18 +208,18 @@ npm run build
    - Auto-restore from backups (built-in)
    - If auto-restore fails: manual restore from Documents/SamindraBackups
 2. Computer crash:
-   - Install Samindra on new computer
+   - Install HotelBarDost on new computer
    - Copy backup from `Documents\SamindraBackups\` (or USB export)
    - Restore via Backup screen
 3. Uninstall accident:
-   - Reinstall Samindra
+   - Reinstall HotelBarDost
    - DB in AppData preserved → app loads with data
 
 ---
 
 ## 9. Multi-terminal deployment
 
-**NOT SUPPORTED.** Samindra is single-terminal only:
+**NOT SUPPORTED.** HotelBarDost is single-terminal only:
 - Single-instance lock prevents multiple app instances
 - DB is local file (no network database)
 - No sync mechanism

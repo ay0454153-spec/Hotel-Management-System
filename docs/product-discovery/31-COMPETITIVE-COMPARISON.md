@@ -1,6 +1,6 @@
 # 31 — Competitive Comparison
 
-**Confidence:** Medium-High (Samindra data verified; competitor data based on general market knowledge)
+**Confidence:** Medium-High (HotelBarDost data verified; competitor data based on general market knowledge)
 
 > Source: `02-COMPLETE-FEATURE-INVENTORY.md`, `25-GAP-ANALYSIS-AND-MISSING-FEATURES.md`, `26-PRODUCT-STRENGTHS.md`, `27-TARGET-CUSTOMERS-AND-MARKET.md`
 
@@ -27,7 +27,7 @@
 
 ## 2. Feature comparison matrix
 
-| Capability | Samindra | Petpooja/SlickPOS | TallyPrime | Manual |
+| Capability | HotelBarDost | Petpooja/SlickPOS | TallyPrime | Manual |
 |---|---|---|---|---|
 | **Deployment** | Windows desktop, offline | Cloud/browser, needs internet | Windows desktop, offline | Paper |
 | **Pricing model** | Perpetual + ₹4,000/year | Subscription/month | Perpetual + AMC | Free (labor) |
@@ -46,15 +46,15 @@
 | **Cloud backup** | No | Yes | No (local) | No |
 | **Reports** | Strong | Strong | Strong | None |
 | **Setup time** | 10 min | 1-2 days | 1-2 days | Ongoing |
-| **Support** | Phone/WhatsApp 9307614309 | Phone/email | Phone/email | None |
+| **Support** | Phone/WhatsApp 8421470722 | Phone/email | Phone/email | None |
 
-**Note:** Competitor data is approximate and should be verified before publishing. The Samindra column is verified.
+**Note:** Competitor data is approximate and should be verified before publishing. The HotelBarDost column is verified.
 
 ---
 
-## 3. When Samindra wins
+## 3. When HotelBarDost wins
 
-| Customer situation | Why Samindra is better |
+| Customer situation | Why HotelBarDost is better |
 |---|---|
 | No reliable internet | Offline operation; cloud POS fails |
 | Small single-counter bar/restaurant | Affordable; no multi-terminal overhead |
@@ -89,11 +89,11 @@
 
 **Who:** Need offline, affordable POS with Indian tax/excise, peg billing, and Khata.
 
-**Samindra is:** A Windows desktop POS and operations system.
+**HotelBarDost is:** A Windows desktop POS and operations system.
 
 **That:** Automates billing, liquor stock, excise registers, and Khata without requiring internet.
 
-**Unlike:** Cloud subscription POS, Samindra is one-time activated with ₹4,000/year maintenance, keeps data local, and is built for Indian peg-and-excise workflows.
+**Unlike:** Cloud subscription POS, HotelBarDost is one-time activated with ₹4,000/year maintenance, keeps data local, and is built for Indian peg-and-excise workflows.
 
 ---
 
@@ -101,7 +101,7 @@
 
 ### vs. Petpooja (cloud POS)
 
-**Samindra strengths:**
+**HotelBarDost strengths:**
 - No internet needed
 - No per-bill transaction fees
 - One-time + low annual cost
@@ -109,7 +109,7 @@
 - Peg billing built-in
 - Data stays on-premises
 
-**Samindra weaknesses:**
+**HotelBarDost weaknesses:**
 - No multi-terminal
 - No mobile app
 - No online ordering
@@ -117,27 +117,27 @@
 - No live KOT display
 
 **Best response when prospect prefers cloud:**
-"If you have multiple counters, online orders, and need remote access, a cloud POS may fit. If you have one counter, unreliable internet, and want low-cost ownership, Samindra is purpose-built for that."
+"If you have multiple counters, online orders, and need remote access, a cloud POS may fit. If you have one counter, unreliable internet, and want low-cost ownership, HotelBarDost is purpose-built for that."
 
 ### vs. TallyPrime
 
-**Samindra strengths:**
+**HotelBarDost strengths:**
 - Built for bar/restaurant workflow (tables, pegs, KOT, excise)
 - Faster setup (10 minutes vs days)
 - FLR 1/A + FLR-4 templates
 - Khata partial collection
 
-**Samindra weaknesses:**
+**HotelBarDost weaknesses:**
 - No accounting beyond POS
 - No payroll, GST return filing
 - No multi-company
 
 **Best response:**
-"Tally is an accounting tool you can configure for billing. Samindra is a POS built for your bar or restaurant. Use both: Samindra for operations, Tally for accounting."
+"Tally is an accounting tool you can configure for billing. HotelBarDost is a POS built for your bar or restaurant. Use both: HotelBarDost for operations, Tally for accounting."
 
 ### vs. Manual
 
-**Samindra strengths:**
+**HotelBarDost strengths:**
 - Automated GST/excise math
 - No manual peg-to-bottle calculation
 - One-click excise reports
@@ -165,7 +165,7 @@ Before publishing any comparison page:
 
 | Finding | Confidence |
 |---|---|
-| Samindra feature column | High |
+| HotelBarDost feature column | High |
 | Competitor columns | Medium (general market knowledge) |
 | Win/loss scenarios | High (inferred) |
 | Positioning statement | High |

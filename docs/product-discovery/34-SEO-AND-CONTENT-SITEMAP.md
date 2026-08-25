@@ -25,7 +25,7 @@ Homepage
 │   ├── Bar & Restaurants
 │   └── Pubs & Lounges
 ├── Pricing
-├── Why Samindra
+├── Why HotelBarDost
 │   ├── Offline POS
 │   ├── Made for India
 │   ├── Affordable
@@ -43,9 +43,9 @@ Homepage
 │   └── 2-Day Free Trial
 ├── About
 ├── Contact
-│   ├── Call 9307614309
-│   ├── WhatsApp 9307614309
-│   └── Email support@mentarktech.com
+│   ├── Call 8421470722
+│   ├── WhatsApp 8421470722
+│   └── Email hotelbardost@gmail.com
 └── Download / Get Started
 ```
 
@@ -59,7 +59,7 @@ Homepage
 | restaurant pos software india | Commercial | Homepage |
 | bar pos software india | Commercial | Homepage / Industries → Bars |
 | restaurant billing software | Commercial | Homepage |
-| offline pos india | Commercial | Why Samindra → Offline |
+| offline pos india | Commercial | Why HotelBarDost → Offline |
 | pos for bar and restaurant | Commercial | Homepage |
 | restaurant management software | Informational | Features |
 
@@ -74,7 +74,7 @@ Homepage
 | khata software for restaurant | Features → Khata |
 | restaurant shift management | Features → Shifts |
 | gst billing software for restaurant | Features → POS |
-| marathi pos software | Why Samindra / Industries |
+| marathi pos software | Why HotelBarDost / Industries |
 | thermal printer pos | Features → POS |
 
 ### Long-tail keywords (blog, landing pages)
@@ -101,7 +101,7 @@ Homepage
 ## 3. Recommended page content
 
 ### Homepage
-**Title:** Samindra — Offline POS for Indian Bars & Restaurants
+**Title:** HotelBarDost — Offline POS for Indian Bars & Restaurants
 **Meta:** Billing, GST, liquor excise, peg billing, Khata, FLR 1/A, and backups — all offline on your Windows PC.
 **H1:** The Offline POS Made for Indian Bars & Restaurants
 **Sections:**
@@ -111,10 +111,10 @@ Homepage
 4. Why offline (3 bullets)
 5. Pricing (₹4,000/year)
 6. Testimonials (when available)
-7. CTA: Call 9307614309
+7. CTA: Call 8421470722
 
 ### Features page
-**Title:** Features — Samindra POS for Bars & Restaurants
+**Title:** Features — HotelBarDost POS for Bars & Restaurants
 **H1:** Everything You Need to Run Your Bar or Restaurant
 **Sections (each with H2):**
 1. POS & Billing
@@ -127,7 +127,7 @@ Homepage
 8. Users & Roles
 
 ### Pricing page
-**Title:** Pricing — Samindra POS
+**Title:** Pricing — HotelBarDost POS
 **H1:** Simple Pricing for Indian Bars & Restaurants
 **Content:**
 - Annual maintenance: ₹4,000
@@ -144,7 +144,7 @@ Homepage
 **Pubs & Lounges:** "POS for Pubs and Lounges in India"
 
 ### Blog post ideas (from knowledge base)
-1. "How to Prepare FLR 1/A and FLR-4 Using Samindra"
+1. "How to Prepare FLR 1/A and FLR-4 Using HotelBarDost"
 2. "Why Offline POS Makes Sense for Small Indian Bars"
 3. "Managing Customer Khata in a Restaurant"
 4. "How Peg-to-Bottle Stock Works in a Bar POS"
@@ -154,7 +154,7 @@ Homepage
 
 ### FAQ page
 Questions from `29-MARKETING-CLAIMS-AND-MESSAGING.md` plus:
-- Can I use Samindra without internet?
+- Can I use HotelBarDost without internet?
 - What hardware do I need?
 - How is the license activated?
 - What is the annual maintenance cost?
@@ -180,7 +180,7 @@ Questions from `29-MARKETING-CLAIMS-AND-MESSAGING.md` plus:
 - Blog posts → Features pages
 
 ### Anchor text examples
-- "Offline POS" → Why Samindra
+- "Offline POS" → Why HotelBarDost
 - "Peg billing" → Liquor Stock feature
 - "FLR 1/A" → Excise feature
 - "Khata" → Khata feature
@@ -191,7 +191,7 @@ Questions from `29-MARKETING-CLAIMS-AND-MESSAGING.md` plus:
 ## 5. Conversion CTAs
 
 ### Primary CTAs
-- "Call 9307614309 for a 2-Day Trial"
+- "Call 8421470722 for a 2-Day Trial"
 - "Start Your Free Trial"
 - "Request a Demo"
 
@@ -218,7 +218,7 @@ Questions from `29-MARKETING-CLAIMS-AND-MESSAGING.md` plus:
 {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
-  "name": "Samindra Bar & Restaurant Management System",
+  "name": "HotelBarDost Bar & Restaurant Management System",
   "applicationCategory": "BusinessApplication",
   "operatingSystem": "Windows",
   "offers": {
@@ -255,7 +255,7 @@ For FAQ page:
 | 6 | Blog: Peg billing explained | Marketing |
 | 7 | Blog: Khata management | Marketing |
 | 8 | Customer case study (if available) | Marketing |
-| 9 | Comparison page (Samindra vs cloud POS) | Marketing |
+| 9 | Comparison page (HotelBarDost vs cloud POS) | Marketing |
 | 10 | Help center with docs | Support |
 | 11 | PPC landing pages (3) | Marketing |
 | 12 | Review/rich snippet campaign | Marketing |
@@ -279,7 +279,7 @@ For FAQ page:
 /industries/restaurants
 /industries/bar-and-restaurants
 /pricing
-/why-samindra
+/why-hotelbardost
 /demo
 /contact
 /faq

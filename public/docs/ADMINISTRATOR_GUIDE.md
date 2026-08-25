@@ -1,8 +1,8 @@
-# Samindra POS - Administrator Guide
+# HotelBarDost POS - Administrator Guide
 
 **Version:** 1.0.0  
 **Company:** Mentark Tech Private Limited  
-**Support:** 9307614309 (Ravi Chavan) | 9 AM - 10 PM  
+**Support:** 8421470722 (HotelBarDost) | 9 AM - 10 PM  
 **License:** Custom license with annual maintenance ₹4,000 INR
 
 ---
@@ -64,7 +64,7 @@ Setup Wizard runs automatically when:
 ### Setup Wizard Steps
 
 #### Step 1: Welcome
-- Introduction to Samindra POS
+- Introduction to HotelBarDost POS
 - Overview of features
 - Click "Get Started"
 
@@ -280,7 +280,7 @@ Click "Users" in the sidebar
 
 ### How RBAC Works
 
-Samindra POS uses role-based access control (RBAC):
+HotelBarDost POS uses role-based access control (RBAC):
 - Each user is assigned a role
 - Each role has specific permissions
 - Permissions are enforced at screen level
@@ -1115,7 +1115,7 @@ Excise Register provides liquor movement tracking for regulatory compliance.
 ### License Activation
 
 **Current Process:**
-1. Contact support at 9307614309
+1. Contact support at 8421470722
 2. Provide restaurant details
 3. Receive license key
 4. Manual activation by support
@@ -1180,7 +1180,7 @@ Excise Register provides liquor movement tracking for regulatory compliance.
 ### Support Contact
 
 **Primary Contact:**
-- Phone: 9307614309 (Ravi Chavan)
+- Phone: 8421470722 (HotelBarDost)
 - Support Hours: 9 AM - 10 PM
 - Company: Mentark Tech Private Limited
 
@@ -1315,7 +1315,7 @@ C:\Users\[YourName]\AppData\Local\Programs\samindra\
 ### Contact Information
 
 **Support:**
-- Phone: 9307614309 (Ravi Chavan)
+- Phone: 8421470722 (HotelBarDost)
 - Support Hours: 9 AM - 10 PM
 - Company: Mentark Tech Private Limited
 
@@ -1325,4 +1325,4 @@ C:\Users\[YourName]\AppData\Local\Programs\samindra\
 
 ---
 
-*This guide covers all administrative features of Samindra POS. For general usage, refer to the User Guide. For installation, refer to the Installation Guide.*
+*This guide covers all administrative features of HotelBarDost POS. For general usage, refer to the User Guide. For installation, refer to the Installation Guide.*

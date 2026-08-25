@@ -8,7 +8,7 @@ base for the HotelBarDost website project.
 IMPORTANT:
 
 These documents describe the underlying product currently
-referred to as Samindra / Samindra POS.
+referred to as HotelBarDost / HotelBarDost POS.
 
 For the marketing website project, the public-facing brand is:
 
@@ -34,9 +34,9 @@ DOCUMENTS
 ============================================================
 
 
-# SAMINDRA - MASTER PRODUCT KNOWLEDGE SOURCE
+# HOTELBARDOST - MASTER PRODUCT KNOWLEDGE SOURCE
 
-**Product:** Samindra Bar & Restaurant Management System / Samindra POS
+**Product:** HotelBarDost Bar & Restaurant Management System / HotelBarDost POS
 **Version:** 1.0.0
 **Company:** Mentark Tech Private Limited
 **Generated:** 2026-08-14
@@ -56,7 +56,7 @@ DOCUMENT 01 - 01-PRODUCT-OVERVIEW
 
 # 01 — Product Overview
 
-**Product:** Samindra Bar & Restaurant Management System / Samindra POS
+**Product:** HotelBarDost Bar & Restaurant Management System / HotelBarDost POS
 **Version:** 1.0.0
 **Company:** Mentark Tech Private Limited
 **Platform:** Windows desktop application (Electron)
@@ -66,9 +66,9 @@ DOCUMENT 01 - 01-PRODUCT-OVERVIEW
 
 ---
 
-## 1. What is Samindra?
+## 1. What is HotelBarDost?
 
-Samindra is a **single-terminal, offline-first Point-of-Sale and operations management system** built specifically for **Indian bars and restaurants**. It runs as a Windows desktop application and stores all data locally in an embedded SQLite database. It is not cloud-based, not multi-terminal, and not a SaaS product.
+HotelBarDost is a **single-terminal, offline-first Point-of-Sale and operations management system** built specifically for **Indian bars and restaurants**. It runs as a Windows desktop application and stores all data locally in an embedded SQLite database. It is not cloud-based, not multi-terminal, and not a SaaS product.
 
 It combines:
 - Table-based POS billing
@@ -140,7 +140,7 @@ It replaces manual/paper-based and fragmented spreadsheet workflows in small-to-
 
 ---
 
-## 5. What does a typical day using Samindra look like?
+## 5. What does a typical day using HotelBarDost look like?
 
 1. **Open shift** — Cashier/Manager opens a shift from the TopBar, records opening cash.
 2. **Take orders** — Cashier selects an available table, adds food/liquor items from the menu grid. Order auto-syncs to the database (150ms debounce).
@@ -283,7 +283,7 @@ Five fixed roles (no custom roles):
 
 ## Technical description (how the application works)
 
-Samindra is an **Electron desktop app** with a React renderer and an embedded SQLite database (loaded via `sql.js` WebAssembly).
+HotelBarDost is an **Electron desktop app** with a React renderer and an embedded SQLite database (loaded via `sql.js` WebAssembly).
 
 ```
 User
@@ -768,7 +768,7 @@ DOCUMENT 03 - 03-MODULES
 
 ## Module map
 
-Samindra is organised into **16 functional modules**, grouped in the sidebar under 4 sections.
+HotelBarDost is organised into **16 functional modules**, grouped in the sidebar under 4 sections.
 
 | # | Module | Route | Screen file | IPC module | Primary roles |
 |---|---|---|---|---|---|
@@ -1022,7 +1022,7 @@ Plus non-routed screens: `Login.jsx`, `PinScreen.jsx`, `Activation.jsx`, and the
 
 **Purpose:** Contact support.
 
-**Info displayed:** Mentark Tech Private Limited, phone 9307614309 (Ravi Chavan), 9 AM–10 PM, email support@mentarktech.com, WhatsApp 9307614309.
+**Info displayed:** Mentark Tech Private Limited, phone 8421470722 (HotelBarDost), 9 AM–10 PM, email hotelbardost@gmail.com, WhatsApp 8421470722.
 
 **Actions:** Call, Chat (WhatsApp), Email.
 
@@ -1117,7 +1117,7 @@ DOCUMENT 04 - 04-USER-ROLES-PERMISSIONS
 
 ## 1. Role model
 
-Samindra uses a **fixed 5-role model**. Custom roles cannot be created.
+HotelBarDost uses a **fixed 5-role model**. Custom roles cannot be created.
 
 ```sql
 -- database/schema.js:20
@@ -1633,7 +1633,7 @@ This is the core daily workflow performed by cashiers.
 ### Activation
 1. User clicks "Activate Software"
 2. Activation screen shows Machine ID with copy button
-3. User contacts support (9307614309) with Machine ID
+3. User contacts support (8421470722) with Machine ID
 4. Support generates activation key (HMAC-SHA256 of machineId with app secret)
 5. User enters key (format: XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX)
 6. System validates → saves to DB + Windows Registry
@@ -1750,7 +1750,7 @@ Plus catch-all `*` route → redirects to `/login`, `/pin`, or `/dashboard` base
 |---|---|---|
 | Activation | `Activation.jsx` | License invalid/trial/expired |
 | PinOverlay | `src/components/PinOverlay.jsx` | Idle 15min OR window resume after 5min |
-| AboutDialog | `src/components/AboutDialog.jsx` | Help menu → "About Samindra" |
+| AboutDialog | `src/components/AboutDialog.jsx` | Help menu → "About HotelBarDost" |
 
 ---
 
@@ -1912,10 +1912,10 @@ Plus catch-all `*` route → redirects to `/login`, `/pin`, or `/dashboard` base
 
 ### ContactSupport.jsx
 - Company: Mentark Tech Private Limited
-- Phone: 9307614309 (Ravi Chavan)
+- Phone: 8421470722 (HotelBarDost)
 - Hours: 9 AM - 10 PM
-- Email: support@mentarktech.com
-- WhatsApp: 9307614309
+- Email: hotelbardost@gmail.com
+- WhatsApp: 8421470722
 - Action buttons: Call, Chat (WhatsApp), Email
 - Tips before contacting support
 > Source: `src/screens/ContactSupport.jsx`
@@ -1944,7 +1944,7 @@ Plus catch-all `*` route → redirects to `/login`, `/pin`, or `/dashboard` base
 - Activation key input (XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX)
 - "Continue Trial" button (trial users)
 - "Activate Software" button
-- Contact info: "Contact Karan: 9307614309"
+- Contact info: "Contact HotelBarDost: 8421470722"
 > Source: `src/screens/Activation.jsx:64-374`
 
 ---
@@ -2024,7 +2024,7 @@ DOCUMENT 07 - 07-IPC-API-REFERENCE
 
 ## Overview
 
-Samindra uses Electron's `contextBridge` to expose a secure IPC API to the React renderer. The preload script exposes a single `window.api` object with **14 namespaces containing 87 methods** plus **5 event listeners**.
+HotelBarDost uses Electron's `contextBridge` to expose a secure IPC API to the React renderer. The preload script exposes a single `window.api` object with **14 namespaces containing 87 methods** plus **5 event listeners**.
 
 ```javascript
 // electron/preload.js:4
@@ -3527,7 +3527,7 @@ DOCUMENT 11 - 11-EXCISE-RULES
 
 ## 1. Excise register overview
 
-Samindra generates two excise register formats for liquor compliance reporting:
+HotelBarDost generates two excise register formats for liquor compliance reporting:
 
 | Register | Format | Frequency | PDF export |
 |---|---|---|---|
@@ -3789,7 +3789,7 @@ DOCUMENT 12 - 12-KHATA-RULES
 
 ## 1. Khata overview
 
-Khata is the Indian business practice of maintaining a credit ledger for trusted regular customers. Samindra implements Khata as a bill-level credit system:
+Khata is the Indian business practice of maintaining a credit ledger for trusted regular customers. HotelBarDost implements Khata as a bill-level credit system:
 
 - No customer master table
 - Customers created implicitly by name at billing time
@@ -5688,7 +5688,7 @@ ipcMain.handle('license:getStatus', async () => {
 
 ### On Activation screen
 1. Machine ID displayed with copy button
-2. User contacts support: "Contact Karan: 9307614309"
+2. User contacts support: "Contact HotelBarDost: 8421470722"
 3. Support generates activation key using machine ID + app secret
 4. User enters key in input field
 5. Clicks "Activate Software"
@@ -5816,9 +5816,9 @@ if (licenseStatus === 'expired' || licenseStatus === 'trial') {
 | Annual maintenance | ₹4,000 INR | High (code + 2 docs) |
 | Trial period | 2 days | High (code) |
 | Support | Manual activation via phone/WhatsApp | High |
-| Support contact | Ravi Chavan, 9307614309 | High |
+| Support contact | HotelBarDost, 8421470722 | High |
 | Support hours | 9 AM - 10 PM | High |
-| Support email | support@mentarktech.com | High |
+| Support email | hotelbardost@gmail.com | High |
 
 ### Documentation discrepancy
 > Some older docs (`QUICK_START_GUIDE.md`, `USER_GUIDE.md` headers) list annual maintenance as **₹14,000**. This contradicts the code (`help.js:23`) and current docs (`ADMIN_GUIDE.md`, `INSTALLATION_GUIDE.md`) which confirm **₹4,000**. The ₹14,000 figure is stale.
@@ -5875,7 +5875,7 @@ DOCUMENT 20 - 20-PRINTING-AND-RECEIPTS
 | Excise PDFs | Electron `webContents.printToPDF()` | `excise.js:602-727` |
 | Reports (browser print) | `window.print()` | `Reports.jsx:73-75` |
 
-**NOT FOUND:** Raw ESC/POS commands. Samindra uses Windows print drivers via Electron, not direct thermal printer communication.
+**NOT FOUND:** Raw ESC/POS commands. HotelBarDost uses Windows print drivers via Electron, not direct thermal printer communication.
 
 ---
 
@@ -6590,7 +6590,7 @@ Return result → IPC → React state update → UI re-render
 ```json
 "build": {
   "appId": "samindra",
-  "productName": "Samindra",
+  "productName": "HotelBarDost",
   "directories": { "output": "dist-electron" },
   "files": ["dist/**/*", "electron/**/*", "database/**/*", "docs/**/*"],
   "win": {
@@ -6723,7 +6723,7 @@ DOCUMENT 23 - 23-SECURITY-ANALYSIS
 
 ## 1. Security posture summary
 
-Samindra is a **local-first desktop application** with a **moderate security posture**. It uses standard Electron security practices (contextIsolation, no nodeIntegration) but disables sandbox and webSecurity for compatibility. Authentication and authorization are enforced primarily at the UI layer, not at the IPC handler layer.
+HotelBarDost is a **local-first desktop application** with a **moderate security posture**. It uses standard Electron security practices (contextIsolation, no nodeIntegration) but disables sandbox and webSecurity for compatibility. Authentication and authorization are enforced primarily at the UI layer, not at the IPC handler layer.
 
 ---
 
@@ -7027,15 +7027,15 @@ DOCUMENT 24 - 24-DEPLOYMENT-AND-INSTALLATION
 ### Method 1: NSIS Installer (primary)
 > Source: `package.json:41-77`
 
-**File:** `Samindra Setup 1.0.0.exe` (output of `electron-builder`)
+**File:** `HotelBarDost Setup 1.0.0.exe` (output of `electron-builder`)
 
 **Process:**
 1. Download installer from support
-2. Run `Samindra Setup 1.0.0.exe`
+2. Run `HotelBarDost Setup 1.0.0.exe`
 3. NSIS wizard:
    - Welcome screen
    - License agreement
-   - Installation directory (default: `C:\Program Files\Samindra`)
+   - Installation directory (default: `C:\Program Files\HotelBarDost`)
    - Install
    - Complete
 4. Desktop shortcut created
@@ -7082,8 +7082,8 @@ DOCUMENT 24 - 24-DEPLOYMENT-AND-INSTALLATION
 
 ### Installed files
 ```
-C:\Program Files\Samindra\ (or chosen directory)
-├── Samindra.exe                    # Main executable
+C:\Program Files\HotelBarDost\ (or chosen directory)
+├── HotelBarDost.exe                    # Main executable
 ├── resources/
 │   ├── app.asar                    # Packed app code
 │   └── app.asar.unpacked/
@@ -7135,7 +7135,7 @@ npm run dev
 ```bash
 npm run build
 # 1. vite build → dist/
-# 2. electron-builder → dist-electron/Samindra Setup 1.0.0.exe
+# 2. electron-builder → dist-electron/HotelBarDost Setup 1.0.0.exe
 ```
 
 ### Build output
@@ -7171,9 +7171,9 @@ npm run build
 ## 7. Uninstall
 
 ### Process
-- Windows Add/Remove Programs → Samindra → Uninstall
+- Windows Add/Remove Programs → HotelBarDost → Uninstall
 - NSIS uninstaller removes:
-  - `C:\Program Files\Samindra\` (install directory)
+  - `C:\Program Files\HotelBarDost\` (install directory)
   - Desktop shortcut
   - Start menu entry
 
@@ -7207,18 +7207,18 @@ npm run build
    - Auto-restore from backups (built-in)
    - If auto-restore fails: manual restore from Documents/SamindraBackups
 2. Computer crash:
-   - Install Samindra on new computer
+   - Install HotelBarDost on new computer
    - Copy backup from `Documents\SamindraBackups\` (or USB export)
    - Restore via Backup screen
 3. Uninstall accident:
-   - Reinstall Samindra
+   - Reinstall HotelBarDost
    - DB in AppData preserved → app loads with data
 
 ---
 
 ## 9. Multi-terminal deployment
 
-**NOT SUPPORTED.** Samindra is single-terminal only:
+**NOT SUPPORTED.** HotelBarDost is single-terminal only:
 - Single-instance lock prevents multiple app instances
 - DB is local file (no network database)
 - No sync mechanism
@@ -7298,7 +7298,7 @@ DOCUMENT 25 - 25-GAP-ANALYSIS-AND-MISSING-FEATURES
 
 ## 1. Purpose
 
-This document catalogs features that are **NOT FOUND** in the Samindra codebase. Each entry has been verified by:
+This document catalogs features that are **NOT FOUND** in the HotelBarDost codebase. Each entry has been verified by:
 - Direct reading of relevant source files
 - Grep/search for related terms
 - Second-pass scan for hidden routes, handlers, exports
@@ -7648,7 +7648,7 @@ DOCUMENT 26 - 26-PRODUCT-STRENGTHS
 
 ## 1. India-specific design (not a generic POS)
 
-Samindra is **purpose-built for Indian bars and restaurants**, not a generic POS retrofitted for India.
+HotelBarDost is **purpose-built for Indian bars and restaurants**, not a generic POS retrofitted for India.
 
 | Strength | Evidence |
 |---|---|
@@ -7961,7 +7961,7 @@ DOCUMENT 27 - 27-TARGET-CUSTOMERS-AND-MARKET
   - No visibility of what's been ordered
 - **What they want:**
   - Clear list of ordered food items
-- **Limitation:** Samindra shows kitchen order **history**, not a live KOT queue
+- **Limitation:** HotelBarDost shows kitchen order **history**, not a live KOT queue
 
 ### Persona 5: The Bartender
 - **Who:** Prepares drinks at the bar counter
@@ -7972,11 +7972,11 @@ DOCUMENT 27 - 27-TARGET-CUSTOMERS-AND-MARKET
 - **What they want:**
   - Peg calculator
   - Counter stock visibility
-- **Limitation:** Samindra shows bar order **history**, not a live bar ticket queue
+- **Limitation:** HotelBarDost shows bar order **history**, not a live bar ticket queue
 
 ---
 
-## 3. Why customers choose Samindra
+## 3. Why customers choose HotelBarDost
 
 ### Functional fit
 1. **Peg-size billing** — most generic POS systems don't handle Indian peg measurements
@@ -8001,7 +8001,7 @@ DOCUMENT 27 - 27-TARGET-CUSTOMERS-AND-MARKET
 
 ---
 
-## 4. Why customers might NOT choose Samindra
+## 4. Why customers might NOT choose HotelBarDost
 
 ### Functional gaps
 1. **No live KOT/bar queue** — kitchens needing display system will look elsewhere
@@ -8061,8 +8061,8 @@ DOCUMENT 27 - 27-TARGET-CUSTOMERS-AND-MARKET
 - **Excel sheets** — semi-manual
 - **Generic POS** (Tally, etc.) — not bar-restaurant specific
 
-### Samindra differentiation
-| Factor | Samindra | Cloud competitors |
+### HotelBarDost differentiation
+| Factor | HotelBarDost | Cloud competitors |
 |---|---|---|
 | Deployment | Offline desktop | Cloud/web |
 | Pricing | ₹4,000/year | ₹500-2000/month |
@@ -8080,7 +8080,7 @@ DOCUMENT 27 - 27-TARGET-CUSTOMERS-AND-MARKET
 
 ### Awareness
 - Word of mouth (other bar owners)
-- Support contact (Ravi Chavan: 9307614309)
+- Support contact (HotelBarDost: 8421470722)
 - Local advertising (if any — not found in repo)
 
 ### Evaluation
@@ -8101,9 +8101,9 @@ DOCUMENT 27 - 27-TARGET-CUSTOMERS-AND-MARKET
 - Start billing
 
 ### Support
-- Phone: 9307614309 (Ravi Chavan)
-- WhatsApp: 9307614309
-- Email: support@mentarktech.com
+- Phone: 8421470722 (HotelBarDost)
+- WhatsApp: 8421470722
+- Email: hotelbardost@gmail.com
 - Hours: 9 AM - 10 PM
 - Annual maintenance: ₹4,000
 
@@ -8155,7 +8155,7 @@ DOCUMENT 28 - 28-CUSTOMER-PAIN-POINTS-AND-USE-CASES
 
 ## 1. Pain points of the target customer
 
-### Before Samindra (manual / paper / Excel)
+### Before HotelBarDost (manual / paper / Excel)
 
 | # | Pain Point | Business Impact | Who feels it |
 |---|---|---|---|
@@ -8171,9 +8171,9 @@ DOCUMENT 28 - 28-CUSTOMER-PAIN-POINTS-AND-USE-CASES
 | P10 | Staff access control | Too much or too little access for staff | Owner |
 | P11 | Data loss risk | No backups, hard disk crash = total data loss | Owner |
 
-### After Samindra
+### After HotelBarDost
 
-| # | Pain Point | Samindra Solution |
+| # | Pain Point | HotelBarDost Solution |
 |---|---|---|
 | P1 | Manual bill calculation | Auto bill with itemized totals, GST, discount |
 | P2 | Manual peg-to-bottle math | Auto bottle-to-peg deduction on billing |
@@ -8298,7 +8298,7 @@ DOCUMENT 28 - 28-CUSTOMER-PAIN-POINTS-AND-USE-CASES
 
 ## 4. Decision criteria for buyers
 
-| Criteria | How Samindra scores |
+| Criteria | How HotelBarDost scores |
 |---|---|
 | Indian tax/excise fit | Strong |
 | Ease of setup | Strong (6-step wizard) |
@@ -8333,7 +8333,7 @@ DOCUMENT 28 - 28-CUSTOMER-PAIN-POINTS-AND-USE-CASES
 
 | Finding | Confidence |
 |---|---|
-| 11 pre-Samindra pain points | High (inferred from features) |
+| 11 pre-HotelBarDost pain points | High (inferred from features) |
 | 6 primary use cases | High |
 | 10 aspirational use cases | High (from gap analysis) |
 | Buyer decision criteria | High (inferred from product) |
@@ -8357,7 +8357,7 @@ DOCUMENT 29 - 29-MARKETING-CLAIMS-AND-MESSAGING
 These claims can be used on the website, brochures, ads, and sales decks.
 
 ### Core positioning
-- **"Samindra is a Windows desktop POS and operations system for Indian bars, restaurants, and bar-restaurants."**
+- **"HotelBarDost is a Windows desktop POS and operations system for Indian bars, restaurants, and bar-restaurants."**
 - **"Built in India, for India — with GST, liquor excise, peg billing, and Khata built in."**
 - **"Works completely offline — no internet, no cloud, no subscriptions."**
 
@@ -8446,7 +8446,7 @@ These must NOT appear in marketing materials.
 - Hero: "India's offline POS for bars & restaurants"
 - 3 benefits: Fast billing, excise compliance, no internet
 - Social proof: trusted by X venues (if available)
-- CTA: "Start 2-day free trial" / "Call 9307614309"
+- CTA: "Start 2-day free trial" / "Call 8421470722"
 
 ### Features page
 - POS & Billing
@@ -8461,7 +8461,7 @@ These must NOT appear in marketing materials.
 - ₹4,000/year maintenance
 - One-time activation (contact support)
 - 2-day trial
-- Phone/WhatsApp: 9307614309
+- Phone/WhatsApp: 8421470722
 
 ### Industries / Use cases
 - Bars
@@ -8469,7 +8469,7 @@ These must NOT appear in marketing materials.
 - Bar & restaurants
 - Pubs
 
-### Why Samindra
+### Why HotelBarDost
 - India-specific
 - Offline
 - Affordable
@@ -8515,7 +8515,7 @@ These must NOT appear in marketing materials.
 
 1. **Slide 1:** Title + tagline
 2. **Slide 2:** The problem (manual billing, excise, stock)
-3. **Slide 3:** The solution (Samindra overview)
+3. **Slide 3:** The solution (HotelBarDost overview)
 4. **Slide 4:** Key features (5-6 bullets)
 5. **Slide 5:** Who it’s for (target customer)
 6. **Slide 6:** How it works (POS workflow)
@@ -8525,32 +8525,32 @@ These must NOT appear in marketing materials.
 10. **Slide 10:** Data safety (backups)
 11. **Slide 11:** Pricing (₹4,000/year, trial)
 12. **Slide 12:** Support (phone/WhatsApp/email)
-13. **Slide 13:** CTA (call 9307614309)
+13. **Slide 13:** CTA (call 8421470722)
 
 ---
 
 ## 7. Customer-facing FAQ
 
-### Q: Does Samindra need internet?
-A: No. Samindra runs completely offline on your Windows PC.
+### Q: Does HotelBarDost need internet?
+A: No. HotelBarDost runs completely offline on your Windows PC.
 
 ### Q: Can I use it on multiple computers?
-A: Samindra is designed for one computer per outlet. Each activation is machine-bound.
+A: HotelBarDost is designed for one computer per outlet. Each activation is machine-bound.
 
 ### Q: Does it work on Mac?
-A: No. Samindra is Windows-only.
+A: No. HotelBarDost is Windows-only.
 
 ### Q: How much is the annual maintenance?
 A: ₹4,000 INR per year. Activation cost is quoted by support.
 
 ### Q: Can I print kitchen/bar tickets?
-A: Currently, Samindra shows kitchen and bar order history. Live KOT/bar ticket printing is not yet available.
+A: Currently, HotelBarDost shows kitchen and bar order history. Live KOT/bar ticket printing is not yet available.
 
 ### Q: Is the excise register legally valid?
-A: Samindra generates FLR 1/A and FLR-4 style excise registers. You should verify the output matches your state excise department's current template.
+A: HotelBarDost generates FLR 1/A and FLR-4 style excise registers. You should verify the output matches your state excise department's current template.
 
 ### Q: What happens if my PC crashes?
-A: Samindra creates automatic backups in two locations and can auto-restore from a valid backup when you reinstall.
+A: HotelBarDost creates automatic backups in two locations and can auto-restore from a valid backup when you reinstall.
 
 ### Q: Is there a trial?
 A: Yes, 2 days full-featured trial.
@@ -8752,7 +8752,7 @@ DOCUMENT 31 - 31-COMPETITIVE-COMPARISON
 
 # 31 — Competitive Comparison
 
-**Confidence:** Medium-High (Samindra data verified; competitor data based on general market knowledge)
+**Confidence:** Medium-High (HotelBarDost data verified; competitor data based on general market knowledge)
 
 > Source: `02-COMPLETE-FEATURE-INVENTORY.md`, `25-GAP-ANALYSIS-AND-MISSING-FEATURES.md`, `26-PRODUCT-STRENGTHS.md`, `27-TARGET-CUSTOMERS-AND-MARKET.md`
 
@@ -8779,7 +8779,7 @@ DOCUMENT 31 - 31-COMPETITIVE-COMPARISON
 
 ## 2. Feature comparison matrix
 
-| Capability | Samindra | Petpooja/SlickPOS | TallyPrime | Manual |
+| Capability | HotelBarDost | Petpooja/SlickPOS | TallyPrime | Manual |
 |---|---|---|---|---|
 | **Deployment** | Windows desktop, offline | Cloud/browser, needs internet | Windows desktop, offline | Paper |
 | **Pricing model** | Perpetual + ₹4,000/year | Subscription/month | Perpetual + AMC | Free (labor) |
@@ -8798,15 +8798,15 @@ DOCUMENT 31 - 31-COMPETITIVE-COMPARISON
 | **Cloud backup** | No | Yes | No (local) | No |
 | **Reports** | Strong | Strong | Strong | None |
 | **Setup time** | 10 min | 1-2 days | 1-2 days | Ongoing |
-| **Support** | Phone/WhatsApp 9307614309 | Phone/email | Phone/email | None |
+| **Support** | Phone/WhatsApp 8421470722 | Phone/email | Phone/email | None |
 
-**Note:** Competitor data is approximate and should be verified before publishing. The Samindra column is verified.
+**Note:** Competitor data is approximate and should be verified before publishing. The HotelBarDost column is verified.
 
 ---
 
-## 3. When Samindra wins
+## 3. When HotelBarDost wins
 
-| Customer situation | Why Samindra is better |
+| Customer situation | Why HotelBarDost is better |
 |---|---|
 | No reliable internet | Offline operation; cloud POS fails |
 | Small single-counter bar/restaurant | Affordable; no multi-terminal overhead |
@@ -8841,11 +8841,11 @@ DOCUMENT 31 - 31-COMPETITIVE-COMPARISON
 
 **Who:** Need offline, affordable POS with Indian tax/excise, peg billing, and Khata.
 
-**Samindra is:** A Windows desktop POS and operations system.
+**HotelBarDost is:** A Windows desktop POS and operations system.
 
 **That:** Automates billing, liquor stock, excise registers, and Khata without requiring internet.
 
-**Unlike:** Cloud subscription POS, Samindra is one-time activated with ₹4,000/year maintenance, keeps data local, and is built for Indian peg-and-excise workflows.
+**Unlike:** Cloud subscription POS, HotelBarDost is one-time activated with ₹4,000/year maintenance, keeps data local, and is built for Indian peg-and-excise workflows.
 
 ---
 
@@ -8853,7 +8853,7 @@ DOCUMENT 31 - 31-COMPETITIVE-COMPARISON
 
 ### vs. Petpooja (cloud POS)
 
-**Samindra strengths:**
+**HotelBarDost strengths:**
 - No internet needed
 - No per-bill transaction fees
 - One-time + low annual cost
@@ -8861,7 +8861,7 @@ DOCUMENT 31 - 31-COMPETITIVE-COMPARISON
 - Peg billing built-in
 - Data stays on-premises
 
-**Samindra weaknesses:**
+**HotelBarDost weaknesses:**
 - No multi-terminal
 - No mobile app
 - No online ordering
@@ -8869,27 +8869,27 @@ DOCUMENT 31 - 31-COMPETITIVE-COMPARISON
 - No live KOT display
 
 **Best response when prospect prefers cloud:**
-"If you have multiple counters, online orders, and need remote access, a cloud POS may fit. If you have one counter, unreliable internet, and want low-cost ownership, Samindra is purpose-built for that."
+"If you have multiple counters, online orders, and need remote access, a cloud POS may fit. If you have one counter, unreliable internet, and want low-cost ownership, HotelBarDost is purpose-built for that."
 
 ### vs. TallyPrime
 
-**Samindra strengths:**
+**HotelBarDost strengths:**
 - Built for bar/restaurant workflow (tables, pegs, KOT, excise)
 - Faster setup (10 minutes vs days)
 - FLR 1/A + FLR-4 templates
 - Khata partial collection
 
-**Samindra weaknesses:**
+**HotelBarDost weaknesses:**
 - No accounting beyond POS
 - No payroll, GST return filing
 - No multi-company
 
 **Best response:**
-"Tally is an accounting tool you can configure for billing. Samindra is a POS built for your bar or restaurant. Use both: Samindra for operations, Tally for accounting."
+"Tally is an accounting tool you can configure for billing. HotelBarDost is a POS built for your bar or restaurant. Use both: HotelBarDost for operations, Tally for accounting."
 
 ### vs. Manual
 
-**Samindra strengths:**
+**HotelBarDost strengths:**
 - Automated GST/excise math
 - No manual peg-to-bottle calculation
 - One-click excise reports
@@ -8917,7 +8917,7 @@ Before publishing any comparison page:
 
 | Finding | Confidence |
 |---|---|
-| Samindra feature column | High |
+| HotelBarDost feature column | High |
 | Competitor columns | Medium (general market knowledge) |
 | Win/loss scenarios | High (inferred) |
 | Positioning statement | High |
@@ -8987,7 +8987,7 @@ DOCUMENT 32 - 32-GLOSSARY
 
 **EOD** — End-of-Day report. See `15-REPORTS-AND-EXPORTS.md`.
 
-**Electron** — Cross-platform desktop framework. Samindra uses v28.3.3.
+**Electron** — Cross-platform desktop framework. HotelBarDost uses v28.3.3.
 
 **Excise** — Indian state liquor tax/compliance. See `11-EXCISE-RULES.md`.
 
@@ -8995,9 +8995,9 @@ DOCUMENT 32 - 32-GLOSSARY
 
 ## F
 
-**FLR 1/A** — Daily excise register format generated by Samindra. See `11-EXCISE-RULES.md`.
+**FLR 1/A** — Daily excise register format generated by HotelBarDost. See `11-EXCISE-RULES.md`.
 
-**FLR-4** — Monthly excise statement format generated by Samindra. See `11-EXCISE-RULES.md`.
+**FLR-4** — Monthly excise statement format generated by HotelBarDost. See `11-EXCISE-RULES.md`.
 
 **Floor** — Table grouping (Ground, First, Second, custom).
 
@@ -9107,7 +9107,7 @@ DOCUMENT 32 - 32-GLOSSARY
 
 ## S
 
-**Samindra** — Product name. Full: "Samindra Bar & Restaurant Management System".
+**HotelBarDost** — Product name. Full: "HotelBarDost Bar & Restaurant Management System".
 
 **Schema version** — Tracks applied DB migrations.
 
@@ -9451,7 +9451,7 @@ Demo flows should be **short (3-5 minutes each)**, **end-to-end**, and **show bu
 
 After demo, provide:
 1. 2-day trial installation
-2. Support contact card: Ravi Chavan, 9307614309
+2. Support contact card: HotelBarDost, 8421470722
 3. Quick Start Guide
 4. Pricing sheet (₹4,000/year maintenance)
 
@@ -9498,7 +9498,7 @@ Homepage
 │   ├── Bar & Restaurants
 │   └── Pubs & Lounges
 ├── Pricing
-├── Why Samindra
+├── Why HotelBarDost
 │   ├── Offline POS
 │   ├── Made for India
 │   ├── Affordable
@@ -9516,9 +9516,9 @@ Homepage
 │   └── 2-Day Free Trial
 ├── About
 ├── Contact
-│   ├── Call 9307614309
-│   ├── WhatsApp 9307614309
-│   └── Email support@mentarktech.com
+│   ├── Call 8421470722
+│   ├── WhatsApp 8421470722
+│   └── Email hotelbardost@gmail.com
 └── Download / Get Started
 ```
 
@@ -9532,7 +9532,7 @@ Homepage
 | restaurant pos software india | Commercial | Homepage |
 | bar pos software india | Commercial | Homepage / Industries → Bars |
 | restaurant billing software | Commercial | Homepage |
-| offline pos india | Commercial | Why Samindra → Offline |
+| offline pos india | Commercial | Why HotelBarDost → Offline |
 | pos for bar and restaurant | Commercial | Homepage |
 | restaurant management software | Informational | Features |
 
@@ -9547,7 +9547,7 @@ Homepage
 | khata software for restaurant | Features → Khata |
 | restaurant shift management | Features → Shifts |
 | gst billing software for restaurant | Features → POS |
-| marathi pos software | Why Samindra / Industries |
+| marathi pos software | Why HotelBarDost / Industries |
 | thermal printer pos | Features → POS |
 
 ### Long-tail keywords (blog, landing pages)
@@ -9574,7 +9574,7 @@ Homepage
 ## 3. Recommended page content
 
 ### Homepage
-**Title:** Samindra — Offline POS for Indian Bars & Restaurants
+**Title:** HotelBarDost — Offline POS for Indian Bars & Restaurants
 **Meta:** Billing, GST, liquor excise, peg billing, Khata, FLR 1/A, and backups — all offline on your Windows PC.
 **H1:** The Offline POS Made for Indian Bars & Restaurants
 **Sections:**
@@ -9584,10 +9584,10 @@ Homepage
 4. Why offline (3 bullets)
 5. Pricing (₹4,000/year)
 6. Testimonials (when available)
-7. CTA: Call 9307614309
+7. CTA: Call 8421470722
 
 ### Features page
-**Title:** Features — Samindra POS for Bars & Restaurants
+**Title:** Features — HotelBarDost POS for Bars & Restaurants
 **H1:** Everything You Need to Run Your Bar or Restaurant
 **Sections (each with H2):**
 1. POS & Billing
@@ -9600,7 +9600,7 @@ Homepage
 8. Users & Roles
 
 ### Pricing page
-**Title:** Pricing — Samindra POS
+**Title:** Pricing — HotelBarDost POS
 **H1:** Simple Pricing for Indian Bars & Restaurants
 **Content:**
 - Annual maintenance: ₹4,000
@@ -9617,7 +9617,7 @@ Homepage
 **Pubs & Lounges:** "POS for Pubs and Lounges in India"
 
 ### Blog post ideas (from knowledge base)
-1. "How to Prepare FLR 1/A and FLR-4 Using Samindra"
+1. "How to Prepare FLR 1/A and FLR-4 Using HotelBarDost"
 2. "Why Offline POS Makes Sense for Small Indian Bars"
 3. "Managing Customer Khata in a Restaurant"
 4. "How Peg-to-Bottle Stock Works in a Bar POS"
@@ -9627,7 +9627,7 @@ Homepage
 
 ### FAQ page
 Questions from `29-MARKETING-CLAIMS-AND-MESSAGING.md` plus:
-- Can I use Samindra without internet?
+- Can I use HotelBarDost without internet?
 - What hardware do I need?
 - How is the license activated?
 - What is the annual maintenance cost?
@@ -9653,7 +9653,7 @@ Questions from `29-MARKETING-CLAIMS-AND-MESSAGING.md` plus:
 - Blog posts → Features pages
 
 ### Anchor text examples
-- "Offline POS" → Why Samindra
+- "Offline POS" → Why HotelBarDost
 - "Peg billing" → Liquor Stock feature
 - "FLR 1/A" → Excise feature
 - "Khata" → Khata feature
@@ -9664,7 +9664,7 @@ Questions from `29-MARKETING-CLAIMS-AND-MESSAGING.md` plus:
 ## 5. Conversion CTAs
 
 ### Primary CTAs
-- "Call 9307614309 for a 2-Day Trial"
+- "Call 8421470722 for a 2-Day Trial"
 - "Start Your Free Trial"
 - "Request a Demo"
 
@@ -9691,7 +9691,7 @@ Questions from `29-MARKETING-CLAIMS-AND-MESSAGING.md` plus:
 {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
-  "name": "Samindra Bar & Restaurant Management System",
+  "name": "HotelBarDost Bar & Restaurant Management System",
   "applicationCategory": "BusinessApplication",
   "operatingSystem": "Windows",
   "offers": {
@@ -9728,7 +9728,7 @@ For FAQ page:
 | 6 | Blog: Peg billing explained | Marketing |
 | 7 | Blog: Khata management | Marketing |
 | 8 | Customer case study (if available) | Marketing |
-| 9 | Comparison page (Samindra vs cloud POS) | Marketing |
+| 9 | Comparison page (HotelBarDost vs cloud POS) | Marketing |
 | 10 | Help center with docs | Support |
 | 11 | PPC landing pages (3) | Marketing |
 | 12 | Review/rich snippet campaign | Marketing |
@@ -9752,7 +9752,7 @@ For FAQ page:
 /industries/restaurants
 /industries/bar-and-restaurants
 /pricing
-/why-samindra
+/why-hotelbardost
 /demo
 /contact
 /faq
@@ -9779,7 +9779,7 @@ DOCUMENT 35 - 35-MASTER-PRODUCT-KNOWLEDGE
 
 # 35 — MASTER PRODUCT KNOWLEDGE
 
-**Product:** Samindra Bar & Restaurant Management System / Samindra POS
+**Product:** HotelBarDost Bar & Restaurant Management System / HotelBarDost POS
 **Version:** 1.0.0
 **Company:** Mentark Tech Private Limited
 **Document date:** 2026-08-14
@@ -9791,14 +9791,14 @@ DOCUMENT 35 - 35-MASTER-PRODUCT-KNOWLEDGE
 
 | Attribute | Verified value | Source |
 |---|---|---|
-| Product name | Samindra Bar & Restaurant Management System / Samindra POS | `package.json` |
-| App name | Samindra | `package.json` |
+| Product name | HotelBarDost Bar & Restaurant Management System / HotelBarDost POS | `package.json` |
+| App name | HotelBarDost | `package.json` |
 | Version | 1.0.0 | `package.json` |
 | Company | Mentark Tech Private Limited | `electron/ipc/help.js:23` |
-| Support contact | Ravi Chavan | `electron/ipc/help.js` |
-| Phone/WhatsApp | 9307614309 | `electron/ipc/help.js:30-39` |
+| Support contact | HotelBarDost | `electron/ipc/help.js` |
+| Phone/WhatsApp | 8421470722 | `electron/ipc/help.js:30-39` |
 | Support hours | 9 AM - 10 PM | `electron/ipc/help.js` |
-| Email | support@mentarktech.com | `electron/ipc/help.js` |
+| Email | hotelbardost@gmail.com | `electron/ipc/help.js` |
 | Platform | Windows desktop (Electron) | `package.json`, `electron/main.js` |
 | License | Perpetual, machine-bound | `electron/ipc/license.js`, `machineId.js` |
 | Annual maintenance | **₹4,000 INR** | `help.js:23`, `ADMIN_GUIDE.md`, `INSTALLATION_GUIDE.md` |
@@ -9810,7 +9810,7 @@ DOCUMENT 35 - 35-MASTER-PRODUCT-KNOWLEDGE
 
 ## 2. One-sentence positioning
 
-**Samindra is an offline-first Windows desktop POS for Indian bars and restaurants that automates billing, peg-to-bottle liquor stock, GST/excise, Khata credit, and cash reconciliation.**
+**HotelBarDost is an offline-first Windows desktop POS for Indian bars and restaurants that automates billing, peg-to-bottle liquor stock, GST/excise, Khata credit, and cash reconciliation.**
 
 ---
 
@@ -9920,16 +9920,16 @@ DOCUMENT 35 - 35-MASTER-PRODUCT-KNOWLEDGE
 | Annual maintenance | **₹4,000 INR** |
 | Trial | 2 days full-featured |
 | License | Machine-bound, one-time activation (contact support) |
-| Support | Phone/WhatsApp 9307614309, 9 AM - 10 PM |
-| Support email | support@mentarktech.com |
+| Support | Phone/WhatsApp 8421470722, 9 AM - 10 PM |
+| Support email | hotelbardost@gmail.com |
 
 ---
 
 ## 10. Support & contact
 
-- **Phone/WhatsApp:** 9307614309
-- **Email:** support@mentarktech.com
-- **Contact:** Ravi Chavan
+- **Phone/WhatsApp:** 8421470722
+- **Email:** hotelbardost@gmail.com
+- **Contact:** HotelBarDost
 - **Hours:** 9 AM - 10 PM
 - **Company:** Mentark Tech Private Limited
 

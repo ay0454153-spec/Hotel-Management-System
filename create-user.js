@@ -21,7 +21,7 @@ async function createUser() {
 
   // Check if user already exists
   const checkStmt = db.prepare('SELECT id, name, email FROM users WHERE email=?');
-  checkStmt.bind(['cravi4655@gmail.com']);
+  checkStmt.bind(['hotelbardost@gmail.com']);
   let existingUser = null;
   if (checkStmt.step()) {
     existingUser = checkStmt.getAsObject();
@@ -35,7 +35,7 @@ async function createUser() {
   }
 
   // Create user
-  const email = 'cravi4655@gmail.com';
+  const email = 'hotelbardost@gmail.com';
   const password = 'admin123'; // Default password - change after login
   const name = 'Admin User';
   const role = 'owner';

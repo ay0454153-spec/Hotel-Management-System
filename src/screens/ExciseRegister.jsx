@@ -19,7 +19,7 @@ export function ExciseRegister() {
   const [loading, setLoading] = useState(false)
   const [expandedBrands, setExpandedBrands] = useState({})
 
-  const restaurantName = settings?.restaurant_name || 'Samindra Bar & Restaurant'
+  const restaurantName = settings?.restaurant_name || 'HotelBarDost Bar & Restaurant'
   const licenceNumber = settings?.excise_licence_number || 'FL-III/JALNA/2024/001'
   const licenceType = settings?.excise_licence_type || 'FL-III'
   const district = settings?.excise_district || 'Jalna'

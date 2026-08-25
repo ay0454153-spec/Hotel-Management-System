@@ -291,7 +291,7 @@ function AppLoader() {
           <span className="text-white text-xl">🍷</span>
         </div>
         <div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" />
-        <span className="text-sm text-gray-500">Loading Samindra…</span>
+        <span className="text-sm text-gray-500">Loading HotelBarDost…</span>
       </div>
     </div>
   )
@@ -307,7 +307,7 @@ function AppLoader() {
           <span className="text-white text-xl">🍷</span>
         </div>
         <div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" />
-        <span className="text-sm text-gray-500">Loading Samindra…</span>
+        <span className="text-sm text-gray-500">Loading HotelBarDost…</span>
       </div>
     </div>
   )

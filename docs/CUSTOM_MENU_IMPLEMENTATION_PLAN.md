@@ -55,7 +55,7 @@ function createMenu() {
       label: 'Help',
       submenu: [
         {
-          label: 'About Samindra',
+          label: 'About HotelBarDost',
           click: () => {
             mainWindow.webContents.send('show-about-dialog')
           }
@@ -134,12 +134,12 @@ function registerHelpHandlers() {
     const dbSize = fs.existsSync(dbPath) ? fs.statSync(dbPath).size : 0
     
     return {
-      name: 'Samindra POS',
+      name: 'HotelBarDost POS',
       version: packageJson.version,
       description: packageJson.description,
       author: packageJson.author,
       company: 'Mentark Tech Private Limited',
-      supportPhone: '9307614309',
+      supportPhone: '8421470722',
       supportHours: '9 AM - 10 PM',
       license: 'One-time purchase ₹4,000 INR + Annual Maintenance',
       dbPath: dbPath,
@@ -150,11 +150,11 @@ function registerHelpHandlers() {
   // Get support information
   ipcMain.handle('help:getSupportInfo', () => {
     return {
-      phone: '9307614309',
-      contact: 'Ravi Chavan',
+      phone: '8421470722',
+      contact: 'HotelBarDost',
       hours: '9 AM - 10 PM',
-      email: 'support@mentarktech.com',
-      whatsapp: '9307614309'
+      email: 'hotelbardost@gmail.com',
+      whatsapp: '8421470722'
     }
   })
 
@@ -218,8 +218,8 @@ module.exports = { registerHelpHandlers }
 **Purpose:** Display support contact information
 
 **Features:**
-- Phone number (9307614309)
-- Contact name (Ravi Chavan)
+- Phone number (8421470722)
+- Contact name (HotelBarDost)
 - Support hours (9 AM - 10 PM)
 - Email address
 - WhatsApp number

@@ -189,7 +189,7 @@ const Receipt = ({ bill, paperWidth = '80mm' }) => {
         marginBottom:'8px'}}>
         <div>Thank you for visiting!</div>
         <div style={{marginTop:'2px'}}>
-          Powered by Samindra POS
+          Powered by HotelBarDost POS
         </div>
       </div>
 

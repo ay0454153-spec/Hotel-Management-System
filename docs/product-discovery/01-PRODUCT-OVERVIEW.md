@@ -1,6 +1,6 @@
 # 01 — Product Overview
 
-**Product:** Samindra Bar & Restaurant Management System / Samindra POS
+**Product:** HotelBarDost Bar & Restaurant Management System / HotelBarDost POS
 **Version:** 1.0.0
 **Company:** Mentark Tech Private Limited
 **Platform:** Windows desktop application (Electron)
@@ -10,9 +10,9 @@
 
 ---
 
-## 1. What is Samindra?
+## 1. What is HotelBarDost?
 
-Samindra is a **single-terminal, offline-first Point-of-Sale and operations management system** built specifically for **Indian bars and restaurants**. It runs as a Windows desktop application and stores all data locally in an embedded SQLite database. It is not cloud-based, not multi-terminal, and not a SaaS product.
+HotelBarDost is a **single-terminal, offline-first Point-of-Sale and operations management system** built specifically for **Indian bars and restaurants**. It runs as a Windows desktop application and stores all data locally in an embedded SQLite database. It is not cloud-based, not multi-terminal, and not a SaaS product.
 
 It combines:
 - Table-based POS billing
@@ -84,7 +84,7 @@ It replaces manual/paper-based and fragmented spreadsheet workflows in small-to-
 
 ---
 
-## 5. What does a typical day using Samindra look like?
+## 5. What does a typical day using HotelBarDost look like?
 
 1. **Open shift** — Cashier/Manager opens a shift from the TopBar, records opening cash.
 2. **Take orders** — Cashier selects an available table, adds food/liquor items from the menu grid. Order auto-syncs to the database (150ms debounce).
@@ -227,7 +227,7 @@ Five fixed roles (no custom roles):
 
 ## Technical description (how the application works)
 
-Samindra is an **Electron desktop app** with a React renderer and an embedded SQLite database (loaded via `sql.js` WebAssembly).
+HotelBarDost is an **Electron desktop app** with a React renderer and an embedded SQLite database (loaded via `sql.js` WebAssembly).
 
 ```
 User

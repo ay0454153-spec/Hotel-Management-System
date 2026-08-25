@@ -1,8 +1,8 @@
-# Samindra POS - Enterprise Backup System
+# HotelBarDost POS - Enterprise Backup System
 
 ## Overview
 
-Samindra POS includes a comprehensive backup and restore system designed to protect your data during updates, uninstalls, and system issues. The system uses multiple layers of protection to ensure your data is always recoverable.
+HotelBarDost POS includes a comprehensive backup and restore system designed to protect your data during updates, uninstalls, and system issues. The system uses multiple layers of protection to ensure your data is always recoverable.
 
 ## Backup Locations
 
@@ -143,7 +143,7 @@ The following settings are automatically backed up to Windows Registry:
 ## Client Instructions
 
 ### For Normal Updates
-Simply run the new installer (`Samindra Setup 1.0.0.exe`) on your machine. The installer will:
+Simply run the new installer (`HotelBarDost Setup 1.0.0.exe`) on your machine. The installer will:
 1. Automatically create a pre-update backup in Documents/SamindraBackups
 2. Update the application files
 3. Preserve all your data (menu, inventory, orders, settings)

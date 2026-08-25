@@ -8,7 +8,7 @@
 
 ## 1. Role model
 
-Samindra uses a **fixed 5-role model**. Custom roles cannot be created.
+HotelBarDost uses a **fixed 5-role model**. Custom roles cannot be created.
 
 ```sql
 -- database/schema.js:20

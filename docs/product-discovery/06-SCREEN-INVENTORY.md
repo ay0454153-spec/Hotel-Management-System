@@ -42,7 +42,7 @@ Plus catch-all `*` route → redirects to `/login`, `/pin`, or `/dashboard` base
 |---|---|---|
 | Activation | `Activation.jsx` | License invalid/trial/expired |
 | PinOverlay | `src/components/PinOverlay.jsx` | Idle 15min OR window resume after 5min |
-| AboutDialog | `src/components/AboutDialog.jsx` | Help menu → "About Samindra" |
+| AboutDialog | `src/components/AboutDialog.jsx` | Help menu → "About HotelBarDost" |
 
 ---
 
@@ -204,10 +204,10 @@ Plus catch-all `*` route → redirects to `/login`, `/pin`, or `/dashboard` base
 
 ### ContactSupport.jsx
 - Company: Mentark Tech Private Limited
-- Phone: 9307614309 (Ravi Chavan)
+- Phone: 8421470722 (HotelBarDost)
 - Hours: 9 AM - 10 PM
-- Email: support@mentarktech.com
-- WhatsApp: 9307614309
+- Email: hotelbardost@gmail.com
+- WhatsApp: 8421470722
 - Action buttons: Call, Chat (WhatsApp), Email
 - Tips before contacting support
 > Source: `src/screens/ContactSupport.jsx`
@@ -236,7 +236,7 @@ Plus catch-all `*` route → redirects to `/login`, `/pin`, or `/dashboard` base
 - Activation key input (XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX)
 - "Continue Trial" button (trial users)
 - "Activate Software" button
-- Contact info: "Contact Karan: 9307614309"
+- Contact info: "Contact HotelBarDost: 8421470722"
 > Source: `src/screens/Activation.jsx:64-374`
 
 ---

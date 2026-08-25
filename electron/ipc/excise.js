@@ -94,7 +94,7 @@ function getExciseMeta(db) {
   stmt.free();
 
   return {
-    restaurantName: pairs.restaurant_name || 'Samindra Bar & Restaurant',
+    restaurantName: pairs.restaurant_name || 'HotelBarDost Bar & Restaurant',
     licenceNumber: pairs.excise_licence_number || 'FL-III/JALNA/2024/001',
     licenceType: pairs.excise_licence_type || 'FL-III',
     district: pairs.excise_district || 'Jalna',

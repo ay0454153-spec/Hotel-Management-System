@@ -8,7 +8,7 @@
 
 ## 1. Excise register overview
 
-Samindra generates two excise register formats for liquor compliance reporting:
+HotelBarDost generates two excise register formats for liquor compliance reporting:
 
 | Register | Format | Frequency | PDF export |
 |---|---|---|---|

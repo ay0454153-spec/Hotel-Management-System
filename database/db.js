@@ -919,7 +919,7 @@ async function initDb() {
   console.log('DB: inserting default settings if not present...')
   const settingsStmt = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
   const defaults = [
-    ['restaurant_name', 'Samindra Bar & Restaurant'],
+    ['restaurant_name', 'HotelBarDost Bar & Restaurant'],
     ['restaurant_address', ''],
     ['restaurant_phone', ''],
     ['restaurant_email', ''],

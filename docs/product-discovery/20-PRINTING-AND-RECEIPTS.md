@@ -14,7 +14,7 @@
 | Excise PDFs | Electron `webContents.printToPDF()` | `excise.js:602-727` |
 | Reports (browser print) | `window.print()` | `Reports.jsx:73-75` |
 
-**NOT FOUND:** Raw ESC/POS commands. Samindra uses Windows print drivers via Electron, not direct thermal printer communication.
+**NOT FOUND:** Raw ESC/POS commands. HotelBarDost uses Windows print drivers via Electron, not direct thermal printer communication.
 
 ---
 

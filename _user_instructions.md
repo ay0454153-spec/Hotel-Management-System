@@ -1,4 +1,4 @@
-﻿# SAMINDRA POS â€” COMPLETE PRODUCT REVERSE ENGINEERING & PRODUCT KNOWLEDGE EXTRACTION
+﻿# HOTELBARDOST POS â€” COMPLETE PRODUCT REVERSE ENGINEERING & PRODUCT KNOWLEDGE EXTRACTION
 
 
 
@@ -10,7 +10,7 @@ The repository is a:
 
 
 
-> **Samindra Bar & Restaurant Management System / POS**
+> **HotelBarDost Bar & Restaurant Management System / POS**
 
 
 
@@ -38,7 +38,7 @@ Do NOT invent or assume hotel features.
 
 
 
-From this point onward, perform a complete reverse-engineering and product-discovery exercise specifically for the **Samindra Bar & Restaurant POS**.
+From this point onward, perform a complete reverse-engineering and product-discovery exercise specifically for the **HotelBarDost Bar & Restaurant POS**.
 
 
 
@@ -116,7 +116,7 @@ Use the following as the initial verified understanding, but continue validating
 
 
 
-**Samindra Bar & Restaurant Management System / Samindra POS**
+**HotelBarDost Bar & Restaurant Management System / HotelBarDost POS**
 
 
 
@@ -3436,7 +3436,7 @@ The goal is:
 
 
 
-> **Produce an accurate, evidence-backed, complete representation of what Samindra POS actually is and does.**
+> **Produce an accurate, evidence-backed, complete representation of what HotelBarDost POS actually is and does.**
 
 
 

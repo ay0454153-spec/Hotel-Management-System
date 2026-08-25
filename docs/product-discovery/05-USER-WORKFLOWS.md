@@ -264,7 +264,7 @@ This is the core daily workflow performed by cashiers.
 ### Activation
 1. User clicks "Activate Software"
 2. Activation screen shows Machine ID with copy button
-3. User contacts support (9307614309) with Machine ID
+3. User contacts support (8421470722) with Machine ID
 4. Support generates activation key (HMAC-SHA256 of machineId with app secret)
 5. User enters key (format: XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX)
 6. System validates → saves to DB + Windows Registry

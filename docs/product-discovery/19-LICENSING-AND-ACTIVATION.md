@@ -144,7 +144,7 @@ ipcMain.handle('license:getStatus', async () => {
 
 ### On Activation screen
 1. Machine ID displayed with copy button
-2. User contacts support: "Contact Karan: 9307614309"
+2. User contacts support: "Contact HotelBarDost: 8421470722"
 3. Support generates activation key using machine ID + app secret
 4. User enters key in input field
 5. Clicks "Activate Software"
@@ -272,9 +272,9 @@ if (licenseStatus === 'expired' || licenseStatus === 'trial') {
 | Annual maintenance | ₹4,000 INR | High (code + 2 docs) |
 | Trial period | 2 days | High (code) |
 | Support | Manual activation via phone/WhatsApp | High |
-| Support contact | Ravi Chavan, 9307614309 | High |
+| Support contact | HotelBarDost, 8421470722 | High |
 | Support hours | 9 AM - 10 PM | High |
-| Support email | support@mentarktech.com | High |
+| Support email | hotelbardost@gmail.com | High |
 
 ### Documentation discrepancy
 > Some older docs (`QUICK_START_GUIDE.md`, `USER_GUIDE.md` headers) list annual maintenance as **₹14,000**. This contradicts the code (`help.js:23`) and current docs (`ADMIN_GUIDE.md`, `INSTALLATION_GUIDE.md`) which confirm **₹4,000**. The ₹14,000 figure is stale.

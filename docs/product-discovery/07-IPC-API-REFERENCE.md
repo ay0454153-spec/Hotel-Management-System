@@ -8,7 +8,7 @@
 
 ## Overview
 
-Samindra uses Electron's `contextBridge` to expose a secure IPC API to the React renderer. The preload script exposes a single `window.api` object with **14 namespaces containing 87 methods** plus **5 event listeners**.
+HotelBarDost uses Electron's `contextBridge` to expose a secure IPC API to the React renderer. The preload script exposes a single `window.api` object with **14 namespaces containing 87 methods** plus **5 event listeners**.
 
 ```javascript
 // electron/preload.js:4

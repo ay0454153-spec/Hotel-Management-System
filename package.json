@@ -1,10 +1,10 @@
 {
   "name": "samindra",
   "version": "1.0.0",
-  "description": "Samindra Bar & Restaurant Management System",
+  "description": "HotelBarDost Bar & Restaurant Management System",
   "main": "electron/main.js",
   "homepage": "./",
-  "author": "Samindra POS",
+  "author": "HotelBarDost POS",
   "scripts": {
     "dev": "concurrently \"npm:dev:vite\" \"npm:dev:electron\"",
     "dev:vite": "vite --strictPort",
@@ -40,7 +40,7 @@
   },
   "build": {
     "appId": "samindra",
-    "productName": "Samindra",
+    "productName": "HotelBarDost",
     "directories": {
       "output": "dist-electron"
     },

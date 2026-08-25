@@ -8,7 +8,7 @@
 
 ## 1. India-specific design (not a generic POS)
 
-Samindra is **purpose-built for Indian bars and restaurants**, not a generic POS retrofitted for India.
+HotelBarDost is **purpose-built for Indian bars and restaurants**, not a generic POS retrofitted for India.
 
 | Strength | Evidence |
 |---|---|

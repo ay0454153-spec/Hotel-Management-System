@@ -65,7 +65,7 @@ export default function Documentation() {
           </button>
           <div>
             <h1 className="text-3xl font-bold text-gray-800">Documentation</h1>
-            <p className="text-gray-600 mt-1">User guides and documentation for Samindra POS</p>
+            <p className="text-gray-600 mt-1">User guides and documentation for HotelBarDost POS</p>
           </div>
         </div>
 
@@ -97,8 +97,8 @@ export default function Documentation() {
               <h3 className="font-semibold text-gray-800 mb-2">Need Help?</h3>
               <p className="text-sm text-gray-600 mb-3">Contact support for assistance</p>
               <div className="text-sm">
-                <p className="font-medium text-gray-800">9307614309</p>
-                <p className="text-gray-600">Ravi Chavan</p>
+                <p className="font-medium text-gray-800">8421470722</p>
+                <p className="text-gray-600">HotelBarDost</p>
                 <p className="text-gray-600">9 AM - 10 PM</p>
               </div>
             </div>

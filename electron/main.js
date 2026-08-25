@@ -28,7 +28,7 @@ log('MAIN: app required successfully')
 process.on('uncaughtException', (error) => {
   console.error('Uncaught Exception:', error)
   dialog.showErrorBox(
-    'Samindra POS — Unexpected Error',
+    'HotelBarDost POS — Unexpected Error',
     `An unexpected error occurred:\n\n${error.message}\n\nPlease restart the application.\n\nIf this keeps happening contact support.`
   )
 })
@@ -190,7 +190,7 @@ function createMenu() {
       label: 'Help',
       submenu: [
         {
-          label: 'About Samindra',
+          label: 'About HotelBarDost',
           click: () => {
             mainWindow.webContents.send('show-about-dialog')
           }
@@ -256,7 +256,7 @@ app.whenReady().then(async () => {
       const { dialog } = require('electron')
       dialog.showMessageBox({
         type: 'warning',
-        title: 'Samindra POS — Database Restored',
+        title: 'HotelBarDost POS — Database Restored',
         message: 'Database Automatically Restored',
         detail: 'Your database was corrupted and has been automatically restored from a backup. Your data should be intact. If you notice any issues, please contact support.',
         buttons: ['OK']
@@ -320,7 +320,7 @@ app.whenReady().then(async () => {
 
     const response = dialog.showMessageBoxSync({
       type: 'error',
-      title: isMigrationError ? 'Samindra POS — Migration Failed' : 'Samindra POS — Database Error',
+      title: isMigrationError ? 'HotelBarDost POS — Migration Failed' : 'HotelBarDost POS — Database Error',
       message: isMigrationError ? 'Database Migration Failed' : 'Database Initialization Failed',
       detail: message,
       buttons: isMigrationError ? ['Quit'] : (backups.length > 0 ? ['Quit', 'Restore Latest Backup', 'Choose Backup'] : ['Quit', 'Start Fresh']),

@@ -37,7 +37,7 @@ export default function AboutDialog({ onClose }) {
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
       <div className="bg-white rounded-lg shadow-xl max-w-md w-full mx-4">
         <div className="flex items-center justify-between p-6 border-b">
-          <h2 className="text-2xl font-bold text-gray-800">About Samindra POS</h2>
+          <h2 className="text-2xl font-bold text-gray-800">About HotelBarDost POS</h2>
           <button
             onClick={onClose}
             className="p-2 hover:bg-gray-100 rounded-full transition-colors"
@@ -50,7 +50,7 @@ export default function AboutDialog({ onClose }) {
           {/* Logo and Name */}
           <div className="text-center">
             <div className="w-20 h-20 bg-amber-500 rounded-full mx-auto flex items-center justify-center mb-4">
-              <span className="text-white text-3xl font-bold">S</span>
+              <span className="text-white text-3xl font-bold">H</span>
             </div>
             <h3 className="text-xl font-bold text-gray-800">{aboutInfo?.name}</h3>
             <p className="text-gray-600 text-sm mt-1">{aboutInfo?.description}</p>

@@ -1,22 +1,22 @@
-# Samindra POS - Quick Start Guide
+# HotelBarDost POS - Quick Start Guide
 
 **Version:** 1.0.0  
 **Company:** Mentark Tech Private Limited  
-**Support:** 9307614309 (Ravi Chavan) | 9 AM - 10 PM  
+**Support:** 8421470722 (HotelBarDost) | 9 AM - 10 PM  
 **License:** Custom license with annual maintenance ₹4,000 INR
 
 ---
 
 ## 5-Minute Setup
 
-### Step 1: Install Samindra POS (2 minutes)
+### Step 1: Install HotelBarDost POS (2 minutes)
 
-1. Double-click the Samindra installer (Samindra Setup 1.0.0.exe)
+1. Double-click the HotelBarDost installer (HotelBarDost Setup 1.0.0.exe)
 2. Click "Next" to proceed with installation
 3. Choose installation folder (default: C:\Users\[YourName]\AppData\Local\Programs\samindra)
 4. Click "Install"
 5. Wait for installation to complete
-6. Click "Finish" to launch Samindra POS
+6. Click "Finish" to launch HotelBarDost POS
 
 **System Requirements:**
 - Windows 10 or 11
@@ -28,7 +28,7 @@
 
 ### Step 2: Complete Setup Wizard (3 minutes)
 
-When you first launch Samindra POS, the Setup Wizard will appear automatically.
+When you first launch HotelBarDost POS, the Setup Wizard will appear automatically.
 
 #### Welcome Screen
 - Click "Get Started" to begin
@@ -42,7 +42,7 @@ When you first launch Samindra POS, the Setup Wizard will appear automatically.
 - Click "Next"
 
 #### Owner Account
-- **Owner Name:** Enter your name (e.g., "Ravi Chavan")
+- **Owner Name:** Enter your name (e.g., "HotelBarDost")
 - **Email:** Enter your email address
 - **Password:** Create a strong password (minimum 6 characters)
 - **Confirm Password:** Re-enter your password
@@ -62,7 +62,7 @@ When you first launch Samindra POS, the Setup Wizard will appear automatically.
 #### Completion
 - Review your settings
 - Click "Complete Setup"
-- Samindra POS will initialize and load the dashboard
+- HotelBarDost POS will initialize and load the dashboard
 
 ---
 
@@ -75,7 +75,7 @@ When you first launch Samindra POS, the Setup Wizard will appear automatically.
 
 ### PIN Login (After First Login)
 1. Enter your 4-digit PIN
-2. Samindra POS will automatically log you in
+2. HotelBarDost POS will automatically log you in
 
 **Note:** As the owner, you can enable auto-login to bypass PIN for convenience.
 
@@ -159,7 +159,7 @@ The dashboard shows your restaurant's key performance indicators:
 ## Where to Find Help
 
 ### Support Contact
-- **Phone:** 9307614309 (Ravi Chavan)
+- **Phone:** 8421470722 (HotelBarDost)
 - **Support Hours:** 9 AM - 10 PM
 - **Company:** Mentark Tech Private Limited
 
@@ -191,7 +191,7 @@ After completing this Quick Start Guide:
 ## Troubleshooting
 
 ### Login Issues
-- **Forgot Password:** Contact support at 9307614309
+- **Forgot Password:** Contact support at 8421470722
 - **PIN Not Working:** Use email/password login, then reset PIN in Users screen
 
 ### Database Issues
@@ -215,7 +215,7 @@ For detailed information on all features, refer to:
 - **Administrator Guide** - System configuration and management
 - **Installation Guide** - Installation and setup procedures
 
-**Support:** 9307614309 (Ravi Chavan) | 9 AM - 10 PM  
+**Support:** 8421470722 (HotelBarDost) | 9 AM - 10 PM  
 **Company:** Mentark Tech Private Limited  
 **License:** Custom license with annual maintenance ₹4,000 INR
 

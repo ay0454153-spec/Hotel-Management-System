@@ -8,7 +8,7 @@
 
 ## 1. Khata overview
 
-Khata is the Indian business practice of maintaining a credit ledger for trusted regular customers. Samindra implements Khata as a bill-level credit system:
+Khata is the Indian business practice of maintaining a credit ledger for trusted regular customers. HotelBarDost implements Khata as a bill-level credit system:
 
 - No customer master table
 - Customers created implicitly by name at billing time
