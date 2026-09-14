@@ -5,7 +5,7 @@ const {
 } = require('../utils/machineId')
 const { execSync } = require('child_process')
 
-const TRIAL_DAYS = 2
+const TRIAL_DAYS = 7
 
 // Registry backup functions
 function saveKeyToRegistry(key) {

@@ -168,7 +168,7 @@ export function Activation({ onActivated }) {
               color: '#dc2626',
               marginBottom: '4px',
             }}>
-              Your 2-day trial has ended.
+              Your 7-day trial has ended.
             </div>
             <div style={{
               fontSize: '12px',
