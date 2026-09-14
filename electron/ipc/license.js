@@ -47,6 +47,35 @@ function saveSettingsToRegistry(settings) {
   }
 }
 
+// Persist a single trial-related value to the registry.
+// These are stored separately from the user-facing settings so they
+// survive a DB reset (e.g. deleting samindra.db to restart the trial).
+function saveTrialValueToRegistry(name, value) {
+  try {
+    execSync(
+      `reg add "HKCU\\Software\\SamindraPos" /v ${name} /t REG_SZ /d "${value || ''}" /f`,
+      { stdio: 'ignore' }
+    )
+  } catch (e) {
+    // Registry write failed — ignore
+  }
+}
+
+function getTrialValueFromRegistry(name) {
+  try {
+    const result = execSync(
+      `reg query "HKCU\\Software\\SamindraPos" /v ${name}`,
+      { encoding: 'utf8', stdio: 'pipe' }
+    )
+    const match = result.match(
+      new RegExp(`${name}\\s+REG_SZ\\s+(.+)`)
+    )
+    return match ? match[1].trim() : null
+  } catch (e) {
+    return null
+  }
+}
+
 function getSettingsFromRegistry() {
   const settings = {}
   const keys = [
@@ -129,24 +158,78 @@ function registerLicenseHandlers() {
       installDateStmt.free();
       let installDate = installDateRow?.value;
 
+      // Registry-backed install date — survives a DB reset.
+      // If the DB was wiped but the registry still has an install date,
+      // restore it so the trial cannot be restarted by deleting samindra.db.
+      const regInstallDate = getTrialValueFromRegistry('TrialInstallDate')
+      if (regInstallDate) {
+        if (!installDate || regInstallDate < installDate) {
+          installDate = regInstallDate
+          db.prepare(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES ('install_date', ?)"
+          ).run(installDate)
+        }
+      }
+
       if (!installDate) {
-        // First launch — record install date
+        // First launch — record install date in BOTH DB and registry
         installDate = new Date()
           .toISOString()
           .split('T')[0]
         db.prepare(
           "INSERT OR REPLACE INTO settings (key, value) VALUES ('install_date', ?)"
         ).run(installDate)
+        saveTrialValueToRegistry('TrialInstallDate', installDate)
+      } else {
+        // Make sure registry always has it (in case an older build didn't set it)
+        saveTrialValueToRegistry('TrialInstallDate', installDate)
+      }
+
+      // Clock-rollback protection: track the latest date we have ever seen.
+      // If the system clock is set before this date, we treat the trial as
+      // expired rather than letting a rollback extend it.
+      const lastSeenStmt = db.prepare(
+        "SELECT value FROM settings WHERE key='last_seen_date'"
+      );
+      lastSeenStmt.step();
+      const lastSeenRow = lastSeenStmt.getAsObject();
+      lastSeenStmt.free();
+      let lastSeenDate = lastSeenRow?.value || getTrialValueFromRegistry('TrialLastSeenDate');
+
+      const today = new Date()
+        .toISOString()
+        .split('T')[0] // YYYY-MM-DD (UTC, stable across day boundaries)
+
+      if (!lastSeenDate) {
+        lastSeenDate = today
+      }
+
+      // If today is earlier than the last seen date, the clock was rolled back.
+      // Use the lastSeenDate as the effective "now" so the trial cannot extend.
+      let effectiveNowStr = today
+      if (today < lastSeenDate) {
+        effectiveNowStr = lastSeenDate
       }
 
       const installed = new Date(installDate)
-      const now = new Date()
-      const daysPassed = Math.floor(
-        (now - installed) / (1000 * 60 * 60 * 24)
+      const now = new Date(effectiveNowStr)
+      const daysPassed = Math.max(
+        0,
+        Math.floor((now - installed) / (1000 * 60 * 60 * 24))
       )
       const daysRemaining = Math.max(
         0, TRIAL_DAYS - daysPassed
       )
+
+      // Persist the latest seen date (only moves forward) in DB + registry.
+      // This is what blocks clock rollback on the next launch.
+      if (today > lastSeenDate) {
+        lastSeenDate = today
+      }
+      db.prepare(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES ('last_seen_date', ?)"
+      ).run(lastSeenDate)
+      saveTrialValueToRegistry('TrialLastSeenDate', lastSeenDate)
 
       if (daysRemaining > 0) {
         return {

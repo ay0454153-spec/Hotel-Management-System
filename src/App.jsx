@@ -194,11 +194,13 @@ function AppLoader() {
   useEffect(() => {
     const init = async () => {
       try {
-        // Check license first with timeout
+        // Check license first with timeout.
+        // Fail CLOSED: if the license check times out, treat as expired
+        // rather than defaulting to an open trial.
         const licenseStatus = await Promise.race([
           window.api.license.getStatus(),
           new Promise(resolve =>
-            setTimeout(() => resolve({ status: 'trial' }), 5000)
+            setTimeout(() => resolve({ status: 'expired' }), 5000)
           )
         ])
         const isValid = licenseStatus.status === 'activated'
