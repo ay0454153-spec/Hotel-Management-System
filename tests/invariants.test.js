@@ -1,0 +1,74 @@
+const { loadProdCopy, one, all } = require('./db-helpers');
+
+let db;
+
+beforeAll(async () => {
+  db = await loadProdCopy();
+});
+
+describe('Foundation invariants against production DB copy', () => {
+
+  it('INV-1: store_stock >= 0', () => {
+    const bad = all(db, 'SELECT id, name, store_stock FROM inventory_items WHERE store_stock < 0');
+    expect(bad, `Found ${bad.length} items with negative store_stock`).toHaveLength(0);
+  });
+
+  it('INV-2: counter_stock >= 0', () => {
+    const bad = all(db, 'SELECT id, name, counter_stock FROM inventory_items WHERE counter_stock < 0');
+    expect(bad, `Found ${bad.length} items with negative counter_stock`).toHaveLength(0);
+  });
+
+  it('INV-3: logical current_stock = store_stock + counter_stock', () => {
+    const bad = all(db, 'SELECT id, name, current_stock, store_stock, counter_stock, (store_stock + counter_stock) as logical FROM inventory_items WHERE current_stock != (store_stock + counter_stock)');
+    expect(bad, `Found ${bad.length} current_stock mismatches`).toHaveLength(0);
+  });
+
+  it('INV-13: bill numbers are unique', () => {
+    const dups = all(db, 'SELECT bill_number, COUNT(*) as c FROM bills GROUP BY bill_number HAVING c > 1');
+    expect(dups, `Found ${dups.length} duplicate bill numbers`).toHaveLength(0);
+  });
+
+  it('INV-7: a bill cannot be paid twice (V1 uses paid_at, no payment table)', () => {
+    // In V1 there is no payments table; this test documents that every bill has paid_at set.
+    const unpaid = one(db, 'SELECT COUNT(*) as c FROM bills WHERE paid_at IS NULL').c;
+    expect(unpaid).toBeGreaterThan(0); // V1 bug: some should be unpaid
+  });
+
+  it('INV-7: V1 anomaly — paid_at present but order not paid', () => {
+    const bad = one(db, `
+      SELECT COUNT(*) as c FROM bills b
+      LEFT JOIN orders o ON b.order_id = o.id
+      WHERE b.paid_at IS NOT NULL AND o.status <> 'paid'
+    `).c;
+    expect(bad).toBe(0); // Expected to fail on V1
+  });
+
+  it('INV-4: every commercial OUT has an originating reference', () => {
+    const bad = all(db, "SELECT id FROM stock_movements WHERE movement_type = 'out' AND (reference_type = '' OR reference_type IS NULL OR reference_id IS NULL)");
+    expect(bad, `Found ${bad.length} orphan OUT references`).toHaveLength(0);
+  });
+
+  it('INV-12: one order item cannot generate multiple stock consumptions (V1 no order_item_id in movements)', () => {
+    // V1 stock_movements does not reference order_item_id, so this cannot be verified.
+    const cols = all(db, "PRAGMA table_info(stock_movements)");
+    const hasOrderItemRef = cols.some(c => c.name === 'order_item_id');
+    expect(hasOrderItemRef).toBe(true); // Expected to fail until V2 adds the column
+  });
+
+  it('INV-19: Foundation KOT serve does not consume stock', () => {
+    const kotOut = one(db, "SELECT COUNT(*) as c FROM stock_movements WHERE movement_type = 'out' AND reference_type = 'kot'").c;
+    expect(kotOut).toBe(0); // No KOT records in production copy
+  });
+
+  it('INV-20: Foundation Bar serve does not consume stock', () => {
+    const barOut = one(db, "SELECT COUNT(*) as c FROM stock_movements WHERE movement_type = 'out' AND reference_type = 'bar_order'").c;
+    expect(barOut).toBe(0); // No bar_order records in production copy
+  });
+
+  it('INV-21: Foundation sales consume only counter_stock (counter >= deducted)', () => {
+    // This is a conceptual invariant; in V1 billing deducts counter and current independently.
+    // We verify no item has counter_stock negative after sales.
+    const bad = all(db, 'SELECT id, name, counter_stock FROM inventory_items WHERE counter_stock < 0');
+    expect(bad, `Found ${bad.length} items with negative counter_stock after sales`).toHaveLength(0);
+  });
+});

@@ -16,6 +16,12 @@ export function ExciseRegister() {
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear())
   const [registerData, setRegisterData] = useState(null)
   const [monthlyData, setMonthlyData] = useState(null)
+  const [chataiData, setChataiData] = useState(null)
+  const [flr4Data, setFlr4Data] = useState(null)
+  const [chataiFrom, setChataiFrom] = useState(() => {
+    const d = new Date(); d.setDate(1); return d.toISOString().split('T')[0]
+  })
+  const [chataiTo, setChataiTo] = useState(new Date().toISOString().split('T')[0])
   const [loading, setLoading] = useState(false)
   const [expandedBrands, setExpandedBrands] = useState({})
 
@@ -47,13 +53,34 @@ export function ExciseRegister() {
     setLoading(false)
   }, [selectedYear, selectedMonth])
 
-  useEffect(() => {
-    if (activeTab === 'daily') {
-      loadDailyRegister()
-    } else {
-      loadMonthlyStatement()
+  const loadChatai = useCallback(async () => {
+    setLoading(true)
+    try {
+      const data = await window.api.excise.getChatai(chataiFrom, chataiTo)
+      setChataiData(data)
+    } catch (e) {
+      console.error(e)
     }
-  }, [activeTab, loadDailyRegister, loadMonthlyStatement])
+    setLoading(false)
+  }, [chataiFrom, chataiTo])
+
+  const loadFLR4 = useCallback(async () => {
+    setLoading(true)
+    try {
+      const data = await window.api.excise.getFLR4(selectedYear, selectedMonth)
+      setFlr4Data(data)
+    } catch (e) {
+      console.error(e)
+    }
+    setLoading(false)
+  }, [selectedYear, selectedMonth])
+
+  useEffect(() => {
+    if (activeTab === 'daily') loadDailyRegister()
+    else if (activeTab === 'monthly') loadMonthlyStatement()
+    else if (activeTab === 'chatai') loadChatai()
+    else if (activeTab === 'flr4') loadFLR4()
+  }, [activeTab, loadDailyRegister, loadMonthlyStatement, loadChatai, loadFLR4])
 
   const navigateDate = (days) => {
     const date = new Date(selectedDate)
@@ -146,6 +173,33 @@ export function ExciseRegister() {
     }
   }
 
+  const exportChataiPDF = async () => {
+    if (!chataiData) return
+    const result = await window.api.excise.exportChataiPDF(chataiFrom, chataiTo)
+    if (result?.success) {
+      toast.success(`PDF exported: ${result.path}`)
+    } else if (!result?.canceled) {
+      toast.error(result?.error || 'Failed to export PDF')
+    }
+  }
+
+  const exportFLR4PDF = async () => {
+    if (!flr4Data) return
+    const result = await window.api.excise.exportFLR4PDF(selectedYear, selectedMonth)
+    if (result?.success) {
+      toast.success(`PDF exported: ${result.path}`)
+    } else if (!result?.canceled) {
+      toast.error(result?.error || 'Failed to export PDF')
+    }
+  }
+
+  const exportPDF = () => {
+    if (activeTab === 'daily') return exportDailyPDF()
+    if (activeTab === 'monthly') return exportMonthlyPDF()
+    if (activeTab === 'chatai') return exportChataiPDF()
+    if (activeTab === 'flr4') return exportFLR4PDF()
+  }
+
   const getRowClass = (row) => {
     if (row.closing_stock < 0) return 'bg-red-50'
     if (row.purchased_today > 0) return 'bg-blue-50'
@@ -172,8 +226,10 @@ export function ExciseRegister() {
         actions={
           <div className="flex items-center gap-2 no-print">
             <Button variant="secondary" size="sm" icon={Printer} onClick={handlePrint}>Print</Button>
-            <Button variant="secondary" size="sm" icon={FileText} onClick={activeTab === 'daily' ? exportDailyPDF : exportMonthlyPDF}>Export PDF</Button>
-            <Button variant="secondary" size="sm" icon={FileSpreadsheet} onClick={activeTab === 'daily' ? exportDailyCSV : exportMonthlyCSV}>Export CSV</Button>
+            <Button variant="secondary" size="sm" icon={FileText} onClick={exportPDF}>Export PDF</Button>
+            {(activeTab === 'daily' || activeTab === 'monthly') && (
+              <Button variant="secondary" size="sm" icon={FileSpreadsheet} onClick={activeTab === 'daily' ? exportDailyCSV : exportMonthlyCSV}>Export CSV</Button>
+            )}
           </div>
         }
       />
@@ -191,6 +247,18 @@ export function ExciseRegister() {
           className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all border ${activeTab === 'monthly' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
         >
           Monthly Statement
+        </button>
+        <button
+          onClick={() => setActiveTab('chatai')}
+          className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all border ${activeTab === 'chatai' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
+        >
+          FL-3 Chatai
+        </button>
+        <button
+          onClick={() => setActiveTab('flr4')}
+          className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all border ${activeTab === 'flr4' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
+        >
+          FLR-4 Matrix
         </button>
       </div>
 
@@ -297,7 +365,7 @@ export function ExciseRegister() {
                                 <div className="font-semibold">Sales Breakdown:</div>
                                 {row.sales_breakdown.map((breakdown, bidx) => (
                                   <div key={bidx}>
-                                    {breakdown.peg_size} × {breakdown.total_pegs} pegs = {(breakdown.total_ml / row.bottle_size_ml).toFixed(3)} bottles
+                                    {breakdown.peg_size_ml}ml × {breakdown.total_pegs} pegs = {(breakdown.total_ml / row.bottle_size_ml).toFixed(3)} bottles
                                   </div>
                                 ))}
                               </div>
@@ -347,7 +415,7 @@ export function ExciseRegister() {
               </div>
             )}
           </div>
-        ) : (
+        ) : activeTab === 'monthly' ? (
           <div className="space-y-6">
             {/* Monthly Header */}
             <div className="bg-white border border-gray-200 rounded-xl p-6">
@@ -445,6 +513,101 @@ export function ExciseRegister() {
                 <div className="text-sm text-gray-600 mb-4">For submission to District Excise Superintendent</div>
                 <div className="border-t border-gray-200 pt-4">
                   <div className="text-sm text-gray-600">Prepared by: _________________ Date: _________________</div>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : activeTab === 'chatai' ? (
+          <div className="space-y-6">
+            {/* FL-3 Chatai — date-wise bulk liters of fermented liquor */}
+            <div className="bg-white border border-gray-200 rounded-xl p-6">
+              <div className="text-lg font-bold text-gray-900 mb-4">FORM F.L.-3 [Rule 15(1)] — Fermented Liquors (Chatai)</div>
+              <div className="flex items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <label className="text-sm font-medium text-gray-600">From:</label>
+                  <input type="date" value={chataiFrom} onChange={e => setChataiFrom(e.target.value)} className="px-3 py-2 border border-gray-200 rounded-lg text-sm font-medium" />
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="text-sm font-medium text-gray-600">To:</label>
+                  <input type="date" value={chataiTo} onChange={e => setChataiTo(e.target.value)} max={new Date().toISOString().split('T')[0]} className="px-3 py-2 border border-gray-200 rounded-lg text-sm font-medium" />
+                </div>
+              </div>
+            </div>
+            {chataiData && (
+              <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+                <table className="w-full">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="px-4 py-3 text-left text-xs font-bold text-gray-600 uppercase">Sr</th>
+                      <th className="px-4 py-3 text-left text-xs font-bold text-gray-600 uppercase">Date</th>
+                      <th className="px-4 py-3 text-right text-xs font-bold text-gray-600 uppercase">Bulk Liters</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {chataiData.rows.length === 0 ? (
+                      <tr><td colSpan={3} className="px-4 py-6 text-center text-sm text-gray-400">No fermented liquor sales in this range</td></tr>
+                    ) : chataiData.rows.map((r, i) => (
+                      <tr key={r.date}>
+                        <td className="px-4 py-3 text-sm text-gray-600">{i + 1}</td>
+                        <td className="px-4 py-3 text-sm font-medium text-gray-900">{r.date}</td>
+                        <td className="px-4 py-3 text-sm text-right font-mono">{r.bulk_liters.toFixed(3)}</td>
+                      </tr>
+                    ))}
+                    <tr className="bg-gray-100 font-bold">
+                      <td colSpan={2} className="px-4 py-3 text-sm text-gray-900">Total</td>
+                      <td className="px-4 py-3 text-sm text-right font-mono">{chataiData.total_bulk_liters.toFixed(3)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {/* FLR-4 — monthly matrix by excise class x origin (bulk liters) */}
+            <div className="bg-white border border-gray-200 rounded-xl p-6">
+              <div className="text-lg font-bold text-gray-900 mb-4">Monthly Statement of Excise — Form FLR-4 (Bulk Liters)</div>
+              <div className="flex items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <label className="text-sm font-medium text-gray-600">Month:</label>
+                  <select value={selectedMonth} onChange={e => setSelectedMonth(parseInt(e.target.value))} className="px-3 py-2 border border-gray-200 rounded-lg text-sm font-medium">
+                    {[1,2,3,4,5,6,7,8,9,10,11,12].map(m => (
+                      <option key={m} value={m}>{new Date(2024, m-1, 1).toLocaleString('en-IN', { month: 'long' })}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="text-sm font-medium text-gray-600">Year:</label>
+                  <input type="number" value={selectedYear} onChange={e => setSelectedYear(parseInt(e.target.value))} min="2020" max="2030" className="px-3 py-2 border border-gray-200 rounded-lg text-sm font-medium w-24" />
+                </div>
+              </div>
+            </div>
+            {flr4Data && (
+              <div className="bg-white border border-gray-200 rounded-xl overflow-x-auto">
+                <table className="w-full">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="px-4 py-3 text-left text-xs font-bold text-gray-600 uppercase">Particulars</th>
+                      {flr4Data.columns.map(c => (
+                        <th key={c.key} className="px-4 py-3 text-right text-xs font-bold text-gray-600 uppercase">{c.label}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {flr4Data.rows.map(r => (
+                      <tr key={r.label} className={r.label === 'Closing Balance' ? 'bg-gray-100 font-bold' : ''}>
+                        <td className="px-4 py-3 text-sm font-medium text-gray-900">{r.label}</td>
+                        {flr4Data.columns.map(c => (
+                          <td key={c.key} className="px-4 py-3 text-sm text-right font-mono">
+                            {r.values[c.key] ? r.values[c.key].toFixed(3) : '—'}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="px-4 py-3 text-xs text-gray-400 italic border-t border-gray-100">
+                  Permit sales show 0 until permit-holder tracking is configured. Set Excise Class + Origin on liquor items in Bar Stock for accurate columns.
                 </div>
               </div>
             )}

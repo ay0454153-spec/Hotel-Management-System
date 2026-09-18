@@ -1,0 +1,30 @@
+{
+  "source": "verified pre-phase-1 backup",
+  "backupPath": "C:\\Projects\\Hotel bar dost\\hotelbardost-app\\PHASE1_MIGRATION\\backups\\samindra-pre-phase1.db",
+  "size": 184320,
+  "modified": "2026-09-16T08:36:12.068Z",
+  "sha256": "1c26c82f7a5bc01b0e1856aa84b6f4500605b079036808b27f9ff1aca4a5e7c3",
+  "schemaVersion": 16,
+  "rowCounts": {
+    "schema_version": 16,
+    "users": 1,
+    "categories": 9,
+    "menu_items": 377,
+    "tables": 12,
+    "orders": 39,
+    "order_items": 100,
+    "bills": 35,
+    "kot_tickets": 0,
+    "kot_items": 0,
+    "bar_orders": 0,
+    "bar_order_items": 0,
+    "inventory_items": 75,
+    "stock_movements": 20,
+    "suppliers": 1,
+    "purchases": 1,
+    "purchase_items": 1,
+    "settings": 40,
+    "shifts": 3
+  },
+  "integrityCheck": "ok"
+}

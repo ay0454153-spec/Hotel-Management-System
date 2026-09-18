@@ -66,9 +66,17 @@ log('MAIN: db module required')
 const { registerLicenseHandlers } = require('./ipc/license');
 const { registerAuthHandlers } = require('./ipc/auth');
 const { registerMenuHandlers } = require('./ipc/menu');
+const { registerExciseHandlers } = require('./ipc/excise');
+const { registerTaxHandlers } = require('./ipc/tax');
+const { registerImportHandlers } = require('./ipc/import');
+const { registerRecipeHandlers } = require('./ipc/recipes');
+const { registerCustomerHandlers } = require('./ipc/customers');
+const { registerHelpHandlers } = require('./ipc/help');
 const { registerTablesHandlers } = require('./ipc/tables');
 const { registerOrdersHandlers } = require('./ipc/orders');
 const { registerBillingHandlers } = require('./ipc/billing');
+const { registerKotHandlers } = require('./ipc/kot');
+const { registerBarHandlers } = require('./ipc/bar');
 const { registerInventoryHandlers } = require('./ipc/inventory');
 const { registerPurchasesHandlers } = require('./ipc/purchases');
 const { registerReportsHandlers } = require('./ipc/reports');
@@ -76,8 +84,6 @@ const { registerUsersHandlers } = require('./ipc/users');
 const { registerSettingsHandlers } = require('./ipc/settings');
 const { registerBackupHandlers } = require('./ipc/backup');
 const { registerShiftHandlers } = require('./ipc/shifts');
-const { registerExciseHandlers } = require('./ipc/excise');
-const { registerHelpHandlers } = require('./ipc/help');
 
 const isDev = !app.isPackaged;
 
@@ -475,6 +481,8 @@ app.whenReady().then(async () => {
   registerTablesHandlers();
   registerOrdersHandlers();
   registerBillingHandlers();
+  registerKotHandlers();
+  registerBarHandlers();
   registerInventoryHandlers();
   registerPurchasesHandlers();
   registerReportsHandlers();
@@ -483,7 +491,25 @@ app.whenReady().then(async () => {
   registerBackupHandlers();
   registerShiftHandlers();
   registerExciseHandlers();
+  registerTaxHandlers();
+  registerImportHandlers();
+  registerRecipeHandlers();
+  registerCustomerHandlers();
   registerHelpHandlers();
+
+  // Open external URLs (e.g. WhatsApp eBill links) in the system browser
+  const { shell } = require('electron');
+  ipcMain.handle('app:openExternal', (_, url) => {
+    try {
+      if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
+        return { success: false, error: 'Invalid URL' };
+      }
+      shell.openExternal(url);
+      return { success: true };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
 
   createWindow();
   createMenu();

@@ -1,0 +1,4300 @@
+{
+  "source": {
+    "file": "C:\\Users\\sachR\\AppData\\Local\\Temp\\hotelbardost-p0-audit\\samindra-prod-copy.db",
+    "size": 184320
+  },
+  "schemaVersion": 16,
+  "rowCounts": {
+    "schema_version": 16,
+    "users": 1,
+    "categories": 9,
+    "menu_items": 377,
+    "tables": 12,
+    "orders": 39,
+    "order_items": 100,
+    "bills": 35,
+    "kot_tickets": 0,
+    "kot_items": 0,
+    "bar_orders": 0,
+    "bar_order_items": 0,
+    "inventory_items": 75,
+    "stock_movements": 20,
+    "suppliers": 1,
+    "purchases": 1,
+    "purchase_items": 1,
+    "settings": 40,
+    "shifts": 3
+  },
+  "tableInfo": {
+    "schema_version": [
+      {
+        "cid": 0,
+        "name": "version",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "applied_at",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "description",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      }
+    ],
+    "users": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "name",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "email",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "password_hash",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "pin",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 5,
+        "name": "role",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "'cashier'",
+        "pk": 0
+      },
+      {
+        "cid": 6,
+        "name": "is_active",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": "1",
+        "pk": 0
+      },
+      {
+        "cid": 7,
+        "name": "created_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "datetime('now','localtime')",
+        "pk": 0
+      }
+    ],
+    "categories": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "name",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "icon",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "'🍽️'",
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "sort_order",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "created_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "datetime('now','localtime')",
+        "pk": 0
+      }
+    ],
+    "menu_items": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "category_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "name",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "description",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "''",
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "price",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 5,
+        "name": "is_available",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": "1",
+        "pk": 0
+      },
+      {
+        "cid": 6,
+        "name": "inventory_item_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 7,
+        "name": "peg_size_ml",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": "NULL",
+        "pk": 0
+      },
+      {
+        "cid": 8,
+        "name": "barcode",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "NULL",
+        "pk": 0
+      },
+      {
+        "cid": 9,
+        "name": "created_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "datetime('now','localtime')",
+        "pk": 0
+      },
+      {
+        "cid": 10,
+        "name": "category",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "NULL",
+        "pk": 0
+      },
+      {
+        "cid": 11,
+        "name": "is_liquor",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": "0",
+        "pk": 0
+      }
+    ],
+    "tables": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "table_number",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "capacity",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": "4",
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "status",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "'available'",
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "floor_name",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "'Ground Floor'",
+        "pk": 0
+      },
+      {
+        "cid": 5,
+        "name": "created_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "datetime('now','localtime')",
+        "pk": 0
+      }
+    ],
+    "orders": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "table_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "user_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "status",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "'open'",
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "notes",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "''",
+        "pk": 0
+      },
+      {
+        "cid": 5,
+        "name": "created_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "datetime('now','localtime')",
+        "pk": 0
+      },
+      {
+        "cid": 6,
+        "name": "updated_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "datetime('now','localtime')",
+        "pk": 0
+      }
+    ],
+    "order_items": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "order_id",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "menu_item_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "item_name",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "quantity",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": "1",
+        "pk": 0
+      },
+      {
+        "cid": 5,
+        "name": "unit_price",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 6,
+        "name": "notes",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "''",
+        "pk": 0
+      }
+    ],
+    "bills": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "order_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "bill_number",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "subtotal",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "food_subtotal",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 5,
+        "name": "liquor_subtotal",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 6,
+        "name": "gst_percent",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": "5",
+        "pk": 0
+      },
+      {
+        "cid": 7,
+        "name": "gst_amount",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 8,
+        "name": "food_gst_percent",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": "5",
+        "pk": 0
+      },
+      {
+        "cid": 9,
+        "name": "food_gst_amount",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 10,
+        "name": "liquor_excise_percent",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 11,
+        "name": "liquor_excise_amount",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 12,
+        "name": "discount_type",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "'none'",
+        "pk": 0
+      },
+      {
+        "cid": 13,
+        "name": "discount_value",
+        "type": "REAL",
+        "notnull": 0,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 14,
+        "name": "discount_amount",
+        "type": "REAL",
+        "notnull": 0,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 15,
+        "name": "grand_total",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 16,
+        "name": "payment_method",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "'cash'",
+        "pk": 0
+      },
+      {
+        "cid": 17,
+        "name": "paid_at",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "datetime('now','localtime')",
+        "pk": 0
+      },
+      {
+        "cid": 18,
+        "name": "created_by",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 19,
+        "name": "khata_customer_name",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "NULL",
+        "pk": 0
+      },
+      {
+        "cid": 20,
+        "name": "khata_status",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "NULL",
+        "pk": 0
+      },
+      {
+        "cid": 21,
+        "name": "collected_at",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "NULL",
+        "pk": 0
+      },
+      {
+        "cid": 22,
+        "name": "collected_by",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": "NULL",
+        "pk": 0
+      },
+      {
+        "cid": 23,
+        "name": "collection_method",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "NULL",
+        "pk": 0
+      }
+    ],
+    "kot_tickets": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "order_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "table_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "ticket_number",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "status",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "'new'",
+        "pk": 0
+      },
+      {
+        "cid": 5,
+        "name": "created_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "datetime('now','localtime')",
+        "pk": 0
+      },
+      {
+        "cid": 6,
+        "name": "updated_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "datetime('now','localtime')",
+        "pk": 0
+      }
+    ],
+    "kot_items": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "kot_id",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "menu_item_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "item_name",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "quantity",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": "1",
+        "pk": 0
+      },
+      {
+        "cid": 5,
+        "name": "status",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "'pending'",
+        "pk": 0
+      }
+    ],
+    "bar_orders": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "order_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "table_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "bartender_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "status",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "'new'",
+        "pk": 0
+      },
+      {
+        "cid": 5,
+        "name": "created_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "datetime('now','localtime')",
+        "pk": 0
+      },
+      {
+        "cid": 6,
+        "name": "updated_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "datetime('now','localtime')",
+        "pk": 0
+      }
+    ],
+    "bar_order_items": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "bar_order_id",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "menu_item_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "item_name",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "quantity",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": "1",
+        "pk": 0
+      },
+      {
+        "cid": 5,
+        "name": "peg_size",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "''",
+        "pk": 0
+      },
+      {
+        "cid": 6,
+        "name": "unit_price",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      }
+    ],
+    "inventory_items": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "name",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "category",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "'General'",
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "current_stock",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "store_stock",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 5,
+        "name": "counter_stock",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 6,
+        "name": "unit",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "'units'",
+        "pk": 0
+      },
+      {
+        "cid": 7,
+        "name": "min_stock_level",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 8,
+        "name": "cost_per_unit",
+        "type": "REAL",
+        "notnull": 0,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 9,
+        "name": "is_liquor",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 10,
+        "name": "bottle_size_ml",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": "750",
+        "pk": 0
+      },
+      {
+        "cid": 11,
+        "name": "commission_type",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "'fixed'",
+        "pk": 0
+      },
+      {
+        "cid": 12,
+        "name": "commission_value",
+        "type": "REAL",
+        "notnull": 0,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 13,
+        "name": "barcode",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "NULL",
+        "pk": 0
+      },
+      {
+        "cid": 14,
+        "name": "created_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "datetime('now','localtime')",
+        "pk": 0
+      },
+      {
+        "cid": 15,
+        "name": "updated_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "datetime('now','localtime')",
+        "pk": 0
+      }
+    ],
+    "stock_movements": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "inventory_item_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "movement_type",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "quantity",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "reference_type",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "''",
+        "pk": 0
+      },
+      {
+        "cid": 5,
+        "name": "reference_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": "NULL",
+        "pk": 0
+      },
+      {
+        "cid": 6,
+        "name": "notes",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "''",
+        "pk": 0
+      },
+      {
+        "cid": 7,
+        "name": "created_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "datetime('now','localtime')",
+        "pk": 0
+      },
+      {
+        "cid": 8,
+        "name": "created_by",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      }
+    ],
+    "suppliers": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "name",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "phone",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "''",
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "email",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "''",
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "address",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "''",
+        "pk": 0
+      },
+      {
+        "cid": 5,
+        "name": "gstin",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "''",
+        "pk": 0
+      },
+      {
+        "cid": 6,
+        "name": "created_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "datetime('now','localtime')",
+        "pk": 0
+      }
+    ],
+    "purchases": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "supplier_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "invoice_number",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "''",
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "invoice_date",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "date('now','localtime')",
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "due_date",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "''",
+        "pk": 0
+      },
+      {
+        "cid": 5,
+        "name": "subtotal",
+        "type": "REAL",
+        "notnull": 0,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 6,
+        "name": "tax_amount",
+        "type": "REAL",
+        "notnull": 0,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 7,
+        "name": "total_amount",
+        "type": "REAL",
+        "notnull": 0,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 8,
+        "name": "status",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "'draft'",
+        "pk": 0
+      },
+      {
+        "cid": 9,
+        "name": "notes",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "''",
+        "pk": 0
+      },
+      {
+        "cid": 10,
+        "name": "created_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "datetime('now','localtime')",
+        "pk": 0
+      },
+      {
+        "cid": 11,
+        "name": "created_by",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 12,
+        "name": "tp_number",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "''",
+        "pk": 0
+      },
+      {
+        "cid": 13,
+        "name": "tp_date",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "''",
+        "pk": 0
+      }
+    ],
+    "purchase_items": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "purchase_id",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "inventory_item_id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "item_name",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "quantity",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": "1",
+        "pk": 0
+      },
+      {
+        "cid": 5,
+        "name": "unit",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "'units'",
+        "pk": 0
+      },
+      {
+        "cid": 6,
+        "name": "rate",
+        "type": "REAL",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 7,
+        "name": "tax_percent",
+        "type": "REAL",
+        "notnull": 0,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 8,
+        "name": "total_amount",
+        "type": "REAL",
+        "notnull": 0,
+        "dflt_value": "0",
+        "pk": 0
+      }
+    ],
+    "settings": [
+      {
+        "cid": 0,
+        "name": "key",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "value",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "''",
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "updated_at",
+        "type": "TEXT",
+        "notnull": 1,
+        "dflt_value": "datetime('now','localtime')",
+        "pk": 0
+      }
+    ],
+    "shifts": [
+      {
+        "cid": 0,
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 1
+      },
+      {
+        "cid": 1,
+        "name": "opened_by",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 2,
+        "name": "closed_by",
+        "type": "INTEGER",
+        "notnull": 0,
+        "dflt_value": null,
+        "pk": 0
+      },
+      {
+        "cid": 3,
+        "name": "shift_name",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "'Day Shift'",
+        "pk": 0
+      },
+      {
+        "cid": 4,
+        "name": "opening_time",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "datetime('now','localtime')",
+        "pk": 0
+      },
+      {
+        "cid": 5,
+        "name": "closing_time",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "NULL",
+        "pk": 0
+      },
+      {
+        "cid": 6,
+        "name": "opening_cash",
+        "type": "REAL",
+        "notnull": 0,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 7,
+        "name": "closing_cash",
+        "type": "REAL",
+        "notnull": 0,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 8,
+        "name": "expected_closing_cash",
+        "type": "REAL",
+        "notnull": 0,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 9,
+        "name": "cash_variance",
+        "type": "REAL",
+        "notnull": 0,
+        "dflt_value": "0",
+        "pk": 0
+      },
+      {
+        "cid": 10,
+        "name": "shift_notes",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "''",
+        "pk": 0
+      },
+      {
+        "cid": 11,
+        "name": "notes",
+        "type": "TEXT",
+        "notnull": 0,
+        "dflt_value": "''",
+        "pk": 0
+      }
+    ]
+  },
+  "indexes": {
+    "schema_version": [],
+    "users": [
+      {
+        "seq": 0,
+        "name": "sqlite_autoindex_users_1",
+        "unique": 1,
+        "origin": "u",
+        "partial": 0
+      }
+    ],
+    "categories": [],
+    "menu_items": [],
+    "tables": [
+      {
+        "seq": 0,
+        "name": "sqlite_autoindex_tables_1",
+        "unique": 1,
+        "origin": "u",
+        "partial": 0
+      }
+    ],
+    "orders": [
+      {
+        "seq": 0,
+        "name": "idx_orders_status",
+        "unique": 0,
+        "origin": "c",
+        "partial": 0
+      },
+      {
+        "seq": 1,
+        "name": "idx_orders_table",
+        "unique": 0,
+        "origin": "c",
+        "partial": 0
+      }
+    ],
+    "order_items": [
+      {
+        "seq": 0,
+        "name": "idx_order_items_order",
+        "unique": 0,
+        "origin": "c",
+        "partial": 0
+      }
+    ],
+    "bills": [
+      {
+        "seq": 0,
+        "name": "idx_bills_paid_at",
+        "unique": 0,
+        "origin": "c",
+        "partial": 0
+      },
+      {
+        "seq": 1,
+        "name": "sqlite_autoindex_bills_1",
+        "unique": 1,
+        "origin": "u",
+        "partial": 0
+      }
+    ],
+    "kot_tickets": [
+      {
+        "seq": 0,
+        "name": "idx_kot_status",
+        "unique": 0,
+        "origin": "c",
+        "partial": 0
+      },
+      {
+        "seq": 1,
+        "name": "sqlite_autoindex_kot_tickets_1",
+        "unique": 1,
+        "origin": "u",
+        "partial": 0
+      }
+    ],
+    "kot_items": [],
+    "bar_orders": [
+      {
+        "seq": 0,
+        "name": "idx_bar_status",
+        "unique": 0,
+        "origin": "c",
+        "partial": 0
+      }
+    ],
+    "bar_order_items": [],
+    "inventory_items": [
+      {
+        "seq": 0,
+        "name": "idx_inv_stock",
+        "unique": 0,
+        "origin": "c",
+        "partial": 0
+      }
+    ],
+    "stock_movements": [],
+    "suppliers": [],
+    "purchases": [],
+    "purchase_items": [],
+    "settings": [
+      {
+        "seq": 0,
+        "name": "sqlite_autoindex_settings_1",
+        "unique": 1,
+        "origin": "pk",
+        "partial": 0
+      }
+    ],
+    "shifts": []
+  },
+  "foreignKeys": {
+    "schema_version": [],
+    "users": [],
+    "categories": [],
+    "menu_items": [
+      {
+        "id": 0,
+        "seq": 0,
+        "table": "inventory_items",
+        "from": "inventory_item_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL",
+        "match": "NONE"
+      },
+      {
+        "id": 1,
+        "seq": 0,
+        "table": "categories",
+        "from": "category_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL",
+        "match": "NONE"
+      }
+    ],
+    "tables": [],
+    "orders": [
+      {
+        "id": 0,
+        "seq": 0,
+        "table": "users",
+        "from": "user_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL",
+        "match": "NONE"
+      },
+      {
+        "id": 1,
+        "seq": 0,
+        "table": "tables",
+        "from": "table_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL",
+        "match": "NONE"
+      }
+    ],
+    "order_items": [
+      {
+        "id": 0,
+        "seq": 0,
+        "table": "menu_items",
+        "from": "menu_item_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL",
+        "match": "NONE"
+      },
+      {
+        "id": 1,
+        "seq": 0,
+        "table": "orders",
+        "from": "order_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "CASCADE",
+        "match": "NONE"
+      }
+    ],
+    "bills": [
+      {
+        "id": 0,
+        "seq": 0,
+        "table": "users",
+        "from": "collected_by",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL",
+        "match": "NONE"
+      },
+      {
+        "id": 1,
+        "seq": 0,
+        "table": "users",
+        "from": "created_by",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL",
+        "match": "NONE"
+      },
+      {
+        "id": 2,
+        "seq": 0,
+        "table": "orders",
+        "from": "order_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL",
+        "match": "NONE"
+      }
+    ],
+    "kot_tickets": [
+      {
+        "id": 0,
+        "seq": 0,
+        "table": "tables",
+        "from": "table_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL",
+        "match": "NONE"
+      },
+      {
+        "id": 1,
+        "seq": 0,
+        "table": "orders",
+        "from": "order_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "CASCADE",
+        "match": "NONE"
+      }
+    ],
+    "kot_items": [
+      {
+        "id": 0,
+        "seq": 0,
+        "table": "menu_items",
+        "from": "menu_item_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL",
+        "match": "NONE"
+      },
+      {
+        "id": 1,
+        "seq": 0,
+        "table": "kot_tickets",
+        "from": "kot_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "CASCADE",
+        "match": "NONE"
+      }
+    ],
+    "bar_orders": [
+      {
+        "id": 0,
+        "seq": 0,
+        "table": "users",
+        "from": "bartender_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL",
+        "match": "NONE"
+      },
+      {
+        "id": 1,
+        "seq": 0,
+        "table": "tables",
+        "from": "table_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL",
+        "match": "NONE"
+      },
+      {
+        "id": 2,
+        "seq": 0,
+        "table": "orders",
+        "from": "order_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "CASCADE",
+        "match": "NONE"
+      }
+    ],
+    "bar_order_items": [
+      {
+        "id": 0,
+        "seq": 0,
+        "table": "menu_items",
+        "from": "menu_item_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL",
+        "match": "NONE"
+      },
+      {
+        "id": 1,
+        "seq": 0,
+        "table": "bar_orders",
+        "from": "bar_order_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "CASCADE",
+        "match": "NONE"
+      }
+    ],
+    "inventory_items": [],
+    "stock_movements": [
+      {
+        "id": 0,
+        "seq": 0,
+        "table": "users",
+        "from": "created_by",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL",
+        "match": "NONE"
+      },
+      {
+        "id": 1,
+        "seq": 0,
+        "table": "inventory_items",
+        "from": "inventory_item_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "CASCADE",
+        "match": "NONE"
+      }
+    ],
+    "suppliers": [],
+    "purchases": [
+      {
+        "id": 0,
+        "seq": 0,
+        "table": "users",
+        "from": "created_by",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL",
+        "match": "NONE"
+      },
+      {
+        "id": 1,
+        "seq": 0,
+        "table": "suppliers",
+        "from": "supplier_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL",
+        "match": "NONE"
+      }
+    ],
+    "purchase_items": [
+      {
+        "id": 0,
+        "seq": 0,
+        "table": "inventory_items",
+        "from": "inventory_item_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL",
+        "match": "NONE"
+      },
+      {
+        "id": 1,
+        "seq": 0,
+        "table": "purchases",
+        "from": "purchase_id",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "CASCADE",
+        "match": "NONE"
+      }
+    ],
+    "settings": [],
+    "shifts": [
+      {
+        "id": 0,
+        "seq": 0,
+        "table": "users",
+        "from": "closed_by",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL",
+        "match": "NONE"
+      },
+      {
+        "id": 1,
+        "seq": 0,
+        "table": "users",
+        "from": "opened_by",
+        "to": "id",
+        "on_update": "NO ACTION",
+        "on_delete": "SET NULL",
+        "match": "NONE"
+      }
+    ]
+  },
+  "triggers": {
+    "schema_version": [],
+    "users": [],
+    "categories": [],
+    "menu_items": [],
+    "tables": [],
+    "orders": [],
+    "order_items": [],
+    "bills": [],
+    "kot_tickets": [],
+    "kot_items": [],
+    "bar_orders": [],
+    "bar_order_items": [],
+    "inventory_items": [],
+    "stock_movements": [],
+    "suppliers": [],
+    "purchases": [],
+    "purchase_items": [],
+    "settings": [],
+    "shifts": []
+  },
+  "inventory": [
+    {
+      "id": 1,
+      "name": "Royal Stag",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 2,
+      "name": "Imperial Blue",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 3,
+      "name": "Royal Green",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 4,
+      "name": "Royal Barrel",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 5,
+      "name": "Royal Challengers",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 6,
+      "name": "Old Monk",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": -0.98,
+      "store_stock": 0,
+      "counter_stock": -0.98,
+      "logical_stock": -0.98,
+      "diff": 0,
+      "negative_current": 1,
+      "negative_store": 0,
+      "negative_counter": 1
+    },
+    {
+      "id": 7,
+      "name": "McDowells",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 8,
+      "name": "After Dark",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": -3.6000000000000005,
+      "store_stock": 0,
+      "counter_stock": -3.6000000000000005,
+      "logical_stock": -3.6000000000000005,
+      "diff": 0,
+      "negative_current": 1,
+      "negative_store": 0,
+      "negative_counter": 1
+    },
+    {
+      "id": 9,
+      "name": "Black Bacardi",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": -1,
+      "store_stock": 0,
+      "counter_stock": -1,
+      "logical_stock": -1,
+      "diff": 0,
+      "negative_current": 1,
+      "negative_store": 0,
+      "negative_counter": 1
+    },
+    {
+      "id": 10,
+      "name": "Blenders Pride",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": -1.12,
+      "store_stock": 0,
+      "counter_stock": -1.12,
+      "logical_stock": -1.12,
+      "diff": 0,
+      "negative_current": 1,
+      "negative_store": 0,
+      "negative_counter": 1
+    },
+    {
+      "id": 11,
+      "name": "Blenders Reserve",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 12,
+      "name": "Casberg",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 650,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 13,
+      "name": "Kingfisher",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 650,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 14,
+      "name": "Tuborg",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 500,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 15,
+      "name": "Cannon 1000",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 1000,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 16,
+      "name": "KJ",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 650,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 17,
+      "name": "S. BEER",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 650,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 18,
+      "name": "Gin",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 19,
+      "name": "Goa gin",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 20,
+      "name": "S. GIN",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 21,
+      "name": "X5",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 22,
+      "name": "S. RUM",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 23,
+      "name": "Bacardi White",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 24,
+      "name": "Romanov jamun",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 25,
+      "name": "Magic moments jamun",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 26,
+      "name": "Magic moments choclate",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 27,
+      "name": "Magic moments cranberry",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 28,
+      "name": "Magic moments green apple",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 29,
+      "name": "Magic moments orange",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 30,
+      "name": "Magic moments plain",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 31,
+      "name": "Empire green apple",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 32,
+      "name": "Empire orange",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 33,
+      "name": "Grandmasters mango",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 34,
+      "name": "Grandmasters strawberry",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 35,
+      "name": "Grandmasters melon",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 36,
+      "name": "Grandmasters lemon",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 37,
+      "name": "Simrnoff jamun",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 38,
+      "name": "S. VODKA",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 39,
+      "name": "Amber",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 40,
+      "name": "Antiquity",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 41,
+      "name": "Ballantian",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 42,
+      "name": "Barrel",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 43,
+      "name": "Black dog centenry",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 44,
+      "name": "Black dog gold",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 45,
+      "name": "Black white",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 46,
+      "name": "DR.brandy",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 47,
+      "name": "Derby special",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 48,
+      "name": "Dsp",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 49,
+      "name": "Green label",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 50,
+      "name": "Iconiq white-1-1",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 51,
+      "name": "Jim beam",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 52,
+      "name": "Masters delight",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 53,
+      "name": "Oaken glow",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 54,
+      "name": "Oaksmith gold",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 55,
+      "name": "Oaksmith silver",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 56,
+      "name": "Oc blue",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 57,
+      "name": "Old bombay",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 58,
+      "name": "RSB",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 59,
+      "name": "Rockford classic",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 60,
+      "name": "Teachers",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 61,
+      "name": "XCL br",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 62,
+      "name": "XCL gin",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 63,
+      "name": "Signature",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 64,
+      "name": "Officer Choice",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 65,
+      "name": "8PM",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": -0.96,
+      "store_stock": 0,
+      "counter_stock": -0.96,
+      "logical_stock": -0.96,
+      "diff": 0,
+      "negative_current": 1,
+      "negative_store": 0,
+      "negative_counter": 1
+    },
+    {
+      "id": 66,
+      "name": "Director Special",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 67,
+      "name": "Pernod",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 68,
+      "name": "Black Dog",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 1,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 1,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 69,
+      "name": "Khatakhat",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 70,
+      "name": "Let's go",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 71,
+      "name": "Red wine",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 72,
+      "name": "Rose wine",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 73,
+      "name": "Stylman",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 74,
+      "name": "Zipp",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    },
+    {
+      "id": 75,
+      "name": "XCL rum",
+      "unit": "bottles",
+      "is_liquor": 1,
+      "bottle_size_ml": 750,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical_stock": 0,
+      "diff": 0,
+      "negative_current": 0,
+      "negative_store": 0,
+      "negative_counter": 0
+    }
+  ],
+  "inventorySummary": {
+    "total": 75,
+    "negative_current": 5,
+    "negative_store": 0,
+    "negative_counter": 5,
+    "current_mismatch": 1
+  },
+  "stockMovementTypes": [
+    {
+      "movement_type": "in",
+      "reference_type": "purchase",
+      "count": 1,
+      "total_quantity": 1,
+      "first_at": "2026-08-29 13:06:25",
+      "last_at": "2026-08-29 13:06:25"
+    },
+    {
+      "movement_type": "out",
+      "reference_type": "bill",
+      "count": 19,
+      "total_quantity": 7.66,
+      "first_at": "2026-07-04 15:47:34",
+      "last_at": "2026-09-16 14:06:12"
+    }
+  ],
+  "liquorOutByRef": [
+    {
+      "reference_type": "bill",
+      "count": 19,
+      "total_bottles": 7.66
+    }
+  ],
+  "nonLiquorOutByRef": [],
+  "billSummary": {
+    "total_bills": 35,
+    "unique_bill_numbers": 35,
+    "duplicate_bill_numbers": 0,
+    "with_paid_at": 35
+  },
+  "billsWithoutOrders": [],
+  "ordersWithoutBills": [],
+  "billOrderPaymentState": {
+    "A_paid_at_and_order_paid": 22,
+    "B_paid_at_but_order_not_paid": 13,
+    "C_no_paid_at_but_order_paid": 0,
+    "D_bill_without_valid_order": 0
+  },
+  "billOrderAnomalies": [
+    {
+      "bill_id": 1,
+      "bill_number": "BILL-0001",
+      "paid_at": "2026-07-04 15:46:04",
+      "order_id": 1,
+      "order_status": "cancelled",
+      "category": "B: paid_at but order not paid"
+    },
+    {
+      "bill_id": 2,
+      "bill_number": "BILL-0002",
+      "paid_at": "2026-07-04 15:47:34",
+      "order_id": 2,
+      "order_status": "cancelled",
+      "category": "B: paid_at but order not paid"
+    },
+    {
+      "bill_id": 3,
+      "bill_number": "BILL-0003",
+      "paid_at": "2026-07-04 15:48:43",
+      "order_id": 3,
+      "order_status": "cancelled",
+      "category": "B: paid_at but order not paid"
+    },
+    {
+      "bill_id": 4,
+      "bill_number": "BILL-0004",
+      "paid_at": "2026-07-04 16:02:54",
+      "order_id": 4,
+      "order_status": "cancelled",
+      "category": "B: paid_at but order not paid"
+    },
+    {
+      "bill_id": 5,
+      "bill_number": "BILL-0005",
+      "paid_at": "2026-07-04 16:07:38",
+      "order_id": 5,
+      "order_status": "cancelled",
+      "category": "B: paid_at but order not paid"
+    },
+    {
+      "bill_id": 6,
+      "bill_number": "BILL-0006",
+      "paid_at": "2026-07-04 16:14:23",
+      "order_id": 6,
+      "order_status": "cancelled",
+      "category": "B: paid_at but order not paid"
+    },
+    {
+      "bill_id": 11,
+      "bill_number": "BILL-0011",
+      "paid_at": "2026-07-04 17:34:52",
+      "order_id": 11,
+      "order_status": "cancelled",
+      "category": "B: paid_at but order not paid"
+    },
+    {
+      "bill_id": 25,
+      "bill_number": "BILL-0025",
+      "paid_at": "2026-08-29 12:59:14",
+      "order_id": 27,
+      "order_status": "cancelled",
+      "category": "B: paid_at but order not paid"
+    },
+    {
+      "bill_id": 27,
+      "bill_number": "BILL-0027",
+      "paid_at": "2026-08-29 13:03:08",
+      "order_id": 30,
+      "order_status": "cancelled",
+      "category": "B: paid_at but order not paid"
+    },
+    {
+      "bill_id": 31,
+      "bill_number": "BILL-0031",
+      "paid_at": "2026-08-29 13:13:25",
+      "order_id": 34,
+      "order_status": "cancelled",
+      "category": "B: paid_at but order not paid"
+    },
+    {
+      "bill_id": 33,
+      "bill_number": "BILL-0033",
+      "paid_at": "2026-08-29 13:21:43",
+      "order_id": 37,
+      "order_status": "billed",
+      "category": "B: paid_at but order not paid"
+    },
+    {
+      "bill_id": 34,
+      "bill_number": "BILL-0034",
+      "paid_at": "2026-09-05 19:43:06",
+      "order_id": 38,
+      "order_status": "billed",
+      "category": "B: paid_at but order not paid"
+    },
+    {
+      "bill_id": 35,
+      "bill_number": "BILL-0035",
+      "paid_at": "2026-09-16 14:06:12",
+      "order_id": 39,
+      "order_status": "billed",
+      "category": "B: paid_at but order not paid"
+    }
+  ],
+  "duplicateBillNumbers": [],
+  "purchaseStatusCounts": [
+    {
+      "status": "confirmed",
+      "count": 1,
+      "total": 0
+    }
+  ],
+  "purchaseItemsByStatus": [
+    {
+      "status": "confirmed",
+      "line_count": 1,
+      "qty": 1
+    }
+  ],
+  "orphanOrderItems": 0,
+  "orphanBills": 0,
+  "orphanStockMovementsInventory": 0,
+  "orphanBillReferences": 2,
+  "orphanBarOrderReferences": 0,
+  "orphanKotReferences": 0,
+  "orphanPurchaseReferences": 0,
+  "orphanPurchaseItems": 0,
+  "orphanKotItems": 0,
+  "orphanBarItems": 0,
+  "orphanMenuInventory": 0,
+  "orphanMenuCategories": 0,
+  "stockReconciliation": [
+    {
+      "id": 1,
+      "name": "Royal Stag",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 2,
+      "name": "Imperial Blue",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 3,
+      "name": "Royal Green",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 4,
+      "name": "Royal Barrel",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 5,
+      "name": "Royal Challengers",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 6,
+      "name": "Old Monk",
+      "is_liquor": 1,
+      "current_stock": -0.98,
+      "store_stock": 0,
+      "counter_stock": -0.98,
+      "logical": -0.98,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0.98,
+      "opening_estimate": 0
+    },
+    {
+      "id": 7,
+      "name": "McDowells",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 8,
+      "name": "After Dark",
+      "is_liquor": 1,
+      "current_stock": -3.6000000000000005,
+      "store_stock": 0,
+      "counter_stock": -3.6000000000000005,
+      "logical": -3.6000000000000005,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 3.6,
+      "opening_estimate": 0
+    },
+    {
+      "id": 9,
+      "name": "Black Bacardi",
+      "is_liquor": 1,
+      "current_stock": -1,
+      "store_stock": 0,
+      "counter_stock": -1,
+      "logical": -1,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 1,
+      "opening_estimate": 0
+    },
+    {
+      "id": 10,
+      "name": "Blenders Pride",
+      "is_liquor": 1,
+      "current_stock": -1.12,
+      "store_stock": 0,
+      "counter_stock": -1.12,
+      "logical": -1.12,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 1.12,
+      "opening_estimate": 0
+    },
+    {
+      "id": 11,
+      "name": "Blenders Reserve",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 12,
+      "name": "Casberg",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 13,
+      "name": "Kingfisher",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 14,
+      "name": "Tuborg",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 15,
+      "name": "Cannon 1000",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 16,
+      "name": "KJ",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 17,
+      "name": "S. BEER",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 18,
+      "name": "Gin",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 19,
+      "name": "Goa gin",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 20,
+      "name": "S. GIN",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 21,
+      "name": "X5",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 22,
+      "name": "S. RUM",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 23,
+      "name": "Bacardi White",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 24,
+      "name": "Romanov jamun",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 25,
+      "name": "Magic moments jamun",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 26,
+      "name": "Magic moments choclate",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 27,
+      "name": "Magic moments cranberry",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 28,
+      "name": "Magic moments green apple",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 29,
+      "name": "Magic moments orange",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 30,
+      "name": "Magic moments plain",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 31,
+      "name": "Empire green apple",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 32,
+      "name": "Empire orange",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 33,
+      "name": "Grandmasters mango",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 34,
+      "name": "Grandmasters strawberry",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 35,
+      "name": "Grandmasters melon",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 36,
+      "name": "Grandmasters lemon",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 37,
+      "name": "Simrnoff jamun",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 38,
+      "name": "S. VODKA",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 39,
+      "name": "Amber",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 40,
+      "name": "Antiquity",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 41,
+      "name": "Ballantian",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 42,
+      "name": "Barrel",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 43,
+      "name": "Black dog centenry",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 44,
+      "name": "Black dog gold",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 45,
+      "name": "Black white",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 46,
+      "name": "DR.brandy",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 47,
+      "name": "Derby special",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 48,
+      "name": "Dsp",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 49,
+      "name": "Green label",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 50,
+      "name": "Iconiq white-1-1",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 51,
+      "name": "Jim beam",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 52,
+      "name": "Masters delight",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 53,
+      "name": "Oaken glow",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 54,
+      "name": "Oaksmith gold",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 55,
+      "name": "Oaksmith silver",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 56,
+      "name": "Oc blue",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 57,
+      "name": "Old bombay",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 58,
+      "name": "RSB",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 59,
+      "name": "Rockford classic",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 60,
+      "name": "Teachers",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 61,
+      "name": "XCL br",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 62,
+      "name": "XCL gin",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 63,
+      "name": "Signature",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 64,
+      "name": "Officer Choice",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 65,
+      "name": "8PM",
+      "is_liquor": 1,
+      "current_stock": -0.96,
+      "store_stock": 0,
+      "counter_stock": -0.96,
+      "logical": -0.96,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0.96,
+      "opening_estimate": 0
+    },
+    {
+      "id": 66,
+      "name": "Director Special",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 67,
+      "name": "Pernod",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 68,
+      "name": "Black Dog",
+      "is_liquor": 1,
+      "current_stock": 1,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 1,
+      "total_in": 1,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 69,
+      "name": "Khatakhat",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 70,
+      "name": "Let's go",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 71,
+      "name": "Red wine",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 72,
+      "name": "Rose wine",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 73,
+      "name": "Stylman",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 74,
+      "name": "Zipp",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    },
+    {
+      "id": 75,
+      "name": "XCL rum",
+      "is_liquor": 1,
+      "current_stock": 0,
+      "store_stock": 0,
+      "counter_stock": 0,
+      "logical": 0,
+      "current_diff": 0,
+      "total_in": 0,
+      "total_out": 0,
+      "opening_estimate": 0
+    }
+  ],
+  "reconciliationSummary": {
+    "current_vs_logical_mismatch": 1,
+    "negative_logical": 5,
+    "negative_current": 5
+  },
+  "billsPerOrder": [],
+  "settings": [
+    {
+      "key": "activation_key",
+      "value": ""
+    },
+    {
+      "key": "app_version_last_run",
+      "value": "1.0.0"
+    },
+    {
+      "key": "auto_seeded",
+      "value": "true"
+    },
+    {
+      "key": "bill_prefix",
+      "value": "BILL"
+    },
+    {
+      "key": "bill_starting_number",
+      "value": "1"
+    },
+    {
+      "key": "closing_time",
+      "value": "23:00"
+    },
+    {
+      "key": "commission_seeded",
+      "value": "true"
+    },
+    {
+      "key": "currency_symbol",
+      "value": "₹"
+    },
+    {
+      "key": "excise_capacity",
+      "value": ""
+    },
+    {
+      "key": "excise_district",
+      "value": "Jalna"
+    },
+    {
+      "key": "excise_licence_number",
+      "value": ""
+    },
+    {
+      "key": "excise_licence_type",
+      "value": "FL-III"
+    },
+    {
+      "key": "food_gst_percent",
+      "value": "0"
+    },
+    {
+      "key": "install_date",
+      "value": ""
+    },
+    {
+      "key": "last_restaurant_logo",
+      "value": "🍷"
+    },
+    {
+      "key": "last_restaurant_name",
+      "value": ""
+    },
+    {
+      "key": "liquor_gst_percent",
+      "value": "0"
+    },
+    {
+      "key": "liquor_seeded",
+      "value": "true"
+    },
+    {
+      "key": "liquor_sizes_seeded",
+      "value": "true"
+    },
+    {
+      "key": "lock_screen_after_idle",
+      "value": "false"
+    },
+    {
+      "key": "menu_seeded",
+      "value": "true"
+    },
+    {
+      "key": "opening_time",
+      "value": "10:00"
+    },
+    {
+      "key": "owner_autologin_enabled",
+      "value": "true"
+    },
+    {
+      "key": "receipt_footer_text",
+      "value": ""
+    },
+    {
+      "key": "require_pin_on_resume",
+      "value": "false"
+    },
+    {
+      "key": "restaurant_address",
+      "value": "aa"
+    },
+    {
+      "key": "restaurant_email",
+      "value": "ravic7550@gmail.com"
+    },
+    {
+      "key": "restaurant_gstin",
+      "value": ""
+    },
+    {
+      "key": "restaurant_name",
+      "value": "aa"
+    },
+    {
+      "key": "restaurant_phone",
+      "value": "aa"
+    },
+    {
+      "key": "service_charge_enabled",
+      "value": "false"
+    },
+    {
+      "key": "service_charge_percent",
+      "value": "10"
+    },
+    {
+      "key": "session_timeout_hours",
+      "value": "12"
+    },
+    {
+      "key": "setup_complete",
+      "value": "true"
+    },
+    {
+      "key": "thermal_auto_print",
+      "value": "true"
+    },
+    {
+      "key": "thermal_auto_print_on_bill",
+      "value": "false"
+    },
+    {
+      "key": "thermal_copies",
+      "value": "1"
+    },
+    {
+      "key": "thermal_font_size",
+      "value": "medium"
+    },
+    {
+      "key": "thermal_paper_size",
+      "value": "80mm"
+    },
+    {
+      "key": "thermal_printer_name",
+      "value": "HP DeskJet 2300 series"
+    }
+  ]
+}

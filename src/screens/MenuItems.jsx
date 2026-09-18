@@ -26,6 +26,80 @@ export function MenuItems() {
   const [form, setForm] = useState({ category_id: '', name: '', description: '', price: '', is_available: true, inventory_item_id: '', peg_size_ml: '', barcode: '' })
   const [inventoryItems, setInventoryItems] = useState([])
   const [calculatedPrice, setCalculatedPrice] = useState(null)
+  // Recipe editor
+  const [recipeItem, setRecipeItem] = useState(null)
+  const [recipeIngredients, setRecipeIngredients] = useState([])
+  const [allInventory, setAllInventory] = useState([])
+  const [recipeSaving, setRecipeSaving] = useState(false)
+  const [servings, setServings] = useState(1)
+  const [theoretical, setTheoretical] = useState(null)
+  // Menu pricing workflow — items imported at ₹0 need a selling price.
+  const [showPricing, setShowPricing] = useState(false)
+  const [unpriced, setUnpriced] = useState([])
+  const [priceEdits, setPriceEdits] = useState({})
+  const [priceSearch, setPriceSearch] = useState('')
+  const [pricingSaving, setPricingSaving] = useState(false)
+
+  const openPricing = async () => {
+    const list = await window.api.menu.getUnpriced()
+    setUnpriced(Array.isArray(list) ? list : [])
+    setPriceEdits({})
+    setPriceSearch('')
+    setShowPricing(true)
+  }
+
+  const savePricing = async () => {
+    setPricingSaving(true)
+    try {
+      let saved = 0
+      for (const [id, val] of Object.entries(priceEdits)) {
+        const p = Number(val)
+        if (val === '' || !Number.isFinite(p) || p < 0) continue
+        const r = await window.api.menu.setPrice(Number(id), p)
+        if (r.success) saved++
+      }
+      toast.success(`Saved ${saved} price(s)`)
+      setShowPricing(false)
+      load()
+    } catch (e) { toast.error(e.message) } finally { setPricingSaving(false) }
+  }
+
+  const openRecipe = async (item) => {
+    setRecipeItem(item)
+    const [recipe, inv] = await Promise.all([
+      window.api.recipes.getForMenuItem(item.id),
+      window.api.inventory.getAll(),
+    ])
+    setAllInventory(Array.isArray(inv) ? inv : [])
+    setRecipeIngredients(
+      recipe && recipe.ingredients
+        ? recipe.ingredients.map(i => ({ inventory_item_id: i.inventory_item_id || '', quantity: i.quantity, unit: i.unit || '', source_name: i.source_name || '' }))
+        : []
+    )
+  }
+
+  // Servings calculator — how much of each ingredient N servings need
+  const calcTheoretical = async (n) => {
+    const s = Math.max(1, parseInt(n) || 1)
+    setServings(s)
+    try {
+      const res = await window.api.recipes.theoretical(recipeItem.id, s)
+      setTheoretical(res && !res.error ? res : null)
+    } catch { setTheoretical(null) }
+  }
+
+  const saveRecipe = async () => {
+    setRecipeSaving(true)
+    try {
+      const r = await window.api.recipes.upsert(recipeItem.id, {
+        name: recipeItem.name,
+        ingredients: recipeIngredients.filter(i => i.inventory_item_id || i.source_name),
+      })
+      if (!r.success) { toast.error(r.error); return }
+      toast.success('Recipe saved')
+      setRecipeItem(null)
+    } catch (e) { toast.error(e.message) } finally { setRecipeSaving(false) }
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -147,6 +221,7 @@ export function MenuItems() {
         actions={
           <div className="flex items-center gap-2">
             <Button variant="secondary" size="sm" icon={RefreshCw} onClick={load}>{t('common.refresh')}</Button>
+            <Button variant="secondary" size="sm" icon={UtensilsCrossed} onClick={openPricing}>Pricing Required</Button>
             <Button size="sm" icon={Plus} onClick={openAdd}>{t('menu.addItem')}</Button>
           </div>
         }
@@ -280,6 +355,13 @@ export function MenuItems() {
                               ? <ToggleRight className="w-4 h-4 text-emerald-500" />
                               : <ToggleLeft className="w-4 h-4" />
                             }
+                          </button>
+                          <button
+                            onClick={() => openRecipe(item)}
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors"
+                            title="Recipe"
+                          >
+                            <UtensilsCrossed className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => openEdit(item)}
@@ -455,6 +537,145 @@ export function MenuItems() {
         title={t('menu.deleteMenuItem')}
         message={`${t('menu.deleteMenuItemConfirm')} "${deleteTarget?.name}"? ${t('menu.deleteMenuItemWarning')}`}
       />
+
+      {/* Menu pricing modal */}
+      <Modal
+        isOpen={showPricing}
+        onClose={() => setShowPricing(false)}
+        title="Menu Pricing"
+        size="lg"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowPricing(false)}>{t('common.cancel')}</Button>
+            <Button onClick={savePricing} disabled={pricingSaving}>{pricingSaving ? 'Saving…' : 'Save Changes'}</Button>
+          </>
+        }
+      >
+        <div className="space-y-3 py-2">
+          <div className="flex items-center justify-between">
+            <p className="text-xs text-gray-500">
+              {unpriced.length} item(s) need pricing · {Object.values(priceEdits).filter(v => v !== '' && Number(v) > 0).length} priced
+            </p>
+            <input
+              type="text" placeholder="Search items…"
+              className="w-48 px-3 py-1.5 text-sm border border-gray-200 rounded-lg"
+              value={priceSearch}
+              onChange={e => setPriceSearch(e.target.value)}
+            />
+          </div>
+          <div className="border border-gray-200 rounded-lg overflow-hidden max-h-96 overflow-y-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50 sticky top-0">
+                <tr>
+                  <th className="text-left px-3 py-2 font-semibold text-gray-600">Item</th>
+                  <th className="text-left px-3 py-2 font-semibold text-gray-600">Category</th>
+                  <th className="text-right px-3 py-2 font-semibold text-gray-600 w-32">Price (₹)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {unpriced.filter(i => !priceSearch || i.name.toLowerCase().includes(priceSearch.toLowerCase())).map(i => (
+                  <tr key={i.id} className="border-t border-gray-100">
+                    <td className="px-3 py-2 font-medium text-gray-900">{i.name}</td>
+                    <td className="px-3 py-2 text-gray-500 text-xs">{i.category_name || '—'}</td>
+                    <td className="px-3 py-2">
+                      <input
+                        type="number" min="0" step="0.01" placeholder="0.00"
+                        className="w-full px-2 py-1 text-sm text-right border border-gray-200 rounded-lg"
+                        value={priceEdits[i.id] ?? ''}
+                        onChange={e => setPriceEdits(ed => ({ ...ed, [i.id]: e.target.value }))}
+                      />
+                    </td>
+                  </tr>
+                ))}
+                {unpriced.length === 0 && (
+                  <tr><td colSpan={3} className="px-3 py-6 text-center text-sm text-gray-400">All items are priced.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </Modal>
+
+      {/* 
+      {/* Recipe editor modal */}
+      <Modal
+        isOpen={!!recipeItem}
+        onClose={() => setRecipeItem(null)}
+        title={recipeItem ? `Recipe — ${recipeItem.name}` : 'Recipe'}
+        size="lg"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setRecipeItem(null)}>{t('common.cancel')}</Button>
+            <Button onClick={saveRecipe} disabled={recipeSaving}>{recipeSaving ? 'Saving…' : 'Save Recipe'}</Button>
+          </>
+        }
+      >
+        <div className="space-y-3 py-2">
+          <p className="text-xs text-gray-500">Ingredients consumed per serving. Quantities are in each raw material's consumption unit (GM/ML/Piece).</p>
+          {recipeIngredients.map((ing, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <select
+                className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg"
+                value={ing.inventory_item_id}
+                onChange={e => setRecipeIngredients(list => { const l = [...list]; l[i] = { ...l[i], inventory_item_id: e.target.value ? Number(e.target.value) : '', source_name: '' }; return l })}
+              >
+                <option value="">{ing.source_name ? `⚠ ${ing.source_name} (unmatched)` : '— select raw material —'}</option>
+                {allInventory.map(inv => (
+                  <option key={inv.id} value={inv.id}>{inv.name}{inv.consumption_unit ? ` (${inv.consumption_unit})` : ''}</option>
+                ))}
+              </select>
+              <input
+                type="number" min="0" step="0.01" placeholder="Qty"
+                className="w-24 px-3 py-2 text-sm border border-gray-200 rounded-lg"
+                value={ing.quantity}
+                onChange={e => setRecipeIngredients(list => { const l = [...list]; l[i] = { ...l[i], quantity: e.target.value }; return l })}
+              />
+              <input
+                type="text" placeholder="Unit"
+                className="w-20 px-3 py-2 text-sm border border-gray-200 rounded-lg"
+                value={ing.unit}
+                onChange={e => setRecipeIngredients(list => { const l = [...list]; l[i] = { ...l[i], unit: e.target.value }; return l })}
+              />
+              <button onClick={() => setRecipeIngredients(list => list.filter((_, j) => j !== i))} className="p-1.5 text-gray-400 hover:text-red-600"><Trash2 className="w-4 h-4" /></button>
+            </div>
+          ))}
+          <button
+            onClick={() => setRecipeIngredients(list => [...list, { inventory_item_id: '', quantity: '', unit: '', source_name: '' }])}
+            className="flex items-center gap-1.5 text-sm font-bold text-amber-600 hover:text-amber-700"
+          >
+            <Plus className="w-4 h-4" /> Add Ingredient
+          </button>
+          {recipeIngredients.length === 0 && <div className="text-xs text-gray-400 py-2">No ingredients — this item won't deduct kitchen stock.</div>}
+
+          {/* Servings calculator — theoretical consumption for N servings */}
+          {recipeIngredients.length > 0 && (
+            <div className="mt-4 pt-4 border-t border-gray-200">
+              <div className="flex items-center gap-2 mb-2">
+                <span className="text-xs font-bold text-gray-600">Prep calculator — ingredients for</span>
+                <input
+                  type="number" min="1" step="1" value={servings}
+                  onChange={e => calcTheoretical(e.target.value)}
+                  className="w-16 px-2 py-1 text-sm border border-gray-200 rounded-lg text-center"
+                />
+                <span className="text-xs font-bold text-gray-600">servings</span>
+              </div>
+              {theoretical?.ingredients?.length > 0 && (
+                <div className="bg-amber-50 border border-amber-200 rounded-lg divide-y divide-amber-100">
+                  {theoretical.ingredients.map((ing, i) => (
+                    <div key={i} className="flex items-center justify-between px-3 py-1.5 text-xs">
+                      <span className="text-gray-700 font-medium">{ing.name || ing.source_name || 'Ingredient'}</span>
+                      <span className={`font-bold ${ing.available != null && ing.required_qty > ing.available ? 'text-red-600' : 'text-amber-700'}`}>
+                        {Number(ing.required_qty || 0).toFixed(2)} {ing.unit || ''}
+                        {ing.available != null && ing.required_qty > ing.available && ' ⚠ short'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   )
 }

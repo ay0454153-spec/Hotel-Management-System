@@ -56,7 +56,7 @@ function registerMenuHandlers() {
     const rows = [];
     if (categoryId) {
       const stmt = db.prepare(`
-        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor, ii.category as liquor_family
+        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor, ii.category as liquor_family, ii.counter_stock, ii.bottle_size_ml
         FROM menu_items mi LEFT JOIN categories c ON mi.category_id = c.id
         LEFT JOIN inventory_items ii ON mi.inventory_item_id = ii.id
         WHERE mi.category_id = ? ORDER BY mi.name
@@ -68,7 +68,7 @@ function registerMenuHandlers() {
       stmt.free();
     } else {
       const stmt = db.prepare(`
-        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor, ii.category as liquor_family
+        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor, ii.category as liquor_family, ii.counter_stock, ii.bottle_size_ml
         FROM menu_items mi LEFT JOIN categories c ON mi.category_id = c.id
         LEFT JOIN inventory_items ii ON mi.inventory_item_id = ii.id
         ORDER BY c.sort_order, mi.name
@@ -130,6 +130,35 @@ function registerMenuHandlers() {
       saveDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // Lightweight price-only update for the bulk pricing workflow.
+  ipcMain.handle('menu:setPrice', (_, id, price) => {
+    const db = getDb();
+    try {
+      const p = Number(price);
+      if (!Number.isFinite(p) || p < 0) return { success: false, error: 'Invalid price' };
+      const stmt = db.prepare('UPDATE menu_items SET price=? WHERE id=?');
+      stmt.run([p, id]);
+      stmt.free();
+      saveDb();
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // Items that still need a selling price (price 0 / NULL).
+  ipcMain.handle('menu:getUnpriced', () => {
+    const db = getDb();
+    const stmt = db.prepare(
+      `SELECT m.id, m.name, m.price, m.is_available, m.import_source, c.name as category_name
+       FROM menu_items m LEFT JOIN categories c ON m.category_id = c.id
+       WHERE m.price IS NULL OR m.price = 0
+       ORDER BY m.name`
+    );
+    const out = [];
+    while (stmt.step()) out.push(stmt.getAsObject());
+    stmt.free();
+    return out;
   });
 
   ipcMain.handle('menu:deleteItem', (_, id) => {

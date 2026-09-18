@@ -6,6 +6,9 @@ const initSqlJs = require('sql.js');
 
 // Resolve schema path - simple relative require
 const { SCHEMA } = require('./schema');
+const { MIGRATIONS: phase1Migrations } = require('./phase1_foundation_migrations');
+const { MIGRATIONS: phase5Migrations } = require('./phase5_purchase_migrations');
+const { MIGRATIONS: phase6Migrations } = require('./phase6_billsequence_migrations');
 
 let db = null;
 let SQL = null;
@@ -530,7 +533,294 @@ function runMigrations(db, preUpgradeBackupPath = null) {
 
         console.log('DB: migration 16 fixed liquor menu items to have category_id = Liquor category')
       }
-    }
+    },
+    ...phase1Migrations,
+    ...phase5Migrations,
+    {
+      version: 19,
+      description: 'Add order_type and customer/delivery fields to orders table',
+      up: (db) => {
+        if (!hasColumn(db, 'orders', 'order_type')) {
+          db.run("ALTER TABLE orders ADD COLUMN order_type TEXT NOT NULL DEFAULT 'dine_in' CHECK(order_type IN ('dine_in','takeaway','delivery'))")
+        }
+        if (!hasColumn(db, 'orders', 'customer_name')) {
+          db.run('ALTER TABLE orders ADD COLUMN customer_name TEXT DEFAULT NULL')
+        }
+        if (!hasColumn(db, 'orders', 'customer_phone')) {
+          db.run('ALTER TABLE orders ADD COLUMN customer_phone TEXT DEFAULT NULL')
+        }
+        if (!hasColumn(db, 'orders', 'delivery_address')) {
+          db.run('ALTER TABLE orders ADD COLUMN delivery_address TEXT DEFAULT NULL')
+        }
+      }
+    },
+    {
+      version: 20,
+      description: 'Excise classification: excise_class + origin on inventory_items, reason on stock_movements',
+      up: (db) => {
+        if (!hasColumn(db, 'inventory_items', 'excise_class')) {
+          db.run("ALTER TABLE inventory_items ADD COLUMN excise_class TEXT DEFAULT NULL")
+        }
+        if (!hasColumn(db, 'inventory_items', 'origin')) {
+          db.run("ALTER TABLE inventory_items ADD COLUMN origin TEXT DEFAULT NULL")
+        }
+        if (!hasColumn(db, 'stock_movements', 'reason')) {
+          db.run("ALTER TABLE stock_movements ADD COLUMN reason TEXT DEFAULT NULL")
+        }
+      }
+    },
+    {
+      version: 21,
+      description: 'TP/Purchase expansion: SCM + transport + payment fields on purchases, TP line detail on purchase_items, TP fields on inventory_items/suppliers',
+      up: (db) => {
+        // inventory_items — TP item fields
+        if (!hasColumn(db, 'inventory_items', 'case_size')) {
+          db.run("ALTER TABLE inventory_items ADD COLUMN case_size INTEGER DEFAULT NULL")
+        }
+        if (!hasColumn(db, 'inventory_items', 'mrp')) {
+          db.run("ALTER TABLE inventory_items ADD COLUMN mrp REAL DEFAULT NULL")
+        }
+        if (!hasColumn(db, 'inventory_items', 'abv_percent')) {
+          db.run("ALTER TABLE inventory_items ADD COLUMN abv_percent REAL DEFAULT NULL")
+        }
+        if (!hasColumn(db, 'inventory_items', 'scm_item_code')) {
+          db.run("ALTER TABLE inventory_items ADD COLUMN scm_item_code TEXT DEFAULT NULL")
+        }
+        // suppliers — SCM party fields
+        if (!hasColumn(db, 'suppliers', 'scm_party_code')) {
+          db.run("ALTER TABLE suppliers ADD COLUMN scm_party_code TEXT DEFAULT NULL")
+        }
+        if (!hasColumn(db, 'suppliers', 'district')) {
+          db.run("ALTER TABLE suppliers ADD COLUMN district TEXT DEFAULT NULL")
+        }
+        // purchases — TP header + inward + payment + transporter block
+        const purchaseCols = [
+          ['manual_tp_no', 'TEXT DEFAULT NULL'],
+          ['received_date', 'TEXT DEFAULT NULL'],
+          ['inward_no', 'TEXT DEFAULT NULL'],
+          ['inward_date', 'TEXT DEFAULT NULL'],
+          ['paid_amount', 'REAL DEFAULT 0'],
+          ['discount_amount', 'REAL DEFAULT 0'],
+          ['tcs_percent', 'REAL DEFAULT 0'],
+          ['extra_charges', 'REAL DEFAULT 0'],
+          ['transporter_name', 'TEXT DEFAULT NULL'],
+          ['transporter_address', 'TEXT DEFAULT NULL'],
+          ['transporter_route', 'TEXT DEFAULT NULL'],
+          ['vehicle_no', 'TEXT DEFAULT NULL'],
+          ['driver_name', 'TEXT DEFAULT NULL'],
+          ['driver_mobile', 'TEXT DEFAULT NULL'],
+          ['driver_license', 'TEXT DEFAULT NULL'],
+          ['transporter_city', 'TEXT DEFAULT NULL'],
+        ]
+        for (const [col, def] of purchaseCols) {
+          if (!hasColumn(db, 'purchases', col)) {
+            db.run(`ALTER TABLE purchases ADD COLUMN ${col} ${def}`)
+          }
+        }
+        // purchase_items — TP line detail
+        const itemCols = [
+          ['tp_no', 'TEXT DEFAULT NULL'],
+          ['qty_cases', 'REAL DEFAULT NULL'],
+          ['batch_no', 'TEXT DEFAULT NULL'],
+          ['mfg_month', 'TEXT DEFAULT NULL'],
+          ['mrp', 'REAL DEFAULT NULL'],
+        ]
+        for (const [col, def] of itemCols) {
+          if (!hasColumn(db, 'purchase_items', col)) {
+            db.run(`ALTER TABLE purchase_items ADD COLUMN ${col} ${def}`)
+          }
+        }
+      }
+    },
+    {
+      version: 22,
+      description: 'Customers entity: name/phone/address + permit-holder fields; orders.customer_id link',
+      up: (db) => {
+        // Customer identity was previously free-text (khata_customer_name on
+        // bills, customer_name on orders). This introduces a real entity so
+        // khata, delivery and permit-holder workflows share one record.
+        db.run(`
+          CREATE TABLE IF NOT EXISTS customers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            phone TEXT DEFAULT '',
+            address TEXT DEFAULT '',
+            permit_holder INTEGER NOT NULL DEFAULT 0,
+            permit_number TEXT DEFAULT NULL,
+            notes TEXT DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+          )
+        `)
+        db.run('CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone)')
+        // Optional link from an order to a customer record. Existing
+        // customer_name/phone/delivery_address columns remain the operator-
+        // facing fields; customer_id is populated when a saved customer is
+        // picked. Nullable — no backfill, no behaviour change.
+        if (!hasColumn(db, 'orders', 'customer_id')) {
+          db.run('ALTER TABLE orders ADD COLUMN customer_id INTEGER DEFAULT NULL REFERENCES customers(id) ON DELETE SET NULL')
+        }
+      }
+    },
+    {
+      version: 23,
+      description: 'Tax profiles + components, recipes + ingredients, raw-material units, import tracking',
+      up: (db) => {
+        // ---- Configurable tax profiles ----
+        // A profile is a named rate composed of itemized components
+        // (e.g. GST 5% = CGST 2.5% + SGST 2.5%). Categories map to a
+        // profile; unmapped categories fall back to the flat
+        // food_gst_percent / liquor_gst_percent settings.
+        db.run(`
+          CREATE TABLE IF NOT EXISTS tax_profiles (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            total_percent REAL NOT NULL DEFAULT 0,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            is_default INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+          )
+        `);
+        db.run(`
+          CREATE TABLE IF NOT EXISTS tax_profile_components (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            profile_id INTEGER NOT NULL REFERENCES tax_profiles(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            percent REAL NOT NULL DEFAULT 0,
+            sort_order INTEGER NOT NULL DEFAULT 0
+          )
+        `);
+        db.run('CREATE INDEX IF NOT EXISTS idx_tax_components_profile ON tax_profile_components(profile_id)');
+
+        // Seed standard profiles only when the table is empty — never
+        // overwrite operator-configured profiles.
+        const tpCount = db.prepare('SELECT COUNT(*) as c FROM tax_profiles');
+        tpCount.step();
+        const hasProfiles = (tpCount.getAsObject().c || 0) > 0;
+        tpCount.free();
+        if (!hasProfiles) {
+          const insP = db.prepare('INSERT INTO tax_profiles (name, total_percent, is_default) VALUES (?, ?, ?)');
+          const insC = db.prepare('INSERT INTO tax_profile_components (profile_id, name, percent, sort_order) VALUES (?, ?, ?, ?)');
+          const seed = (name, total, isDefault, comps) => {
+            insP.run([name, total, isDefault]);
+            const idStmt = db.prepare('SELECT last_insert_rowid() as id');
+            idStmt.step();
+            const pid = idStmt.getAsObject().id;
+            idStmt.free();
+            comps.forEach((c, i) => insC.run([pid, c[0], c[1], i]));
+          };
+          seed('GST 5%', 5, 1, [['CGST', 2.5], ['SGST', 2.5]]);
+          seed('GST 18%', 18, 0, [['CGST', 9], ['SGST', 9]]);
+          seed('GST 28%', 28, 0, [['CGST', 14], ['SGST', 14]]);
+          seed('No Tax', 0, 0, []);
+          insP.free();
+          insC.free();
+        }
+
+        if (!hasColumn(db, 'categories', 'tax_profile_id')) {
+          db.run('ALTER TABLE categories ADD COLUMN tax_profile_id INTEGER DEFAULT NULL REFERENCES tax_profiles(id) ON DELETE SET NULL')
+        }
+        if (!hasColumn(db, 'bills', 'tax_profile_id')) {
+          db.run('ALTER TABLE bills ADD COLUMN tax_profile_id INTEGER DEFAULT NULL REFERENCES tax_profiles(id) ON DELETE SET NULL')
+        }
+        if (!hasColumn(db, 'bills', 'tax_breakdown')) {
+          db.run("ALTER TABLE bills ADD COLUMN tax_breakdown TEXT DEFAULT NULL")
+        }
+
+        // ---- Recipes / BOM ----
+        // Menu Item -> Recipe -> Recipe Ingredients -> Raw Material
+        // (inventory_items). Relational, not JSON.
+        db.run(`
+          CREATE TABLE IF NOT EXISTS recipes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            menu_item_id INTEGER NOT NULL REFERENCES menu_items(id) ON DELETE CASCADE,
+            name TEXT DEFAULT '',
+            is_active INTEGER NOT NULL DEFAULT 1,
+            source TEXT DEFAULT '',
+            source_item_id TEXT DEFAULT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+          )
+        `);
+        db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_recipes_menu_item ON recipes(menu_item_id)');
+        db.run(`
+          CREATE TABLE IF NOT EXISTS recipe_ingredients (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+            inventory_item_id INTEGER REFERENCES inventory_items(id) ON DELETE SET NULL,
+            quantity REAL NOT NULL DEFAULT 0,
+            unit TEXT DEFAULT '',
+            source_name TEXT DEFAULT '',
+            sort_order INTEGER NOT NULL DEFAULT 0
+          )
+        `);
+        db.run('CREATE INDEX IF NOT EXISTS idx_recipe_ing_recipe ON recipe_ingredients(recipe_id)');
+        db.run('CREATE INDEX IF NOT EXISTS idx_recipe_ing_item ON recipe_ingredients(inventory_item_id)');
+
+        // ---- Raw-material purchase/consumption units ----
+        // Client model: purchase in Purchase Unit, consume in Consumption
+        // Unit, 1 purchase unit = conversion_qty consumption units.
+        // Stock for kitchen items is tracked in the consumption unit.
+        const invCols = [
+          ['purchase_unit', 'TEXT DEFAULT NULL'],
+          ['consumption_unit', 'TEXT DEFAULT NULL'],
+          ['conversion_qty', 'REAL DEFAULT NULL'],
+        ];
+        for (const [col, def] of invCols) {
+          if (!hasColumn(db, 'inventory_items', col)) {
+            db.run(`ALTER TABLE inventory_items ADD COLUMN ${col} ${def}`)
+          }
+        }
+
+        // ---- Import traceability on menu_items ----
+        if (!hasColumn(db, 'menu_items', 'external_id')) {
+          db.run('ALTER TABLE menu_items ADD COLUMN external_id TEXT DEFAULT NULL')
+        }
+        if (!hasColumn(db, 'menu_items', 'import_source')) {
+          db.run('ALTER TABLE menu_items ADD COLUMN import_source TEXT DEFAULT NULL')
+        }
+      }
+    },
+    {
+      version: 24,
+      description: 'bills.customer_id — link Khata/bills to the customers table',
+      up: (db) => {
+        // Links a bill (and its Khata record) to a customers row. Populated
+        // from orders.customer_id at bill generation; the khata flow may
+        // override it when a customer is picked. Historical bills keep
+        // khata_customer_name free-text — never rewritten.
+        if (!hasColumn(db, 'bills', 'customer_id')) {
+          db.run('ALTER TABLE bills ADD COLUMN customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL')
+        }
+      }
+    },
+    {
+      version: 25,
+      description: 'customers lifecycle fields + bills immutable customer snapshot',
+      up: (db) => {
+        // customers: soft-deactivation + audit timestamp. Existing rows stay
+        // valid (is_active defaults to 1).
+        if (!hasColumn(db, 'customers', 'updated_at')) {
+          db.run("ALTER TABLE customers ADD COLUMN updated_at TEXT DEFAULT NULL")
+        }
+        if (!hasColumn(db, 'customers', 'is_active')) {
+          db.run('ALTER TABLE customers ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1')
+        }
+        // bills: immutable customer snapshot. A customer can later change
+        // name/phone/address — historical bills must keep the values captured
+        // at bill time. customer_id remains the link; these are the snapshot.
+        const snapCols = [
+          ['customer_name', 'TEXT DEFAULT NULL'],
+          ['customer_phone', 'TEXT DEFAULT NULL'],
+          ['customer_address', 'TEXT DEFAULT NULL'],
+        ];
+        for (const [col, def] of snapCols) {
+          if (!hasColumn(db, 'bills', col)) {
+            db.run(`ALTER TABLE bills ADD COLUMN ${col} ${def}`)
+          }
+        }
+      }
+    },
+    ...phase6Migrations
   ]
 
   const currentVersion = getSchemaVersion(db)
@@ -948,6 +1238,7 @@ async function initDb() {
     ['excise_licence_type', 'FL-III'],
     ['excise_district', 'Jalna'],
     ['excise_capacity', ''],
+    ['excise_address', ''],
   ];
 
   for (const [key, value] of defaults) {
@@ -1418,4 +1709,8 @@ function resetDatabase(dbPath) {
   }
 }
 
-module.exports = { initDb, getDb, closeDb, reloadDb, getDbFilePath, saveDb, getDbPath, isValidSQLiteDatabase, preserveCorruptedDatabase, getFreeDiskSpace, rotateBackups, cleanupTempFiles, cleanupOldRestoreBackups, discoverBackups, restoreFromBackup, resetDatabase };
+module.exports = { initDb, getDb, closeDb, 
+reloadDb, getDbFilePath, saveDb, getDbPath, isValidSQLiteDatabase,      
+preserveCorruptedDatabase, getFreeDiskSpace, rotateBackups,
+cleanupTempFiles, cleanupOldRestoreBackups, discoverBackups,
+restoreFromBackup, resetDatabase, runMigrations };

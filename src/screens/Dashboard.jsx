@@ -37,6 +37,7 @@ export function Dashboard() {
   const currency = useSettingsStore(s => s.currency())
   const t = useT()
   const [data, setData] = useState(null)
+  const [waiting, setWaiting] = useState({ kitchen: 0, bar: 0 })
   const [loading, setLoading] = useState(true)
   const refreshInFlightRef = useRef(false)
 
@@ -52,6 +53,15 @@ export function Dashboard() {
     } catch (e) {
       console.error(e)
     } finally {
+      // Active kitchen/bar queue counts — existing IPC, best-effort
+      try {
+        const [kots, bars] = await Promise.all([
+          window.api.kot.getAll(),
+          window.api.bar.getAll(),
+        ])
+        const active = (list) => (Array.isArray(list) ? list : []).filter(x => !['delivered', 'served'].includes(x.status)).length
+        setWaiting({ kitchen: active(kots), bar: active(bars) })
+      } catch { /* non-fatal */ }
       if (showSpinner) setLoading(false)
       refreshInFlightRef.current = false
     }
@@ -94,29 +104,8 @@ export function Dashboard() {
 
   const kpis = [
     { title: t('dashboard.todaySales'), value: fmtCurrency(data?.todaySales || 0, currency), icon: IndianRupee, iconBg: 'bg-amber-100', iconColor: 'text-amber-600', accentColor: 'border-t-amber-500', onClick: () => navigate('/reports'), subtitle: data?.khataPending > 0 ? `Cash: ${fmtCurrency(data?.todaySales - data?.khataPending, currency)}` : undefined },
-    { title: t('dashboard.todayOrders'), value: data?.todayOrders || 0, icon: Receipt, iconBg: 'bg-blue-100', iconColor: 'text-blue-600', accentColor: 'border-t-blue-500', onClick: () => navigate('/pos') },
+    { title: t('dashboard.todayOrders'), value: data?.todayOrders || 0, icon: Receipt, iconBg: 'bg-blue-100', iconColor: 'text-blue-600', accentColor: 'border-t-blue-500', onClick: () => navigate('/tables') },
     { title: t('dashboard.activeTables'), value: data?.activeTables || 0, icon: Grid3X3, iconBg: 'bg-orange-100', iconColor: 'text-orange-600', accentColor: 'border-t-orange-500', onClick: () => navigate('/tables') },
-    {
-      title: t('dashboard.lowStock'),
-      value: (
-        <div className="flex items-center gap-2">
-          <span
-            className="cursor-pointer hover:underline"
-            onClick={(e) => { e.stopPropagation(); navigate('/bar-stock') }}
-          >🍶 {data?.barLowStock || 0}</span>
-          <span className="text-gray-400">·</span>
-          <span
-            className="cursor-pointer hover:underline"
-            onClick={(e) => { e.stopPropagation(); navigate('/kitchen-stock') }}
-          >🥬 {data?.kitchenLowStock || 0}</span>
-        </div>
-      ),
-      icon: Package,
-      iconBg: 'bg-red-100',
-      iconColor: 'text-red-600',
-      accentColor: 'border-t-red-500',
-      onClick: () => navigate('/bar-stock')
-    },
     {
       title: 'Khata Pending',
       value: fmtCurrency(data?.khataPending || 0, currency),
@@ -128,6 +117,21 @@ export function Dashboard() {
     },
   ]
 
+  // Needs-attention items — only rendered when non-zero (exception-first)
+  const attention = [
+    (data?.barLowStock > 0) && { label: 'Bar stock low', value: `${data.barLowStock} item${data.barLowStock > 1 ? 's' : ''}`, icon: Wine, to: '/bar-stock', tone: 'red' },
+    (data?.kitchenLowStock > 0) && { label: 'Kitchen stock low', value: `${data.kitchenLowStock} item${data.kitchenLowStock > 1 ? 's' : ''}`, icon: Package, to: '/kitchen-stock', tone: 'red' },
+    (data?.khataPending > 0) && { label: 'Khata pending', value: fmtCurrency(data.khataPending, currency), icon: BookOpen, to: '/khata', tone: 'amber' },
+    (waiting.kitchen > 0) && { label: 'Kitchen waiting', value: `${waiting.kitchen} ticket${waiting.kitchen > 1 ? 's' : ''}`, icon: ChefHat, to: '/kitchen', tone: 'blue' },
+    (waiting.bar > 0) && { label: 'Bar waiting', value: `${waiting.bar} order${waiting.bar > 1 ? 's' : ''}`, icon: Wine, to: '/bar', tone: 'blue' },
+  ].filter(Boolean)
+
+  const toneCls = {
+    red: 'bg-red-50 border-red-200 text-red-700 hover:border-red-300',
+    amber: 'bg-amber-50 border-amber-200 text-amber-700 hover:border-amber-300',
+    blue: 'bg-blue-50 border-blue-200 text-blue-700 hover:border-blue-300',
+  }
+
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <TopBar
@@ -136,10 +140,48 @@ export function Dashboard() {
         actions={<Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => load()}>{t('common.refresh')}</Button>}
       />
       <div className="flex-1 overflow-y-auto p-6 space-y-6">
-        {/* KPI Grid */}
-        <div className="grid grid-cols-6 gap-4">
-          {kpis.map(k => <KPICard key={k.title} {...k} />)}
+        {/* TODAY SUMMARY */}
+        <div>
+          <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">Today</div>
+          <div className="grid grid-cols-4 gap-4">
+            {kpis.map(k => <KPICard key={k.title} {...k} />)}
+          </div>
         </div>
+
+        {/* NEEDS ATTENTION — exception-first, only shown when something needs action */}
+        {attention.length > 0 && (
+          <div>
+            <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">Needs Attention</div>
+            <div className="flex flex-wrap gap-2">
+              {attention.map(a => (
+                <button
+                  key={a.label}
+                  onClick={() => navigate(a.to)}
+                  className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors ${toneCls[a.tone]}`}
+                >
+                  <a.icon className="w-3.5 h-3.5" />
+                  <span>{a.label}</span>
+                  <span className="font-extrabold">{a.value}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* QUICK ACTIONS */}
+        <div>
+          <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">Quick Actions</div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" icon={Receipt} onClick={() => navigate('/tables')}>New Bill</Button>
+            <Button size="sm" variant="secondary" icon={Grid3X3} onClick={() => navigate('/tables')}>Tables / POS</Button>
+            <Button size="sm" variant="secondary" icon={Package} onClick={() => navigate('/purchases')}>Purchase</Button>
+            <Button size="sm" variant="secondary" icon={BookOpen} onClick={() => navigate('/khata')}>Khata</Button>
+            <Button size="sm" variant="secondary" icon={TrendingUp} onClick={() => navigate('/reports')}>Reports</Button>
+          </div>
+        </div>
+
+        {/* ANALYTICS */}
+        <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400 -mb-2">Analytics</div>
 
         {/* Charts row */}
         <div className="grid grid-cols-2 gap-6">

@@ -1,0 +1,166 @@
+// services/commercial/PurchaseService.js
+// Phase 5 — Atomic purchase + stock integration.
+// All purchase stock mutations flow through StockService; reversals through ReversalService.
+// Purchase IPC must not contain independent stock-accounting logic.
+
+const { BaseService } = require('./BaseService');
+const { StockService } = require('../stock/StockService');
+const { ReversalService } = require('./ReversalService');
+const {
+  CommercialDomainError,
+  entityNotFound,
+  invalidStateTransition,
+  invalidQuantity,
+  insufficientStock,
+  alreadyCancelled
+} = require('./domain-errors');
+
+const PURCHASE_STATES = ['draft', 'confirmed', 'paid', 'cancelled'];
+
+class PurchaseService extends BaseService {
+  constructor(db) {
+    super(db);
+    this.stockService = new StockService(db);
+    this.reversalService = new ReversalService(db);
+  }
+
+  _getPurchase(purchaseId) {
+    const p = this._one('SELECT * FROM purchases WHERE id = ?', [purchaseId]);
+    if (!p) throw entityNotFound('Purchase', purchaseId);
+    return p;
+  }
+
+  _getItems(purchaseId) {
+    return this._all('SELECT * FROM purchase_items WHERE purchase_id = ?', [purchaseId]);
+  }
+
+  _validateItemQuantity(it) {
+    const q = Number(it.quantity);
+    if (typeof it.quantity !== 'number' && typeof it.quantity !== 'string') {
+      throw invalidQuantity(it.quantity);
+    }
+    if (!Number.isFinite(q) || q <= 0) {
+      throw invalidQuantity(it.quantity);
+    }
+    return q;
+  }
+
+  _validateInventoryItem(it) {
+    if (it.inventory_item_id === null || it.inventory_item_id === undefined) {
+      // Non-stock line item (V1 allows purchase lines not linked to inventory).
+      return false;
+    }
+    const inv = this._one('SELECT id FROM inventory_items WHERE id = ?', [it.inventory_item_id]);
+    if (!inv) {
+      throw entityNotFound('InventoryItem', it.inventory_item_id);
+    }
+    return true;
+  }
+
+  // draft -> confirmed. Atomic: all items added to store + IN movements + status update, or nothing.
+  confirmPurchase(purchaseId) {
+    return this._inTransaction(() => {
+      const p = this._getPurchase(purchaseId);
+      if (p.status === 'cancelled') {
+        throw alreadyCancelled('Purchase', purchaseId);
+      }
+      if (p.status !== 'draft') {
+        throw invalidStateTransition(p.status, 'confirmed');
+      }
+
+      const items = this._getItems(purchaseId);
+      if (items.length === 0) {
+        throw new CommercialDomainError('PURCHASE_NO_ITEMS', `Purchase ${purchaseId} has no items`);
+      }
+
+      // Validate everything before mutating any stock.
+      const stockItems = [];
+      for (const it of items) {
+        this._validateItemQuantity(it);
+        if (this._validateInventoryItem(it)) {
+          stockItems.push(it);
+        }
+      }
+
+      for (const it of stockItems) {
+        this.stockService.addToStore({
+          inventoryItemId: it.inventory_item_id,
+          quantity: Number(it.quantity),
+          referenceType: 'purchase',
+          referenceId: purchaseId,
+          purchaseItemId: it.id
+        });
+      }
+
+      this._exec('UPDATE purchases SET status = ? WHERE id = ?', ['confirmed', purchaseId]);
+      return { purchaseId, status: 'confirmed', itemsAdded: stockItems.length };
+    });
+  }
+
+  // confirmed -> cancelled. Atomic: full reversal of every original IN movement + status update, or nothing.
+  // Original movements remain untouched; reversal rows carry is_reversal=1, related_movement_id, reversal_group_id.
+  cancelConfirmedPurchase(purchaseId) {
+    return this._inTransaction(() => {
+      const p = this._getPurchase(purchaseId);
+      if (p.status === 'cancelled') {
+        throw alreadyCancelled('Purchase', purchaseId);
+      }
+      if (p.status !== 'confirmed') {
+        throw invalidStateTransition(p.status, 'cancelled');
+      }
+
+      const movements = this._all(
+        "SELECT * FROM stock_movements WHERE reference_type = 'purchase' AND reference_id = ? AND movement_type = 'in' AND is_reversal = 0 ORDER BY id",
+        [purchaseId]
+      );
+
+      // Pre-validate reversal safety for ALL movements before mutating anything.
+      for (const m of movements) {
+        const alreadyReversed = this._one(
+          'SELECT COUNT(*) as c FROM stock_movements WHERE related_movement_id = ? AND is_reversal = 1',
+          [m.id]
+        );
+        if (Number(alreadyReversed.c) > 0) {
+          throw new CommercialDomainError('ALREADY_REVERSED', `Movement ${m.id} has already been reversed`, { movementId: m.id });
+        }
+        const inv = this._one('SELECT store_stock FROM inventory_items WHERE id = ?', [m.inventory_item_id]);
+        if (!inv) {
+          throw entityNotFound('InventoryItem', m.inventory_item_id);
+        }
+        if (Number(inv.store_stock) < Number(m.quantity)) {
+          throw insufficientStock(m.inventory_item_id, inv.store_stock, m.quantity);
+        }
+      }
+
+      for (const m of movements) {
+        this.reversalService.reverseMovement(m.id, {
+          referenceType: 'purchase',
+          referenceId: purchaseId,
+          purchaseItemId: m.purchase_item_id
+        });
+      }
+
+      this._exec('UPDATE purchases SET status = ? WHERE id = ?', ['cancelled', purchaseId]);
+      return { purchaseId, status: 'cancelled', movementsReversed: movements.length };
+    });
+  }
+
+  // Only draft purchases may be hard-deleted. Confirmed/paid/cancelled preserve accounting history.
+  deletePurchase(purchaseId) {
+    return this._inTransaction(() => {
+      const p = this._getPurchase(purchaseId);
+      if (p.status !== 'draft') {
+        throw new CommercialDomainError(
+          'CANNOT_DELETE_NON_DRAFT',
+          `Purchase ${purchaseId} is '${p.status}' and cannot be deleted. Only draft purchases may be deleted.`,
+          { status: p.status }
+        );
+      }
+      this._exec('DELETE FROM purchase_items WHERE purchase_id = ?', [purchaseId]);
+      this._exec('DELETE FROM purchases WHERE id = ?', [purchaseId]);
+      return { purchaseId, deleted: true };
+    });
+  }
+}
+
+module.exports = { PurchaseService, PURCHASE_STATES };

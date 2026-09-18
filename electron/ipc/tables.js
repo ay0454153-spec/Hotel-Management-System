@@ -12,7 +12,10 @@ function registerTablesHandlers() {
         o.created_at as order_created_at,
         (SELECT COALESCE(SUM(oi.quantity * oi.unit_price), 0)
          FROM order_items oi
-         WHERE oi.order_id = o.id) as current_bill
+         WHERE oi.order_id = o.id) as current_bill,
+        (SELECT COALESCE(SUM(oi.quantity), 0)
+         FROM order_items oi
+         WHERE oi.order_id = o.id) as item_count
       FROM tables t
       LEFT JOIN orders o ON o.id = (
         SELECT id FROM orders

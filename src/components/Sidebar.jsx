@@ -4,32 +4,35 @@ import {
   LayoutDashboard, Receipt, Grid3X3, ChefHat, Wine,
   Package, ShoppingCart, BarChart2, Users, Settings,
   Database, LogOut, UtensilsCrossed, FileText, BookOpen, LifeBuoy,
-  Activity, Box, HelpCircle, Lock
+  Activity, Box, HelpCircle, Lock, Upload, History
 } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
 
+// Role visibility mirrors the documented 5-role permission matrix
+// (docs/product-docs/04-USER-ROLES-PERMISSIONS.md §2) and the RoleGuard
+// route rules in App.jsx. Items without `roles` are visible to all roles.
 const navItems = [
   { group: 'nav.operations', items: [
-    { to: '/dashboard', icon: LayoutDashboard, labelKey: 'nav.dashboard' },
-    { to: '/tables', icon: Grid3X3, labelKey: 'nav.tablesPos' },
-    { to: '/menu', icon: UtensilsCrossed, labelKey: 'nav.menuItems' },
-    { to: '/kitchen', icon: ChefHat, labelKey: 'nav.kitchenHistory' },
-    { to: '/bar', icon: Wine, labelKey: 'nav.barHistory' },
+    { to: '/dashboard', icon: LayoutDashboard, labelKey: 'nav.dashboard', roles: ['owner','manager','cashier'] },
+    { to: '/tables', icon: Grid3X3, labelKey: 'nav.tablesPos', roles: ['owner','manager','cashier'] },
+    { to: '/menu', icon: UtensilsCrossed, labelKey: 'nav.menuItems', roles: ['owner','manager'] },
+    { to: '/import', icon: Upload, labelKey: 'nav.import', roles: ['owner','manager'] },
+    { to: '/history', icon: History, labelKey: 'nav.kitchenBarHistory', roles: ['owner','manager','cashier','kitchen','bar'] },
   ]},
   { group: 'nav.inventory', items: [
-    { to: '/bar-stock', icon: Box, labelKey: 'nav.barStock' },
-    { to: '/kitchen-stock', icon: UtensilsCrossed, labelKey: 'nav.kitchenStock' },
-    { to: '/purchases', icon: ShoppingCart, labelKey: 'nav.purchases' },
+    { to: '/bar-stock', icon: Box, labelKey: 'nav.barStock', roles: ['owner','manager'] },
+    { to: '/kitchen-stock', icon: UtensilsCrossed, labelKey: 'nav.kitchenStock', roles: ['owner','manager'] },
+    { to: '/purchases', icon: ShoppingCart, labelKey: 'nav.purchases', roles: ['owner','manager'] },
     { to: '/excise', icon: FileText, labelKey: 'nav.exciseRegister', roles: ['owner','manager'] },
   ]},
   { group: 'nav.analyticsAdmin', items: [
-    { to: '/reports', icon: BarChart2, labelKey: 'nav.reports' },
-    { to: '/khata', icon: BookOpen, labelKey: 'nav.khata' },
-    { to: '/users', icon: Users, labelKey: 'nav.users' },
-    { to: '/settings', icon: Settings, labelKey: 'nav.settings' },
-    { to: '/backup', icon: Database, labelKey: 'nav.backup' },
+    { to: '/reports', icon: BarChart2, labelKey: 'nav.reports', roles: ['owner','manager','cashier'] },
+    { to: '/khata', icon: BookOpen, labelKey: 'nav.khata', roles: ['owner','manager','cashier'] },
+    { to: '/users', icon: Users, labelKey: 'nav.users', roles: ['owner','manager'] },
+    { to: '/settings', icon: Settings, labelKey: 'nav.settings', roles: ['owner'] },
+    { to: '/backup', icon: Database, labelKey: 'nav.backup', roles: ['owner'] },
   ]},
   { group: 'nav.help', items: [
     { to: '/documentation', icon: HelpCircle, labelKey: 'nav.documentation' },

@@ -48,7 +48,8 @@ export function Khata() {
     setLoading(true)
     try {
       const d = await window.api.billing.getKhataSummary()
-      console.log('Khata load: Received data', d)
+      // Log only aggregate counts — never customer names/phones (PII).
+      console.log('Khata load:', { customers: d?.byCustomer?.length || 0, pending: d?.pendingCount || 0 })
       setData(d)
       setLastUpdated(new Date())
     } catch (e) {
@@ -75,7 +76,8 @@ export function Khata() {
       const amount = partialAmount ? parseFloat(partialAmount) : null
       const res = await window.api.billing.collectKhata(billId, user?.id, method, amount)
       if (res.success) {
-        toast.success(`₹${amount || data?.byCustomer.find(c => selectedCustomer ? c.customer === selectedCustomer : true)?.total_amount || 0} collected from ${selectedCustomer || 'customer'}`)
+        const name = selectedGroup?.customer || 'customer'
+        toast.success(`₹${amount != null ? amount : (res.collected ?? 0)} collected from ${name}`)
         setCollectingBill(null)
         setPartialAmount('')
         await load()
@@ -87,15 +89,18 @@ export function Khata() {
     }
   }
 
+  // Stable group key: customer_id when linked, else the normalized legacy name.
+  const groupKey = (c) => (c.customer_id != null ? `id:${c.customer_id}` : `name:${(c.customer || 'Unknown').toLowerCase().trim()}`)
+
   const filteredCustomers = data?.byCustomer?.filter(c => {
-    const matchesSelection = !selectedCustomer || c.customer === selectedCustomer
-    const matchesFilter = !customerFilter.trim() || c.customer.toLowerCase().includes(customerFilter.toLowerCase())
+    const matchesSelection = !selectedCustomer || groupKey(c) === selectedCustomer
+    const q = customerFilter.toLowerCase().trim()
+    const matchesFilter = !q || (c.customer || '').toLowerCase().includes(q) || (c.phone || '').includes(q)
     return matchesSelection && matchesFilter
   }) || []
 
   const totalBillCount = filteredCustomers.reduce((sum, c) => sum + (c.bills?.length || 0), 0)
-
-  console.log('Khata render state:', { data, filteredCustomers, totalBillCount, selectedCustomer, customerFilter, showRecentlyCollected })
+  const selectedGroup = data?.byCustomer?.find(c => groupKey(c) === selectedCustomer) || null
 
   if (loading) {
     return (
@@ -215,16 +220,17 @@ export function Khata() {
                   <div className="text-sm opacity-80 mt-1">{data.pendingCount} bill{data.pendingCount !== 1 ? 's' : ''}</div>
                 </button>
 
-                {filteredCustomers.map((c, idx) => {
+                {filteredCustomers.map((c) => {
                   const oldestDate = safeDate(c.oldest_bill)
                   const days = oldestDate ? differenceInDays(new Date(), oldestDate) : 0
                   const agingColor = getAgingColor(days)
                   const agingLabel = getAgingLabel(days)
+                  const key = groupKey(c)
                   return (
                     <button
-                      key={idx}
-                      onClick={() => setSelectedCustomer(c.customer)}
-                      className={`w-full text-left px-4 py-3 rounded-lg transition-all border-2 ${selectedCustomer === c.customer ? 'bg-amber-500 border-amber-500 text-white shadow-md' : 'bg-white border-gray-200 hover:border-amber-300 hover:bg-amber-50'}`}
+                      key={key}
+                      onClick={() => setSelectedCustomer(key)}
+                      className={`w-full text-left px-4 py-3 rounded-lg transition-all border-2 ${selectedCustomer === key ? 'bg-amber-500 border-amber-500 text-white shadow-md' : 'bg-white border-gray-200 hover:border-amber-300 hover:bg-amber-50'}`}
                     >
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
@@ -233,6 +239,7 @@ export function Khata() {
                         </div>
                         <div className="text-sm font-bold">{fmtPrice(c.total_amount, currency)}</div>
                       </div>
+                      {c.phone && <div className="text-xs opacity-80 mt-0.5">{c.phone}</div>}
                       <div className="flex items-center justify-between mt-1">
                         <div className="text-sm opacity-80">{c.bill_count} bill{c.bill_count !== 1 ? 's' : ''}</div>
                         <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${agingColor}`}>
@@ -250,10 +257,11 @@ export function Khata() {
               <div className="mb-4 flex items-center justify-between">
                 <div>
                   <h2 className="text-lg font-bold text-gray-900">
-                    {selectedCustomer ? selectedCustomer : 'All Customers'}
+                    {selectedGroup ? selectedGroup.customer : 'All Customers'}
                   </h2>
                   <p className="text-sm text-gray-500">
                     {totalBillCount} pending bill{totalBillCount !== 1 ? 's' : ''}
+                    {selectedGroup?.phone ? ` · ${selectedGroup.phone}` : ''}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 text-sm text-gray-500">
@@ -264,8 +272,8 @@ export function Khata() {
 
               <div className="space-y-4">
                 {filteredCustomers.map(customer => (
-                  <div key={customer.customer}>
-                    {data.byCustomer.find(c => c.customer === customer.customer)?.bill_count > 0 && (
+                  <div key={groupKey(customer)}>
+                    {customer.bill_count > 0 && (
                       <>
                         {selectedCustomer && (
                           <div className="text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
@@ -274,9 +282,7 @@ export function Khata() {
                           </div>
                         )}
                         <div className="space-y-3">
-                          {data?.byCustomer
-                            .find(c => c.customer === customer.customer)
-                            ?.bills?.filter(b => b.khata_status === 'pending')
+                          {customer.bills?.filter(b => b.khata_status === 'pending')
                             .map(bill => {
                               const billPaidAt = safeDate(bill.paid_at)
                               const days = billPaidAt ? differenceInDays(new Date(), billPaidAt) : 0
@@ -308,7 +314,10 @@ export function Khata() {
                                       </div>
                                     </div>
                                     <div className="text-right ml-4">
-                                      <div className="text-2xl font-bold text-amber-600">{fmtPrice(bill.grand_total, currency)}</div>
+                                      <div className="text-2xl font-bold text-amber-600">{fmtPrice(bill.outstanding, currency)}</div>
+                                      {Number(bill.collected) > 0 && (
+                                        <div className="text-[11px] text-gray-400">of {fmtPrice(bill.grand_total, currency)}</div>
+                                      )}
                                       {bill.khata_customer_name && (
                                         <div className="text-xs text-gray-500 mt-1">{bill.khata_customer_name}</div>
                                       )}
@@ -320,6 +329,28 @@ export function Khata() {
                                       <div className="text-sm font-semibold text-gray-700 mb-3 flex items-center gap-2">
                                         <AlertTriangle className="w-4 h-4 text-amber-500" />
                                         Collect Payment
+                                      </div>
+
+                                      {/* Customer info — who you're collecting from */}
+                                      <div className="mb-3 bg-white border border-emerald-200 rounded-lg p-3">
+                                        <div className="flex items-center gap-2 text-sm font-bold text-gray-800">
+                                          <User className="w-4 h-4 text-emerald-600" />
+                                          {customer.customer || bill.khata_customer_name || 'Walk-in customer'}
+                                        </div>
+                                        {(customer.phone || customer.address) && (
+                                          <div className="mt-1.5 ml-6 space-y-0.5">
+                                            {customer.phone && (
+                                              <div className="text-xs text-gray-600 flex items-center gap-1.5">
+                                                <span className="text-gray-400">📞</span>{customer.phone}
+                                              </div>
+                                            )}
+                                            {customer.address && (
+                                              <div className="text-xs text-gray-600 flex items-center gap-1.5">
+                                                <span className="text-gray-400">📍</span>{customer.address}
+                                              </div>
+                                            )}
+                                          </div>
+                                        )}
                                       </div>
 
                                       <div className="mb-3">

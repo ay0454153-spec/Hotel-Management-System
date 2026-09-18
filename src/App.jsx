@@ -11,8 +11,7 @@ import { PinScreen } from './screens/PinScreen'
 import { Activation } from './screens/Activation'
 import { Dashboard } from './screens/Dashboard'
 import { TablesPOS } from './screens/TablesPOS'
-import { KitchenOrders } from './screens/KitchenOrders'
-import { BarOrders } from './screens/BarOrders'
+import { ServiceBoard } from './screens/ServiceBoard'
 import { BarStock } from './screens/BarStock'
 import { KitchenStock } from './screens/KitchenStock'
 import { Purchases } from './screens/Purchases'
@@ -23,6 +22,7 @@ import { Backup } from './screens/Backup'
 import { MenuItems } from './screens/MenuItems'
 import { ExciseRegister } from './screens/ExciseRegister'
 import { Khata } from './screens/Khata'
+import { Import } from './screens/Import'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import ContactSupport from './screens/ContactSupport'
 import Diagnostics from './screens/Diagnostics'
@@ -172,6 +172,24 @@ function RoleGuard({ roles, children }) {
     )
   }
   return children
+}
+
+// Landing route per role — kitchen/bar staff land on their service board
+// (they have no dashboard access per the documented matrix).
+function RoleLanding() {
+  const { user } = useAuthStore()
+  const landing = { kitchen: '/kitchen', bar: '/bar' }
+  return <Navigate to={landing[user?.role] || '/dashboard'} replace />
+}
+
+// Wrap a screen element in ErrorBoundary + RoleGuard per the documented
+// 5-role permission matrix (docs/product-docs/04-USER-ROLES-PERMISSIONS.md §2).
+function guarded(roles, element) {
+  return (
+    <RoleGuard roles={roles}>
+      <ErrorBoundary>{element}</ErrorBoundary>
+    </RoleGuard>
+  )
 }
 
 function AppLoader() {
@@ -331,35 +349,33 @@ function AppLoader() {
         <Route path="/login" element={<Login isSetup={isSetup || skipSetup} onSkipSetup={() => setSkipSetup(true)} />} />
         <Route path="/pin" element={<PinScreen />} />
         <Route path="/" element={<AuthGuard><AppShell /></AuthGuard>}>
-          <Route index element={<Navigate to="/dashboard" replace />} />
-          <Route path="dashboard" element={<ErrorBoundary><Dashboard /></ErrorBoundary>} />
-          <Route path="tables" element={<ErrorBoundary><TablesPOS /></ErrorBoundary>} />
-          <Route path="kitchen" element={<ErrorBoundary><KitchenOrders /></ErrorBoundary>} />
-          <Route path="bar" element={<ErrorBoundary><BarOrders /></ErrorBoundary>} />
-          <Route path="khata" element={<ErrorBoundary><Khata /></ErrorBoundary>} />
-          <Route path="bar-stock" element={<ErrorBoundary><BarStock /></ErrorBoundary>} />
-          <Route path="kitchen-stock" element={<ErrorBoundary><KitchenStock /></ErrorBoundary>} />
-          <Route path="purchases" element={<ErrorBoundary><Purchases /></ErrorBoundary>} />
-          <Route path="reports" element={<ErrorBoundary><Reports /></ErrorBoundary>} />
-          <Route path="menu" element={<ErrorBoundary><MenuItems /></ErrorBoundary>} />
-          <Route path="users" element={<ErrorBoundary><Users /></ErrorBoundary>} />
-          <Route path="settings" element={<ErrorBoundary><Settings /></ErrorBoundary>} />
-          <Route path="backup" element={<ErrorBoundary><Backup /></ErrorBoundary>} />
-          <Route path="excise" element={
-            <RoleGuard roles={['owner','manager']}>
-              <ErrorBoundary><ExciseRegister /></ErrorBoundary>
-            </RoleGuard>
-          } />
+          <Route index element={<RoleLanding />} />
+          <Route path="dashboard" element={guarded(['owner','manager','cashier'], <Dashboard />)} />
+          <Route path="tables" element={guarded(['owner','manager','cashier'], <TablesPOS />)} />
+          <Route path="kitchen" element={guarded(['owner','manager','cashier','kitchen'], <ServiceBoard />)} />
+          <Route path="bar" element={guarded(['owner','manager','cashier','bar'], <ServiceBoard />)} />
+          <Route path="history" element={guarded(['owner','manager','cashier','kitchen','bar'], <ServiceBoard />)} />
+          <Route path="khata" element={guarded(['owner','manager','cashier'], <Khata />)} />
+          <Route path="bar-stock" element={guarded(['owner','manager'], <BarStock />)} />
+          <Route path="kitchen-stock" element={guarded(['owner','manager'], <KitchenStock />)} />
+          <Route path="purchases" element={guarded(['owner','manager'], <Purchases />)} />
+          <Route path="reports" element={guarded(['owner','manager','cashier'], <Reports />)} />
+          <Route path="import" element={guarded(['owner','manager'], <Import />)} />
+          <Route path="menu" element={guarded(['owner','manager'], <MenuItems />)} />
+          <Route path="users" element={guarded(['owner','manager'], <Users />)} />
+          <Route path="settings" element={guarded(['owner'], <Settings />)} />
+          <Route path="backup" element={guarded(['owner'], <Backup />)} />
+          <Route path="excise" element={guarded(['owner','manager'], <ExciseRegister />)} />
           <Route path="support" element={<ErrorBoundary><ContactSupport /></ErrorBoundary>} />
-          <Route path="diagnostics" element={<ErrorBoundary><Diagnostics /></ErrorBoundary>} />
+          <Route path="diagnostics" element={guarded(['owner','manager'], <Diagnostics />)} />
           <Route path="documentation" element={<ErrorBoundary><Documentation /></ErrorBoundary>} />
         </Route>
         <Route path="*" element={
-          isSetup === false 
+          isSetup === false
             ? <Navigate to="/login" replace />
             : showPinScreen
               ? <Navigate to="/pin" replace />
-              : <Navigate to="/dashboard" replace />
+              : <RoleLanding />
         } />
       </Routes>
     </HashRouter>

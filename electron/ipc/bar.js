@@ -41,21 +41,9 @@ function registerBarHandlers() {
         }
       }
 
-      // Check if order already has an active bar order
-      if (order_id) {
-        const activeStmt = db.prepare(`
-          SELECT id FROM bar_orders
-          WHERE order_id = ? AND status IN ('new', 'preparing', 'ready')
-          ORDER BY created_at DESC LIMIT 1
-        `);
-        activeStmt.bind([order_id]);
-        activeStmt.step();
-        const activeOrder = activeStmt.getAsObject();
-        activeStmt.free();
-        if (activeOrder && activeOrder.id) {
-          return { success: false, error: 'Order already has an active bar order. Please complete or cancel the existing bar order first.' };
-        }
-      }
+      // Multiple bar orders per order are allowed — each "Send" from POS
+      // creates a new ticket with only newly added items. Stock is NOT
+      // consumed here; consumption happens at billing via StockConsumptionService.
 
       const barStmt = db.prepare(
         'INSERT INTO bar_orders (order_id, table_id, bartender_id, status) VALUES (?, ?, ?, ?)'
@@ -83,9 +71,11 @@ function registerBarHandlers() {
       SELECT bo.*,
         t.table_number,
         t.floor_name,
+        o.order_type,
         u.name as bartender_name
       FROM bar_orders bo
       LEFT JOIN tables t ON bo.table_id = t.id
+      LEFT JOIN orders o ON bo.order_id = o.id
       LEFT JOIN users u ON bo.bartender_id = u.id
     `;
     const params = [];
@@ -141,83 +131,15 @@ function registerBarHandlers() {
       stmt.run([status, id]);
       stmt.free();
 
-      // Auto-deduct inventory when marked as served
-      const lowCounterItems = [];
-      if (status === 'served') {
-        // Get bar order items with menu item details
-        const itemsStmt = db.prepare(`
-          SELECT boi.*, mi.inventory_item_id, mi.peg_size_ml, mi.name as item_name
-          FROM bar_order_items boi
-          LEFT JOIN menu_items mi ON boi.menu_item_id = mi.id
-          WHERE boi.bar_order_id = ?
-        `);
-        itemsStmt.bind([id]);
-        const items = [];
-        while (itemsStmt.step()) {
-          items.push(itemsStmt.getAsObject());
-        }
-        itemsStmt.free();
-
-        // Deduct inventory for each item
-        for (const item of items) {
-          if (item.inventory_item_id && item.peg_size_ml) {
-            // Get inventory item with bottle size and stock
-            const invItem = db.prepare(
-              `SELECT id, current_stock, counter_stock, store_stock, bottle_size_ml
-               FROM inventory_items WHERE id = ?`
-            ).get(item.inventory_item_id);
-
-            if (invItem && invItem.bottle_size_ml) {
-              // Calculate bottles to deduct: (quantity * peg_size_ml) / bottle_size_ml
-              const pegsTotal = item.quantity * item.peg_size_ml;
-              const bottlesToDeduct = pegsTotal / invItem.bottle_size_ml;
-
-              // Check if counter has enough
-              const counterWarning = invItem.counter_stock < bottlesToDeduct;
-
-              // Deduct regardless — don't block service
-              // but record the warning in notes
-              db.prepare(`
-                UPDATE inventory_items
-                SET counter_stock = MAX(0, counter_stock - ?),
-                    current_stock = MAX(0, current_stock - ?),
-                    updated_at = datetime('now','localtime')
-                WHERE id = ?
-              `).run(
-                bottlesToDeduct,
-                bottlesToDeduct,
-                invItem.id
-              );
-
-              // Stock movement record
-              db.prepare(`
-                INSERT INTO stock_movements
-                  (inventory_item_id, movement_type, quantity,
-                   reference_type, reference_id, notes, created_at)
-                VALUES (?, 'out', ?, 'bar_order', ?, ?, datetime('now','localtime'))
-              `).run(
-                invItem.id,
-                bottlesToDeduct,
-                id,
-                counterWarning
-                  ? `Auto-deducted: ${item.quantity}x${item.peg_size_ml}ml. WARNING: Counter was low`
-                  : `Auto-deducted: ${item.quantity}x${item.peg_size_ml}ml`
-              );
-
-              // Return warning flag for UI notification
-              if (counterWarning) {
-                lowCounterItems.push(item.item_name || 'Unknown item');
-              }
-            }
-          }
-        }
-      }
-
+      // Phase 6: Bar orders are operational only. Liquor peg consumption happens
+      // exclusively at billing:generateBill via StockConsumptionService ->
+      // StockService.consumeFromCounter. The V1 auto-deduct block (counter_stock/
+      // current_stock -= pegs*bottle + 'out'/'bar_order' movement) was removed.
       saveDb();
       return {
         success: true,
-        lowCounterWarning: lowCounterItems.length > 0,
-        lowCounterItems: lowCounterItems,
+        lowCounterWarning: false,
+        lowCounterItems: [],
       };
     } catch (e) { return { success: false, error: e.message }; }
   });

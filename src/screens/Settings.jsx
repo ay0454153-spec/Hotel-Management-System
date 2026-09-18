@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
-import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Download, Upload, AlertTriangle } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Database } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { Input, Select, Textarea } from '../components/shared/Input'
@@ -21,6 +22,7 @@ function Section({ title, children }) {
 export function Settings() {
   const toast = useToast()
   const t = useT()
+  const navigate = useNavigate()
   const { loadSettings } = useSettingsStore()
   const [settings, setSettings] = useState({})
   const [categories, setCategories] = useState([])
@@ -31,18 +33,23 @@ export function Settings() {
   const [catForm, setCatForm] = useState({ name: '', icon: '🍽️', sort_order: '0' })
   const [loading, setLoading] = useState(true)
   const [printers, setPrinters] = useState([])
-  const [showImportConfirm, setShowImportConfirm] = useState(false)
-  const [importing, setImporting] = useState(false)
-  const [exporting, setExporting] = useState(false)
+  // Tax profiles
+  const [taxProfiles, setTaxProfiles] = useState([])
+  const [showProfileModal, setShowProfileModal] = useState(false)
+  const [editProfile, setEditProfile] = useState(null)
+  const [profileForm, setProfileForm] = useState({ name: '', total_percent: '', components: [] })
 
   const load = async () => {
     setLoading(true)
-    const [s, cats, pr] = await Promise.all([
+    const [s, cats, pr, tp] = await Promise.all([
       window.api.settings.getAll(),
       window.api.menu.getCategories(),
-      window.api.billing.getPrinters()
+      window.api.billing.getPrinters(),
+      window.api.tax.listProfiles(),
     ])
-    setSettings(s); setCategories(cats); setPrinters(pr); setLoading(false)
+    setSettings(s); setCategories(cats); setPrinters(pr)
+    setTaxProfiles(Array.isArray(tp) ? tp : [])
+    setLoading(false)
   }
 
   useEffect(() => { load() }, [])
@@ -55,6 +62,40 @@ export function Settings() {
     if (!r.success) { toast.error(r.error); return }
     await loadSettings()
     toast.success(t('settings.saved'))
+  }
+
+  // ---- Tax profiles ----
+  const openNewProfile = () => {
+    setEditProfile(null)
+    setProfileForm({ name: '', total_percent: '', components: [{ name: 'CGST', percent: '' }, { name: 'SGST', percent: '' }] })
+    setShowProfileModal(true)
+  }
+  const openEditProfile = (p) => {
+    setEditProfile(p)
+    setProfileForm({ name: p.name, total_percent: p.total_percent, components: (p.components || []).map(c => ({ name: c.name, percent: c.percent })) })
+    setShowProfileModal(true)
+  }
+  const saveProfile = async () => {
+    const comps = (profileForm.components || []).filter(c => String(c.name).trim() !== '' && c.percent !== '')
+    const payload = { name: profileForm.name, total_percent: Number(profileForm.total_percent) || 0, components: comps }
+    const r = editProfile
+      ? await window.api.tax.updateProfile(editProfile.id, payload)
+      : await window.api.tax.createProfile(payload)
+    if (!r.success) { toast.error(r.error); return }
+    toast.success('Tax profile saved')
+    setShowProfileModal(false)
+    load()
+  }
+  const deleteProfile = async (p) => {
+    const r = await window.api.tax.deleteProfile(p.id)
+    if (!r.success) { toast.error(r.error); return }
+    toast.success('Profile deleted')
+    load()
+  }
+  const setCategoryProfile = async (categoryId, profileId) => {
+    const r = await window.api.tax.setCategoryProfile(categoryId, profileId || null)
+    if (!r.success) { toast.error(r.error); return }
+    load()
   }
 
   const handleSaveCat = async () => {
@@ -79,26 +120,8 @@ export function Settings() {
     toast.success(t('settings.categoryDeleted')); setDeleteCat(null); load()
   }
 
-  const handleExportDatabase = async () => {
-    setExporting(true)
-    const r = await window.api.settings.exportDatabase()
-    setExporting(false)
-    if (r.canceled) return
-    if (!r.success) { toast.error(r.error); return }
-    toast.success('Database exported successfully')
-  }
-
-  const handleImportDatabase = async () => {
-    setImporting(true)
-    const r = await window.api.settings.importDatabase()
-    setImporting(false)
-    if (r.canceled) return
-    if (!r.success) { toast.error(r.error); return }
-    toast.success('Database imported successfully. Reloading application...')
-    setTimeout(() => window.location.reload(), 1500)
-  }
-
   if (loading) return <div className="flex items-center justify-center h-full"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin"/></div>
+
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -132,6 +155,63 @@ export function Settings() {
           <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['food_gst_percent','liquor_gst_percent','currency_symbol'])}>{t('common.save')}</Button>
         </Section>
 
+        
+        {/* Tax Profiles */}
+        <Section title="Tax Profiles">
+                  <p className="text-xs text-gray-500 mb-1 -mt-2">
+                    Configurable tax profiles (e.g. GST 5% = CGST 2.5% + SGST 2.5%). Assign a profile to a category to override the flat rates above. Unmapped categories use the flat Food/Liquor GST.
+                  </p>
+                  <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mb-4 inline-block">
+                    Advanced tax configuration — not currently applied to billing. Bills use the flat Food/Liquor GST rates above.
+                  </p>
+                  <div className="space-y-2 mb-4">
+                    {taxProfiles.map(p => (
+                      <div key={p.id} className="flex items-center justify-between border border-gray-100 rounded-lg px-3 py-2">
+                        <div>
+                          <span className="text-sm font-bold text-gray-900">{p.name}</span>
+                          <span className="ml-2 text-xs text-gray-500">{p.total_percent}%</span>
+                          {(p.components || []).length > 0 && (
+                            <span className="ml-2 text-[11px] text-gray-400">
+                              ({p.components.map(c => `${c.name} ${c.percent}%`).join(' + ')})
+                            </span>
+                          )}
+                          {p.is_default ? <span className="ml-2 text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">default</span> : null}
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button onClick={() => openEditProfile(p)} className="p-1.5 rounded text-gray-400 hover:text-blue-600 hover:bg-blue-50"><Edit2 className="w-3.5 h-3.5" /></button>
+                          <button onClick={() => deleteProfile(p)} className="p-1.5 rounded text-gray-400 hover:text-red-600 hover:bg-red-50"><Trash2 className="w-3.5 h-3.5" /></button>
+                        </div>
+                      </div>
+                    ))}
+                    {taxProfiles.length === 0 && <div className="text-xs text-gray-400 py-2">No profiles yet.</div>}
+                  </div>
+                  <Button size="sm" variant="secondary" icon={Plus} onClick={openNewProfile}>Add Tax Profile</Button>
+        
+                  {/* Category → profile mapping */}
+                  {categories.length > 0 && (
+                    <div className="mt-5 pt-4 border-t border-gray-100">
+                      <div className="text-xs font-bold text-gray-700 mb-2">Category → Tax Profile</div>
+                      <div className="grid grid-cols-2 gap-2">
+                        {categories.map(c => (
+                          <div key={c.id} className="flex items-center justify-between border border-gray-100 rounded-lg px-3 py-1.5">
+                            <span className="text-xs font-medium text-gray-800">{c.icon} {c.name}</span>
+                            <select
+                              className="text-xs border border-gray-200 rounded px-2 py-1"
+                              value={c.tax_profile_id || ''}
+                              onChange={e => setCategoryProfile(c.id, e.target.value ? Number(e.target.value) : null)}
+                            >
+                              <option value="">Flat rate</option>
+                              {taxProfiles.filter(p => p.is_active).map(p => (
+                                <option key={p.id} value={p.id}>{p.name} ({p.total_percent}%)</option>
+                              ))}
+                            </select>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </Section>
+
         {/* Bill Settings */}
         <Section title={t('settings.billSettings')}>
           <div className="grid grid-cols-3 gap-4">
@@ -148,6 +228,16 @@ export function Settings() {
             <Input label="License Number" placeholder="e.g., L-12345" value={settings.license_number||''} onChange={e=>setSetting('license_number',e.target.value)} />
           </div>
           <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['bill_prefix','bill_starting_number','service_charge_enabled','service_charge_percent','license_number'])}>{t('common.save')}</Button>
+        </Section>
+
+        {/* UPI / eBill Settings */}
+        <Section title="UPI & eBill">
+          <div className="grid grid-cols-2 gap-4">
+            <Input label="UPI ID" placeholder="e.g., hotel@upi" value={settings.upi_id||''} onChange={e=>setSetting('upi_id',e.target.value)} />
+            <Input label="Payee Name" placeholder="e.g., HotelBarDost" value={settings.upi_payee_name||''} onChange={e=>setSetting('upi_payee_name',e.target.value)} />
+          </div>
+          <p className="text-xs text-gray-500 mt-2">UPI ID is used to print a scan-to-pay QR on bills paid via UPI.</p>
+          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['upi_id','upi_payee_name'])}>{t('common.save')}</Button>
         </Section>
 
         {/* Printer Settings */}
@@ -263,8 +353,11 @@ export function Settings() {
             <div className="col-span-2">
               <Input label="Licensed Capacity" placeholder="50 persons" value={settings.excise_capacity||''} onChange={e=>setSetting('excise_capacity',e.target.value)} />
             </div>
+            <div className="col-span-2">
+              <Input label="Excise Address (for FL-3A header)" placeholder="Shop address as printed on excise reports" value={settings.excise_address||''} onChange={e=>setSetting('excise_address',e.target.value)} />
+            </div>
           </div>
-          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['excise_licence_number','excise_licence_type','excise_district','excise_capacity'])}>{t('common.save')}</Button>
+          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['excise_licence_number','excise_licence_type','excise_district','excise_capacity','excise_address'])}>{t('common.save')}</Button>
         </Section>
 
         {/* Menu Categories */}
@@ -296,43 +389,26 @@ export function Settings() {
           )}
         </Section>
 
-        {/* Database Management */}
+        {/* Database Management — single entry point to the Backup & Recovery centre */}
         <Section title="Database Management">
-          <div className="space-y-4">
-            <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
-              <div className="flex items-start gap-3">
-                <AlertTriangle className="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" />
-                <div className="text-sm text-amber-800">
-                  <p className="font-semibold mb-1">Important Notes</p>
-                  <ul className="list-disc list-inside space-y-1 text-amber-700">
-                    <li>Export creates a backup of your entire database</li>
-                    <li>Import replaces your current database completely</li>
-                    <li>All existing data will be lost on import</li>
-                    <li>Use export before importing to preserve current data</li>
-                  </ul>
-                </div>
-              </div>
+          <div className="flex items-start gap-4">
+            <div className="w-10 h-10 bg-amber-100 rounded-xl flex items-center justify-center flex-shrink-0">
+              <Database className="w-5 h-5 text-amber-600" />
             </div>
-            <div className="flex gap-3">
+            <div className="flex-1">
+              <p className="text-sm font-semibold text-gray-900 mb-1">Backup &amp; Recovery</p>
+              <p className="text-xs text-gray-500 mb-4">
+                Database export, import, scheduled backups and restore are managed
+                in one place. Open the Backup &amp; Recovery centre to create a
+                backup, export to a folder, or restore from a file.
+              </p>
               <Button
                 variant="secondary"
                 size="sm"
-                icon={Download}
-                onClick={handleExportDatabase}
-                disabled={exporting}
-                className="flex-1"
+                icon={Database}
+                onClick={() => navigate('/backup')}
               >
-                {exporting ? 'Exporting...' : 'Export Database'}
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={Upload}
-                onClick={() => setShowImportConfirm(true)}
-                disabled={importing}
-                className="flex-1"
-              >
-                {importing ? 'Importing...' : 'Import Database'}
+                Open Backup &amp; Recovery
               </Button>
             </div>
           </div>
@@ -359,16 +435,39 @@ export function Settings() {
         title={t('settings.deleteCategory')} message={t('settings.deleteCategoryConfirm').replace('{categoryName}', deleteCat?.name)}
       />
 
-      <ConfirmDialog
-        isOpen={showImportConfirm}
-        onClose={() => setShowImportConfirm(false)}
-        onConfirm={handleImportDatabase}
-        loading={importing}
-        title="Import Database"
-        message="This will replace your entire database with the imported file. All existing data (orders, inventory, settings, users) will be lost. Are you sure you want to continue?"
-        confirmText="Yes, Import"
-        cancelText="Cancel"
-      />
+      {/* Tax profile editor modal */}
+      <Modal
+        isOpen={showProfileModal}
+        onClose={() => setShowProfileModal(false)}
+        title={editProfile ? 'Edit Tax Profile' : 'New Tax Profile'}
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowProfileModal(false)}>{t('common.cancel')}</Button>
+            <Button onClick={saveProfile}>Save</Button>
+          </>
+        }
+      >
+        <div className="space-y-3 py-2">
+          <Input label="Profile Name" placeholder="e.g. GST 5%" value={profileForm.name} onChange={e => setProfileForm(f => ({ ...f, name: e.target.value }))} />
+          <Input label="Total %" type="number" min="0" max="100" step="0.01" placeholder="5" value={profileForm.total_percent} onChange={e => setProfileForm(f => ({ ...f, total_percent: e.target.value }))} />
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-semibold text-gray-600">Components (e.g. CGST + SGST)</label>
+              <button onClick={() => setProfileForm(f => ({ ...f, components: [...f.components, { name: '', percent: '' }] }))} className="text-xs font-bold text-amber-600 hover:text-amber-700">+ Add</button>
+            </div>
+            <div className="space-y-2">
+              {profileForm.components.map((c, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <input className="flex-1 px-3 py-1.5 text-sm border border-gray-200 rounded-lg" placeholder="CGST" value={c.name} onChange={e => setProfileForm(f => { const cs = [...f.components]; cs[i] = { ...cs[i], name: e.target.value }; return { ...f, components: cs } })} />
+                  <input className="w-20 px-3 py-1.5 text-sm border border-gray-200 rounded-lg" type="number" min="0" step="0.01" placeholder="%" value={c.percent} onChange={e => setProfileForm(f => { const cs = [...f.components]; cs[i] = { ...cs[i], percent: e.target.value }; return { ...f, components: cs } })} />
+                  <button onClick={() => setProfileForm(f => ({ ...f, components: f.components.filter((_, j) => j !== i) }))} className="p-1 text-gray-400 hover:text-red-600"><Trash2 className="w-3.5 h-3.5" /></button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </Modal>
     </div>
   )
 }

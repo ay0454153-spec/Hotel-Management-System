@@ -26,18 +26,21 @@ export function Reports() {
   const [topProducts, setTopProducts] = useState([])
   const [categoryData, setCategoryData] = useState([])
   const [invValue, setInvValue] = useState({ items: [], totalValue: 0 })
+  const [marginData, setMarginData] = useState([])
   const [loading, setLoading] = useState(true)
 
   const load = async () => {
     setLoading(true)
-    const [s, p, t, c, iv] = await Promise.all([
+    const [s, p, t, c, iv, lm] = await Promise.all([
       window.api.reports.salesByDate(range.start, range.end),
       window.api.reports.paymentMethods(range.start, range.end),
       window.api.reports.topProducts(range.start, range.end, 10),
       window.api.reports.categoryRevenue(range.start, range.end),
       window.api.reports.inventoryValue(),
+      window.api.reports.liquorMargin(range.start, range.end),
     ])
     setSalesData(s); setPaymentData(p); setTopProducts(t); setCategoryData(c); setInvValue(iv)
+    setMarginData(Array.isArray(lm) ? lm : [])
     setLoading(false)
   }
 
@@ -134,6 +137,7 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
         <button onClick={() => setActiveTab('sales')} className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all border ${activeTab === 'sales' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>Sales</button>
         <button onClick={() => setActiveTab('analytics')} className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all border ${activeTab === 'analytics' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>Analytics</button>
         <button onClick={() => setActiveTab('eod')} className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all border ${activeTab === 'eod' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>End of Day</button>
+        <button onClick={() => setActiveTab('margin')} className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all border ${activeTab === 'margin' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>Liquor Margin</button>
       </div>
 
       <div className="flex-1 overflow-y-auto p-6 space-y-6">
@@ -278,6 +282,41 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                   </div>
                 </div>
               </div>
+            )}
+          </div>
+        ) : !loading && activeTab === 'margin' ? (
+          <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm">
+            <h3 className="text-sm font-bold text-gray-900 mb-1">Liquor Margin</h3>
+            <p className="text-xs text-gray-500 mb-4">Per-item liquor revenue, cost and margin for {range.start} – {range.end}. Margin = revenue − estimated pour cost.</p>
+            {marginData.length > 0 ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs text-gray-500 border-b border-gray-200">
+                      <th className="py-2 pr-3 font-semibold">Item</th>
+                      <th className="py-2 pr-3 font-semibold">Brand</th>
+                      <th className="py-2 pr-3 font-semibold text-right">Units Sold</th>
+                      <th className="py-2 pr-3 font-semibold text-right">Revenue</th>
+                      <th className="py-2 pr-3 font-semibold text-right">Cost</th>
+                      <th className="py-2 font-semibold text-right">Margin</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {marginData.map((r, i) => (
+                      <tr key={i} className="border-b border-gray-100 last:border-0">
+                        <td className="py-2 pr-3 text-gray-800">{r.item_name}</td>
+                        <td className="py-2 pr-3 text-gray-500">{r.brand_name || '—'}</td>
+                        <td className="py-2 pr-3 text-right text-gray-700">{r.units_sold}</td>
+                        <td className="py-2 pr-3 text-right text-gray-700">{fmtC(r.revenue, currency)}</td>
+                        <td className="py-2 pr-3 text-right text-gray-700">{fmtC(r.total_cost, currency)}</td>
+                        <td className={`py-2 text-right font-bold ${Number(r.total_margin) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{fmtC(r.total_margin, currency)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="h-40 flex items-center justify-center text-xs text-gray-400">No liquor sales in this range</div>
             )}
           </div>
         ) : !loading && activeTab !== 'eod' && (

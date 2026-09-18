@@ -19,288 +19,47 @@ function registerBillingHandlers() {
       discount_type, discount_value, discount_amount,
       grand_total, payment_method,
       khata_customer_name, created_by,
+      idempotency_key,
     } = data
 
     try {
-      if (!table_id || !items || items.length === 0) {
+      // Quick orders (takeaway/delivery) are table-less: order_id anchors them.
+      if ((!table_id && !order_id) || !items || items.length === 0) {
         return {
           success: false,
-          error: 'Missing table_id or items'
+          error: 'Missing table_id/order_id or items'
         }
       }
 
-      // Get bill prefix
-      const prefixStmt = db.prepare(
-        "SELECT value FROM settings WHERE key='bill_prefix'"
-      )
-      const prefixRow = prefixStmt.step()
-        ? prefixStmt.getAsObject() : {}
-      prefixStmt.free()
-      const prefix = prefixRow?.value || 'BILL'
+      const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService')
+      const billingTx = new BillingTransactionService(db)
 
-      // Get last bill number
-      const lastBillStmt = db.prepare(
-        'SELECT bill_number FROM bills ORDER BY id DESC LIMIT 1'
-      )
-      const lastBillRow = lastBillStmt.step()
-        ? lastBillStmt.getAsObject() : {}
-      lastBillStmt.free()
-
-      let nextNum = 1
-      if (lastBillRow?.bill_number) {
-        const parts = lastBillRow.bill_number.split('-')
-        nextNum = (parseInt(parts[parts.length - 1]) || 0) + 1
-      }
-      const billNumber =
-        `${prefix}-${String(nextNum).padStart(4, '0')}` 
-
-      let orderId = order_id || null
-
-      if (orderId) {
-        const existingOrderStmt = db.prepare(`
-          SELECT id, status FROM orders
-          WHERE id = ? AND table_id = ?
-          LIMIT 1
-        `)
-        existingOrderStmt.bind([orderId, table_id])
-        const hasExistingOrder = existingOrderStmt.step()
-        const existingOrder = hasExistingOrder
-          ? existingOrderStmt.getAsObject() : null
-        existingOrderStmt.free()
-
-        if (existingOrder?.id && existingOrder.status === 'billed') {
-          return {
-            success: false,
-            error: 'Bill already generated for this table. Complete payment first.'
-          }
-        }
-
-        if (!existingOrder?.id || !['open', 'held'].includes(existingOrder.status)) {
-          orderId = null
-        }
-      }
-
-      // Hard guard: never allow a second billed order for the same table.
-      if (!orderId) {
-        const existingBilledStmt = db.prepare(`
-          SELECT o.id
-          FROM orders o
-          LEFT JOIN bills b ON b.order_id = o.id
-          WHERE o.table_id = ?
-            AND o.status = 'billed'
-            AND (b.paid_at IS NULL OR b.paid_at = '')
-          ORDER BY o.created_at DESC
-          LIMIT 1
-        `)
-        existingBilledStmt.bind([table_id])
-        const hasBilled = existingBilledStmt.step()
-        const billedOrder = hasBilled
-          ? existingBilledStmt.getAsObject() : null
-        existingBilledStmt.free()
-
-        if (billedOrder?.id) {
-          return {
-            success: false,
-            error: 'Bill already generated for this table. Complete payment first.'
-          }
-        }
-      }
-
-      if (!orderId) {
-        const existingOpenStmt = db.prepare(`
-          SELECT id FROM orders
-          WHERE table_id = ?
-            AND status IN ('open', 'held')
-          ORDER BY created_at DESC
-          LIMIT 1
-        `)
-        existingOpenStmt.bind([table_id])
-        const hasOpenOrder = existingOpenStmt.step()
-        const openOrder = hasOpenOrder
-          ? existingOpenStmt.getAsObject() : null
-        existingOpenStmt.free()
-
-        orderId = openOrder?.id || null
-      }
-
-      if (!orderId) {
-        const orderStmt = db.prepare(`
-          INSERT INTO orders
-            (table_id, user_id, status,
-             created_at, updated_at)
-          VALUES
-            (?, ?, 'open',
-             datetime('now','localtime'),
-             datetime('now','localtime'))
-      `)
-        orderStmt.run([table_id, user_id || null])
-        orderStmt.free()
-
-        const orderIdResult = db.exec(
-          'SELECT last_insert_rowid() as id'
-        )
-        orderId = orderIdResult[0].values[0][0]
-      }
-
-      if (!orderId) {
-        return {
-          success: false,
-          error: 'Failed to create order'
-        }
-      }
-
-      // STEP B — Replace order items with the current cart snapshot
-      const deleteItemsStmt = db.prepare('DELETE FROM order_items WHERE order_id = ?')
-      deleteItemsStmt.run([orderId])
-      deleteItemsStmt.free()
-
-      for (const item of items) {
-        const itemStmt = db.prepare(`
-          INSERT INTO order_items
-            (order_id, menu_item_id, item_name,
-             quantity, unit_price)
-          VALUES (?, ?, ?, ?, ?)
-        `)
-        itemStmt.run([
-          orderId,
-          item.menu_item_id || null,
-          item.name,
-          item.quantity,
-          item.unit_price
-        ])
-        itemStmt.free()
-      }
-
-      const orderStatusStmt = db.prepare(`
-        UPDATE orders
-        SET status = 'billed',
-            updated_at = datetime('now','localtime')
-        WHERE id = ?
-      `)
-      orderStatusStmt.run([orderId])
-      orderStatusStmt.free()
-
-      // STEP C — Deduct inventory for liquor
-      const lowCounterItems = []
-
-      for (const item of items) {
-        if (!item.is_liquor) continue
-        if (!item.inventory_item_id) continue
-        if (!item.peg_size_ml) continue
-
-        const invStmt = db.prepare(
-          `SELECT id, current_stock, counter_stock,
-            store_stock, bottle_size_ml
-           FROM inventory_items WHERE id = ?`
-        )
-        invStmt.bind([item.inventory_item_id])
-        const hasInv = invStmt.step()
-        const invItem = hasInv
-          ? invStmt.getAsObject() : null
-        invStmt.free()
-
-        if (!invItem) continue
-
-        const bottlesToDeduct =
-          (item.quantity * item.peg_size_ml) /
-          invItem.bottle_size_ml
-
-        const newCounter =
-          invItem.counter_stock - bottlesToDeduct
-        const newCurrent =
-          invItem.current_stock - bottlesToDeduct
-
-        const invUpdateStmt = db.prepare(`
-          UPDATE inventory_items
-          SET counter_stock = ?,
-              current_stock = ?,
-              updated_at = datetime('now','localtime')
-          WHERE id = ?
-        `)
-        invUpdateStmt.run([newCounter, newCurrent, invItem.id])
-        invUpdateStmt.free()
-
-        const movStmt = db.prepare(`
-          INSERT INTO stock_movements
-            (inventory_item_id, movement_type,
-             quantity, reference_type, reference_id,
-             notes, created_by)
-          VALUES (?, 'out', ?, 'bill', ?, ?, ?)
-        `)
-        movStmt.run([
-          invItem.id,
-          bottlesToDeduct,
-          orderId,
-          `${item.quantity}x ${item.peg_size_ml}ml`,
-          created_by || null
-        ])
-        movStmt.free()
-
-        if (newCounter < 0) {
-          lowCounterItems.push(item.name)
-        }
-      }
-
-      // STEP D — Handle khata
-      const isKhata = payment_method === 'khata'
-      const actualPaymentMethod = isKhata
-        ? 'cash' : payment_method
-      const khataStatus = isKhata ? 'pending' : null
-      const khataName = isKhata
-        ? (khata_customer_name || 'Customer') : null
-
-      // STEP E — Create bill
-      const billStmt = db.prepare(`
-        INSERT INTO bills
-          (order_id, bill_number, subtotal,
-           food_subtotal, liquor_subtotal,
-           gst_percent, gst_amount,
-           food_gst_percent, food_gst_amount,
-           liquor_excise_percent, liquor_excise_amount,
-           discount_type, discount_value,
-           discount_amount, grand_total,
-           payment_method, khata_customer_name,
-           khata_status, paid_at, created_by)
-        VALUES
-          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-           ?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'), ?)
-      `)
-      billStmt.run([
-        orderId, billNumber, subtotal,
-        food_subtotal || 0, liquor_subtotal || 0,
-        gst_percent || 0, gst_amount || 0,
-        food_gst_percent || 0, food_gst_amount || 0,
-        liquor_excise_percent || 0,
-        liquor_excise_amount || 0,
-        discount_type || 'none',
-        discount_value || 0,
-        discount_amount || 0,
-        grand_total, actualPaymentMethod,
-        khataName, khataStatus,
-        created_by || null
-      ])
-      billStmt.free()
-
-      // Get bill ID
-      const billIdResult = db.exec(
-        'SELECT last_insert_rowid() as id'
-      )
-      const billId = billIdResult[0].values[0][0]
-
-      // STEP F — Set table to billing (yellow)
-      const tableStmt = db.prepare(
-        "UPDATE tables SET status='billing' WHERE id=?"
-      )
-      tableStmt.run([table_id])
-      tableStmt.free()
+      const result = billingTx.generateBill({
+        orderId: order_id || null,
+        tableId: table_id,
+        userId: user_id || null,
+        items,
+        totals: {
+          subtotal, food_subtotal, liquor_subtotal,
+          gst_percent, gst_amount,
+          food_gst_percent, food_gst_amount,
+          liquor_excise_percent, liquor_excise_amount,
+          discount_type, discount_value, discount_amount,
+          grand_total,
+        },
+        paymentMethod: payment_method || 'cash',
+        khataCustomerName: khata_customer_name || null,
+        createdBy: created_by || null,
+        idempotencyKey: idempotency_key || null,
+      })
 
       saveDb()
 
-      // Handle printing if requested
+      // Handle printing if requested — after COMMIT so print failure cannot rollback the sale
       let printResult = null
       if (print) {
         try {
-          printResult = await printBillInternal(db, billId)
+          printResult = await printBillInternal(db, result.billId)
         } catch (printError) {
           console.error('Print error in generateBill:', printError)
           // Don't fail billing if print fails
@@ -309,11 +68,11 @@ function registerBillingHandlers() {
 
       return {
         success: true,
-        billId,
-        billNumber,
-        orderId,
-        lowCounterWarning: lowCounterItems.length > 0,
-        lowCounterItems,
+        billId: result.billId,
+        billNumber: result.billNumber,
+        orderId: result.orderId,
+        lowCounterWarning: false,
+        lowCounterItems: [],
         printResult,
       }
 
@@ -370,7 +129,23 @@ function registerBillingHandlers() {
         }
       })
 
-      const receiptHTML = buildReceiptHTML(bill, paperSize, fontSize, footerText)
+      // UPI QR on the receipt when the bill was paid via UPI and a UPI ID
+      // is configured. Generated offline via the `qrcode` package; if the
+      // package is unavailable the receipt prints without the QR.
+      let upiQrDataUrl = null;
+      if (bill.payment_method === 'upi' && bill.upi_id) {
+        try {
+          const QRCode = require('qrcode');
+          const upiUrl = `upi://pay?pa=${encodeURIComponent(bill.upi_id)}` +
+            `&pn=${encodeURIComponent(bill.upi_payee_name || bill.restaurant_name || '')}` +
+            `&am=${Number(bill.grand_total).toFixed(2)}&cu=INR`;
+          upiQrDataUrl = await QRCode.toDataURL(upiUrl, { margin: 1, width: 300 });
+        } catch (e) {
+          // QR generation is best-effort — never block printing
+        }
+      }
+
+      const receiptHTML = buildReceiptHTML(bill, paperSize, fontSize, footerText, upiQrDataUrl)
       await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(receiptHTML)}`)
 
       const printOptions = {
@@ -414,206 +189,45 @@ function registerBillingHandlers() {
     }
   }
 
-  ipcMain.handle('billing:completePayment', (_, billId, paymentMethod, khataCustomerName = null) => {
-    // console.log('completePayment: Called with', { billId, paymentMethod, khataCustomerName });
-
+  ipcMain.handle('billing:completePayment', (_, billId, paymentMethod, khataCustomerName = null, khataCustomerId = null) => {
     const db = getDb();
     try {
-      // console.log('completePayment: Fetching bill', { billId });
-      const billStmt = db.prepare('SELECT * FROM bills WHERE id = ?');
-      billStmt.bind([billId]);
-      const hasBill = billStmt.step();
-      const bill = hasBill ? billStmt.getAsObject() : null;
-      billStmt.free();
-      // console.log('completePayment: Bill fetched', { billId, bill: !!bill, paidAt: bill?.paid_at });
-      if (!bill?.id) {
-        return { success: false, error: 'Bill not found' };
-      }
+      // Phase 8: atomic payment — BillingTransactionService -> PaymentService.
+      // Money settlement only; never touches stock. Khata records no payment
+      // row (credit sale — collection happens via billing:collectKhata).
+      const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
+      const billingTx = new BillingTransactionService(db);
+      const result = billingTx.completePayment({
+        billId,
+        paymentMethod: paymentMethod || 'cash',
+        khataCustomerName: khataCustomerName || null,
+        khataCustomerId: khataCustomerId || null
+      });
 
-      // console.log('completePayment: Fetching order', { orderId: bill.order_id });
-      const orderStmt = db.prepare('SELECT id, table_id, status FROM orders WHERE id = ?');
-      orderStmt.bind([bill.order_id]);
-      const hasOrder = orderStmt.step();
-      const order = hasOrder ? orderStmt.getAsObject() : null;
-      orderStmt.free();
-      // console.log('completePayment: Order fetched', { orderId: bill.order_id, order: !!order, status: order?.status });
-      if (!order?.id) {
-        return { success: false, error: 'Order not found for this bill' };
-      }
-
-      // Start transaction and include table reset in the same atomic operation.
-      // console.log('completePayment: Starting transaction');
-      db.run('BEGIN TRANSACTION');
-
-      let updatedTable = null;
-      const wasAlreadyPaid = order.status === 'paid';
-
-      try {
-        if (order.status !== 'paid') {
-          // console.log('completePayment: Updating order status to paid', { orderId: bill.order_id, currentStatus: order.status });
-          const orderUpdateStmt = db.prepare(`
-            UPDATE orders
-            SET status = 'paid',
-                updated_at = datetime('now','localtime')
-            WHERE id = ?
-          `);
-          orderUpdateStmt.run([bill.order_id]);
-          orderUpdateStmt.free();
-          // console.log('completePayment: Order status updated successfully');
-        }
-
-        if (!wasAlreadyPaid) {
-          // Handle payment method and khata status
-          const isKhata = paymentMethod === 'khata';
-          const finalPaymentMethod = isKhata ? 'cash' : paymentMethod;
-          const khataStatus = isKhata ? 'pending' : null;
-          const khataName = isKhata ? (khataCustomerName || 'Customer') : null;
-
-          // console.log('completePayment: Updating bill payment details', {
-          //   billId,
-          //   paymentMethod,
-          //   isKhata,
-          //   finalPaymentMethod,
-          //   khataStatus,
-          //   khataName
-          // });
-
-          const billUpdateStmt = db.prepare(`
-            UPDATE bills
-            SET paid_at = datetime('now','localtime'),
-                payment_method = ?,
-                khata_status = ?,
-                khata_customer_name = ?
-            WHERE id = ?
-          `);
-          billUpdateStmt.run([finalPaymentMethod, khataStatus, khataName, billId]);
-          billUpdateStmt.free();
-
-          // Verify the update
-          const verifyBillStmt = db.prepare('SELECT id, payment_method, khata_status, khata_customer_name, paid_at FROM bills WHERE id = ?');
-          verifyBillStmt.bind([billId]);
-          verifyBillStmt.step();
-          const verifyBill = verifyBillStmt.getAsObject();
-          verifyBillStmt.free();
-          // console.log('completePayment: Database verification after update', { billId, verifyBill });
-          // console.log('completePayment: Bill payment details updated successfully');
-        }
-
-        if (order?.table_id) {
-          // Clean up any stale billed leftovers on this table so payment completion
-          // deterministically frees the table when no other real active order exists.
-          const cancelStaleBilledStmt = db.prepare(`
-            UPDATE orders
-            SET status = 'cancelled',
-                updated_at = datetime('now','localtime')
-            WHERE table_id = ?
-              AND id != ?
-              AND status = 'billed'
-          `);
-          cancelStaleBilledStmt.run([order.table_id, bill.order_id]);
-          cancelStaleBilledStmt.free();
-
-          const nextStatusStmt = db.prepare(`
-            SELECT status
-            FROM orders
-            WHERE table_id = ?
-              AND id != ?
-              AND status IN ('open', 'held', 'billed')
-            ORDER BY created_at DESC
-            LIMIT 1
-          `);
-          nextStatusStmt.bind([order.table_id, bill.order_id]);
-          const hasAnotherActive = nextStatusStmt.step();
-          const nextOrder = hasAnotherActive
-            ? nextStatusStmt.getAsObject() : null;
-          nextStatusStmt.free();
-
-          const tableStatus = !nextOrder?.status
-            ? 'available'
-            : nextOrder.status === 'billed'
-              ? 'billing'
-              : 'occupied';
-
-          const tableUpdateStmt = db.prepare(`
-            UPDATE tables
-            SET status = ?
-            WHERE id = ?
-          `);
-          tableUpdateStmt.run([tableStatus, order.table_id]);
-          tableUpdateStmt.free();
-        }
-
-        const verifyStmt = db.prepare(`
-          SELECT b.paid_at, o.status as order_status
-          FROM bills b
-          LEFT JOIN orders o ON o.id = b.order_id
-          WHERE b.id = ?
-          LIMIT 1
-        `);
-        verifyStmt.bind([billId]);
-        const hasVerifyRow = verifyStmt.step();
-        const verifyRow = hasVerifyRow
-          ? verifyStmt.getAsObject() : null;
-        verifyStmt.free();
-
-        // console.log('completePayment: Verification step', {
-        //   billId,
-        //   verifyRow,
-        //   hasVerifyRow,
-        //   paidAt: verifyRow?.paid_at,
-        //   orderStatus: verifyRow?.order_status
-        // });
-
-        if (!verifyRow?.paid_at || verifyRow.order_status !== 'paid') {
-          // console.error('completePayment: Verification failed', {
-          //   billId,
-          //   verifyRow,
-          //   hasVerifyRow,
-          //   paidAt: verifyRow?.paid_at,
-          //   orderStatus: verifyRow?.order_status
-          // });
-          throw new Error('Payment verification failed after update');
-        }
-
-        db.run('COMMIT');
-      } catch (txnError) {
-        try { db.run('ROLLBACK') } catch (re) {}
-        // console.error('completePayment transaction error:', {
-        //   billId,
-        //   orderId: bill.order_id,
-        //   tableId: order?.table_id,
-        //   error: txnError.message,
-        // });
-        return { success: false, error: 'Failed to complete payment: ' + txnError.message };
-      }
-
-      if (order?.table_id) {
-        const updatedTableStmt = db.prepare(`
-          SELECT * FROM tables WHERE id = ?
-        `);
-        updatedTableStmt.bind([order.table_id]);
-        updatedTableStmt.step();
-        updatedTable = updatedTableStmt.getAsObject();
-        updatedTableStmt.free();
-      }
-
-      // Save database after successful transaction
       saveDb();
 
-      // console.log('completePayment success:', {
-      //   billId,
-      //   orderId: bill.order_id,
-      //   tableId: order?.table_id,
-      //   alreadyPaid: wasAlreadyPaid,
-      // });
-
-      // Return table if we have it, otherwise just success
-      if (updatedTable) {
-        return { success: true, table: updatedTable };
+      // Preserve V1 return shape: include the updated table row when present.
+      let updatedTable = null;
+      if (result.orderId) {
+        const orderRow = db.prepare('SELECT table_id FROM orders WHERE id = ?');
+        orderRow.bind([result.orderId]);
+        const hasOrder = orderRow.step();
+        const tableId = hasOrder ? orderRow.getAsObject().table_id : null;
+        orderRow.free();
+        if (tableId) {
+          const tStmt = db.prepare('SELECT * FROM tables WHERE id = ?');
+          tStmt.bind([tableId]);
+          if (tStmt.step()) updatedTable = tStmt.getAsObject();
+          tStmt.free();
+        }
       }
-      return { success: true };
+
+      if (updatedTable) {
+        return { success: true, table: updatedTable, ...result };
+      }
+      return { success: true, ...result };
     } catch (e) {
-      return { success: false, error: e.message };
+      return { success: false, error: e.message, code: e.code || null };
     }
   });
 
@@ -622,6 +236,9 @@ function registerBillingHandlers() {
     const billStmt = db.prepare(`
       SELECT b.*, o.notes as order_notes, t.table_number, t.floor_name,
         u.name as cashier_name,
+        COALESCE(b.customer_name, o.customer_name) as customer_name,
+        COALESCE(b.customer_phone, o.customer_phone) as customer_phone,
+        b.customer_address,
         rs.value as restaurant_name,
         ra.value as restaurant_address,
         rp.value as restaurant_phone,
@@ -807,7 +424,23 @@ function registerBillingHandlers() {
       });
 
       // Build receipt HTML
-      const receiptHTML = buildReceiptHTML(bill, paperSize, fontSize, footerText);
+      // UPI QR on the receipt when the bill was paid via UPI and a UPI ID
+      // is configured. Generated offline via the `qrcode` package; if the
+      // package is unavailable the receipt prints without the QR.
+      let upiQrDataUrl = null;
+      if (bill.payment_method === 'upi' && bill.upi_id) {
+        try {
+          const QRCode = require('qrcode');
+          const upiUrl = `upi://pay?pa=${encodeURIComponent(bill.upi_id)}` +
+            `&pn=${encodeURIComponent(bill.upi_payee_name || bill.restaurant_name || '')}` +
+            `&am=${Number(bill.grand_total).toFixed(2)}&cu=INR`;
+          upiQrDataUrl = await QRCode.toDataURL(upiUrl, { margin: 1, width: 300 });
+        } catch (e) {
+          // QR generation is best-effort — never block printing
+        }
+      }
+
+      const receiptHTML = buildReceiptHTML(bill, paperSize, fontSize, footerText, upiQrDataUrl);
 
       // Load the HTML content
       await printWin.loadURL(
@@ -879,6 +512,69 @@ function registerBillingHandlers() {
         try { printWin.close() } catch (_) {}
       }
       // Always restore focus to main window even on print failure
+      if (win && !win.isDestroyed()) win.focus();
+      return { success: false, error: err.message };
+    }
+  });
+
+  // Generate a shareable PDF of the bill. Reuses buildReceiptHTML — the single
+  // receipt renderer — so the PDF matches the printed receipt exactly.
+  ipcMain.handle('billing:billToPDF', async (event, billId) => {
+    const db = getDb();
+    const bill = getBillData(db, billId);
+    if (!bill) return { success: false, error: 'Bill not found' };
+
+    const paperSizeStmt = db.prepare("SELECT value FROM settings WHERE key='thermal_paper_size'");
+    paperSizeStmt.step();
+    const paperSize = paperSizeStmt.getAsObject()?.value || '80mm';
+    paperSizeStmt.free();
+    const footerTextStmt = db.prepare("SELECT value FROM settings WHERE key='receipt_footer_text'");
+    footerTextStmt.step();
+    const footerText = footerTextStmt.getAsObject()?.value || '';
+    footerTextStmt.free();
+
+    const { BrowserWindow, dialog } = require('electron');
+    const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getAllWindows()[0];
+    let pdfWin = null;
+    try {
+      let upiQrDataUrl = null;
+      if (bill.payment_method === 'upi' && bill.upi_id) {
+        try {
+          const QRCode = require('qrcode');
+          const upiUrl = `upi://pay?pa=${encodeURIComponent(bill.upi_id)}` +
+            `&pn=${encodeURIComponent(bill.upi_payee_name || bill.restaurant_name || '')}` +
+            `&am=${Number(bill.grand_total).toFixed(2)}&cu=INR`;
+          upiQrDataUrl = await QRCode.toDataURL(upiUrl, { margin: 1, width: 300 });
+        } catch (_) { /* QR best-effort */ }
+      }
+
+      const receiptHTML = buildReceiptHTML(bill, paperSize, 'medium', footerText, upiQrDataUrl);
+      pdfWin = new BrowserWindow({
+        width: 400, height: 800, show: false,
+        webPreferences: { nodeIntegration: false, contextIsolation: true }
+      });
+      await pdfWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(receiptHTML)}`);
+
+      const pdfData = await pdfWin.webContents.printToPDF({
+        printBackground: true,
+        pageSize: { width: paperSize === '58mm' ? 58000 : 80000, height: 297000 },
+        margins: { marginType: 'custom', top: 0, bottom: 0, left: 0, right: 0 }
+      });
+      pdfWin.close(); pdfWin = null;
+
+      const safeNo = String(bill.bill_number || billId).replace(/[^A-Za-z0-9_-]/g, '_');
+      const { canceled, filePath } = await dialog.showSaveDialog(win, {
+        title: 'Save Bill PDF',
+        defaultPath: `HotelBarDost_Bill_${safeNo}.pdf`,
+        filters: [{ name: 'PDF', extensions: ['pdf'] }]
+      });
+      if (canceled || !filePath) return { success: false, cancelled: true };
+
+      require('fs').writeFileSync(filePath, pdfData);
+      if (win && !win.isDestroyed()) win.focus();
+      return { success: true, filePath };
+    } catch (err) {
+      if (pdfWin) { try { pdfWin.close() } catch (_) {} }
       if (win && !win.isDestroyed()) win.focus();
       return { success: false, error: err.message };
     }
@@ -1133,148 +829,96 @@ function registerBillingHandlers() {
   });
 
   ipcMain.handle('billing:collectKhata', (_, billId, collectedBy, collectionMethod, partialAmount = null) => {
-    // console.log('collectKhata: Called with', { billId, collectedBy, collectionMethod, partialAmount });
     const db = getDb();
     try {
-      if (partialAmount !== null && partialAmount > 0) {
-        // Partial payment - update grand_total and keep khata_status as pending
-        const billStmt = db.prepare('SELECT grand_total FROM bills WHERE id = ?');
-        billStmt.bind([billId]);
-        billStmt.step();
-        const bill = billStmt.getAsObject();
-        billStmt.free();
-
-        const remainingAmount = bill.grand_total - partialAmount;
-        // console.log('collectKhata: Payment calculation', { billId, originalAmount: bill.grand_total, paidAmount: partialAmount, remainingAmount });
-
-        // Use a small epsilon for floating point comparison
-        if (remainingAmount < 0.01) {
-          // Full payment collected (including floating point tolerance)
-          // console.log('collectKhata: Full payment via partial amount', { billId, originalAmount: bill.grand_total, paidAmount: partialAmount });
-          const updateStmt = db.prepare(`
-            UPDATE bills
-            SET
-              khata_status = 'collected',
-              collected_at = datetime('now','localtime'),
-              collected_by = ?,
-              collection_method = ?
-            WHERE id = ?
-          `);
-          const result = updateStmt.run([collectedBy, collectionMethod, billId]);
-          // console.log('collectKhata: Update result', { billId, changes: result.changes, rowsModified: result.rowsModified });
-          updateStmt.free();
-        } else {
-          // Partial payment - reduce grand_total
-          // console.log('collectKhata: Partial payment', { billId, originalAmount: bill.grand_total, paidAmount: partialAmount, remainingAmount });
-          const updateStmt = db.prepare(`
-            UPDATE bills
-            SET grand_total = ?
-            WHERE id = ?
-          `);
-          const result = updateStmt.run([remainingAmount, billId]);
-          // console.log('collectKhata: Update result', { billId, changes: result.changes, rowsModified: result.rowsModified });
-          updateStmt.free();
-        }
-      } else {
-        // Full payment
-        // console.log('collectKhata: Full payment', { billId, collectedBy, collectionMethod });
-        const updateStmt = db.prepare(`
-          UPDATE bills
-          SET
-            khata_status = 'collected',
-            collected_at = datetime('now','localtime'),
-            collected_by = ?,
-            collection_method = ?
-          WHERE id = ?
-        `);
-        const result = updateStmt.run([collectedBy, collectionMethod, billId]);
-        // console.log('collectKhata: Update result', { billId, changes: result.changes, rowsModified: result.rowsModified });
-        updateStmt.free();
-      }
-
-      // Verify the update
-      const verifyStmt = db.prepare('SELECT id, khata_status, collected_at, collected_by, collection_method, grand_total FROM bills WHERE id = ?');
-      verifyStmt.bind([billId]);
-      verifyStmt.step();
-      const verifyBill = verifyStmt.getAsObject();
-      verifyStmt.free();
-      // console.log('collectKhata: Database verification after update', { billId, verifyBill });
+      // Phase 8: atomic Khata collection via PaymentService — auditable
+      // payments row per collection, pending-status guard, over-collection
+      // and double-collection rejected. Outstanding tracked via grand_total
+      // reduction (existing mechanism preserved).
+      const { PaymentService } = require('../../services/commercial/PaymentService');
+      const paymentService = new PaymentService(db);
+      const result = paymentService.collectKhata({
+        billId,
+        collectedBy: collectedBy || null,
+        method: collectionMethod || 'cash',
+        amount: partialAmount
+      });
 
       saveDb();
-      // console.log('collectKhata: Success', { billId });
-      return { success: true };
+      return { success: true, ...result };
     } catch (e) {
-      console.error('collectKhata: Error', { billId, error: e.message, stack: e.stack });
-      return { success: false, error: e.message };
+      return { success: false, error: e.message, code: e.code || null };
     }
   });
 
   ipcMain.handle('billing:getKhataSummary', () => {
-    // console.log('getKhataSummary: Called');
     const db = getDb();
 
-    const totalPendingStmt = db.prepare(`
-      SELECT
-        COUNT(*) as bill_count,
-        COALESCE(SUM(grand_total), 0) as total_amount
-      FROM bills
-      WHERE khata_status = 'pending'
-    `);
-    totalPendingStmt.step();
-    const totalPending = totalPendingStmt.getAsObject();
-    totalPendingStmt.free();
-    // console.log('getKhataSummary: totalPending', totalPending);
-
-    const byCustomerStmt = db.prepare(`
-      SELECT
-        COALESCE(khata_customer_name, 'Unknown') as customer,
-        COUNT(*) as bill_count,
-        SUM(grand_total) as total_amount,
-        MIN(paid_at) as oldest_bill
-      FROM bills
-      WHERE khata_status = 'pending'
-      GROUP BY khata_customer_name
-      ORDER BY total_amount DESC
-    `);
-    const byCustomer = [];
-    while (byCustomerStmt.step()) {
-      byCustomer.push(byCustomerStmt.getAsObject());
-    }
-    byCustomerStmt.free();
-    // console.log('getKhataSummary: byCustomer', byCustomer);
-
-    // Fetch individual bills with details
+    // Pending khata bills with per-bill collected total + linked customer.
+    // Outstanding = grand_total − SUM(completed payments); grand_total is the
+    // immutable original bill amount. The customers JOIN is guarded so the
+    // summary still works on DBs lacking the table (pre-migration-25).
+    const hasCustomers = (() => {
+      const s = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='customers'");
+      const ok = s.step(); s.free(); return ok;
+    })();
+    const hasCustId = (() => {
+      const s = db.prepare("PRAGMA table_info(bills)");
+      let ok = false; while (s.step()) { if (s.getAsObject().name === 'customer_id') ok = true; } s.free(); return ok;
+    })();
     const billsStmt = db.prepare(`
       SELECT
-        b.id,
-        b.bill_number,
-        b.grand_total,
-        b.paid_at,
-        b.khata_customer_name,
-        b.khata_status,
-        t.table_number
+        b.id, b.bill_number, b.grand_total, b.paid_at,
+        b.khata_customer_name, b.khata_status,
+        ${hasCustId ? 'b.customer_id,' : 'NULL as customer_id,'}
+        t.table_number,
+        ${hasCustomers ? 'c.name as cust_name, c.phone as cust_phone, c.address as cust_address,' : "NULL as cust_name, NULL as cust_phone, NULL as cust_address,"}
+        COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id AND p.status = 'completed'), 0) as collected
       FROM bills b
       LEFT JOIN orders o ON b.order_id = o.id
       LEFT JOIN tables t ON o.table_id = t.id
+      ${hasCustomers ? 'LEFT JOIN customers c ON b.customer_id = c.id' : ''}
       WHERE b.khata_status = 'pending'
       ORDER BY b.paid_at DESC
     `);
     const allBills = [];
     while (billsStmt.step()) {
-      allBills.push(billsStmt.getAsObject());
+      const r = billsStmt.getAsObject();
+      r.outstanding = Math.max(0, Number(r.grand_total) - Number(r.collected));
+      allBills.push(r);
     }
     billsStmt.free();
-    // console.log('getKhataSummary: allBills', allBills);
 
-    // Group bills by customer (case-insensitive, trimmed)
-    const byCustomerWithBills = byCustomer.map(customer => ({
-      ...customer,
-      bills: allBills.filter(bill =>
-        (bill.khata_customer_name || 'Unknown').toLowerCase().trim() ===
-        customer.customer.toLowerCase().trim()
-      )
-    }));
-    // console.log('getKhataSummary: byCustomerWithBills', byCustomerWithBills);
+    // Group by customer_id when linked, else normalized legacy name.
+    // customer_id is the primary identity — never merge two ids on name, and
+    // never auto-link a legacy name to a customer.
+    const groups = new Map();
+    for (const b of allBills) {
+      const linked = b.customer_id != null;
+      const key = linked ? `id:${b.customer_id}` : `name:${(b.khata_customer_name || 'Unknown').toLowerCase().trim()}`;
+      if (!groups.has(key)) {
+        groups.set(key, {
+          customer_id: linked ? b.customer_id : null,
+          customer: linked ? (b.cust_name || b.khata_customer_name || 'Customer') : (b.khata_customer_name || 'Unknown'),
+          phone: linked ? (b.cust_phone || '') : '',
+          address: linked ? (b.cust_address || '') : '',
+          linked,
+          bill_count: 0,
+          total_amount: 0,
+          oldest_bill: b.paid_at,
+          bills: []
+        });
+      }
+      const g = groups.get(key);
+      g.bill_count += 1;
+      g.total_amount += b.outstanding;
+      if (b.paid_at && (!g.oldest_bill || b.paid_at < g.oldest_bill)) g.oldest_bill = b.paid_at;
+      g.bills.push(b);
+    }
+    const byCustomer = Array.from(groups.values()).sort((a, b) => b.total_amount - a.total_amount);
+
+    const totalPending = byCustomer.reduce((s, c) => s + c.total_amount, 0);
+    const pendingCount = allBills.length;
 
     const recentlyCollectedStmt = db.prepare(`
       SELECT b.*,
@@ -1293,39 +937,39 @@ function registerBillingHandlers() {
       recentlyCollected.push(recentlyCollectedStmt.getAsObject());
     }
     recentlyCollectedStmt.free();
-    // console.log('getKhataSummary: recentlyCollected', recentlyCollected);
 
-    const result = {
-      totalPending: totalPending?.total_amount || 0,
-      pendingCount: totalPending?.bill_count || 0,
-      byCustomer: byCustomerWithBills,
+    return {
+      totalPending,
+      pendingCount,
+      byCustomer,
       recentlyCollected,
     };
-    // console.log('getKhataSummary: Returning', result);
-    return result;
   });
 
   ipcMain.handle('billing:getKitchenHistory', (_, dateFilter) => {
     const db = getDb();
     try {
-      const date = dateFilter ||
-        new Date().toISOString().split('T')[0];
+      // Accept a single date string or a { from, to } range
+      const rf = (dateFilter && typeof dateFilter === 'object') ? dateFilter : {};
+      const single = (typeof dateFilter === 'string' && dateFilter) ? dateFilter : null;
+      const from = rf.from || single || new Date().toISOString().split('T')[0];
+      const to = rf.to || single || from;
 
-      // Get all bills from today
+      // Get all bills in the date range
       const billsStmt = db.prepare(`
         SELECT b.id, b.bill_number,
           b.grand_total, b.payment_method,
           b.paid_at, b.khata_status,
           b.khata_customer_name,
-          o.id as order_id,
+          o.id as order_id, o.order_type,
           t.table_number, t.floor_name
         FROM bills b
         JOIN orders o ON b.order_id = o.id
-        JOIN tables t ON o.table_id = t.id
-        WHERE date(b.paid_at) = date(?)
+        LEFT JOIN tables t ON o.table_id = t.id
+        WHERE date(b.paid_at) BETWEEN date(?) AND date(?)
         ORDER BY b.paid_at DESC
       `);
-      billsStmt.bind([date]);
+      billsStmt.bind([from, to]);
       const bills = [];
       while (billsStmt.step()) {
         bills.push(billsStmt.getAsObject());
@@ -1375,23 +1019,26 @@ function registerBillingHandlers() {
   ipcMain.handle('billing:getBarHistory', (_, dateFilter) => {
     const db = getDb();
     try {
-      const date = dateFilter ||
-        new Date().toISOString().split('T')[0];
+      // Accept a single date string or a { from, to } range
+      const rf = (dateFilter && typeof dateFilter === 'object') ? dateFilter : {};
+      const single = (typeof dateFilter === 'string' && dateFilter) ? dateFilter : null;
+      const from = rf.from || single || new Date().toISOString().split('T')[0];
+      const to = rf.to || single || from;
 
       const billsStmt = db.prepare(`
         SELECT b.id, b.bill_number,
           b.grand_total, b.payment_method,
           b.paid_at, b.khata_status,
           b.khata_customer_name,
-          o.id as order_id,
+          o.id as order_id, o.order_type,
           t.table_number, t.floor_name
         FROM bills b
         JOIN orders o ON b.order_id = o.id
-        JOIN tables t ON o.table_id = t.id
-        WHERE date(b.paid_at) = date(?)
+        LEFT JOIN tables t ON o.table_id = t.id
+        WHERE date(b.paid_at) BETWEEN date(?) AND date(?)
         ORDER BY b.paid_at DESC
       `);
-      billsStmt.bind([date]);
+      billsStmt.bind([from, to]);
       const bills = [];
       while (billsStmt.step()) {
         bills.push(billsStmt.getAsObject());
@@ -1472,71 +1119,61 @@ function registerBillingHandlers() {
     }
   });
 
-  ipcMain.handle('billing:cancelBill', (_, billId) => {
-    const db = getDb();
+  // Billed order lookup by order id — used for table-less quick orders
+  // (takeaway/delivery) where getBilledOrder(tableId) cannot apply.
+  ipcMain.handle('billing:getBillByOrder', (_, orderId) => {
     try {
-      // Get the bill to find the order and table.
+      const db = getDb();
       const billStmt = db.prepare(`
-        SELECT b.order_id, o.table_id
+        SELECT b.id, b.bill_number,
+          b.grand_total, o.id as order_id,
+          o.table_id
         FROM bills b
-        LEFT JOIN orders o ON o.id = b.order_id
-        WHERE b.id = ?
+        JOIN orders o ON b.order_id = o.id
+        WHERE o.id = ?
+          AND o.status = 'billed'
+        ORDER BY b.id DESC
         LIMIT 1
       `);
-      billStmt.bind([billId]);
+      billStmt.bind([orderId]);
       billStmt.step();
       const bill = billStmt.getAsObject();
       billStmt.free();
+      if (!bill || !bill.id) return null;
 
-      if (!bill) {
-        return { success: false, error: 'Bill not found' };
-      }
-
-      // Mark order as cancelled
-      const orderStmt = db.prepare(`
-        UPDATE orders
-        SET status='cancelled',
-            updated_at=datetime('now','localtime')
-        WHERE id=?
+      const itemsStmt = db.prepare(`
+        SELECT oi.menu_item_id, oi.item_name, oi.quantity, oi.unit_price
+        FROM order_items oi
+        WHERE oi.order_id = ?
       `);
-      orderStmt.run([bill.order_id]);
-      orderStmt.free();
-
-      if (bill.table_id) {
-        const nextStatusStmt = db.prepare(`
-          SELECT status
-          FROM orders
-          WHERE table_id = ?
-            AND id != ?
-            AND status IN ('open', 'held', 'billed')
-          ORDER BY created_at DESC
-          LIMIT 1
-        `);
-        nextStatusStmt.bind([bill.table_id, bill.order_id]);
-        const hasAnotherActive = nextStatusStmt.step();
-        const nextOrder = hasAnotherActive
-          ? nextStatusStmt.getAsObject() : null;
-        nextStatusStmt.free();
-
-        const tableStatus = !nextOrder?.status
-          ? 'available'
-          : nextOrder.status === 'billed'
-            ? 'billing'
-            : 'occupied';
-
-        const tableUpdateStmt = db.prepare(`
-          UPDATE tables
-          SET status = ?
-          WHERE id = ?
-        `);
-        tableUpdateStmt.run([tableStatus, bill.table_id]);
-        tableUpdateStmt.free();
+      itemsStmt.bind([bill.order_id]);
+      const items = [];
+      while (itemsStmt.step()) {
+        items.push(itemsStmt.getAsObject());
       }
+      itemsStmt.free();
+      bill.items = items;
+      return bill;
+    } catch (e) {
+      return null;
+    }
+  });
+
+  ipcMain.handle('billing:cancelBill', (_, billId) => {
+    const db = getDb();
+    try {
+      // Phase 7: atomic cancellation — reverses every bill OUT movement
+      // (restoring counter stock), cancels the order, and releases the table.
+      // All stock mutation flows through BillingTransactionService ->
+      // ReversalService -> StockService. No direct stock writes here.
+      const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
+      const billingTx = new BillingTransactionService(db);
+      const result = billingTx.cancelBill(billId);
 
       saveDb();
-      return { success: true };
+      return { success: true, ...result };
     } catch (e) {
-      return { success: false, error: e.message };
+      return { success: false, error: e.message, code: e.code || null };
     }
   });
 }
@@ -1546,6 +1183,10 @@ function getBillData(db, billId) {
   const billStmt = db.prepare(`
     SELECT b.*,
       o.notes as order_notes,
+      o.order_type,
+      COALESCE(b.customer_name, o.customer_name) as customer_name,
+      COALESCE(b.customer_phone, o.customer_phone) as customer_phone,
+      b.customer_address,
       t.table_number, t.floor_name,
       u.name as cashier_name,
       rs.value as restaurant_name,
@@ -1553,7 +1194,9 @@ function getBillData(db, billId) {
       rp.value as restaurant_phone,
       rg.value as restaurant_gstin,
       rl.value as restaurant_license,
-      rlogo.value as restaurant_logo
+      rlogo.value as restaurant_logo,
+      rupi.value as upi_id,
+      rpn.value as upi_payee_name
     FROM bills b
     LEFT JOIN orders o ON b.order_id = o.id
     LEFT JOIN tables t ON o.table_id = t.id
@@ -1564,6 +1207,8 @@ function getBillData(db, billId) {
     LEFT JOIN settings rg ON rg.key='restaurant_gstin'
     LEFT JOIN settings rl ON rl.key='license_number'
     LEFT JOIN settings rlogo ON rlogo.key='last_restaurant_logo'
+    LEFT JOIN settings rupi ON rupi.key='upi_id'
+    LEFT JOIN settings rpn ON rpn.key='upi_payee_name'
     WHERE b.id = ?
   `);
   billStmt.bind([billId]);
@@ -1603,7 +1248,7 @@ function formatCashierName(fullName) {
 }
 
 // Helper to build receipt HTML string
-function buildReceiptHTML(bill, paperSize, fontSize = 'medium', footerText = '') {
+function buildReceiptHTML(bill, paperSize, fontSize = 'medium', footerText = '', upiQrDataUrl = null) {
   const widthMm = paperSize === '58mm' ? 52 : 72;
   const pageSizeMm = paperSize === '58mm' ? '58mm' : '80mm';
   const itemColWidth = paperSize === '58mm' ? '40%' : '45%';
@@ -1709,12 +1354,17 @@ ${bill.restaurant_license
 </div>
 <div class="row-space">
   <span>Customer:</span>
-  <span>${bill.khata_customer_name || 'Walk-in'}</span>
+  <span>${bill.customer_name || bill.khata_customer_name || 'Walk-in'}</span>
 </div>
 <div class="row-space">
   <span>Table:</span>
-  <span>${bill.table_number || 'Takeaway'}</span>
+  <span>${bill.table_number || (bill.order_type === 'delivery' ? 'Delivery' : 'Takeaway')}</span>
 </div>
+${bill.customer_phone
+  ? `<div class="row-space">
+       <span>Phone:</span>
+       <span>${bill.customer_phone}</span>
+     </div>` : ''}
 <div class="row-space">
   <span>Date:</span>
   <span>${new Date(bill.paid_at || new Date()).toLocaleString('en-IN',{
@@ -1796,6 +1446,14 @@ ${bill.discount_amount > 0
     ${bill.payment_method}
   </span>
 </div>
+
+${upiQrDataUrl
+  ? `<div class="divider-dashed"></div>
+     <div class="center" style="margin:6px 0">
+       <div class="bold" style="font-size:10px;margin-bottom:3px">SCAN TO PAY</div>
+       <img src="${upiQrDataUrl}" style="width:38mm;height:38mm" />
+       <div style="font-size:9px;margin-top:2px">${bill.upi_id || ''}</div>
+     </div>` : ''}
 
 <div class="divider-dash" style="margin-top:10px"></div>
 

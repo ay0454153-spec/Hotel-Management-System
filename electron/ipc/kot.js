@@ -30,21 +30,10 @@ function registerKotHandlers() {
         }
       }
 
-      // Check if order already has an active KOT
-      if (order_id) {
-        const activeStmt = db.prepare(`
-          SELECT id FROM kot_tickets
-          WHERE order_id = ? AND status IN ('new', 'preparing', 'ready')
-          ORDER BY created_at DESC LIMIT 1
-        `);
-        activeStmt.bind([order_id]);
-        activeStmt.step();
-        const activeOrder = activeStmt.getAsObject();
-        activeStmt.free();
-        if (activeOrder && activeOrder.id) {
-          return { success: false, error: 'Order already has an active KOT. Please complete or cancel the existing KOT first.' };
-        }
-      }
+      // Multiple KOTs per order are allowed — each "Send" from POS creates a
+      // new ticket containing only the newly added items (delta tracking is
+      // done client-side). Stock is NOT consumed here; consumption happens at
+      // billing via StockConsumptionService.
 
       // Generate ticket number
       const lastStmt = db.prepare("SELECT ticket_number FROM kot_tickets ORDER BY id DESC LIMIT 1");
@@ -84,6 +73,7 @@ function registerKotHandlers() {
       SELECT k.*,
         t.table_number,
         t.floor_name,
+        o.order_type,
         u.name as created_by_name,
         (SELECT COUNT(*) FROM kot_items ki
          WHERE ki.kot_id = k.id) as item_count
@@ -144,48 +134,9 @@ function registerKotHandlers() {
         const itemsStmt = db.prepare("UPDATE kot_items SET status='done' WHERE kot_id=?");
         itemsStmt.run([id]);
         itemsStmt.free();
-
-        // Auto-deduct inventory when marked as delivered
-        const kotItemsStmt = db.prepare(`
-          SELECT ki.*, mi.inventory_item_id
-          FROM kot_items ki
-          LEFT JOIN menu_items mi ON ki.menu_item_id = mi.id
-          WHERE ki.kot_id = ?
-        `);
-        kotItemsStmt.bind([id]);
-        const items = [];
-        while (kotItemsStmt.step()) {
-          items.push(kotItemsStmt.getAsObject());
-        }
-        kotItemsStmt.free();
-
-        // Deduct inventory for each item
-        for (const item of items) {
-          if (item.inventory_item_id) {
-            // Update inventory stock (direct quantity for kitchen items)
-            const updateStmt = db.prepare(`
-              UPDATE inventory_items 
-              SET current_stock = MAX(0, current_stock - ?),
-                  updated_at = datetime('now','localtime')
-              WHERE id = ?
-            `);
-            updateStmt.run([item.quantity, item.inventory_item_id]);
-            updateStmt.free();
-
-            // Record stock movement
-            const moveStmt = db.prepare(`
-              INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, reference_id, notes, created_at)
-              VALUES (?, 'out', ?, 'kot', ?, ?, datetime('now','localtime'))
-            `);
-            moveStmt.run([
-              item.inventory_item_id,
-              item.quantity,
-              id,
-              `${item.quantity}x ${item.item_name} delivered`
-            ]);
-            moveStmt.free();
-          }
-        }
+        // Phase 6: KOT is operational only. Stock consumption happens exclusively
+        // at billing:generateBill via StockConsumptionService -> StockService.consumeFromCounter.
+        // The V1 auto-deduct block (current_stock -= qty + 'out'/'kot' movement) was removed.
       }
       saveDb();
       return { success: true };

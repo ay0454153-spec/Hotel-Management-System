@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
-import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight } from 'lucide-react'
+import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight, ArrowLeft, History } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -26,6 +26,7 @@ export function BarStock() {
   const currency = useSettingsStore(s => s.currency())
   const refreshInFlightRef = useRef(false)
   const [items, setItems] = useState([])
+  const [counterStatus, setCounterStatus] = useState([])
   const [categories, setCategories] = useState([])
   const [filter, setFilter] = useState('all')
   const [loading, setLoading] = useState(true)
@@ -36,9 +37,16 @@ export function BarStock() {
   const [showIssueModal, setShowIssueModal] = useState(null)
   const [issueQty, setIssueQty] = useState('')
   const [issueNotes, setIssueNotes] = useState('')
+  const [showReturnModal, setShowReturnModal] = useState(null)
+  const [returnQty, setReturnQty] = useState('')
+  const [returnNotes, setReturnNotes] = useState('')
+  const [showMovements, setShowMovements] = useState(null)
+  const [movements, setMovements] = useState([])
+  const [movementsLoading, setMovementsLoading] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', quantity: '', notes: '', supplier: '', invoice: '' })
-  const [form, setForm] = useState({ name: '', category: 'Whisky', current_stock: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', commission_type: 'fixed', commission_value: '' })
+  const emptyForm = { name: '', category: 'Whisky', current_stock: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '' }
+  const [form, setForm] = useState(emptyForm)
   const [lastUpdated, setLastUpdated] = useState(Date.now())
 
   const load = useCallback(async ({ showSpinner = false } = {}) => {
@@ -48,11 +56,13 @@ export function BarStock() {
     if (showSpinner) setLoading(true)
 
     try {
-      const [inv, cats] = await Promise.all([
+      const [inv, cats, counter] = await Promise.all([
         window.api.inventory.getAll('liquor'),
         window.api.inventory.getCategories(),
+        window.api.inventory.getCounterStatus(),
       ])
       setItems(inv)
+      setCounterStatus(Array.isArray(counter) ? counter : [])
       setCategories(['all', ...cats.filter(c => c !== 'General')])
       setLastUpdated(Date.now())
     } finally {
@@ -93,7 +103,7 @@ export function BarStock() {
       toast.success('Item added')
     }
     setShowAdd(false); setEditItem(null)
-    setForm({ name: '', category: 'Whisky', current_stock: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', commission_type: 'fixed', commission_value: '' })
+    setForm(emptyForm)
     load()
   }
 
@@ -120,10 +130,11 @@ export function BarStock() {
       quantity: parseFloat(adjustForm.quantity),
       notes,
       created_by: user?.id,
+      reason: adjustForm.reason || null,
     })
     if (!r.success) { toast.error(r.error); return }
     toast.success('Stock adjusted'); setShowAdjust(null)
-    setAdjustForm({ movement_type: 'in', quantity: '', notes: '', supplier: '', invoice: '' }); load()
+    setAdjustForm({ movement_type: 'in', quantity: '', notes: '', supplier: '', invoice: '', reason: '' }); load()
   }
 
   const openEdit = (item) => {
@@ -138,7 +149,9 @@ export function BarStock() {
       is_liquor: true,
       bottle_size_ml: String(item.bottle_size_ml || 750),
       commission_type: item.commission_type || 'fixed',
-      commission_value: String(item.commission_value || '')
+      commission_value: String(item.commission_value || ''),
+      excise_class: item.excise_class || '',
+      origin: item.origin || ''
     });
     setShowAdd(true)
   }
@@ -177,10 +190,41 @@ export function BarStock() {
     load()
   }
 
+  // Return unsold counter stock back to store (end-of-day reconciliation)
+  const handleReturnToStore = async () => {
+    const qty = parseFloat(returnQty)
+    if (!qty || qty <= 0) { toast.error('Enter a valid quantity'); return }
+    if (qty > showReturnModal.counter_stock) {
+      toast.error(`Cannot return more than ${showReturnModal.counter_stock.toFixed(2)} bottles from counter`)
+      return
+    }
+    const r = await window.api.inventory.returnToStore({
+      inventory_item_id: showReturnModal.id,
+      quantity: qty,
+      notes: returnNotes || 'Returned to store',
+      created_by: user?.id,
+    })
+    if (!r.success) { toast.error(r.error); return }
+    toast.success(`${qty} bottle(s) of ${showReturnModal.name} returned to store`)
+    setShowReturnModal(null); setReturnQty(''); setReturnNotes(''); load()
+  }
+
+  // Per-item stock movement audit log
+  const openMovements = async (item) => {
+    setShowMovements(item); setMovementsLoading(true); setMovements([])
+    try {
+      const res = await window.api.inventory.getMovements(item.id, 100)
+      setMovements(Array.isArray(res) ? res : [])
+    } catch { setMovements([]) }
+    setMovementsLoading(false)
+  }
+
   const totalBottles = items.reduce((sum, i) => sum + (i.current_stock || 0), 0)
   const totalValue = items.reduce((sum, i) => sum + ((i.current_stock || 0) * (i.cost_per_unit || 0)), 0)
   const lowStockCount = items.filter(i => i.current_stock <= i.min_stock_level).length
   const counterEmptyCount = items.filter(i => i.counter_stock <= 0).length
+  // Low at counter: counter stock at/below min but not necessarily empty — needs issueToCounter
+  const lowAtCounterCount = counterStatus.filter(i => i.counter_stock <= i.min_stock_level).length
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -211,10 +255,14 @@ export function BarStock() {
           <div className="text-xs text-amber-600 font-medium">Estimated Value</div>
           <div className="text-lg font-bold text-amber-900">{currency}{totalValue.toFixed(2)}</div>
         </div>
-        <div className="bg-red-50 border border-red-200 rounded-xl p-3">
+        <button
+          onClick={() => setFilter('low')}
+          title="Show low-stock items"
+          className={`text-left rounded-xl p-3 border transition-all ${filter==='low' ? 'bg-red-100 border-red-400 ring-1 ring-red-300' : 'bg-red-50 border-red-200 hover:border-red-300'}`}
+        >
           <div className="text-xs text-red-600 font-medium">Below Minimum</div>
           <div className="text-lg font-bold text-red-900">{lowStockCount} items</div>
-        </div>
+        </button>
         <div className={counterEmptyCount > 0 ? "bg-red-50 border border-red-200 rounded-xl p-3" : "bg-green-50 border border-green-200 rounded-xl p-3"}>
           <div className={counterEmptyCount > 0 ? "text-xs text-red-600 font-medium" : "text-xs text-green-600 font-medium"}>Counter Empty</div>
           <div className={counterEmptyCount > 0 ? "text-lg font-bold text-red-900" : "text-lg font-bold text-green-900"}>{counterEmptyCount} items</div>
@@ -231,6 +279,10 @@ export function BarStock() {
           onClick={() => setFilter('low')}
           className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter==='low' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
         >Low Stock</button>
+        <button 
+          onClick={() => setFilter('counterLow')}
+          className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter==='counterLow' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
+        >Low at Counter{lowAtCounterCount > 0 ? ` (${lowAtCounterCount})` : ''}</button>
         {categories.filter(c=>c!=='all').map(c => (
           <button key={c} onClick={() => setFilter(c)}
             className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter===c ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
@@ -255,7 +307,7 @@ export function BarStock() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
-              {items.filter(i => filter === 'all' || (filter === 'low' ? i.current_stock <= i.min_stock_level : i.category === filter)).map(item => (
+              {items.filter(i => filter === 'all' || (filter === 'low' ? i.current_stock <= i.min_stock_level : filter === 'counterLow' ? i.counter_stock <= i.min_stock_level : i.category === filter)).map(item => (
                 <tr key={item.id} className={`transition-colors group ${
                   item.store_stock < 0 || item.counter_stock < 0
                     ? 'bg-red-50 hover:bg-red-100'
@@ -333,6 +385,14 @@ export function BarStock() {
                         style={{ padding: '8px 14px', borderRadius: '8px', border: `2px solid ${item.store_stock <= 0 ? '#e5e7eb' : '#2563eb'}`, background: item.store_stock <= 0 ? '#f9fafb' : '#2563eb', color: item.store_stock <= 0 ? '#9ca3af' : '#ffffff', cursor: item.store_stock <= 0 ? 'not-allowed' : 'pointer', fontSize: '13px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '4px', opacity: item.store_stock <= 0 ? 0.55 : 1 }}>
                         <ArrowRight className="w-4 h-4" /> Issue
                       </button>
+                      <button
+                        onClick={() => item.counter_stock > 0 && setShowReturnModal(item)}
+                        disabled={item.counter_stock <= 0}
+                        title={item.counter_stock <= 0 ? 'No counter stock to return' : 'Return to Store'}
+                        style={{ padding: '8px 14px', borderRadius: '8px', border: `2px solid ${item.counter_stock <= 0 ? '#e5e7eb' : '#059669'}`, background: item.counter_stock <= 0 ? '#f9fafb' : '#059669', color: item.counter_stock <= 0 ? '#9ca3af' : '#ffffff', cursor: item.counter_stock <= 0 ? 'not-allowed' : 'pointer', fontSize: '13px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '4px', opacity: item.counter_stock <= 0 ? 0.55 : 1 }}>
+                        <ArrowLeft className="w-4 h-4" /> Return
+                      </button>
+                      <button onClick={() => openMovements(item)} style={{ padding: '8px', borderRadius: '8px', border: '2px solid #e5e7eb', background: '#ffffff', color: '#4b5563', cursor: 'pointer', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)' }} title="Stock History" className="hover:border-indigo-300 hover:text-indigo-600 transition-colors"><History className="w-4 h-4" /></button>
                       <button onClick={() => setShowAdjust(item)} style={{ padding: '8px', borderRadius: '8px', border: '2px solid #e5e7eb', background: '#ffffff', color: '#4b5563', cursor: 'pointer', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)' }} title="Adjust Stock" className="hover:border-blue-300 hover:text-blue-600 transition-colors"><ArrowUpDown className="w-4 h-4" /></button>
                       <button onClick={() => openEdit(item)} style={{ padding: '8px', borderRadius: '8px', border: '2px solid #e5e7eb', background: '#ffffff', color: '#4b5563', cursor: 'pointer', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)' }} title="Edit" className="hover:border-amber-300 hover:text-amber-600 transition-colors"><Edit2 className="w-4 h-4" /></button>
                       <button onClick={() => setDeleteTarget(item)} style={{ padding: '8px', borderRadius: '8px', border: '2px solid #fee2e2', background: '#fef2f2', color: '#dc2626', cursor: 'pointer', boxShadow: '0 1px 2px rgba(220, 38, 38, 0.1)' }} title="Delete" className="hover:border-red-300 hover:bg-red-50 transition-colors"><Trash2 className="w-4 h-4" /></button>
@@ -416,6 +476,19 @@ export function BarStock() {
               })}
             </div>
           )}
+          <Select label="Excise Class (FLR-4)" value={form.excise_class || ''} onChange={e => setForm(f=>({...f,excise_class:e.target.value}))}>
+            <option value="">— Auto (from category) —</option>
+            <option value="spirits">Spirits</option>
+            <option value="wine">Wine</option>
+            <option value="fermented">Fermented (Beer)</option>
+            <option value="mild">Mild</option>
+            <option value="bitters">Bitters</option>
+          </Select>
+          <Select label="Origin" value={form.origin || ''} onChange={e => setForm(f=>({...f,origin:e.target.value}))}>
+            <option value="">— Default (IM) —</option>
+            <option value="im">Indian Made (IM)</option>
+            <option value="imp">Imported (Imp)</option>
+          </Select>
           <div className="flex flex-col gap-1.5">
             <label className="text-sm font-semibold text-gray-700">Liquor Item</label>
             <label className="flex items-center gap-2 cursor-pointer mt-1">
@@ -445,6 +518,14 @@ export function BarStock() {
               <Input label="Supplier (optional)" placeholder="Supplier name" value={adjustForm.supplier} onChange={e => setAdjustForm(f=>({...f,supplier:e.target.value}))} />
               <Input label="Invoice Number (optional)" placeholder="Invoice #" value={adjustForm.invoice} onChange={e => setAdjustForm(f=>({...f,invoice:e.target.value}))} />
             </>
+          )}
+          {(adjustForm.movement_type === 'out' || adjustForm.movement_type === 'adjustment') && (
+            <Select label="Reason (excise)" value={adjustForm.reason || ''} onChange={e => setAdjustForm(f=>({...f,reason:e.target.value}))}>
+              <option value="">— General —</option>
+              <option value="breakage">Breakage</option>
+              <option value="uttage">Uttage / Wastage</option>
+              <option value="correction">Stock Correction</option>
+            </Select>
           )}
           <Input label="Notes" placeholder="Reason for adjustment" value={adjustForm.notes} onChange={e => setAdjustForm(f=>({...f,notes:e.target.value}))} />
         </div>
@@ -540,6 +621,91 @@ export function BarStock() {
               />
             </div>
           </div>
+        </Modal>
+      )}
+
+      {/* Return to Store modal — counter → store */}
+      {showReturnModal && (
+        <Modal
+          isOpen={!!showReturnModal}
+          onClose={() => { setShowReturnModal(null); setReturnQty(''); setReturnNotes('') }}
+          title={`Return to Store — ${showReturnModal.name}`}
+          size="sm"
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setShowReturnModal(null)}>Cancel</Button>
+              <Button onClick={handleReturnToStore}>Return to Store</Button>
+            </>
+          }
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div style={{ background: '#ecfdf5', border: '1.5px solid #059669', borderRadius: '8px', padding: '10px 12px', fontSize: '12px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                <span style={{ color: '#6b7280' }}>Counter stock:</span>
+                <span style={{ fontWeight: '700', color: '#111827' }}>{showReturnModal.counter_stock.toFixed(2)} bottles</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#6b7280' }}>Store stock:</span>
+                <span style={{ fontWeight: '700', color: '#111827' }}>{showReturnModal.store_stock.toFixed(2)} bottles</span>
+              </div>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#374151', marginBottom: '6px' }}>
+                Bottles to return to store *
+              </label>
+              <input
+                type="number" min="0.5" step="0.5" max={showReturnModal.counter_stock}
+                placeholder="e.g. 3" value={returnQty} onChange={e => setReturnQty(e.target.value)}
+                style={{ width: '100%', padding: '9px 12px', border: '1.5px solid #e5e7eb', borderRadius: '8px', fontSize: '14px', fontFamily: 'inherit', outline: 'none' }}
+                autoFocus
+              />
+              {parseFloat(returnQty) > showReturnModal.counter_stock && (
+                <p style={{ fontSize: '11px', color: '#dc2626', marginTop: '4px' }}>
+                  ⚠️ Cannot exceed counter stock of {showReturnModal.counter_stock.toFixed(2)} bottles
+                </p>
+              )}
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#374151', marginBottom: '6px' }}>
+                Notes (optional)
+              </label>
+              <input
+                type="text" placeholder="e.g. End of day return" value={returnNotes} onChange={e => setReturnNotes(e.target.value)}
+                style={{ width: '100%', padding: '9px 12px', border: '1.5px solid #e5e7eb', borderRadius: '8px', fontSize: '13px', fontFamily: 'inherit', outline: 'none' }}
+              />
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Stock movement history modal */}
+      {showMovements && (
+        <Modal
+          isOpen={!!showMovements}
+          onClose={() => setShowMovements(null)}
+          title={`Stock History — ${showMovements.name}`}
+          size="md"
+        >
+          {movementsLoading ? (
+            <div className="flex items-center justify-center h-32"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
+          ) : movements.length === 0 ? (
+            <div className="text-center text-gray-400 text-sm py-8">No stock movements recorded</div>
+          ) : (
+            <div className="max-h-96 overflow-y-auto divide-y divide-gray-100">
+              {movements.map((m, i) => (
+                <div key={m.id || i} className="flex items-center justify-between py-2 text-xs">
+                  <div>
+                    <span className="font-bold text-gray-800 capitalize">{(m.movement_type || m.type || '').replace(/_/g, ' ')}</span>
+                    {m.notes && <span className="text-gray-400 ml-2">{m.notes}</span>}
+                    <div className="text-[10px] text-gray-400">{m.created_at ? String(m.created_at).slice(0, 16) : ''}{m.created_by_name ? ` · ${m.created_by_name}` : ''}</div>
+                  </div>
+                  <span className={`font-bold ${['in','return_to_store','purchase'].includes(m.movement_type) ? 'text-emerald-600' : 'text-red-500'}`}>
+                    {['in','return_to_store','purchase'].includes(m.movement_type) ? '+' : '−'}{Math.abs(Number(m.quantity) || 0)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </Modal>
       )}
 

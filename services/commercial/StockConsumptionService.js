@@ -1,0 +1,182 @@
+// services/commercial/StockConsumptionService.js
+// Translates a commercial bill item into a StockService counter consumption.
+
+const { BaseService } = require('./BaseService');
+const { StockService } = require('../stock/StockService');
+const { RecipeService } = require('../stock/RecipeService');
+const {
+  CommercialDomainError,
+  entityNotFound,
+  alreadyConsumed,
+  invalidQuantity,
+  invalidPeg,
+  invalidBottleSize
+} = require('./domain-errors');
+
+class StockConsumptionService extends BaseService {
+  constructor(db) {
+    super(db);
+    this.stockService = new StockService(db);
+    this.recipeService = new RecipeService(db);
+  }
+
+  // True when the menu item has an active recipe (BOM). Guarded for
+  // schemas where the recipes table does not exist yet.
+  hasRecipeForMenuItem(menuItemId) {
+    if (!menuItemId || !this._hasTable('recipes')) return false;
+    return !!this._one('SELECT id FROM recipes WHERE menu_item_id = ? AND is_active = 1', [menuItemId]);
+  }
+
+  _getBillItem(billItemId) {
+    return this._one(
+      `SELECT bi.id, bi.bill_id, bi.order_item_id, bi.inventory_item_id,
+              bi.quantity, bi.peg_size_ml, bi.bottle_size_ml,
+              bi.menu_item_id, bi.consumption_movement_id,
+              inv.is_liquor, inv.bottle_size_ml as inv_bottle_size
+       FROM bill_items bi
+       LEFT JOIN inventory_items inv ON inv.id = bi.inventory_item_id
+       WHERE bi.id = ?`,
+      [billItemId]
+    );
+  }
+
+  _calculateConsumedQuantity(bi) {
+    const quantity = Number(bi.quantity);
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      throw invalidQuantity(quantity);
+    }
+
+    if (bi.is_liquor) {
+      const peg = bi.peg_size_ml != null ? Number(bi.peg_size_ml) : null;
+      if (!peg || peg <= 0) throw invalidPeg(peg);
+
+      const bottle = bi.bottle_size_ml != null
+        ? Number(bi.bottle_size_ml)
+        : (bi.inv_bottle_size ? Number(bi.inv_bottle_size) : null);
+      if (!bottle || bottle <= 0) throw invalidBottleSize(bottle);
+
+      const consumed = (quantity * peg) / bottle;
+      if (!Number.isFinite(consumed) || consumed <= 0) throw invalidQuantity(consumed);
+      return consumed;
+    }
+
+    return quantity;
+  }
+
+  consumeForBillItem(billItemId) {
+    return this._inTransaction(() => {
+      const bi = this._getBillItem(billItemId);
+      if (!bi) throw entityNotFound('BillItem', billItemId);
+      if (bi.consumption_movement_id) {
+        throw alreadyConsumed(billItemId);
+      }
+
+      // Food path: menu item with an active recipe deducts its
+      // ingredients from kitchen store stock. Non-blocking — a stock
+      // shortfall is logged and the bill still completes.
+      if (!bi.is_liquor && this.hasRecipeForMenuItem(bi.menu_item_id)) {
+        return this._consumeViaRecipe(bi);
+      }
+
+      if (!bi.inventory_item_id) {
+        throw new CommercialDomainError('NO_INVENTORY_LINK', `Bill item ${billItemId} has no inventory item`);
+      }
+
+      // Liquor/counter path — non-blocking like the recipe path: a stock
+      // shortfall is logged and the bill still completes.
+      return this._consumeViaCounter(bi);
+    });
+  }
+
+  // Deduct all recipe ingredients for one bill item via
+  // RecipeService.consumeForMenuItem (atomic, validates stock first).
+  // Runs inside a SAVEPOINT so a mid-consume failure cannot leave
+  // partial deductions; on failure the bill proceeds unconsumed and the
+  // shortfall is logged — never block a sale over a stock number.
+  _consumeViaRecipe(bi) {
+    const quantity = Number(bi.quantity);
+    this._exec('SAVEPOINT recipe_consume');
+    try {
+      const result = this.recipeService.consumeForMenuItem(bi.menu_item_id, quantity, {
+        referenceType: 'bill',
+        referenceId: bi.bill_id,
+        billItemId: bi.id,
+        orderItemId: bi.order_item_id
+      });
+      const movementId = (result.movements && result.movements[0] && result.movements[0].movementId) || null;
+      this._exec(
+        `UPDATE bill_items
+         SET consumed_quantity = ?, consumed_at = datetime('now','localtime'), consumption_movement_id = ?
+         WHERE id = ?`,
+        [quantity, movementId, bi.id]
+      );
+      if (bi.order_item_id) {
+        this._exec(
+          `UPDATE order_items
+           SET consumed_quantity = ?, consumed_at = datetime('now','localtime'), consumption_movement_id = ?
+           WHERE id = ?`,
+          [quantity, movementId, bi.order_item_id]
+        );
+      }
+      this._exec('RELEASE recipe_consume');
+      return {
+        billItemId: bi.id,
+        menuItemId: bi.menu_item_id,
+        consumedQuantity: quantity,
+        movementId,
+        via: 'recipe'
+      };
+    } catch (e) {
+      try { this._exec('ROLLBACK TO recipe_consume'); this._exec('RELEASE recipe_consume'); } catch (_) {}
+      console.warn(`Recipe consumption failed for bill item ${bi.id} (menu_item ${bi.menu_item_id}): ${e.message}`);
+      return { billItemId: bi.id, menuItemId: bi.menu_item_id, consumedQuantity: 0, via: 'recipe', recipeError: e.message };
+    }
+  }
+
+  // Liquor path: deduct from counter stock via StockService.consumeFromCounter.
+  // Runs inside a SAVEPOINT so a mid-consume failure cannot leave partial
+  // deductions; on failure the bill proceeds unconsumed and the shortfall is
+  // logged — never block a sale over a stock number.
+  _consumeViaCounter(bi) {
+    const consumedQuantity = this._calculateConsumedQuantity(bi);
+    this._exec('SAVEPOINT counter_consume');
+    try {
+      const stockResult = this.stockService.consumeFromCounter({
+        inventoryItemId: bi.inventory_item_id,
+        quantity: consumedQuantity,
+        referenceType: 'bill',
+        referenceId: bi.bill_id,
+        orderItemId: bi.order_item_id,
+        billItemId: bi.id
+      });
+      this._exec(
+        `UPDATE bill_items
+         SET consumed_quantity = ?, consumed_at = datetime('now','localtime'), consumption_movement_id = ?
+         WHERE id = ?`,
+        [consumedQuantity, stockResult.movementId, bi.id]
+      );
+      if (bi.order_item_id) {
+        this._exec(
+          `UPDATE order_items
+           SET consumed_quantity = ?, consumed_at = datetime('now','localtime'), consumption_movement_id = ?
+           WHERE id = ?`,
+          [consumedQuantity, stockResult.movementId, bi.order_item_id]
+        );
+      }
+      this._exec('RELEASE counter_consume');
+      return {
+        billItemId: bi.id,
+        inventoryItemId: bi.inventory_item_id,
+        consumedQuantity,
+        movementId: stockResult.movementId,
+        via: 'counter'
+      };
+    } catch (e) {
+      try { this._exec('ROLLBACK TO counter_consume'); this._exec('RELEASE counter_consume'); } catch (_) {}
+      console.warn(`Counter consumption failed for bill item ${bi.id} (inventory_item ${bi.inventory_item_id}): ${e.message}`);
+      return { billItemId: bi.id, inventoryItemId: bi.inventory_item_id, consumedQuantity: 0, via: 'counter', stockError: e.message };
+    }
+  }
+}
+
+module.exports = { StockConsumptionService };

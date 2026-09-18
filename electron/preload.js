@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('api', {
     getItems: (categoryId) => ipcRenderer.invoke('menu:getItems', categoryId),
     addItem: (data) => ipcRenderer.invoke('menu:addItem', data),
     updateItem: (id, data) => ipcRenderer.invoke('menu:updateItem', id, data),
+    setPrice: (id, price) => ipcRenderer.invoke('menu:setPrice', id, price),
+    getUnpriced: () => ipcRenderer.invoke('menu:getUnpriced'),
     deleteItem: (id) => ipcRenderer.invoke('menu:deleteItem', id),
     toggleAvailable: (id) => ipcRenderer.invoke('menu:toggleAvailable', id),
     calculatePrice: (data) => ipcRenderer.invoke('menu:calculatePrice', data),
@@ -41,24 +43,28 @@ contextBridge.exposeInMainWorld('api', {
     create: (data) => ipcRenderer.invoke('orders:create', data),
     getById: (id) => ipcRenderer.invoke('orders:getById', id),
     getActiveByTable: (tableId) => ipcRenderer.invoke('orders:getActiveByTable', tableId),
+    getActiveQuickBill: (orderType) => ipcRenderer.invoke('orders:getActiveQuickBill', orderType),
+    updateCustomer: (orderId, data) => ipcRenderer.invoke('orders:updateCustomer', orderId, data),
     addItems: (orderId, items) => ipcRenderer.invoke('orders:addItems', orderId, items),
     replaceItems: (orderId, items) => ipcRenderer.invoke('orders:replaceItems', orderId, items),
     updateItem: (itemId, data) => ipcRenderer.invoke('orders:updateItem', itemId, data),
     removeItem: (itemId) => ipcRenderer.invoke('orders:removeItem', itemId),
     hold: (orderId) => ipcRenderer.invoke('orders:hold', orderId),
     cancel: (orderId) => ipcRenderer.invoke('orders:cancel', orderId),
+    transfer: (orderId, newTableId) => ipcRenderer.invoke('orders:transfer', orderId, newTableId),
     getHeld: () => ipcRenderer.invoke('orders:getHeld'),
   },
 
   billing: {
     generateBill: (data, print = true) => ipcRenderer.invoke('billing:generateBill', data, print),
-    completePayment: (billId, paymentMethod, khataCustomerName) => ipcRenderer.invoke('billing:completePayment', billId, paymentMethod, khataCustomerName),
+    completePayment: (billId, paymentMethod, khataCustomerName, khataCustomerId) => ipcRenderer.invoke('billing:completePayment', billId, paymentMethod, khataCustomerName, khataCustomerId),
     cancelBill: (billId) => ipcRenderer.invoke('billing:cancelBill', billId),
     getBill: (id) => ipcRenderer.invoke('billing:getBill', id),
     getRecent: (limit) => ipcRenderer.invoke('billing:getRecent', limit),
     getByDateRange: (start, end) => ipcRenderer.invoke('billing:getByDateRange', start, end),
     getTodayStats: () => ipcRenderer.invoke('billing:getTodayStats'),
     printBill: (billId) => ipcRenderer.invoke('billing:printBill', billId),
+    toPDF: (billId) => ipcRenderer.invoke('billing:billToPDF', billId),
     getPrinters: () => ipcRenderer.invoke('billing:getPrinters'),
     getKhataBills: () => ipcRenderer.invoke('billing:getKhataBills'),
     collectKhata: (billId, collectedBy, method, partialAmount) => ipcRenderer.invoke('billing:collectKhata', billId, collectedBy, method, partialAmount),
@@ -67,6 +73,7 @@ contextBridge.exposeInMainWorld('api', {
     getBarHistory: (date) => ipcRenderer.invoke('billing:getBarHistory', date),
     getTableKhata: (tableId) => ipcRenderer.invoke('billing:getTableKhata', tableId),
     getBilledOrder: (tableId) => ipcRenderer.invoke('billing:getBilledOrder', tableId),
+    getBillByOrder: (orderId) => ipcRenderer.invoke('billing:getBillByOrder', orderId),
   },
 
   kot: {
@@ -163,6 +170,50 @@ contextBridge.exposeInMainWorld('api', {
     getDateRange: () => ipcRenderer.invoke('excise:getDateRange'),
     exportDailyPDF: (date) => ipcRenderer.invoke('excise:exportDailyPDF', date),
     exportMonthlyPDF: (year, month) => ipcRenderer.invoke('excise:exportMonthlyPDF', year, month),
+    getChatai: (fromDate, toDate) => ipcRenderer.invoke('excise:getChatai', fromDate, toDate),
+    getFLR4: (year, month) => ipcRenderer.invoke('excise:getFLR4', year, month),
+    exportChataiPDF: (fromDate, toDate) => ipcRenderer.invoke('excise:exportChataiPDF', fromDate, toDate),
+    exportFLR4PDF: (year, month) => ipcRenderer.invoke('excise:exportFLR4PDF', year, month),
+  },
+
+  tax: {
+    listProfiles: () => ipcRenderer.invoke('tax:listProfiles'),
+    createProfile: (data) => ipcRenderer.invoke('tax:createProfile', data),
+    updateProfile: (id, data) => ipcRenderer.invoke('tax:updateProfile', id, data),
+    deleteProfile: (id) => ipcRenderer.invoke('tax:deleteProfile', id),
+    setCategoryProfile: (categoryId, profileId) => ipcRenderer.invoke('tax:setCategoryProfile', categoryId, profileId),
+    resolveRate: (categoryId, isLiquor) => ipcRenderer.invoke('tax:resolveRate', categoryId, isLiquor),
+    compute: (items, opts) => ipcRenderer.invoke('tax:compute', items, opts),
+  },
+
+  importData: {
+    pickFile: (kind) => ipcRenderer.invoke('import:pickFile', kind),
+    previewTP: (filePath) => ipcRenderer.invoke('import:previewTP', filePath),
+    commitTP: (payload) => ipcRenderer.invoke('import:commitTP', payload),
+    previewRawMaterials: (filePath) => ipcRenderer.invoke('import:previewRawMaterials', filePath),
+    commitRawMaterials: (payload) => ipcRenderer.invoke('import:commitRawMaterials', payload),
+    previewRecipes: (filePath) => ipcRenderer.invoke('import:previewRecipes', filePath),
+    commitRecipes: (payload) => ipcRenderer.invoke('import:commitRecipes', payload),
+  },
+
+  recipes: {
+    getForMenuItem: (menuItemId) => ipcRenderer.invoke('recipes:getForMenuItem', menuItemId),
+    upsert: (menuItemId, data) => ipcRenderer.invoke('recipes:upsert', menuItemId, data),
+    delete: (recipeId) => ipcRenderer.invoke('recipes:delete', recipeId),
+    theoretical: (menuItemId, servings) => ipcRenderer.invoke('recipes:theoretical', menuItemId, servings),
+    availability: (menuItemId, servings) => ipcRenderer.invoke('recipes:availability', menuItemId, servings),
+    preparable: (menuItemId) => ipcRenderer.invoke('recipes:preparable', menuItemId),
+    cost: (menuItemId) => ipcRenderer.invoke('recipes:cost', menuItemId),
+    consume: (menuItemId, servings, opts) => ipcRenderer.invoke('recipes:consume', menuItemId, servings, opts),
+  },
+
+  customers: {
+    search: (query) => ipcRenderer.invoke('customers:search', query),
+    list: () => ipcRenderer.invoke('customers:list'),
+    create: (data) => ipcRenderer.invoke('customers:create', data),
+    update: (id, data) => ipcRenderer.invoke('customers:update', id, data),
+    getById: (id) => ipcRenderer.invoke('customers:getById', id),
+    history: (id) => ipcRenderer.invoke('customers:history', id),
   },
 
   help: {
@@ -181,6 +232,10 @@ contextBridge.exposeInMainWorld('api', {
     saveSettings: () => ipcRenderer.invoke('registry:saveSettings'),
     getSettings: () => ipcRenderer.invoke('registry:getSettings'),
     restoreSettings: () => ipcRenderer.invoke('registry:restoreSettings'),
+  },
+
+  app: {
+    openExternal: (url) => ipcRenderer.invoke('app:openExternal', url),
   },
 
   onWindowResumed: (callback) => {

@@ -143,10 +143,14 @@ export function KitchenStock() {
           <div className="text-xs text-amber-600 font-medium">Stock Value</div>
           <div className="text-lg font-bold text-amber-900">{currency}{totalValue.toFixed(2)}</div>
         </div>
-        <div className="bg-red-50 border border-red-200 rounded-xl p-3">
+        <button
+          onClick={() => setFilter('low')}
+          title="Show low-stock items"
+          className={`text-left rounded-xl p-3 border transition-all ${filter==='low' ? 'bg-red-100 border-red-400 ring-1 ring-red-300' : 'bg-red-50 border-red-200 hover:border-red-300'}`}
+        >
           <div className="text-xs text-red-600 font-medium">Low Stock</div>
           <div className="text-lg font-bold text-red-900">{lowStockCount} items</div>
-        </div>
+        </button>
       </div>
 
       {/* Filters */}

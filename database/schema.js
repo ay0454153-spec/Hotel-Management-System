@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS categories (
   name TEXT NOT NULL,
   icon TEXT DEFAULT '🍽️',
   sort_order INTEGER DEFAULT 0,
+  tax_profile_id INTEGER DEFAULT NULL REFERENCES tax_profiles(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
@@ -40,6 +41,8 @@ CREATE TABLE IF NOT EXISTS menu_items (
   inventory_item_id INTEGER REFERENCES inventory_items(id) ON DELETE SET NULL,
   peg_size_ml INTEGER DEFAULT NULL,
   barcode TEXT DEFAULT NULL,
+  external_id TEXT DEFAULT NULL,
+  import_source TEXT DEFAULT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
@@ -52,11 +55,29 @@ CREATE TABLE IF NOT EXISTS tables (
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
+CREATE TABLE IF NOT EXISTS customers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  phone TEXT DEFAULT '',
+  address TEXT DEFAULT '',
+  permit_holder INTEGER NOT NULL DEFAULT 0,
+  permit_number TEXT DEFAULT NULL,
+  notes TEXT DEFAULT '',
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  updated_at TEXT DEFAULT NULL
+);
+
 CREATE TABLE IF NOT EXISTS orders (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   table_id INTEGER REFERENCES tables(id) ON DELETE SET NULL,
   user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
   status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','held','billed','paid','cancelled')),
+  order_type TEXT NOT NULL DEFAULT 'dine_in' CHECK(order_type IN ('dine_in','takeaway','delivery')),
+  customer_id INTEGER DEFAULT NULL REFERENCES customers(id) ON DELETE SET NULL,
+  customer_name TEXT DEFAULT NULL,
+  customer_phone TEXT DEFAULT NULL,
+  delivery_address TEXT DEFAULT NULL,
   notes TEXT DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
@@ -94,9 +115,16 @@ CREATE TABLE IF NOT EXISTS bills (
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   khata_customer_name TEXT DEFAULT NULL,
   khata_status TEXT DEFAULT NULL,
+  customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
+  customer_name TEXT DEFAULT NULL,
+  customer_phone TEXT DEFAULT NULL,
+  customer_address TEXT DEFAULT NULL,
   collected_at TEXT DEFAULT NULL,
   collected_by INTEGER REFERENCES users(id) ON DELETE SET NULL DEFAULT NULL,
-  collection_method TEXT DEFAULT NULL
+  collection_method TEXT DEFAULT NULL,
+  is_voided INTEGER NOT NULL DEFAULT 0,
+  tax_profile_id INTEGER DEFAULT NULL REFERENCES tax_profiles(id) ON DELETE SET NULL,
+  tax_breakdown TEXT DEFAULT NULL
 );
 
 CREATE TABLE IF NOT EXISTS kot_tickets (
@@ -153,6 +181,15 @@ CREATE TABLE IF NOT EXISTS inventory_items (
   commission_type TEXT DEFAULT 'fixed',
   commission_value REAL DEFAULT 0,
   barcode TEXT DEFAULT NULL,
+  excise_class TEXT DEFAULT NULL,
+  origin TEXT DEFAULT NULL,
+  case_size INTEGER DEFAULT NULL,
+  mrp REAL DEFAULT NULL,
+  abv_percent REAL DEFAULT NULL,
+  scm_item_code TEXT DEFAULT NULL,
+  purchase_unit TEXT DEFAULT NULL,
+  consumption_unit TEXT DEFAULT NULL,
+  conversion_qty REAL DEFAULT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
@@ -164,6 +201,11 @@ CREATE TABLE IF NOT EXISTS stock_movements (
   quantity REAL NOT NULL,
   reference_type TEXT DEFAULT '',
   reference_id INTEGER DEFAULT NULL,
+  purchase_item_id INTEGER DEFAULT NULL,
+  reason TEXT DEFAULT NULL,
+  is_reversal INTEGER NOT NULL DEFAULT 0,
+  related_movement_id INTEGER DEFAULT NULL,
+  reversal_group_id TEXT DEFAULT NULL,
   notes TEXT DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL
@@ -172,10 +214,10 @@ CREATE TABLE IF NOT EXISTS stock_movements (
 CREATE TABLE IF NOT EXISTS suppliers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
-  phone TEXT DEFAULT '',
-  email TEXT DEFAULT '',
   address TEXT DEFAULT '',
   gstin TEXT DEFAULT '',
+  scm_party_code TEXT DEFAULT NULL,
+  district TEXT DEFAULT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
@@ -190,8 +232,24 @@ CREATE TABLE IF NOT EXISTS purchases (
   subtotal REAL DEFAULT 0,
   tax_amount REAL DEFAULT 0,
   total_amount REAL DEFAULT 0,
-  status TEXT DEFAULT 'draft' CHECK(status IN ('draft','confirmed','paid')),
+  status TEXT DEFAULT 'draft' CHECK(status IN ('draft','confirmed','paid','cancelled')),
   notes TEXT DEFAULT '',
+  manual_tp_no TEXT DEFAULT NULL,
+  received_date TEXT DEFAULT NULL,
+  inward_no TEXT DEFAULT NULL,
+  inward_date TEXT DEFAULT NULL,
+  paid_amount REAL DEFAULT 0,
+  discount_amount REAL DEFAULT 0,
+  tcs_percent REAL DEFAULT 0,
+  extra_charges REAL DEFAULT 0,
+  transporter_name TEXT DEFAULT NULL,
+  transporter_address TEXT DEFAULT NULL,
+  transporter_route TEXT DEFAULT NULL,
+  vehicle_no TEXT DEFAULT NULL,
+  driver_name TEXT DEFAULT NULL,
+  driver_mobile TEXT DEFAULT NULL,
+  driver_license TEXT DEFAULT NULL,
+  transporter_city TEXT DEFAULT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL
 );
@@ -205,7 +263,12 @@ CREATE TABLE IF NOT EXISTS purchase_items (
   unit TEXT DEFAULT 'units',
   rate REAL NOT NULL DEFAULT 0,
   tax_percent REAL DEFAULT 0,
-  total_amount REAL DEFAULT 0
+  total_amount REAL DEFAULT 0,
+  tp_no TEXT DEFAULT NULL,
+  qty_cases REAL DEFAULT NULL,
+  batch_no TEXT DEFAULT NULL,
+  mfg_month TEXT DEFAULT NULL,
+  mrp REAL DEFAULT NULL
 );
 
 CREATE TABLE IF NOT EXISTS settings (
@@ -229,6 +292,44 @@ CREATE TABLE IF NOT EXISTS shifts (
   notes TEXT DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS tax_profiles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  total_percent REAL NOT NULL DEFAULT 0,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  is_default INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS tax_profile_components (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  profile_id INTEGER NOT NULL REFERENCES tax_profiles(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  percent REAL NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS recipes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  menu_item_id INTEGER NOT NULL REFERENCES menu_items(id) ON DELETE CASCADE,
+  name TEXT DEFAULT '',
+  is_active INTEGER NOT NULL DEFAULT 1,
+  source TEXT DEFAULT '',
+  source_item_id TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS recipe_ingredients (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+  inventory_item_id INTEGER REFERENCES inventory_items(id) ON DELETE SET NULL,
+  quantity REAL NOT NULL DEFAULT 0,
+  unit TEXT DEFAULT '',
+  source_name TEXT DEFAULT '',
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+
 -- Indexes for performance
 CREATE INDEX IF NOT EXISTS idx_orders_table ON orders(table_id);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
@@ -237,6 +338,11 @@ CREATE INDEX IF NOT EXISTS idx_bills_paid_at ON bills(paid_at);
 CREATE INDEX IF NOT EXISTS idx_kot_status ON kot_tickets(status);
 CREATE INDEX IF NOT EXISTS idx_bar_status ON bar_orders(status);
 CREATE INDEX IF NOT EXISTS idx_inv_stock ON inventory_items(current_stock, min_stock_level);
+CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone);
+CREATE INDEX IF NOT EXISTS idx_tax_components_profile ON tax_profile_components(profile_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_recipes_menu_item ON recipes(menu_item_id);
+CREATE INDEX IF NOT EXISTS idx_recipe_ing_recipe ON recipe_ingredients(recipe_id);
+CREATE INDEX IF NOT EXISTS idx_recipe_ing_item ON recipe_ingredients(inventory_item_id);
 `;
 
 module.exports = { SCHEMA };

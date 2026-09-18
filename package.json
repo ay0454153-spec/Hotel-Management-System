@@ -11,6 +11,8 @@
     "dev:electron": "wait-on tcp:5173 && npm run electron",
     "build": "cross-env NODE_ENV=production vite build && electron-builder",
     "electron": "run-electron.bat .",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "vite": "vite"
   },
   "dependencies": {
@@ -18,11 +20,13 @@
     "date-fns": "^3.6.0",
     "drizzle-orm": "^0.30.10",
     "lucide-react": "^0.368.0",
+    "qrcode": "^1.5.4",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-router-dom": "^6.22.3",
     "recharts": "^2.12.3",
     "sql.js": "^1.8.0",
+    "xlsx": "^0.18.5",
     "zustand": "^4.5.2"
   },
   "devDependencies": {
@@ -36,6 +40,7 @@
     "postcss": "^8.4.38",
     "tailwindcss": "^3.4.3",
     "vite": "^5.2.10",
+    "vitest": "^2.1.9",
     "wait-on": "^7.2.0"
   },
   "build": {
@@ -48,6 +53,7 @@
       "dist/**/*",
       "electron/**/*",
       "database/**/*",
+      "services/**/*",
       "docs/**/*",
       "node_modules/**/*",
       "public/**/*"

@@ -84,7 +84,7 @@ function formatRegisterSizeLabel(size) {
 
 function getExciseMeta(db) {
   const stmt = db.prepare(
-    "SELECT key, value FROM settings WHERE key IN ('restaurant_name', 'excise_licence_number', 'excise_licence_type', 'excise_district', 'excise_capacity')"
+    "SELECT key, value FROM settings WHERE key IN ('restaurant_name', 'restaurant_address', 'excise_licence_number', 'excise_licence_type', 'excise_district', 'excise_capacity', 'excise_address')"
   );
   const pairs = {};
   while (stmt.step()) {
@@ -95,6 +95,7 @@ function getExciseMeta(db) {
 
   return {
     restaurantName: pairs.restaurant_name || 'HotelBarDost Bar & Restaurant',
+    address: pairs.excise_address || pairs.restaurant_address || '',
     licenceNumber: pairs.excise_licence_number || 'FL-III/JALNA/2024/001',
     licenceType: pairs.excise_licence_type || 'FL-III',
     district: pairs.excise_district || 'Jalna',

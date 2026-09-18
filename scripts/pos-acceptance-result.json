@@ -1,0 +1,119 @@
+{
+  "pass": 173,
+  "fail": 0,
+  "problems": [],
+  "catReport": [
+    {
+      "cat": "SPECIAL NON VEG",
+      "id": 10,
+      "items": 27,
+      "ok": true,
+      "liquorFam": false
+    },
+    {
+      "cat": "NON VEG STARTER",
+      "id": 11,
+      "items": 19,
+      "ok": true,
+      "liquorFam": false
+    },
+    {
+      "cat": "NON VEG RICE",
+      "id": 12,
+      "items": 4,
+      "ok": true,
+      "liquorFam": false
+    },
+    {
+      "cat": "EGG RICE",
+      "id": 13,
+      "items": 2,
+      "ok": true,
+      "liquorFam": false
+    },
+    {
+      "cat": "NON VEG BIRYANI",
+      "id": 14,
+      "items": 10,
+      "ok": true,
+      "liquorFam": false
+    },
+    {
+      "cat": "STARTER NON VEG CHINESE",
+      "id": 15,
+      "items": 5,
+      "ok": true,
+      "liquorFam": false
+    },
+    {
+      "cat": "NON VEG NOODLE",
+      "id": 16,
+      "items": 9,
+      "ok": true,
+      "liquorFam": false
+    },
+    {
+      "cat": "VEG SPECIAL BHAJI",
+      "id": 17,
+      "items": 17,
+      "ok": true,
+      "liquorFam": false
+    },
+    {
+      "cat": "VEG SPECIAL TAWA",
+      "id": 18,
+      "items": 6,
+      "ok": true,
+      "liquorFam": false
+    },
+    {
+      "cat": "STARTER CHINESE",
+      "id": 19,
+      "items": 14,
+      "ok": true,
+      "liquorFam": false
+    },
+    {
+      "cat": "VEG TANDURI",
+      "id": 20,
+      "items": 3,
+      "ok": true,
+      "liquorFam": false
+    },
+    {
+      "cat": "VEG NOODLES",
+      "id": 21,
+      "items": 4,
+      "ok": true,
+      "liquorFam": false
+    },
+    {
+      "cat": "VEG STARTER",
+      "id": 22,
+      "items": 27,
+      "ok": true,
+      "liquorFam": false
+    },
+    {
+      "cat": "VEG BHAJI",
+      "id": 23,
+      "items": 26,
+      "ok": true,
+      "liquorFam": false
+    }
+  ],
+  "recat": 11,
+  "chickenMasala": 2,
+  "liquor": 313,
+  "importedLinked": 0,
+  "counts": {
+    "categories": 23,
+    "menu_items": 539,
+    "inventory_items": 75,
+    "stock_movements": 20,
+    "purchases": 1,
+    "orders": 39,
+    "bills": 35,
+    "order_items": 100
+  }
+}

@@ -5,7 +5,8 @@ const { getDb, saveDb } = require('../../database/db');
 function registerOrdersHandlers() {
   ipcMain.handle('orders:create', (_, data) => {
     const db = getDb();
-    const { table_id, user_id, items, notes } = data;
+    const { table_id, user_id, items, notes, order_type, customer_name, customer_phone, delivery_address } = data;
+    const orderType = ['dine_in', 'takeaway', 'delivery'].includes(order_type) ? order_type : 'dine_in';
     try {
       // Validate foreign keys
       if (table_id) {
@@ -46,10 +47,28 @@ function registerOrdersHandlers() {
         }
       }
 
+      // Quick orders (takeaway/delivery) have no table. Reuse the latest
+      // active quick order of the same type instead of erroring, so the
+      // debounced cart sync stays idempotent.
+      if (!table_id && orderType !== 'dine_in') {
+        const quickStmt = db.prepare(`
+          SELECT id FROM orders
+          WHERE table_id IS NULL AND order_type = ? AND status IN ('open','billed')
+          ORDER BY created_at DESC LIMIT 1
+        `);
+        quickStmt.bind([orderType]);
+        quickStmt.step();
+        const existing = quickStmt.getAsObject();
+        quickStmt.free();
+        if (existing && existing.id) {
+          return { success: true, orderId: existing.id, existing: true };
+        }
+      }
+
       const orderStmt = db.prepare(
-        'INSERT INTO orders (table_id, user_id, status, notes) VALUES (?, ?, ?, ?)'
+        'INSERT INTO orders (table_id, user_id, status, order_type, customer_name, customer_phone, delivery_address, customer_id, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
       );
-      orderStmt.run([table_id, user_id, 'open', notes || '']);
+      orderStmt.run([table_id || null, user_id, 'open', orderType, customer_name || null, customer_phone || null, delivery_address || null, data?.customer_id || null, notes || '']);
       const orderId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       orderStmt.free();
 
@@ -213,8 +232,18 @@ function registerOrdersHandlers() {
   ipcMain.handle('orders:updateItem', (_, itemId, data) => {
     const db = getDb();
     try {
-      const stmt = db.prepare('UPDATE order_items SET quantity=?, notes=? WHERE id=?');
-      stmt.run([data.quantity, data.notes || '', itemId]);
+      // unit_price is optional — only updated when a valid number is passed,
+      // so existing callers (quantity/notes edits) are unaffected.
+      const hasPrice = data.unit_price !== undefined && data.unit_price !== null
+        && Number.isFinite(Number(data.unit_price)) && Number(data.unit_price) >= 0;
+      const stmt = hasPrice
+        ? db.prepare('UPDATE order_items SET quantity=?, notes=?, unit_price=? WHERE id=?')
+        : db.prepare('UPDATE order_items SET quantity=?, notes=? WHERE id=?');
+      if (hasPrice) {
+        stmt.run([data.quantity, data.notes || '', Number(data.unit_price), itemId]);
+      } else {
+        stmt.run([data.quantity, data.notes || '', itemId]);
+      }
       stmt.free();
       saveDb();
       return { success: true };
@@ -267,6 +296,99 @@ function registerOrdersHandlers() {
           tableStmt.free();
         }
       }
+      saveDb();
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // Move an open order to a different table — frees source, occupies target
+  ipcMain.handle('orders:transfer', (_, orderId, newTableId) => {
+    const db = getDb();
+    try {
+      const orderStmt = db.prepare('SELECT table_id, status FROM orders WHERE id=?');
+      orderStmt.bind([orderId]);
+      orderStmt.step();
+      const order = orderStmt.getAsObject();
+      orderStmt.free();
+      if (!order || !order.id) return { success: false, error: 'Order not found' };
+
+      const tStmt = db.prepare('SELECT status FROM tables WHERE id=?');
+      tStmt.bind([newTableId]);
+      tStmt.step();
+      const target = tStmt.getAsObject();
+      tStmt.free();
+      if (!target || !target.id) return { success: false, error: 'Target table not found' };
+      if (target.status !== 'available') return { success: false, error: 'Target table is not available' };
+
+      const upd = db.prepare("UPDATE orders SET table_id=?, updated_at=datetime('now','localtime') WHERE id=?");
+      upd.run([newTableId, orderId]);
+      upd.free();
+
+      if (order.table_id) {
+        const free = db.prepare("UPDATE tables SET status='available' WHERE id=?");
+        free.run([order.table_id]);
+        free.free();
+      }
+      const occ = db.prepare("UPDATE tables SET status='occupied' WHERE id=?");
+      occ.run([newTableId]);
+      occ.free();
+
+      saveDb();
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // Latest active quick order (takeaway/delivery) — table-less orders
+  ipcMain.handle('orders:getActiveQuickBill', (_, orderType) => {
+    const db = getDb();
+    if (!['takeaway', 'delivery'].includes(orderType)) return null;
+    const orderStmt = db.prepare(`
+      SELECT o.* FROM orders o
+      WHERE o.table_id IS NULL
+        AND o.order_type = ?
+        AND o.status IN ('open','billed')
+        AND o.created_at >= datetime('now', '-24 hours', 'localtime')
+      ORDER BY o.created_at DESC LIMIT 1
+    `);
+    orderStmt.bind([orderType]);
+    orderStmt.step();
+    const order = orderStmt.getAsObject();
+    orderStmt.free();
+    if (!order || !order.id) return null;
+    const itemsStmt = db.prepare(`
+      SELECT oi.*, mi.name as menu_item_name, mi.price as current_price
+      FROM order_items oi
+      LEFT JOIN menu_items mi ON oi.menu_item_id = mi.id
+      WHERE oi.order_id=?
+    `);
+    itemsStmt.bind([order.id]);
+    const items = [];
+    while (itemsStmt.step()) {
+      items.push(itemsStmt.getAsObject());
+    }
+    itemsStmt.free();
+    order.items = items;
+    return order;
+  });
+
+  // Update customer/delivery details on an order (used by + Add Customer)
+  ipcMain.handle('orders:updateCustomer', (_, orderId, data) => {
+    const db = getDb();
+    try {
+      const stmt = db.prepare(`
+        UPDATE orders
+        SET customer_name = ?, customer_phone = ?, delivery_address = ?, customer_id = ?,
+            updated_at = datetime('now','localtime')
+        WHERE id = ?
+      `);
+      stmt.run([
+        data?.customer_name || null,
+        data?.customer_phone || null,
+        data?.delivery_address || null,
+        data?.customer_id || null,
+        orderId
+      ]);
+      stmt.free();
       saveDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }

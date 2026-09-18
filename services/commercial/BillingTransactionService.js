@@ -1,0 +1,563 @@
+// services/commercial/BillingTransactionService.js
+// Future Phase 4 atomic billing transaction contract.
+// NOT wired into billing:generateBill in Phase 3.
+
+const crypto = require('crypto');
+const { BaseService } = require('./BaseService');
+const { OrderService } = require('./OrderService');
+const { BillService } = require('./BillService');
+const { BillItemSnapshotService } = require('./BillItemSnapshotService');
+const { StockConsumptionService } = require('./StockConsumptionService');
+const { ReversalService } = require('./ReversalService');
+const { PaymentService } = require('./PaymentService');
+const { IdempotencyService } = require('./IdempotencyService');
+const { TaxService } = require('./TaxService');
+const {
+  CommercialDomainError,
+  invalidStateTransition,
+  invalidQuantity,
+  entityNotFound,
+  alreadyCancelled,
+  alreadyReversed
+} = require('./domain-errors');
+
+class BillingTransactionService extends BaseService {
+  constructor(db) {
+    super(db);
+    this.orderService = new OrderService(db);
+    this.billService = new BillService(db);
+    this.snapshotService = new BillItemSnapshotService(db);
+    this.consumptionService = new StockConsumptionService(db);
+    this.reversalService = new ReversalService(db);
+    this.paymentService = new PaymentService(db);
+    this.idempotency = new IdempotencyService(db);
+    this.taxService = new TaxService(db);
+  }
+
+  _setting(key, dflt) {
+    const row = this._one('SELECT value FROM settings WHERE key = ?', [key]);
+    const v = row?.value;
+    return v !== undefined && v !== null && v !== '' ? Number(v) : dflt;
+  }
+
+  // Resolve each bill item's category_id + is_liquor from the DB so the
+  // server-side tax computation never trusts frontend-supplied flags.
+  // is_liquor is true when either the menu item or its linked inventory
+  // item is flagged liquor.
+  _enrichBillItems(items) {
+    // menu_items.is_liquor is added by a later migration and may be absent
+    // in older/minimal schemas; resolve it only when the column exists.
+    const miHasLiquor = this._hasColumn('menu_items', 'is_liquor');
+    const invHasLiquor = this._hasColumn('inventory_items', 'is_liquor');
+    const miCols = `id, category_id, inventory_item_id${miHasLiquor ? ', is_liquor' : ''}`;
+    const invCols = `id${invHasLiquor ? ', is_liquor' : ''}`;
+    return items.map(item => {
+      const mi = item.menu_item_id
+        ? this._one(`SELECT ${miCols} FROM menu_items WHERE id = ?`, [item.menu_item_id])
+        : null;
+      const invId = item.inventory_item_id || mi?.inventory_item_id || null;
+      const inv = invId
+        ? this._one(`SELECT ${invCols} FROM inventory_items WHERE id = ?`, [invId])
+        : null;
+      const isLiquor = !!(mi?.is_liquor) || !!(inv?.is_liquor) || !!item.is_liquor;
+      return {
+        ...item,
+        category_id: mi?.category_id || null,
+        is_liquor: isLiquor,
+      };
+    });
+  }
+
+  _getBillPrefix() {
+    const row = this._one("SELECT value FROM settings WHERE key='bill_prefix'");
+    return row?.value || 'BILL';
+  }
+
+  _findOrCreateOrder({ orderId, tableId, userId }) {
+    if (orderId) {
+      // Table-less quick orders (takeaway/delivery) have table_id NULL —
+      // match by id only in that case since NULL never equals a bound value.
+      const existing = tableId
+        ? this._one(
+            'SELECT id, status FROM orders WHERE id = ? AND table_id = ? LIMIT 1',
+            [orderId, tableId]
+          )
+        : this._one(
+            'SELECT id, status FROM orders WHERE id = ? AND table_id IS NULL LIMIT 1',
+            [orderId]
+          );
+      if (existing?.id) {
+        if (existing.status === 'billed') {
+          throw new CommercialDomainError('ORDER_ALREADY_BILLED', 'Bill already generated for this order');
+        }
+        if (!['open', 'held'].includes(existing.status)) {
+          throw invalidStateTransition(existing.status, 'billed');
+        }
+        return existing.id;
+      }
+    }
+
+    if (tableId) {
+      const openOrder = this._one(
+        `SELECT id FROM orders WHERE table_id = ? AND status IN ('open','held') ORDER BY created_at DESC LIMIT 1`,
+        [tableId]
+      );
+      if (openOrder?.id) return openOrder.id;
+    }
+
+    this._exec(
+      `INSERT INTO orders (table_id, user_id, status, created_at, updated_at)
+       VALUES (?, ?, 'open', datetime('now','localtime'), datetime('now','localtime'))`,
+      [tableId, userId || null]
+    );
+    return this._lastId();
+  }
+
+  _replaceOrderItems(orderId, items) {
+    this._exec('DELETE FROM order_items WHERE order_id = ?', [orderId]);
+    const orderItemIds = [];
+    for (const item of items) {
+      this._exec(
+        `INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price)
+         VALUES (?, ?, ?, ?, ?)`,
+        [orderId, item.menu_item_id || null, item.name, item.quantity, item.unit_price]
+      );
+      orderItemIds.push(this._lastId());
+    }
+    return orderItemIds;
+  }
+
+  _getInventoryItem(inventoryItemId) {
+    if (!inventoryItemId) return null;
+    const inv = this._one(
+      'SELECT id, is_liquor, bottle_size_ml FROM inventory_items WHERE id = ?',
+      [inventoryItemId]
+    );
+    if (!inv) throw entityNotFound('InventoryItem', inventoryItemId);
+    return inv;
+  }
+
+  generateBill({
+    orderId = null,
+    tableId,
+    userId = null,
+    items = [],
+    totals = {},
+    paymentMethod = 'cash',
+    khataCustomerName = null,
+    createdBy = null,
+    idempotencyKey = null
+  }) {
+    // Quick orders (takeaway/delivery) are table-less: orderId is required
+    // in that case since there is no table to anchor an order to.
+    if (!tableId && !orderId) {
+      throw new CommercialDomainError('MISSING_TABLE', 'tableId or orderId is required');
+    }
+    if (!items || items.length === 0) throw new CommercialDomainError('MISSING_ITEMS', 'items are required');
+
+    const key = idempotencyKey || `bill-${tableId || orderId}-${Date.now()}-${crypto.randomUUID()}`;
+
+    return this._inTransaction(() => {
+      this.idempotency.ensureTable();
+      this.idempotency.assertUnique(key, 'bill');
+
+      if (tableId) {
+        const table = this._one('SELECT id FROM tables WHERE id = ?', [tableId]);
+        if (!table) throw entityNotFound('Table', tableId);
+      }
+
+      const finalOrderId = this._findOrCreateOrder({ orderId, tableId, userId });
+      const orderItemIds = this._replaceOrderItems(finalOrderId, items);
+
+      const order = this.orderService.getOrder(finalOrderId);
+      if (!['open', 'kot_sent', 'bar_sent'].includes(order.status)) {
+        throw invalidStateTransition(order.status, 'billed');
+      }
+
+      // ---- Server-side totals (single source of truth) ----
+      // Never trust the frontend-computed grand_total/tax split. Resolve
+      // category + liquor flag from the DB and run the same TaxService.compute
+      // used by the tax:compute IPC so POS display, stored bill and receipt
+      // all agree. Liquor is charged the configured liquor rate — it is NOT
+      // treated as food GST.
+      const enriched = this._enrichBillItems(items);
+      const lineSum = (list) => list.reduce((s, i) => s + (Number(i.unit_price) || 0) * (Number(i.quantity) || 0), 0);
+      const subtotal = lineSum(enriched);
+      const foodSubtotal = lineSum(enriched.filter(i => !i.is_liquor));
+      const liquorSubtotal = lineSum(enriched.filter(i => i.is_liquor));
+      const discountAmount = Number(totals.discount_amount) || 0;
+      const foodPct = this._setting('food_gst_percent', 5);
+      const liquorPct = this._setting('liquor_gst_percent', 28);
+      const tax = this.taxService.compute(
+        enriched.map(i => ({
+          quantity: i.quantity,
+          unit_price: i.unit_price,
+          category_id: i.category_id,
+          is_liquor: i.is_liquor,
+        })),
+        { discountAmount, foodPct, liquorPct }
+      );
+      // grand_total = (subtotal − discount) + food_tax + liquor_charge.
+      // gst_amount holds only the food GST (liquor is not GST); the liquor
+      // charge is stored separately in liquor_excise_amount.
+      const grandTotal = (subtotal - discountAmount) + tax.total;
+
+      const billNumber = this.billService.allocateNextBillNumber(this._getBillPrefix());
+      const bill = this.billService.createBill({
+        orderId: finalOrderId,
+        billNumber,
+        subtotal,
+        foodSubtotal,
+        liquorSubtotal,
+        gstPercent: foodPct,
+        gstAmount: tax.food,
+        foodGstPercent: foodPct,
+        foodGstAmount: tax.food,
+        liquorExcisePercent: liquorPct,
+        liquorExciseAmount: tax.liquor,
+        discountType: totals.discount_type || 'none',
+        discountValue: totals.discount_value || 0,
+        discountAmount,
+        grandTotal,
+        paymentMethod,
+        khataCustomerName,
+        khataStatus: paymentMethod === 'khata' ? 'pending' : null,
+        createdBy
+      });
+
+      // Record the dominant tax profile used (null when only flat rates applied).
+      try {
+        if (tax.profileId != null) {
+          this._exec('UPDATE bills SET tax_profile_id = ? WHERE id = ?', [tax.profileId, bill.billId]);
+        }
+      } catch { /* tax_profile_id column absent on older schemas */ }
+
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (!Number.isFinite(item.quantity) || item.quantity <= 0) {
+          throw invalidQuantity(item.quantity);
+        }
+        const inv = this._getInventoryItem(item.inventory_item_id);
+        const billItemId = this.snapshotService.createSnapshot({
+          billId: bill.billId,
+          orderItemId: orderItemIds[i],
+          menuItemId: item.menu_item_id,
+          inventoryItemId: item.inventory_item_id,
+          itemNameSnapshot: item.name,
+          quantity: item.quantity,
+          unitPrice: item.unit_price,
+          discount: 0,
+          tax: 0,
+          lineTotal: item.quantity * item.unit_price,
+          pegSizeMl: item.peg_size_ml,
+          bottleSizeMl: item.bottle_size_ml || inv?.bottle_size_ml || null
+        });
+
+        if (item.inventory_item_id || this.consumptionService.hasRecipeForMenuItem(item.menu_item_id)) {
+          this.consumptionService.consumeForBillItem(billItemId);
+        }
+      }
+
+      this.orderService.transition(finalOrderId, 'billed');
+      if (tableId) {
+        this._exec('UPDATE tables SET status = ? WHERE id = ?', ['billing', tableId]);
+      }
+
+      return {
+        billId: bill.billId,
+        billNumber,
+        orderId: finalOrderId,
+        itemCount: items.length,
+        grandTotal
+      };
+    });
+  }
+
+  createBillFromOrder({ orderId, billItems = [], idempotencyKey }) {
+    return this._inTransaction(() => {
+      if (!idempotencyKey) {
+        throw new CommercialDomainError('IDEMPOTENCY_KEY_REQUIRED', 'idempotencyKey is required');
+      }
+      this.idempotency.ensureTable();
+      if (this.idempotency.hasKey(idempotencyKey)) {
+        throw new CommercialDomainError('DUPLICATE_REQUEST', `Duplicate idempotency key: ${idempotencyKey}`);
+      }
+      this.idempotency.recordKey(idempotencyKey, 'bill');
+
+      const order = this.orderService.getOrder(orderId);
+      const billable = ['open', 'kot_sent', 'bar_sent'];
+      if (!billable.includes(order.status)) {
+        throw invalidStateTransition(order.status, 'billed');
+      }
+
+      const billNumber = this.billService.allocateNextBillNumber(this._getBillPrefix());
+      const grandTotal = billItems.reduce((sum, i) => sum + (Number(i.lineTotal) || 0), 0);
+
+      const bill = this.billService.createBill({
+        orderId,
+        billNumber,
+        grandTotal
+      });
+
+      for (const item of billItems) {
+        if (!Number.isFinite(item.quantity) || item.quantity <= 0) {
+          throw invalidQuantity(item.quantity);
+        }
+
+        const billItemId = this.snapshotService.createSnapshot({
+          billId: bill.billId,
+          orderItemId: item.orderItemId,
+          menuItemId: item.menuItemId,
+          inventoryItemId: item.inventoryItemId,
+          itemNameSnapshot: item.itemNameSnapshot,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          discount: item.discount,
+          tax: item.tax,
+          lineTotal: item.lineTotal,
+          pegSizeMl: item.pegSizeMl,
+          bottleSizeMl: item.bottleSizeMl
+        });
+
+        if (item.inventoryItemId || this.consumptionService.hasRecipeForMenuItem(item.menuItemId)) {
+          this.consumptionService.consumeForBillItem(billItemId);
+        }
+      }
+
+      this.orderService.transition(orderId, 'billed');
+
+      return {
+        billId: bill.billId,
+        billNumber,
+        orderId,
+        itemCount: billItems.length,
+        grandTotal
+      };
+    });
+  }
+
+  // Phase 7 — atomic bill cancellation + stock reversal.
+  // Reverses every bill-linked OUT movement (restoring counter stock via
+  // ReversalService -> StockService.addToCounter), cancels the order, and
+  // releases the table — all inside one transaction. Any failure rolls back.
+  cancelBill(billId) {
+    return this._inTransaction(() => {
+      const bill = this._one('SELECT id, order_id FROM bills WHERE id = ?', [billId]);
+      if (!bill) throw entityNotFound('Bill', billId);
+
+      let order = null;
+      if (bill.order_id) {
+        order = this.orderService.getOrder(bill.order_id);
+        if (order.status === 'cancelled') throw alreadyCancelled('Bill', billId);
+      }
+
+      // Phase 8: a bill with recorded payments (e.g. partial Khata collections)
+      // cannot be cancelled — collected money has no refund path.
+      const paidRows = this._one(
+        "SELECT COUNT(*) as c FROM payments WHERE bill_id = ? AND status = 'completed'",
+        [billId]
+      );
+      if (Number(paidRows.c) > 0) {
+        throw new CommercialDomainError('BILL_HAS_PAYMENTS', `Bill ${billId} has recorded payments and cannot be cancelled`);
+      }
+
+      // Expected consumption movements: one per bill item that consumed stock.
+      const expected = this._all(
+        `SELECT consumption_movement_id FROM bill_items
+         WHERE bill_id = ? AND consumption_movement_id IS NOT NULL`,
+        [billId]
+      );
+
+      const movements = this._all(
+        `SELECT * FROM stock_movements
+         WHERE reference_type = 'bill' AND reference_id = ? AND is_reversal = 0`,
+        [billId]
+      );
+
+      // Pre-validate every movement BEFORE mutating anything.
+      for (const e of expected) {
+        const found = movements.find(m => m.id === e.consumption_movement_id);
+        if (!found) throw entityNotFound('StockMovement', e.consumption_movement_id);
+      }
+      for (const m of movements) {
+        if (m.movement_type !== 'out') {
+          throw new CommercialDomainError('MALFORMED_MOVEMENT', `Movement ${m.id} is not an OUT movement`);
+        }
+        if (m.reference_id !== billId) {
+          throw new CommercialDomainError('MALFORMED_MOVEMENT', `Movement ${m.id} is not linked to bill ${billId}`);
+        }
+        if (!(Number(m.quantity) > 0)) throw invalidQuantity(m.quantity);
+        const inv = this._one('SELECT id FROM inventory_items WHERE id = ?', [m.inventory_item_id]);
+        if (!inv) throw entityNotFound('InventoryItem', m.inventory_item_id);
+        const rev = this._one(
+          'SELECT COUNT(*) as c FROM stock_movements WHERE related_movement_id = ? AND is_reversal = 1',
+          [m.id]
+        );
+        if (Number(rev.c) > 0) throw alreadyReversed(m.id);
+      }
+
+      // Reverse every bill OUT movement — restores counter stock exactly.
+      const reversals = [];
+      for (const m of movements) {
+        const r = this.reversalService.reverseMovement(m.id, {
+          referenceType: 'bill',
+          referenceId: billId
+        });
+        reversals.push(r);
+      }
+
+      // Cancel the order (existing contract: orders.status='cancelled').
+      if (order) {
+        this.orderService.transition(order.id, 'cancelled');
+      }
+
+      // Phase 8: bill-level cancellation marker + Khata cleanup.
+      // is_voided is now live (PaymentService.getBillState reads it).
+      // A pending Khata bill must stop counting as outstanding.
+      this._exec(
+        `UPDATE bills
+         SET is_voided = 1,
+             khata_status = CASE WHEN khata_status = 'pending' THEN 'cancelled' ELSE khata_status END
+         WHERE id = ?`,
+        [billId]
+      );
+
+      // Release the table if no other active order remains (existing IPC logic).
+      let tableStatus = null;
+      if (order && order.table_id) {
+        const next = this._one(
+          `SELECT status FROM orders
+           WHERE table_id = ? AND id != ? AND status IN ('open','held','billed')
+           ORDER BY created_at DESC LIMIT 1`,
+          [order.table_id, order.id]
+        );
+        tableStatus = !next?.status
+          ? 'available'
+          : next.status === 'billed' ? 'billing' : 'occupied';
+        this._exec('UPDATE tables SET status = ? WHERE id = ?', [tableStatus, order.table_id]);
+      }
+
+      return {
+        billId,
+        orderId: bill.order_id,
+        reversedMovements: reversals.length,
+        reversalIds: reversals.map(r => r.newMovementId),
+        tableStatus
+      };
+    });
+  }
+
+  // Phase 8 — atomic payment completion.
+  // Money settlement only — NEVER touches stock. Cash/UPI/Card record a
+  // payments row via PaymentService; Khata records no payment row (no money
+  // received — collection happens later via PaymentService.collectKhata).
+  completePayment({ billId, paymentMethod = 'cash', khataCustomerName = null, khataCustomerId = null, collectedBy = null }) {
+    const VALID_METHODS = new Set(['cash', 'upi', 'card', 'khata']);
+    if (!VALID_METHODS.has(paymentMethod)) {
+      throw new CommercialDomainError('INVALID_PAYMENT_METHOD', `Invalid payment method: ${paymentMethod}`);
+    }
+
+    return this._inTransaction(() => {
+      const bill = this._one('SELECT * FROM bills WHERE id = ?', [billId]);
+      if (!bill) throw entityNotFound('Bill', billId);
+      if (bill.is_voided) throw alreadyCancelled('Bill', billId);
+
+      const order = bill.order_id ? this.orderService.getOrder(bill.order_id) : null;
+      if (order && order.status === 'cancelled') throw alreadyCancelled('Bill', billId);
+
+      const wasAlreadyPaid = order ? order.status === 'paid' : !!bill.paid_at;
+      let paymentId = null;
+
+      if (!wasAlreadyPaid) {
+        const isKhata = paymentMethod === 'khata';
+        if (isKhata) {
+          // Credit sale: no money received — no payments row. paid_at marks
+          // bill finalization (V1 contract); khata_status tracks collection.
+          this._exec(
+            `UPDATE bills
+             SET paid_at = datetime('now','localtime'),
+                 payment_method = 'cash',
+                 khata_status = 'pending',
+                 khata_customer_name = ?
+             WHERE id = ?`,
+            [khataCustomerName || bill.khata_customer_name || 'Customer', billId]
+          );
+          // Link the khata bill to a picked customer when the column exists.
+          try {
+            if (khataCustomerId != null) {
+              this._exec('UPDATE bills SET customer_id = ? WHERE id = ?', [khataCustomerId, billId]);
+            }
+          } catch { /* customer_id column absent on older schemas */ }
+        } else {
+          // Record the payment through the domain service (validates amount,
+          // voided/paid state, overpayment) then stamp the method.
+          const completed = this.paymentService._totalCompleted(billId);
+          const remaining = Number(bill.grand_total) - completed;
+          if (remaining > 0.001) {
+            const p = this.paymentService.payBill({
+              billId,
+              amount: remaining,
+              method: paymentMethod,
+              collectedBy,
+              orderId: bill.order_id
+            });
+            paymentId = p.paymentId;
+          } else {
+            // Legacy bill already covered by backfilled payments — settle paid_at.
+            this._exec("UPDATE bills SET paid_at = datetime('now','localtime') WHERE id = ?", [billId]);
+          }
+          this._exec('UPDATE bills SET payment_method = ? WHERE id = ?', [paymentMethod, billId]);
+        }
+      }
+
+      // Order -> paid via domain transition (billed→paid); legacy states fall
+      // back to a raw update to preserve the permissive V1 contract.
+      if (order && order.status !== 'paid') {
+        if (this.orderService.isValidTransition(order.status, 'paid')) {
+          this.orderService.transition(order.id, 'paid');
+        } else {
+          this._exec(
+            "UPDATE orders SET status='paid', updated_at=datetime('now','localtime') WHERE id=?",
+            [order.id]
+          );
+          this._exec(
+            `INSERT INTO order_v2_status (order_id, status) VALUES (?, 'paid')
+             ON CONFLICT(order_id) DO UPDATE SET status='paid', updated_at=datetime('now','localtime')`,
+            [order.id]
+          );
+        }
+      }
+
+      // Table release + stale-billed cleanup (existing IPC logic, in-transaction).
+      let tableStatus = null;
+      if (order && order.table_id) {
+        this._exec(
+          `UPDATE orders SET status='cancelled', updated_at=datetime('now','localtime')
+           WHERE table_id = ? AND id != ? AND status = 'billed'`,
+          [order.table_id, order.id]
+        );
+        const next = this._one(
+          `SELECT status FROM orders
+           WHERE table_id = ? AND id != ? AND status IN ('open','held','billed')
+           ORDER BY created_at DESC LIMIT 1`,
+          [order.table_id, order.id]
+        );
+        tableStatus = !next?.status
+          ? 'available'
+          : next.status === 'billed' ? 'billing' : 'occupied';
+        this._exec('UPDATE tables SET status = ? WHERE id = ?', [tableStatus, order.table_id]);
+      }
+
+      return {
+        billId,
+        orderId: bill.order_id,
+        paymentId,
+        paymentMethod,
+        alreadyPaid: wasAlreadyPaid,
+        tableStatus
+      };
+    });
+  }
+}
+
+module.exports = { BillingTransactionService };

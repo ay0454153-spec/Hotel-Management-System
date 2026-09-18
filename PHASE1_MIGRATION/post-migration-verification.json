@@ -1,0 +1,19 @@
+{
+  "beforeSchemaVersion": 16,
+  "afterSchemaVersion": 17,
+  "integrity": "ok",
+  "rowCounts": {
+    "bills": 35,
+    "orders": 39,
+    "order_items": 100,
+    "stock_movements": 20,
+    "inventory_items": 75,
+    "purchases": 1,
+    "users": 1,
+    "bill_items": 91,
+    "payments": 22,
+    "legacy_payment_reviews": 13,
+    "legacy_anomalies": 8,
+    "bill_sequences": 1
+  }
+}

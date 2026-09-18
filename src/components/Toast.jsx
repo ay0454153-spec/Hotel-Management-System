@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react'
+import React, { createContext, useContext, useState, useCallback, useMemo } from 'react'
 import { CheckCircle, XCircle, Info, AlertTriangle, X } from 'lucide-react'
 
 const ToastContext = createContext(null)
@@ -25,12 +25,14 @@ export function ToastProvider({ children }) {
     setToasts(prev => prev.filter(t => t.id !== id))
   }, [])
 
-  const toast = {
+  // Memoized so the context value is stable — a fresh object each render
+  // would retrigger every consumer's useCallback/useEffect that deps on toast.
+  const toast = useMemo(() => ({
     success: (msg, dur) => addToast(msg, 'success', dur),
     error:   (msg, dur) => addToast(msg, 'error', dur || 4000),
     info:    (msg, dur) => addToast(msg, 'info', dur),
     warning: (msg, dur) => addToast(msg, 'warning', dur),
-  }
+  }), [addToast])
 
   const icons = {
     success: <CheckCircle className="w-4 h-4 text-emerald-500" />,
