@@ -451,7 +451,12 @@ class BillingTransactionService extends BaseService {
   // Money settlement only — NEVER touches stock. Cash/UPI/Card record a
   // payments row via PaymentService; Khata records no payment row (no money
   // received — collection happens later via PaymentService.collectKhata).
-  completePayment({ billId, paymentMethod = 'cash', khataCustomerName = null, khataCustomerId = null, collectedBy = null }) {
+  //
+  // Partial payments: when `amount` is supplied and is less than the
+  // remaining balance, only the payment row is recorded — the order stays
+  // 'billed', paid_at stays unset, and the table is NOT released. Order→paid
+  // and table release happen only once completed payments cover grand_total.
+  completePayment({ billId, paymentMethod = 'cash', khataCustomerName = null, khataCustomerId = null, collectedBy = null, amount = null }) {
     const VALID_METHODS = new Set(['cash', 'upi', 'card', 'khata']);
     if (!VALID_METHODS.has(paymentMethod)) {
       throw new CommercialDomainError('INVALID_PAYMENT_METHOD', `Invalid payment method: ${paymentMethod}`);
@@ -473,6 +478,7 @@ class BillingTransactionService extends BaseService {
         if (isKhata) {
           // Credit sale: no money received — no payments row. paid_at marks
           // bill finalization (V1 contract); khata_status tracks collection.
+          // Khata remains a whole-bill action — partial khata is not supported.
           this._exec(
             `UPDATE bills
              SET paid_at = datetime('now','localtime'),
@@ -494,9 +500,15 @@ class BillingTransactionService extends BaseService {
           const completed = this.paymentService._totalCompleted(billId);
           const remaining = Number(bill.grand_total) - completed;
           if (remaining > 0.001) {
+            // amount omitted/null → existing full-settlement behavior.
+            // amount supplied → record exactly that amount; PaymentService
+            // rejects zero/negative/overpayment authoritatively.
+            const payAmount = (amount === null || amount === undefined)
+              ? remaining
+              : Number(amount);
             const p = this.paymentService.payBill({
               billId,
-              amount: remaining,
+              amount: payAmount,
               method: paymentMethod,
               collectedBy,
               orderId: bill.order_id
@@ -508,6 +520,34 @@ class BillingTransactionService extends BaseService {
           }
           this._exec('UPDATE bills SET payment_method = ? WHERE id = ?', [paymentMethod, billId]);
         }
+      }
+
+      // Derived post-payment state — the payments ledger is authoritative.
+      // Khata finalizes the bill immediately (credit sale, no payment rows),
+      // so it is always treated as fully settled here.
+      const paidTotal = this.paymentService._totalCompleted(billId);
+      const isKhataBill = paymentMethod === 'khata' || bill.khata_status === 'pending';
+      const fullyPaid = isKhataBill
+        ? true
+        : paidTotal >= Number(bill.grand_total) - 0.001;
+      const remainingAfter = Math.max(0, Number(bill.grand_total) - paidTotal);
+
+      // PARTIAL PAYMENT GUARD: a non-khata bill that is not fully covered
+      // stops here — payment row recorded, nothing else changes. Order stays
+      // 'billed', paid_at stays unset, table keeps its current status.
+      if (!fullyPaid) {
+        return {
+          billId,
+          orderId: bill.order_id,
+          paymentId,
+          paymentMethod,
+          alreadyPaid: false,
+          partiallyPaid: true,
+          fullyPaid: false,
+          paidTotal,
+          remaining: remainingAfter,
+          tableStatus: null
+        };
       }
 
       // Order -> paid via domain transition (billed→paid); legacy states fall
@@ -528,14 +568,12 @@ class BillingTransactionService extends BaseService {
         }
       }
 
-      // Table release + stale-billed cleanup (existing IPC logic, in-transaction).
+      // Table release — recomputed from ALL remaining active orders so other
+      // open/held/billed orders on the same table keep it occupied/billing.
+      // Independent billed orders are NEVER cancelled here: each bill on a
+      // table is paid and cancelled on its own.
       let tableStatus = null;
       if (order && order.table_id) {
-        this._exec(
-          `UPDATE orders SET status='cancelled', updated_at=datetime('now','localtime')
-           WHERE table_id = ? AND id != ? AND status = 'billed'`,
-          [order.table_id, order.id]
-        );
         const next = this._one(
           `SELECT status FROM orders
            WHERE table_id = ? AND id != ? AND status IN ('open','held','billed')
@@ -554,6 +592,10 @@ class BillingTransactionService extends BaseService {
         paymentId,
         paymentMethod,
         alreadyPaid: wasAlreadyPaid,
+        partiallyPaid: false,
+        fullyPaid: true,
+        paidTotal,
+        remaining: remainingAfter,
         tableStatus
       };
     });

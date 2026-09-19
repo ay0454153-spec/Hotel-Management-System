@@ -101,7 +101,8 @@ class StockConsumptionService extends BaseService {
         referenceType: 'bill',
         referenceId: bi.bill_id,
         billItemId: bi.id,
-        orderItemId: bi.order_item_id
+        orderItemId: bi.order_item_id,
+        allowNegative: true
       });
       const movementId = (result.movements && result.movements[0] && result.movements[0].movementId) || null;
       this._exec(
@@ -147,7 +148,8 @@ class StockConsumptionService extends BaseService {
         referenceType: 'bill',
         referenceId: bi.bill_id,
         orderItemId: bi.order_item_id,
-        billItemId: bi.id
+        billItemId: bi.id,
+        allowNegative: true
       });
       this._exec(
         `UPDATE bill_items

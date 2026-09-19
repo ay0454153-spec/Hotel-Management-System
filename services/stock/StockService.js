@@ -116,7 +116,8 @@ class StockService {
     referenceId = null,
     orderItemId = null,
     billItemId = null,
-    reason = null
+    reason = null,
+    allowNegative = false
   }) {
     this._validateQuantity(quantity);
 
@@ -124,7 +125,7 @@ class StockService {
       const item = this._getItem(inventoryItemId);
       this._validateItem(item, inventoryItemId);
 
-      if (Number(item.counter_stock) < quantity) {
+      if (!allowNegative && Number(item.counter_stock) < quantity) {
         throw new Error(`Insufficient counter stock for item ${inventoryItemId}: available ${item.counter_stock}, requested ${quantity}`);
       }
 
@@ -137,7 +138,7 @@ class StockService {
       }
 
       const newItem = this._getItem(inventoryItemId);
-      if (Number(newItem.counter_stock) < 0) {
+      if (!allowNegative && Number(newItem.counter_stock) < 0) {
         throw new Error(`Counter stock would become negative for item ${inventoryItemId}`);
       }
 
@@ -260,7 +261,8 @@ class StockService {
     referenceId = null,
     orderItemId = null,
     billItemId = null,
-    purchaseItemId = null
+    purchaseItemId = null,
+    allowNegative = false
   }) {
     this._validateQuantity(quantity);
 
@@ -268,7 +270,7 @@ class StockService {
       const item = this._getItem(inventoryItemId);
       this._validateItem(item, inventoryItemId);
 
-      if (Number(item.store_stock) < quantity) {
+      if (!allowNegative && Number(item.store_stock) < quantity) {
         throw new Error(`Insufficient store stock for item ${inventoryItemId}: available ${item.store_stock}, requested ${quantity}`);
       }
 
@@ -281,7 +283,7 @@ class StockService {
       }
 
       const newItem = this._getItem(inventoryItemId);
-      if (Number(newItem.store_stock) < 0) {
+      if (!allowNegative && Number(newItem.store_stock) < 0) {
         throw new Error(`Store stock would become negative for item ${inventoryItemId}`);
       }
 

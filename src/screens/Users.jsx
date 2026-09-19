@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { Users as UsersIcon, Plus, Edit2, UserX, UserCheck, Key, Lock } from 'lucide-react'
+import { Users as UsersIcon, Plus, Edit2, UserX, UserCheck, Key, Lock, Search } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -19,6 +19,7 @@ export function Users() {
   const t = useT()
   const { user: currentUser } = useAuthStore()
   const [users, setUsers] = useState([])
+  const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [showAdd, setShowAdd] = useState(false)
   const [editUser, setEditUser] = useState(null)
@@ -83,6 +84,17 @@ export function Users() {
       <TopBar title={t('users.title')} subtitle={t('users.subtitle')}
         actions={<Button size="sm" icon={Plus} onClick={() => { setEditUser(null); setForm({ name:'',email:'',password:'',role:'cashier' }); setShowAdd(true) }}>{t('users.addUser')}</Button>}
       />
+      <div className="px-6 pt-4 bg-white border-b border-gray-200 pb-3">
+        <div className="relative max-w-xs">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search name, email or role…"
+            className="w-full pl-8 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400"
+          />
+        </div>
+      </div>
       <div className="flex-1 overflow-y-auto p-6">
         {loading ? (
           <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin"/></div>
@@ -90,7 +102,11 @@ export function Users() {
           <EmptyState icon={UsersIcon} title={t('users.noUsers')} description={t('users.noUsersDesc')} action={() => setShowAdd(true)} actionLabel={t('users.addFirstUser')} actionIcon={Plus} />
         ) : (
           <div className="grid grid-cols-1 gap-3 max-w-3xl">
-            {users.map(user => (
+            {users.filter(u => {
+              const q = search.trim().toLowerCase()
+              if (!q) return true
+              return `${u.name||''} ${u.email||''} ${u.role||''}`.toLowerCase().includes(q)
+            }).map(user => (
               <div key={user.id} className={`bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-4 ${!user.is_active ? 'opacity-60' : ''}`}>
                 <div className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white flex-shrink-0 ${
                   user.role==='owner'?'bg-purple-500':user.role==='manager'?'bg-blue-500':user.role==='cashier'?'bg-amber-500':user.role==='kitchen'?'bg-orange-500':'bg-emerald-500'
@@ -147,7 +163,7 @@ export function Users() {
       </div>
 
       {/* Add/Edit User modal */}
-      <Modal isOpen={showAdd} onClose={() => { setShowAdd(false); setEditUser(null) }} title={editUser ? t('users.editUser') : t('users.addNewUser')} size="sm"
+      <Modal isOpen={showAdd} onClose={() => { setShowAdd(false); setEditUser(null) }} title={editUser ? t('users.editUser') : t('users.addNewUser')} size="sm" onEnter={handleSave}
         footer={<><Button variant="secondary" onClick={() => { setShowAdd(false); setEditUser(null) }}>{t('common.cancel')}</Button><Button onClick={handleSave}>{editUser ? t('common.save') : t('users.createUser')}</Button></>}
       >
         <div className="space-y-4">

@@ -9,6 +9,7 @@ const { SCHEMA } = require('./schema');
 const { MIGRATIONS: phase1Migrations } = require('./phase1_foundation_migrations');
 const { MIGRATIONS: phase5Migrations } = require('./phase5_purchase_migrations');
 const { MIGRATIONS: phase6Migrations } = require('./phase6_billsequence_migrations');
+const { MIGRATIONS: phase7Migrations } = require('./phase7_customer_groups_migrations');
 
 let db = null;
 let SQL = null;
@@ -820,7 +821,8 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         }
       }
     },
-    ...phase6Migrations
+    ...phase6Migrations,
+    ...phase7Migrations
   ]
 
   const currentVersion = getSchemaVersion(db)
@@ -1105,7 +1107,34 @@ async function initDb() {
     }
   } else {
     console.log('DB: no existing database found, creating new one');
-    db = new SQL.Database();
+    // First launch: if the installer bundled a production seed DB, copy it
+    // into userData instead of creating an empty DB that receives the
+    // legacy built-in demo seed. Existing userData DBs always take
+    // precedence — this branch only runs when samindra.db is absent.
+    const seedDbPath = app.isPackaged
+      ? path.join(process.resourcesPath, 'seed', 'samindra.db')
+      : path.join(__dirname, '..', 'resources', 'seed', 'samindra.db');
+    let seededFromBundle = false;
+    try {
+      if (fs.existsSync(seedDbPath)) {
+        if (isValidSQLiteDatabase(seedDbPath)) {
+          fs.copyFileSync(seedDbPath, dbPath);
+          dbBuffer = fs.readFileSync(dbPath);
+          db = new SQL.Database(dbBuffer);
+          seededFromBundle = true;
+          console.log('DB: initialized from bundled seed database:', seedDbPath);
+        } else {
+          console.log('DB: bundled seed database failed validation, using fresh database');
+        }
+      } else {
+        console.log('DB: no bundled seed database found at:', seedDbPath);
+      }
+    } catch (e) {
+      console.log('DB: bundled seed copy failed, falling back to fresh database:', e.message);
+    }
+    if (!seededFromBundle) {
+      db = new SQL.Database();
+    }
   }
 
   // Enable foreign key enforcement
@@ -1713,4 +1742,4 @@ module.exports = { initDb, getDb, closeDb,
 reloadDb, getDbFilePath, saveDb, getDbPath, isValidSQLiteDatabase,      
 preserveCorruptedDatabase, getFreeDiskSpace, rotateBackups,
 cleanupTempFiles, cleanupOldRestoreBackups, discoverBackups,
-restoreFromBackup, resetDatabase, runMigrations };
+restoreFromBackup, resetDatabase, runMigrations, createBackupMetadata };

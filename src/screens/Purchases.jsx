@@ -1,11 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { ShoppingCart, Plus, Trash2, CheckCircle, Eye, Upload } from 'lucide-react'
+import { ShoppingCart, Plus, CheckCircle, Eye, Upload, Search, ChevronRight } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
 import { Modal } from '../components/Modal'
 import { Input, Select } from '../components/shared/Input'
 import { StatusBadge } from '../components/shared/Badge'
+import { PurchaseHeader } from '../components/purchases/PurchaseHeader'
+import { PurchaseStockEntry } from '../components/purchases/PurchaseStockEntry'
+import { PurchaseItemsGrid } from '../components/purchases/PurchaseItemsGrid'
+import { PurchaseSummary } from '../components/purchases/PurchaseSummary'
 import { useToast } from '../components/Toast'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
@@ -18,6 +22,7 @@ export function Purchases() {
   const { user } = useAuthStore()
   const currency = useSettingsStore(s => s.currency())
   const [purchases, setPurchases] = useState([])
+  const [search, setSearch] = useState('')
   const [suppliers, setSuppliers] = useState([])
   const [inventoryItems, setInventoryItems] = useState([])
   const [loading, setLoading] = useState(true)
@@ -34,7 +39,13 @@ export function Purchases() {
     driver_name: '', driver_mobile: '', driver_license: '', transporter_city: '' }
   const [form, setForm] = useState(emptyForm)
   const [tpConfirmForm, setTpConfirmForm] = useState({ purchase_id: null, tp_number: '', tp_date: today })
-  const [lines, setLines] = useState([{ inventory_item_id: '', item_name: '', quantity: '1', unit: t('inventory.unitBottles'), rate: '', tax_percent: '0', total_amount: 0 }])
+  // Committed purchase lines — added via the Stock Entry composer, edited via the grid.
+  const [lines, setLines] = useState([])
+  // Stock Entry composer state — Type (Bar/Kitchen) → Category → Item cascade.
+  const emptyEntry = { inventory_item_id: '', item_name: '', quantity: '1', unit: '', rate: '', tax_percent: '0', tp_no: '', qty_cases: '', batch_no: '', mfg_month: '', mrp: '' }
+  const [entry, setEntry] = useState(emptyEntry)
+  const [entryType, setEntryType] = useState('bar')
+  const [entryCategory, setEntryCategory] = useState('')
 
   // TP import — staged preview -> commit as draft purchase(s).
   const [tpPreview, setTpPreview] = useState(null)
@@ -87,43 +98,115 @@ export function Purchases() {
 
   useEffect(() => { load() }, [])
 
-  const setLine = (i, key, val) => {
-    setLines(prev => {
-      const n = [...prev]
-      n[i] = { ...n[i], [key]: val }
-      const q = parseFloat(n[i].quantity) || 0
-      const r = parseFloat(n[i].rate) || 0
-      const tax = parseFloat(n[i].tax_percent) || 0
-      n[i].total_amount = q * r * (1 + tax / 100)
-      return n
-    })
+  // Cascading Stock Entry selectors — categories and items derive from existing
+  // inventory_items rows (is_liquor + category). Nothing is invented or renamed.
+  const typeFilteredItems = inventoryItems.filter(i => entryType === 'bar' ? !!i.is_liquor : !i.is_liquor)
+  const entryCategories = [...new Set(typeFilteredItems.map(i => i.category || 'General'))].sort()
+  const categoryItems = entryCategory ? typeFilteredItems.filter(i => (i.category || 'General') === entryCategory) : []
+
+  const onEntryChange = (key, val) => setEntry(prev => ({ ...prev, [key]: val }))
+
+  const onTypeChange = (type) => {
+    setEntryType(type)
+    setEntryCategory('')
+    setEntry({ ...emptyEntry, unit: type === 'bar' ? t('inventory.unitBottles') : 'units' })
   }
 
-  const pickInvItem = (lineIdx, itemId) => {
-    const item = inventoryItems.find(i => i.id === parseInt(itemId))
-    setLine(lineIdx, 'inventory_item_id', itemId)
-    if (item) {
-      setLines(prev => { const n=[...prev]; n[lineIdx] = {...n[lineIdx], inventory_item_id: itemId, item_name: item.name, unit: item.unit, rate: String(item.cost_per_unit || '')}; return n })
-    }
+  const onCategoryChange = (cat) => {
+    setEntryCategory(cat)
+    setEntry(prev => ({ ...prev, inventory_item_id: '', item_name: '' }))
   }
+
+  const addLine = () => {
+    const item = inventoryItems.find(i => i.id === parseInt(entry.inventory_item_id))
+    if (!item && !entry.item_name.trim()) { toast.error('Select an item or type a custom item name'); return }
+    if (!(parseFloat(entry.quantity) > 0)) { toast.error('Enter a valid quantity'); return }
+    if (entry.rate === '' || !(parseFloat(entry.rate) >= 0)) { toast.error('Enter a valid rate'); return }
+    const q = parseFloat(entry.quantity) || 0
+    const r = parseFloat(entry.rate) || 0
+    const tx = parseFloat(entry.tax_percent) || 0
+    setLines(prev => [...prev, {
+      ...entry,
+      item_name: item ? item.name : entry.item_name.trim(),
+      stock_type: entryType,
+      category: item ? (item.category || 'General') : (entryCategory || '—'),
+      size_label: item?.is_liquor && item?.bottle_size_ml ? `${item.bottle_size_ml} ml` : '',
+      total_amount: q * r * (1 + tx / 100),
+    }])
+    // Keep Type + Category for fast repeat entry; clear the rest.
+    setEntry({ ...emptyEntry, unit: entryType === 'bar' ? t('inventory.unitBottles') : 'units' })
+  }
+
+  const editLine = (i) => {
+    const l = lines[i]
+    setEntryType(l.stock_type || 'kitchen')
+    setEntryCategory(l.category === '—' ? '' : (l.category || ''))
+    setEntry({
+      inventory_item_id: l.inventory_item_id || '', item_name: l.item_name || '',
+      quantity: l.quantity, unit: l.unit, rate: l.rate, tax_percent: l.tax_percent,
+      tp_no: l.tp_no || '', qty_cases: l.qty_cases || '', batch_no: l.batch_no || '',
+      mfg_month: l.mfg_month || '', mrp: l.mrp || '',
+    })
+    setLines(prev => prev.filter((_, j) => j !== i))
+  }
+
+  const removeLine = (i) => setLines(prev => prev.filter((_, j) => j !== i))
+
+  // TP is required only when at least one committed line resolves to a liquor
+  // inventory item (is_liquor=1). Custom/unlinked lines are never liquor.
+  const hasLiquorLines = lines.some(l => {
+    const it = inventoryItems.find(i => i.id === parseInt(l.inventory_item_id))
+    return !!it?.is_liquor
+  })
 
   const subtotal = lines.reduce((s, l) => s + (l.total_amount || 0), 0)
+  const taxAmount = lines.reduce((s, l) => s + (parseFloat(l.quantity) || 0) * (parseFloat(l.rate) || 0) * (parseFloat(l.tax_percent) || 0) / 100, 0)
+
+  const resetEntryState = () => {
+    setLines([])
+    setEntry({ ...emptyEntry, unit: t('inventory.unitBottles') })
+    setEntryType('bar')
+    setEntryCategory('')
+  }
+
+  const openNewPurchase = () => {
+    resetEntryState()
+    setForm({ ...emptyForm, tp_date: today, invoice_date: today })
+    setShowAdd(true)
+  }
 
   const handleSave = async (status) => {
     if (!form.supplier_id) { toast.error(t('purchases.selectSupplier')); return }
-    if (lines.some(l => !l.item_name || !l.quantity || !l.rate)) { toast.error(t('purchases.fillLineItems')); return }
-    if (status === 'confirmed' && !form.tp_number.trim()) { toast.error('TP No is required for confirmed purchase'); return }
+    if (lines.length === 0) { toast.error('Add at least one item to the purchase'); return }
+    // Conditional TP gate (approved semantics): TP required only when at least
+    // one committed line resolves to a liquor inventory item.
+    if (status === 'confirmed' && hasLiquorLines && !form.tp_number.trim()) {
+      toast.error('TP No is required for liquor purchase'); return
+    }
     const r = await window.api.purchases.create({
       ...form,
       supplier_id: parseInt(form.supplier_id),
-      items: lines.map(l => ({ ...l, quantity: parseFloat(l.quantity), rate: parseFloat(l.rate), tax_percent: parseFloat(l.tax_percent || 0), total_amount: l.total_amount })),
+      items: lines.map(l => ({
+        inventory_item_id: l.inventory_item_id || null,
+        item_name: l.item_name,
+        quantity: parseFloat(l.quantity),
+        unit: l.unit,
+        rate: parseFloat(l.rate),
+        tax_percent: parseFloat(l.tax_percent || 0),
+        total_amount: l.total_amount,
+        tp_no: l.tp_no || '',
+        qty_cases: l.qty_cases === '' || l.qty_cases == null ? null : parseFloat(l.qty_cases),
+        batch_no: l.batch_no || '',
+        mfg_month: l.mfg_month || '',
+        mrp: l.mrp === '' || l.mrp == null ? null : parseFloat(l.mrp),
+      })),
       status,
       created_by: user?.id,
     })
     if (!r.success) { toast.error(r.error); return }
     toast.success(status === 'confirmed' ? 'Purchase confirmed & inventory updated!' : 'Purchase saved as draft')
     setShowAdd(false)
-    setLines([{ inventory_item_id: '', item_name: '', quantity: '1', unit: t('inventory.unitBottles'), rate: '', tax_percent: '0', total_amount: 0 }])
+    resetEntryState()
     setForm({ ...emptyForm, tp_date: today, invoice_date: today })
     load()
   }
@@ -134,8 +217,19 @@ export function Purchases() {
     toast.success('Purchase confirmed & stock updated!'); load()
   }
 
-  const openConfirmPurchase = (purchase) => {
+  const openConfirmPurchase = async (purchase) => {
     if ((purchase.tp_number || '').trim()) {
+      confirmPurchase(purchase.id)
+      return
+    }
+    // TP required only if the draft contains liquor lines — resolve each line's
+    // inventory_item_id against inventory_items.is_liquor (never item names).
+    const full = await window.api.purchases.getById(purchase.id)
+    const hasLiquor = (full?.items || []).some(it => {
+      const inv = inventoryItems.find(i => i.id === it.inventory_item_id)
+      return !!inv?.is_liquor
+    })
+    if (!hasLiquor) {
       confirmPurchase(purchase.id)
       return
     }
@@ -178,10 +272,22 @@ export function Purchases() {
             <Button size="sm" variant="secondary" icon={Upload} onClick={handleImportTP} disabled={tpLoading}>
               {tpLoading ? 'Parsing…' : 'Import TP'}
             </Button>
-            <Button size="sm" icon={Plus} onClick={() => setShowAdd(true)}>{t('purchases.newPurchase')}</Button>
+            <Button size="sm" icon={Plus} onClick={openNewPurchase}>{t('purchases.newPurchase')}</Button>
           </div>
         }
       />
+      {/* Search */}
+      <div className="px-6 py-3 bg-white border-b border-gray-200">
+        <div className="relative max-w-xs">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search invoice, TP or supplier…"
+            className="w-full pl-8 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400"
+          />
+        </div>
+      </div>
       <div className="flex-1 overflow-y-auto">
         {loading ? (
           <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
@@ -190,7 +296,7 @@ export function Purchases() {
             {suppliers.length === 0 ? (
               <EmptyState icon={ShoppingCart} title="No suppliers found" description="Start by adding a supplier to record purchases." action={() => setShowSupplier(true)} actionLabel="Add Supplier" actionIcon={Plus} />
             ) : (
-              <EmptyState icon={ShoppingCart} title={t('purchases.noPurchases')} description={t('purchases.noPurchasesDesc')} action={() => setShowAdd(true)} actionLabel={t('purchases.recordFirstPurchase')} actionIcon={Plus} />
+              <EmptyState icon={ShoppingCart} title={t('purchases.noPurchases')} description={t('purchases.noPurchasesDesc')} action={openNewPurchase} actionLabel={t('purchases.recordFirstPurchase')} actionIcon={Plus} />
             )}
           </div>
         ) : (
@@ -203,7 +309,11 @@ export function Purchases() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
-              {purchases.map(p => (
+              {purchases.filter(p => {
+                const q = search.trim().toLowerCase()
+                if (!q) return true
+                return `${p.invoice_number||''} ${p.tp_number||''} ${p.supplier_name||''}`.toLowerCase().includes(q)
+              }).map(p => (
                 <tr key={p.id} className="hover:bg-gray-50 group">
                   <td className="px-5 py-4"><span className="text-sm font-bold text-gray-900 font-mono">{p.invoice_number || `PO-${String(p.id).padStart(4,'0')}`}</span></td>
                   <td className="px-5 py-4"><span className="text-sm font-semibold text-gray-700 font-mono">{p.tp_number || '—'}</span></td>
@@ -224,11 +334,16 @@ export function Purchases() {
         )}
       </div>
 
-      {/* New Purchase modal */}
-      <Modal isOpen={showAdd} onClose={() => setShowAdd(false)} title={t('purchases.newPurchaseEntry')} size="3xl"
+      {/* New Purchase modal — boxed Stock Entry workflow.
+          Enter-to-add lives inside PurchaseStockEntry; modal-level onEnter
+          intentionally removed so Enter never saves a partial purchase. */}
+      <Modal isOpen={showAdd} onClose={() => setShowAdd(false)} title={t('purchases.newPurchaseEntry')} size="5xl"
         footer={
           <div className="flex items-center justify-between w-full">
-            <div className="text-sm font-bold text-gray-900">Total: <span className="text-amber-600">{currency}{subtotal.toFixed(2)}</span></div>
+            <div>
+              <div className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Total</div>
+              <div className="text-xl font-extrabold text-gray-900">{currency}{subtotal.toFixed(2)}</div>
+            </div>
             <div className="flex gap-2">
               <Button variant="secondary" onClick={() => setShowAdd(false)}>{t('common.cancel')}</Button>
               <Button variant="secondary" onClick={() => handleSave('draft')}>{t('purchases.saveDraft')}</Button>
@@ -238,46 +353,23 @@ export function Purchases() {
         }
       >
         <div className="space-y-5">
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1.5">{t('purchases.supplier')} *</label>
-              <div className="flex gap-2">
-                <select className="flex-1 text-sm bg-gray-50 border border-gray-200 rounded-lg px-3 py-2.5 focus:border-amber-500 outline-none" value={form.supplier_id} onChange={e => setForm(f=>({...f,supplier_id:e.target.value}))}>
-                  <option value="">{t('purchases.selectSupplier')}…</option>
-                  {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-                <button onClick={() => setShowSupplier(true)} className="px-3 py-2 text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100 transition-colors whitespace-nowrap">+ {t('common.new')}</button>
-              </div>
-            </div>
-            <Input label={t('purchases.invoiceNumber')} placeholder={t('purchases.invoiceNumberPlaceholder')} value={form.invoice_number} onChange={e => setForm(f=>({...f,invoice_number:e.target.value}))} />
-          </div>
-          <div className="grid grid-cols-3 gap-4">
-            <Input label="TP Number" placeholder="Enter TP No" value={form.tp_number} onChange={e => setForm(f=>({...f,tp_number:e.target.value}))} />
-            <Input label="TP Date" type="date" value={form.tp_date} onChange={e => setForm(f=>({...f,tp_date:e.target.value}))} />
-            <Input label={t('purchases.invoiceDate')} type="date" value={form.invoice_date} onChange={e => setForm(f=>({...f,invoice_date:e.target.value}))} />
-          </div>
+          <PurchaseHeader
+            form={form}
+            onChange={(k, v) => setForm(f => ({ ...f, [k]: v }))}
+            suppliers={suppliers}
+            onNewSupplier={() => setShowSupplier(true)}
+            tpRelevant={hasLiquorLines || entryType === 'bar'}
+            t={t}
+          />
 
-          {/* TP / Inward details */}
-          <div className="border border-gray-200 rounded-xl p-3 space-y-3">
-            <div className="text-xs font-bold text-gray-500 uppercase tracking-wider">TP / Inward Details</div>
-            <div className="grid grid-cols-4 gap-3">
-              <Input label="Manual TP No" placeholder="Manual TP" value={form.manual_tp_no} onChange={e => setForm(f=>({...f,manual_tp_no:e.target.value}))} />
-              <Input label="Received Date" type="date" value={form.received_date} onChange={e => setForm(f=>({...f,received_date:e.target.value}))} />
-              <Input label="Inward No" placeholder="Inward #" value={form.inward_no} onChange={e => setForm(f=>({...f,inward_no:e.target.value}))} />
-              <Input label="Inward Date" type="date" value={form.inward_date} onChange={e => setForm(f=>({...f,inward_date:e.target.value}))} />
-            </div>
-            <div className="grid grid-cols-4 gap-3">
-              <Input label="Paid Amount (₹)" type="number" min="0" step="0.01" value={form.paid_amount} onChange={e => setForm(f=>({...f,paid_amount:e.target.value}))} />
-              <Input label="Discount (₹)" type="number" min="0" step="0.01" value={form.discount_amount} onChange={e => setForm(f=>({...f,discount_amount:e.target.value}))} />
-              <Input label="TCS %" type="number" min="0" step="0.01" value={form.tcs_percent} onChange={e => setForm(f=>({...f,tcs_percent:e.target.value}))} />
-              <Input label="Extra Charges (₹)" type="number" min="0" step="0.01" value={form.extra_charges} onChange={e => setForm(f=>({...f,extra_charges:e.target.value}))} />
-            </div>
-          </div>
-
-          {/* Transporter block */}
-          <details className="border border-gray-200 rounded-xl p-3">
-            <summary className="text-xs font-bold text-gray-500 uppercase tracking-wider cursor-pointer">Transporter Details (optional)</summary>
-            <div className="grid grid-cols-4 gap-3 mt-3">
+          {/* Transporter — collapsed by default, chevron toggle, 2-col grid. */}
+          <details className="group rounded-xl border border-gray-200 bg-white">
+            <summary className="flex items-center gap-2 px-4 py-2.5 cursor-pointer select-none list-none">
+              <ChevronRight className="w-4 h-4 text-gray-400 transition-transform group-open:rotate-90" />
+              <span className="text-xs font-bold text-gray-600 uppercase tracking-wider">Transporter Details</span>
+              <span className="text-[11px] text-gray-400 font-normal">Optional</span>
+            </summary>
+            <div className="grid grid-cols-2 gap-4 px-4 pb-4 pt-1 border-t border-gray-100">
               <Input label="Transporter Name" value={form.transporter_name} onChange={e => setForm(f=>({...f,transporter_name:e.target.value}))} />
               <Input label="Vehicle No" value={form.vehicle_no} onChange={e => setForm(f=>({...f,vehicle_no:e.target.value}))} />
               <Input label="Driver Name" value={form.driver_name} onChange={e => setForm(f=>({...f,driver_name:e.target.value}))} />
@@ -289,54 +381,28 @@ export function Purchases() {
             </div>
           </details>
 
-          {/* Line items */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-xs font-bold text-gray-700 uppercase tracking-wider">{t('purchases.purchaseItems')}</label>
-              <button onClick={() => setLines(p=>[...p,{inventory_item_id:'',item_name:'',quantity:'1',unit:t('inventory.unitBottles'),rate:'',tax_percent:'0',total_amount:0}])} className="text-xs font-semibold text-amber-600 hover:text-amber-700">+ {t('purchases.addLine')}</button>
-            </div>
-            <div className="border border-gray-200 rounded-xl overflow-hidden">
-              <div className="grid grid-cols-12 gap-0 bg-gray-50 px-3 py-2 text-xs font-bold text-gray-500 uppercase tracking-wider">
-                <div className="col-span-4">{t('purchases.item')}</div><div className="col-span-2">{t('purchases.qty')}</div><div className="col-span-2">{t('purchases.unit')}</div><div className="col-span-2">{t('purchases.rate')}</div><div className="col-span-1">{t('purchases.tax')}</div><div className="col-span-1">{t('purchases.total')}</div>
-              </div>
-              {lines.map((line, i) => (
-                <div key={i} className="grid grid-cols-12 gap-2 px-3 py-2.5 border-t border-gray-100 items-center">
-                  <div className="col-span-4">
-                    <select className="w-full text-xs bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 focus:border-amber-500 outline-none" value={line.inventory_item_id} onChange={e => pickInvItem(i, e.target.value)}>
-                      <option value="">{t('purchases.selectTypeItem')}…</option>
-                      <optgroup label="🍶 Bar / Liquor">
-                        {inventoryItems.filter(i => i.is_liquor).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-                      </optgroup>
-                      <optgroup label="🥬 Kitchen / Food">
-                        {inventoryItems.filter(i => !i.is_liquor).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-                      </optgroup>
-                    </select>
-                    {!line.inventory_item_id && <input className="w-full mt-1 text-xs bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 focus:border-amber-500 outline-none" placeholder={t('purchases.orTypeItemName')} value={line.item_name} onChange={e => setLine(i,'item_name',e.target.value)} />}
-                  </div>
-                  <div className="col-span-2"><input type="number" min="0" className="w-full text-xs bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 focus:border-amber-500 outline-none" placeholder={t('purchases.qtyPlaceholder')} value={line.quantity} onChange={e => setLine(i,'quantity',e.target.value)} /></div>
-                  <div className="col-span-2"><input className="w-full text-xs bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 focus:border-amber-500 outline-none" value={line.unit} onChange={e => setLine(i,'unit',e.target.value)} /></div>
-                  <div className="col-span-2"><input type="number" min="0" className="w-full text-xs bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 focus:border-amber-500 outline-none" placeholder={t('purchases.ratePlaceholder')} value={line.rate} onChange={e => setLine(i,'rate',e.target.value)} /></div>
-                  <div className="col-span-1"><input type="number" min="0" max="100" className="w-full text-xs bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 focus:border-amber-500 outline-none" value={line.tax_percent} onChange={e => setLine(i,'tax_percent',e.target.value)} /></div>
-                  <div className="col-span-1 flex items-center justify-between">
-                    <span className="text-xs font-bold text-gray-900">{currency}{(line.total_amount||0).toFixed(0)}</span>
-                    {lines.length > 1 && <button onClick={() => setLines(p=>p.filter((_,j)=>j!==i))} className="text-gray-300 hover:text-red-500 ml-1"><Trash2 className="w-3 h-3" /></button>}
-                  </div>
-                  <div className="col-span-12 grid grid-cols-5 gap-2">
-                    <input className="text-xs bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 focus:border-amber-500 outline-none" placeholder="Line TP No" value={line.tp_no || ''} onChange={e => setLine(i,'tp_no',e.target.value)} />
-                    <input type="number" min="0" className="text-xs bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 focus:border-amber-500 outline-none" placeholder="Qty (Cases)" value={line.qty_cases || ''} onChange={e => setLine(i,'qty_cases',e.target.value)} />
-                    <input className="text-xs bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 focus:border-amber-500 outline-none" placeholder="Batch No" value={line.batch_no || ''} onChange={e => setLine(i,'batch_no',e.target.value)} />
-                    <input className="text-xs bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 focus:border-amber-500 outline-none" placeholder="Mfg Month" value={line.mfg_month || ''} onChange={e => setLine(i,'mfg_month',e.target.value)} />
-                    <input type="number" min="0" className="text-xs bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 focus:border-amber-500 outline-none" placeholder="MRP" value={line.mrp || ''} onChange={e => setLine(i,'mrp',e.target.value)} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          <PurchaseStockEntry
+            entryType={entryType}
+            onTypeChange={onTypeChange}
+            entryCategory={entryCategory}
+            onCategoryChange={onCategoryChange}
+            categories={entryCategories}
+            items={categoryItems}
+            entry={entry}
+            onChange={onEntryChange}
+            onAdd={addLine}
+            currency={currency}
+            t={t}
+          />
+
+          <PurchaseItemsGrid lines={lines} onEdit={editLine} onRemove={removeLine} currency={currency} t={t} />
+
+          <PurchaseSummary subtotal={subtotal} taxAmount={taxAmount} form={form} onChange={(k, v) => setForm(f => ({ ...f, [k]: v }))} currency={currency} />
         </div>
       </Modal>
 
       {/* Add Supplier */}
-      <Modal isOpen={showSupplier} onClose={() => setShowSupplier(false)} title={t('purchases.addSupplier')} size="sm"
+      <Modal isOpen={showSupplier} onClose={() => setShowSupplier(false)} onEnter={handleAddSupplier} title={t('purchases.addSupplier')} size="sm"
         footer={<><Button variant="secondary" onClick={() => setShowSupplier(false)}>{t('common.cancel')}</Button><Button onClick={handleAddSupplier}>{t('purchases.addSupplier')}</Button></>}
       >
         <div className="space-y-3">

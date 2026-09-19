@@ -2,8 +2,8 @@ import React, { useEffect, useRef } from 'react'
 import { X } from 'lucide-react'
 import { useT } from '../hooks/useT'
 
-export function Modal({ isOpen, onClose, title, children, footer, size = 'md', className = '' }) {
-  const sizes = { sm: 'max-w-sm', md: 'max-w-md', lg: 'max-w-lg', xl: 'max-w-xl', '2xl': 'max-w-2xl', '3xl': 'max-w-3xl' }
+export function Modal({ isOpen, onClose, title, children, footer, size = 'md', className = '', onEnter }) {
+  const sizes = { sm: 'max-w-sm', md: 'max-w-md', lg: 'max-w-lg', xl: 'max-w-xl', '2xl': 'max-w-2xl', '3xl': 'max-w-3xl', '5xl': 'max-w-5xl' }
   const dialogRef = useRef(null)
 
   useEffect(() => {
@@ -22,6 +22,15 @@ export function Modal({ isOpen, onClose, title, children, footer, size = 'md', c
   }, [isOpen])
 
   const handleKeyDown = (e) => {
+    // Enter in a text-like field → save (opt-in via onEnter). Skip textarea/select/
+    // button/checkbox/radio so those keep their native Enter behavior.
+    if (e.key === 'Enter' && onEnter) {
+      const tag = (e.target?.tagName || '').toLowerCase()
+      const type = (e.target?.type || '').toLowerCase()
+      if (tag === 'input' && !['checkbox', 'radio', 'button', 'submit', 'file'].includes(type)) {
+        e.preventDefault(); onEnter(); return
+      }
+    }
     if (e.key !== 'Tab' || !dialogRef.current) return
     const focusable = Array.from(dialogRef.current.querySelectorAll(
       'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])'

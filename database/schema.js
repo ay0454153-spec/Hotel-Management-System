@@ -55,6 +55,14 @@ CREATE TABLE IF NOT EXISTS tables (
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
+CREATE TABLE IF NOT EXISTS customer_groups (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  updated_at TEXT DEFAULT NULL
+);
+
 CREATE TABLE IF NOT EXISTS customers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -64,9 +72,12 @@ CREATE TABLE IF NOT EXISTS customers (
   permit_number TEXT DEFAULT NULL,
   notes TEXT DEFAULT '',
   is_active INTEGER NOT NULL DEFAULT 1,
+  group_id INTEGER DEFAULT NULL REFERENCES customer_groups(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   updated_at TEXT DEFAULT NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_customers_group ON customers(group_id);
 
 CREATE TABLE IF NOT EXISTS orders (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

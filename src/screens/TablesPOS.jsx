@@ -12,6 +12,10 @@ import { useToast } from '../components/Toast'
 import { useT } from '../hooks/useT'
 import { formatDistanceToNow, parseISO } from 'date-fns'
 import { normalizeIndianPhone, buildBillShareText, waMeUrl, smsUrl } from '../utils/billShare'
+import {
+  _cartsByTable, _cartStartTime, _sentQtyByCart,
+  getActiveCartTables, setActiveCartTables as setActiveCartTablesRegistry, _billedToastShown,
+} from '../store/posCartRegistry'
 
 function fmtPrice(n, sym = '₹') { return `${sym}${Number(n || 0).toFixed(2)}` }
 
@@ -55,12 +59,8 @@ const normalizeLiquorFamily = (value) => {
   return 'Other'
 }
 
-// Module-level persistence for cart state
-let _cartsByTable = {}
-let _cartStartTime = {}
-// Quantities already sent to kitchen/bar per cart key — used to send only deltas
-let _sentQtyByCart = {}
-let _activeCartTables = new Set()
+// Cart state persistence lives in src/store/posCartRegistry.js — shared
+// across TablesScreen and PosScreen so carts survive navigation.
 
 const TABLE_STATUS_COLORS = {
   available: 'bg-white border-2 border-gray-200',
@@ -118,7 +118,7 @@ export function TablesPOS() {
   const [preparableMap, setPreparableMap] = useState({})
   const [selectedTable, setSelectedTable] = useState(null)
   const [activeCat, setActiveCat] = useState('all')
-  const [activeCartTables, setActiveCartTables] = useState(new Set(_activeCartTables))
+  const [activeCartTables, setActiveCartTables] = useState(new Set(getActiveCartTables()))
   const [search, setSearch] = useState('')
   const [activeLiquorFamily, setActiveLiquorFamily] = useState('all')
   const [discountType, setDiscountType] = useState('none')
@@ -225,7 +225,7 @@ export function TablesPOS() {
   const updateActiveCartTables = (updater) => {
     setActiveCartTables(prev => {
       const next = typeof updater === 'function' ? updater(prev) : updater
-      _activeCartTables = next
+      setActiveCartTablesRegistry(next)
       return next
     })
   }
@@ -256,7 +256,7 @@ export function TablesPOS() {
   const scannerStateRef = useRef({})
   const hydratingOrderRef = useRef(false)
   const creatingOrderRef = useRef(false)
-  const billedToastShownRef = useRef(new Set())
+  const billedToastShownRef = useRef(_billedToastShown)
 
   // TopBar state variables
   const [time, setTime] = useState(new Date())

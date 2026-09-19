@@ -31,8 +31,11 @@ function registerOrdersHandlers() {
         }
       }
 
-      // Check if table already has an active order
-      if (table_id) {
+      // Check if table already has an active order. The single-order guard
+      // stays the default — only an explicit '+ New Order' intent
+      // (allow_additional) may create a second independent order on an
+      // occupied table. Accidental table opens remain protected.
+      if (table_id && !data?.allow_additional) {
         const activeStmt = db.prepare(`
           SELECT id FROM orders
           WHERE table_id = ? AND status IN ('open', 'held', 'billed')
@@ -392,6 +395,49 @@ function registerOrdersHandlers() {
       saveDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // All active orders on a table (open/held/billed) with their bill and
+  // derived payment state — powers the multi-bill/order picker. Each row is
+  // independent; the caller chooses which to open. Returns [] when none.
+  ipcMain.handle('orders:getTableOrders', (_, tableId) => {
+    const db = getDb();
+    try {
+      const stmt = db.prepare(`
+        SELECT o.id as order_id, o.status as order_status, o.order_type,
+          o.customer_name, o.created_at,
+          b.id as bill_id, b.bill_number, b.grand_total, b.paid_at,
+          b.payment_method, b.khata_status, b.is_voided,
+          COALESCE((SELECT SUM(p.amount) FROM payments p
+                    WHERE p.bill_id = b.id AND p.status = 'completed'), 0) as paid_amount,
+          (SELECT COALESCE(SUM(oi.quantity * oi.unit_price), 0)
+             FROM order_items oi WHERE oi.order_id = o.id) as order_total
+        FROM orders o
+        LEFT JOIN bills b ON b.order_id = o.id AND b.is_voided = 0
+        WHERE o.table_id = ?
+          AND o.status IN ('open','held','billed')
+        ORDER BY o.created_at DESC
+      `);
+      stmt.bind([tableId]);
+      const orders = [];
+      while (stmt.step()) {
+        const row = stmt.getAsObject();
+        if (row.bill_id) {
+          const paid = Number(row.paid_amount || 0);
+          const total = Number(row.grand_total || 0);
+          row.remaining = Math.max(0, total - paid);
+          row.payment_state = paid >= total - 0.001 ? 'paid' : paid > 0 ? 'partially_paid' : 'unpaid';
+        } else {
+          row.remaining = null;
+          row.payment_state = null;
+        }
+        orders.push(row);
+      }
+      stmt.free();
+      return orders;
+    } catch (e) {
+      return [];
+    }
   });
 
   ipcMain.handle('orders:getHeld', () => {

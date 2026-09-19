@@ -194,12 +194,12 @@ class RecipeService extends BaseService {
   // Validates ALL ingredient stock first, then consumes each via
   // StockService.consumeFromStore inside one transaction. Any failure
   // rolls back everything — never a partial recipe.
-  consumeForMenuItem(menuItemId, servings = 1, { referenceType = 'recipe', referenceId = null, billItemId = null, orderItemId = null } = {}) {
+  consumeForMenuItem(menuItemId, servings = 1, { referenceType = 'recipe', referenceId = null, billItemId = null, orderItemId = null, allowNegative = false } = {}) {
     const check = this.checkAvailability(menuItemId, servings);
     if (!check.has_recipe) {
       throw new Error(`No active recipe for menu item ${menuItemId}`);
     }
-    if (!check.ok) {
+    if (!check.ok && !allowNegative) {
       const names = check.shortfalls.map(s => `${s.name} (need ${s.required}, have ${s.available}${s.unit_mismatch ? ', unit mismatch' : ''})`).join('; ');
       throw new Error(`Insufficient stock for recipe: ${names}`);
     }
@@ -213,6 +213,7 @@ class RecipeService extends BaseService {
           referenceId,
           orderItemId,
           billItemId,
+          allowNegative,
         });
         movements.push(r);
       }

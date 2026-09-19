@@ -1,108 +1,264 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { BookOpen, CheckCircle2, ChevronDown, ChevronUp, RefreshCw, Search, X, Clock, AlertTriangle, User, Calendar, Receipt } from 'lucide-react'
+import { RefreshCw, Search, X, UserPlus, Layers, CheckCircle2 } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
+import { EmptyState } from '../components/EmptyState'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { useToast } from '../components/Toast'
-import { formatDistanceToNow, parseISO, differenceInDays, isValid } from 'date-fns'
+import { waMeUrl, smsUrl, buildKhataShareText, buildKhataReminderText } from '../utils/billShare'
+import { KhataSummary } from '../components/khata/KhataSummary'
+import { KhataGroupFilters } from '../components/khata/KhataGroupFilters'
+import { KhataCustomerTable } from '../components/khata/KhataCustomerTable'
+import { KhataCustomerDetail } from '../components/khata/KhataCustomerDetail'
+import { KhataGroupManager } from '../components/khata/KhataGroupManager'
+import { KhataCustomerModal } from '../components/khata/KhataCustomerModal'
+import { KhataReminderModal } from '../components/khata/KhataReminderModal'
 
-function safeDate(value) {
-  if (!value) return null
-  const d = parseISO(value)
-  return isValid(d) ? d : null
-}
-import { EmptyState } from '../components/EmptyState'
-
-function fmtPrice(n, sym = '₹') { return `${sym}${Number(n || 0).toFixed(2)}` }
-
-function getAgingColor(days) {
-  if (days > 30) return 'text-red-600 bg-red-50 border-red-200'
-  if (days > 7) return 'text-amber-600 bg-amber-50 border-amber-200'
-  return 'text-emerald-600 bg-emerald-50 border-emerald-200'
-}
-
-function getAgingLabel(days) {
-  if (days > 30) return 'Overdue'
-  if (days > 7) return 'Pending'
-  return 'Recent'
-}
+const MANAGE_ROLES = ['owner', 'manager']
 
 export function Khata() {
   const navigate = useNavigate()
   const toast = useToast()
   const { user } = useAuthStore()
   const currency = useSettingsStore(s => s.currency())
-  
+  const restaurantName = useSettingsStore(s => s.restaurantName())
+  const canManage = MANAGE_ROLES.includes(user?.role)
+
   const [data, setData] = useState(null)
+  const [groups, setGroups] = useState([])
+  const [customers, setCustomers] = useState([])
   const [loading, setLoading] = useState(true)
-  const [selectedCustomer, setSelectedCustomer] = useState(null)
-  const [customerFilter, setCustomerFilter] = useState('')
-  const [collectingBill, setCollectingBill] = useState(null)
-  const [partialAmount, setPartialAmount] = useState('')
-  const [showRecentlyCollected, setShowRecentlyCollected] = useState(false)
+  const [search, setSearch] = useState('')
+  const [selectedGroup, setSelectedGroup] = useState('all')
   const [lastUpdated, setLastUpdated] = useState(null)
 
-  const load = async () => {
+  // Modals / panels
+  const [detailCustomer, setDetailCustomer] = useState(null)
+  const [detailHistory, setDetailHistory] = useState(null)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [customerModal, setCustomerModal] = useState({ open: false, customer: null })
+  const [groupManagerOpen, setGroupManagerOpen] = useState(false)
+  const [reminderCustomer, setReminderCustomer] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [collecting, setCollecting] = useState(false)
+
+  const load = useCallback(async () => {
     setLoading(true)
     try {
-      const d = await window.api.billing.getKhataSummary()
-      // Log only aggregate counts — never customer names/phones (PII).
-      console.log('Khata load:', { customers: d?.byCustomer?.length || 0, pending: d?.pendingCount || 0 })
-      setData(d)
+      const [summary, groupList, customerList] = await Promise.all([
+        window.api.billing.getKhataSummary(),
+        window.api.customerGroups?.list?.() ?? [],
+        window.api.customers.list(),
+      ])
+      setData(summary)
+      setGroups(Array.isArray(groupList) ? groupList : [])
+      setCustomers(Array.isArray(customerList) ? customerList : [])
       setLastUpdated(new Date())
     } catch (e) {
       console.error('Khata load error:', e)
       toast.error('Failed to load: ' + e.message)
     }
     setLoading(false)
-  }
-
-  useEffect(() => { load() }, [])
-
-  // Auto-refresh when window gains focus
-  useEffect(() => {
-    const handleFocus = () => {
-      load()
-    }
-
-    window.addEventListener('focus', handleFocus)
-    return () => window.removeEventListener('focus', handleFocus)
   }, [])
 
-  const handleCollect = async (billId, method) => {
+  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    const onFocus = () => load()
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [load])
+
+  // ---- Merge: all active customers + khata overlay + legacy unlinked ----
+  const rows = useMemo(() => {
+    const byCustomer = data?.byCustomer || []
+    const khataById = new Map(byCustomer.filter(c => c.linked && c.customer_id != null).map(c => [c.customer_id, c]))
+    const merged = customers
+      .filter(c => c.is_active !== 0)
+      .map(c => {
+        const k = khataById.get(c.id)
+        return {
+          id: c.id,
+          customer: c.name,
+          name: c.name,
+          phone: c.phone || '',
+          address: c.address || '',
+          group_id: c.group_id ?? null,
+          group_name: c.group_name || null,
+          permit_holder: c.permit_holder,
+          permit_number: c.permit_number,
+          notes: c.notes,
+          is_active: c.is_active,
+          bill_count: k?.bill_count || 0,
+          total_amount: k?.total_amount || 0,
+          oldest_bill: k?.oldest_bill || null,
+          bills: k?.bills || [],
+          linked: true,
+          legacy: false,
+        }
+      })
+    // Legacy unlinked khata entries — no customer_id, never auto-assigned.
+    const legacy = byCustomer.filter(c => !c.linked).map(c => ({
+      id: null,
+      customer: c.customer,
+      name: c.customer,
+      phone: c.phone || '',
+      address: '',
+      group_id: null,
+      group_name: null,
+      bill_count: c.bill_count,
+      total_amount: c.total_amount,
+      oldest_bill: c.oldest_bill,
+      bills: c.bills || [],
+      linked: false,
+      legacy: true,
+    }))
+    return [...merged, ...legacy]
+  }, [data, customers])
+
+  // ---- Group stats (derived — never stored) ----
+  const groupStats = useMemo(() => {
+    const stats = {}
+    for (const r of rows) {
+      if (r.group_id == null) continue
+      if (!stats[r.group_id]) stats[r.group_id] = { outstanding: 0, openBills: 0, withDue: 0 }
+      stats[r.group_id].outstanding += Number(r.total_amount || 0)
+      stats[r.group_id].openBills += Number(r.bill_count || 0)
+      if (Number(r.total_amount) > 0) stats[r.group_id].withDue += 1
+    }
+    return stats
+  }, [rows])
+
+  const activeGroups = useMemo(() => groups.filter(g => g.is_active), [groups])
+
+  // ---- Filtering ----
+  const filteredRows = useMemo(() => {
+    const q = search.toLowerCase().trim()
+    return rows.filter(r => {
+      if (selectedGroup !== 'all' && r.group_id !== selectedGroup) return false
+      if (!q) return true
+      return (r.customer || '').toLowerCase().includes(q)
+        || (r.phone || '').includes(q)
+        || (r.group_name || '').toLowerCase().includes(q)
+    })
+  }, [rows, selectedGroup, search])
+
+  // ---- KPIs ----
+  const customersWithDue = useMemo(() => rows.filter(r => Number(r.total_amount) > 0).length, [rows])
+  const selectedGroupObj = selectedGroup === 'all' ? null : groups.find(g => g.id === selectedGroup)
+
+  // ---- Detail modal ----
+  const openDetail = async (r) => {
+    if (r.legacy || !r.id) {
+      // Legacy unlinked — no customer record; show its khata bills only.
+      setDetailCustomer(r)
+      setDetailHistory((r.bills || []).map(b => ({ ...b, collected: b.collected ?? 0 })))
+      return
+    }
+    setDetailCustomer(r)
+    setHistoryLoading(true)
     try {
-      const amount = partialAmount ? parseFloat(partialAmount) : null
+      const res = await window.api.customers.history(r.id)
+      setDetailHistory(Array.isArray(res) ? res : (res?.bills || []))
+    } catch { setDetailHistory([]) }
+    finally { setHistoryLoading(false) }
+  }
+
+  // ---- Collect ----
+  const handleCollect = async (billId, method, amount) => {
+    setCollecting(true)
+    try {
       const res = await window.api.billing.collectKhata(billId, user?.id, method, amount)
       if (res.success) {
-        const name = selectedGroup?.customer || 'customer'
-        toast.success(`₹${amount != null ? amount : (res.collected ?? 0)} collected from ${name}`)
-        setCollectingBill(null)
-        setPartialAmount('')
+        toast.success(`₹${amount != null ? amount : (res.collected ?? 0)} collected`)
         await load()
+        if (detailCustomer?.id) {
+          const res2 = await window.api.customers.history(detailCustomer.id)
+          setDetailHistory(Array.isArray(res2) ? res2 : (res2?.bills || []))
+        }
       } else {
         toast.error(res.error || 'Failed to collect payment')
       }
     } catch (e) {
       toast.error('Failed to collect payment')
     }
+    setCollecting(false)
   }
 
-  // Stable group key: customer_id when linked, else the normalized legacy name.
-  const groupKey = (c) => (c.customer_id != null ? `id:${c.customer_id}` : `name:${(c.customer || 'Unknown').toLowerCase().trim()}`)
+  // ---- Customer save (add/edit) ----
+  const handleSaveCustomer = async (form) => {
+    setSaving(true)
+    try {
+      const isEdit = !!customerModal.customer?.id
+      const res = isEdit
+        ? await window.api.customers.update(customerModal.customer.id, form)
+        : await window.api.customers.create(form)
+      if (res.success) {
+        toast.success(isEdit ? 'Customer updated' : 'Customer added')
+        setCustomerModal({ open: false, customer: null })
+        await load()
+      } else {
+        toast.error(res.error || 'Failed to save customer')
+      }
+    } catch (e) {
+      toast.error('Failed to save customer')
+    }
+    setSaving(false)
+  }
 
-  const filteredCustomers = data?.byCustomer?.filter(c => {
-    const matchesSelection = !selectedCustomer || groupKey(c) === selectedCustomer
-    const q = customerFilter.toLowerCase().trim()
-    const matchesFilter = !q || (c.customer || '').toLowerCase().includes(q) || (c.phone || '').includes(q)
-    return matchesSelection && matchesFilter
-  }) || []
+  // ---- Group ops ----
+  const handleCreateGroup = async (name) => {
+    const res = await window.api.customerGroups.create({ name })
+    if (res.success) { toast.success('Group created'); await load() }
+    else toast.error(res.error || 'Failed to create group')
+  }
+  const handleRenameGroup = async (id, name) => {
+    const res = await window.api.customerGroups.update(id, { name })
+    if (res.success) { toast.success('Group updated'); await load() }
+    else toast.error(res.error || 'Failed to update group')
+  }
+  const handleSetGroupActive = async (id, active) => {
+    const res = active
+      ? await window.api.customerGroups.reactivate(id)
+      : await window.api.customerGroups.deactivate(id)
+    if (res.success) { toast.success(active ? 'Group reactivated' : 'Group deactivated'); await load() }
+    else toast.error(res.error || 'Failed to update group')
+  }
 
-  const totalBillCount = filteredCustomers.reduce((sum, c) => sum + (c.bills?.length || 0), 0)
-  const selectedGroup = data?.byCustomer?.find(c => groupKey(c) === selectedCustomer) || null
+  // ---- Share helpers ----
+  const pendingBillsFor = (r) => (r.bills || []).filter(b => b.khata_status === 'pending')
+  const shareText = (r) => buildKhataShareText({
+    restaurantName,
+    customerName: r.customer || r.name,
+    groupName: r.group_name,
+    bills: pendingBillsFor(r),
+    totalOutstanding: r.total_amount,
+  })
+  const reminderText = (r) => buildKhataReminderText({
+    restaurantName,
+    customerName: r.customer || r.name,
+    groupName: r.group_name,
+    totalOutstanding: r.total_amount,
+  })
+  const openExternal = async (url, errMsg) => {
+    if (!url) { toast.error(errMsg || 'Customer phone number is not available.'); return }
+    const res = await window.api.app?.openExternal?.(url)
+    if (res && res.success === false) toast.error(res.error || 'Could not open')
+  }
+  const handleWhatsApp = (r) => openExternal(waMeUrl(r.phone, shareText(r)), 'Customer phone number is not available.')
+  const handleSms = (r) => openExternal(smsUrl(r.phone, shareText(r)), 'Customer phone number is not available.')
+  const handleReminderWhatsApp = (r) => openExternal(waMeUrl(r.phone, reminderText(r)), 'Customer phone number is not available.')
+  const handleReminderSms = (r) => openExternal(smsUrl(r.phone, reminderText(r)), 'Customer phone number is not available.')
+  const handlePdf = async (r) => {
+    if (!r.id) { toast.error('PDF statement is only available for saved customers'); return }
+    const res = await window.api.billing.khataStatementToPDF(r.id)
+    if (res?.success) toast.success('Statement saved')
+    else if (!res?.cancelled) toast.error(res?.error || 'Failed to generate statement')
+  }
 
-  if (loading) {
+  // ---- Render ----
+  if (loading && !data) {
     return (
       <div className="flex-1 flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
@@ -113,358 +269,144 @@ export function Khata() {
     )
   }
 
-  if (!data || (data.pendingCount === 0 && !showRecentlyCollected)) {
-    return (
-      <div className="flex flex-col h-full overflow-hidden">
-        <TopBar
-        title="Khata"
-        subtitle="Credit management"
-        actions={
-          <div className="flex items-center gap-3">
-            {lastUpdated && (
-              <span className="text-xs text-gray-500">
-                Updated {formatDistanceToNow(lastUpdated, { addSuffix: true })}
-              </span>
-            )}
-            <Button
-              variant={showRecentlyCollected ? "primary" : "secondary"}
-              size="sm"
-              icon={showRecentlyCollected ? BookOpen : CheckCircle2}
-              onClick={() => setShowRecentlyCollected(!showRecentlyCollected)}
-            >
-              {showRecentlyCollected ? 'Show Pending' : 'Show Collected'}
-            </Button>
-            <Button variant="primary" size="sm" icon={RefreshCw} onClick={load}>Refresh</Button>
-          </div>
-        }
-      />
-        <div className="flex-1 flex items-center justify-center">
-          <EmptyState icon={CheckCircle2} title="No pending khata" subtitle="All bills have been collected" />
-        </div>
-      </div>
-    )
-  }
+  const empty = rows.length === 0
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <TopBar
         title="Khata"
-        subtitle="Credit management"
+        subtitle="Customer Credit & Collections"
         actions={
-          <div className="flex items-center gap-3">
-            {lastUpdated && (
-              <span className="text-xs text-gray-500">
-                Updated {formatDistanceToNow(lastUpdated, { addSuffix: true })}
-              </span>
-            )}
-            <Button
-              variant={showRecentlyCollected ? "primary" : "secondary"}
-              size="sm"
-              icon={showRecentlyCollected ? BookOpen : CheckCircle2}
-              onClick={() => setShowRecentlyCollected(!showRecentlyCollected)}
-            >
-              {showRecentlyCollected ? 'Show Pending' : 'Show Collected'}
-            </Button>
-            <Button variant="primary" size="sm" icon={RefreshCw} onClick={load}>Refresh</Button>
+          <div className="flex items-center gap-2">
+            {lastUpdated && <span className="text-xs text-gray-400 mr-1">Updated {lastUpdated.toLocaleTimeString()}</span>}
+            <Button size="sm" variant="secondary" icon={UserPlus} onClick={() => setCustomerModal({ open: true, customer: null })}>Add Customer</Button>
+            {canManage && <Button size="sm" variant="secondary" icon={Layers} onClick={() => setGroupManagerOpen(true)}>Groups</Button>}
+            <Button size="sm" icon={RefreshCw} onClick={load}>Refresh</Button>
           </div>
         }
       />
 
-      <div className="flex-1 flex overflow-hidden">
-        {!showRecentlyCollected ? (
-          <>
-            {/* LEFT: Customer summary (40%) */}
-            <div className="w-2/5 border-r border-gray-200 overflow-y-auto p-6 bg-gray-50">
-              <div className="mb-6 p-4 bg-gradient-to-br from-amber-500 to-orange-600 rounded-xl text-white shadow-lg">
-                <div className="flex items-center gap-2 mb-2">
-                  <BookOpen className="w-5 h-5" />
-                  <span className="text-sm font-medium opacity-90">Total Outstanding</span>
-                </div>
-                <div className="text-4xl font-extrabold">{fmtPrice(data.totalPending, currency)}</div>
-                <div className="text-sm opacity-80 mt-1">{data.pendingCount} pending bill{data.pendingCount !== 1 ? 's' : ''}</div>
-              </div>
+      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <KhataSummary
+          totalOutstanding={data?.totalPending || 0}
+          openBills={data?.pendingCount || 0}
+          customersWithDue={customersWithDue}
+          groupCount={activeGroups.length}
+          currency={currency}
+        />
 
-              <div className="mb-4">
-                <div className="relative">
-                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                  <input
-                    type="text"
-                    value={customerFilter}
-                    onChange={e => setCustomerFilter(e.target.value)}
-                    placeholder="Search customers..."
-                    className="w-full pl-10 pr-10 py-2.5 rounded-lg border border-gray-200 bg-white text-sm outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-100"
-                  />
-                  {customerFilter && (
-                    <button
-                      onClick={() => setCustomerFilter('')}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
+        {/* Search + group filters */}
+        <div className="flex flex-col gap-3">
+          <div className="relative max-w-md">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input
+              type="text" value={search} onChange={e => setSearch(e.target.value)}
+              placeholder="Search customer / phone / group..."
+              className="w-full pl-9 pr-8 py-2 text-sm rounded-lg border border-gray-200 bg-white outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-100"
+            />
+            {search && (
+              <button onClick={() => setSearch('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+          <KhataGroupFilters
+            groups={activeGroups}
+            selected={selectedGroup}
+            onSelect={setSelectedGroup}
+            totalCount={rows.length}
+          />
+        </div>
 
-              <div className="space-y-2">
-                <button
-                  onClick={() => setSelectedCustomer(null)}
-                  className={`w-full text-left px-4 py-3 rounded-lg transition-all border-2 ${!selectedCustomer ? 'bg-amber-500 border-amber-500 text-white shadow-md' : 'bg-white border-gray-200 hover:border-amber-300 hover:bg-amber-50'}`}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <User className="w-4 h-4" />
-                      <span className="font-semibold">All Customers</span>
-                    </div>
-                    <div className="text-sm font-bold">{fmtPrice(data.totalPending, currency)}</div>
-                  </div>
-                  <div className="text-sm opacity-80 mt-1">{data.pendingCount} bill{data.pendingCount !== 1 ? 's' : ''}</div>
-                </button>
-
-                {filteredCustomers.map((c) => {
-                  const oldestDate = safeDate(c.oldest_bill)
-                  const days = oldestDate ? differenceInDays(new Date(), oldestDate) : 0
-                  const agingColor = getAgingColor(days)
-                  const agingLabel = getAgingLabel(days)
-                  const key = groupKey(c)
-                  return (
-                    <button
-                      key={key}
-                      onClick={() => setSelectedCustomer(key)}
-                      className={`w-full text-left px-4 py-3 rounded-lg transition-all border-2 ${selectedCustomer === key ? 'bg-amber-500 border-amber-500 text-white shadow-md' : 'bg-white border-gray-200 hover:border-amber-300 hover:bg-amber-50'}`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <User className="w-4 h-4" />
-                          <span className="font-semibold">{c.customer}</span>
-                        </div>
-                        <div className="text-sm font-bold">{fmtPrice(c.total_amount, currency)}</div>
-                      </div>
-                      {c.phone && <div className="text-xs opacity-80 mt-0.5">{c.phone}</div>}
-                      <div className="flex items-center justify-between mt-1">
-                        <div className="text-sm opacity-80">{c.bill_count} bill{c.bill_count !== 1 ? 's' : ''}</div>
-                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${agingColor}`}>
-                          {agingLabel}
-                        </span>
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
+        {/* Selected group summary */}
+        {selectedGroupObj && (
+          <div className="flex items-center justify-between bg-violet-50/60 border border-violet-100 rounded-lg px-4 py-2.5">
+            <div className="flex items-center gap-4">
+              <span className="text-sm font-bold text-violet-800 uppercase tracking-wide">{selectedGroupObj.name}</span>
+              <span className="text-xs text-gray-600">{selectedGroupObj.customer_count ?? 0} customers</span>
+              <span className="text-xs text-gray-600">{groupStats[selectedGroup]?.withDue ?? 0} with outstanding</span>
+              <span className="text-xs font-bold text-amber-600">₹{Number(groupStats[selectedGroup]?.outstanding || 0).toLocaleString('en-IN')} outstanding</span>
+              <span className="text-xs text-gray-600">{groupStats[selectedGroup]?.openBills ?? 0} open bills</span>
             </div>
-
-            {/* RIGHT: Bills list (60%) */}
-            <div className="w-3/5 overflow-y-auto p-6">
-              <div className="mb-4 flex items-center justify-between">
-                <div>
-                  <h2 className="text-lg font-bold text-gray-900">
-                    {selectedGroup ? selectedGroup.customer : 'All Customers'}
-                  </h2>
-                  <p className="text-sm text-gray-500">
-                    {totalBillCount} pending bill{totalBillCount !== 1 ? 's' : ''}
-                    {selectedGroup?.phone ? ` · ${selectedGroup.phone}` : ''}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 text-sm text-gray-500">
-                  <Calendar className="w-4 h-4" />
-                  <span>{new Date().toLocaleDateString()}</span>
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                {filteredCustomers.map(customer => (
-                  <div key={groupKey(customer)}>
-                    {customer.bill_count > 0 && (
-                      <>
-                        {selectedCustomer && (
-                          <div className="text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
-                            <User className="w-4 h-4" />
-                            {customer.customer}
-                          </div>
-                        )}
-                        <div className="space-y-3">
-                          {customer.bills?.filter(b => b.khata_status === 'pending')
-                            .map(bill => {
-                              const billPaidAt = safeDate(bill.paid_at)
-                              const days = billPaidAt ? differenceInDays(new Date(), billPaidAt) : 0
-                              const agingColor = getAgingColor(days)
-                              const agingLabel = getAgingLabel(days)
-                              return (
-                                <div key={bill.id} className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm hover:shadow-md transition-shadow">
-                                  <div className="flex items-start justify-between mb-3">
-                                    <div className="flex-1">
-                                      <div className="flex items-center gap-2 mb-1">
-                                        <Receipt className="w-4 h-4 text-gray-400" />
-                                        <span className="text-xs text-gray-500 font-mono">{bill.bill_number}</span>
-                                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${agingColor}`}>
-                                          {agingLabel}
-                                        </span>
-                                      </div>
-                                      <div className="text-sm text-gray-700 mt-1 flex items-center gap-2">
-                                        {bill.table_number ? (
-                                          <>
-                                            <span className="font-medium">Table {bill.table_number}</span>
-                                          </>
-                                        ) : (
-                                          <span className="font-medium">Takeaway</span>
-                                        )}
-                                      </div>
-                                      <div className="text-xs text-gray-400 mt-1 flex items-center gap-1">
-                                        <Clock className="w-3 h-3" />
-                                        {billPaidAt ? formatDistanceToNow(billPaidAt, { addSuffix: true }) : 'Unknown date'}
-                                      </div>
-                                    </div>
-                                    <div className="text-right ml-4">
-                                      <div className="text-2xl font-bold text-amber-600">{fmtPrice(bill.outstanding, currency)}</div>
-                                      {Number(bill.collected) > 0 && (
-                                        <div className="text-[11px] text-gray-400">of {fmtPrice(bill.grand_total, currency)}</div>
-                                      )}
-                                      {bill.khata_customer_name && (
-                                        <div className="text-xs text-gray-500 mt-1">{bill.khata_customer_name}</div>
-                                      )}
-                                    </div>
-                                  </div>
-
-                                  {collectingBill === bill.id ? (
-                                    <div className="mt-4 pt-4 border-t border-gray-200 bg-gradient-to-r from-emerald-50 to-teal-50 rounded-lg p-4">
-                                      <div className="text-sm font-semibold text-gray-700 mb-3 flex items-center gap-2">
-                                        <AlertTriangle className="w-4 h-4 text-amber-500" />
-                                        Collect Payment
-                                      </div>
-
-                                      {/* Customer info — who you're collecting from */}
-                                      <div className="mb-3 bg-white border border-emerald-200 rounded-lg p-3">
-                                        <div className="flex items-center gap-2 text-sm font-bold text-gray-800">
-                                          <User className="w-4 h-4 text-emerald-600" />
-                                          {customer.customer || bill.khata_customer_name || 'Walk-in customer'}
-                                        </div>
-                                        {(customer.phone || customer.address) && (
-                                          <div className="mt-1.5 ml-6 space-y-0.5">
-                                            {customer.phone && (
-                                              <div className="text-xs text-gray-600 flex items-center gap-1.5">
-                                                <span className="text-gray-400">📞</span>{customer.phone}
-                                              </div>
-                                            )}
-                                            {customer.address && (
-                                              <div className="text-xs text-gray-600 flex items-center gap-1.5">
-                                                <span className="text-gray-400">📍</span>{customer.address}
-                                              </div>
-                                            )}
-                                          </div>
-                                        )}
-                                      </div>
-
-                                      <div className="mb-3">
-                                        <label className="text-xs text-gray-500 mb-1 block">Amount (optional for partial payment)</label>
-                                        <input
-                                          type="number"
-                                          value={partialAmount}
-                                          onChange={e => setPartialAmount(e.target.value)}
-                                          placeholder={`Full amount: ${bill.grand_total.toFixed(2)}`}
-                                          className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
-                                          max={bill.grand_total}
-                                          min={0}
-                                          step={0.01}
-                                        />
-                                        {partialAmount && (
-                                          <div className="text-xs text-gray-500 mt-1">
-                                            Remaining: {fmtPrice(bill.grand_total - parseFloat(partialAmount), currency)}
-                                          </div>
-                                        )}
-                                      </div>
-
-                                      <div className="flex gap-2">
-                                        {['cash', 'upi', 'card'].map(method => (
-                                          <button
-                                            key={method}
-                                            onClick={() => handleCollect(bill.id, method)}
-                                            className="flex-1 py-2 px-4 rounded-lg text-sm font-bold capitalize transition-all bg-white border border-gray-200 hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-700"
-                                          >
-                                            {method}
-                                          </button>
-                                        ))}
-                                      </div>
-                                      <button
-                                        onClick={() => {
-                                          setCollectingBill(null)
-                                          setPartialAmount('')
-                                        }}
-                                        className="mt-3 w-full py-2 text-sm text-gray-500 hover:text-gray-700 font-medium"
-                                      >
-                                        Cancel
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <button
-                                      onClick={() => setCollectingBill(bill.id)}
-                                      className="mt-3 w-full py-2.5 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white text-sm font-bold rounded-lg transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2"
-                                    >
-                                      <BookOpen className="w-4 h-4" />
-                                      Collect Payment
-                                    </button>
-                                  )}
-                                </div>
-                              )
-                            })}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </>
-        ) : (
-          /* Recently Collected View */
-          <div className="w-full overflow-y-auto p-6">
-            <div className="mb-6">
-              <h2 className="text-lg font-bold text-gray-900">Recently Collected</h2>
-              <p className="text-sm text-gray-500">
-                {data.recentlyCollected?.length || 0} collected bill{data.recentlyCollected?.length !== 1 ? 's' : ''}
-              </p>
-            </div>
-
-            {data.recentlyCollected && data.recentlyCollected.length > 0 ? (
-              <div className="space-y-3">
-                {data.recentlyCollected.map(bill => (
-                  <div key={bill.id} className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm">
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2 mb-1">
-                          <Receipt className="w-4 h-4 text-gray-400" />
-                          <span className="text-xs text-gray-500 font-mono">{bill.bill_number}</span>
-                          <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-emerald-100 text-emerald-700">
-                            Collected
-                          </span>
-                        </div>
-                        <div className="text-sm text-gray-700 mt-1">
-                          {bill.khata_customer_name || 'Customer'}
-                        </div>
-                        <div className="text-xs text-gray-500 mt-1">
-                          {bill.collection_method?.toUpperCase() || 'CASH'} · Collected by {bill.collected_by_name || 'Unknown'}
-                        </div>
-                        <div className="text-xs text-gray-400 mt-1 flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
-                          {(() => {
-                            const collectedAt = safeDate(bill.collected_at)
-                            return collectedAt ? formatDistanceToNow(collectedAt, { addSuffix: true }) : 'Unknown date'
-                          })()}
-                        </div>
-                      </div>
-                      <div className="text-right ml-4">
-                        <div className="text-2xl font-bold text-emerald-600">{fmtPrice(bill.grand_total, currency)}</div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="flex items-center justify-center py-12">
-                <EmptyState icon={CheckCircle2} title="No collected bills" subtitle="No payments have been collected yet" />
-              </div>
+            {canManage && (
+              <Button size="xs" variant="secondary" onClick={() => setGroupManagerOpen(true)}>Edit Group</Button>
             )}
           </div>
         )}
+
+        {/* Customer table */}
+        {empty ? (
+          <div className="bg-white border border-gray-200 rounded-lg py-16">
+            <EmptyState icon={CheckCircle2} title="No customers yet" subtitle="Add a customer to start tracking Khata" />
+            <div className="flex justify-center mt-3">
+              <Button size="sm" icon={UserPlus} onClick={() => setCustomerModal({ open: true, customer: null })}>Add Customer</Button>
+            </div>
+          </div>
+        ) : filteredRows.length === 0 ? (
+          <div className="bg-white border border-gray-200 rounded-lg py-16">
+            <EmptyState icon={CheckCircle2}
+              title={selectedGroup !== 'all' ? 'No customers in this group' : 'No matching customers'}
+              subtitle={selectedGroup !== 'all' ? 'Assign customers to this group or pick another filter' : 'Try a different search'} />
+          </div>
+        ) : (
+          <KhataCustomerTable
+            rows={filteredRows}
+            currency={currency}
+            canManage={canManage}
+            onView={openDetail}
+            onCollect={(r) => openDetail(r)}
+            onEdit={(r) => setCustomerModal({ open: true, customer: r })}
+            onPdf={handlePdf}
+            onWhatsApp={handleWhatsApp}
+            onSms={handleSms}
+            onReminder={(r) => setReminderCustomer(r)}
+          />
+        )}
       </div>
+
+      {/* Modals */}
+      <KhataCustomerDetail
+        isOpen={!!detailCustomer}
+        onClose={() => { setDetailCustomer(null); setDetailHistory(null) }}
+        customer={detailCustomer}
+        history={detailHistory}
+        historyLoading={historyLoading}
+        currency={currency}
+        collecting={collecting}
+        user={user}
+        onCollect={handleCollect}
+        onPdf={handlePdf}
+        onWhatsApp={handleWhatsApp}
+        onSms={handleSms}
+        onReminder={(r) => setReminderCustomer(r)}
+      />
+      <KhataCustomerModal
+        isOpen={customerModal.open}
+        onClose={() => setCustomerModal({ open: false, customer: null })}
+        customer={customerModal.customer}
+        groups={activeGroups}
+        onSave={handleSaveCustomer}
+        saving={saving}
+      />
+      <KhataGroupManager
+        isOpen={groupManagerOpen}
+        onClose={() => setGroupManagerOpen(false)}
+        groups={groups}
+        groupStats={groupStats}
+        onCreate={handleCreateGroup}
+        onRename={handleRenameGroup}
+        onSetActive={handleSetGroupActive}
+        busy={saving}
+      />
+      <KhataReminderModal
+        isOpen={!!reminderCustomer}
+        onClose={() => setReminderCustomer(null)}
+        customer={reminderCustomer}
+        message={reminderCustomer ? reminderText(reminderCustomer) : ''}
+        currency={currency}
+        onWhatsApp={handleReminderWhatsApp}
+        onSms={handleReminderSms}
+      />
     </div>
   )
 }

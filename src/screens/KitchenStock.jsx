@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
-import { UtensilsCrossed, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle } from 'lucide-react'
+import { UtensilsCrossed, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, Search } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -27,6 +27,7 @@ export function KitchenStock() {
   const [items, setItems] = useState([])
   const [categories, setCategories] = useState([])
   const [filter, setFilter] = useState('all')
+  const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [showAdd, setShowAdd] = useState(false)
   const [editItem, setEditItem] = useState(null)
@@ -120,6 +121,29 @@ export function KitchenStock() {
   const totalValue = items.reduce((sum, i) => sum + ((i.current_stock || 0) * (i.cost_per_unit || 0)), 0)
   const lowStockCount = items.filter(i => i.current_stock <= i.min_stock_level).length
 
+  // Filtered list — shared by the table render and arrow-key nav
+  const filteredItems = items.filter(i => {
+    const q = search.trim().toLowerCase()
+    if (q && !(`${i.name} ${i.category}`.toLowerCase().includes(q))) return false
+    return filter === 'all' || (filter === 'low' ? i.current_stock <= i.min_stock_level : i.category === filter)
+  })
+
+  // Arrow-key nav — ↑/↓ move the highlighted row, Enter opens edit.
+  const [highlightedIdx, setHighlightedIdx] = useState(-1)
+  useEffect(() => { setHighlightedIdx(-1) }, [search, filter])
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
+      if (showAdd || editItem || showAdjust || deleteTarget) return
+      if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filteredItems.length - 1)) }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
+      else if (e.key === 'Enter' && highlightedIdx >= 0 && filteredItems[highlightedIdx]) { e.preventDefault(); openEdit(filteredItems[highlightedIdx]) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [filteredItems, highlightedIdx, showAdd, editItem, showAdjust, deleteTarget])
+
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <TopBar
@@ -155,6 +179,15 @@ export function KitchenStock() {
 
       {/* Filters */}
       <div className="px-6 py-3 bg-white border-b border-gray-200 flex items-center gap-2 flex-wrap">
+        <div className="relative">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search item or category…"
+            className="pl-8 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-400 focus:border-green-400 w-52"
+          />
+        </div>
         <button 
           onClick={() => setFilter('all')}
           className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter==='all' ? 'bg-green-500 text-white border-green-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
@@ -187,8 +220,8 @@ export function KitchenStock() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
-              {items.filter(i => filter === 'all' || (filter === 'low' ? i.current_stock <= i.min_stock_level : i.category === filter)).map(item => (
-                <tr key={item.id} className="hover:bg-gray-50 transition-colors group">
+              {filteredItems.map((item, idx) => (
+                <tr key={item.id} className={`transition-colors group ${idx === highlightedIdx ? 'ring-2 ring-inset ring-green-400 bg-green-50/60' : 'hover:bg-gray-50'}`}>
                   <td className="px-5 py-3.5">
                     <div className="flex items-center gap-2">
                       <div className={`w-2 h-2 rounded-full flex-shrink-0 ${item.current_stock <= item.min_stock_level ? 'bg-red-500' : item.current_stock <= item.min_stock_level * 1.5 ? 'bg-orange-400' : 'bg-emerald-500'}`} />
@@ -220,7 +253,7 @@ export function KitchenStock() {
       </div>
 
       {/* Add/Edit modal */}
-      <Modal isOpen={showAdd} onClose={() => { setShowAdd(false); setEditItem(null) }} title={editItem ? 'Edit Kitchen Item' : 'Add Kitchen Item'} size="lg"
+      <Modal isOpen={showAdd} onClose={() => { setShowAdd(false); setEditItem(null) }} title={editItem ? 'Edit Kitchen Item' : 'Add Kitchen Item'} size="lg" onEnter={handleSave}
         footer={<><Button variant="secondary" onClick={() => { setShowAdd(false); setEditItem(null) }}>Cancel</Button><Button onClick={handleSave}>{editItem ? 'Save' : 'Add Item'}</Button></>}
       >
         <div className="grid grid-cols-2 gap-4">

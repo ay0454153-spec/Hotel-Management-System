@@ -1,0 +1,2397 @@
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { formatDistanceToNow, parseISO } from 'date-fns'
+import { Grid3X3, GripVertical, ArrowLeft, Banknote, Smartphone, CreditCard, BookOpen } from 'lucide-react'
+import { EmptyState } from '../components/EmptyState'
+import { Modal, ConfirmDialog } from '../components/Modal'
+import { Button } from '../components/shared/Button'
+import { useAuthStore } from '../store/authStore'
+import { useSettingsStore } from '../store/settingsStore'
+import { useToast } from '../components/Toast'
+import { useT } from '../hooks/useT'
+import { buildBillShareText, waMeUrl, smsUrl } from '../utils/billShare'
+import { MenuBrowser } from '../components/pos/MenuBrowser'
+import { CartPanel } from '../components/pos/CartPanel'
+import { CustomerModal } from '../components/pos/CustomerModal'
+import { LiquorVariationModal } from '../components/pos/LiquorVariationModal'
+import { HeldOrdersModal } from '../components/pos/HeldOrdersModal'
+import { PaymentSuccessModal } from '../components/pos/PaymentSuccessModal'
+import { EBillModal } from '../components/pos/EBillModal'
+import { TableBillsModal } from '../components/pos/TableBillsModal'
+import {
+  fmtPrice, LIQUOR_FAMILY_ORDER, normalizeLiquorFamily, getBrandName,
+} from '../components/pos/posUtils'
+import {
+  _cartsByTable, _cartStartTime, _sentQtyByCart,
+  getActiveCartTables, setActiveCartTables as setActiveCartTablesRegistry,
+  _billedToastShown, _resumeCustomerForm,
+} from '../store/posCartRegistry'
+
+// PosScreen — order-taking screen for a single context:
+//   /pos/table/:tableId  → dine-in on that table
+//   /pos/quick/:type     → 'takeaway' | 'delivery' (table-less)
+// All cart state lives in posCartRegistry so it survives navigation to
+// TablesScreen and back. Business logic is ported verbatim from TablesPOS.
+export function PosScreen() {
+  const navigate = useNavigate()
+  const { tableId, quickType } = useParams()
+  const toast = useToast()
+  const t = useT()
+  const { user } = useAuthStore()
+  const { foodGst, liquorGst, currency, settings } = useSettingsStore(s => ({
+    foodGst: s.foodGst(), liquorGst: s.liquorGst(), currency: s.currency(), settings: s.settings
+  }))
+
+  // Column widths (resizable) — same localStorage key as before; only the
+  // right (cart) column is resizable on this screen.
+  const [colWidths, setColWidths] = useState(() => {
+    const saved = localStorage.getItem('samindra_col_widths')
+    if (saved) {
+      try {
+        return JSON.parse(saved)
+      } catch (e) {
+        return { left: 240, right: 240 }
+      }
+    }
+    return { left: 240, right: 300 }
+  })
+
+  const saveColWidths = (widths) => {
+    setColWidths(widths)
+    localStorage.setItem('samindra_col_widths', JSON.stringify(widths))
+  }
+
+  // Data
+  const [tables, setTables] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [categories, setCategories] = useState([])
+  const [allMenuItems, setAllMenuItems] = useState([])
+  // Recipe availability: menuItemId -> servings makeable (null = not recipe-bound)
+  const [preparableMap, setPreparableMap] = useState({})
+  const [selectedTable, setSelectedTable] = useState(null)
+  const [activeCat, setActiveCat] = useState('all')
+  const [activeCartTables, setActiveCartTables] = useState(new Set(getActiveCartTables()))
+  const [search, setSearch] = useState('')
+  const [activeLiquorFamily, setActiveLiquorFamily] = useState('all')
+  const [discountType, setDiscountType] = useState('none')
+  const [discountValue, setDiscountValue] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState('cash')
+  const paymentMethodRef = useRef('cash')
+  const [khataCustomerName, setKhataCustomerName] = useState('')
+  // Bartender assignment for bar orders
+  const [bartenders, setBartenders] = useState([])
+  const [selectedBartender, setSelectedBartender] = useState(null)
+  const [khataCustomerId, setKhataCustomerId] = useState(null)
+  const [khataCustResults, setKhataCustResults] = useState([])
+  const [tableKhataInfo, setTableKhataInfo] = useState(null)
+  // Quick bill (takeaway/delivery) — table-less order context
+  const [quickBill, setQuickBill] = useState(null) // 'takeaway' | 'delivery' | null
+  const [showCustomerModal, setShowCustomerModal] = useState(false)
+  const [customerForm, setCustomerForm] = useState({ customer_id: null, customer_name: '', customer_phone: '', delivery_address: '', permit_holder: false, permit_number: '' })
+  const [customerSearch, setCustomerSearch] = useState('')
+  const [customerResults, setCustomerResults] = useState([])
+  const [customerHistory, setCustomerHistory] = useState(null) // read-only bill history for selected customer
+  const [historyLoading, setHistoryLoading] = useState(false)
+
+  // Customer picker — search saved customers, select to autofill + link.
+  const searchCustomers = async (q) => {
+    setCustomerSearch(q)
+    if (!q || q.trim().length < 2) { setCustomerResults([]); return }
+    try {
+      const res = await window.api.customers.search(q.trim())
+      setCustomerResults(Array.isArray(res) ? res : [])
+    } catch { setCustomerResults([]) }
+  }
+
+  const selectCustomer = (c) => {
+    setCustomerForm(f => ({
+      ...f,
+      customer_id: c.id,
+      customer_name: c.name,
+      customer_phone: c.phone || '',
+      delivery_address: c.address || f.delivery_address,
+      permit_holder: !!c.permit_holder,
+      permit_number: c.permit_number || '',
+    }))
+    setCustomerResults([])
+    setCustomerSearch('')
+    loadCustomerHistory(c.id)
+  }
+
+  // Read-only bill history for the selected saved customer (existing IPC).
+  const loadCustomerHistory = async (customerId) => {
+    if (!customerId) { setCustomerHistory(null); return }
+    setHistoryLoading(true)
+    try {
+      const res = await window.api.customers.history(customerId)
+      setCustomerHistory(Array.isArray(res) ? res : (res?.bills || []))
+    } catch { setCustomerHistory([]) }
+    finally { setHistoryLoading(false) }
+  }
+
+  // Khata customer picker — search saved customers, link the bill to them.
+  const searchKhataCustomers = async (q) => {
+    setKhataCustomerName(q)
+    setKhataCustomerId(null) // typing a new name unlinks any prior selection
+    if (!q || q.trim().length < 2) { setKhataCustResults([]); return }
+    try {
+      const res = await window.api.customers.search(q.trim())
+      setKhataCustResults(Array.isArray(res) ? res : [])
+    } catch { setKhataCustResults([]) }
+  }
+
+  const selectKhataCustomer = (c) => {
+    setKhataCustomerName(c.name)
+    setKhataCustomerId(c.id)
+    setKhataCustResults([])
+  }
+
+  const [variationModal, setVariationModal] = useState(null) // { brandName, family, items }
+
+  const handlePaymentMethodChange = async (method) => {
+    const logMsg = `=== PAYMENT METHOD CHANGE ===\nButton clicked: ${method}\nBefore update - paymentMethod: ${paymentMethod}\nBefore update - paymentMethodRef.current: ${paymentMethodRef.current}`
+    console.log(logMsg)
+    window.api?.debug?.log?.(logMsg)
+    paymentMethodRef.current = method
+    setPaymentMethod(method)
+    // Partial tile — prefill the inline amount with the remaining balance
+    // so the cashier just types the split and hits Record.
+    if (method === 'partial') {
+      const rem = billPayments ? billPayments.remaining : grandTotal
+      setPayAmount(rem > 0 ? String(Number(rem.toFixed(2))) : '')
+    }
+    const logMsg2 = `After update - paymentMethod: ${paymentMethod}\nAfter update - paymentMethodRef.current: ${paymentMethodRef.current}\n=============================`
+    console.log(logMsg2)
+    window.api?.debug?.log?.(logMsg2)
+    if (method === 'khata' && selectedTable?.id) {
+      try {
+        const existing = await window.api.billing.getTableKhata(selectedTable.id)
+        if (existing && existing.pendingCount > 0) {
+          toast.warning(
+            `⚠️ This table has ${existing.pendingCount} pending khata bill(s) totalling ₹${existing.totalPending.toFixed(0)}. Collect before adding more.`
+          )
+        }
+      } catch (e) {
+        // Ignore check errors
+      }
+    }
+    // Khata is a credit sale — capture the customer's name/phone/address up front
+    if (method === 'khata') setShowCustomerModal(true)
+  }
+
+  const updateActiveCartTables = (updater) => {
+    setActiveCartTables(prev => {
+      const next = typeof updater === 'function' ? updater(prev) : updater
+      setActiveCartTablesRegistry(next)
+      return next
+    })
+  }
+  const [currentOrderId, setCurrentOrderId] = useState(null)
+  const [generatedBillId, setGeneratedBillId] = useState(null)
+  const [completedBill, setCompletedBill] = useState(null)
+  const [editingRateIdx, setEditingRateIdx] = useState(null)
+  const [editingRateValue, setEditingRateValue] = useState('')
+  const [editingQtyIdx, setEditingQtyIdx] = useState(null)
+  const [editingQtyValue, setEditingQtyValue] = useState('')
+  const [showPayModal, setShowPayModal] = useState(false)
+  const [upiQr, setUpiQr] = useState(null) // {dataUrl,amount,billNumber,upiId,payeeName} | {error} | null
+  // Partial/split payment state — derived from the payments ledger via
+  // billing:getBill. billPayments = {paid_amount, remaining, payments[],
+  // payment_state}; payAmount = the amount being recorded now (defaults to
+  // remaining, directly editable).
+  const [billPayments, setBillPayments] = useState(null)
+  const [payAmount, setPayAmount] = useState('')
+  // Tender for the inline Partial tile — the real method the amount is
+  // recorded under ('partial' itself is UI-only, never sent to the backend).
+  const [partialTender, setPartialTender] = useState('cash')
+  const [eBillId, setEBillId] = useState(null) // bill id for the read-only eBill preview
+  // Multi-order picker — when a table has >1 active order/bill the cashier
+  // must explicitly choose one (or '+ New Order').
+  const [tableOrdersList, setTableOrdersList] = useState([])
+  const [showTableBills, setShowTableBills] = useState(false)
+  const newOrderIntentRef = useRef(false) // explicit '+ New Order' intent → allow_additional
+  const [taxResult, setTaxResult] = useState(null) // {total, food, liquor} from tax:compute
+  const [todayStats, setTodayStats] = useState({ total_amount: 0, bill_count: 0 })
+  const [lastUpdated, setLastUpdated] = useState(Date.now())
+  const [confirmRemoveId, setConfirmRemoveId] = useState(null)
+  const searchInputRef = useRef(null)
+  const [highlightedIdx, setHighlightedIdx] = useState(-1) // keyboard grid nav
+  const kbRef = useRef({}) // mirrors state for the once-registered key listener
+  const [localCart, setLocalCart] = useState([])
+  const [sentTick, setSentTick] = useState(0) // re-render tick after sending items to kitchen/bar
+  const cartsByTable = useRef(_cartsByTable)
+  const cartStartTime = useRef(_cartStartTime)
+  const sentQtyByCart = useRef(_sentQtyByCart)
+  const barcodeBufferRef = useRef('')
+  const barcodeTimeoutRef = useRef(null)
+  const [scannerActive, setScannerActive] = useState(false)
+  const scannerStateRef = useRef({})
+  const hydratingOrderRef = useRef(false)
+  const creatingOrderRef = useRef(false)
+  const billedToastShownRef = useRef(_billedToastShown)
+
+  const [pulsedItem, setPulsedItem] = useState(null)
+  const [showHeldModal, setShowHeldModal] = useState(false)
+  const [heldOrders, setHeldOrders] = useState([])
+  const [showShortcuts, setShowShortcuts] = useState(false)
+  const [confirmRegenerateBill, setConfirmRegenerateBill] = useState(false)
+  // Right-click → temporary price override popup: { item, x, y } | null
+  const [priceOverride, setPriceOverride] = useState(null)
+  const [priceOverrideValue, setPriceOverrideValue] = useState('')
+
+  // Resizing state (right column only)
+  const [resizing, setResizing] = useState(null) // 'right'
+  const startX = useRef(0)
+  const startWidths = useRef({})
+
+  const intervalRef = useRef(null)
+
+  // Load data
+  const loadTables = useCallback(async () => {
+    const t = await window.api.tables.getAll()
+    setTables(t)
+  }, [])
+
+  const loadMenuData = useCallback(async () => {
+    const [cats, items] = await Promise.all([
+      window.api.menu.getCategories(),
+      window.api.menu.getItems(),
+    ])
+    const uniqueCategories = Array.from(
+      new Map(cats.map(cat => [cat.id, cat])).values()
+    )
+    // Show every category that actually has menu items, except the vestigial
+    // liquor-family categories (Whisky/Rum/Beer/Vodka/Wine/Brandy/Gin/Other) —
+    // liquor is browsed via the single "Liquor" tab + family sub-nav. This
+    // surfaces the imported client food categories without hardcoding names.
+    const catsWithItems = new Set(items.map(i => i.category_id))
+    const mainCategories = uniqueCategories.filter(cat =>
+      catsWithItems.has(cat.id) && !LIQUOR_FAMILY_ORDER.includes(cat.name)
+    )
+    setCategories(mainCategories)
+    setAllMenuItems(items)
+    checkPreparable(items)
+  }, [])
+
+  // Check recipe availability for food items in the background — non-blocking.
+  // preparable===0 means recipe-bound but unmakeable -> grey out + NO STOCK.
+  const checkPreparable = async (items) => {
+    const map = {}
+    const foodItems = items.filter(i => i.is_available && !i.is_liquor)
+    await Promise.all(foodItems.map(async i => {
+      try {
+        const res = await window.api.recipes.preparable(i.id)
+        map[i.id] = res?.preparable ?? null
+      } catch { map[i.id] = null }
+    }))
+    setPreparableMap(map)
+  }
+
+  const loadTodayStats = useCallback(async () => {
+    const stats = await window.api.billing.getTodayStats()
+    setTodayStats(stats)
+  }, [])
+
+  const syncAll = useCallback(async () => {
+    await Promise.all([loadTables(), loadMenuData(), loadTodayStats()])
+    setLastUpdated(Date.now())
+  }, [loadTables, loadMenuData, loadTodayStats])
+
+  // Initial load
+  useEffect(() => {
+    const init = async () => {
+      await Promise.all([loadTables(), loadMenuData(), loadTodayStats()])
+      setLoading(false)
+    }
+    init()
+  }, [loadTables, loadMenuData, loadTodayStats])
+
+  // Load bartenders once — for assigning bar orders
+  useEffect(() => {
+    window.api.bar.getBartenders().then(list => {
+      const arr = Array.isArray(list) ? list : []
+      setBartenders(arr)
+      if (user?.id && arr.some(b => b.id === user.id)) setSelectedBartender(user.id)
+      else if (arr.length > 0) setSelectedBartender(arr[0].id)
+    }).catch(() => {})
+  }, [user?.id])
+
+  // Resolve the POS context from route params. selectedTable keeps its object
+  // reference across `tables` refreshes so the hydration effect below does NOT
+  // re-run on every 15s sync (same semantics as the old combined screen).
+  useEffect(() => {
+    if (quickType) {
+      if (quickType !== 'takeaway' && quickType !== 'delivery') {
+        navigate('/tables', { replace: true })
+        return
+      }
+      setSelectedTable(null)
+      setQuickBill(quickType)
+      return
+    }
+    if (!tableId) return
+    setQuickBill(null)
+    const id = Number(tableId)
+    setSelectedTable(prev => {
+      if (prev?.id === id) return prev
+      return tables.find(t => t.id === id) || prev
+    })
+  }, [tableId, quickType, tables, navigate])
+
+  // Cart storage key — table id for dine-in, order type for quick bills
+  const cartKey = selectedTable ? selectedTable.id : quickBill
+
+  // Load persisted order state when table or quick-bill context selected
+  useEffect(() => {
+    let cancelled = false
+
+    const restoreTableState = async () => {
+      if (!selectedTable && !quickBill) {
+        setLocalCart([])
+        setGeneratedBillId(null)
+        setCurrentOrderId(null)
+        setCustomerForm({ customer_name: '', customer_phone: '', delivery_address: '' })
+        return
+      }
+
+      hydratingOrderRef.current = true
+      // Context (re)load — any previous '+ New Order' intent no longer
+      // applies. startNewOrder re-sets it explicitly when needed.
+      newOrderIntentRef.current = false
+
+      const key = selectedTable ? selectedTable.id : quickBill
+      let restoredCart = cartsByTable.current[key] || []
+      let restoredBillId = null
+      let restoredOrderId = null
+
+      if (quickBill) {
+        // Table-less quick order: hydrate from latest active quick order
+        try {
+          const quickOrder = await window.api.orders.getActiveQuickBill(quickBill)
+          if (!cancelled && quickOrder?.id) {
+            setCustomerForm({
+              customer_name: quickOrder.customer_name || '',
+              customer_phone: quickOrder.customer_phone || '',
+              delivery_address: quickOrder.delivery_address || '',
+            })
+            if (quickOrder.status === 'billed') {
+              const bill = await window.api.billing.getBillByOrder(quickOrder.id)
+              if (!cancelled && bill?.id) {
+                restoredBillId = bill.id
+                restoredOrderId = bill.order_id
+                restoredCart = bill.items || []
+                if (!billedToastShownRef.current.has(bill.id)) {
+                  billedToastShownRef.current.add(bill.id)
+                  toast.info(`Bill ${bill.bill_number} found - select payment to complete`)
+                }
+              }
+            } else {
+              restoredOrderId = quickOrder.id
+              restoredCart = (quickOrder.items || []).map(item => ({
+                menu_item_id: item.menu_item_id,
+                item_name: item.item_name,
+                quantity: item.quantity,
+                unit_price: item.unit_price,
+              }))
+              if (!cartStartTime.current[key]) {
+                cartStartTime.current[key] = quickOrder.created_at || new Date().toISOString()
+              }
+            }
+          }
+        } catch (e) {
+          // Ignore recovery errors
+        }
+        // Held-order resume stashed a customer form for this context — apply it
+        // (held orders are not "active" so the block above can't see them).
+        if (!cancelled && _resumeCustomerForm[key]) {
+          setCustomerForm(_resumeCustomerForm[key])
+          delete _resumeCustomerForm[key]
+        }
+      } else {
+        // Multi-order check FIRST — when a table has more than one active
+        // order/bill the cashier must pick explicitly. Never silently choose
+        // the latest. Single-order tables fall through to the existing
+        // restore path unchanged.
+        try {
+          const activeOrders = await window.api.orders.getTableOrders(selectedTable.id)
+          if (!cancelled && activeOrders && activeOrders.length > 1) {
+            setTableOrdersList(activeOrders)
+            setShowTableBills(true)
+            hydratingOrderRef.current = false
+            return
+          }
+        } catch (e) {
+          // Non-blocking — fall back to the single-order restore below.
+        }
+
+        const selectedTableStatus = selectedTable.order_status
+          ? selectedTable.order_status === 'billed' ? 'billing' : 'occupied'
+          : selectedTable.status
+
+        if (selectedTableStatus === 'billing') {
+          try {
+            const bill = await window.api.billing.getBilledOrder(selectedTable.id)
+            if (!cancelled && bill?.id) {
+              restoredBillId = bill.id
+              restoredOrderId = bill.order_id
+              restoredCart = bill.items || []
+              if (!billedToastShownRef.current.has(bill.id)) {
+                billedToastShownRef.current.add(bill.id)
+                toast.info(
+                  `Bill ${bill.bill_number} found - select payment to complete`
+                )
+              }
+            }
+          } catch (e) {
+            // Ignore recovery errors
+          }
+        } else {
+          try {
+            const openOrder = await window.api.orders.getActiveByTable(selectedTable.id)
+            if (!cancelled && openOrder?.id) {
+              restoredOrderId = openOrder.id
+              restoredCart = (openOrder.items || []).map(item => ({
+                menu_item_id: item.menu_item_id,
+                item_name: item.item_name,
+                quantity: item.quantity,
+                unit_price: item.unit_price,
+              }))
+              if (!cartStartTime.current[key]) {
+                cartStartTime.current[key] = openOrder.created_at || new Date().toISOString()
+              }
+            }
+          } catch (e) {
+            // Ignore recovery errors
+          }
+        }
+      }
+
+      if (cancelled) return
+
+      cartsByTable.current[key] = restoredCart
+      // Items restored from a persisted order were already dispatched (or are
+      // being billed) — merge into the sent map so Send doesn't duplicate them.
+      if (restoredOrderId) {
+        const sentMap = sentQtyByCart.current[key] || {}
+        for (const i of restoredCart) {
+          const k = i.line_key || i.menu_item_id
+          sentMap[k] = Math.max(sentMap[k] || 0, i.quantity)
+        }
+        sentQtyByCart.current[key] = sentMap
+      }
+      setCurrentOrderId(restoredOrderId)
+      setGeneratedBillId(restoredBillId)
+      setLocalCart(restoredCart)
+      // Partially paid bills reopened from the table show their progress.
+      if (restoredBillId) refreshBillPayments(restoredBillId)
+      else setBillPayments(null)
+
+      hydratingOrderRef.current = false
+      setTimeout(() => searchInputRef.current?.focus(), 100)
+    }
+
+    restoreTableState().finally(() => {
+      if (!cancelled) {
+        hydratingOrderRef.current = false
+      }
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [selectedTable, quickBill])
+
+  // Reload menu data when window regains focus (e.g., after adding menu items)
+  useEffect(() => {
+    const handleFocus = () => {
+      loadMenuData()
+    }
+    window.addEventListener('focus', handleFocus)
+    return () => window.removeEventListener('focus', handleFocus)
+  }, [loadMenuData])
+
+  // Real-time sync every 15 seconds
+  useEffect(() => {
+    const sync = async () => {
+      await Promise.all([loadTables(), loadTodayStats()])
+      setLastUpdated(Date.now())
+    }
+    intervalRef.current = setInterval(sync, 15000)
+    return () => clearInterval(intervalRef.current)
+  }, [loadTables, loadTodayStats])
+
+  // Escape key handler for custom overlays
+  useEffect(() => {
+    const handleEscape = (e) => {
+      if (e.key !== 'Escape') return
+      if (showPayModal) return
+      if (showHeldModal) { setShowHeldModal(false); return }
+    }
+    window.addEventListener('keydown', handleEscape)
+    return () => window.removeEventListener('keydown', handleEscape)
+  }, [showHeldModal, showPayModal])
+
+  // Keep a ref in sync with latest state so the barcode listener (registered once) always reads fresh values
+  useEffect(() => {
+    scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId }
+  })
+
+  // Barcode scanner listener (HID keyboard emulation) — registered ONCE, reads state via refs
+  useEffect(() => {
+    const handleKeyDown = async (e) => {
+      const { showPayModal, selectedTable, quickBill, localCart, generatedBillId } = scannerStateRef.current
+
+      // Skip if any modal is open
+      if (showPayModal) return
+
+      // Ignore if user is typing in an input field
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return
+
+      // Barcode scanners send rapid keystrokes ending with Enter
+      if (e.key === 'Enter') {
+        if (barcodeBufferRef.current.length >= 3) {
+          // Process barcode
+          const barcode = barcodeBufferRef.current.trim()
+          barcodeBufferRef.current = ''
+          setScannerActive(true)
+
+          try {
+            const item = await window.api.menu.findByBarcode(barcode)
+            if (item) {
+              // Add item to cart
+              if (!selectedTable && !quickBill) {
+                toast.error('Please select a table first')
+                setScannerActive(false)
+                return
+              }
+
+              if (generatedBillId) {
+                toast.error(
+                  'Bill already generated. Complete payment first.'
+                )
+                setScannerActive(false)
+                return
+              }
+
+              const existingItem = localCart.find(ci => ci.menu_item_id === item.id)
+              if (existingItem) {
+                setLocalCart(prev => prev.map(ci =>
+                  ci.menu_item_id === item.id
+                    ? { ...ci, quantity: ci.quantity + 1 }
+                    : ci
+                ))
+              } else {
+                setLocalCart(prev => [...prev, {
+                  menu_item_id: item.id,
+                  item_name: item.name,
+                  quantity: 1,
+                  unit_price: item.price,
+                }])
+              }
+              toast.success(`Added: ${item.name}`)
+            } else {
+              toast.error('Item not found for barcode: ' + barcode)
+            }
+          } catch (err) {
+            toast.error('Barcode lookup failed: ' + err.message)
+          }
+
+          setScannerActive(false)
+        } else {
+          barcodeBufferRef.current = ''
+        }
+      } else if (e.key.length === 1) {
+        // Regular character - add to buffer
+        barcodeBufferRef.current += e.key
+        setScannerActive(true)
+
+        // Clear buffer after 100ms of no input (scanner timeout)
+        clearTimeout(barcodeTimeoutRef.current)
+        barcodeTimeoutRef.current = setTimeout(() => {
+          barcodeBufferRef.current = ''
+          setScannerActive(false)
+        }, 100)
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      clearTimeout(barcodeTimeoutRef.current)
+    }
+  }, []) // Registered once — state is read via scannerStateRef
+
+  // Mirror the state + handlers the keyboard listener needs (registered once below)
+  useEffect(() => {
+    kbRef.current = {
+      displayedItems, localCart, highlightedIdx, selectedTable, quickBill, showPayModal, generatedBillId,
+      handleAddToCart, handleUpdateQty, handleSendToKitchenBar, handleGenerateBill, handleCompletePayment, handleHoldOrder,
+    }
+  })
+
+  // Cashier keyboard shortcuts — registered once, reads state via kbRef.
+  // F2// search · arrows navigate grid · Enter add · +/- qty · Del remove line ·
+  // F4 send KOT · F8 hold · F9 pay · F10 bill · Ctrl+T/D quick bill.
+  useEffect(() => {
+    const onKey = (e) => {
+      const s = kbRef.current
+      const tag = (e.target?.tagName || '').toLowerCase()
+      const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable
+
+      if (e.key === 'Escape') return // handled by the existing Escape handler
+
+      // Pay modal open → Enter confirms payment (unless typing in a field)
+      if (s.showPayModal) {
+        if (e.key === 'Enter' && !typing) { e.preventDefault(); s.handleCompletePayment() }
+        return
+      }
+
+      // While typing in a field, only F2 (refocus search) is allowed through
+      if (typing) {
+        if (e.key === 'F2') { e.preventDefault(); searchInputRef.current?.focus(); searchInputRef.current?.select?.() }
+        return
+      }
+
+      switch (e.key) {
+        case 'F2':
+          e.preventDefault(); searchInputRef.current?.focus(); searchInputRef.current?.select?.(); break
+        case '/':
+          e.preventDefault(); searchInputRef.current?.focus(); break
+        case 'ArrowDown': {
+          e.preventDefault()
+          const cols = getMenuColumnCount()
+          setHighlightedIdx(i => Math.min((i < 0 ? 0 : i + cols), s.displayedItems.length - 1))
+          break
+        }
+        case 'ArrowUp': {
+          e.preventDefault()
+          const cols = getMenuColumnCount()
+          setHighlightedIdx(i => Math.max(i - cols, 0))
+          break
+        }
+        case 'ArrowRight':
+          e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, s.displayedItems.length - 1)); break
+        case 'ArrowLeft':
+          e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)); break
+        case 'Enter': {
+          // Add highlighted item — skip if a barcode scan is mid-buffer
+          const item = s.displayedItems[s.highlightedIdx]
+          if (s.highlightedIdx >= 0 && item && barcodeBufferRef.current.length === 0) {
+            e.preventDefault(); s.handleAddToCart(item)
+          }
+          break
+        }
+        case '+': case '=': {
+          const last = s.localCart[s.localCart.length - 1]
+          if (last) { e.preventDefault(); s.handleUpdateQty(last, 1) }
+          break
+        }
+        case '-': case '_': {
+          const last = s.localCart[s.localCart.length - 1]
+          if (last) { e.preventDefault(); s.handleUpdateQty(last, -1) }
+          break
+        }
+        case 'Delete': case 'Backspace': {
+          const last = s.localCart[s.localCart.length - 1]
+          if (last) {
+            e.preventDefault()
+            const lid = last.line_key || last.menu_item_id
+            setLocalCart(prev => prev.filter(i => (i.line_key || i.menu_item_id) !== lid))
+          }
+          break
+        }
+        case 'F4': e.preventDefault(); s.handleSendToKitchenBar(); break
+        case 'F8': e.preventDefault(); s.handleHoldOrder(); break
+        case 'F9': e.preventDefault(); if (s.localCart.length > 0 || s.generatedBillId) setShowPayModal(true); break
+        case 'F10': e.preventDefault(); s.handleGenerateBill(); break
+        case 'F1': e.preventDefault(); setShowShortcuts(v => !v); break
+        case '?': e.preventDefault(); setShowShortcuts(v => !v); break
+        default:
+          if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+            const k = e.key.toLowerCase()
+            if (k === 't') { e.preventDefault(); navigate('/pos/quick/takeaway') }
+            else if (k === 'd') { e.preventDefault(); navigate('/pos/quick/delivery') }
+          } else if (e.key.length === 1) {
+            // Any other printable char (incl. barcode input) clears the grid highlight
+            if (s.highlightedIdx >= 0) setHighlightedIdx(-1)
+          }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [navigate]) // State via kbRef; navigate is stable
+
+  // Reset grid highlight when the item list changes (search/category switch)
+  useEffect(() => { setHighlightedIdx(-1) }, [activeCat, search])
+
+  // Actual rendered column count of the responsive menu grid — arrow nav
+  // must step by this, never a hardcoded value.
+  const getMenuColumnCount = () => {
+    const grid = document.querySelector('[data-menu-grid]')
+    if (!grid) return 3
+    const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length
+    return cols > 0 ? cols : 3
+  }
+
+  // Scroll the highlighted tile into view
+  useEffect(() => {
+    if (highlightedIdx < 0) return
+    document.querySelector(`[data-item-idx="${highlightedIdx}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [highlightedIdx])
+
+  // Fetch the on-screen UPI QR when the pay modal opens with UPI selected.
+  // DISPLAY-ONLY — the QR never marks the bill paid; confirmation still goes
+  // through handleCompletePayment -> PaymentService.
+  useEffect(() => {
+    if (!(showPayModal && paymentMethod === 'upi' && generatedBillId)) {
+      setUpiQr(null)
+      return
+    }
+    let cancelled = false
+    setUpiQr(null) // show 'Generating…' while fetching
+    const amt = Number(payAmount)
+    window.api.billing.getUpiQr(generatedBillId, Number.isFinite(amt) && amt > 0 ? amt : null)
+      .then(r => { if (!cancelled) setUpiQr(r && r.success ? r : { error: r?.error || 'QR unavailable' }) })
+      .catch(e => { if (!cancelled) setUpiQr({ error: e.message }) })
+    return () => { cancelled = true }
+  }, [showPayModal, paymentMethod, generatedBillId, payAmount])
+
+  // Hydrate the payments ledger whenever the pay modal opens — paid/remaining/
+  // history are derived from payments rows, never stored.
+  useEffect(() => {
+    if (showPayModal && generatedBillId) refreshBillPayments(generatedBillId)
+  }, [showPayModal, generatedBillId])
+
+  // Update activeCartTables when table/quick-bill is selected based on saved cart
+  useEffect(() => {
+    if (cartKey) {
+      const savedCart =
+        cartsByTable.current[cartKey] || []
+
+      // Update activeCartTables based on
+      // whether table has items in its cart
+      if (savedCart.length > 0) {
+        updateActiveCartTables(prev =>
+          new Set([...prev, cartKey])
+        )
+      }
+      // If no items — leave activeCartTables as is
+      // (other tables keep their RED status)
+    }
+  }, [cartKey])
+
+  // Save cart to cartsByTable on every localCart change
+  useEffect(() => {
+    if (cartKey) {
+      cartsByTable.current[cartKey] =
+        localCart
+    }
+  }, [localCart, cartKey])
+
+  useEffect(() => {
+    if ((!selectedTable && !quickBill) || hydratingOrderRef.current || generatedBillId) {
+      return
+    }
+
+    const timer = setTimeout(async () => {
+      const items = localCart.map(item => ({
+        menu_item_id: item.menu_item_id,
+        name: item.item_name,
+        quantity: item.quantity,
+        unit_price: item.unit_price,
+      }))
+
+      if (localCart.length === 0) {
+        if (currentOrderId) {
+          const cancelRes = await window.api.orders.cancel(currentOrderId)
+          if (cancelRes?.success) {
+            setCurrentOrderId(null)
+            delete sentQtyByCart.current[cartKey]
+            await loadTables()
+          }
+        }
+        return
+      }
+
+      if (!currentOrderId) {
+        if (creatingOrderRef.current) return
+
+        creatingOrderRef.current = true
+        const createRes = await window.api.orders.create({
+          table_id: selectedTable?.id || null,
+          user_id: user?.id,
+          items,
+          order_type: quickBill || 'dine_in',
+          allow_additional: newOrderIntentRef.current,
+          customer_name: customerForm.customer_name || null,
+          customer_phone: customerForm.customer_phone || null,
+          delivery_address: customerForm.delivery_address || null,
+        })
+        creatingOrderRef.current = false
+
+        if (createRes?.success) {
+          setCurrentOrderId(createRes.orderId)
+          await loadTables()
+        }
+        return
+      }
+
+      await window.api.orders.replaceItems(currentOrderId, items)
+    }, 150)
+
+    return () => clearTimeout(timer)
+  }, [selectedTable, quickBill, localCart, generatedBillId, currentOrderId, user?.id, loadTables, customerForm])
+
+  // Update activeCartTables when cart becomes empty or has items
+  useEffect(() => {
+    if (cartKey) {
+      if (localCart.length === 0) {
+        updateActiveCartTables(prev => {
+          const next = new Set(prev)
+          next.delete(cartKey)
+          return next
+        })
+      } else {
+        updateActiveCartTables(prev =>
+          new Set([...prev, cartKey])
+        )
+      }
+    }
+  }, [localCart, cartKey])
+
+  // Calculations - use localCart only
+  const subtotal = localCart.reduce((s, i) => s + (i.unit_price * i.quantity), 0)
+
+  // Calculate food and liquor subtotals
+  const foodItems = localCart.filter(i => {
+    const menuItem = allMenuItems.find(m => m.id === i.menu_item_id)
+    return menuItem && (menuItem.is_liquor !== 1 && menuItem.is_liquor !== true)
+  })
+
+  const liquorItems = localCart.filter(i => {
+    const menuItem = allMenuItems.find(m => m.id === i.menu_item_id)
+    return menuItem && (menuItem.is_liquor === 1 || menuItem.is_liquor === true)
+  })
+
+  const foodSubtotal = foodItems.reduce((sum, i) => sum + (i.unit_price * i.quantity), 0)
+  const liquorSubtotal = liquorItems.reduce((sum, i) => sum + (i.unit_price * i.quantity), 0)
+
+  const discountAmount = discountType === 'percent'
+    ? subtotal * (parseFloat(discountValue) || 0) / 100
+    : discountType === 'fixed' ? Math.min(parseFloat(discountValue) || 0, subtotal) : 0
+  const taxableAmount = subtotal - discountAmount
+
+  // Synchronous flat-rate estimate — exact when no category tax profile is
+  // mapped. Liquor is charged the configured liquor rate, NOT food GST.
+  const discountRatio = subtotal > 0 ? Math.max(0, taxableAmount / subtotal) : 1
+  const flatFoodTax = foodSubtotal * discountRatio * foodGst / 100
+  const flatLiquorTax = liquorSubtotal * discountRatio * liquorGst / 100
+
+  // Authoritative tax split via the same tax:compute engine the backend uses.
+  // Keeps POS total = stored bill total = receipt total (incl. tax profiles).
+  useEffect(() => {
+    const items = localCart.map(i => {
+      const mi = allMenuItems.find(m => m.id === i.menu_item_id)
+      return {
+        quantity: i.quantity,
+        unit_price: i.unit_price,
+        category_id: mi?.category_id || null,
+        is_liquor: mi?.is_liquor === 1 || mi?.is_liquor === true,
+      }
+    })
+    if (!items.length) { setTaxResult(null); return }
+    let live = true
+    Promise.resolve(window.api.tax?.compute?.(items, { discountAmount }))
+      .then(r => { if (live && r && !r.error) setTaxResult({ total: r.total || 0, food: r.food || 0, liquor: r.liquor || 0 }) })
+      .catch(() => {})
+    return () => { live = false }
+  }, [localCart, discountAmount, allMenuItems])
+
+  const foodTax = taxResult ? taxResult.food : flatFoodTax
+  const liquorTax = taxResult ? taxResult.liquor : flatLiquorTax
+  const totalTax = taxResult ? taxResult.total : (flatFoodTax + flatLiquorTax)
+  const grandTotal = taxableAmount + totalTax
+
+  // Category counts for pills
+  const categoryCounts = useMemo(() => {
+    const counts = {}
+    allMenuItems.forEach(item => {
+      if (item.is_available) {
+        counts[item.category_id] = (counts[item.category_id] || 0) + 1
+      }
+    })
+    return counts
+  }, [allMenuItems])
+
+  // Displayed items based on search and category filter
+  const displayedItems = useMemo(() => {
+    if (search.trim()) {
+      const searchTerm = search.toLowerCase()
+      return allMenuItems.filter(i =>
+        i.is_available && (
+          i.name.toLowerCase().includes(searchTerm) ||
+          i.category_name?.toLowerCase().includes(searchTerm) ||
+          i.liquor_family?.toLowerCase().includes(searchTerm)
+        )
+      )
+    }
+    if (activeCat === 'all') {
+      return allMenuItems.filter(i => i.is_available)
+    }
+    return allMenuItems.filter(i => i.category_id === activeCat && i.is_available)
+  }, [allMenuItems, activeCat, search])
+
+  // Get liquor category ID
+  const liquorCatId = useMemo(() =>
+    categories.find(c => c.name === 'Liquor')?.id
+  , [categories])
+
+  const isLiquorCategoryActive = activeCat === liquorCatId
+
+  const liquorFamilyCounts = useMemo(() => {
+    if (!isLiquorCategoryActive) return {}
+    const counts = {}
+    allMenuItems.forEach(item => {
+      if (!item.is_available || item.category_id !== liquorCatId) return
+      const family = normalizeLiquorFamily(item.liquor_family || item.category_name || item.name)
+      counts[family] = (counts[family] || 0) + 1
+    })
+    return counts
+  }, [allMenuItems, isLiquorCategoryActive, liquorCatId])
+
+  const liquorItemsForDisplay = useMemo(() => {
+    if (!isLiquorCategoryActive) return []
+    return displayedItems.filter(item => {
+      if (item.category_id !== liquorCatId) return false
+      if (activeLiquorFamily === 'all') return true
+      return normalizeLiquorFamily(item.liquor_family || item.category_name || item.name) === activeLiquorFamily
+    })
+  }, [displayedItems, isLiquorCategoryActive, liquorCatId, activeLiquorFamily])
+
+  const groupedLiquorByFamily = useMemo(() => {
+    if (!isLiquorCategoryActive) return null
+    const groups = {}
+    liquorItemsForDisplay.forEach(item => {
+      const family = normalizeLiquorFamily(item.liquor_family || item.category_name || item.name)
+      if (!groups[family]) groups[family] = {}
+      const brand = getBrandName(item.name)
+      if (!groups[family][brand]) groups[family][brand] = []
+      groups[family][brand].push(item)
+    })
+    return groups
+  }, [liquorItemsForDisplay, isLiquorCategoryActive])
+
+  useEffect(() => {
+    if (activeCat !== liquorCatId && activeLiquorFamily !== 'all') {
+      setActiveLiquorFamily('all')
+    }
+  }, [activeCat, liquorCatId, activeLiquorFamily])
+
+  // Resizing handlers
+  const handleResizeStart = (e, side) => {
+    setResizing(side)
+    startX.current = e.clientX
+    startWidths.current = { ...colWidths }
+    e.preventDefault()
+  }
+
+  const handleResizeMove = useCallback((e) => {
+    if (!resizing) return
+    const delta = e.clientX - startX.current
+    const newWidths = { ...startWidths.current }
+
+    if (resizing === 'right') {
+      newWidths.right = Math.max(200, Math.min(380, startWidths.current.right - delta))
+    }
+
+    saveColWidths(newWidths)
+  }, [resizing, saveColWidths])
+
+  const handleResizeEnd = () => {
+    setResizing(null)
+  }
+
+  useEffect(() => {
+    if (resizing) {
+      window.addEventListener('mousemove', handleResizeMove)
+      window.addEventListener('mouseup', handleResizeEnd)
+      return () => {
+        window.removeEventListener('mousemove', handleResizeMove)
+        window.removeEventListener('mouseup', handleResizeEnd)
+      }
+    }
+  }, [resizing, handleResizeMove])
+
+  // Actions
+  const handleAddToCart = useCallback((item) => {
+    if (!selectedTable && !quickBill) {
+      toast.error(t('pos.selectTableFirst'))
+      return
+    }
+    if (!item.price || Number(item.price) <= 0) {
+      toast.error(`"${item.name}" has no price — set it in Menu Items first`)
+      return
+    }
+
+    const key = selectedTable ? selectedTable.id : quickBill
+
+    // Trigger pulse animation
+    setPulsedItem(item.id)
+    setTimeout(() => setPulsedItem(null), 200)
+
+    // Add table to active cart tables
+    updateActiveCartTables(prev => new Set([...prev, key]))
+
+    // Set cart start time if this is the first item
+    if (!cartsByTable.current[key] ||
+        cartsByTable.current[key].length === 0) {
+      cartStartTime.current[key] = new Date().toISOString()
+    }
+
+    // Immediately update local cart - no async, no waiting
+    setLocalCart(prev => {
+      const existing = prev.find(i => i.menu_item_id === item.id)
+      if (existing) {
+        return prev.map(i =>
+          i.menu_item_id === item.id
+            ? { ...i, quantity: i.quantity + 1 }
+            : i
+        )
+      }
+      return [...prev, {
+        menu_item_id: item.id,
+        item_name: item.name,
+        unit_price: item.price,
+        quantity: 1,
+        category_name: item.category_name,
+      }]
+    })
+  }, [selectedTable, quickBill, toast, t])
+
+  // Quick Add — ad-hoc bill line. The rate applies to this bill line only;
+  // nothing is written back to the menu master.
+  const [quickAddForm, setQuickAddForm] = useState({ name: '', rate: '' })
+  const quickAddNameRef = useRef(null)
+  const quickAddRateRef = useRef(null)
+
+  const handleQuickAdd = () => {
+    if (!selectedTable && !quickBill) {
+      toast.error(t('pos.selectTableFirst'))
+      return
+    }
+    const name = quickAddForm.name.trim()
+    const rate = parseFloat(quickAddForm.rate)
+    if (!name) {
+      toast.error('Enter item name')
+      quickAddNameRef.current?.focus()
+      return
+    }
+    if (!Number.isFinite(rate) || rate <= 0) {
+      toast.error('Enter a valid rate')
+      quickAddRateRef.current?.focus()
+      return
+    }
+    const lineKey = `qa-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+    setLocalCart(prev => [...prev, {
+      menu_item_id: null,
+      line_key: lineKey,
+      item_name: name,
+      quantity: 1,
+      unit_price: rate,
+    }])
+    updateActiveCartTables(prev => new Set([...prev, cartKey]))
+    if (!cartsByTable.current[cartKey] || cartsByTable.current[cartKey].length === 0) {
+      cartStartTime.current[cartKey] = new Date().toISOString()
+    }
+    setQuickAddForm({ name: '', rate: '' })
+    quickAddNameRef.current?.focus()
+  }
+
+  const searchPlaceholder = isLiquorCategoryActive
+    ? 'Search whisky, rum, beer, brand...'
+    : 'Search items — matki fry, dal tadka, royal stag...'
+
+  const handleUpdateQty = (orderItem, delta) => {
+    const lineId = orderItem.line_key || orderItem.menu_item_id
+    const newQty = orderItem.quantity + delta
+    if (newQty <= 0) {
+      if (confirmRemoveId === lineId) {
+        setLocalCart(prev => prev.filter(i => (i.line_key || i.menu_item_id) !== lineId))
+        setConfirmRemoveId(null)
+      } else {
+        setConfirmRemoveId(lineId)
+        setTimeout(() => setConfirmRemoveId(null), 2000)
+      }
+    } else {
+      setLocalCart(prev => prev.map(i =>
+        (i.line_key || i.menu_item_id) === lineId
+          ? { ...i, quantity: newQty }
+          : i
+      ))
+    }
+  }
+
+  // Commit an inline rate edit on a cart line (tap price → type → Enter/blur).
+  const commitRateEdit = (idx) => {
+    const val = parseFloat(editingRateValue)
+    if (Number.isFinite(val) && val >= 0) {
+      setLocalCart(prev => prev.map((i, n) => n === idx ? { ...i, unit_price: val } : i))
+    }
+    setEditingRateIdx(null)
+    setEditingRateValue('')
+  }
+
+  // Commit an inline quantity edit on a cart line (tap qty → type → Enter/blur).
+  // Integer only. 0/negative reuses the existing remove-confirm semantics (same
+  // as stepping down to 0); invalid/empty/non-integer restores the previous
+  // quantity — never corrupts the cart or creates a duplicate line.
+  const commitQtyEdit = (idx) => {
+    const item = localCart[idx]
+    const raw = editingQtyValue.trim()
+    const num = raw === '' ? NaN : Number(raw)
+    if (item && Number.isInteger(num)) {
+      const lineId = item.line_key || item.menu_item_id
+      if (num <= 0) {
+        if (confirmRemoveId === lineId) {
+          // Second 0-entry confirms removal (same as clicking the armed '-').
+          setLocalCart(prev => prev.filter(i => (i.line_key || i.menu_item_id) !== lineId))
+          setConfirmRemoveId(null)
+        } else {
+          // Pin qty to 1 + arm the remove-confirm — the exact pre-removal state
+          // the stepper produces, so the armed '-'/'?' removes via handleUpdateQty.
+          setLocalCart(prev => prev.map((i, n) => n === idx ? { ...i, quantity: 1 } : i))
+          setConfirmRemoveId(lineId)
+          setTimeout(() => setConfirmRemoveId(null), 2000)
+        }
+      } else {
+        setLocalCart(prev => prev.map((i, n) => n === idx ? { ...i, quantity: num } : i))
+      }
+    }
+    setEditingQtyIdx(null)
+    setEditingQtyValue('')
+  }
+
+  // Right-click a menu tile → open the temporary price popup at the cursor.
+  // Works on any item (incl. no-price ones — the override supplies the price).
+  const openPriceOverride = (item, x, y) => {
+    if (!selectedTable && !quickBill) {
+      toast.error(t('pos.selectTableFirst'))
+      return
+    }
+    setPriceOverride({ item, x, y })
+    setPriceOverrideValue(item.price > 0 ? String(item.price) : '')
+  }
+
+  // Apply the temporary price: update the existing cart line's unit_price, or
+  // add the item at the custom price if it isn't in the cart yet. The override
+  // lives on the cart line's unit_price → flows to order_items → bill → tax →
+  // reports automatically; menu_items.price is never touched (temporary).
+  const applyPriceOverride = () => {
+    const item = priceOverride?.item
+    const price = parseFloat(priceOverrideValue)
+    if (!item) { setPriceOverride(null); return }
+    if (!Number.isFinite(price) || price <= 0) {
+      toast.error('Enter a valid price')
+      return
+    }
+    const key = selectedTable ? selectedTable.id : quickBill
+    updateActiveCartTables(prev => new Set([...prev, key]))
+    if (!cartsByTable.current[key] || cartsByTable.current[key].length === 0) {
+      cartStartTime.current[key] = new Date().toISOString()
+    }
+    setLocalCart(prev => {
+      const existing = prev.find(i => i.menu_item_id === item.id)
+      if (existing) {
+        return prev.map(i => i.menu_item_id === item.id ? { ...i, unit_price: price } : i)
+      }
+      return [...prev, {
+        menu_item_id: item.id,
+        item_name: item.name,
+        unit_price: price,
+        quantity: 1,
+        category_name: item.category_name,
+      }]
+    })
+    setPulsedItem(item.id)
+    setTimeout(() => setPulsedItem(null), 200)
+    toast.success(`${item.name} @ ${fmtPrice(price, currency)}`)
+    setPriceOverride(null)
+    setPriceOverrideValue('')
+  }
+
+
+
+  // Send unsent items to kitchen (food) and bar (liquor). Operational only —
+  // stock is consumed at billing, never here. Only the delta since the last
+  // send is dispatched so repeat sends don't duplicate tickets.
+  const handleSendToKitchenBar = async () => {
+    if (!currentOrderId) {
+      toast.info('Order is syncing — try again in a moment')
+      return
+    }
+    const sentMap = sentQtyByCart.current[cartKey] || {}
+    const delta = localCart
+      .map(i => ({ ...i, sendQty: i.quantity - (sentMap[i.line_key || i.menu_item_id] || 0) }))
+      .filter(i => i.sendQty > 0)
+    if (delta.length === 0) {
+      toast.info('Nothing new to send')
+      return
+    }
+    const isLiquorItem = (i) => {
+      const mi = allMenuItems.find(m => m.id === i.menu_item_id)
+      return mi && (mi.is_liquor === 1 || mi.is_liquor === true)
+    }
+    const foodDelta = delta.filter(i => !isLiquorItem(i))
+    const liquorDelta = delta.filter(i => isLiquorItem(i))
+
+    const results = []
+    if (foodDelta.length > 0) {
+      const res = await window.api.kot.create({
+        order_id: currentOrderId,
+        table_id: selectedTable?.id || null,
+        items: foodDelta.map(i => ({ menu_item_id: i.menu_item_id, name: i.item_name, quantity: i.sendQty })),
+      })
+      results.push({ type: 'KOT', res })
+    }
+    if (liquorDelta.length > 0) {
+      const res = await window.api.bar.create({
+        order_id: currentOrderId,
+        table_id: selectedTable?.id || null,
+        bartender_id: selectedBartender || null,
+        items: liquorDelta.map(i => {
+          const mi = allMenuItems.find(m => m.id === i.menu_item_id)
+          return {
+            menu_item_id: i.menu_item_id,
+            name: i.item_name,
+            quantity: i.sendQty,
+            peg_size: mi?.peg_size_ml ? `${mi.peg_size_ml}ml` : '',
+            unit_price: i.unit_price,
+          }
+        }),
+      })
+      results.push({ type: 'Bar', res })
+    }
+
+    const failed = results.filter(r => !r.res?.success)
+    if (failed.length > 0) {
+      toast.error(failed.map(r => `${r.type}: ${r.res?.error || 'failed'}`).join(' · '))
+      return
+    }
+
+    // Mark sent quantities
+    const next = { ...(sentQtyByCart.current[cartKey] || {}) }
+    for (const i of delta) next[i.line_key || i.menu_item_id] = i.quantity
+    sentQtyByCart.current[cartKey] = next
+    setSentTick(t => t + 1)
+
+    const parts = results.map(r => r.type === 'KOT' ? `KOT ${r.res.ticketNumber || ''}`.trim() : 'Bar order')
+    toast.success(`Sent: ${parts.join(' + ')}`)
+  }
+
+  // Items in cart not yet sent to kitchen/bar
+  const unsentCount = useMemo(() => {
+    const sentMap = sentQtyByCart.current[cartKey] || {}
+    return localCart.reduce((s, i) =>
+      s + Math.max(0, i.quantity - (sentMap[i.line_key || i.menu_item_id] || 0)), 0)
+  }, [localCart, cartKey, sentTick])
+
+  // Any liquor items in the cart → show the bartender selector
+  const hasLiquorInCart = useMemo(() =>
+    localCart.some(i => allMenuItems.find(m => m.id === i.menu_item_id)?.is_liquor),
+    [localCart, allMenuItems])
+
+  // Line keys of liquor items — CartPanel uses this for the indigo rail.
+  const liquorLineKeys = useMemo(() => new Set(
+    localCart
+      .filter(i => allMenuItems.find(m => m.id === i.menu_item_id)?.is_liquor)
+      .map(i => i.line_key || i.menu_item_id)
+  ), [localCart, allMenuItems])
+
+  const handleGenerateBill = async () => {
+    await handleBillGeneration(true)
+  }
+
+  const handleSaveBill = async () => {
+    await handleBillGeneration(false)
+  }
+
+  const handleBillGeneration = async (print) => {
+    if (localCart.length === 0) {
+      toast.error(t('pos.noItems'))
+      return
+    }
+
+    if (generatedBillId) {
+      toast.error('Bill already generated. Complete payment or void it first.')
+      return
+    }
+
+    // Prepare items with inventory data
+    const itemsWithInventory = localCart.map(item => {
+      const menuItem = allMenuItems.find(m => m.id === item.menu_item_id)
+      return {
+        menu_item_id: item.menu_item_id,
+        name: item.item_name,
+        quantity: item.quantity,
+        unit_price: item.unit_price,
+        is_liquor: menuItem?.is_liquor === 1 || menuItem?.is_liquor === true,
+        category_id: menuItem?.category_id || null,
+        inventory_item_id: menuItem?.inventory_item_id,
+        peg_size_ml: menuItem?.peg_size_ml,
+      }
+    })
+
+    const billRes = await window.api.billing.generateBill({
+      order_id: currentOrderId,
+      table_id: selectedTable?.id || null,
+      user_id: user?.id,
+      items: itemsWithInventory,
+      subtotal,
+      food_subtotal: foodSubtotal,
+      liquor_subtotal: liquorSubtotal,
+      gst_percent: foodGst,
+      gst_amount: foodTax,
+      food_gst_percent: foodGst,
+      food_gst_amount: foodTax,
+      liquor_excise_percent: liquorGst,
+      liquor_excise_amount: liquorTax,
+      discount_type: discountType,
+      discount_value: parseFloat(discountValue) || 0,
+      discount_amount: discountAmount,
+      grand_total: grandTotal,
+      payment_method: paymentMethod,
+      khata_customer_name: customerForm.customer_name || khataCustomerName,
+      created_by: user?.id,
+      idempotency_key: crypto.randomUUID(),
+    }, print)
+
+    if (billRes.success) {
+      toast.success(`Bill ${billRes.billNumber} generated!`)
+      setGeneratedBillId(billRes.billId)
+      setCurrentOrderId(billRes.orderId)
+
+      // Load khata info for this table (dine-in only)
+      if (selectedTable?.id) {
+        window.api.billing.getTableKhata(selectedTable.id)
+          .then(info => setTableKhataInfo(info))
+          .catch(() => {})
+      }
+
+      // Optimistically turn table yellow immediately (dine-in only)
+      if (selectedTable?.id) {
+        setTables(prev => prev.map(t =>
+          t.id === selectedTable.id
+            ? { ...t, status: 'billing' }
+            : t
+        ))
+      }
+
+      // Remove from activeCartTables since cart is now billed
+      updateActiveCartTables(prev => {
+        const next = new Set(prev)
+        next.delete(cartKey)
+        return next
+      })
+
+      await syncAll()
+      if (billRes.lowCounterWarning) {
+        toast.warning(`Low counter stock: ${billRes.lowCounterItems.join(', ')}`)
+      }
+
+      // Handle print result
+      if (print) {
+        if (billRes.printResult?.success) {
+          toast.success('Receipt printed!')
+        } else if (billRes.printResult?.error) {
+          toast.warning('Bill generated but print failed: ' + billRes.printResult.error)
+        }
+      } else {
+        // Show print button in toast for saved bills
+        toast.info('Tap to print receipt', {
+          action: {
+            label: 'Print',
+            onClick: () => window.api.billing.printBill(billRes.billId)
+              .then(r => { if (!r.success) toast.warning('Print failed: ' + r.error) })
+              .catch(err => toast.warning('Print failed: ' + err.message))
+          },
+          duration: 8000,
+        })
+      }
+    } else {
+      toast.error(billRes.error)
+    }
+  }
+
+  // Fetch the payments ledger for a bill — paid/remaining/history are all
+  // derived from payments rows, never stored. Also resets the pay-amount
+  // input to the current remaining.
+  const refreshBillPayments = async (billId) => {
+    if (!billId) { setBillPayments(null); return }
+    try {
+      const b = await window.api.billing.getBill(billId)
+      if (b?.id) {
+        setBillPayments({
+          paid_amount: Number(b.paid_amount || 0),
+          remaining: Number(b.remaining ?? b.grand_total ?? 0),
+          payments: b.payments || [],
+          payment_state: b.payment_state || 'unpaid',
+        })
+        const rem = Number(b.remaining ?? b.grand_total ?? 0)
+        setPayAmount(rem > 0 ? String(Number(rem.toFixed(2))) : '')
+      }
+    } catch (e) {
+      // Non-blocking — payment progress is a display aid only.
+    }
+  }
+
+  // Multi-order picker — open the chosen order/bill. Each order restores
+  // independently; nothing about the other orders is touched.
+  const openTableOrder = async (o) => {
+    setShowTableBills(false)
+    newOrderIntentRef.current = false
+    const key = selectedTable?.id
+    if (o.order_status === 'billed' && o.bill_id) {
+      try {
+        const bill = await window.api.billing.getBillByOrder(o.order_id)
+        if (bill?.id) {
+          const cart = bill.items || []
+          cartsByTable.current[key] = cart
+          const sentMap = sentQtyByCart.current[key] || {}
+          for (const i of cart) { const k = i.line_key || i.menu_item_id; sentMap[k] = Math.max(sentMap[k] || 0, i.quantity) }
+          sentQtyByCart.current[key] = sentMap
+          setCurrentOrderId(bill.order_id)
+          setGeneratedBillId(bill.id)
+          setLocalCart(cart)
+          refreshBillPayments(bill.id)
+        }
+      } catch (e) { toast.error(e.message) }
+    } else {
+      try {
+        const order = await window.api.orders.getById(o.order_id)
+        if (order?.id) {
+          const cart = (order.items || []).map(item => ({
+            menu_item_id: item.menu_item_id,
+            item_name: item.item_name,
+            quantity: item.quantity,
+            unit_price: item.unit_price,
+          }))
+          cartsByTable.current[key] = cart
+          const sentMap = sentQtyByCart.current[key] || {}
+          for (const i of cart) { const k = i.line_key || i.menu_item_id; sentMap[k] = Math.max(sentMap[k] || 0, i.quantity) }
+          sentQtyByCart.current[key] = sentMap
+          setCurrentOrderId(order.id)
+          setGeneratedBillId(null)
+          setBillPayments(null)
+          setLocalCart(cart)
+        }
+      } catch (e) { toast.error(e.message) }
+    }
+  }
+
+  // Explicit '+ New Order' intent — the ONLY path that may create a second
+  // order on an occupied table. Sets the flag the cart sync passes as
+  // allow_additional; the order is created fresh and stays independent.
+  const startNewOrder = () => {
+    setShowTableBills(false)
+    newOrderIntentRef.current = true
+    const key = selectedTable?.id
+    cartsByTable.current[key] = []
+    delete sentQtyByCart.current[key]
+    setCurrentOrderId(null)
+    setGeneratedBillId(null)
+    setBillPayments(null)
+    setLocalCart([])
+  }
+
+  // methodOverride/amountOverride let the inline Partial tile record
+  // directly through this exact same flow — no duplicated post-payment logic.
+  const handleCompletePayment = async (methodOverride = null, amountOverride = null) => {
+    if (!generatedBillId) {
+      toast.error('Please generate a bill first')
+      return
+    }
+
+    const logMsg = `handleCompletePayment: State values - paymentMethod: ${paymentMethod}, paymentMethodRef.current: ${paymentMethodRef.current}, khataCustomerName: ${khataCustomerName}`
+    console.log(logMsg)
+    window.api?.debug?.log?.(logMsg)
+
+    // Use ref value to guarantee the selected payment method is available
+    const actualPaymentMethod = methodOverride || paymentMethodRef.current || 'cash'
+    const actualKhataCustomerName = customerForm.customer_name || khataCustomerName || null
+    const actualKhataCustomerId = customerForm.customer_id || khataCustomerId || null
+
+    // Amount being recorded — khata is whole-bill (no amount); other methods
+    // use the editable input which defaults to the remaining balance. The
+    // service stays authoritative; this is only cashier assistance.
+    const isKhata = actualPaymentMethod === 'khata'
+    const remaining = billPayments ? billPayments.remaining : grandTotal
+    const amount = isKhata ? null : (amountOverride !== null ? Number(amountOverride) : Number(payAmount))
+    if (!isKhata) {
+      if (!Number.isFinite(amount) || amount <= 0) {
+        toast.error('Enter a valid payment amount')
+        return
+      }
+      if (amount > remaining + 0.001) {
+        toast.error(`Amount exceeds remaining ${fmtPrice(remaining, currency)}`)
+        return
+      }
+    }
+
+    const logMsg2 = `handleCompletePayment: Sending to backend - actualPaymentMethod: ${actualPaymentMethod}, amount: ${amount}, actualKhataCustomerName: ${actualKhataCustomerName}`
+    console.log(logMsg2)
+    window.api?.debug?.log?.(logMsg2)
+
+    const payRes = await window.api.billing.completePayment(generatedBillId, actualPaymentMethod, actualKhataCustomerName, actualKhataCustomerId, amount)
+
+    if (payRes.success && payRes.partiallyPaid) {
+      // PARTIAL — payment row recorded, bill stays open. Refresh the ledger
+      // and keep the modal open for the next payment.
+      await refreshBillPayments(generatedBillId)
+      // Prefill the next amount with the new remaining so the cashier can
+      // immediately enter the next split.
+      setPayAmount(String(Number(payRes.remaining.toFixed(2))))
+      toast.success(`Recorded ${fmtPrice(amount, currency)} — ${fmtPrice(payRes.remaining, currency)} remaining`)
+      return
+    }
+
+    if (payRes.success) {
+      const paidTableId = selectedTable?.id
+      const paidKey = cartKey
+
+      // 1. Update table from backend response (reliable, no race condition)
+      if (payRes.table) {
+        setTables(prev => prev.map(t =>
+          t.id === payRes.table.id ? payRes.table : t
+        ))
+      }
+
+      // 2. Clear cart state
+      setLocalCart([])
+      billedToastShownRef.current.delete(generatedBillId)
+      setGeneratedBillId(null)
+      setCurrentOrderId(null)
+      if (paidKey) {
+        delete cartsByTable.current[paidKey]
+        delete cartStartTime.current[paidKey]
+        delete sentQtyByCart.current[paidKey]
+      }
+      updateActiveCartTables(prev => {
+        const next = new Set(prev)
+        next.delete(paidKey)
+        return next
+      })
+
+      // 3. Close modal and clear fields
+      setShowPayModal(false)
+      setBillPayments(null)
+      setPayAmount('')
+      setKhataCustomerName('')
+      setKhataCustomerId(null)
+      setKhataCustResults([])
+      setTableKhataInfo(null)
+      setCustomerForm({ customer_name: '', customer_phone: '', delivery_address: '' })
+
+      // 4. Refresh tables and stats after payment to ensure state sync
+      await syncAll()
+      await loadTodayStats()
+
+      // 5. eBill — WhatsApp the bill to the customer (quick orders with phone)
+      if (quickBill && customerForm.customer_phone) {
+        try {
+          const digits = customerForm.customer_phone.replace(/\D/g, '')
+          const waPhone = digits.length === 10 ? `91${digits}` : digits
+          const lines = localCart
+            .map(i => `${i.item_name} x${i.quantity} - Rs.${(i.unit_price * i.quantity).toFixed(0)}`)
+            .join('\n')
+          const text = encodeURIComponent(
+            `${settings.restaurant_name || 'HotelBarDost'} - Bill\n` +
+            `${lines}\n` +
+            `Total: Rs.${grandTotal.toFixed(2)}\n` +
+            `Paid via ${paymentMethod.toUpperCase()}\nThank you!`
+          )
+          window.api.app?.openExternal?.(`https://wa.me/${waPhone}?text=${text}`)
+        } catch (e) {
+          // eBill is best-effort — never block payment completion
+        }
+      }
+
+      // 6. Capture the completed bill for the post-payment share panel.
+      //    tableId rides along so closing the panel can flash the tile on
+      //    the Tables screen.
+      setCompletedBill({
+        billId: generatedBillId,
+        grandTotal,
+        paymentMethod: actualPaymentMethod,
+        customerPhone: customerForm.customer_phone || null,
+        customerName: customerForm.customer_name || khataCustomerName || null,
+        tableId: paidTableId || null,
+      })
+
+      // 7. Toast
+      if (paymentMethod === 'khata') {
+        toast.success(
+          `Khata added — ₹${grandTotal.toFixed(0)} pending` +
+          (khataCustomerName ? ` for ${khataCustomerName}` : '')
+        )
+      } else {
+        toast.success(`Payment complete! ${fmtPrice(grandTotal, currency)}`)
+      }
+    } else {
+      toast.error(payRes.error)
+    }
+  }
+
+  // Inline Partial tile — cash/card record directly through
+  // handleCompletePayment (no modal). UPI still needs the QR, so it routes
+  // through the pay modal with the amount prefilled.
+  const handleRecordPartial = (amount, tender) => {
+    if (!generatedBillId) return
+    if (tender === 'upi') {
+      paymentMethodRef.current = 'upi'
+      setPaymentMethod('upi')
+      setPayAmount(String(amount))
+      setShowPayModal(true)
+      return
+    }
+    handleCompletePayment(tender, amount)
+  }
+
+  // Post-payment share actions — all post-commit and non-blocking. A share
+  // failure never affects the completed bill.
+  const shareText = () => buildBillShareText({
+    restaurantName: settings?.restaurant_name,
+    billNumber: completedBill?.billId,
+    date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
+    total: completedBill?.grandTotal,
+    paymentMethod: completedBill?.paymentMethod,
+  })
+
+  const sharePrint = async () => {
+    if (!completedBill?.billId) return
+    try { await window.api.billing.printBill(completedBill.billId) } catch (e) { toast.error(e.message) }
+  }
+  const shareWhatsApp = () => {
+    const url = waMeUrl(completedBill?.customerPhone, shareText())
+    if (!url) { toast.error('No valid customer phone for WhatsApp'); return }
+    window.api.app?.openExternal?.(url)
+  }
+  const shareSms = () => {
+    const url = smsUrl(completedBill?.customerPhone, shareText())
+    if (!url) { toast.error('No valid customer phone for SMS'); return }
+    window.api.app?.openExternal?.(url)
+  }
+  const sharePdf = async () => {
+    if (!completedBill?.billId) return
+    try {
+      const r = await window.api.billing.toPDF(completedBill.billId)
+      if (r?.success) toast.success('Bill PDF saved')
+      else if (!r?.cancelled) toast.error(r?.error || 'PDF failed')
+    } catch (e) { toast.error(e.message) }
+  }
+
+  const handleRegenerateBill = async () => {
+    if (!generatedBillId) return
+
+    const cancelRes = await window.api.billing.cancelBill(generatedBillId)
+    if (!cancelRes?.success) {
+      toast.error(cancelRes?.error || 'Failed to void existing bill')
+      return
+    }
+
+    billedToastShownRef.current.delete(generatedBillId)
+    setGeneratedBillId(null)
+    setCurrentOrderId(null)
+    await loadTables()
+    toast.success('Previous bill voided. You can generate a new bill now.')
+  }
+
+  const handleHoldOrder = async () => {
+    if (localCart.length === 0) {
+      toast.error(t('pos.noItems'))
+      return
+    }
+
+    // Prepare items with inventory data
+    const itemsWithInventory = localCart.map(item => {
+      const menuItem = allMenuItems.find(m => m.id === item.menu_item_id)
+      return {
+        menu_item_id: item.menu_item_id,
+        name: item.item_name,
+        quantity: item.quantity,
+        unit_price: item.unit_price,
+        is_liquor: menuItem?.is_liquor === 1 || menuItem?.is_liquor === true,
+        inventory_item_id: menuItem?.inventory_item_id,
+        peg_size_ml: menuItem?.peg_size_ml,
+      }
+    })
+
+    try {
+      const res = await window.api.orders.create({
+        table_id: selectedTable?.id || null,
+        user_id: user?.id,
+        items: itemsWithInventory,
+        status: 'held',
+        order_type: quickBill || 'dine_in',
+        allow_additional: newOrderIntentRef.current,
+        customer_name: customerForm.customer_name || null,
+        customer_phone: customerForm.customer_phone || null,
+        delivery_address: customerForm.delivery_address || null,
+        customer_id: customerForm.customer_id || null,
+      })
+
+      if (!res.success) {
+        toast.error(res.error)
+        return
+      }
+
+      // Hold the order
+      await window.api.orders.hold(res.orderId)
+
+      // Clear cart
+      setLocalCart([])
+      delete cartsByTable.current[cartKey]
+      delete sentQtyByCart.current[cartKey]
+
+      toast.success('Order held successfully')
+      navigate('/tables')
+    } catch (e) {
+      toast.error('Failed to hold order: ' + e.message)
+    }
+  }
+
+  const loadHeldOrders = async () => {
+    const held = await window.api.orders.getHeld()
+    setHeldOrders(held)
+    setShowHeldModal(true)
+  }
+
+  const resumeHeldOrder = async (order) => {
+    const full = await window.api.orders.getById(order.id)
+
+    // Get table object if exists
+    const table = full.table_id ? tables.find(t => t.id === full.table_id) : null
+    const heldQuickType = !table && ['takeaway', 'delivery'].includes(full.order_type)
+      ? full.order_type
+      : null
+
+    // Add items to cart
+    const cartItems = full.items.map(item => ({
+      menu_item_id: item.menu_item_id,
+      item_name: item.item_name,
+      quantity: item.quantity,
+      unit_price: item.unit_price,
+    }))
+
+    // Save to cartsByTable using the context key directly (not state)
+    const resumeKey = table ? table.id : heldQuickType
+    if (resumeKey) {
+      cartsByTable.current[resumeKey] = cartItems
+    }
+
+    const sameContext = table
+      ? selectedTable?.id === table.id
+      : heldQuickType && quickBill === heldQuickType
+
+    if (sameContext) {
+      // Already on this context — push items straight into the live cart
+      setLocalCart(cartItems)
+      if (heldQuickType) {
+        setCustomerForm({
+          customer_name: full.customer_name || '',
+          customer_phone: full.customer_phone || '',
+          delivery_address: full.delivery_address || '',
+        })
+      }
+    } else if (table) {
+      navigate(`/pos/table/${table.id}`)
+    } else if (heldQuickType) {
+      // Stash the customer form — hydration applies it after the (empty)
+      // active-order lookup since held orders are not "active".
+      _resumeCustomerForm[heldQuickType] = {
+        customer_name: full.customer_name || '',
+        customer_phone: full.customer_phone || '',
+        delivery_address: full.delivery_address || '',
+      }
+      navigate(`/pos/quick/${heldQuickType}`)
+    }
+
+    setShowHeldModal(false)
+    toast.success(`Resumed order for ${full.table_number || (heldQuickType === 'delivery' ? 'Delivery' : 'Takeaway')}`)
+  }
+
+  // Save customer/delivery details onto the active quick order
+  const saveCustomer = async () => {
+    let customerId = customerForm.customer_id || null
+    // Persist a new customer record when the operator typed details but
+    // didn't pick a saved one — keeps the customers table the single source.
+    if (!customerId && customerForm.customer_name.trim()) {
+      try {
+        const created = await window.api.customers.create({
+          name: customerForm.customer_name.trim(),
+          phone: customerForm.customer_phone || '',
+          address: customerForm.delivery_address || '',
+          permit_holder: customerForm.permit_holder,
+          permit_number: customerForm.permit_number || null,
+        })
+        if (created?.success) customerId = created.id
+      } catch { /* non-fatal — order still saves free-text fields */ }
+    }
+    if (currentOrderId) {
+      const res = await window.api.orders.updateCustomer(currentOrderId, {
+        customer_name: customerForm.customer_name || null,
+        customer_phone: customerForm.customer_phone || null,
+        delivery_address: customerForm.delivery_address || null,
+        customer_id: customerId,
+      })
+      if (!res?.success) {
+        toast.error(res?.error || 'Failed to save customer')
+        return
+      }
+    }
+    setCustomerForm(f => ({ ...f, customer_id: customerId }))
+    // If no order exists yet, customerForm rides along on orders:create
+    setShowCustomerModal(false)
+    toast.success('Customer details saved')
+  }
+
+  const hasContext = !!(selectedTable || quickBill)
+  const contextMissing = !loading && !hasContext
+
+  return (
+    <div className="flex flex-col h-full overflow-hidden bg-gray-50">
+      {/* Compact POS header */}
+      <div style={{
+        background: '#fff',
+        borderBottom: '1px solid #e5e7eb',
+        padding: '0 16px',
+        height: '56px',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexShrink: 0,
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <button
+            onClick={() => navigate('/tables')}
+            style={{
+              display: 'flex', alignItems: 'center',
+              gap: '5px', padding: '6px 10px',
+              borderRadius: '8px',
+              border: '1.5px solid #e5e7eb',
+              background: '#f9fafb', color: '#374151',
+              fontSize: '12px', fontWeight: '600',
+              cursor: 'pointer',
+            }}
+          >
+            <ArrowLeft size={13} />
+            Tables
+          </button>
+          <div>
+            <div style={{
+              fontSize: '15px',
+              fontWeight: '700',
+              color: '#111827',
+              lineHeight: 1,
+            }}>
+              {selectedTable
+                ? selectedTable.table_number
+                : quickBill === 'delivery' ? 'Delivery' : quickBill === 'takeaway' ? 'Takeaway' : 'POS'}
+            </div>
+            <div style={{
+              fontSize: '11px',
+              color: '#6b7280',
+              marginTop: '2px',
+            }}>
+              {selectedTable
+                ? `${selectedTable.floor_name} · ${selectedTable.capacity} ${t('tables.seats')}`
+                : quickBill
+                  ? (customerForm.customer_name
+                      ? `${customerForm.customer_name}${customerForm.customer_phone ? ' · ' + customerForm.customer_phone : ''}`
+                      : 'Quick bill')
+                  : 'HotelBarDost Bar & Restaurant'}
+            </div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          {selectedTable?.order_created_at && (
+            <div style={{
+              fontSize: '11px', color: '#92400e',
+              background: '#fef3c7',
+              border: '1.5px solid #fde68a',
+              padding: '5px 10px',
+              borderRadius: '8px',
+              fontWeight: '700',
+              whiteSpace: 'nowrap',
+            }}>
+              {formatDistanceToNow(parseISO(selectedTable.order_created_at), { addSuffix: true })}
+            </div>
+          )}
+          <button
+            onClick={() => setShowShortcuts(v => !v)}
+            title="Keyboard shortcuts (F1)"
+            style={{
+              fontSize: '11px', color: '#6b7280',
+              background: '#f9fafb',
+              border: '1.5px solid #e5e7eb',
+              padding: '5px 10px',
+              borderRadius: '8px',
+              fontWeight: '600',
+              whiteSpace: 'nowrap',
+              cursor: 'pointer',
+            }}
+          >
+            F1 Help
+          </button>
+          <div style={{
+            fontSize: '11px', color: '#6b7280',
+            background: '#f9fafb',
+            border: '1.5px solid #e5e7eb',
+            padding: '5px 10px',
+            borderRadius: '8px',
+            fontWeight: '600',
+            whiteSpace: 'nowrap',
+          }}>
+            {t('pos.staff')}: {user?.name}
+          </div>
+        </div>
+      </div>
+
+      {/* Main content — menu + cart */}
+      <div className="flex-1 flex overflow-hidden">
+        {loading ? (
+          <div className="flex-1 flex items-center justify-center">
+            <div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" />
+          </div>
+        ) : contextMissing ? (
+          <div className="flex-1 flex items-center justify-center">
+            <EmptyState
+              icon={Grid3X3}
+              title="Table not found"
+              description="This table may have been removed. Pick another table to start an order."
+              action={() => navigate('/tables')}
+              actionLabel="Back to Tables"
+              actionIcon={ArrowLeft}
+            />
+          </div>
+        ) : (
+          <>
+            {/* MENU COLUMN */}
+            <div className="flex-1 flex flex-col overflow-hidden bg-gray-50 min-w-[300px]">
+              <MenuBrowser
+                search={search}
+                onSearchChange={setSearch}
+                searchPlaceholder={searchPlaceholder}
+                searchInputRef={searchInputRef}
+                quickAddForm={quickAddForm}
+                onQuickAddFormChange={setQuickAddForm}
+                onQuickAdd={handleQuickAdd}
+                quickAddNameRef={quickAddNameRef}
+                quickAddRateRef={quickAddRateRef}
+                scannerActive={scannerActive}
+                categories={categories}
+                activeCat={activeCat}
+                onCategoryChange={setActiveCat}
+                categoryCounts={categoryCounts}
+                allMenuItems={allMenuItems}
+                isLiquorCategoryActive={isLiquorCategoryActive}
+                activeLiquorFamily={activeLiquorFamily}
+                onLiquorFamilyChange={setActiveLiquorFamily}
+                liquorFamilyCounts={liquorFamilyCounts}
+                groupedLiquorByFamily={groupedLiquorByFamily}
+                displayedItems={displayedItems}
+                localCart={localCart}
+                preparableMap={preparableMap}
+                highlightedIdx={highlightedIdx}
+                pulsedItem={pulsedItem}
+                onAddToCart={handleAddToCart}
+                onItemRightClick={openPriceOverride}
+                onOpenVariation={setVariationModal}
+                currency={currency}
+                navigate={navigate}
+                t={t}
+              />
+            </div>
+
+            {/* Right resize handle */}
+            <div
+              className="w-1 bg-gray-200 cursor-col-resize hover:bg-amber-400 transition-colors flex-shrink-0"
+              onMouseDown={(e) => handleResizeStart(e, 'right')}
+            >
+              <GripVertical className="w-4 h-4 mx-auto text-gray-400" />
+            </div>
+
+            {/* CART COLUMN */}
+            <div style={{ width: colWidths.right, minWidth: 200, maxWidth: 380 }} className="flex flex-col bg-white border-l border-gray-200">
+              <CartPanel
+                hasContext={hasContext}
+                selectedTable={selectedTable}
+                quickBill={quickBill}
+                customerForm={customerForm}
+                onOpenCustomerModal={() => setShowCustomerModal(true)}
+                localCart={localCart}
+                liquorKeys={liquorLineKeys}
+                sentMap={sentQtyByCart.current[cartKey] || {}}
+                onUpdateQty={handleUpdateQty}
+                confirmRemoveId={confirmRemoveId}
+                editingRateIdx={editingRateIdx}
+                editingRateValue={editingRateValue}
+                onRateEditStart={(idx, val) => { setEditingQtyIdx(null); setEditingQtyValue(''); setEditingRateIdx(idx); setEditingRateValue(val) }}
+                onRateEditChange={setEditingRateValue}
+                onRateEditCommit={commitRateEdit}
+                onRateEditCancel={() => { setEditingRateIdx(null); setEditingRateValue('') }}
+                editingQtyIdx={editingQtyIdx}
+                editingQtyValue={editingQtyValue}
+                onQtyEditStart={(idx, val) => { setEditingRateIdx(null); setEditingRateValue(''); setEditingQtyIdx(idx); setEditingQtyValue(val) }}
+                onQtyEditChange={setEditingQtyValue}
+                onQtyEditCommit={commitQtyEdit}
+                onQtyEditCancel={() => { setEditingQtyIdx(null); setEditingQtyValue('') }}
+                discountType={discountType}
+                discountValue={discountValue}
+                onDiscountTypeChange={(v) => { setDiscountType(v); setDiscountValue('') }}
+                onDiscountValueChange={setDiscountValue}
+                subtotal={subtotal}
+                foodSubtotal={foodSubtotal}
+                liquorSubtotal={liquorSubtotal}
+                discountAmount={discountAmount}
+                foodTax={foodTax}
+                liquorTax={liquorTax}
+                foodGst={foodGst}
+                liquorGst={liquorGst}
+                grandTotal={grandTotal}
+                generatedBillId={generatedBillId}
+                tableKhataInfo={tableKhataInfo}
+                paymentMethod={paymentMethod}
+                onPaymentMethodChange={handlePaymentMethodChange}
+                khataCustomerName={khataCustomerName}
+                khataCustResults={khataCustResults}
+                khataCustomerId={khataCustomerId}
+                onKhataSearch={searchKhataCustomers}
+                onKhataSelect={selectKhataCustomer}
+                hasLiquorInCart={hasLiquorInCart}
+                bartenders={bartenders}
+                selectedBartender={selectedBartender}
+                onBartenderChange={setSelectedBartender}
+                unsentCount={unsentCount}
+                onSendToKitchenBar={handleSendToKitchenBar}
+                onSaveBill={handleSaveBill}
+                onShowHeldOrders={loadHeldOrders}
+                onGenerateBill={handleGenerateBill}
+                onRegenerateBill={() => setConfirmRegenerateBill(true)}
+                onOpenPayModal={() => {
+                  const logMsg = `=== PAYMENT MODAL OPENING ===\npaymentMethod state: ${paymentMethod}\npaymentMethodRef.current: ${paymentMethodRef.current}\nkhataCustomerName: ${khataCustomerName}\n============================`
+                  console.log(logMsg)
+                  window.api?.debug?.log?.(logMsg)
+                  setShowPayModal(true)
+                }}
+                onOpenEBill={() => generatedBillId && setEBillId(generatedBillId)}
+                billPayments={billPayments}
+                partialTender={partialTender}
+                onPartialTenderChange={setPartialTender}
+                partialAmount={payAmount}
+                onPartialAmountChange={setPayAmount}
+                onRecordPartial={handleRecordPartial}
+                billRemaining={billPayments ? billPayments.remaining : grandTotal}
+                lastUpdated={lastUpdated}
+                currency={currency}
+                t={t}
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Payment modal — partial/split aware. Amount defaults to the
+          remaining balance and is directly editable; each Record creates one
+          payments row. Bill completes only when total paid covers the total. */}
+      <Modal
+        isOpen={showPayModal} onClose={() => setShowPayModal(false)}
+        title="Record Payment"
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowPayModal(false)}>{t('common.cancel')}</Button>
+            <Button
+              onClick={handleCompletePayment}
+              disabled={paymentMethod !== 'khata' && (!Number.isFinite(Number(payAmount)) || Number(payAmount) <= 0 || Number(payAmount) > (billPayments ? billPayments.remaining : grandTotal) + 0.001)}
+            >
+              {paymentMethod === 'upi'
+                ? 'Confirm UPI Payment Received'
+                : paymentMethod === 'khata'
+                  ? 'Move to Khata'
+                  : `Record ${fmtPrice(Number(payAmount) || 0, currency)}`}
+            </Button>
+          </>
+        }
+      >
+        <div className="py-2">
+          {/* Bill summary — total / paid / remaining */}
+          <div className="bg-gray-50 rounded-xl p-3.5 text-sm space-y-1.5">
+            <div className="flex justify-between">
+              <span className="text-gray-500">Bill Total</span>
+              <span className="font-bold text-gray-900">{fmtPrice(grandTotal, currency)}</span>
+            </div>
+            {billPayments && billPayments.paid_amount > 0 && (
+              <div className="flex justify-between">
+                <span className="text-gray-500">Paid</span>
+                <span className="font-semibold text-emerald-600">{fmtPrice(billPayments.paid_amount, currency)}</span>
+              </div>
+            )}
+            <div className="flex justify-between pt-1 border-t border-gray-200">
+              <span className="font-semibold text-gray-700">Remaining</span>
+              <span className="font-extrabold text-amber-600 text-base">
+                {fmtPrice(billPayments ? billPayments.remaining : grandTotal, currency)}
+              </span>
+            </div>
+          </div>
+
+          {/* Payment method — selectable inside the modal */}
+          <div className="mt-3">
+            <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">{t('pos.paymentVia')}</div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {[
+                { id: 'cash', label: 'Cash', Icon: Banknote, sel: 'bg-emerald-500 text-white border-emerald-500 shadow-md shadow-emerald-200 scale-[1.04]', un: 'bg-emerald-50/70 text-emerald-700 border-emerald-200 hover:bg-emerald-100 hover:border-emerald-300' },
+                { id: 'upi', label: 'UPI', Icon: Smartphone, sel: 'bg-indigo-500 text-white border-indigo-500 shadow-md shadow-indigo-200 scale-[1.04]', un: 'bg-indigo-50/70 text-indigo-700 border-indigo-200 hover:bg-indigo-100 hover:border-indigo-300' },
+                { id: 'card', label: 'Card', Icon: CreditCard, sel: 'bg-sky-500 text-white border-sky-500 shadow-md shadow-sky-200 scale-[1.04]', un: 'bg-sky-50/70 text-sky-700 border-sky-200 hover:bg-sky-100 hover:border-sky-300' },
+                { id: 'khata', label: 'Khata', Icon: BookOpen, sel: 'bg-amber-500 text-white border-amber-500 shadow-md shadow-amber-200 scale-[1.04]', un: 'bg-amber-50/70 text-amber-700 border-amber-200 hover:bg-amber-100 hover:border-amber-300' },
+              ].map(({ id, label, Icon, sel, un }) => (
+                <button
+                  key={id}
+                  onClick={() => { setPaymentMethod(id); paymentMethodRef.current = id }}
+                  className={`py-2.5 rounded-xl text-xs font-extrabold flex flex-col items-center gap-1 border-2 transition-all ${
+                    paymentMethod === id ? sel : un
+                  }`}
+                >
+                  <Icon className="w-5 h-5" />{label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Amount — editable, defaults to remaining. Khata is whole-bill. */}
+          {paymentMethod !== 'khata' && (
+            <div className="mt-3">
+              <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">Amount</div>
+              <input
+                type="number" min="0" step="0.01"
+                value={payAmount}
+                onChange={e => setPayAmount(e.target.value)}
+                className="w-full px-3 py-2.5 text-lg font-bold text-gray-900 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 text-center"
+                autoFocus
+              />
+              {Number(payAmount) > 0 && Number(payAmount) < (billPayments ? billPayments.remaining : grandTotal) - 0.001 && (
+                <div className="text-[11px] text-amber-700 mt-1 text-center font-semibold">
+                  Partial payment — {fmtPrice((billPayments ? billPayments.remaining : grandTotal) - Number(payAmount), currency)} will remain
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* On-screen UPI QR — encodes the REQUESTED amount, not the bill total */}
+          {paymentMethod === 'upi' && (
+            <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-center">
+              <div className="text-[11px] font-bold text-indigo-700 uppercase tracking-widest">UPI Payment</div>
+              <div className="text-2xl font-extrabold text-gray-900 mt-0.5">
+                {fmtPrice(upiQr?.amount ?? Number(payAmount) ?? grandTotal, currency)}
+              </div>
+              {upiQr?.dataUrl ? (
+                <>
+                  <img src={upiQr.dataUrl} alt="UPI QR" className="mx-auto w-44 h-44 my-2 rounded-lg bg-white p-2 border border-gray-200" />
+                  <div className="text-[12px] font-semibold text-gray-700">Scan to Pay {fmtPrice(upiQr.amount, currency)}</div>
+                  <div className="text-[11px] text-gray-500 mt-1">Bill: {upiQr.billNumber}</div>
+                  <div className="text-[11px] text-gray-500">Merchant: {upiQr.payeeName}</div>
+                </>
+              ) : upiQr?.error ? (
+                <div className="text-[12px] text-red-600 py-8">{upiQr.error}</div>
+              ) : (
+                <div className="text-[12px] text-gray-500 py-10">Generating QR…</div>
+              )}
+              <div className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-3">
+                Verify the payment in your UPI/bank app before confirming.
+              </div>
+            </div>
+          )}
+
+          {/* Payments received — the ledger so far */}
+          {billPayments && billPayments.payments.length > 0 && (
+            <div className="mt-3">
+              <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">Payments Received</div>
+              <div className="rounded-lg border border-gray-200 divide-y divide-gray-100 text-xs">
+                {billPayments.payments.filter(p => p.status === 'completed').map(p => (
+                  <div key={p.id} className="flex justify-between px-3 py-1.5">
+                    <span className="text-gray-600 uppercase font-semibold">{p.method}</span>
+                    <span className="font-bold text-gray-900">{fmtPrice(p.amount, currency)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      {/* Customer details modal (quick bill + khata) */}
+      <CustomerModal
+        isOpen={showCustomerModal}
+        onClose={() => setShowCustomerModal(false)}
+        quickBill={quickBill}
+        paymentMethod={paymentMethod}
+        customerForm={customerForm}
+        onFormChange={setCustomerForm}
+        customerSearch={customerSearch}
+        customerResults={customerResults}
+        onSearchCustomers={searchCustomers}
+        onSelectCustomer={selectCustomer}
+        customerHistory={customerHistory}
+        historyLoading={historyLoading}
+        onSave={saveCustomer}
+        currency={currency}
+        t={t}
+      />
+
+      {/* Brand variation modal — pick size, shows counter stock left */}
+      <LiquorVariationModal
+        variationModal={variationModal}
+        onClose={() => setVariationModal(null)}
+        localCart={localCart}
+        onAddToCart={handleAddToCart}
+        currency={currency}
+      />
+
+      {/* Right-click → temporary price override popup */}
+      {priceOverride && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setPriceOverride(null)} onContextMenu={(e) => { e.preventDefault(); setPriceOverride(null) }} />
+          <div
+            className="fixed z-50 bg-white border border-gray-200 rounded-xl shadow-2xl p-3 w-56"
+            style={{
+              left: Math.min(priceOverride.x, window.innerWidth - 240),
+              top: Math.min(priceOverride.y, window.innerHeight - 170),
+            }}
+          >
+            <div className="text-xs font-bold text-gray-900 leading-tight mb-0.5 line-clamp-2">{priceOverride.item.name}</div>
+            <div className="text-[10px] text-gray-500 mb-2">
+              Menu price: {priceOverride.item.price > 0 ? fmtPrice(priceOverride.item.price, currency) : '—'}
+            </div>
+            <input
+              autoFocus
+              type="number"
+              min="0"
+              step="0.01"
+              value={priceOverrideValue}
+              onChange={e => setPriceOverrideValue(e.target.value)}
+              onFocus={e => e.target.select()}
+              onKeyDown={e => {
+                if (e.key === 'Enter') { e.preventDefault(); applyPriceOverride() }
+                else if (e.key === 'Escape') { e.preventDefault(); setPriceOverride(null) }
+              }}
+              placeholder="New price"
+              className="w-full px-2.5 py-1.5 text-sm font-bold border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 mb-2"
+            />
+            <div className="flex gap-1.5">
+              <button
+                onClick={applyPriceOverride}
+                className="flex-1 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold py-1.5 rounded-lg transition-colors"
+              >
+                Apply
+              </button>
+              <button
+                onClick={() => setPriceOverride(null)}
+                className="px-3 bg-gray-100 hover:bg-gray-200 text-gray-600 text-xs font-bold py-1.5 rounded-lg transition-colors"
+              >
+                Esc
+              </button>
+            </div>
+            <div className="text-[9px] text-gray-400 mt-1.5 text-center">This bill only — menu price unchanged</div>
+          </div>
+        </>
+      )}
+
+      {/* Held Orders Modal */}
+      <HeldOrdersModal
+        isOpen={showHeldModal}
+        onClose={() => setShowHeldModal(false)}
+        heldOrders={heldOrders}
+        onResume={resumeHeldOrder}
+        currency={currency}
+        t={t}
+      />
+
+      {/* Confirm: Regenerate Bill */}
+      <ConfirmDialog
+        isOpen={confirmRegenerateBill}
+        onClose={() => setConfirmRegenerateBill(false)}
+        onConfirm={async () => {
+          setConfirmRegenerateBill(false)
+          await handleRegenerateBill()
+        }}
+        title="Regenerate Bill?"
+        message="This will void the current bill and let you create a new one with all current items."
+        confirmLabel="Regenerate"
+        confirmVariant="primary"
+      />
+
+      {/* Bill complete — share actions (post-commit, non-blocking) */}
+      {/* eBill — local, read-only bill preview (no network, no mutation) */}
+      <EBillModal
+        billId={eBillId}
+        onClose={() => setEBillId(null)}
+        currency={currency}
+      />
+
+      {/* Multi-bill/order picker — shown when a table has >1 active order */}
+      <TableBillsModal
+        isOpen={showTableBills}
+        onClose={() => setShowTableBills(false)}
+        tableNumber={selectedTable?.table_number}
+        orders={tableOrdersList}
+        onOpenOrder={openTableOrder}
+        onNewOrder={startNewOrder}
+        currency={currency}
+      />
+
+      <PaymentSuccessModal
+        completedBill={completedBill}
+        onClose={() => {
+          const flashId = completedBill?.tableId || null
+          setCompletedBill(null)
+          navigate('/tables', { state: { flashTable: flashId } })
+        }}
+        onPrint={sharePrint}
+        onSharePdf={sharePdf}
+        onWhatsApp={shareWhatsApp}
+        onSms={shareSms}
+        currency={currency}
+      />
+
+      {/* Keyboard shortcuts help — F1 or ? */}
+      <Modal
+        isOpen={showShortcuts}
+        onClose={() => setShowShortcuts(false)}
+        title="Keyboard Shortcuts"
+        size="sm"
+      >
+        <div className="space-y-1.5 text-sm">
+          {[
+            ['F2 or /', 'Focus item search'],
+            ['↑ ↓ ← →', 'Navigate menu grid'],
+            ['Enter', 'Add highlighted item'],
+            ['+ / −', 'Qty of last cart line'],
+            ['Del / Backspace', 'Remove last cart line'],
+            ['F4', 'Send to Kitchen / Bar'],
+            ['F8', 'Hold order'],
+            ['F9', 'Pay'],
+            ['F10', 'Generate bill'],
+            ['Ctrl+T', 'Quick bill — Takeaway'],
+            ['Ctrl+D', 'Quick bill — Delivery'],
+            ['Esc', 'Close modal / dialog'],
+            ['F1 or ?', 'This help'],
+          ].map(([k, d]) => (
+            <div key={k} className="flex items-center justify-between py-1 border-b border-gray-50 last:border-0">
+              <span className="text-gray-600">{d}</span>
+              <kbd className="text-[11px] font-bold text-gray-700 bg-gray-100 border border-gray-200 rounded px-1.5 py-0.5 font-mono">{k}</kbd>
+            </div>
+          ))}
+        </div>
+      </Modal>
+    </div>
+  )
+}

@@ -10,7 +10,8 @@ import { Login } from './screens/Login'
 import { PinScreen } from './screens/PinScreen'
 import { Activation } from './screens/Activation'
 import { Dashboard } from './screens/Dashboard'
-import { TablesPOS } from './screens/TablesPOS'
+import { TablesScreen } from './screens/TablesScreen'
+import { PosScreen } from './screens/PosScreen'
 import { ServiceBoard } from './screens/ServiceBoard'
 import { BarStock } from './screens/BarStock'
 import { KitchenStock } from './screens/KitchenStock'
@@ -135,9 +136,13 @@ function AppShell() {
     }
   }, [settings, user])
 
+  // POS is a dedicated billing workspace — hide the global sidebar so the
+  // menu/cart get full width. Sidebar stays on /tables and management screens.
+  const isPosRoute = location.pathname.startsWith('/pos/')
+
   return (
     <div className="flex h-screen overflow-hidden bg-gray-50">
-      <Sidebar />
+      {!isPosRoute && <Sidebar />}
       <div className="flex-1 flex flex-col overflow-hidden">
         <Outlet />
       </div>
@@ -351,7 +356,9 @@ function AppLoader() {
         <Route path="/" element={<AuthGuard><AppShell /></AuthGuard>}>
           <Route index element={<RoleLanding />} />
           <Route path="dashboard" element={guarded(['owner','manager','cashier'], <Dashboard />)} />
-          <Route path="tables" element={guarded(['owner','manager','cashier'], <TablesPOS />)} />
+          <Route path="tables" element={guarded(['owner','manager','cashier'], <TablesScreen />)} />
+          <Route path="pos/table/:tableId" element={guarded(['owner','manager','cashier'], <PosScreen />)} />
+          <Route path="pos/quick/:quickType" element={guarded(['owner','manager','cashier'], <PosScreen />)} />
           <Route path="kitchen" element={guarded(['owner','manager','cashier','kitchen'], <ServiceBoard />)} />
           <Route path="bar" element={guarded(['owner','manager','cashier','bar'], <ServiceBoard />)} />
           <Route path="history" element={guarded(['owner','manager','cashier','kitchen','bar'], <ServiceBoard />)} />

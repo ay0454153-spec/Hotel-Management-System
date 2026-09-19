@@ -1,10 +1,10 @@
 import React from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import {
-  LayoutDashboard, Receipt, Grid3X3, ChefHat, Wine,
+  LayoutDashboard, Receipt, Grid3X3, Wine,
   Package, ShoppingCart, BarChart2, Users, Settings,
   Database, LogOut, UtensilsCrossed, FileText, BookOpen, LifeBuoy,
-  Activity, Box, HelpCircle, Lock, Upload, History
+  Activity, Box, HelpCircle, Lock, Upload
 } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
@@ -19,7 +19,7 @@ const navItems = [
     { to: '/tables', icon: Grid3X3, labelKey: 'nav.tablesPos', roles: ['owner','manager','cashier'] },
     { to: '/menu', icon: UtensilsCrossed, labelKey: 'nav.menuItems', roles: ['owner','manager'] },
     { to: '/import', icon: Upload, labelKey: 'nav.import', roles: ['owner','manager'] },
-    { to: '/history', icon: History, labelKey: 'nav.kitchenBarHistory', roles: ['owner','manager','cashier','kitchen','bar'] },
+    { to: '/bar', icon: Wine, labelKey: 'nav.kitchenBarHistory' },
   ]},
   { group: 'nav.inventory', items: [
     { to: '/bar-stock', icon: Box, labelKey: 'nav.barStock', roles: ['owner','manager'] },

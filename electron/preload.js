@@ -53,11 +53,12 @@ contextBridge.exposeInMainWorld('api', {
     cancel: (orderId) => ipcRenderer.invoke('orders:cancel', orderId),
     transfer: (orderId, newTableId) => ipcRenderer.invoke('orders:transfer', orderId, newTableId),
     getHeld: () => ipcRenderer.invoke('orders:getHeld'),
+    getTableOrders: (tableId) => ipcRenderer.invoke('orders:getTableOrders', tableId),
   },
 
   billing: {
     generateBill: (data, print = true) => ipcRenderer.invoke('billing:generateBill', data, print),
-    completePayment: (billId, paymentMethod, khataCustomerName, khataCustomerId) => ipcRenderer.invoke('billing:completePayment', billId, paymentMethod, khataCustomerName, khataCustomerId),
+    completePayment: (billId, paymentMethod, khataCustomerName, khataCustomerId, amount = null) => ipcRenderer.invoke('billing:completePayment', billId, paymentMethod, khataCustomerName, khataCustomerId, amount),
     cancelBill: (billId) => ipcRenderer.invoke('billing:cancelBill', billId),
     getBill: (id) => ipcRenderer.invoke('billing:getBill', id),
     getRecent: (limit) => ipcRenderer.invoke('billing:getRecent', limit),
@@ -72,8 +73,11 @@ contextBridge.exposeInMainWorld('api', {
     getKitchenHistory: (date) => ipcRenderer.invoke('billing:getKitchenHistory', date),
     getBarHistory: (date) => ipcRenderer.invoke('billing:getBarHistory', date),
     getTableKhata: (tableId) => ipcRenderer.invoke('billing:getTableKhata', tableId),
+    khataStatementToPDF: (customerId) => ipcRenderer.invoke('billing:khataStatementToPDF', customerId),
     getBilledOrder: (tableId) => ipcRenderer.invoke('billing:getBilledOrder', tableId),
     getBillByOrder: (orderId) => ipcRenderer.invoke('billing:getBillByOrder', orderId),
+    getTableBills: (tableId) => ipcRenderer.invoke('billing:getTableBills', tableId),
+    getUpiQr: (billId, amount = null) => ipcRenderer.invoke('billing:getUpiQr', billId, amount),
   },
 
   kot: {
@@ -216,6 +220,15 @@ contextBridge.exposeInMainWorld('api', {
     history: (id) => ipcRenderer.invoke('customers:history', id),
   },
 
+  customerGroups: {
+    list: () => ipcRenderer.invoke('customerGroups:list'),
+    listActive: () => ipcRenderer.invoke('customerGroups:listActive'),
+    create: (data) => ipcRenderer.invoke('customerGroups:create', data),
+    update: (id, data) => ipcRenderer.invoke('customerGroups:update', id, data),
+    deactivate: (id) => ipcRenderer.invoke('customerGroups:deactivate', id),
+    reactivate: (id) => ipcRenderer.invoke('customerGroups:reactivate', id),
+  },
+
   help: {
     getAboutInfo: () => ipcRenderer.invoke('help:getAboutInfo'),
     getSupportInfo: () => ipcRenderer.invoke('help:getSupportInfo'),
@@ -256,5 +269,9 @@ contextBridge.exposeInMainWorld('api', {
 
   onShowDiagnostics: (callback) => {
     ipcRenderer.on('show-diagnostics', (event, data) => callback(data));
+  },
+
+  onDatabaseRestored: (callback) => {
+    ipcRenderer.on('database-restored', (event, data) => callback(data));
   },
 });

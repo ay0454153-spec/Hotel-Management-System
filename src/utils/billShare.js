@@ -47,3 +47,38 @@ export function smsUrl(phone, text) {
   if (!p) return null;
   return `sms:${p}?body=${encodeURIComponent(text)}`;
 }
+
+// Khata outstanding summary shared via WhatsApp/SMS. `bills` are the pending
+// khata bills for one customer: {bill_number, outstanding}. Plain text,
+// manual send only — no API, no auto-send.
+export function buildKhataShareText({ restaurantName, customerName, groupName, bills = [], totalOutstanding }) {
+  const lines = [
+    `Hello ${customerName || 'Customer'},`,
+    '',
+    `Your outstanding Khata balance at ${restaurantName || 'HotelBarDost'} is ₹${Number(totalOutstanding || 0).toFixed(2)}.`,
+    groupName ? `Group: ${groupName}` : null,
+    '',
+    'Pending bills:',
+    ...bills.map(b => `${b.bill_number || 'Bill'} - ₹${Number(b.outstanding || 0).toFixed(2)}`),
+    '',
+    `Total Outstanding: ₹${Number(totalOutstanding || 0).toFixed(2)}`,
+    '',
+    'Please arrange payment at your convenience.',
+    'Thank you.'
+  ].filter(l => l !== null);
+  return lines.join('\n');
+}
+
+// Khata payment reminder — same manual handoff, reminder phrasing.
+export function buildKhataReminderText({ restaurantName, customerName, groupName, totalOutstanding }) {
+  const lines = [
+    `Hello ${customerName || 'Customer'},`,
+    '',
+    `This is a reminder regarding your outstanding Khata balance of ₹${Number(totalOutstanding || 0).toFixed(2)} at ${restaurantName || 'HotelBarDost'}.`,
+    groupName ? `Group: ${groupName}` : null,
+    '',
+    'Please arrange payment at your convenience.',
+    'Thank you.'
+  ].filter(l => l !== null);
+  return lines.join('\n');
+}

@@ -1,6 +1,7 @@
 // electron/ipc/billing.js
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
+const { buildUpiUrl, buildUpiQrDataUrl } = require('../utils/upi');
 
 function registerBillingHandlers() {
   // Debug logging handler for frontend
@@ -129,21 +130,8 @@ function registerBillingHandlers() {
         }
       })
 
-      // UPI QR on the receipt when the bill was paid via UPI and a UPI ID
-      // is configured. Generated offline via the `qrcode` package; if the
-      // package is unavailable the receipt prints without the QR.
-      let upiQrDataUrl = null;
-      if (bill.payment_method === 'upi' && bill.upi_id) {
-        try {
-          const QRCode = require('qrcode');
-          const upiUrl = `upi://pay?pa=${encodeURIComponent(bill.upi_id)}` +
-            `&pn=${encodeURIComponent(bill.upi_payee_name || bill.restaurant_name || '')}` +
-            `&am=${Number(bill.grand_total).toFixed(2)}&cu=INR`;
-          upiQrDataUrl = await QRCode.toDataURL(upiUrl, { margin: 1, width: 300 });
-        } catch (e) {
-          // QR generation is best-effort — never block printing
-        }
-      }
+      // UPI QR on the receipt when the bill was paid via UPI — best-effort.
+      const upiQrDataUrl = bill.payment_method === 'upi' ? await buildUpiQrDataUrl(bill) : null;
 
       const receiptHTML = buildReceiptHTML(bill, paperSize, fontSize, footerText, upiQrDataUrl)
       await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(receiptHTML)}`)
@@ -189,19 +177,22 @@ function registerBillingHandlers() {
     }
   }
 
-  ipcMain.handle('billing:completePayment', (_, billId, paymentMethod, khataCustomerName = null, khataCustomerId = null) => {
+  ipcMain.handle('billing:completePayment', (_, billId, paymentMethod, khataCustomerName = null, khataCustomerId = null, amount = null) => {
     const db = getDb();
     try {
       // Phase 8: atomic payment — BillingTransactionService -> PaymentService.
       // Money settlement only; never touches stock. Khata records no payment
       // row (credit sale — collection happens via billing:collectKhata).
+      // amount omitted/null → full settlement (existing behavior); a smaller
+      // amount records a partial payment and leaves the bill unpaid.
       const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
       const billingTx = new BillingTransactionService(db);
       const result = billingTx.completePayment({
         billId,
         paymentMethod: paymentMethod || 'cash',
         khataCustomerName: khataCustomerName || null,
-        khataCustomerId: khataCustomerId || null
+        khataCustomerId: khataCustomerId || null,
+        amount: (amount === null || amount === undefined || amount === '') ? null : Number(amount)
       });
 
       saveDb();
@@ -271,6 +262,30 @@ function registerBillingHandlers() {
     }
     itemsStmt.free();
     bill.items = items;
+
+    // Payments ledger — the authoritative split-payment breakdown.
+    // paid_amount/remaining/payment_state are derived, never stored.
+    const payStmt = db.prepare(
+      `SELECT id, amount, method, reference, status, created_at
+       FROM payments WHERE bill_id = ? ORDER BY id`
+    );
+    payStmt.bind([bill.id]);
+    const payments = [];
+    while (payStmt.step()) {
+      payments.push(payStmt.getAsObject());
+    }
+    payStmt.free();
+    bill.payments = payments;
+    const paidTotal = payments
+      .filter(p => p.status === 'completed')
+      .reduce((s, p) => s + Number(p.amount || 0), 0);
+    bill.paid_amount = paidTotal;
+    bill.remaining = Math.max(0, Number(bill.grand_total) - paidTotal);
+    bill.payment_state = bill.is_voided
+      ? 'voided'
+      : paidTotal >= Number(bill.grand_total) - 0.001
+        ? 'paid'
+        : paidTotal > 0 ? 'partially_paid' : 'unpaid';
 
     return bill;
   });
@@ -423,22 +438,8 @@ function registerBillingHandlers() {
         }
       });
 
-      // Build receipt HTML
-      // UPI QR on the receipt when the bill was paid via UPI and a UPI ID
-      // is configured. Generated offline via the `qrcode` package; if the
-      // package is unavailable the receipt prints without the QR.
-      let upiQrDataUrl = null;
-      if (bill.payment_method === 'upi' && bill.upi_id) {
-        try {
-          const QRCode = require('qrcode');
-          const upiUrl = `upi://pay?pa=${encodeURIComponent(bill.upi_id)}` +
-            `&pn=${encodeURIComponent(bill.upi_payee_name || bill.restaurant_name || '')}` +
-            `&am=${Number(bill.grand_total).toFixed(2)}&cu=INR`;
-          upiQrDataUrl = await QRCode.toDataURL(upiUrl, { margin: 1, width: 300 });
-        } catch (e) {
-          // QR generation is best-effort — never block printing
-        }
-      }
+      // Build receipt HTML — UPI QR included when the bill was paid via UPI.
+      const upiQrDataUrl = bill.payment_method === 'upi' ? await buildUpiQrDataUrl(bill) : null;
 
       const receiptHTML = buildReceiptHTML(bill, paperSize, fontSize, footerText, upiQrDataUrl);
 
@@ -537,16 +538,7 @@ function registerBillingHandlers() {
     const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getAllWindows()[0];
     let pdfWin = null;
     try {
-      let upiQrDataUrl = null;
-      if (bill.payment_method === 'upi' && bill.upi_id) {
-        try {
-          const QRCode = require('qrcode');
-          const upiUrl = `upi://pay?pa=${encodeURIComponent(bill.upi_id)}` +
-            `&pn=${encodeURIComponent(bill.upi_payee_name || bill.restaurant_name || '')}` +
-            `&am=${Number(bill.grand_total).toFixed(2)}&cu=INR`;
-          upiQrDataUrl = await QRCode.toDataURL(upiUrl, { margin: 1, width: 300 });
-        } catch (_) { /* QR best-effort */ }
-      }
+      const upiQrDataUrl = bill.payment_method === 'upi' ? await buildUpiQrDataUrl(bill) : null;
 
       const receiptHTML = buildReceiptHTML(bill, paperSize, 'medium', footerText, upiQrDataUrl);
       pdfWin = new BrowserWindow({
@@ -866,6 +858,17 @@ function registerBillingHandlers() {
       const s = db.prepare("PRAGMA table_info(bills)");
       let ok = false; while (s.step()) { if (s.getAsObject().name === 'customer_id') ok = true; } s.free(); return ok;
     })();
+    // group_id requires the customers.group_id column (migration 27); the
+    // customer_groups join additionally requires the table. Guarded so the
+    // summary still works on pre-27 schemas.
+    const hasGroupId = (() => {
+      const s = db.prepare("PRAGMA table_info(customers)");
+      let ok = false; while (s.step()) { if (s.getAsObject().name === 'group_id') ok = true; } s.free(); return ok;
+    })();
+    const hasGroups = hasGroupId && (() => {
+      const s = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='customer_groups'");
+      const ok = s.step(); s.free(); return ok;
+    })();
     const billsStmt = db.prepare(`
       SELECT
         b.id, b.bill_number, b.grand_total, b.paid_at,
@@ -873,11 +876,14 @@ function registerBillingHandlers() {
         ${hasCustId ? 'b.customer_id,' : 'NULL as customer_id,'}
         t.table_number,
         ${hasCustomers ? 'c.name as cust_name, c.phone as cust_phone, c.address as cust_address,' : "NULL as cust_name, NULL as cust_phone, NULL as cust_address,"}
+        ${hasGroupId ? 'c.group_id,' : 'NULL as group_id,'}
+        ${hasGroups ? 'cg.name as group_name,' : 'NULL as group_name,'}
         COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id AND p.status = 'completed'), 0) as collected
       FROM bills b
       LEFT JOIN orders o ON b.order_id = o.id
       LEFT JOIN tables t ON o.table_id = t.id
       ${hasCustomers ? 'LEFT JOIN customers c ON b.customer_id = c.id' : ''}
+      ${hasGroups ? 'LEFT JOIN customer_groups cg ON c.group_id = cg.id' : ''}
       WHERE b.khata_status = 'pending'
       ORDER BY b.paid_at DESC
     `);
@@ -902,6 +908,8 @@ function registerBillingHandlers() {
           customer: linked ? (b.cust_name || b.khata_customer_name || 'Customer') : (b.khata_customer_name || 'Unknown'),
           phone: linked ? (b.cust_phone || '') : '',
           address: linked ? (b.cust_address || '') : '',
+          group_id: linked ? (b.group_id ?? null) : null,
+          group_name: linked ? (b.group_name || null) : null,
           linked,
           bill_count: 0,
           total_amount: 0,
@@ -1159,6 +1167,43 @@ function registerBillingHandlers() {
     }
   });
 
+  // All billed orders on a table with per-bill payment state — used by the
+  // multi-bill picker. Payment state is derived from the payments ledger
+  // (completed rows), never stored. Returns [] when none.
+  ipcMain.handle('billing:getTableBills', (_, tableId) => {
+    try {
+      const db = getDb();
+      const stmt = db.prepare(`
+        SELECT b.id as bill_id, b.bill_number, b.grand_total, b.paid_at,
+          b.payment_method, b.khata_status, b.khata_customer_name,
+          b.is_voided, b.created_at,
+          o.id as order_id, o.status as order_status, o.customer_name,
+          COALESCE((SELECT SUM(p.amount) FROM payments p
+                    WHERE p.bill_id = b.id AND p.status = 'completed'), 0) as paid_amount
+        FROM bills b
+        JOIN orders o ON b.order_id = o.id
+        WHERE o.table_id = ?
+          AND o.status = 'billed'
+          AND b.is_voided = 0
+        ORDER BY b.id DESC
+      `);
+      stmt.bind([tableId]);
+      const bills = [];
+      while (stmt.step()) {
+        const row = stmt.getAsObject();
+        const paid = Number(row.paid_amount || 0);
+        const total = Number(row.grand_total || 0);
+        row.remaining = Math.max(0, total - paid);
+        row.payment_state = paid >= total - 0.001 ? 'paid' : paid > 0 ? 'partially_paid' : 'unpaid';
+        bills.push(row);
+      }
+      stmt.free();
+      return bills;
+    } catch (e) {
+      return [];
+    }
+  });
+
   ipcMain.handle('billing:cancelBill', (_, billId) => {
     const db = getDb();
     try {
@@ -1174,6 +1219,121 @@ function registerBillingHandlers() {
       return { success: true, ...result };
     } catch (e) {
       return { success: false, error: e.message, code: e.code || null };
+    }
+  });
+
+  // On-screen UPI QR for the pay modal. Returns the QR data-URL built from the
+  // authoritative bill (grand_total + bill_number) and the configured merchant
+  // UPI ID. DISPLAY-ONLY — records nothing and never marks the bill paid.
+  ipcMain.handle('billing:getUpiQr', async (_, billId, amount = null) => {
+    const db = getDb();
+    try {
+      const bill = getBillData(db, billId);
+      if (!bill) return { success: false, error: 'Bill not found' };
+      if (!bill.upi_id) return { success: false, error: 'UPI ID not configured', code: 'UPI_NOT_CONFIGURED' };
+      // amount = the payment being requested (defaults to full grand_total).
+      // For a partial UPI payment the QR must encode that amount, not the
+      // original bill total.
+      const reqAmount = (amount != null && Number.isFinite(Number(amount)) && Number(amount) > 0)
+        ? Number(amount)
+        : Number(bill.grand_total);
+      const upiUrl = buildUpiUrl(bill, reqAmount);
+      const dataUrl = await buildUpiQrDataUrl(bill, reqAmount);
+      if (!dataUrl) return { success: false, error: 'QR generation failed' };
+      return {
+        success: true,
+        dataUrl,
+        upiUrl,
+        amount: reqAmount,
+        billNumber: bill.bill_number,
+        upiId: bill.upi_id,
+        payeeName: bill.upi_payee_name || bill.restaurant_name || '',
+      };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
+  // Khata statement PDF — a dedicated A4 statement (NOT the bill receipt).
+  // Data comes from the same customer-history query the UI uses; outstanding
+  // is derived (grand_total − completed payments), never stored.
+  ipcMain.handle('billing:khataStatementToPDF', async (event, customerId) => {
+    const db = getDb();
+    try {
+      const customer = db.prepare(
+        `SELECT c.id, c.name, c.phone, c.address, c.group_id, g.name as group_name
+         FROM customers c LEFT JOIN customer_groups g ON c.group_id = g.id
+         WHERE c.id = ?`
+      );
+      customer.bind([customerId]);
+      const cust = customer.step() ? customer.getAsObject() : null;
+      customer.free();
+      if (!cust) return { success: false, error: 'Customer not found' };
+
+      const billsStmt = db.prepare(
+        `SELECT b.id, b.bill_number, b.grand_total, b.paid_at, b.khata_status,
+                COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id AND p.status = 'completed'), 0) as collected
+         FROM bills b
+         WHERE b.customer_id = ?
+         ORDER BY b.paid_at DESC`
+      );
+      billsStmt.bind([customerId]);
+      const bills = [];
+      while (billsStmt.step()) {
+        const r = billsStmt.getAsObject();
+        r.outstanding = Math.max(0, Number(r.grand_total) - Number(r.collected));
+        bills.push(r);
+      }
+      billsStmt.free();
+
+      const setting = (key) => {
+        const s = db.prepare('SELECT value FROM settings WHERE key = ?');
+        s.bind([key]); s.step();
+        const v = s.getAsObject()?.value || '';
+        s.free(); return v;
+      };
+      const business = {
+        name: setting('restaurant_name') || 'HotelBarDost Bar & Restaurant',
+        address: setting('restaurant_address'),
+        phone: setting('restaurant_phone'),
+      };
+
+      const html = buildKhataStatementHTML(cust, bills, business);
+
+      const { BrowserWindow, dialog } = require('electron');
+      const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getAllWindows()[0];
+      let pdfWin = null;
+      try {
+        pdfWin = new BrowserWindow({
+          width: 800, height: 1100, show: false,
+          webPreferences: { nodeIntegration: false, contextIsolation: true }
+        });
+        await pdfWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+        const pdfData = await pdfWin.webContents.printToPDF({
+          printBackground: true,
+          pageSize: 'A4',
+          margins: { marginType: 'custom', top: 0.4, bottom: 0.4, left: 0.5, right: 0.5 }
+        });
+        pdfWin.close(); pdfWin = null;
+
+        const safeName = String(cust.name || customerId).replace(/[^A-Za-z0-9_-]/g, '_');
+        const { canceled, filePath } = await dialog.showSaveDialog(win, {
+          title: 'Save Khata Statement',
+          defaultPath: `HotelBarDost_Khata_${safeName}.pdf`,
+          filters: [{ name: 'PDF', extensions: ['pdf'] }]
+        });
+        if (canceled || !filePath) return { success: false, cancelled: true };
+
+        require('fs').writeFileSync(filePath, pdfData);
+        if (win && !win.isDestroyed()) win.focus();
+        return { success: true, filePath };
+      } catch (err) {
+        if (pdfWin) { try { pdfWin.close() } catch (_) {} }
+        if (win && !win.isDestroyed()) win.focus();
+        return { success: false, error: err.message };
+      }
+    } catch (e) {
+      return { success: false, error: e.message };
     }
   });
 }
@@ -1233,6 +1393,19 @@ function getBillData(db, billId) {
   }
   itemsStmt.free();
   bill.items = items;
+
+  // Payments ledger — lets the receipt show the real split breakdown
+  // (UPI ₹1,500 / Cash ₹1,370) instead of a single stamped method.
+  const payStmt = db.prepare(
+    `SELECT amount, method, status FROM payments WHERE bill_id = ? ORDER BY id`
+  );
+  payStmt.bind([billId]);
+  const payments = [];
+  while (payStmt.step()) {
+    payments.push(payStmt.getAsObject());
+  }
+  payStmt.free();
+  bill.payments = payments;
 
   return bill;
 }
@@ -1440,12 +1613,31 @@ ${bill.discount_amount > 0
   <span>TOTAL</span>
   <span>Rs.${Number(bill.grand_total).toFixed(2)}</span>
 </div>
+${(() => {
+  const pays = (bill.payments || []).filter(p => p.status === 'completed');
+  if (pays.length > 0) {
+    const paidSum = pays.reduce((s, p) => s + Number(p.amount || 0), 0);
+    const balance = Number(bill.grand_total) - paidSum;
+    return pays.map(p => `
+<div class="row-space">
+  <span>Payment</span>
+  <span style="text-transform:uppercase;font-weight:600">
+    ${p.method} Rs.${Number(p.amount).toFixed(2)}
+  </span>
+</div>`).join('') + (balance > 0.001 ? `
+<div class="row-space" style="font-weight:700">
+  <span>Balance Due</span>
+  <span>Rs.${balance.toFixed(2)}</span>
+</div>` : '');
+  }
+  return `
 <div class="row-space">
   <span>Payment</span>
   <span style="text-transform:uppercase;font-weight:600">
     ${bill.payment_method}
   </span>
-</div>
+</div>`;
+})()}
 
 ${upiQrDataUrl
   ? `<div class="divider-dashed"></div>
@@ -1461,6 +1653,100 @@ ${upiQrDataUrl
   ${customFooter.split('\n').map(line => `<div>${line}</div>`).join('')}
 </div>
 
+</body>
+</html>`;
+}
+
+// Escape user-supplied text for safe interpolation into statement HTML.
+function escHtml(v) {
+  return String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// Dedicated Khata statement renderer — A4, NOT the thermal bill receipt.
+// bills[] rows carry {bill_number, paid_at, grand_total, collected, outstanding}.
+function buildKhataStatementHTML(customer, bills, business) {
+  const fmt = (n) => `₹${Number(n || 0).toFixed(2)}`;
+  const fmtDate = (v) => {
+    if (!v) return '—';
+    const d = new Date(String(v).replace(' ', 'T'));
+    return isNaN(d) ? String(v).slice(0, 10) : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  };
+  const totalOutstanding = bills.reduce((s, b) => s + Number(b.outstanding || 0), 0);
+  const statementDate = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+
+  const rows = bills.map(b => `
+    <tr>
+      <td>${escHtml(b.bill_number || `#${b.id}`)}</td>
+      <td>${fmtDate(b.paid_at)}</td>
+      <td class="num">${fmt(b.grand_total)}</td>
+      <td class="num">${fmt(b.collected)}</td>
+      <td class="num due">${fmt(b.outstanding)}</td>
+    </tr>`).join('');
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @page { size: A4; margin: 0; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+    color: #111; background: #fff; padding: 24px 28px; font-size: 12px; line-height: 1.4;
+  }
+  .biz { text-align: center; margin-bottom: 4px; }
+  .biz .name { font-size: 18px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; }
+  .biz .sub { font-size: 11px; color: #444; }
+  .title { text-align: center; font-size: 13px; font-weight: 700; letter-spacing: 2px;
+           text-transform: uppercase; margin: 14px 0 10px; }
+  .meta { display: flex; justify-content: space-between; gap: 24px; margin-bottom: 14px; }
+  .meta .col { flex: 1; }
+  .meta .lbl { font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; color: #777; }
+  .meta .val { font-size: 12px; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  th, td { border-bottom: 1px solid #ddd; padding: 6px 8px; text-align: left; font-size: 11.5px; }
+  th { background: #f3f3f3; font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; color: #555; }
+  td.num, th.num { text-align: right; }
+  td.due { font-weight: 700; }
+  .total { margin-top: 12px; text-align: right; font-size: 14px; font-weight: 800; }
+  .foot { margin-top: 26px; font-size: 10px; color: #777; text-align: center; }
+</style>
+</head>
+<body>
+  <div class="biz">
+    <div class="name">${escHtml(business.name)}</div>
+    ${business.address ? `<div class="sub">${escHtml(business.address)}</div>` : ''}
+    ${business.phone ? `<div class="sub">${escHtml(business.phone)}</div>` : ''}
+  </div>
+  <div class="title">Khata Statement</div>
+  <div class="meta">
+    <div class="col">
+      <div class="lbl">Customer</div>
+      <div class="val">${escHtml(customer.name)}</div>
+      ${customer.phone ? `<div class="sub">${escHtml(customer.phone)}</div>` : ''}
+      ${customer.address ? `<div class="sub">${escHtml(customer.address)}</div>` : ''}
+    </div>
+    <div class="col">
+      <div class="lbl">Group</div>
+      <div class="val">${escHtml(customer.group_name || '—')}</div>
+    </div>
+    <div class="col" style="text-align:right">
+      <div class="lbl">Statement Date</div>
+      <div class="val">${statementDate}</div>
+    </div>
+  </div>
+  <table>
+    <thead>
+      <tr><th>Bill</th><th>Date</th><th class="num">Amount</th><th class="num">Paid</th><th class="num">Due</th></tr>
+    </thead>
+    <tbody>
+      ${rows || '<tr><td colspan="5" style="text-align:center;color:#777">No bills</td></tr>'}
+    </tbody>
+  </table>
+  <div class="total">Total Outstanding: ${fmt(totalOutstanding)}</div>
+  <div class="foot">Generated by HotelBarDost · This is a statement of pending credit (Khata), not a tax invoice.</div>
 </body>
 </html>`;
 }

@@ -6,15 +6,18 @@ export default function Documentation() {
   const [content, setContent] = useState('');
 
   const guides = [
-    { id: 'quick-start', title: 'Quick Start Guide', icon: BookOpen },
-    { id: 'installation', title: 'Installation Guide', icon: FileText },
-    { id: 'user', title: 'User Guide', icon: BookOpen },
-    { id: 'admin', title: 'Administrator Guide', icon: FileText },
+    { id: 'quick-start', title: 'Quick Start Guide', icon: BookOpen, file: 'QUICK_START_GUIDE.md' },
+    { id: 'installation', title: 'Installation Guide', icon: FileText, file: 'INSTALLATION_GUIDE.md' },
+    { id: 'user', title: 'User Guide', icon: BookOpen, file: 'USER_GUIDE.md' },
+    { id: 'admin', title: 'Administrator Guide', icon: FileText, file: 'ADMINISTRATOR_GUIDE.md' },
+    { id: 'backup', title: 'Backup Guide', icon: FileText, file: 'BACKUP_GUIDE.md' },
   ];
 
   const loadGuide = async (guideId) => {
     try {
-      const response = await fetch(`./docs/${guideId.toUpperCase()}_GUIDE.md`);
+      const guide = guides.find(g => g.id === guideId);
+      const response = await fetch(`./docs/${guide.file}`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const text = await response.text();
       setContent(text);
     } catch (error) {

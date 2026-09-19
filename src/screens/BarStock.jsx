@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
-import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight, ArrowLeft, History } from 'lucide-react'
+import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight, ArrowLeft, History, Search } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -29,6 +29,7 @@ export function BarStock() {
   const [counterStatus, setCounterStatus] = useState([])
   const [categories, setCategories] = useState([])
   const [filter, setFilter] = useState('all')
+  const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [showAdd, setShowAdd] = useState(false)
   const [editItem, setEditItem] = useState(null)
@@ -226,6 +227,30 @@ export function BarStock() {
   // Low at counter: counter stock at/below min but not necessarily empty — needs issueToCounter
   const lowAtCounterCount = counterStatus.filter(i => i.counter_stock <= i.min_stock_level).length
 
+  // Filtered list — shared by the table render and arrow-key nav
+  const filteredItems = items.filter(i => {
+    const q = search.trim().toLowerCase()
+    if (q && !(`${i.name} ${i.category} ${i.brand || ''}`.toLowerCase().includes(q))) return false
+    return filter === 'all' || (filter === 'low' ? i.current_stock <= i.min_stock_level : filter === 'counterLow' ? i.counter_stock <= i.min_stock_level : i.category === filter)
+  })
+
+  // Arrow-key nav — ↑/↓ move the highlighted row, Enter opens edit.
+  // Skipped while typing in a field or when a modal is open.
+  const [highlightedIdx, setHighlightedIdx] = useState(-1)
+  useEffect(() => { setHighlightedIdx(-1) }, [search, filter])
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
+      if (showAdd || editItem || showAdjust || showIssueModal || showReturnModal || showMovements || deleteTarget) return
+      if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filteredItems.length - 1)) }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
+      else if (e.key === 'Enter' && highlightedIdx >= 0 && filteredItems[highlightedIdx]) { e.preventDefault(); openEdit(filteredItems[highlightedIdx]) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [filteredItems, highlightedIdx, showAdd, editItem, showAdjust, showIssueModal, showReturnModal, showMovements, deleteTarget])
+
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <TopBar
@@ -271,6 +296,15 @@ export function BarStock() {
 
       {/* Filters */}
       <div className="px-6 py-3 bg-white border-b border-gray-200 flex items-center gap-2 flex-wrap">
+        <div className="relative">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search brand or category…"
+            className="pl-8 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 w-52"
+          />
+        </div>
         <button 
           onClick={() => setFilter('all')}
           className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter==='all' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
@@ -307,8 +341,9 @@ export function BarStock() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
-              {items.filter(i => filter === 'all' || (filter === 'low' ? i.current_stock <= i.min_stock_level : filter === 'counterLow' ? i.counter_stock <= i.min_stock_level : i.category === filter)).map(item => (
+              {filteredItems.map((item, idx) => (
                 <tr key={item.id} className={`transition-colors group ${
+                  idx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/60' :
                   item.store_stock < 0 || item.counter_stock < 0
                     ? 'bg-red-50 hover:bg-red-100'
                     : item.current_stock <= 0
@@ -406,7 +441,7 @@ export function BarStock() {
       </div>
 
       {/* Add/Edit modal */}
-      <Modal isOpen={showAdd} onClose={() => { setShowAdd(false); setEditItem(null) }} title={editItem ? 'Edit Liquor Item' : 'Add Liquor Item'} size="3xl"
+      <Modal isOpen={showAdd} onClose={() => { setShowAdd(false); setEditItem(null) }} title={editItem ? 'Edit Liquor Item' : 'Add Liquor Item'} size="3xl" onEnter={handleSave}
         footer={<><Button variant="secondary" onClick={() => { setShowAdd(false); setEditItem(null) }}>Cancel</Button><Button onClick={handleSave}>{editItem ? 'Save' : 'Add Item'}</Button></>}
       >
         <div className="grid grid-cols-2 gap-4">

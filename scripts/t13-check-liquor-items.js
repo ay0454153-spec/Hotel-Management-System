@@ -1,0 +1,21 @@
+// Read-only: compare legacy "Liquor" cat items vs family-cat items.
+const initSqlJs = require('sql.js')
+const fs = require('fs')
+const path = require('path')
+initSqlJs().then(SQL => {
+  const db = new SQL.Database(fs.readFileSync(path.join(process.env.APPDATA, 'samindra', 'samindra.db')))
+  const q = (sql) => (db.exec(sql)[0] || { values: [] }).values
+  console.log('LEGACY Liquor cat (id=3) sample:')
+  q(`SELECT id,name,price,is_liquor,liquor_family,peg_size_ml,inventory_item_id FROM menu_items WHERE category_id=3 AND is_available=1 LIMIT 8`)
+    .forEach(r => console.log(' ', JSON.stringify(r)))
+  console.log('LEGACY counts: peg set / inv linked / total')
+  q(`SELECT SUM(peg_size_ml IS NOT NULL), SUM(inventory_item_id IS NOT NULL), COUNT(*) FROM menu_items WHERE category_id=3 AND is_available=1`)
+    .forEach(r => console.log(' ', JSON.stringify(r)))
+  console.log('FAMILY Whisky cat (id=8) sample:')
+  q(`SELECT id,name,price,is_liquor,liquor_family,peg_size_ml,inventory_item_id FROM menu_items WHERE category_id=8 AND is_available=1 LIMIT 8`)
+    .forEach(r => console.log(' ', JSON.stringify(r)))
+  console.log('FAMILY totals: peg set / inv linked / total across family cats')
+  q(`SELECT SUM(peg_size_ml IS NOT NULL), SUM(inventory_item_id IS NOT NULL), COUNT(*) FROM menu_items WHERE category_id IN (4,5,6,7,8,9,24,25,26,27) AND is_available=1`)
+    .forEach(r => console.log(' ', JSON.stringify(r)))
+  db.close()
+})

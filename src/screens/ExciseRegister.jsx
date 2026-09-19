@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { FileText, Printer, Download, ChevronLeft, ChevronRight, Calendar, FileSpreadsheet } from 'lucide-react'
+import { useLocation } from 'react-router-dom'
+import { FileText, Printer, Download, ChevronLeft, ChevronRight, Calendar, FileSpreadsheet, Search } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { useToast } from '../components/Toast'
@@ -10,11 +11,14 @@ export function ExciseRegister() {
   const t = useT()
   const toast = useToast()
   const { settings } = useSettingsStore()
-  const [activeTab, setActiveTab] = useState('daily')
+  const location = useLocation()
+  // Reports Centre excise cards deep-link here with { tab } in location.state
+  const [activeTab, setActiveTab] = useState(location.state?.tab || 'daily')
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0])
   const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1)
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear())
   const [registerData, setRegisterData] = useState(null)
+  const [search, setSearch] = useState('')
   const [monthlyData, setMonthlyData] = useState(null)
   const [chataiData, setChataiData] = useState(null)
   const [flr4Data, setFlr4Data] = useState(null)
@@ -260,6 +264,15 @@ export function ExciseRegister() {
         >
           FLR-4 Matrix
         </button>
+        <div className="relative ml-auto">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search brand…"
+            className="pl-8 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 w-44"
+          />
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-6">
@@ -332,7 +345,7 @@ export function ExciseRegister() {
                     </tr>
                   </thead>
                   <tbody>
-                    {registerData.register.map((row, idx) => (
+                    {registerData.register.filter(row => !search.trim() || (row.brand_name||'').toLowerCase().includes(search.trim().toLowerCase())).map((row, idx) => (
                       <React.Fragment key={row.brand_id}>
                         <tr className={getRowClass(row)}>
                           <td className="px-4 py-3 text-sm font-medium text-gray-900">{row.brand_name}</td>
@@ -474,7 +487,7 @@ export function ExciseRegister() {
                     </tr>
                   </thead>
                   <tbody>
-                    {monthlyData.statement.map((row, idx) => (
+                    {monthlyData.statement.filter(row => !search.trim() || (row.brand_name||'').toLowerCase().includes(search.trim().toLowerCase())).map((row, idx) => (
                       <tr key={row.brand_id} className={row.closing_stock < 0 ? 'bg-red-50' : ''}>
                         <td className="px-4 py-3 text-sm font-medium text-gray-900">{row.brand_name}</td>
                         <td className="px-4 py-3 text-sm text-gray-600">{row.bottle_size_ml}ml</td>
@@ -546,7 +559,7 @@ export function ExciseRegister() {
                   <tbody>
                     {chataiData.rows.length === 0 ? (
                       <tr><td colSpan={3} className="px-4 py-6 text-center text-sm text-gray-400">No fermented liquor sales in this range</td></tr>
-                    ) : chataiData.rows.map((r, i) => (
+                    ) : chataiData.rows.filter(r => !search.trim() || (r.brand_name||'').toLowerCase().includes(search.trim().toLowerCase())).map((r, i) => (
                       <tr key={r.date}>
                         <td className="px-4 py-3 text-sm text-gray-600">{i + 1}</td>
                         <td className="px-4 py-3 text-sm font-medium text-gray-900">{r.date}</td>
@@ -594,7 +607,7 @@ export function ExciseRegister() {
                     </tr>
                   </thead>
                   <tbody>
-                    {flr4Data.rows.map(r => (
+                    {flr4Data.rows.filter(r => !search.trim() || (r.brand_name||'').toLowerCase().includes(search.trim().toLowerCase())).map(r => (
                       <tr key={r.label} className={r.label === 'Closing Balance' ? 'bg-gray-100 font-bold' : ''}>
                         <td className="px-4 py-3 text-sm font-medium text-gray-900">{r.label}</td>
                         {flr4Data.columns.map(c => (

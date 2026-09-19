@@ -38,6 +38,8 @@ export function MenuItems() {
   const [unpriced, setUnpriced] = useState([])
   const [priceEdits, setPriceEdits] = useState({})
   const [priceSearch, setPriceSearch] = useState('')
+  const [editingPriceId, setEditingPriceId] = useState(null)
+  const [editingPriceValue, setEditingPriceValue] = useState('')
   const [pricingSaving, setPricingSaving] = useState(false)
 
   const openPricing = async () => {
@@ -186,6 +188,18 @@ export function MenuItems() {
     load()
   }
 
+  // Inline price edit — click a price in the table to edit it in place
+  const saveInlinePrice = async (item) => {
+    const p = parseFloat(editingPriceValue)
+    setEditingPriceId(null)
+    if (isNaN(p) || p < 0) { toast.error('Invalid price'); return }
+    if (p === Number(item.price)) return
+    const r = await window.api.menu.setPrice(item.id, p)
+    if (r && r.success === false) { toast.error(r.error || 'Failed to save price'); return }
+    toast.success(`${item.name} → ${currency}${p.toFixed(2)}`)
+    load()
+  }
+
   const openEdit = (item) => {
     setEditItem(item)
     setForm({
@@ -331,7 +345,26 @@ export function MenuItems() {
                         <span className="text-xs text-gray-500 line-clamp-1 max-w-xs">{item.description || t('common.dash')}</span>
                       </td>
                       <td className="px-5 py-3.5">
-                        <span className="text-sm font-extrabold text-amber-600">{currency}{Number(item.price).toFixed(2)}</span>
+                        {editingPriceId === item.id ? (
+                          <input
+                            autoFocus
+                            type="number" min="0" step="0.01"
+                            value={editingPriceValue}
+                            onChange={e => setEditingPriceValue(e.target.value)}
+                            onBlur={() => saveInlinePrice(item)}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') saveInlinePrice(item)
+                              if (e.key === 'Escape') setEditingPriceId(null)
+                            }}
+                            className="w-24 px-2 py-1 text-sm font-bold border border-amber-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400"
+                          />
+                        ) : (
+                          <button
+                            onClick={() => { setEditingPriceId(item.id); setEditingPriceValue(String(item.price)) }}
+                            title="Click to edit price"
+                            className="text-sm font-extrabold text-amber-600 hover:bg-amber-50 px-2 py-0.5 rounded-lg transition-colors cursor-text"
+                          >{currency}{Number(item.price).toFixed(2)}</button>
+                        )}
                       </td>
                       <td className="px-5 py-3.5">
                         <span className="text-xs font-semibold text-gray-500">
@@ -392,6 +425,7 @@ export function MenuItems() {
       <Modal
         isOpen={showAdd}
         onClose={() => { setShowAdd(false); setEditItem(null) }}
+        onEnter={handleSave}
         title={editItem ? `${t('menu.edit')} — ${editItem.name}` : t('menu.addMenuItem')}
         size="md"
         footer={

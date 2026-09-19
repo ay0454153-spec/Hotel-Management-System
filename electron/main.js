@@ -71,6 +71,7 @@ const { registerTaxHandlers } = require('./ipc/tax');
 const { registerImportHandlers } = require('./ipc/import');
 const { registerRecipeHandlers } = require('./ipc/recipes');
 const { registerCustomerHandlers } = require('./ipc/customers');
+const { registerCustomerGroupHandlers } = require('./ipc/customerGroups');
 const { registerHelpHandlers } = require('./ipc/help');
 const { registerTablesHandlers } = require('./ipc/tables');
 const { registerOrdersHandlers } = require('./ipc/orders');
@@ -495,13 +496,22 @@ app.whenReady().then(async () => {
   registerImportHandlers();
   registerRecipeHandlers();
   registerCustomerHandlers();
+  registerCustomerGroupHandlers();
   registerHelpHandlers();
 
   // Open external URLs (e.g. WhatsApp eBill links) in the system browser
   const { shell } = require('electron');
   ipcMain.handle('app:openExternal', (_, url) => {
     try {
-      if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
+      if (typeof url !== 'string') {
+        return { success: false, error: 'Invalid URL' };
+      }
+      // Allow only explicitly supported schemes: http(s) links and the sms:
+      // composer URI used by the manual Khata share/reminder handoff.
+      // Everything else (javascript:, file:, data:, custom schemes) is rejected.
+      const isHttp = /^https?:\/\//i.test(url);
+      const isSms = /^sms:\+?[0-9]+/i.test(url);
+      if (!isHttp && !isSms) {
         return { success: false, error: 'Invalid URL' };
       }
       shell.openExternal(url);
