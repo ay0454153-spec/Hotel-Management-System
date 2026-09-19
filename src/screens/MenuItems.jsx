@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { UtensilsCrossed, Plus, Edit2, Trash2, ToggleLeft, ToggleRight, RefreshCw, Search } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
-import { Button } from '../components/shared/Button'
+import { Button, IconButton } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
 import { Modal, ConfirmDialog } from '../components/Modal'
 import { Input, Select, Textarea } from '../components/shared/Input'
@@ -379,37 +379,16 @@ export function MenuItems() {
                       </td>
                       <td className="px-5 py-3.5">
                         <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button
+                          <IconButton
+                            icon={item.is_available ? ToggleRight : ToggleLeft}
+                            iconClassName={`w-4 h-4 ${item.is_available ? 'text-emerald-500' : ''}`}
+                            tone="amber"
                             onClick={() => handleToggle(item)}
-                            className="p-1.5 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors"
                             title={item.is_available ? t('menu.markUnavailable') : t('menu.markAvailable')}
-                          >
-                            {item.is_available
-                              ? <ToggleRight className="w-4 h-4 text-emerald-500" />
-                              : <ToggleLeft className="w-4 h-4" />
-                            }
-                          </button>
-                          <button
-                            onClick={() => openRecipe(item)}
-                            className="p-1.5 rounded-lg text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors"
-                            title="Recipe"
-                          >
-                            <UtensilsCrossed className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => openEdit(item)}
-                            className="p-1.5 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors"
-                            title="Edit"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => setDeleteTarget(item)}
-                            className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
-                            title="Delete"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          />
+                          <IconButton icon={UtensilsCrossed} tone="emerald" onClick={() => openRecipe(item)} title="Recipe" />
+                          <IconButton icon={Edit2} tone="amber" onClick={() => openEdit(item)} title="Edit" />
+                          <IconButton icon={Trash2} tone="red" onClick={() => setDeleteTarget(item)} title="Delete" />
                         </div>
                       </td>
                     </tr>

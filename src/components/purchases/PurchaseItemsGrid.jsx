@@ -1,6 +1,7 @@
 import React from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
 import { SectionHead } from './SectionHead'
+import { IconButton } from '../shared/Button'
 
 // ADDED ITEMS — committed purchase lines, read-only with edit/remove.
 // Liquor metadata renders as a compact sub-line under the item name so the
@@ -70,8 +71,8 @@ export function PurchaseItemsGrid({ lines, onEdit, onRemove, currency, t }) {
                     <td className="px-3 py-2.5 text-right font-extrabold text-gray-900 text-[13px]">{currency}{Number(l.total_amount || 0).toFixed(2)}</td>
                     <td className="px-3 py-2.5">
                       <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button type="button" onClick={() => onEdit(i)} title="Edit line" className="p-1.5 rounded-md text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"><Pencil className="w-3.5 h-3.5" /></button>
-                        <button type="button" onClick={() => onRemove(i)} title="Remove line" className="p-1.5 rounded-md text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
+                        <IconButton icon={Pencil} tone="blue" onClick={() => onEdit(i)} title="Edit line" />
+                        <IconButton icon={Trash2} tone="red" onClick={() => onRemove(i)} title="Remove line" />
                       </div>
                     </td>
                   </tr>

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { ShoppingCart, Plus, CheckCircle, Eye, Upload, Search, ChevronRight } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
-import { Button } from '../components/shared/Button'
+import { Button, IconButton } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
 import { Modal } from '../components/Modal'
 import { Input, Select } from '../components/shared/Input'
@@ -304,7 +304,7 @@ export function Purchases() {
             <thead>
               <tr className="bg-gray-50 border-b border-gray-200">
                 {[t('purchases.invoiceNo'),'TP No',t('purchases.supplier'),t('purchases.date'),t('purchases.total'),t('purchases.status'),t('common.actions')].map(h=>(
-                  <th key={h} className="text-left px-5 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider">{h}</th>
+                  <th key={h} className={`px-5 py-3 text-[11px] font-bold text-gray-500 uppercase tracking-wider sticky top-0 bg-gray-50 z-10 ${h===t('purchases.total') ? 'text-right' : 'text-left'}`}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -319,11 +319,11 @@ export function Purchases() {
                   <td className="px-5 py-4"><span className="text-sm font-semibold text-gray-700 font-mono">{p.tp_number || '—'}</span></td>
                   <td className="px-5 py-4 text-sm text-gray-700">{p.supplier_name}</td>
                   <td className="px-5 py-4 text-sm text-gray-500">{p.invoice_date}</td>
-                  <td className="px-5 py-4 text-sm font-bold text-gray-900">{currency}{Number(p.total_amount).toFixed(2)}</td>
+                  <td className="px-5 py-4 text-sm font-bold text-gray-900 text-right tabular-nums">{currency}{Number(p.total_amount).toFixed(2)}</td>
                   <td className="px-5 py-4"><StatusBadge status={p.status} /></td>
                   <td className="px-5 py-4">
                     <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button onClick={async () => { const full = await window.api.purchases.getById(p.id); setViewPurchase(full) }} className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"><Eye className="w-3.5 h-3.5" /></button>
+                      <IconButton icon={Eye} tone="blue" onClick={async () => { const full = await window.api.purchases.getById(p.id); setViewPurchase(full) }} title="View" />
                       {p.status === 'draft' && <button onClick={() => openConfirmPurchase(p)} className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 transition-colors"><CheckCircle className="w-3 h-3" /> {t('purchases.confirm')}</button>}
                     </div>
                   </td>

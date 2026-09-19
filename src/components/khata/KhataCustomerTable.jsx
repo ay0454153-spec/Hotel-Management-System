@@ -25,7 +25,7 @@ function RowMenu({ items }) {
     <div className="relative" ref={ref}>
       <button
         onClick={(e) => { e.stopPropagation(); setOpen(o => !o) }}
-        className="w-7 h-7 flex items-center justify-center rounded-md text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+        className="w-7 h-7 flex items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600"
         title="More actions"
       >
         <MoreVertical className="w-4 h-4" />
@@ -106,7 +106,7 @@ export function KhataCustomerTable({ rows, currency, onView, onCollect, onEdit, 
                     <div className="flex items-center justify-end gap-1">
                       <button
                         onClick={() => onView(r)}
-                        className="w-7 h-7 flex items-center justify-center rounded-md text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                        className="w-7 h-7 flex items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600"
                         title="View"
                       >
                         <Eye className="w-4 h-4" />
@@ -114,7 +114,7 @@ export function KhataCustomerTable({ rows, currency, onView, onCollect, onEdit, 
                       {hasDue && (
                         <button
                           onClick={() => onCollect(r)}
-                          className="w-7 h-7 flex items-center justify-center rounded-md text-emerald-500 hover:bg-emerald-50 hover:text-emerald-600"
+                          className="w-7 h-7 flex items-center justify-center rounded-lg text-emerald-500 hover:bg-emerald-50 hover:text-emerald-600"
                           title="Collect"
                         >
                           <IndianRupee className="w-4 h-4" />

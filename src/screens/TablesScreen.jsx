@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { Plus, RefreshCw, Grid3X3, List, History, Search } from 'lucide-react'
+import { Plus, RefreshCw, Grid3X3, List, History, Search, Pencil, ArrowLeftRight, Trash2, RotateCcw, AlertTriangle } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
-import { ConfirmDialog } from '../components/Modal'
+import { Modal, ConfirmDialog } from '../components/Modal'
+import { Button } from '../components/shared/Button'
+import { Input } from '../components/shared/Input'
 import { useSettingsStore } from '../store/settingsStore'
 import { useToast } from '../components/Toast'
 import { useT } from '../hooks/useT'
@@ -368,33 +370,8 @@ export function TablesScreen() {
         subtitle="HotelBarDost Bar & Restaurant"
         actions={
           <>
-            <button
-              onClick={() => { loadTables(); loadTodayStats(); loadQuickOrders() }}
-              style={{
-                display: 'flex', alignItems: 'center',
-                gap: '4px', padding: '6px 10px',
-                borderRadius: '8px',
-                border: '1.5px solid #e5e7eb',
-                background: '#f9fafb', color: '#374151',
-                fontSize: '12px', fontWeight: '600',
-                cursor: 'pointer',
-              }}
-            >
-              <RefreshCw size={13} />
-              {t('common.refresh')}
-            </button>
-            <button
-              onClick={openShiftHistory}
-              title="Shift history"
-              style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                padding: '6px 8px', borderRadius: '8px',
-                border: '1.5px solid #e5e7eb', background: '#fff',
-                color: '#6b7280', cursor: 'pointer',
-              }}
-            >
-              <History size={13} />
-            </button>
+            <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => { loadTables(); loadTodayStats(); loadQuickOrders() }}>{t('common.refresh')}</Button>
+            <Button variant="secondary" size="sm" icon={History} onClick={openShiftHistory} title="Shift history" />
           </>
         }
       />
@@ -403,32 +380,21 @@ export function TablesScreen() {
       <div className="flex-1 flex overflow-hidden">
         <div className="flex-1 flex flex-col bg-white border-r border-gray-200">
           {/* Summary stats */}
-          <div className="p-3 border-b border-gray-100 bg-gray-50" style={{ fontSize: '11px' }}>
-            <div className="font-bold text-gray-900">Today {fmtPrice(todayStats.total_amount, currency)} · {todayStats.bill_count} bills</div>
-            <div className="text-gray-600 mt-1">🟢 {tableStats.available} free · 🔴 {tableStats.occupied} busy · 🟡 {tableStats.billing} bill</div>
+          <div className="p-3 border-b border-gray-100 bg-gray-50 text-[11px]">
+            <div className="font-bold text-gray-900 tabular-nums">Today {fmtPrice(todayStats.total_amount, currency)} · {todayStats.bill_count} bills</div>
+            <div className="text-gray-600 mt-1 flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> {tableStats.available} free ·
+              <span className="w-2 h-2 rounded-full bg-red-500 inline-block" /> {tableStats.occupied} busy ·
+              <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" /> {tableStats.billing} bill
+            </div>
             {lowCounterCount > 0 && (
               <div
                 onClick={() => navigate('/bar-stock')}
-                style={{
-                  marginTop: '6px',
-                  padding: '5px 8px',
-                  background: '#fee2e2',
-                  border: '1.5px solid #dc2626',
-                  borderRadius: '7px',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                }}
+                className="mt-1.5 px-2 py-1.5 bg-red-100 border border-red-600 rounded-lg cursor-pointer flex items-center gap-1.5 hover:bg-red-200/70 transition-colors"
               >
-                <span style={{ fontSize: '12px' }}>⚠️</span>
-                <span style={{
-                  fontSize: '11px',
-                  fontWeight: '700',
-                  color: '#7f1d1d',
-                }}>
-                  {lowCounterCount} item{lowCounterCount > 1 ? 's' : ''}
-                  {' '}counter empty — issue bottles
+                <AlertTriangle className="w-3.5 h-3.5 text-red-700 flex-shrink-0" />
+                <span className="text-[11px] font-bold text-red-900">
+                  {lowCounterCount} item{lowCounterCount > 1 ? 's' : ''} counter empty — issue bottles
                 </span>
               </div>
             )}
@@ -522,307 +488,109 @@ export function TablesScreen() {
       </div>
 
       {/* Add Table modal */}
-      {showAddTableModal && (
-        <div style={{
-          position: 'fixed', inset: 0,
-          background: 'rgba(0,0,0,0.5)',
-          display: 'flex', alignItems: 'center',
-          justifyContent: 'center', zIndex: 1000,
-        }}>
-          <div style={{
-            background: '#fff', borderRadius: '14px',
-            padding: '24px', width: '340px',
-            boxShadow: '0 20px 60px rgba(0,0,0,0.2)',
-          }}>
-            <div style={{
-              fontSize: '16px', fontWeight: '700',
-              color: '#111827', marginBottom: '20px',
-            }}>
-              Add New Table
-            </div>
-
-            <div style={{
-              display: 'flex', flexDirection: 'column',
-              gap: '14px',
-            }}>
-              <div>
-                <label style={{
-                  display: 'block', fontSize: '12px',
-                  fontWeight: '600', color: '#374151',
-                  marginBottom: '5px',
-                }}>
-                  Table Number *
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. T-11"
-                  value={newTableForm.table_number}
-                  onChange={e => setNewTableForm(f => ({
-                    ...f, table_number: e.target.value
-                  }))}
-                  onKeyDown={e => { if (e.key === 'Enter') handleSaveNewTable() }}
-                  autoFocus
-                  style={{
-                    width: '100%', padding: '9px 12px',
-                    border: '1.5px solid #e5e7eb',
-                    borderRadius: '8px', fontSize: '14px',
-                    fontFamily: 'inherit', outline: 'none',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <div>
-                <label style={{
-                  display: 'block', fontSize: '12px',
-                  fontWeight: '600', color: '#374151',
-                  marginBottom: '5px',
-                }}>
-                  Floor Name
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Ground Floor"
-                  value={newTableForm.floor_name}
-                  onChange={e => setNewTableForm(f => ({
-                    ...f, floor_name: e.target.value
-                  }))}
-                  style={{
-                    width: '100%', padding: '9px 12px',
-                    border: '1.5px solid #e5e7eb',
-                    borderRadius: '8px', fontSize: '14px',
-                    fontFamily: 'inherit', outline: 'none',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <div>
-                <label style={{
-                  display: 'block', fontSize: '12px',
-                  fontWeight: '600', color: '#374151',
-                  marginBottom: '5px',
-                }}>
-                  Capacity (seats)
-                </label>
-                <div style={{
-                  display: 'flex', gap: '8px',
-                  marginBottom: '6px',
-                }}>
-                  {['2','4','6','8','10'].map(cap => (
-                    <button
-                      key={cap}
-                      onClick={() => setNewTableForm(f =>
-                        ({ ...f, capacity: cap }))}
-                      style={{
-                        flex: '1', padding: '7px 0',
-                        borderRadius: '7px',
-                        border: '1.5px solid',
-                        borderColor:
-                          newTableForm.capacity === cap
-                            ? '#f59e0b' : '#e5e7eb',
-                        background:
-                          newTableForm.capacity === cap
-                            ? '#fef3c7' : '#f9fafb',
-                        color:
-                          newTableForm.capacity === cap
-                            ? '#92400e' : '#6b7280',
-                        fontSize: '13px',
-                        fontWeight: '700',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {cap}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div style={{
-              display: 'flex', gap: '10px',
-              marginTop: '20px',
-            }}>
-              <button
-                onClick={() => setShowAddTableModal(false)}
-                style={{
-                  flex: '1', padding: '10px',
-                  borderRadius: '9px',
-                  border: '1.5px solid #e5e7eb',
-                  background: '#f9fafb',
-                  color: '#6b7280',
-                  fontSize: '13px', fontWeight: '600',
-                  cursor: 'pointer',
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSaveNewTable}
-                style={{
-                  flex: '2', padding: '10px',
-                  borderRadius: '9px', border: 'none',
-                  background: '#f59e0b', color: '#000',
-                  fontSize: '13px', fontWeight: '700',
-                  cursor: 'pointer',
-                }}
-              >
-                Add Table
-              </button>
+      <Modal
+        isOpen={showAddTableModal}
+        onClose={() => setShowAddTableModal(false)}
+        title="Add New Table"
+        size="sm"
+        onEnter={handleSaveNewTable}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowAddTableModal(false)}>Cancel</Button>
+            <Button onClick={handleSaveNewTable}>Add Table</Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Input
+            label="Table Number *"
+            placeholder="e.g. T-11"
+            value={newTableForm.table_number}
+            onChange={e => setNewTableForm(f => ({ ...f, table_number: e.target.value }))}
+          />
+          <Input
+            label="Floor Name"
+            placeholder="e.g. Ground Floor"
+            value={newTableForm.floor_name}
+            onChange={e => setNewTableForm(f => ({ ...f, floor_name: e.target.value }))}
+          />
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1.5">Capacity (seats)</label>
+            <div className="flex gap-2">
+              {['2','4','6','8','10'].map(cap => (
+                <button
+                  key={cap}
+                  type="button"
+                  onClick={() => setNewTableForm(f => ({ ...f, capacity: cap }))}
+                  className={`flex-1 py-1.5 rounded-lg border text-[13px] font-bold transition-colors ${
+                    newTableForm.capacity === cap
+                      ? 'bg-amber-500 border-amber-500 text-white'
+                      : 'bg-white border-gray-200 text-gray-600 hover:border-amber-300'
+                  }`}
+                >
+                  {cap}
+                </button>
+              ))}
             </div>
           </div>
         </div>
-      )}
+      </Modal>
 
       {/* Edit Table Modal */}
-      {showEditTableModal && editingTable && (
-        <div style={{
-          position: 'fixed', inset: 0,
-          background: 'rgba(0,0,0,0.5)',
-          display: 'flex', alignItems: 'center',
-          justifyContent: 'center', zIndex: 1000,
-        }}>
-          <div style={{
-            background: '#fff', borderRadius: '14px',
-            padding: '24px', width: '340px',
-            boxShadow: '0 20px 60px rgba(0,0,0,0.2)',
-          }}>
-            <div style={{
-              fontSize: '16px', fontWeight: '700',
-              color: '#111827', marginBottom: '20px',
-            }}>
-              Edit — {editingTable.table_number}
-            </div>
-            <div style={{
-              display: 'flex', flexDirection: 'column',
-              gap: '14px',
-            }}>
-              <div>
-                <label style={{
-                  display: 'block', fontSize: '12px',
-                  fontWeight: '600', color: '#371512',
-                  marginBottom: '5px',
-                }}>Table Number</label>
-                <input
-                  type="text"
-                  autoFocus
-                  value={editTableForm.table_number}
-                  onChange={e => setEditTableForm(f =>
-                    ({ ...f, table_number: e.target.value })
-                  )}
-                  onKeyDown={e => { if (e.key === 'Enter') handleSaveEditTable() }}
-                  style={{
-                    width: '100%', padding: '9px 12px',
-                    border: '1.5px solid #e5e7eb',
-                    borderRadius: '8px', fontSize: '14px',
-                    fontFamily: 'inherit', outline: 'none',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-              <div>
-                <label style={{
-                  display: 'block', fontSize: '12px',
-                  fontWeight: '600', color: '#371512',
-                  marginBottom: '5px',
-                }}>Floor Name</label>
-                <input
-                  type="text"
-                  value={editTableForm.floor_name}
-                  onChange={e => setEditTableForm(f =>
-                    ({ ...f, floor_name: e.target.value })
-                  )}
-                  style={{
-                    width: '100%', padding: '9px 12px',
-                    border: '1.5px solid #e5e7eb',
-                    borderRadius: '8px', fontSize: '14px',
-                    fontFamily: 'inherit', outline: 'none',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-              <div>
-                <label style={{
-                  display: 'block', fontSize: '12px',
-                  fontWeight: '600', color: '#371512',
-                  marginBottom: '5px',
-                }}>Capacity</label>
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  {['2','4','6','8','10'].map(cap => (
-                    <button key={cap}
-                      onClick={() => setEditTableForm(f =>
-                        ({ ...f, capacity: cap })
-                      )}
-                      style={{
-                        flex: '1', padding: '7px 0',
-                        borderRadius: '7px',
-                        border: '1.5px solid',
-                        borderColor: editTableForm.capacity === cap
-                          ? '#f59e0b' : '#e5e7eb',
-                        background: editTableForm.capacity === cap
-                          ? '#fef3c7' : '#f9fafb',
-                        color: editTableForm.capacity === cap
-                          ? '#92400e' : '#6b7280',
-                        fontSize: '13px', fontWeight: '700',
-                        cursor: 'pointer',
-                      }}
-                    >{cap}</button>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <div style={{
-              display: 'flex', gap: '10px',
-              marginTop: '20px',
-            }}>
-              <button
-                onClick={() => setShowEditTableModal(false)}
-                style={{
-                  flex: '1', padding: '10px',
-                  borderRadius: '9px', border: 'none',
-                  background: '#f59e0b', color: '#000',
-                  fontSize: '13px', fontWeight: '700',
-                  cursor: 'pointer',
-                }}
-              >Cancel</button>
-              <button
-                onClick={handleSaveEditTable}
-                style={{
-                  flex: '2', padding: '10px',
-                  borderRadius: '9px', border: 'none',
-                  background: '#f59e0b', color: '#000',
-                  fontSize: '13px', fontWeight: '700',
-                  cursor: 'pointer',
-                }}
-              >Save</button>
+      <Modal
+        isOpen={showEditTableModal && !!editingTable}
+        onClose={() => setShowEditTableModal(false)}
+        title={`Edit — ${editingTable?.table_number || ''}`}
+        size="sm"
+        onEnter={handleSaveEditTable}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowEditTableModal(false)}>Cancel</Button>
+            <Button onClick={handleSaveEditTable}>Save</Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Input
+            label="Table Number"
+            value={editTableForm.table_number}
+            onChange={e => setEditTableForm(f => ({ ...f, table_number: e.target.value }))}
+          />
+          <Input
+            label="Floor Name"
+            value={editTableForm.floor_name}
+            onChange={e => setEditTableForm(f => ({ ...f, floor_name: e.target.value }))}
+          />
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1.5">Capacity</label>
+            <div className="flex gap-2">
+              {['2','4','6','8','10'].map(cap => (
+                <button
+                  key={cap}
+                  type="button"
+                  onClick={() => setEditTableForm(f => ({ ...f, capacity: cap }))}
+                  className={`flex-1 py-1.5 rounded-lg border text-[13px] font-bold transition-colors ${
+                    editTableForm.capacity === cap
+                      ? 'bg-amber-500 border-amber-500 text-white'
+                      : 'bg-white border-gray-200 text-gray-600 hover:border-amber-300'
+                  }`}
+                >{cap}</button>
+              ))}
             </div>
           </div>
         </div>
-      )}
+      </Modal>
 
       {/* Context Menu */}
       {contextMenu && (
         <div
           onClick={() => setContextMenu(null)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 9999,
-          }}
+          className="fixed inset-0 z-[9999]"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            style={{
-              position: 'absolute',
-              left: contextMenu.x,
-              top: contextMenu.y,
-              background: '#fff',
-              borderRadius: '8px',
-              boxShadow: '0 4px 20px rgba(0,0,0,0.15)',
-              minWidth: '160px',
-              overflow: 'hidden',
-              border: '1px solid #e5e7eb',
-            }}
+            className="absolute bg-white rounded-lg shadow-xl min-w-[170px] overflow-hidden border border-gray-200"
+            style={{ left: contextMenu.x, top: contextMenu.y }}
           >
             <div
               onClick={async () => {
@@ -835,20 +603,9 @@ export function TablesScreen() {
                 })
                 setShowEditTableModal(true)
               }}
-              style={{
-                padding: '10px 16px',
-                fontSize: '13px',
-                color: '#111827',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                transition: 'background 0.15s',
-              }}
-              onMouseEnter={(e) => e.currentTarget.style.background = '#f3f4f6'}
-              onMouseLeave={(e) => e.currentTarget.style.background = '#fff'}
+              className="px-4 py-2.5 text-[13px] text-gray-900 cursor-pointer flex items-center gap-2 hover:bg-gray-100 transition-colors"
             >
-              ✏️ Edit Table
+              <Pencil className="w-3.5 h-3.5 text-gray-500" /> Edit Table
             </div>
             {(contextMenu.table.status === 'occupied' || cartsByTable.current[contextMenu.table.id]?.length > 0) && (
               <div
@@ -856,21 +613,9 @@ export function TablesScreen() {
                   setTransferSource(contextMenu.table)
                   setContextMenu(null)
                 }}
-                style={{
-                  padding: '10px 16px',
-                  fontSize: '13px',
-                  color: '#1d4ed8',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  transition: 'background 0.15s',
-                  borderTop: '1px solid #e5e7eb',
-                }}
-                onMouseEnter={(e) => e.currentTarget.style.background = '#eff6ff'}
-                onMouseLeave={(e) => e.currentTarget.style.background = '#fff'}
+                className="px-4 py-2.5 text-[13px] text-blue-700 cursor-pointer flex items-center gap-2 hover:bg-blue-50 transition-colors border-t border-gray-200"
               >
-                🔀 Transfer to Table
+                <ArrowLeftRight className="w-3.5 h-3.5" /> Transfer to Table
               </div>
             )}
             <div
@@ -883,21 +628,9 @@ export function TablesScreen() {
                 setConfirmDeleteTable(contextMenu.table)
                 setContextMenu(null)
               }}
-              style={{
-                padding: '10px 16px',
-                fontSize: '13px',
-                color: '#dc2626',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                transition: 'background 0.15s',
-                borderTop: '1px solid #e5e7eb',
-              }}
-              onMouseEnter={(e) => e.currentTarget.style.background = '#fef2f2'}
-              onMouseLeave={(e) => e.currentTarget.style.background = '#fff'}
+              className="px-4 py-2.5 text-[13px] text-red-600 cursor-pointer flex items-center gap-2 hover:bg-red-50 transition-colors border-t border-gray-200"
             >
-              🗑️ Delete Table
+              <Trash2 className="w-3.5 h-3.5" /> Delete Table
             </div>
             <div
               onClick={() => {
@@ -909,73 +642,40 @@ export function TablesScreen() {
                 setConfirmResetTable(contextMenu.table)
                 setContextMenu(null)
               }}
-              style={{
-                padding: '10px 16px',
-                fontSize: '13px',
-                color: '#dc2626',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                transition: 'background 0.15s',
-                borderTop: '1px solid #e5e7eb',
-              }}
-              onMouseEnter={(e) => e.currentTarget.style.background = '#fef2f2'}
-              onMouseLeave={(e) => e.currentTarget.style.background = '#fff'}
+              className="px-4 py-2.5 text-[13px] text-red-600 cursor-pointer flex items-center gap-2 hover:bg-red-50 transition-colors border-t border-gray-200"
             >
-              🔄 Force Reset
+              <RotateCcw className="w-3.5 h-3.5" /> Force Reset
             </div>
           </div>
         </div>
       )}
 
       {/* Transfer Table picker */}
-      {transferSource && (
-        <div
-          onClick={() => setTransferSource(null)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{ background: '#fff', borderRadius: '14px', padding: '20px', width: '340px', maxWidth: '90vw', boxShadow: '0 12px 40px rgba(0,0,0,0.25)' }}
-          >
-            <div style={{ fontSize: '15px', fontWeight: '800', color: '#111827', marginBottom: '4px' }}>
-              Transfer {transferSource.table_number}
-            </div>
-            <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '14px' }}>
-              Move this order to an available table
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', maxHeight: '300px', overflowY: 'auto' }}>
-              {tables.filter(t => t.status === 'available' && t.id !== transferSource.id).map(t => (
-                <button
-                  key={t.id}
-                  onClick={() => handleTransferTable(t)}
-                  style={{
-                    padding: '14px 8px', borderRadius: '10px', border: '1.5px solid #e5e7eb',
-                    background: '#f9fafb', fontSize: '14px', fontWeight: '700', color: '#111827',
-                    cursor: 'pointer', transition: 'all 0.15s',
-                  }}
-                  onMouseEnter={(e) => { e.currentTarget.style.background = '#eff6ff'; e.currentTarget.style.borderColor = '#3b82f6' }}
-                  onMouseLeave={(e) => { e.currentTarget.style.background = '#f9fafb'; e.currentTarget.style.borderColor = '#e5e7eb' }}
-                >
-                  {t.table_number}
-                </button>
-              ))}
-              {tables.filter(t => t.status === 'available' && t.id !== transferSource.id).length === 0 && (
-                <div style={{ gridColumn: '1/-1', textAlign: 'center', color: '#9ca3af', fontSize: '13px', padding: '20px 0' }}>
-                  No available tables
-                </div>
-              )}
-            </div>
+      <Modal
+        isOpen={!!transferSource}
+        onClose={() => setTransferSource(null)}
+        title={`Transfer ${transferSource?.table_number || ''}`}
+        size="sm"
+        footer={<Button variant="secondary" className="w-full" onClick={() => setTransferSource(null)}>Cancel</Button>}
+      >
+        <div className="text-xs text-gray-500 mb-3 -mt-1">Move this order to an available table</div>
+        <div className="grid grid-cols-3 gap-2 max-h-[300px] overflow-y-auto">
+          {tables.filter(t => t.status === 'available' && t.id !== transferSource?.id).map(t => (
             <button
-              onClick={() => setTransferSource(null)}
-              style={{ marginTop: '14px', width: '100%', padding: '10px', borderRadius: '8px', border: '1.5px solid #e5e7eb', background: '#fff', fontSize: '13px', fontWeight: '600', color: '#374151', cursor: 'pointer' }}
+              key={t.id}
+              onClick={() => handleTransferTable(t)}
+              className="py-3.5 px-2 rounded-xl border border-gray-200 bg-gray-50 text-sm font-bold text-gray-900 hover:bg-blue-50 hover:border-blue-500 transition-colors"
             >
-              Cancel
+              {t.table_number}
             </button>
-          </div>
+          ))}
+          {tables.filter(t => t.status === 'available' && t.id !== transferSource?.id).length === 0 && (
+            <div className="col-span-3 text-center text-gray-400 text-[13px] py-5">
+              No available tables
+            </div>
+          )}
         </div>
-      )}
+      </Modal>
 
       {/* Confirm: Delete Table */}
       <ConfirmDialog

@@ -89,17 +89,17 @@ export function KhataGroupManager({ isOpen, onClose, groups, groupStats, onCreat
                       <td className="px-3 py-2.5">
                         <div className="flex items-center justify-end gap-1">
                           <button onClick={() => { setEditing(g); setEditName(g.name) }}
-                            className="w-7 h-7 flex items-center justify-center rounded-md text-gray-400 hover:bg-gray-100 hover:text-gray-600" title="Rename">
+                            className="w-7 h-7 flex items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600" title="Rename">
                             <Pencil className="w-4 h-4" />
                           </button>
                           {active ? (
                             <button onClick={() => setDeactivateTarget(g)}
-                              className="w-7 h-7 flex items-center justify-center rounded-md text-red-400 hover:bg-red-50 hover:text-red-600" title="Deactivate">
+                              className="w-7 h-7 flex items-center justify-center rounded-lg text-red-400 hover:bg-red-50 hover:text-red-600" title="Deactivate">
                               <Ban className="w-4 h-4" />
                             </button>
                           ) : (
                             <button onClick={() => onSetActive(g.id, true)}
-                              className="w-7 h-7 flex items-center justify-center rounded-md text-emerald-500 hover:bg-emerald-50 hover:text-emerald-600" title="Reactivate">
+                              className="w-7 h-7 flex items-center justify-center rounded-lg text-emerald-500 hover:bg-emerald-50 hover:text-emerald-600" title="Reactivate">
                               <CheckCircle2 className="w-4 h-4" />
                             </button>
                           )}

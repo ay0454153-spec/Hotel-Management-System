@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { useLocation } from 'react-router-dom'
-import { ChefHat, Wine, RefreshCw, Clock, History, CheckCircle } from 'lucide-react'
+import { ChefHat, Wine, RefreshCw, Clock, History, CheckCircle, Armchair, Bike, ShoppingBag, UtensilsCrossed, User, Printer, X } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { Modal } from '../components/Modal'
 import { EmptyState } from '../components/EmptyState'
+import { PaymentBadge } from '../components/shared/PaymentBadge'
+import { FilterChips } from '../components/shared/FilterChips'
 import { useToast } from '../components/Toast'
 import { useAuthStore } from '../store/authStore'
 import { useT } from '../hooks/useT'
@@ -14,10 +16,10 @@ function fmtPrice(n, sym = '₹') { return `${sym}${Number(n || 0).toFixed(2)}` 
 
 // Label for the order source: table number for dine-in, type for quick orders
 const orderLabel = (row) => {
-  if (row.table_number) return `🪑 ${row.table_number}`
-  if (row.order_type === 'delivery') return '🛵 Delivery'
-  if (row.order_type === 'takeaway') return '🥡 Takeaway'
-  return '🥡 Quick'
+  if (row.table_number) return <span className="inline-flex items-center gap-1"><Armchair className="w-3.5 h-3.5 text-gray-400" />{row.table_number}</span>
+  if (row.order_type === 'delivery') return <span className="inline-flex items-center gap-1"><Bike className="w-3.5 h-3.5 text-gray-400" />Delivery</span>
+  if (row.order_type === 'takeaway') return <span className="inline-flex items-center gap-1"><ShoppingBag className="w-3.5 h-3.5 text-gray-400" />Takeaway</span>
+  return <span className="inline-flex items-center gap-1"><ShoppingBag className="w-3.5 h-3.5 text-gray-400" />Quick</span>
 }
 
 const KOT_FLOW = { new: 'preparing', preparing: 'ready', ready: 'delivered' }
@@ -31,27 +33,6 @@ const STATUS_STYLE = {
   ready: 'bg-emerald-100 text-emerald-700 border-emerald-200',
   delivered: 'bg-gray-100 text-gray-500 border-gray-200',
   served: 'bg-gray-100 text-gray-500 border-gray-200',
-}
-
-const getPaymentBadge = (method, khataStatus, customerName) => {
-  if (method === 'cash' && khataStatus === 'pending') {
-    return (
-      <span style={{ background: '#fff7ed', color: '#c2410c', border: '1px solid #fed7aa', borderRadius: '6px', padding: '2px 8px', fontSize: '10px', fontWeight: '700' }}>
-        🪙 KHATA{customerName ? ` — ${customerName}` : ''}
-      </span>
-    )
-  }
-  const styles = {
-    cash: { bg: '#f0fdf4', color: '#15803d', border: '#bbf7d0', label: '💵 CASH' },
-    upi: { bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe', label: '📱 UPI' },
-    card: { bg: '#faf5ff', color: '#7e22ce', border: '#e9d5ff', label: '💳 CARD' },
-  }
-  const s = styles[method] || { bg: '#f9fafb', color: '#374151', border: '#e5e7eb', label: method?.toUpperCase() }
-  return (
-    <span style={{ background: s.bg, color: s.color, border: `1px solid ${s.border}`, borderRadius: '6px', padding: '2px 8px', fontSize: '10px', fontWeight: '700' }}>
-      {s.label}
-    </span>
-  )
 }
 
 // Minutes elapsed since the ticket was created (drives urgency colour)
@@ -89,8 +70,11 @@ function TicketCard({ ticket, kind, onAdvance }) {
       <div className="border-t border-gray-100 pt-2 space-y-1">
         {(ticket.items || []).map((item, i) => (
           <div key={i} className="flex justify-between text-[13px] text-gray-700">
-            <span>
-              {kind === 'kot' ? '🍛' : '🥃'} {item.item_name}
+            <span className="flex items-center gap-1.5">
+              {kind === 'kot'
+                ? <UtensilsCrossed className="w-3.5 h-3.5 text-gray-400" />
+                : <Wine className="w-3.5 h-3.5 text-gray-400" />}
+              {item.item_name}
               {item.peg_size && <span className="ml-1 text-[10px] text-gray-500 bg-gray-100 rounded px-1">{item.peg_size}</span>}
             </span>
             <span className="font-bold text-gray-500 text-xs">×{item.quantity}</span>
@@ -333,110 +317,84 @@ export function ServiceBoard() {
         <div className="px-6 py-3 bg-white border-b border-gray-200 space-y-2">
           {/* Quick-range chips + custom date range */}
           <div className="flex items-center gap-2 flex-wrap">
-            {[
-              { k: 'today', label: 'Today' },
-              { k: 'yesterday', label: 'Yesterday' },
-              { k: '7d', label: 'Last 7D' },
-              { k: 'month', label: 'This Month' },
-            ].map(({ k, label }) => (
-              <button
-                key={k}
-                onClick={() => applyQuickRange(k)}
-                style={{
-                  padding: '4px 10px', borderRadius: '6px', border: '1.5px solid',
-                  borderColor: quickRange === k ? '#f59e0b' : '#e5e7eb',
-                  background: quickRange === k ? '#fef3c7' : '#f9fafb',
-                  color: quickRange === k ? '#92400e' : '#6b7280',
-                  fontSize: '11px', fontWeight: '700', cursor: 'pointer',
-                }}
-              >{label}</button>
-            ))}
-            <span style={{ width: '8px' }} />
+            <FilterChips
+              options={[
+                { value: 'today', label: 'Today' },
+                { value: 'yesterday', label: 'Yesterday' },
+                { value: '7d', label: 'Last 7D' },
+                { value: 'month', label: 'This Month' },
+              ]}
+              value={quickRange}
+              onChange={applyQuickRange}
+            />
+            <span className="w-2" />
             <input
               type="date"
               value={dateFrom}
               max={today}
               onChange={e => { setDateFrom(e.target.value); if (!rangeOn) setDateTo(e.target.value); setQuickRange('custom') }}
-              style={{ padding: '4px 8px', borderRadius: '6px', fontSize: '12px', border: '1.5px solid #e5e7eb', fontFamily: 'inherit', outline: 'none' }}
+              className="px-2 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:border-amber-400"
             />
             {rangeOn ? (
               <>
-                <span style={{ fontSize: '12px', color: '#9ca3af' }}>to</span>
+                <span className="text-xs text-gray-400">to</span>
                 <input
                   type="date"
                   value={dateTo}
                   max={today}
                   onChange={e => { setDateTo(e.target.value); setQuickRange('custom') }}
-                  style={{ padding: '4px 8px', borderRadius: '6px', fontSize: '12px', border: '1.5px solid #e5e7eb', fontFamily: 'inherit', outline: 'none' }}
+                  className="px-2 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:border-amber-400"
                 />
                 <button
                   onClick={() => { setRangeOn(false); setDateTo(dateFrom) }}
                   title="Single date"
-                  style={{ padding: '4px 8px', borderRadius: '6px', border: '1.5px solid #e5e7eb', background: '#f9fafb', color: '#6b7280', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}
-                >✕</button>
+                  className="p-1.5 rounded-lg border border-gray-200 bg-gray-50 text-gray-500 hover:text-gray-700 transition-colors"
+                ><X className="w-3.5 h-3.5" /></button>
               </>
             ) : (
               <button
                 onClick={() => setRangeOn(true)}
                 title="Pick a date range"
-                style={{ padding: '4px 10px', borderRadius: '6px', border: '1.5px dashed #d1d5db', background: '#f9fafb', color: '#6b7280', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}
+                className="px-2.5 py-1.5 rounded-lg border border-dashed border-gray-300 bg-gray-50 text-gray-500 text-[11px] font-bold hover:border-amber-300 hover:text-amber-700 transition-colors"
               >+ range</button>
             )}
-            <span style={{ width: '8px' }} />
+            <span className="w-2" />
             <input
               type="text"
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder="Search bill # / table / customer"
-              style={{ padding: '4px 10px', borderRadius: '6px', fontSize: '12px', border: '1.5px solid #e5e7eb', fontFamily: 'inherit', outline: 'none', minWidth: '180px' }}
+              className="px-2.5 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:border-amber-400 min-w-[180px]"
             />
           </div>
           {/* Kind + payment filters */}
-          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-            {[
-              { k: 'all', label: 'All items' },
-              { k: 'food', label: '🍛 Food' },
-              { k: 'liquor', label: '🥃 Liquor' },
-            ].map(({ k, label }) => (
-              <button
-                key={k}
-                onClick={() => setKindFilter(k)}
-                style={{
-                  padding: '4px 10px', borderRadius: '6px', border: '1.5px solid',
-                  borderColor: kindFilter === k ? '#6366f1' : '#e5e7eb',
-                  background: kindFilter === k ? '#eef2ff' : '#f9fafb',
-                  color: kindFilter === k ? '#4338ca' : '#6b7280',
-                  fontSize: '11px', fontWeight: '700', cursor: 'pointer',
-                }}
-              >{label}</button>
-            ))}
-            <span style={{ width: '8px', borderLeft: '1px solid #e5e7eb', height: '18px', margin: '0 4px' }} />
-            {['all', 'cash', 'upi', 'card', 'khata'].map(f => (
-              <button
-                key={f}
-                onClick={() => setPayFilter(f)}
-                style={{
-                  padding: '4px 10px', borderRadius: '6px', border: '1.5px solid',
-                  borderColor: payFilter === f ? '#f59e0b' : '#e5e7eb',
-                  background: payFilter === f ? '#fef3c7' : '#f9fafb',
-                  color: payFilter === f ? '#92400e' : '#6b7280',
-                  fontSize: '11px', fontWeight: '700', cursor: 'pointer', textTransform: 'capitalize',
-                }}
-              >
-                {f === 'all' ? 'All' : f.toUpperCase()}
-              </button>
-            ))}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <FilterChips
+              options={[
+                { value: 'all', label: 'All items' },
+                { value: 'food', label: 'Food' },
+                { value: 'liquor', label: 'Liquor' },
+              ]}
+              value={kindFilter}
+              onChange={setKindFilter}
+            />
+            <span className="w-px h-[18px] bg-gray-200 mx-1" />
+            <FilterChips
+              options={['all', 'cash', 'upi', 'card', 'khata']}
+              value={payFilter}
+              onChange={setPayFilter}
+            />
           </div>
         </div>
       )}
 
       {/* History summary bar */}
       {tab === 'history' && (
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 16px', background: '#f9fafb', borderBottom: '1px solid #e5e7eb' }}>
-          <div style={{ fontSize: '13px', fontWeight: '700', color: '#374151' }}>
+        <div className="flex items-center justify-between px-4 py-2.5 bg-gray-50 border-b border-gray-200">
+          <div className="text-[13px] font-bold text-gray-700">
             {filteredHistory.length} {filteredHistory.length === 1 ? 'bill' : 'bills'}{payFilter !== 'all' ? ` (${payFilter.toUpperCase()})` : ''}
           </div>
-          <div style={{ fontSize: '16px', fontWeight: '800', color: '#111827', fontFamily: 'monospace' }}>
+          <div className="text-base font-extrabold text-gray-900 tabular-nums">
             {fmtPrice(filteredHistory.reduce((s, b) => s + Number(b.grand_total), 0))}
           </div>
         </div>
@@ -465,10 +423,10 @@ export function ServiceBoard() {
           filteredHistory.length === 0 ? (
             <div>
               <EmptyState icon={History} title="No bills found" description="No paid bills in this range — try widening the dates" />
-              <div style={{ textAlign: 'center', marginTop: '8px' }}>
+              <div className="text-center mt-2">
                 <button
                   onClick={() => applyQuickRange('7d')}
-                  style={{ padding: '6px 14px', borderRadius: '8px', border: '1.5px solid #e5e7eb', background: '#f9fafb', color: '#374151', fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}
+                  className="px-3.5 py-1.5 rounded-lg border border-gray-200 bg-gray-50 text-gray-700 text-xs font-bold hover:border-amber-300 hover:text-amber-700 transition-colors"
                 >Show Last 7 Days</button>
               </div>
             </div>
@@ -477,9 +435,9 @@ export function ServiceBoard() {
               {groupedHistory.map(([day, bills]) => (
                 <div key={day}>
                   {multiDay && (
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 4px', marginBottom: '8px', borderBottom: '2px solid #e5e7eb' }}>
-                      <span style={{ fontSize: '13px', fontWeight: '800', color: '#374151' }}>{day}</span>
-                      <span style={{ fontSize: '12px', fontWeight: '700', color: '#6b7280' }}>
+                    <div className="flex items-center justify-between px-1 py-1.5 mb-2 border-b-2 border-gray-200">
+                      <span className="text-[13px] font-extrabold text-gray-700">{day}</span>
+                      <span className="text-xs font-bold text-gray-500 tabular-nums">
                         {bills.length} bills · {fmtPrice(bills.reduce((s, b) => s + Number(b.grand_total), 0))}
                       </span>
                     </div>
@@ -487,36 +445,39 @@ export function ServiceBoard() {
                   <div className="space-y-4">
                     {bills.map(bill => (
                       <div key={bill.id} className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm hover:shadow-md transition-shadow">
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
+                        <div className="flex items-start justify-between mb-2">
                           <div>
-                            <div style={{ fontSize: '15px', fontWeight: '800', color: '#111827', letterSpacing: '-0.3px' }}>{bill.bill_number}</div>
-                            <div style={{ fontSize: '12px', color: '#6b7280', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <div className="text-[15px] font-extrabold text-gray-900 tracking-tight">{bill.bill_number}</div>
+                            <div className="text-xs text-gray-500 mt-0.5 flex items-center gap-1.5">
                               <span>{orderLabel(bill)}</span>
                               {bill.floor_name && <><span>·</span><span>{bill.floor_name}</span></>}
                             </div>
                             {bill.khata_customer_name && (
-                              <div style={{ fontSize: '12px', fontWeight: '600', color: '#c2410c', marginTop: '2px' }}>
-                                👤 {bill.khata_customer_name}
-                                {bill.khata_status === 'pending' && <span style={{ background: '#fee2e2', color: '#dc2626', fontSize: '9px', fontWeight: '800', padding: '1px 5px', borderRadius: '4px', marginLeft: '4px' }}>UNPAID</span>}
-                                {bill.khata_status === 'collected' && <span style={{ background: '#f0fdf4', color: '#15803d', fontSize: '9px', fontWeight: '800', padding: '1px 5px', borderRadius: '4px', marginLeft: '4px' }}>COLLECTED</span>}
+                              <div className="text-xs font-semibold text-orange-700 mt-0.5 flex items-center gap-1">
+                                <User className="w-3.5 h-3.5" />
+                                {bill.khata_customer_name}
+                                {bill.khata_status === 'pending' && <span className="bg-red-100 text-red-600 text-[9px] font-extrabold px-1.5 py-0.5 rounded ml-1">UNPAID</span>}
+                                {bill.khata_status === 'collected' && <span className="bg-emerald-100 text-emerald-700 text-[9px] font-extrabold px-1.5 py-0.5 rounded ml-1">COLLECTED</span>}
                               </div>
                             )}
                           </div>
-                          <div style={{ textAlign: 'right' }}>
-                            <div style={{ fontSize: '18px', fontWeight: '800', color: '#111827', fontFamily: 'monospace' }}>{fmtPrice(bill.grand_total)}</div>
-                            <div style={{ marginTop: '4px' }}>{getPaymentBadge(bill.payment_method, bill.khata_status, bill.khata_customer_name)}</div>
+                          <div className="text-right">
+                            <div className="text-lg font-extrabold text-gray-900 tabular-nums">{fmtPrice(bill.grand_total)}</div>
+                            <div className="mt-1"><PaymentBadge method={bill.payment_method} khataStatus={bill.khata_status} customerName={bill.khata_customer_name} /></div>
                           </div>
                         </div>
                         <div className="border-t border-gray-100 pt-3">
                           <div className="space-y-1">
                             {bill.items?.map((item, i) => (
-                              <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '3px 0', fontSize: '13px', color: '#374151' }}>
-                                <span>
-                                  <span style={{ marginRight: '5px' }}>{item._kind === 'liquor' ? '🥃' : '🍛'}</span>
+                              <div key={i} className="flex items-center justify-between py-0.5 text-[13px] text-gray-700">
+                                <span className="flex items-center gap-1.5">
+                                  {item._kind === 'liquor'
+                                    ? <Wine className="w-3.5 h-3.5 text-gray-400" />
+                                    : <UtensilsCrossed className="w-3.5 h-3.5 text-gray-400" />}
                                   {item.item_name}
-                                  {item.peg_size_ml && <span style={{ fontSize: '10px', color: '#6b7280', marginLeft: '4px', background: '#f3f4f6', padding: '1px 4px', borderRadius: '3px' }}>{item.peg_size_ml}ml</span>}
+                                  {item.peg_size_ml && <span className="text-[10px] text-gray-500 ml-0.5 bg-gray-100 px-1 py-0.5 rounded">{item.peg_size_ml}ml</span>}
                                 </span>
-                                <span style={{ fontWeight: '700', color: '#6b7280', fontSize: '12px' }}>×{item.quantity}</span>
+                                <span className="font-bold text-gray-500 text-xs">×{item.quantity}</span>
                               </div>
                             ))}
                           </div>
@@ -526,15 +487,15 @@ export function ServiceBoard() {
                             <Clock className="w-3 h-3" />
                             {bill.paid_at ? formatDistanceToNow(parseISO(bill.paid_at), { addSuffix: true }) : '—'}
                           </span>
-                          <div style={{ display: 'flex', gap: '6px' }}>
+                          <div className="flex gap-1.5">
                             <button
                               onClick={() => openBillDetails(bill.id)}
-                              style={{ padding: '4px 12px', borderRadius: '6px', border: '1.5px solid #e5e7eb', background: '#fff', color: '#374151', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}
+                              className="px-3 py-1 rounded-lg border border-gray-200 bg-white text-gray-700 text-[11px] font-bold hover:border-amber-300 hover:text-amber-700 transition-colors"
                             >View</button>
                             <button
                               onClick={() => reprint(bill.id)}
-                              style={{ padding: '4px 12px', borderRadius: '6px', border: '1.5px solid #e5e7eb', background: '#f9fafb', color: '#374151', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}
-                            >🖨 Reprint</button>
+                              className="px-3 py-1 rounded-lg border border-gray-200 bg-gray-50 text-gray-700 text-[11px] font-bold hover:border-amber-300 hover:text-amber-700 transition-colors inline-flex items-center gap-1"
+                            ><Printer className="w-3 h-3" /> Reprint</button>
                           </div>
                         </div>
                       </div>
@@ -564,8 +525,9 @@ export function ServiceBoard() {
                 <div>
                   <div className="font-bold text-gray-800">{orderLabel(viewBill)}</div>
                   {viewBill.customer_name && (
-                    <div className="text-xs text-gray-600 mt-0.5">
-                      👤 {viewBill.customer_name}
+                    <div className="text-xs text-gray-600 mt-0.5 flex items-center gap-1">
+                      <User className="w-3.5 h-3.5 text-gray-400" />
+                      {viewBill.customer_name}
                       {viewBill.customer_phone && <span className="text-gray-400"> · {viewBill.customer_phone}</span>}
                     </div>
                   )}

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { formatDistanceToNow, parseISO } from 'date-fns'
-import { Grid3X3, GripVertical, ArrowLeft, Banknote, Smartphone, CreditCard, BookOpen } from 'lucide-react'
+import { Grid3X3, GripVertical, ArrowLeft } from 'lucide-react'
 import { EmptyState } from '../components/EmptyState'
 import { Modal, ConfirmDialog } from '../components/Modal'
 import { Button } from '../components/shared/Button'
@@ -18,6 +18,7 @@ import { HeldOrdersModal } from '../components/pos/HeldOrdersModal'
 import { PaymentSuccessModal } from '../components/pos/PaymentSuccessModal'
 import { EBillModal } from '../components/pos/EBillModal'
 import { TableBillsModal } from '../components/pos/TableBillsModal'
+import { SplitUpiQr } from '../components/pos/SplitUpiQr'
 import {
   fmtPrice, LIQUOR_FAMILY_ORDER, normalizeLiquorFamily, getBrandName,
 } from '../components/pos/posUtils'
@@ -87,10 +88,11 @@ export function PosScreen() {
   // Quick bill (takeaway/delivery) — table-less order context
   const [quickBill, setQuickBill] = useState(null) // 'takeaway' | 'delivery' | null
   const [showCustomerModal, setShowCustomerModal] = useState(false)
-  const [customerForm, setCustomerForm] = useState({ customer_id: null, customer_name: '', customer_phone: '', delivery_address: '', permit_holder: false, permit_number: '' })
+  const [customerForm, setCustomerForm] = useState({ customer_id: null, customer_name: '', customer_phone: '', delivery_address: '', permit_holder: false, permit_number: '', group_id: null, group_name: null })
   const [customerSearch, setCustomerSearch] = useState('')
   const [customerResults, setCustomerResults] = useState([])
   const [customerHistory, setCustomerHistory] = useState(null) // read-only bill history for selected customer
+  const [customerGroups, setCustomerGroups] = useState([]) // active khata groups for the picker
   const [historyLoading, setHistoryLoading] = useState(false)
 
   // Customer picker — search saved customers, select to autofill + link.
@@ -112,6 +114,8 @@ export function PosScreen() {
       delivery_address: c.address || f.delivery_address,
       permit_holder: !!c.permit_holder,
       permit_number: c.permit_number || '',
+      group_id: c.group_id ?? null,
+      group_name: c.group_name ?? null,
     }))
     setCustomerResults([])
     setCustomerSearch('')
@@ -128,6 +132,29 @@ export function PosScreen() {
     } catch { setCustomerHistory([]) }
     finally { setHistoryLoading(false) }
   }
+
+  // Active khata groups for the customer-modal picker — loaded once.
+  useEffect(() => {
+    window.api.customerGroups?.listActive?.()
+      .then(r => setCustomerGroups(Array.isArray(r) ? r : (r?.groups || [])))
+      .catch(() => setCustomerGroups([]))
+  }, [])
+
+  // Sync the linked customer's group when the modal opens — covers held-order
+  // resumes and group changes made elsewhere since selection.
+  useEffect(() => {
+    if (!(showCustomerModal && customerForm.customer_id)) return
+    let cancelled = false
+    window.api.customers.getById(customerForm.customer_id)
+      .then(c => {
+        if (cancelled || !c) return
+        setCustomerForm(f => f.customer_id === c.id
+          ? { ...f, group_id: c.group_id ?? null, group_name: c.group_name ?? null }
+          : f)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [showCustomerModal, customerForm.customer_id])
 
   // Khata customer picker — search saved customers, link the bill to them.
   const searchKhataCustomers = async (q) => {
@@ -194,7 +221,6 @@ export function PosScreen() {
   const [editingQtyIdx, setEditingQtyIdx] = useState(null)
   const [editingQtyValue, setEditingQtyValue] = useState('')
   const [showPayModal, setShowPayModal] = useState(false)
-  const [upiQr, setUpiQr] = useState(null) // {dataUrl,amount,billNumber,upiId,payeeName} | {error} | null
   // Partial/split payment state — derived from the payments ledger via
   // billing:getBill. billPayments = {paid_amount, remaining, payments[],
   // payment_state}; payAmount = the amount being recorded now (defaults to
@@ -204,6 +230,12 @@ export function PosScreen() {
   // Tender for the inline Partial tile — the real method the amount is
   // recorded under ('partial' itself is UI-only, never sent to the backend).
   const [partialTender, setPartialTender] = useState('cash')
+  // Split-tender state — the pay modal edits a list of {method, amount} rows;
+  // each row becomes one payments row on confirm.
+  const [splits, setSplits] = useState([])
+  const [splitKhataMode, setSplitKhataMode] = useState(false)
+  const [processingSplits, setProcessingSplits] = useState(false)
+  const [payModalMode, setPayModalMode] = useState('single') // 'single' | 'split'
   const [eBillId, setEBillId] = useState(null) // bill id for the read-only eBill preview
   // Multi-order picker — when a table has >1 active order/bill the cashier
   // must explicitly choose one (or '+ New Order').
@@ -350,7 +382,7 @@ export function PosScreen() {
         setLocalCart([])
         setGeneratedBillId(null)
         setCurrentOrderId(null)
-        setCustomerForm({ customer_name: '', customer_phone: '', delivery_address: '' })
+        setCustomerForm({ customer_name: '', customer_phone: '', delivery_address: '', group_id: null, group_name: null })
         return
       }
 
@@ -702,7 +734,7 @@ export function PosScreen() {
         }
         case 'F4': e.preventDefault(); s.handleSendToKitchenBar(); break
         case 'F8': e.preventDefault(); s.handleHoldOrder(); break
-        case 'F9': e.preventDefault(); if (s.localCart.length > 0 || s.generatedBillId) setShowPayModal(true); break
+        case 'F9': e.preventDefault(); if (s.localCart.length > 0 || s.generatedBillId) openPayModal(); break
         case 'F10': e.preventDefault(); s.handleGenerateBill(); break
         case 'F1': e.preventDefault(); setShowShortcuts(v => !v); break
         case '?': e.preventDefault(); setShowShortcuts(v => !v); break
@@ -738,23 +770,6 @@ export function PosScreen() {
     if (highlightedIdx < 0) return
     document.querySelector(`[data-item-idx="${highlightedIdx}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [highlightedIdx])
-
-  // Fetch the on-screen UPI QR when the pay modal opens with UPI selected.
-  // DISPLAY-ONLY — the QR never marks the bill paid; confirmation still goes
-  // through handleCompletePayment -> PaymentService.
-  useEffect(() => {
-    if (!(showPayModal && paymentMethod === 'upi' && generatedBillId)) {
-      setUpiQr(null)
-      return
-    }
-    let cancelled = false
-    setUpiQr(null) // show 'Generating…' while fetching
-    const amt = Number(payAmount)
-    window.api.billing.getUpiQr(generatedBillId, Number.isFinite(amt) && amt > 0 ? amt : null)
-      .then(r => { if (!cancelled) setUpiQr(r && r.success ? r : { error: r?.error || 'QR unavailable' }) })
-      .catch(e => { if (!cancelled) setUpiQr({ error: e.message }) })
-    return () => { cancelled = true }
-  }, [showPayModal, paymentMethod, generatedBillId, payAmount])
 
   // Hydrate the payments ledger whenever the pay modal opens — paid/remaining/
   // history are derived from payments rows, never stored.
@@ -1311,8 +1326,12 @@ export function PosScreen() {
     await handleBillGeneration(true)
   }
 
+  // eBill — saves the bill (no print) then opens the read-only preview of
+  // the REAL persisted bill. Cashier closes the preview and lands on the
+  // post-bill UI with Complete Payment ready.
   const handleSaveBill = async () => {
-    await handleBillGeneration(false)
+    const billId = await handleBillGeneration(false)
+    if (billId) setEBillId(billId)
   }
 
   const handleBillGeneration = async (print) => {
@@ -1417,14 +1436,18 @@ export function PosScreen() {
           duration: 8000,
         })
       }
+      return billRes.billId
     } else {
       toast.error(billRes.error)
+      return null
     }
   }
 
   // Fetch the payments ledger for a bill — paid/remaining/history are all
-  // derived from payments rows, never stored. Also resets the pay-amount
-  // input to the current remaining.
+  // derived from payments rows, never stored. Defaults the pay-amount input
+  // to the current remaining, but PRESERVES a valid amount the cashier
+  // already typed (e.g. Partial → UPI opens the modal with the split amount
+  // prefilled — resetting it here would record the full bill instead).
   const refreshBillPayments = async (billId) => {
     if (!billId) { setBillPayments(null); return }
     try {
@@ -1437,7 +1460,11 @@ export function PosScreen() {
           payment_state: b.payment_state || 'unpaid',
         })
         const rem = Number(b.remaining ?? b.grand_total ?? 0)
-        setPayAmount(rem > 0 ? String(Number(rem.toFixed(2))) : '')
+        setPayAmount(prev => {
+          const n = Number(prev)
+          if (Number.isFinite(n) && n > 0 && n <= rem + 0.001) return prev
+          return rem > 0 ? String(Number(rem.toFixed(2))) : ''
+        })
       }
     } catch (e) {
       // Non-blocking — payment progress is a display aid only.
@@ -1515,8 +1542,10 @@ export function PosScreen() {
     console.log(logMsg)
     window.api?.debug?.log?.(logMsg)
 
-    // Use ref value to guarantee the selected payment method is available
-    const actualPaymentMethod = methodOverride || paymentMethodRef.current || 'cash'
+    // Use ref value to guarantee the selected payment method is available.
+    // methodOverride must be a real method string — the modal's onClick passes
+    // the click event here, which is truthy but not a valid method.
+    const actualPaymentMethod = (typeof methodOverride === 'string' ? methodOverride : null) || paymentMethodRef.current || 'cash'
     const actualKhataCustomerName = customerForm.customer_name || khataCustomerName || null
     const actualKhataCustomerId = customerForm.customer_id || khataCustomerId || null
 
@@ -1544,9 +1573,13 @@ export function PosScreen() {
     const payRes = await window.api.billing.completePayment(generatedBillId, actualPaymentMethod, actualKhataCustomerName, actualKhataCustomerId, amount)
 
     if (payRes.success && payRes.partiallyPaid) {
-      // PARTIAL — payment row recorded, bill stays open. Refresh the ledger
-      // and keep the modal open for the next payment.
+      // PARTIAL — payment row recorded, bill stays open. Refresh the ledger,
+      // close the modal, and drop back to the inline partial box so the next
+      // split is one click away.
       await refreshBillPayments(generatedBillId)
+      setShowPayModal(false)
+      paymentMethodRef.current = 'partial'
+      setPaymentMethod('partial')
       // Prefill the next amount with the new remaining so the cashier can
       // immediately enter the next split.
       setPayAmount(String(Number(payRes.remaining.toFixed(2))))
@@ -1555,89 +1588,173 @@ export function PosScreen() {
     }
 
     if (payRes.success) {
-      const paidTableId = selectedTable?.id
-      const paidKey = cartKey
-
-      // 1. Update table from backend response (reliable, no race condition)
-      if (payRes.table) {
-        setTables(prev => prev.map(t =>
-          t.id === payRes.table.id ? payRes.table : t
-        ))
-      }
-
-      // 2. Clear cart state
-      setLocalCart([])
-      billedToastShownRef.current.delete(generatedBillId)
-      setGeneratedBillId(null)
-      setCurrentOrderId(null)
-      if (paidKey) {
-        delete cartsByTable.current[paidKey]
-        delete cartStartTime.current[paidKey]
-        delete sentQtyByCart.current[paidKey]
-      }
-      updateActiveCartTables(prev => {
-        const next = new Set(prev)
-        next.delete(paidKey)
-        return next
-      })
-
-      // 3. Close modal and clear fields
-      setShowPayModal(false)
-      setBillPayments(null)
-      setPayAmount('')
-      setKhataCustomerName('')
-      setKhataCustomerId(null)
-      setKhataCustResults([])
-      setTableKhataInfo(null)
-      setCustomerForm({ customer_name: '', customer_phone: '', delivery_address: '' })
-
-      // 4. Refresh tables and stats after payment to ensure state sync
-      await syncAll()
-      await loadTodayStats()
-
-      // 5. eBill — WhatsApp the bill to the customer (quick orders with phone)
-      if (quickBill && customerForm.customer_phone) {
-        try {
-          const digits = customerForm.customer_phone.replace(/\D/g, '')
-          const waPhone = digits.length === 10 ? `91${digits}` : digits
-          const lines = localCart
-            .map(i => `${i.item_name} x${i.quantity} - Rs.${(i.unit_price * i.quantity).toFixed(0)}`)
-            .join('\n')
-          const text = encodeURIComponent(
-            `${settings.restaurant_name || 'HotelBarDost'} - Bill\n` +
-            `${lines}\n` +
-            `Total: Rs.${grandTotal.toFixed(2)}\n` +
-            `Paid via ${paymentMethod.toUpperCase()}\nThank you!`
-          )
-          window.api.app?.openExternal?.(`https://wa.me/${waPhone}?text=${text}`)
-        } catch (e) {
-          // eBill is best-effort — never block payment completion
-        }
-      }
-
-      // 6. Capture the completed bill for the post-payment share panel.
-      //    tableId rides along so closing the panel can flash the tile on
-      //    the Tables screen.
-      setCompletedBill({
-        billId: generatedBillId,
-        grandTotal,
-        paymentMethod: actualPaymentMethod,
-        customerPhone: customerForm.customer_phone || null,
-        customerName: customerForm.customer_name || khataCustomerName || null,
-        tableId: paidTableId || null,
-      })
-
-      // 7. Toast
-      if (paymentMethod === 'khata') {
-        toast.success(
-          `Khata added — ₹${grandTotal.toFixed(0)} pending` +
-          (khataCustomerName ? ` for ${khataCustomerName}` : '')
-        )
-      } else {
-        toast.success(`Payment complete! ${fmtPrice(grandTotal, currency)}`)
-      }
+      await handleBillFullyPaid(payRes, actualPaymentMethod)
     } else {
       toast.error(payRes.error)
+    }
+  }
+
+  // Full-settlement tail — shared by single-method payment and split-tender
+  // confirm. methodLabel lands on the completed-bill share panel
+  // ('cash', 'upi', 'cash+upi', 'khata', ...).
+  const handleBillFullyPaid = async (payRes, methodLabel) => {
+    const paidTableId = selectedTable?.id
+    const paidKey = cartKey
+
+    // 1. Update table from backend response (reliable, no race condition)
+    if (payRes.table) {
+      setTables(prev => prev.map(t =>
+        t.id === payRes.table.id ? payRes.table : t
+      ))
+    }
+
+    // 2. Clear cart state
+    setLocalCart([])
+    billedToastShownRef.current.delete(generatedBillId)
+    setGeneratedBillId(null)
+    setCurrentOrderId(null)
+    if (paidKey) {
+      delete cartsByTable.current[paidKey]
+      delete cartStartTime.current[paidKey]
+      delete sentQtyByCart.current[paidKey]
+    }
+    updateActiveCartTables(prev => {
+      const next = new Set(prev)
+      next.delete(paidKey)
+      return next
+    })
+
+    // 3. Close modal and clear fields
+    setShowPayModal(false)
+    setBillPayments(null)
+    setPayAmount('')
+    setSplits([])
+    setSplitKhataMode(false)
+    setPayModalMode('single')
+    setKhataCustomerName('')
+    setKhataCustomerId(null)
+    setKhataCustResults([])
+    setTableKhataInfo(null)
+    setCustomerForm({ customer_name: '', customer_phone: '', delivery_address: '' })
+
+    // 4. Refresh tables and stats after payment to ensure state sync
+    await syncAll()
+    await loadTodayStats()
+
+    // 5. eBill — WhatsApp the bill to the customer (quick orders with phone)
+    if (quickBill && customerForm.customer_phone) {
+      try {
+        const digits = customerForm.customer_phone.replace(/\D/g, '')
+        const waPhone = digits.length === 10 ? `91${digits}` : digits
+        const lines = localCart
+          .map(i => `${i.item_name} x${i.quantity} - Rs.${(i.unit_price * i.quantity).toFixed(0)}`)
+          .join('\n')
+        const text = encodeURIComponent(
+          `${settings.restaurant_name || 'HotelBarDost'} - Bill\n` +
+          `${lines}\n` +
+          `Total: Rs.${grandTotal.toFixed(2)}\n` +
+          `Paid via ${String(methodLabel).toUpperCase()}\nThank you!`
+        )
+        window.api.app?.openExternal?.(`https://wa.me/${waPhone}?text=${text}`)
+      } catch (e) {
+        // eBill is best-effort — never block payment completion
+      }
+    }
+
+    // 6. Capture the completed bill for the post-payment share panel.
+    //    tableId rides along so closing the panel can flash the tile on
+    //    the Tables screen.
+    setCompletedBill({
+      billId: generatedBillId,
+      grandTotal,
+      paymentMethod: methodLabel,
+      customerPhone: customerForm.customer_phone || null,
+      customerName: customerForm.customer_name || khataCustomerName || null,
+      tableId: paidTableId || null,
+    })
+
+    // 7. Toast
+    if (methodLabel === 'khata') {
+      toast.success(
+        `Khata added — ₹${grandTotal.toFixed(0)} pending` +
+        (khataCustomerName ? ` for ${khataCustomerName}` : '')
+      )
+    } else {
+      toast.success(`Payment complete! ${fmtPrice(grandTotal, currency)}`)
+    }
+  }
+
+  // --- Split tender -------------------------------------------------------
+  // The pay modal edits `splits` rows; each confirmed row becomes one
+  // payments row via billing:completePayment. Sum < remaining keeps the bill
+  // open; sum = remaining settles it.
+  const openPayModal = (method = null, amount = null, mode = 'single') => {
+    const rem = billPayments ? billPayments.remaining : grandTotal
+    const m = ['cash', 'upi', 'card'].includes(method) ? method
+      : ['cash', 'upi', 'card'].includes(paymentMethodRef.current) ? paymentMethodRef.current
+      : 'cash'
+    const amt = amount !== null ? String(amount) : String(Number(rem.toFixed(2)))
+    paymentMethodRef.current = m
+    setPaymentMethod(m)
+    setPayAmount(amt)
+    setSplits([{ method: m, amount: amt }])
+    setPayModalMode(mode === 'split' ? 'split' : 'single')
+    setSplitKhataMode(false)
+    setShowPayModal(true)
+  }
+  // Split mode is only reachable from the partial box's "Split across
+  // methods…" link — seed the first row from the single-mode selection.
+  const switchToSingleMode = () => {
+    const first = splits[0]
+    const m = ['cash', 'upi', 'card'].includes(first?.method) ? first.method : 'cash'
+    const rem = billPayments ? billPayments.remaining : grandTotal
+    paymentMethodRef.current = m
+    setPaymentMethod(m)
+    setPayAmount(Number(first?.amount) > 0 ? String(first.amount) : String(Number(rem.toFixed(2))))
+    setSplitKhataMode(false)
+    setPayModalMode('single')
+  }
+  const updateSplit = (i, key, val) => setSplits(prev => prev.map((r, idx) => idx === i ? { ...r, [key]: val } : r))
+  const addSplitRow = () => {
+    const rem = billPayments ? billPayments.remaining : grandTotal
+    const used = splits.reduce((a, r) => a + (Number(r.amount) || 0), 0)
+    const left = Math.max(0, rem - used)
+    setSplits(prev => [...prev, { method: 'cash', amount: left > 0 ? String(Number(left.toFixed(2))) : '' }])
+  }
+  const removeSplit = (i) => setSplits(prev => prev.filter((_, idx) => idx !== i))
+
+  const handleConfirmSplits = async () => {
+    if (!generatedBillId || processingSplits) return
+    const rem = billPayments ? billPayments.remaining : grandTotal
+    const rows = splits
+      .map(r => ({ method: r.method, amount: Number(r.amount) }))
+      .filter(r => Number.isFinite(r.amount) && r.amount > 0)
+    const sum = rows.reduce((a, r) => a + r.amount, 0)
+    if (rows.length === 0 || sum <= 0) { toast.error('Enter split amounts'); return }
+    if (sum > rem + 0.001) { toast.error(`Splits exceed remaining ${fmtPrice(rem, currency)}`); return }
+
+    setProcessingSplits(true)
+    try {
+      let lastRes = null
+      for (const row of rows) {
+        const res = await window.api.billing.completePayment(generatedBillId, row.method, null, null, row.amount)
+        if (!res || !res.success) { toast.error(res?.error || 'Payment failed'); break }
+        lastRes = res
+        if (!res.partiallyPaid) break // bill covered — stop recording
+      }
+      if (!lastRes) return
+      if (lastRes.partiallyPaid) {
+        await refreshBillPayments(generatedBillId)
+        setShowPayModal(false)
+        paymentMethodRef.current = 'partial'
+        setPaymentMethod('partial')
+        setPayAmount(String(Number(lastRes.remaining.toFixed(2))))
+        toast.success(`Recorded ${fmtPrice(sum, currency)} — ${fmtPrice(lastRes.remaining, currency)} remaining`)
+      } else {
+        await handleBillFullyPaid(lastRes, rows.map(r => r.method).join('+'))
+      }
+    } finally {
+      setProcessingSplits(false)
     }
   }
 
@@ -1647,10 +1764,7 @@ export function PosScreen() {
   const handleRecordPartial = (amount, tender) => {
     if (!generatedBillId) return
     if (tender === 'upi') {
-      paymentMethodRef.current = 'upi'
-      setPaymentMethod('upi')
-      setPayAmount(String(amount))
-      setShowPayModal(true)
+      openPayModal('upi', amount)
       return
     }
     handleCompletePayment(tender, amount)
@@ -1797,9 +1911,12 @@ export function PosScreen() {
       setLocalCart(cartItems)
       if (heldQuickType) {
         setCustomerForm({
+          customer_id: full.customer_id || null,
           customer_name: full.customer_name || '',
           customer_phone: full.customer_phone || '',
           delivery_address: full.delivery_address || '',
+          group_id: null,
+          group_name: null,
         })
       }
     } else if (table) {
@@ -1808,9 +1925,12 @@ export function PosScreen() {
       // Stash the customer form — hydration applies it after the (empty)
       // active-order lookup since held orders are not "active".
       _resumeCustomerForm[heldQuickType] = {
+        customer_id: full.customer_id || null,
         customer_name: full.customer_name || '',
         customer_phone: full.customer_phone || '',
         delivery_address: full.delivery_address || '',
+        group_id: null,
+        group_name: null,
       }
       navigate(`/pos/quick/${heldQuickType}`)
     }
@@ -1832,8 +1952,18 @@ export function PosScreen() {
           address: customerForm.delivery_address || '',
           permit_holder: customerForm.permit_holder,
           permit_number: customerForm.permit_number || null,
+          group_id: customerForm.group_id ?? null,
         })
         if (created?.success) customerId = created.id
+      } catch { /* non-fatal — order still saves free-text fields */ }
+    } else if (customerId) {
+      // Group may have been changed in the modal — customers.update writes
+      // every column, so merge onto the fetched record to avoid blanks.
+      try {
+        const cur = await window.api.customers.getById(customerId)
+        if (cur && (cur.group_id ?? null) !== (customerForm.group_id ?? null)) {
+          await window.api.customers.update(customerId, { ...cur, group_id: customerForm.group_id ?? null })
+        }
       } catch { /* non-fatal — order still saves free-text fields */ }
     }
     if (currentOrderId) {
@@ -1860,48 +1990,22 @@ export function PosScreen() {
   return (
     <div className="flex flex-col h-full overflow-hidden bg-gray-50">
       {/* Compact POS header */}
-      <div style={{
-        background: '#fff',
-        borderBottom: '1px solid #e5e7eb',
-        padding: '0 16px',
-        height: '56px',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexShrink: 0,
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+      <div className="bg-white border-b border-gray-200 px-4 h-14 flex items-center justify-between flex-shrink-0">
+        <div className="flex items-center gap-3">
           <button
             onClick={() => navigate('/tables')}
-            style={{
-              display: 'flex', alignItems: 'center',
-              gap: '5px', padding: '6px 10px',
-              borderRadius: '8px',
-              border: '1.5px solid #e5e7eb',
-              background: '#f9fafb', color: '#374151',
-              fontSize: '12px', fontWeight: '600',
-              cursor: 'pointer',
-            }}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 bg-gray-50 text-gray-700 text-xs font-semibold hover:border-amber-300 hover:text-amber-700 transition-colors"
           >
             <ArrowLeft size={13} />
             Tables
           </button>
           <div>
-            <div style={{
-              fontSize: '15px',
-              fontWeight: '700',
-              color: '#111827',
-              lineHeight: 1,
-            }}>
+            <div className="text-[15px] font-bold text-gray-900 leading-none">
               {selectedTable
                 ? selectedTable.table_number
                 : quickBill === 'delivery' ? 'Delivery' : quickBill === 'takeaway' ? 'Takeaway' : 'POS'}
             </div>
-            <div style={{
-              fontSize: '11px',
-              color: '#6b7280',
-              marginTop: '2px',
-            }}>
+            <div className="text-[11px] text-gray-500 mt-0.5">
               {selectedTable
                 ? `${selectedTable.floor_name} · ${selectedTable.capacity} ${t('tables.seats')}`
                 : quickBill
@@ -1912,45 +2016,20 @@ export function PosScreen() {
             </div>
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div className="flex items-center gap-2">
           {selectedTable?.order_created_at && (
-            <div style={{
-              fontSize: '11px', color: '#92400e',
-              background: '#fef3c7',
-              border: '1.5px solid #fde68a',
-              padding: '5px 10px',
-              borderRadius: '8px',
-              fontWeight: '700',
-              whiteSpace: 'nowrap',
-            }}>
+            <div className="text-[11px] text-amber-800 bg-amber-100 border border-amber-200 px-2.5 py-1.5 rounded-lg font-bold whitespace-nowrap">
               {formatDistanceToNow(parseISO(selectedTable.order_created_at), { addSuffix: true })}
             </div>
           )}
           <button
             onClick={() => setShowShortcuts(v => !v)}
             title="Keyboard shortcuts (F1)"
-            style={{
-              fontSize: '11px', color: '#6b7280',
-              background: '#f9fafb',
-              border: '1.5px solid #e5e7eb',
-              padding: '5px 10px',
-              borderRadius: '8px',
-              fontWeight: '600',
-              whiteSpace: 'nowrap',
-              cursor: 'pointer',
-            }}
+            className="text-[11px] text-gray-500 bg-gray-50 border border-gray-200 px-2.5 py-1.5 rounded-lg font-semibold whitespace-nowrap hover:border-amber-300 hover:text-amber-700 transition-colors"
           >
             F1 Help
           </button>
-          <div style={{
-            fontSize: '11px', color: '#6b7280',
-            background: '#f9fafb',
-            border: '1.5px solid #e5e7eb',
-            padding: '5px 10px',
-            borderRadius: '8px',
-            fontWeight: '600',
-            whiteSpace: 'nowrap',
-          }}>
+          <div className="text-[11px] text-gray-500 bg-gray-50 border border-gray-200 px-2.5 py-1.5 rounded-lg font-semibold whitespace-nowrap">
             {t('pos.staff')}: {user?.name}
           </div>
         </div>
@@ -2077,12 +2156,7 @@ export function PosScreen() {
                 onShowHeldOrders={loadHeldOrders}
                 onGenerateBill={handleGenerateBill}
                 onRegenerateBill={() => setConfirmRegenerateBill(true)}
-                onOpenPayModal={() => {
-                  const logMsg = `=== PAYMENT MODAL OPENING ===\npaymentMethod state: ${paymentMethod}\npaymentMethodRef.current: ${paymentMethodRef.current}\nkhataCustomerName: ${khataCustomerName}\n============================`
-                  console.log(logMsg)
-                  window.api?.debug?.log?.(logMsg)
-                  setShowPayModal(true)
-                }}
+                onOpenPayModal={(mode) => openPayModal(null, null, mode)}
                 onOpenEBill={() => generatedBillId && setEBillId(generatedBillId)}
                 billPayments={billPayments}
                 partialTender={partialTender}
@@ -2109,16 +2183,39 @@ export function PosScreen() {
         size="sm"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setShowPayModal(false)}>{t('common.cancel')}</Button>
+            <Button variant="secondary" onClick={() => setShowPayModal(false)}>
+              {billPayments && billPayments.paid_amount > 0 ? 'Close' : t('common.cancel')}
+            </Button>
             <Button
-              onClick={handleCompletePayment}
-              disabled={paymentMethod !== 'khata' && (!Number.isFinite(Number(payAmount)) || Number(payAmount) <= 0 || Number(payAmount) > (billPayments ? billPayments.remaining : grandTotal) + 0.001)}
+              onClick={() => {
+                if (splitKhataMode) return handleCompletePayment('khata')
+                if (payModalMode === 'split') return handleConfirmSplits()
+                return handleCompletePayment()
+              }}
+              disabled={processingSplits || (!splitKhataMode && (() => {
+                const rem = billPayments ? billPayments.remaining : grandTotal
+                if (payModalMode === 'split') {
+                  const sum = splits.reduce((a, r) => a + (Number(r.amount) || 0), 0)
+                  return sum <= 0 || sum > rem + 0.001
+                }
+                return paymentMethod !== 'khata' && (!Number.isFinite(Number(payAmount)) || Number(payAmount) <= 0 || Number(payAmount) > rem + 0.001)
+              })())}
             >
-              {paymentMethod === 'upi'
-                ? 'Confirm UPI Payment Received'
-                : paymentMethod === 'khata'
-                  ? 'Move to Khata'
-                  : `Record ${fmtPrice(Number(payAmount) || 0, currency)}`}
+              {processingSplits ? 'Recording…' : (() => {
+                const rem = billPayments ? billPayments.remaining : grandTotal
+                if (splitKhataMode || (payModalMode === 'single' && paymentMethod === 'khata')) return 'Move to Khata'
+                if (payModalMode === 'split') {
+                  const sum = splits.reduce((a, r) => a + (Number(r.amount) || 0), 0)
+                  return sum >= rem - 0.001
+                    ? `Complete Payment ${fmtPrice(sum, currency)}`
+                    : `Record ${fmtPrice(sum, currency)} — ${fmtPrice(rem - sum, currency)} left`
+                }
+                if (paymentMethod === 'upi') return 'Confirm UPI Payment Received'
+                const amt = Number(payAmount) || 0
+                return amt >= rem - 0.001
+                  ? `Complete Payment ${fmtPrice(amt, currency)}`
+                  : `Record ${fmtPrice(amt, currency)} — ${fmtPrice(rem - amt, currency)} left`
+              })()}
             </Button>
           </>
         }
@@ -2144,70 +2241,146 @@ export function PosScreen() {
             </div>
           </div>
 
-          {/* Payment method — selectable inside the modal */}
-          <div className="mt-3">
-            <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">{t('pos.paymentVia')}</div>
-            <div className="grid grid-cols-4 gap-1.5">
-              {[
-                { id: 'cash', label: 'Cash', Icon: Banknote, sel: 'bg-emerald-500 text-white border-emerald-500 shadow-md shadow-emerald-200 scale-[1.04]', un: 'bg-emerald-50/70 text-emerald-700 border-emerald-200 hover:bg-emerald-100 hover:border-emerald-300' },
-                { id: 'upi', label: 'UPI', Icon: Smartphone, sel: 'bg-indigo-500 text-white border-indigo-500 shadow-md shadow-indigo-200 scale-[1.04]', un: 'bg-indigo-50/70 text-indigo-700 border-indigo-200 hover:bg-indigo-100 hover:border-indigo-300' },
-                { id: 'card', label: 'Card', Icon: CreditCard, sel: 'bg-sky-500 text-white border-sky-500 shadow-md shadow-sky-200 scale-[1.04]', un: 'bg-sky-50/70 text-sky-700 border-sky-200 hover:bg-sky-100 hover:border-sky-300' },
-                { id: 'khata', label: 'Khata', Icon: BookOpen, sel: 'bg-amber-500 text-white border-amber-500 shadow-md shadow-amber-200 scale-[1.04]', un: 'bg-amber-50/70 text-amber-700 border-amber-200 hover:bg-amber-100 hover:border-amber-300' },
-              ].map(({ id, label, Icon, sel, un }) => (
-                <button
-                  key={id}
-                  onClick={() => { setPaymentMethod(id); paymentMethodRef.current = id }}
-                  className={`py-2.5 rounded-xl text-xs font-extrabold flex flex-col items-center gap-1 border-2 transition-all ${
-                    paymentMethod === id ? sel : un
-                  }`}
-                >
-                  <Icon className="w-5 h-5" />{label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Amount — editable, defaults to remaining. Khata is whole-bill. */}
-          {paymentMethod !== 'khata' && (
+          {/* Single mode — one method + one amount. Typing less than the
+              remaining records a partial; khata is a whole-bill method chip. */}
+          {payModalMode === 'single' ? (
             <div className="mt-3">
-              <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">Amount</div>
-              <input
-                type="number" min="0" step="0.01"
-                value={payAmount}
-                onChange={e => setPayAmount(e.target.value)}
-                className="w-full px-3 py-2.5 text-lg font-bold text-gray-900 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 text-center"
-                autoFocus
-              />
-              {Number(payAmount) > 0 && Number(payAmount) < (billPayments ? billPayments.remaining : grandTotal) - 0.001 && (
-                <div className="text-[11px] text-amber-700 mt-1 text-center font-semibold">
-                  Partial payment — {fmtPrice((billPayments ? billPayments.remaining : grandTotal) - Number(payAmount), currency)} will remain
+              <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">{t('pos.paymentVia')}</div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {[
+                  { id: 'cash', label: 'Cash', sel: 'bg-emerald-500 text-white border-emerald-500', un: 'bg-emerald-50/70 text-emerald-700 border-emerald-200 hover:bg-emerald-100' },
+                  { id: 'upi', label: 'UPI', sel: 'bg-indigo-500 text-white border-indigo-500', un: 'bg-indigo-50/70 text-indigo-700 border-indigo-200 hover:bg-indigo-100' },
+                  { id: 'card', label: 'Card', sel: 'bg-sky-500 text-white border-sky-500', un: 'bg-sky-50/70 text-sky-700 border-sky-200 hover:bg-sky-100' },
+                  { id: 'khata', label: 'Khata', sel: 'bg-amber-500 text-white border-amber-500', un: 'bg-amber-50/70 text-amber-700 border-amber-200 hover:bg-amber-100' },
+                ].map(m => (
+                  <button
+                    key={m.id}
+                    onClick={() => { setPaymentMethod(m.id); paymentMethodRef.current = m.id }}
+                    className={`py-2 rounded-lg text-[11px] font-extrabold uppercase border-2 transition-colors ${paymentMethod === m.id ? m.sel : m.un}`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              {paymentMethod !== 'khata' && (
+                <div className="mt-3">
+                  <input
+                    type="number" min="0" step="0.01"
+                    value={payAmount}
+                    onChange={e => setPayAmount(e.target.value)}
+                    className="w-full px-3 py-2.5 text-lg font-bold text-gray-900 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 text-center"
+                    autoFocus
+                  />
+                  {Number(payAmount) > 0 && Number(payAmount) < (billPayments ? billPayments.remaining : grandTotal) - 0.001 && (
+                    <div className="text-[11px] text-amber-700 mt-1 text-center font-semibold">
+                      Partial — {fmtPrice((billPayments ? billPayments.remaining : grandTotal) - Number(payAmount), currency)} will remain
+                    </div>
+                  )}
+                </div>
+              )}
+              {paymentMethod === 'upi' && (
+                <SplitUpiQr billId={generatedBillId} amount={payAmount} currency={currency} />
+              )}
+              {paymentMethod === 'khata' && (
+                <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-center">
+                  <div className="text-[12px] font-bold text-amber-800">Khata — whole remaining on credit</div>
+                  <div className="text-xl font-extrabold text-gray-900 mt-0.5">{fmtPrice(billPayments ? billPayments.remaining : grandTotal, currency)}</div>
                 </div>
               )}
             </div>
-          )}
-
-          {/* On-screen UPI QR — encodes the REQUESTED amount, not the bill total */}
-          {paymentMethod === 'upi' && (
-            <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-center">
-              <div className="text-[11px] font-bold text-indigo-700 uppercase tracking-widest">UPI Payment</div>
-              <div className="text-2xl font-extrabold text-gray-900 mt-0.5">
-                {fmtPrice(upiQr?.amount ?? Number(payAmount) ?? grandTotal, currency)}
+          ) : !splitKhataMode ? (
+            /* Split editor — each row is one payment: method + amount. Rows are
+               recorded in order on confirm; the bill closes when the splits
+               cover the remaining balance. */}
+            <div className="mt-3">
+              <div className="flex items-center justify-between mb-1.5">
+                <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wider">Split Payment</div>
+                <button
+                  onClick={addSplitRow}
+                  disabled={splits.length >= 4}
+                  className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 disabled:text-gray-300"
+                >
+                  + Add split
+                </button>
               </div>
-              {upiQr?.dataUrl ? (
-                <>
-                  <img src={upiQr.dataUrl} alt="UPI QR" className="mx-auto w-44 h-44 my-2 rounded-lg bg-white p-2 border border-gray-200" />
-                  <div className="text-[12px] font-semibold text-gray-700">Scan to Pay {fmtPrice(upiQr.amount, currency)}</div>
-                  <div className="text-[11px] text-gray-500 mt-1">Bill: {upiQr.billNumber}</div>
-                  <div className="text-[11px] text-gray-500">Merchant: {upiQr.payeeName}</div>
-                </>
-              ) : upiQr?.error ? (
-                <div className="text-[12px] text-red-600 py-8">{upiQr.error}</div>
-              ) : (
-                <div className="text-[12px] text-gray-500 py-10">Generating QR…</div>
-              )}
-              <div className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-3">
-                Verify the payment in your UPI/bank app before confirming.
+              {splits.map((row, i) => (
+                <div key={i} className="mb-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <div className="flex gap-1">
+                      {[
+                        { id: 'cash', label: 'Cash', on: 'bg-emerald-500 text-white border-emerald-500', off: 'bg-emerald-50/70 text-emerald-700 border-emerald-200 hover:bg-emerald-100' },
+                        { id: 'upi', label: 'UPI', on: 'bg-indigo-500 text-white border-indigo-500', off: 'bg-indigo-50/70 text-indigo-700 border-indigo-200 hover:bg-indigo-100' },
+                        { id: 'card', label: 'Card', on: 'bg-sky-500 text-white border-sky-500', off: 'bg-sky-50/70 text-sky-700 border-sky-200 hover:bg-sky-100' },
+                      ].map(m => (
+                        <button
+                          key={m.id}
+                          onClick={() => updateSplit(i, 'method', m.id)}
+                          className={`px-2 py-1.5 rounded-lg text-[10px] font-extrabold uppercase border ${row.method === m.id ? m.on : m.off}`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="number" min="0" step="0.01"
+                      value={row.amount}
+                      onChange={e => updateSplit(i, 'amount', e.target.value)}
+                      placeholder="0.00"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 text-sm font-bold text-gray-900 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 text-right"
+                    />
+                    {splits.length > 1 && (
+                      <button onClick={() => removeSplit(i)} className="w-6 h-6 shrink-0 rounded-md text-gray-400 hover:text-red-500 hover:bg-red-50 font-bold">×</button>
+                    )}
+                  </div>
+                  {row.method === 'upi' && <SplitUpiQr billId={generatedBillId} amount={row.amount} currency={currency} />}
+                </div>
+              ))}
+              {/* Allocation bar — live sum vs remaining */}
+              {(() => {
+                const rem = billPayments ? billPayments.remaining : grandTotal
+                const sum = splits.reduce((a, r) => a + (Number(r.amount) || 0), 0)
+                const left = rem - sum
+                const over = left < -0.001
+                return (
+                  <div className={`mt-1 rounded-lg px-3 py-2 text-[12px] font-bold text-center ${
+                    sum <= 0 ? 'bg-gray-50 text-gray-500'
+                    : over ? 'bg-red-50 text-red-700 border border-red-200'
+                    : left > 0.001 ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  }`}>
+                    {sum <= 0 ? 'Enter split amounts'
+                      : over ? `Over by ${fmtPrice(-left, currency)} — max ${fmtPrice(rem, currency)}`
+                      : left > 0.001 ? `${fmtPrice(sum, currency)} allocated — ${fmtPrice(left, currency)} will remain`
+                      : `${fmtPrice(sum, currency)} — fully covers the bill`}
+                  </div>
+                )
+              })()}
+              <div className="mt-2 flex items-center justify-between">
+                <button
+                  onClick={switchToSingleMode}
+                  className="text-[11px] font-semibold text-gray-500 hover:text-gray-700 underline underline-offset-2"
+                >
+                  ← Single payment
+                </button>
+                <button
+                  onClick={() => setSplitKhataMode(true)}
+                  className="text-[11px] font-semibold text-amber-700 hover:text-amber-900 underline underline-offset-2"
+                >
+                  Move whole bill to Khata instead
+                </button>
               </div>
+            </div>
+          ) : (
+            <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-center">
+              <div className="text-[12px] font-bold text-amber-800">Khata — whole bill on credit</div>
+              <div className="text-2xl font-extrabold text-gray-900 mt-0.5">{fmtPrice(billPayments ? billPayments.remaining : grandTotal, currency)}</div>
+              <div className="text-[11px] text-amber-700 mt-1">Khata can't be split — it always covers the full remaining balance.</div>
+              <button
+                onClick={() => setSplitKhataMode(false)}
+                className="mt-2 text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 underline underline-offset-2"
+              >
+                ← Back to split payment
+              </button>
             </div>
           )}
 
@@ -2243,6 +2416,7 @@ export function PosScreen() {
         customerHistory={customerHistory}
         historyLoading={historyLoading}
         onSave={saveCustomer}
+        customerGroups={customerGroups}
         currency={currency}
         t={t}
       />

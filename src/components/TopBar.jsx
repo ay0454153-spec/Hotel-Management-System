@@ -3,6 +3,8 @@ import { Bell, Search, Play, Square, X, AlertTriangle, CheckCircle, Calculator, 
 import { useAuthStore } from '../store/authStore'
 import { useLangStore } from '../store/langStore'
 import { useToast } from '../components/Toast'
+import { Modal } from './Modal'
+import { Button } from './shared/Button'
 
 export function TopBar({ title, subtitle, actions }) {
   const { user } = useAuthStore()
@@ -279,32 +281,23 @@ export function TopBar({ title, subtitle, actions }) {
         </button>
 
         {/* Utility Tools */}
-        <div ref={utilRef} style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: '4px' }}>
+        <div ref={utilRef} className="relative flex items-center gap-1">
           {/* Calculator */}
           <button
             onClick={() => setActiveUtil(activeUtil === 'calculator' ? null : 'calculator')}
             title="Calculator"
-            style={{
-              width: '32px', height: '32px', borderRadius: '8px', border: '1.5px solid',
-              borderColor: activeUtil === 'calculator' ? '#f59e0b' : '#e5e7eb',
-              background: activeUtil === 'calculator' ? '#fef3c7' : '#fff',
-              color: activeUtil === 'calculator' ? '#92400e' : '#6b7280',
-              cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-              transition: 'all 0.15s ease',
-            }}
+            className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-all ${
+              activeUtil === 'calculator' ? 'border-amber-500 bg-amber-100 text-amber-800' : 'border-gray-200 bg-white text-gray-500 hover:border-gray-300'
+            }`}
           >
             <Calculator size={15} />
           </button>
           {activeUtil === 'calculator' && (
-            <div style={{
-              position: 'absolute', top: '40px', right: '0', width: '280px',
-              background: '#fff', border: '1.5px solid #e5e7eb', borderRadius: '12px',
-              boxShadow: '0 8px 24px rgba(0,0,0,0.12)', padding: '16px', zIndex: 999,
-            }}>
-              <div style={{ fontSize: '11px', fontWeight: '700', color: '#6b7280', marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Calculator</div>
-              <div style={{ background: '#111827', borderRadius: '8px', padding: '10px 14px', textAlign: 'right', marginBottom: '10px', minHeight: '52px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                {calcOp && <div style={{ fontSize: '11px', color: '#6b7280' }}>{calcPrev} {calcOp}</div>}
-                <div style={{ fontSize: calcDisplay.length > 10 ? '16px' : '22px', fontWeight: '700', color: '#fff', fontFamily: 'monospace', wordBreak: 'break-all' }}>{calcDisplay}</div>
+            <div className="absolute top-10 right-0 w-[280px] bg-white border border-gray-200 rounded-xl shadow-xl p-4 z-[999]">
+              <div className="text-[11px] font-bold text-gray-500 mb-2.5 uppercase tracking-wider">Calculator</div>
+              <div className="bg-gray-900 rounded-lg px-3.5 py-2.5 text-right mb-2.5 min-h-[52px] flex flex-col justify-center">
+                {calcOp && <div className="text-[11px] text-gray-500">{calcPrev} {calcOp}</div>}
+                <div className={`${calcDisplay.length > 10 ? 'text-base' : 'text-[22px]'} font-bold text-white font-mono break-all`}>{calcDisplay}</div>
               </div>
               {[
                 ['C', '⌫', '%', '÷'],
@@ -313,7 +306,7 @@ export function TopBar({ title, subtitle, actions }) {
                 ['1', '2', '3', '+'],
                 ['00', '0', '.', '='],
               ].map((row, ri) => (
-                <div key={ri} style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: '6px', marginBottom: '6px' }}>
+                <div key={ri} className="grid grid-cols-4 gap-1.5 mb-1.5">
                   {row.map(btn => {
                     const isOp = ['÷','×','-','+'].includes(btn)
                     const isEq = btn === '='
@@ -331,11 +324,13 @@ export function TopBar({ title, subtitle, actions }) {
                           else if (btn === '%') setCalcDisplay(prev => String(parseFloat(prev) / 100))
                           else calcInput(btn)
                         }}
-                        style={{
-                          padding: '10px 0', borderRadius: '8px', border: 'none', fontSize: '14px', fontWeight: '600', cursor: 'pointer',
-                          background: isEq ? '#f59e0b' : isClear ? '#fee2e2' : isBack ? '#f3f4f6' : isOp ? '#fef3c7' : '#f9fafb',
-                          color: isEq ? '#000' : isClear ? '#dc2626' : '#111827',
-                        }}
+                        className={`py-2.5 rounded-lg text-sm font-semibold transition-colors ${
+                          isEq ? 'bg-amber-500 text-black hover:bg-amber-600'
+                          : isClear ? 'bg-red-100 text-red-600 hover:bg-red-200'
+                          : isBack ? 'bg-gray-100 text-gray-900 hover:bg-gray-200'
+                          : isOp ? 'bg-amber-100 text-gray-900 hover:bg-amber-200'
+                          : 'bg-gray-50 text-gray-900 hover:bg-gray-100'
+                        }`}
                       >{btn}</button>
                     )
                   })}
@@ -348,57 +343,48 @@ export function TopBar({ title, subtitle, actions }) {
           <button
             onClick={() => setActiveUtil(activeUtil === 'change' ? null : 'change')}
             title="Change Calculator"
-            style={{
-              width: '32px', height: '32px', borderRadius: '8px', border: '1.5px solid',
-              borderColor: activeUtil === 'change' ? '#f59e0b' : '#e5e7eb',
-              background: activeUtil === 'change' ? '#fef3c7' : '#fff',
-              color: activeUtil === 'change' ? '#92400e' : '#6b7280',
-              cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-              transition: 'all 0.15s ease',
-            }}
+            className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-all ${
+              activeUtil === 'change' ? 'border-amber-500 bg-amber-100 text-amber-800' : 'border-gray-200 bg-white text-gray-500 hover:border-gray-300'
+            }`}
           >
             <ArrowLeftRight size={15} />
           </button>
           {activeUtil === 'change' && (
-            <div style={{
-              position: 'absolute', top: '40px', right: '0', width: '280px',
-              background: '#fff', border: '1.5px solid #e5e7eb', borderRadius: '12px',
-              boxShadow: '0 8px 24px rgba(0,0,0,0.12)', padding: '16px', zIndex: 999,
-            }}>
-              <div style={{ fontSize: '11px', fontWeight: '700', color: '#6b7280', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Change Calculator</div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div className="absolute top-10 right-0 w-[280px] bg-white border border-gray-200 rounded-xl shadow-xl p-4 z-[999]">
+              <div className="text-[11px] font-bold text-gray-500 mb-3 uppercase tracking-wider">Change Calculator</div>
+              <div className="flex flex-col gap-2.5">
                 <div>
-                  <label style={{ fontSize: '11px', fontWeight: '600', color: '#374151', display: 'block', marginBottom: '5px' }}>Bill Amount (₹)</label>
+                  <label className="text-[11px] font-semibold text-gray-700 block mb-1">Bill Amount (₹)</label>
                   <input
                     type="number" placeholder="0" value={billAmt}
                     onChange={e => setBillAmt(e.target.value)}
-                    style={{ width: '100%', padding: '9px 12px', border: '1.5px solid #e5e7eb', borderRadius: '8px', fontSize: '16px', fontWeight: '700', fontFamily: 'monospace', outline: 'none', boxSizing: 'border-box' }}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-base font-bold font-mono outline-none focus:border-amber-400"
                     autoFocus
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: '11px', fontWeight: '600', color: '#374151', display: 'block', marginBottom: '5px' }}>Customer Gave (₹)</label>
+                  <label className="text-[11px] font-semibold text-gray-700 block mb-1">Customer Gave (₹)</label>
                   <input
                     type="number" placeholder="0" value={givenAmt}
                     onChange={e => setGivenAmt(e.target.value)}
-                    style={{ width: '100%', padding: '9px 12px', border: '1.5px solid #e5e7eb', borderRadius: '8px', fontSize: '16px', fontWeight: '700', fontFamily: 'monospace', outline: 'none', boxSizing: 'border-box' }}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-base font-bold font-mono outline-none focus:border-amber-400"
                   />
                 </div>
-                <div style={{
-                  background: changeAmt === null ? '#f9fafb' : changeAmt < 0 ? '#fee2e2' : '#f0fdf4',
-                  border: '1.5px solid', borderColor: changeAmt === null ? '#e5e7eb' : changeAmt < 0 ? '#dc2626' : '#16a34a',
-                  borderRadius: '10px', padding: '14px', textAlign: 'center', marginTop: '4px',
-                }}>
-                  <div style={{ fontSize: '11px', fontWeight: '600', color: '#6b7280', marginBottom: '4px' }}>
+                <div className={`border rounded-xl p-3.5 text-center mt-1 ${
+                  changeAmt === null ? 'bg-gray-50 border-gray-200' : changeAmt < 0 ? 'bg-red-100 border-red-600' : 'bg-green-50 border-green-600'
+                }`}>
+                  <div className="text-[11px] font-semibold text-gray-500 mb-1">
                     {changeAmt === null ? 'Enter amounts above' : changeAmt < 0 ? 'Short by' : 'Return Change'}
                   </div>
-                  <div style={{ fontSize: '28px', fontWeight: '700', fontFamily: 'monospace', color: changeAmt === null ? '#9ca3af' : changeAmt < 0 ? '#dc2626' : '#15803d' }}>
+                  <div className={`text-[28px] font-bold font-mono ${
+                    changeAmt === null ? 'text-gray-400' : changeAmt < 0 ? 'text-red-600' : 'text-green-700'
+                  }`}>
                     {changeAmt === null ? '₹ —' : `₹ ${Math.abs(changeAmt).toFixed(2)}`}
                   </div>
                 </div>
                 <button
                   onClick={() => { setBillAmt(''); setGivenAmt('') }}
-                  style={{ padding: '7px', borderRadius: '8px', border: '1.5px solid #e5e7eb', background: '#f9fafb', color: '#6b7280', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
+                  className="py-1.5 rounded-lg border border-gray-200 bg-gray-50 text-gray-500 text-xs font-semibold hover:bg-gray-100 transition-colors"
                 >Clear</button>
               </div>
             </div>
@@ -408,86 +394,69 @@ export function TopBar({ title, subtitle, actions }) {
           <button
             onClick={() => setActiveUtil(activeUtil === 'pegs' ? null : 'pegs')}
             title="Pegs Calculator"
-            style={{
-              width: '32px', height: '32px', borderRadius: '8px', border: '1.5px solid',
-              borderColor: activeUtil === 'pegs' ? '#f59e0b' : '#e5e7eb',
-              background: activeUtil === 'pegs' ? '#fef3c7' : '#fff',
-              color: activeUtil === 'pegs' ? '#92400e' : '#6b7280',
-              cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-              transition: 'all 0.15s ease',
-            }}
+            className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-all ${
+              activeUtil === 'pegs' ? 'border-amber-500 bg-amber-100 text-amber-800' : 'border-gray-200 bg-white text-gray-500 hover:border-gray-300'
+            }`}
           >
             <GlassWater size={15} />
           </button>
           {activeUtil === 'pegs' && (
-            <div style={{
-              position: 'absolute', top: '40px', right: '0', width: '280px',
-              background: '#fff', border: '1.5px solid #e5e7eb', borderRadius: '12px',
-              boxShadow: '0 8px 24px rgba(0,0,0,0.12)', padding: '16px', zIndex: 999,
-            }}>
-              <div style={{ fontSize: '11px', fontWeight: '700', color: '#6b7280', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Pegs Calculator</div>
-              <div style={{ marginBottom: '10px' }}>
-                <label style={{ fontSize: '11px', fontWeight: '600', color: '#374151', display: 'block', marginBottom: '5px' }}>Bottle Size (ml)</label>
-                <div style={{ display: 'flex', gap: '6px', marginBottom: '6px' }}>
+            <div className="absolute top-10 right-0 w-[280px] bg-white border border-gray-200 rounded-xl shadow-xl p-4 z-[999]">
+              <div className="text-[11px] font-bold text-gray-500 mb-3 uppercase tracking-wider">Pegs Calculator</div>
+              <div className="mb-2.5">
+                <label className="text-[11px] font-semibold text-gray-700 block mb-1">Bottle Size (ml)</label>
+                <div className="flex gap-1.5 mb-1.5">
                   {['180','375','750','1000'].map(size => (
                     <button
                       key={size}
                       onClick={() => setBottleSize(size)}
-                      style={{
-                        flex: '1', padding: '6px 0', borderRadius: '7px', border: '1.5px solid',
-                        borderColor: bottleSize === size ? '#f59e0b' : '#e5e7eb',
-                        background: bottleSize === size ? '#fef3c7' : '#f9fafb',
-                        color: bottleSize === size ? '#92400e' : '#6b7280',
-                        fontSize: '11px', fontWeight: '700', cursor: 'pointer',
-                      }}
+                      className={`flex-1 py-1.5 rounded-lg border text-[11px] font-bold transition-colors ${
+                        bottleSize === size ? 'border-amber-500 bg-amber-100 text-amber-800' : 'border-gray-200 bg-gray-50 text-gray-500 hover:border-gray-300'
+                      }`}
                     >{size}</button>
                   ))}
                 </div>
               </div>
-              <div style={{ marginBottom: '10px' }}>
-                <label style={{ fontSize: '11px', fontWeight: '600', color: '#374151', display: 'block', marginBottom: '5px' }}>Peg Size (ml)</label>
-                <div style={{ display: 'flex', gap: '6px' }}>
+              <div className="mb-2.5">
+                <label className="text-[11px] font-semibold text-gray-700 block mb-1">Peg Size (ml)</label>
+                <div className="flex gap-1.5">
                   {['30','60','90','180'].map(size => (
                     <button
                       key={size}
                       onClick={() => setPegSize(size)}
-                      style={{
-                        flex: '1', padding: '6px 0', borderRadius: '7px', border: '1.5px solid',
-                        borderColor: pegSize === size ? '#f59e0b' : '#e5e7eb',
-                        background: pegSize === size ? '#fef3c7' : '#f9fafb',
-                        color: pegSize === size ? '#92400e' : '#6b7280',
-                        fontSize: '11px', fontWeight: '700', cursor: 'pointer',
-                      }}
+                      className={`flex-1 py-1.5 rounded-lg border text-[11px] font-bold transition-colors ${
+                        pegSize === size ? 'border-amber-500 bg-amber-100 text-amber-800' : 'border-gray-200 bg-gray-50 text-gray-500 hover:border-gray-300'
+                      }`}
                     >{size}</button>
                   ))}
                 </div>
               </div>
-              <div style={{ marginBottom: '12px' }}>
-                <label style={{ fontSize: '11px', fontWeight: '600', color: '#374151', display: 'block', marginBottom: '5px' }}>Number of Bottles</label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div className="mb-3">
+                <label className="text-[11px] font-semibold text-gray-700 block mb-1">Number of Bottles</label>
+                <div className="flex items-center gap-2">
                   <button
                     onClick={() => setBottleCount(prev => String(Math.max(1, parseInt(prev) - 1)))}
-                    style={{ width: '32px', height: '32px', borderRadius: '8px', border: '1.5px solid #e5e7eb', background: '#f9fafb', fontSize: '18px', fontWeight: '700', cursor: 'pointer', color: '#374151', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                    className="w-8 h-8 rounded-lg border border-gray-200 bg-gray-50 text-lg font-bold text-gray-700 flex items-center justify-center hover:bg-gray-100 transition-colors"
                   >−</button>
                   <input
                     type="number" min="1" value={bottleCount}
                     onChange={e => setBottleCount(e.target.value)}
-                    style={{ flex: '1', padding: '7px', border: '1.5px solid #e5e7eb', borderRadius: '8px', fontSize: '16px', fontWeight: '700', fontFamily: 'monospace', textAlign: 'center', outline: 'none' }}
+                    className="flex-1 py-1.5 border border-gray-200 rounded-lg text-base font-bold font-mono text-center outline-none focus:border-amber-400"
                   />
                   <button
                     onClick={() => setBottleCount(prev => String(parseInt(prev) + 1))}
-                    style={{ width: '32px', height: '32px', borderRadius: '8px', border: '1.5px solid #e5e7eb', background: '#f9fafb', fontSize: '18px', fontWeight: '700', cursor: 'pointer', color: '#374151', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                    className="w-8 h-8 rounded-lg border border-gray-200 bg-gray-50 text-lg font-bold text-gray-700 flex items-center justify-center hover:bg-gray-100 transition-colors"
                   >+</button>
                 </div>
               </div>
-              <div style={{ background: '#111827', borderRadius: '10px', padding: '14px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <span style={{ fontSize: '11px', color: '#9ca3af' }}>Pegs per bottle</span>
-                  <span style={{ fontSize: '13px', fontWeight: '700', color: '#fff', fontFamily: 'monospace' }}>{pegsPerBottle.toFixed(2)}</span>
+              <div className="bg-gray-900 rounded-xl p-3.5">
+                <div className="flex justify-between mb-2">
+                  <span className="text-[11px] text-gray-400">Pegs per bottle</span>
+                  <span className="text-[13px] font-bold text-white font-mono">{pegsPerBottle.toFixed(2)}</span>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '8px', borderTop: '1px solid #374151' }}>
-                  <span style={{ fontSize: '12px', color: '#d1d5db', fontWeight: '600' }}>Total pegs ({bottleCount} bottle{parseInt(bottleCount) > 1 ? 's' : ''})</span>
-                  <span style={{ fontSize: '20px', fontWeight: '700', color: '#f59e0b', fontFamily: 'monospace' }}>{totalPegs.toFixed(1)}</span>
+                <div className="flex justify-between pt-2 border-t border-gray-700">
+                  <span className="text-xs text-gray-300 font-semibold">Total pegs ({bottleCount} bottle{parseInt(bottleCount) > 1 ? 's' : ''})</span>
+                  <span className="text-xl font-bold text-amber-500 font-mono">{totalPegs.toFixed(1)}</span>
                 </div>
               </div>
             </div>
@@ -497,25 +466,16 @@ export function TopBar({ title, subtitle, actions }) {
           <button
             onClick={() => setActiveUtil(activeUtil === 'stats' ? null : 'stats')}
             title="Quick Stats"
-            style={{
-              width: '32px', height: '32px', borderRadius: '8px', border: '1.5px solid',
-              borderColor: activeUtil === 'stats' ? '#f59e0b' : '#e5e7eb',
-              background: activeUtil === 'stats' ? '#fef3c7' : '#fff',
-              color: activeUtil === 'stats' ? '#92400e' : '#6b7280',
-              cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-              transition: 'all 0.15s ease',
-            }}
+            className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-all ${
+              activeUtil === 'stats' ? 'border-amber-500 bg-amber-100 text-amber-800' : 'border-gray-200 bg-white text-gray-500 hover:border-gray-300'
+            }`}
           >
             <TrendingUp size={15} />
           </button>
           {activeUtil === 'stats' && (
-            <div style={{
-              position: 'absolute', top: '40px', right: '0', width: '280px',
-              background: '#fff', border: '1.5px solid #e5e7eb', borderRadius: '12px',
-              boxShadow: '0 8px 24px rgba(0,0,0,0.12)', padding: '16px', zIndex: 999,
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                <div style={{ fontSize: '11px', fontWeight: '700', color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Today's Summary</div>
+            <div className="absolute top-10 right-0 w-[280px] bg-white border border-gray-200 rounded-xl shadow-xl p-4 z-[999]">
+              <div className="flex justify-between items-center mb-3">
+                <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wider">Today's Summary</div>
                 <button
                   onClick={() => {
                     setStatsLoading(true)
@@ -527,55 +487,55 @@ export function TopBar({ title, subtitle, actions }) {
                       setStatsLoading(false)
                     }).catch(() => setStatsLoading(false))
                   }}
-                  style={{ padding: '3px 8px', borderRadius: '6px', border: '1.5px solid #e5e7eb', background: '#f9fafb', fontSize: '10px', fontWeight: '600', color: '#6b7280', cursor: 'pointer' }}
+                  className="px-2 py-0.5 rounded-lg border border-gray-200 bg-gray-50 text-[10px] font-semibold text-gray-500 hover:bg-gray-100 transition-colors"
                 >↻ Refresh</button>
               </div>
               {statsLoading ? (
-                <div style={{ textAlign: 'center', padding: '20px', color: '#9ca3af', fontSize: '12px' }}>Loading...</div>
+                <div className="text-center py-5 text-gray-400 text-xs">Loading...</div>
               ) : quickStats ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <div style={{ background: '#f0fdf4', border: '1.5px solid #bbf7d0', borderRadius: '10px', padding: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div className="flex flex-col gap-2">
+                  <div className="bg-green-50 border border-green-200 rounded-xl p-3 flex justify-between items-center">
                     <div>
-                      <div style={{ fontSize: '10px', color: '#6b7280', fontWeight: '600' }}>Total Sales</div>
-                      <div style={{ fontSize: '20px', fontWeight: '700', color: '#15803d', fontFamily: 'monospace' }}>₹{Number(quickStats.todayStats?.total_amount || 0).toLocaleString('en-IN')}</div>
+                      <div className="text-[10px] text-gray-500 font-semibold">Total Sales</div>
+                      <div className="text-xl font-bold text-green-700 font-mono tabular-nums">₹{Number(quickStats.todayStats?.total_amount || 0).toLocaleString('en-IN')}</div>
                     </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <div style={{ fontSize: '10px', color: '#6b7280', fontWeight: '600' }}>Bills</div>
-                      <div style={{ fontSize: '20px', fontWeight: '700', color: '#15803d' }}>{quickStats.todayStats?.bill_count || 0}</div>
-                    </div>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-                    <div style={{ background: '#eff6ff', border: '1.5px solid #bfdbfe', borderRadius: '8px', padding: '10px' }}>
-                      <div style={{ fontSize: '10px', color: '#6b7280', fontWeight: '600', marginBottom: '3px' }}>Cash Received</div>
-                      <div style={{ fontSize: '14px', fontWeight: '700', color: '#1d4ed8', fontFamily: 'monospace' }}>₹{Number(quickStats.todayStats?.cash_amount || 0).toLocaleString('en-IN')}</div>
-                    </div>
-                    <div style={{ background: '#fef9c3', border: '1.5px solid #fde047', borderRadius: '8px', padding: '10px' }}>
-                      <div style={{ fontSize: '10px', color: '#6b7280', fontWeight: '600', marginBottom: '3px' }}>Khata Pending</div>
-                      <div style={{ fontSize: '14px', fontWeight: '700', color: '#ca8a04', fontFamily: 'monospace' }}>₹{Number(quickStats.todayStats?.khata_amount || 0).toLocaleString('en-IN')}</div>
+                    <div className="text-right">
+                      <div className="text-[10px] text-gray-500 font-semibold">Bills</div>
+                      <div className="text-xl font-bold text-green-700 tabular-nums">{quickStats.todayStats?.bill_count || 0}</div>
                     </div>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px' }}>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div className="bg-blue-50 border border-blue-200 rounded-lg p-2.5">
+                      <div className="text-[10px] text-gray-500 font-semibold mb-0.5">Cash Received</div>
+                      <div className="text-sm font-bold text-blue-700 font-mono tabular-nums">₹{Number(quickStats.todayStats?.cash_amount || 0).toLocaleString('en-IN')}</div>
+                    </div>
+                    <div className="bg-yellow-100 border border-yellow-300 rounded-lg p-2.5">
+                      <div className="text-[10px] text-gray-500 font-semibold mb-0.5">Khata Pending</div>
+                      <div className="text-sm font-bold text-yellow-600 font-mono tabular-nums">₹{Number(quickStats.todayStats?.khata_amount || 0).toLocaleString('en-IN')}</div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
                     {[
-                      { label: 'Active Tables', value: quickStats.dashData?.activeTables || 0, color: '#dc2626', bg: '#fee2e2', border: '#fca5a5' },
-                      { label: 'KOT Pending', value: quickStats.dashData?.pendingKot || 0, color: '#d97706', bg: '#fef3c7', border: '#fde68a' },
-                      { label: 'Bar Pending', value: quickStats.dashData?.pendingBar || 0, color: '#7c3aed', bg: '#ede9fe', border: '#c4b5fd' },
+                      { label: 'Active Tables', value: quickStats.dashData?.activeTables || 0, cls: 'bg-red-100 border-red-300 text-red-600' },
+                      { label: 'KOT Pending', value: quickStats.dashData?.pendingKot || 0, cls: 'bg-amber-100 border-amber-200 text-amber-600' },
+                      { label: 'Bar Pending', value: quickStats.dashData?.pendingBar || 0, cls: 'bg-violet-100 border-violet-300 text-violet-600' },
                     ].map(stat => (
-                      <div key={stat.label} style={{ background: stat.bg, border: `1.5px solid ${stat.border}`, borderRadius: '8px', padding: '8px', textAlign: 'center' }}>
-                        <div style={{ fontSize: '10px', color: '#6b7280', fontWeight: '600', marginBottom: '2px' }}>{stat.label}</div>
-                        <div style={{ fontSize: '18px', fontWeight: '700', color: stat.color }}>{stat.value}</div>
+                      <div key={stat.label} className={`border rounded-lg p-2 text-center ${stat.cls}`}>
+                        <div className="text-[10px] text-gray-500 font-semibold mb-0.5">{stat.label}</div>
+                        <div className="text-lg font-bold tabular-nums">{stat.value}</div>
                       </div>
                     ))}
                   </div>
                   {quickStats.dashData?.khataPending > 0 && (
-                    <div style={{ background: '#fff7ed', border: '1.5px solid #fed7aa', borderRadius: '8px', padding: '8px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '11px', fontWeight: '600', color: '#9a3412' }}>Total Khata Outstanding</span>
-                      <span style={{ fontSize: '13px', fontWeight: '700', color: '#c2410c', fontFamily: 'monospace' }}>₹{Number(quickStats.dashData.khataPending).toLocaleString('en-IN')}</span>
+                    <div className="bg-orange-50 border border-orange-200 rounded-lg px-2.5 py-2 flex justify-between items-center">
+                      <span className="text-[11px] font-semibold text-orange-800">Total Khata Outstanding</span>
+                      <span className="text-[13px] font-bold text-orange-700 font-mono tabular-nums">₹{Number(quickStats.dashData.khataPending).toLocaleString('en-IN')}</span>
                     </div>
                   )}
-                  <div style={{ fontSize: '10px', color: '#9ca3af', textAlign: 'center', marginTop: '2px' }}>Live data — click refresh to update</div>
+                  <div className="text-[10px] text-gray-400 text-center mt-0.5">Live data — click refresh to update</div>
                 </div>
               ) : (
-                <div style={{ textAlign: 'center', padding: '20px', color: '#9ca3af', fontSize: '12px' }}>Click refresh to load stats</div>
+                <div className="text-center py-5 text-gray-400 text-xs">Click refresh to load stats</div>
               )}
             </div>
           )}
@@ -593,17 +553,19 @@ export function TopBar({ title, subtitle, actions }) {
       </div>
 
       {/* Close Shift Modal */}
-      {showCloseModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onKeyDown={(e) => { if (e.key === 'Escape') setShowCloseModal(false) }}>
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col" role="dialog" aria-modal="true">
-            <div className="p-6 border-b border-gray-200 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-gray-900">Close Shift</h2>
-              <button onClick={() => setShowCloseModal(false)} className="p-2 hover:bg-gray-100 rounded-lg">
-                <X className="w-5 h-5 text-gray-500" />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-6 flex-1 overflow-y-auto">
+      <Modal
+        isOpen={showCloseModal}
+        onClose={() => setShowCloseModal(false)}
+        title="Close Shift"
+        size="lg"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowCloseModal(false)}>Cancel</Button>
+            <Button onClick={handleCloseShift} disabled={!actualClosingCash}>Confirm Close Shift</Button>
+          </>
+        }
+      >
+            <div className="space-y-6">
               {loadingStats ? (
                 <div className="flex items-center justify-center py-8">
                   <div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" />
@@ -706,29 +668,7 @@ export function TopBar({ title, subtitle, actions }) {
                 </>
               ) : null}
             </div>
-
-            <div className="p-6 border-t border-gray-200 flex justify-end gap-3">
-              <button
-                onClick={() => setShowCloseModal(false)}
-                className="px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleCloseShift}
-                disabled={!actualClosingCash}
-                className={`px-4 py-2 text-sm font-semibold rounded-lg transition-colors ${
-                  !actualClosingCash
-                    ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
-                    : 'bg-amber-500 text-white hover:bg-amber-600'
-                }`}
-              >
-                Confirm Close Shift
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      </Modal>
     </header>
   )
 }

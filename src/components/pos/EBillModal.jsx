@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react'
+import { FileDown, Printer } from 'lucide-react'
 import { Modal } from '../Modal'
 import { Button } from '../shared/Button'
+import { useToast } from '../Toast'
 import { fmtPrice } from './posUtils'
 
 // eBill — LOCAL, read-only digital bill preview. Fetches the authoritative
@@ -10,6 +12,38 @@ import { fmtPrice } from './posUtils'
 export function EBillModal({ billId, onClose, currency }) {
   const [bill, setBill] = useState(null)
   const [error, setError] = useState(null)
+  const [pdfBusy, setPdfBusy] = useState(false)
+  const [printBusy, setPrintBusy] = useState(false)
+  const toast = useToast()
+
+  // Share as PDF — billing:billToPDF renders the receipt HTML, opens the
+  // native save dialog, and writes the file. Read-only for the bill itself.
+  const handleSharePdf = async () => {
+    if (!billId || pdfBusy) return
+    setPdfBusy(true)
+    try {
+      const r = await window.api.billing.toPDF(billId)
+      if (r?.success) toast.success(`PDF saved — ${r.filePath}`)
+      else if (!r?.cancelled) toast.error(r?.error || 'PDF export failed')
+    } catch (e) {
+      toast.error(e.message)
+    } finally {
+      setPdfBusy(false)
+    }
+  }
+
+  const handlePrint = async () => {
+    if (!billId || printBusy) return
+    setPrintBusy(true)
+    try {
+      const r = await window.api.billing.printBill(billId)
+      if (!r?.success) toast.error(r?.error || 'Print failed')
+    } catch (e) {
+      toast.error(e.message)
+    } finally {
+      setPrintBusy(false)
+    }
+  }
 
   useEffect(() => {
     if (!billId) { setBill(null); setError(null); return }
@@ -36,7 +70,17 @@ export function EBillModal({ billId, onClose, currency }) {
 
   return (
     <Modal isOpen={!!billId} onClose={onClose} title="eBill" size="sm"
-      footer={<Button className="w-full" onClick={onClose}>Close</Button>}
+      footer={
+        <div className="flex gap-2">
+          <Button variant="secondary" icon={FileDown} loading={pdfBusy} disabled={!bill} onClick={handleSharePdf} className="flex-1">
+            Share PDF
+          </Button>
+          <Button variant="secondary" icon={Printer} loading={printBusy} disabled={!bill} onClick={handlePrint} className="flex-1">
+            Print
+          </Button>
+          <Button onClick={onClose} className="flex-1">Close</Button>
+        </div>
+      }
     >
       {error ? (
         <div className="py-8 text-center text-sm text-red-600">{error}</div>

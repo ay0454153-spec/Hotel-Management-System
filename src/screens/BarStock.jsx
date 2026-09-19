@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight, ArrowLeft, History, Search } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
-import { Button } from '../components/shared/Button'
+import { Button, IconButton } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
 import { Modal, ConfirmDialog } from '../components/Modal'
 import { Input, Select } from '../components/shared/Input'
@@ -12,7 +12,7 @@ import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
 
 function HealthBadge({ item }) {
-  if (item.store_stock < 0 || item.counter_stock < 0) return <Badge variant="red">⚠️ Negative</Badge>
+  if (item.store_stock < 0 || item.counter_stock < 0) return <Badge variant="red">Negative</Badge>
   if (item.current_stock <= 0) return <Badge variant="red">Out of Stock</Badge>
   if (item.current_stock <= item.min_stock_level) return <Badge variant="red">Critical</Badge>
   if (item.current_stock <= item.min_stock_level * 1.5) return <Badge variant="orange">Low Stock</Badge>
@@ -272,13 +272,13 @@ export function BarStock() {
 
       {/* Summary Cards */}
       <div className="px-6 py-3 bg-white border-b border-gray-200 grid grid-cols-4 gap-4">
-        <div className="bg-purple-50 border border-purple-200 rounded-xl p-3">
-          <div className="text-xs text-purple-600 font-medium">Total Bottles</div>
-          <div className="text-lg font-bold text-purple-900">{totalBottles.toFixed(2)}</div>
+        <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3">
+          <div className="text-xs text-indigo-600 font-medium">Total Bottles</div>
+          <div className="text-lg font-bold text-indigo-900 tabular-nums">{totalBottles.toFixed(2)}</div>
         </div>
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
           <div className="text-xs text-amber-600 font-medium">Estimated Value</div>
-          <div className="text-lg font-bold text-amber-900">{currency}{totalValue.toFixed(2)}</div>
+          <div className="text-lg font-bold text-amber-900 tabular-nums">{currency}{totalValue.toFixed(2)}</div>
         </div>
         <button
           onClick={() => setFilter('low')}
@@ -336,7 +336,7 @@ export function BarStock() {
             <thead>
               <tr className="bg-gray-50 border-b border-gray-200">
                 {['Brand Name','Category','Bottle Size','Store Stock','Counter Stock','Total','Min Stock Level','Health','Actions'].map(h => (
-                  <th key={h} className="text-left px-5 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider">{h}</th>
+                  <th key={h} className="text-left px-5 py-3 text-[11px] font-bold text-gray-500 uppercase tracking-wider sticky top-0 bg-gray-50 z-10">{h}</th>
                 ))}
               </tr>
             </thead>
@@ -377,7 +377,7 @@ export function BarStock() {
                         {item.store_stock.toFixed(2)}
                       </span>
                       <span style={{ fontSize: '9px', fontWeight: '600', color: item.store_stock < 0 ? '#dc2626' : '#6b7280', marginTop: '1px' }}>
-                        {item.store_stock < 0 ? '⚠️ NEGATIVE' : 'btl'}
+                        {item.store_stock < 0 ? 'NEGATIVE' : 'btl'}
                       </span>
                     </div>
                   </td>
@@ -392,7 +392,7 @@ export function BarStock() {
                         {item.counter_stock.toFixed(2)}
                       </span>
                       <span style={{ fontSize: '9px', fontWeight: '600', color: item.counter_stock < 0 ? '#dc2626' : item.counter_stock === 0 ? '#d97706' : '#6b7280', marginTop: '1px' }}>
-                        {item.counter_stock < 0 ? '⚠️ NEGATIVE' : item.counter_stock === 0 ? 'EMPTY' : 'btl'}
+                        {item.counter_stock < 0 ? 'NEGATIVE' : item.counter_stock === 0 ? 'EMPTY' : 'btl'}
                       </span>
                     </div>
                   </td>
@@ -412,25 +412,29 @@ export function BarStock() {
                   <td className="px-5 py-3.5 text-sm text-gray-600">{item.min_stock_level}</td>
                   <td className="px-5 py-3.5"><HealthBadge item={item} /></td>
                   <td className="px-5 py-3.5">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <button
                         onClick={() => item.store_stock > 0 && setShowIssueModal(item)}
                         disabled={item.store_stock <= 0}
                         title={item.store_stock <= 0 ? 'No store stock available to issue' : 'Issue to Counter'}
-                        style={{ padding: '8px 14px', borderRadius: '8px', border: `2px solid ${item.store_stock <= 0 ? '#e5e7eb' : '#2563eb'}`, background: item.store_stock <= 0 ? '#f9fafb' : '#2563eb', color: item.store_stock <= 0 ? '#9ca3af' : '#ffffff', cursor: item.store_stock <= 0 ? 'not-allowed' : 'pointer', fontSize: '13px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '4px', opacity: item.store_stock <= 0 ? 0.55 : 1 }}>
-                        <ArrowRight className="w-4 h-4" /> Issue
+                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors bg-blue-600 text-white hover:bg-blue-700 disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed"
+                      >
+                        <ArrowRight className="w-3.5 h-3.5" /> Issue
                       </button>
                       <button
                         onClick={() => item.counter_stock > 0 && setShowReturnModal(item)}
                         disabled={item.counter_stock <= 0}
                         title={item.counter_stock <= 0 ? 'No counter stock to return' : 'Return to Store'}
-                        style={{ padding: '8px 14px', borderRadius: '8px', border: `2px solid ${item.counter_stock <= 0 ? '#e5e7eb' : '#059669'}`, background: item.counter_stock <= 0 ? '#f9fafb' : '#059669', color: item.counter_stock <= 0 ? '#9ca3af' : '#ffffff', cursor: item.counter_stock <= 0 ? 'not-allowed' : 'pointer', fontSize: '13px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '4px', opacity: item.counter_stock <= 0 ? 0.55 : 1 }}>
-                        <ArrowLeft className="w-4 h-4" /> Return
+                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors bg-emerald-600 text-white hover:bg-emerald-700 disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" /> Return
                       </button>
-                      <button onClick={() => openMovements(item)} style={{ padding: '8px', borderRadius: '8px', border: '2px solid #e5e7eb', background: '#ffffff', color: '#4b5563', cursor: 'pointer', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)' }} title="Stock History" className="hover:border-indigo-300 hover:text-indigo-600 transition-colors"><History className="w-4 h-4" /></button>
-                      <button onClick={() => setShowAdjust(item)} style={{ padding: '8px', borderRadius: '8px', border: '2px solid #e5e7eb', background: '#ffffff', color: '#4b5563', cursor: 'pointer', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)' }} title="Adjust Stock" className="hover:border-blue-300 hover:text-blue-600 transition-colors"><ArrowUpDown className="w-4 h-4" /></button>
-                      <button onClick={() => openEdit(item)} style={{ padding: '8px', borderRadius: '8px', border: '2px solid #e5e7eb', background: '#ffffff', color: '#4b5563', cursor: 'pointer', boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)' }} title="Edit" className="hover:border-amber-300 hover:text-amber-600 transition-colors"><Edit2 className="w-4 h-4" /></button>
-                      <button onClick={() => setDeleteTarget(item)} style={{ padding: '8px', borderRadius: '8px', border: '2px solid #fee2e2', background: '#fef2f2', color: '#dc2626', cursor: 'pointer', boxShadow: '0 1px 2px rgba(220, 38, 38, 0.1)' }} title="Delete" className="hover:border-red-300 hover:bg-red-50 transition-colors"><Trash2 className="w-4 h-4" /></button>
+                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <IconButton icon={History} tone="indigo" onClick={() => openMovements(item)} title="Stock History" />
+                        <IconButton icon={ArrowUpDown} tone="blue" onClick={() => setShowAdjust(item)} title="Adjust Stock" />
+                        <IconButton icon={Edit2} tone="amber" onClick={() => openEdit(item)} title="Edit" />
+                        <IconButton icon={Trash2} tone="red" onClick={() => setDeleteTarget(item)} title="Delete" />
+                      </div>
                     </div>
                   </td>
                 </tr>
@@ -452,7 +456,7 @@ export function BarStock() {
             <div className="flex gap-2 mb-2 flex-wrap">
               {[60, 90, 180, 275, 330, 375, 500, 650, 750, 1000, 2000].map(size => (
                 <button key={size} onClick={() => setForm(f=>({...f,bottle_size_ml:String(size)}))} 
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${form.bottle_size_ml === String(size) ? 'bg-purple-500 text-white border-purple-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${form.bottle_size_ml === String(size) ? 'bg-indigo-500 text-white border-indigo-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
                   {size}ml
                 </button>
               ))}
@@ -467,13 +471,13 @@ export function BarStock() {
             <div className="flex gap-2">
               <button 
                 onClick={() => setForm(f=>({...f,commission_type:'fixed'}))} 
-                className={`flex-1 px-3 py-2 text-xs font-semibold rounded-lg border transition-all ${form.commission_type === 'fixed' ? 'bg-purple-500 text-white border-purple-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
+                className={`flex-1 px-3 py-2 text-xs font-semibold rounded-lg border transition-all ${form.commission_type === 'fixed' ? 'bg-indigo-500 text-white border-indigo-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
               >
                 Fixed ₹
               </button>
               <button 
                 onClick={() => setForm(f=>({...f,commission_type:'percent'}))} 
-                className={`flex-1 px-3 py-2 text-xs font-semibold rounded-lg border transition-all ${form.commission_type === 'percent' ? 'bg-purple-500 text-white border-purple-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
+                className={`flex-1 px-3 py-2 text-xs font-semibold rounded-lg border transition-all ${form.commission_type === 'percent' ? 'bg-indigo-500 text-white border-indigo-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
               >
                 Percentage %
               </button>

@@ -1,8 +1,9 @@
 import React from 'react'
 import {
   Plus, Minus, CreditCard, Banknote, Smartphone, Tag, BookOpen,
-  User, Send, Save, RefreshCw, Receipt, Split,
+  User, Send, RefreshCw, Receipt, Split,
 } from 'lucide-react'
+import { Button, TileButton } from '../shared/Button'
 import { fmtPrice } from './posUtils'
 
 // Right-hand live order panel — cart lines, customer button, discount,
@@ -255,7 +256,7 @@ export function CartPanel({
                       />
                     ) : (
                       <button
-                        className="text-[11px] font-bold text-gray-500 bg-gray-100 hover:bg-amber-100 hover:text-amber-700 rounded-md px-2 py-1 transition-colors tabular-nums"
+                        className="text-[11px] font-bold text-gray-500 bg-gray-100 hover:bg-amber-100 hover:text-amber-700 rounded-lg px-2 py-1 transition-colors tabular-nums"
                         title="Tap to edit rate"
                         onClick={() => onRateEditStart(idx, String(item.unit_price))}
                       >
@@ -291,7 +292,7 @@ export function CartPanel({
                         />
                       ) : (
                         <span
-                          className="min-w-[30px] text-center text-[14px] font-extrabold text-gray-900 bg-gray-100 rounded-md px-1.5 py-1 cursor-pointer hover:bg-amber-100 hover:text-amber-700 tabular-nums transition-colors"
+                          className="min-w-[30px] text-center text-[14px] font-extrabold text-gray-900 bg-gray-100 rounded-lg px-1.5 py-1 cursor-pointer hover:bg-amber-100 hover:text-amber-700 tabular-nums transition-colors"
                           title="Tap to edit quantity"
                           onClick={() => onQtyEditStart(idx, String(item.quantity))}
                         >
@@ -451,37 +452,41 @@ export function CartPanel({
                 ))}
               </div>
 
-              {/* Partial — inline amount + tender. Two taps: type, record. */}
+              {/* Partial — one compact row: ₹ amount + tender chips. */}
               {paymentMethod === 'partial' && (
                 <div className="mt-2 rounded-xl border-2 border-rose-200 bg-rose-50/60 p-2.5">
-                  <div className="text-[10px] font-extrabold text-rose-700 uppercase tracking-wider mb-1.5">Partial amount</div>
-                  <input
-                    type="number" min="0" step="0.01"
-                    value={partialAmount}
-                    onChange={e => onPartialAmountChange(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') {
-                        const amt = Number(partialAmount)
-                        if (Number.isFinite(amt) && amt > 0 && amt <= billRemaining + 0.001) onRecordPartial(amt, partialTender)
-                      }
-                    }}
-                    className="w-full px-3 py-2 text-lg font-extrabold text-gray-900 border-2 border-rose-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-400 focus:border-rose-400 text-center bg-white"
-                    autoFocus
-                  />
-                  <div className="grid grid-cols-3 gap-1 mt-2">
-                    {[
-                      { id: 'cash', label: 'Cash' },
-                      { id: 'upi', label: 'UPI' },
-                      { id: 'card', label: 'Card' },
-                    ].map(td => (
-                      <button key={td.id} onClick={() => onPartialTenderChange(td.id)}
-                        className={`py-1.5 rounded-lg text-[11px] font-extrabold border-2 transition-all ${
-                          partialTender === td.id
-                            ? 'bg-rose-500 border-rose-500 text-white'
-                            : 'bg-white border-rose-200 text-rose-600 hover:bg-rose-50'
-                        }`}
-                      >{td.label}</button>
-                    ))}
+                  <div className="flex items-center gap-1.5">
+                    <div className="relative flex-1 min-w-0">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-sm font-extrabold text-rose-400">₹</span>
+                      <input
+                        type="number" min="0" step="0.01"
+                        value={partialAmount}
+                        onChange={e => onPartialAmountChange(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            const amt = Number(partialAmount)
+                            if (Number.isFinite(amt) && amt > 0 && amt <= billRemaining + 0.001) onRecordPartial(amt, partialTender)
+                          }
+                        }}
+                        className="w-full pl-6 pr-2 py-2 text-lg font-extrabold text-gray-900 border-2 border-rose-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-400 focus:border-rose-400 bg-white"
+                        autoFocus
+                      />
+                    </div>
+                    <div className="flex gap-1 shrink-0">
+                      {[
+                        { id: 'cash', label: 'Cash' },
+                        { id: 'upi', label: 'UPI' },
+                        { id: 'card', label: 'Card' },
+                      ].map(td => (
+                        <button key={td.id} onClick={() => onPartialTenderChange(td.id)}
+                          className={`px-2 py-2 rounded-lg text-[10px] font-extrabold border-2 transition-all ${
+                            partialTender === td.id
+                              ? 'bg-rose-500 border-rose-500 text-white'
+                              : 'bg-white border-rose-200 text-rose-600 hover:bg-rose-50'
+                          }`}
+                        >{td.label}</button>
+                      ))}
+                    </div>
                   </div>
                   {Number(partialAmount) > 0 && Number(partialAmount) < billRemaining - 0.001 && (
                     <div className="text-[10px] text-rose-700 mt-1.5 text-center font-bold">
@@ -557,34 +562,39 @@ export function CartPanel({
                     </select>
                   </div>
                 )}
-                <button
-                  onClick={onSendToKitchenBar}
-                  disabled={unsentCount === 0}
-                  className={`w-full py-2 text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-colors ${
-                    unsentCount > 0
-                      ? 'bg-indigo-500 hover:bg-indigo-600 text-white'
-                      : 'bg-gray-100 text-gray-400 cursor-not-allowed'
-                  }`}
-                  title="Send new items to kitchen (food) and bar (liquor)"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  Send to Kitchen / Bar{unsentCount > 0 ? ` (${unsentCount})` : ''}
-                </button>
-                {/* Held Orders list button hidden per client request — the
-                    feature itself is unchanged (F8 hold, orders:getHeld,
-                    HeldOrdersModal, resumeHeldOrder all still work). */}
-                <button
-                  onClick={onSaveBill}
-                  className="w-full flex items-center justify-center gap-1.5 py-2 text-xs font-semibold text-white bg-green-600 hover:bg-green-700 rounded-lg transition-colors"
-                >
-                  <Save className="w-3.5 h-3.5" /> {t('pos.saveBill')}
-                </button>
-                <button
-                  onClick={onGenerateBill}
-                  className="w-full py-3 bg-yellow-500 hover:bg-yellow-600 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors"
-                >
-                  <Tag className="w-4 h-4" /> {t('pos.generateBill')}
-                </button>
+                {/* 3-tile action grid — Send / eBill / Generate Bill.
+                    eBill = save bill (no print) + show the bill on screen;
+                    Generate Bill = save + auto-print receipt. */}
+                <div className="grid grid-cols-3 gap-2">
+                  <TileButton
+                    color="indigo"
+                    icon={Send}
+                    onClick={onSendToKitchenBar}
+                    disabled={unsentCount === 0}
+                    title="Send new items to kitchen (food) and bar (liquor)"
+                  >
+                    Send{unsentCount > 0 ? ` (${unsentCount})` : ''}
+                  </TileButton>
+                  {/* Held Orders list button hidden per client request — the
+                      feature itself is unchanged (F8 hold, orders:getHeld,
+                      HeldOrdersModal, resumeHeldOrder all still work). */}
+                  <TileButton
+                    color="red"
+                    icon={Receipt}
+                    onClick={onSaveBill}
+                    title="Save the bill and show it on screen (no print)"
+                  >
+                    eBill
+                  </TileButton>
+                  <TileButton
+                    color="amber"
+                    icon={Tag}
+                    onClick={onGenerateBill}
+                    title="Generate the bill and print the receipt"
+                  >
+                    {t('pos.generateBill')}
+                  </TileButton>
+                </div>
               </>
             )}
             {generatedBillId && (
@@ -607,20 +617,33 @@ export function CartPanel({
                     the entered amount directly (cash/card) or routes to the
                     UPI QR modal; other methods open the pay modal. */}
                 {paymentMethod === 'partial' ? (
-                  <button
-                    onClick={() => onRecordPartial(Number(partialAmount), partialTender)}
-                    disabled={!Number.isFinite(Number(partialAmount)) || Number(partialAmount) <= 0 || Number(partialAmount) > billRemaining + 0.001}
-                    className={`w-full py-3 text-white text-sm font-extrabold rounded-xl flex items-center justify-center gap-2 transition-colors shadow-md ${
-                      Number.isFinite(Number(partialAmount)) && Number(partialAmount) > 0 && Number(partialAmount) <= billRemaining + 0.001
-                        ? 'bg-rose-500 hover:bg-rose-600 shadow-rose-200'
-                        : 'bg-gray-300 cursor-not-allowed shadow-none'
-                    }`}
-                  >
-                    <Split className="w-4 h-4" /> Record {fmtPrice(Number(partialAmount) || 0, currency)}{partialTender === 'upi' ? ' via UPI' : ''}
-                  </button>
+                  <>
+                    <button
+                      onClick={() => onRecordPartial(Number(partialAmount), partialTender)}
+                      disabled={!Number.isFinite(Number(partialAmount)) || Number(partialAmount) <= 0 || Number(partialAmount) > billRemaining + 0.001}
+                      className={`w-full py-3 text-sm font-extrabold rounded-xl flex items-center justify-center gap-2 transition-colors shadow-md ${
+                        Number.isFinite(Number(partialAmount)) && Number(partialAmount) > 0 && Number(partialAmount) <= billRemaining + 0.001
+                          ? 'bg-rose-500 hover:bg-rose-600 text-white shadow-rose-200'
+                          : 'bg-gray-100 text-gray-400 cursor-not-allowed shadow-none'
+                      }`}
+                    >
+                      <Split className="w-4 h-4" /> {Number(partialAmount) >= billRemaining - 0.001 ? 'Complete Payment' : 'Record'} {fmtPrice(Number(partialAmount) || 0, currency)}{partialTender === 'upi' ? ' via UPI' : ''}
+                    </button>
+                    {Number(partialAmount) > billRemaining + 0.001 && (
+                      <div className="text-[11px] text-red-600 font-semibold text-center -mt-1">
+                        Exceeds remaining {fmtPrice(billRemaining, currency)}
+                      </div>
+                    )}
+                    <button
+                      onClick={() => onOpenPayModal('split')}
+                      className="w-full text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 text-center underline underline-offset-2 -mt-0.5"
+                    >
+                      Split across methods…
+                    </button>
+                  </>
                 ) : (
                   <button
-                    onClick={onOpenPayModal}
+                    onClick={() => onOpenPayModal()}
                     className="w-full py-3 bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors shadow-sm shadow-amber-200"
                   >
                     <CreditCard className="w-4 h-4" /> {t('pos.completePayment')} · {fmtPrice(billPayments ? billPayments.remaining : grandTotal, currency)}
@@ -628,18 +651,8 @@ export function CartPanel({
                 )}
                 {/* SECONDARY — preview + regenerate, lower emphasis */}
                 <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={onOpenEBill}
-                    className="py-2 bg-white hover:bg-gray-50 text-gray-700 text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 border border-gray-200 transition-colors"
-                  >
-                    <Receipt className="w-3.5 h-3.5" /> eBill
-                  </button>
-                  <button
-                    onClick={onRegenerateBill}
-                    className="py-2 bg-white hover:bg-gray-50 text-gray-700 text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 border border-gray-200 transition-colors"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" /> Regenerate
-                  </button>
+                  <Button variant="secondary" size="sm" icon={Receipt} onClick={onOpenEBill} className="font-bold">eBill</Button>
+                  <Button variant="secondary" size="sm" icon={RefreshCw} onClick={onRegenerateBill} className="font-bold">Regenerate</Button>
                 </div>
               </>
             )}

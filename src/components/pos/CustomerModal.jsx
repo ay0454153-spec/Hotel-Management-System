@@ -21,6 +21,7 @@ export function CustomerModal({
   customerHistory,
   historyLoading,
   onSave,
+  customerGroups = [],
   currency,
   t,
 }) {
@@ -31,6 +32,7 @@ export function CustomerModal({
       onClose={onClose}
       title={quickBill === 'delivery' ? 'Delivery Customer' : 'Customer Details'}
       size="sm"
+      onEnter={onSave}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
@@ -44,10 +46,20 @@ export function CustomerModal({
           <label className="block text-xs font-semibold text-gray-600 mb-1">Find saved customer</label>
           <input
             type="text"
+            autoFocus
             className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:border-amber-500 outline-none"
             placeholder="Search by name or phone…"
             value={customerSearch}
             onChange={e => onSearchCustomers(e.target.value)}
+            onKeyDown={e => {
+              // Enter picks the top result; with no results it bubbles up to
+              // the modal's onEnter (save).
+              if (e.key === 'Enter' && customerResults.length > 0) {
+                e.preventDefault()
+                e.stopPropagation()
+                onSelectCustomer(customerResults[0])
+              }
+            }}
           />
           {customerResults.length > 0 && (
             <div className="mt-1 border border-gray-200 rounded-lg overflow-hidden max-h-40 overflow-y-auto">
@@ -66,7 +78,12 @@ export function CustomerModal({
             </div>
           )}
           {customerForm.customer_id && (
-            <div className="mt-1 text-[11px] text-emerald-600 font-semibold">Linked to saved customer #{customerForm.customer_id}</div>
+            <div className="mt-1 text-[11px] text-emerald-600 font-semibold">
+              Linked to saved customer #{customerForm.customer_id}
+              {customerForm.group_name && (
+                <span className="ml-2 px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-100 font-medium">{customerForm.group_name}</span>
+              )}
+            </div>
           )}
         </div>
         <div>
@@ -89,26 +106,45 @@ export function CustomerModal({
             onChange={e => setF(f => ({ ...f, customer_phone: e.target.value }))}
           />
         </div>
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 text-xs font-semibold text-gray-600 cursor-pointer">
-            <input
-              type="checkbox"
-              className="w-4 h-4 accent-amber-600"
-              checked={customerForm.permit_holder}
-              onChange={e => setF(f => ({ ...f, permit_holder: e.target.checked, permit_number: e.target.checked ? f.permit_number : '' }))}
-            />
-            Permit Holder
-          </label>
-          {customerForm.permit_holder && (
-            <input
-              type="text"
-              className="flex-1 px-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:border-amber-500 outline-none"
-              placeholder="Permit number"
-              value={customerForm.permit_number}
-              onChange={e => setF(f => ({ ...f, permit_number: e.target.value }))}
-            />
-          )}
-        </div>
+        {/* Group — optional khata group assignment. Hidden when no groups
+            exist; a linked-but-deactivated group shows as a greyed chip. */}
+        {customerGroups.length > 0 && (
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">Group</label>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setF(f => ({ ...f, group_id: null, group_name: null }))}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
+                  customerForm.group_id == null
+                    ? 'bg-gray-700 text-white border-gray-700'
+                    : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
+                }`}
+              >
+                No group
+              </button>
+              {customerGroups.map(g => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => setF(f => ({ ...f, group_id: g.id, group_name: g.name }))}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
+                    customerForm.group_id === g.id
+                      ? 'bg-violet-600 text-white border-violet-600'
+                      : 'bg-violet-50/70 text-violet-700 border-violet-200 hover:bg-violet-100'
+                  }`}
+                >
+                  {g.name}
+                </button>
+              ))}
+              {customerForm.group_id != null && !customerGroups.some(g => g.id === customerForm.group_id) && (
+                <span className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border bg-gray-100 text-gray-400 border-gray-200">
+                  {customerForm.group_name || 'Inactive group'}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
         {(quickBill === 'delivery' || paymentMethod === 'khata') && (
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">{quickBill === 'delivery' ? 'Delivery Address' : 'Address'}</label>
