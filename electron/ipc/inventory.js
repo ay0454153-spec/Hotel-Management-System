@@ -167,6 +167,49 @@ function registerInventoryHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
+  // Bulk zero — sets current/store/counter stock to 0 for every item in the
+  // scope ('bar' = liquor, 'kitchen' = non-liquor). One adjustment movement
+  // per affected item keeps the audit trail; excise treats these as
+  // 'adjustment' kind (excluded from opening math — closing derives from
+  // live current_stock, so registers stay consistent).
+  ipcMain.handle('inventory:zeroAll', (_, scope, userId) => {
+    const db = getDb();
+    const isLiquor = scope === 'bar' ? 1 : 0;
+    try {
+      const items = [];
+      const stmt = db.prepare(
+        'SELECT id, name, store_stock, counter_stock FROM inventory_items WHERE is_liquor = ? AND (current_stock <> 0 OR store_stock <> 0 OR counter_stock <> 0)'
+      );
+      stmt.bind([isLiquor]);
+      while (stmt.step()) items.push(stmt.getAsObject());
+      stmt.free();
+
+      db.run('BEGIN');
+      try {
+        const moveStmt = db.prepare(
+          `INSERT INTO stock_movements (inventory_item_id, movement_type, reference_type, quantity, reason, notes, created_by, created_at)
+           VALUES (?, 'adjustment', 'adjustment', ?, 'stock_zero_reset', ?, ?, datetime('now','localtime'))`
+        );
+        const zeroStmt = db.prepare(
+          "UPDATE inventory_items SET current_stock=0, store_stock=0, counter_stock=0, updated_at=datetime('now','localtime') WHERE id=?"
+        );
+        for (const it of items) {
+          const cleared = Math.abs((Number(it.store_stock) || 0) + (Number(it.counter_stock) || 0));
+          moveStmt.run([it.id, cleared, `Zero All Stock — was store=${it.store_stock}, counter=${it.counter_stock}`, userId || null]);
+          zeroStmt.run([it.id]);
+        }
+        moveStmt.free();
+        zeroStmt.free();
+        db.run('COMMIT');
+      } catch (inner) {
+        try { db.run('ROLLBACK'); } catch (_) {}
+        throw inner;
+      }
+      saveDb();
+      return { success: true, count: items.length };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
   ipcMain.handle('inventory:getMovements', (_, itemId, limit) => {
     const db = getDb();
     const stmt = db.prepare(`

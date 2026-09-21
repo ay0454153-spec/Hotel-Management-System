@@ -598,6 +598,74 @@ export function SupplierPurchasePanel({ onBack }) {
   )
 }
 
+// ---------- Direct Purchases (No TP) ----------
+// excise_exempt=1 purchases: stock is updated and resulting sales appear in
+// sales reports, but the receipt stays out of the excise register's
+// Receipt/TP columns (exemptIn bucket). This panel lists them separately.
+export function DirectPurchasesPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const [range, setRange] = useState(defaultRange())
+  const { data, loading, error } = useReport(() => window.api.purchases.getAll(), [])
+
+  const rows = useMemo(() => (Array.isArray(data) ? data : [])
+    .filter(p => p.excise_exempt)
+    .filter(p => {
+      const d = p.invoice_date || p.tp_date || (p.created_at || '').slice(0, 10)
+      return (!range.start || d >= range.start) && (!range.end || d <= range.end)
+    })
+    .sort((a, b) => String(b.invoice_date || '').localeCompare(String(a.invoice_date || ''))),
+  [data, range])
+
+  const total = rows.reduce((s, p) => s + (p.total_amount || 0), 0)
+  const totalItems = rows.reduce((s, p) => s + (p.item_count || 0), 0)
+
+  const doc = reportDoc({
+    title: 'Direct Purchases (No TP)', subtitle: 'Excise-exempt purchases — stock added without a Transport Pass',
+    meta: [['Period', `${range.start} to ${range.end}`]],
+    head: [{ label: 'Date' }, { label: 'Supplier' }, { label: 'Invoice' }, { label: 'Items', right: true }, { label: 'Status' }, { label: 'Total', right: true }],
+    rows: rows.map((p) => [fmtDate(p.invoice_date || p.tp_date), p.supplier_name || '—', p.invoice_number || '—', p.item_count ?? '—', p.status, fmtC(p.total_amount, currency)]),
+    foot: [['Grand Total', '', '', totalItems, '', fmtC(total, currency)]],
+  })
+
+  return (
+    <ReportShell title="Direct Purchases (No TP)" description="Excise-exempt purchases — stock added without a Transport Pass; excluded from excise receipts"
+      onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
+      stats={[
+        { label: 'Purchases', value: rows.length },
+        { label: 'Items', value: totalItems },
+        { label: 'Total', value: fmtC(total, currency) },
+      ]}
+      emptyText="No direct (no-TP) purchases in this period"
+      doc={doc} dateTag={`${range.start}_${range.end}`}>
+      <ReportTable
+        head={[{ label: 'Date' }, { label: 'Supplier' }, { label: 'Invoice' }, { label: 'Items', right: true }, { label: 'Status' }, { label: 'Total', right: true }]}
+        footer={
+          <tfoot>
+            <tr className="border-t-2 border-gray-200">
+              <Td bold>Grand Total</Td>
+              <Td /><Td />
+              <Td right bold>{totalItems}</Td>
+              <Td />
+              <Td right bold>{fmtC(total, currency)}</Td>
+            </tr>
+          </tfoot>
+        }>
+        {rows.map((p) => (
+          <tr key={p.id} className="border-b border-gray-100 last:border-0">
+            <Td>{fmtDate(p.invoice_date || p.tp_date)}</Td>
+            <Td>{p.supplier_name || '—'}</Td>
+            <Td>{p.invoice_number || '—'}</Td>
+            <Td right>{p.item_count ?? '—'}</Td>
+            <Td>{p.status}</Td>
+            <Td right bold>{fmtC(p.total_amount, currency)}</Td>
+          </tr>
+        ))}
+      </ReportTable>
+    </ReportShell>
+  )
+}
+
 // ---------- Discount Summary ----------
 export function DiscountPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())

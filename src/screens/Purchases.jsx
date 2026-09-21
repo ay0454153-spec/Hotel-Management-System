@@ -73,6 +73,9 @@ export function Purchases() {
   const [viewing, setViewing] = useState(null)
   // Generic "unsaved items" guard for New Bill / Close / open-existing.
   const [confirmNav, setConfirmNav] = useState(null) // { message, run }
+  // Soft warning — entered TP suffix-matches an existing purchase's TP for
+  // the same supplier (partial TP entry). Confirm to save anyway.
+  const [tpWarn, setTpWarn] = useState(null) // { message, run }
   const [calcFlash, setCalcFlash] = useState(false)
   // Paper-invoice total for the cross-check in Summary — display-only, never
   // sent to the backend (no column exists for it).
@@ -470,7 +473,7 @@ export function Purchases() {
     setTimeout(() => setCalcFlash(false), 600)
   }
 
-  const handleSave = async (status) => {
+  const handleSave = async (status, tpAcked = false) => {
     if (!form.supplier_id) { toast.error(t('purchases.selectSupplier')); return }
     if (lines.length === 0) { toast.error('Add at least one item to the purchase'); return }
     // Duplicate bill guard — same supplier + same invoice number already saved
@@ -490,6 +493,27 @@ export function Purchases() {
     // direct (no-TP) purchase, which is excluded from the excise register.
     if (status === 'confirmed' && hasLiquorLines && !form.tp_number.trim() && !form.excise_exempt) {
       toast.error('TP No is required for liquor purchase'); return
+    }
+    // Similar-TP warning — partial TP entry is allowed, but if the entered
+    // digits are a suffix of an existing TP (or vice versa) for the same
+    // supplier, confirm once before saving. Min 4 digits to avoid noise.
+    if (!tpAcked) {
+      const tpDigits = (form.tp_number || '').replace(/\D/g, '')
+      if (tpDigits.length >= 4) {
+        const similar = purchases.find(p =>
+          p.id !== editingId &&
+          p.status !== 'cancelled' &&
+          String(p.supplier_id) === String(form.supplier_id) &&
+          (() => { const d = (p.tp_number || '').replace(/\D/g, ''); return d.length >= 4 && d !== tpDigits && (d.endsWith(tpDigits) || tpDigits.endsWith(d)) })()
+        )
+        if (similar) {
+          setTpWarn({
+            message: `TP ${form.tp_number} is similar to TP ${similar.tp_number} on purchase #${similar.id} (${similar.invoice_date || similar.tp_date || 'no date'}, ${similar.status}) for this supplier. Save anyway?`,
+            run: () => handleSave(status, true),
+          })
+          return
+        }
+      }
     }
     status === 'confirmed' ? setPosting(true) : setSaving(true)
     try {
@@ -540,7 +564,7 @@ export function Purchases() {
     const onKey = (e) => {
       if (!(e.ctrlKey || e.metaKey)) return
       const busy = viewing || showBills || showSupplier || showTpConfirm ||
-        tpEditForm || deleteTarget || cancelTarget || confirmNav ||
+        tpEditForm || deleteTarget || cancelTarget || confirmNav || tpWarn ||
         tpPreview || tpMatchDialog || tpDuplicates.length > 0
       if (busy) return
       if (e.key === 's' || e.key === 'S') { e.preventDefault(); handleSave('draft') }
@@ -1090,6 +1114,12 @@ export function Purchases() {
                           DUPLICATE — already imported as purchase #{p.duplicate.purchase_id} ({p.duplicate.status})
                         </span>
                       )}
+                      {!isDup && p.tp_warning && (
+                        <span className="text-[10px] font-extrabold text-amber-700 bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded"
+                          title="TP digits partially match an existing purchase — verify this is not the same TP entered in short form">
+                          SIMILAR TP — matches purchase #{p.tp_warning.purchase_id} (TP {p.tp_warning.tp_number}, {p.tp_warning.status})
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="text-xs text-gray-600 truncate max-w-[220px]">{p.party_name}</span>
@@ -1288,6 +1318,13 @@ export function Purchases() {
         onConfirm={() => { const run = confirmNav?.run; setConfirmNav(null); run?.() }}
         title="Unsaved Items" confirmLabel="Continue" confirmVariant="primary"
         message={confirmNav?.message || ''}
+      />
+
+      {/* Similar-TP warning — partial TP entry may duplicate an existing bill */}
+      <ConfirmDialog isOpen={!!tpWarn} onClose={() => setTpWarn(null)}
+        onConfirm={() => { const run = tpWarn?.run; setTpWarn(null); run?.() }}
+        title="Similar TP Number" confirmLabel="Save Anyway" confirmVariant="primary"
+        message={tpWarn?.message || ''}
       />
 
       {/* TP duplicate notice modal */}

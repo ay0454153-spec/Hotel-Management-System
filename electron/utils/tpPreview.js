@@ -99,6 +99,35 @@ function findDuplicatePurchase(existingPurchases, { tpNo, tpDate, partyName, scm
   ) || null;
 }
 
+// ---------- similar-TP warning ----------
+// Partial TP entry is allowed — operators often type only the trailing digits
+// of the long Auto TP No. Exact-match dedupe can't catch "4521" vs
+// "TP/2026/4521", so we also compare digit sequences: when one TP's digits
+// are a suffix of the other's (min 4 digits) for the same supplier, flag a
+// soft warning. Never a hard block.
+const tpDigits = (v) => String(v || '').replace(/\D/g, '');
+
+function tpDigitsSimilar(a, b) {
+  const da = tpDigits(a);
+  const db = tpDigits(b);
+  if (da.length < 4 || db.length < 4) return false;
+  if (da === db) return false; // exact match is handled by hard dedupe
+  return da.endsWith(db) || db.endsWith(da);
+}
+
+function findSimilarTp(existingPurchases, { tpNo, partyName, scmPartyCode, supplierId }) {
+  const tp = String(tpNo || '').trim();
+  if (!tp) return null;
+  return existingPurchases.find((p) =>
+    tpDigitsSimilar(tp, p.tp_number) &&
+    (
+      (supplierId != null && p.supplier_id === supplierId) ||
+      (partyName && norm(p.supplier_name) === norm(partyName)) ||
+      (scmPartyCode && p.supplier_scm === scmPartyCode)
+    )
+  ) || null;
+}
+
 // ---------- enrichment ----------
 const PENDING_STATUSES = new Set(['missing_data', 'ambiguous', 'size_mismatch']);
 
@@ -119,6 +148,14 @@ function enrichTpPreview({ purchases, suppliers, items, existingPurchases }) {
       supplierId: supplierMatch ? supplierMatch.id : null,
       total: estValue,
     });
+    // Soft warning — TP digits suffix-match an existing purchase for the same
+    // supplier but not exactly (partial entry). Never blocks the import.
+    const similarTp = duplicate ? null : findSimilarTp(existingPurchases || [], {
+      tpNo: p.auto_tp_no,
+      partyName: p.party_name,
+      scmPartyCode: p.scm_party_code,
+      supplierId: supplierMatch ? supplierMatch.id : null,
+    });
     const lines = (p.lines || []).map((l) => {
       const match = matchItem(items, l);
       const candidates = itemNameCandidates(items, l.item_name);
@@ -136,6 +173,9 @@ function enrichTpPreview({ purchases, suppliers, items, existingPurchases }) {
       capture_party_scm: !!(supplierMatch && !supplierMatch.scm_party_code && p.scm_party_code),
       duplicate: duplicate
         ? { purchase_id: duplicate.id, status: duplicate.status, supplier_name: duplicate.supplier_name }
+        : null,
+      similar_tp: similarTp
+        ? { purchase_id: similarTp.id, tp_number: similarTp.tp_number, status: similarTp.status, supplier_name: similarTp.supplier_name }
         : null,
       lines,
       est_value: estValue,
@@ -172,6 +212,8 @@ module.exports = {
   itemNameCandidates,
   classifyLine,
   findDuplicatePurchase,
+  tpDigitsSimilar,
+  findSimilarTp,
   enrichTpPreview,
   PENDING_STATUSES,
 };

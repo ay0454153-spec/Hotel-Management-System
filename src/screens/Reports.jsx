@@ -13,7 +13,7 @@ import { fmtC } from '../components/reports/ReportShell'
 import {
   DailySalesPanel, ItemSalesPanel, PaymentSalesPanel, BillSalesPanel,
   TableSalesPanel, ShiftSalesPanel, LiquorMarginPanel, BrandSalesPanel,
-  InventoryValuePanel, SupplierPurchasePanel, DiscountPanel,
+  InventoryValuePanel, SupplierPurchasePanel, DiscountPanel, DirectPurchasesPanel,
 } from '../components/reports/panels'
 import { CategorySalesPanel } from '../components/reports/CategorySalesPanel'
 import { EodPanel } from '../components/reports/EodPanel'
@@ -33,6 +33,7 @@ const PANELS = {
   invval: InventoryValuePanel,
   supplier: SupplierPurchasePanel,
   discount: DiscountPanel,
+  directpurchases: DirectPurchasesPanel,
 }
 
 // Reports Centre information architecture.
@@ -63,6 +64,7 @@ const GROUPS = [
     { to: '/purchases', icon: ShoppingCart, label: 'Purchase Register', desc: 'All supplier invoices & TP' },
     { key: 'supplier', icon: Users, label: 'Supplier-wise Purchase', desc: 'Purchases grouped by supplier' },
     { to: '/purchases', icon: FileText, label: 'Purchase / TP Details', desc: 'Invoice & transport permit details' },
+    { key: 'directpurchases', icon: ShoppingCart, label: 'Direct Purchases (No TP)', desc: 'Excise-exempt stock added without a Transport Pass' },
   ]},
   { title: 'Customer & Khata', items: [
     { to: '/khata', icon: BookOpen, label: 'Customer Outstanding', desc: 'Pending khata balances' },

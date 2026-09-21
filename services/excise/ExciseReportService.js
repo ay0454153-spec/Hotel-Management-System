@@ -9,8 +9,9 @@
 //    bottle (stock_movements.quantity is already qty*peg_ml/bottle_ml).
 //  - Cancelled bills/purchases vanish entirely (reversal pairs excluded).
 //  - Breakage/uttage ('out' + reason) is separated from sales.
-//  - excise_exempt purchases stay out of receipt/TP buckets but remain in
-//    stock (they merge into opening/closing).
+//  - excise_exempt (direct/no-TP) purchases are fully invisible to excise:
+//    tracked in a separate exempt pool, consumed FIRST by outbound
+//    movements, and excluded from receipts, sales, opening and closing.
 //  - Blank client fields stay blank (Bulk Litres, Corresponding Month, Rem.).
 
 // ---------------------------------------------------------------------------
@@ -263,6 +264,27 @@ function buildExciseDataset(db) {
     byItem.get(m.inventory_item_id).push(m);
   }
 
+  // Exempt-pool pass — exempt (no-TP) stock is tracked separately per item
+  // and consumed FIRST by outbound movements, so excise registers only ever
+  // show excise-tracked stock. m.exempt_out = portion of an 'out' movement
+  // attributed to exempt stock; m.poolAfter = exempt stock on hand after
+  // this movement. A stock_zero_reset adjustment wipes the pool too.
+  for (const movs of byItem.values()) {
+    let pool = 0;
+    for (const m of movs) {
+      if (m.kind === 'receipt' && m.exempt) {
+        pool += m.quantity;
+      } else if (m.kind === 'sale' || m.kind === 'breakage' || m.kind === 'other_out') {
+        const take = Math.min(pool, m.quantity);
+        m.exempt_out = take;
+        pool -= take;
+      } else if (m.kind === 'adjustment' && (m.reason || '').toString().trim().toLowerCase() === 'stock_zero_reset') {
+        pool = 0;
+      }
+      m.poolAfter = pool;
+    }
+  }
+
   // Data-quality warnings (surfaced in UI + reports; never silently fixed)
   const unclassified = items.filter((i) => i.section.key === 'unclassified')
     .map((i) => ({ id: i.id, name: i.name, category: i.category }));
@@ -297,6 +319,22 @@ function closingAt(dataset, item, date) {
   return item.current_stock - netAfter;
 }
 
+// Exempt stock on hand at a date = poolAfter of the last movement <= date.
+function exemptOnHand(dataset, item, date) {
+  const movs = dataset.byItem.get(item.id) || [];
+  let pool = 0;
+  for (const m of movs) {
+    if (m.move_date > date) break;
+    pool = m.poolAfter ?? pool;
+  }
+  return pool;
+}
+
+// Excise-visible closing = physical closing minus exempt stock on hand.
+function exciseClosingAt(dataset, item, date) {
+  return closingAt(dataset, item, date) - exemptOnHand(dataset, item, date);
+}
+
 function bucketsForRange(dataset, item, from, to) {
   const movs = (dataset.byItem.get(item.id) || [])
     .filter((m) => m.move_date >= from && m.move_date <= to);
@@ -317,21 +355,24 @@ function bucketsForRange(dataset, item, from, to) {
         });
       }
     } else if (m.kind === 'sale') {
-      sales += m.quantity;
+      // Only the excise-tracked portion counts — exempt stock is consumed
+      // first, so part or all of this sale may be exempt-sourced.
+      const exciseQty = m.quantity - (m.exempt_out || 0);
+      sales += exciseQty;
       const peg = Number(m.bill_peg_size_ml) || Number(item.bottle_size_ml);
       const cur = pegMap.get(peg) || { peg_size_ml: peg, total_pegs: 0, total_ml: 0 };
-      const qty = Number(m.bill_item_qty) || 0;
+      const qty = (Number(m.bill_item_qty) || 0) * (m.quantity > 0 ? exciseQty / m.quantity : 0);
       cur.total_pegs += qty;
       cur.total_ml += qty * peg;
       pegMap.set(peg, cur);
     } else if (m.kind === 'breakage') {
-      breakage += m.quantity;
+      breakage += m.quantity - (m.exempt_out || 0);
     } else if (m.kind === 'other_out') {
-      otherOut += m.quantity;
+      otherOut += m.quantity - (m.exempt_out || 0);
     }
   }
-  const closing = closingAt(dataset, item, to);
-  const opening = closingAt(dataset, item, dayBefore(from));
+  const closing = exciseClosingAt(dataset, item, to);
+  const opening = exciseClosingAt(dataset, item, dayBefore(from));
   return {
     opening, receipts, sales, breakage, otherOut, exemptIn, closing,
     tps: [...new Set(tps.filter(Boolean))],
@@ -347,7 +388,7 @@ function bucketsForRange(dataset, item, from, to) {
 function hasActivity(b) {
   const nz = (v) => Math.abs(Number(v) || 0) >= 0.0005;
   return nz(b.opening) || nz(b.receipts) || nz(b.sales)
-    || nz(b.breakage) || nz(b.otherOut) || nz(b.exemptIn) || nz(b.closing);
+    || nz(b.breakage) || nz(b.otherOut) || nz(b.closing);
 }
 
 // ---------------------------------------------------------------------------

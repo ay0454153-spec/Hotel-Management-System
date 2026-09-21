@@ -101,6 +101,7 @@ contextBridge.exposeInMainWorld('api', {
     update: (id, data) => ipcRenderer.invoke('inventory:update', id, data),
     delete: (id) => ipcRenderer.invoke('inventory:delete', id),
     adjust: (data) => ipcRenderer.invoke('inventory:adjust', data),
+    zeroAll: (scope, userId) => ipcRenderer.invoke('inventory:zeroAll', scope, userId),
     getMovements: (itemId, limit) => ipcRenderer.invoke('inventory:getMovements', itemId, limit),
     getLowStockCount: () => ipcRenderer.invoke('inventory:getLowStockCount'),
     getCategories: () => ipcRenderer.invoke('inventory:getCategories'),
