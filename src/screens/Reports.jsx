@@ -1,12 +1,15 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   BarChart2, Grid3X3, UtensilsCrossed, Receipt, IndianRupee, Clock,
   Wine, Box, History, ShoppingCart, Users, BookOpen, ChefHat, FileText,
-  ChevronRight, CalendarDays, Percent, Wallet
+  ChevronRight, CalendarDays, Percent, Wallet, ArrowUpRight,
+  AlertTriangle, Landmark
 } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { useT } from '../hooks/useT'
+import { useSettingsStore } from '../store/settingsStore'
+import { fmtC } from '../components/reports/ReportShell'
 import {
   DailySalesPanel, ItemSalesPanel, PaymentSalesPanel, BillSalesPanel,
   TableSalesPanel, ShiftSalesPanel, LiquorMarginPanel, BrandSalesPanel,
@@ -78,24 +81,45 @@ const GROUPS = [
     { key: 'discount', icon: Percent, label: 'Discount Summary', desc: 'Discounts given per day' },
   ]},
   { title: 'Excise / Regulatory', items: [
-    { to: '/excise', state: { tab: 'daily' }, icon: FileText, label: 'Excise Daily Register', desc: 'FLR-1/A daily liquor register' },
-    { to: '/excise', state: { tab: 'monthly' }, icon: FileText, label: 'Excise Monthly Statement', desc: 'Monthly excise statement' },
-    { to: '/excise', state: { tab: 'chatai' }, icon: FileText, label: 'FL-3 Chatai', desc: 'Chatai register for a date range' },
-    { to: '/excise', state: { tab: 'flr4' }, icon: FileText, label: 'FLR-4', desc: 'FLR-4 compliance matrix' },
+    { to: '/excise', state: { tab: 'daily' }, icon: FileText, label: 'Excise Daily Register', desc: 'FLR-1/A daily liquor register', badge: 'FL-3A' },
+    { to: '/excise', state: { tab: 'monthly' }, icon: FileText, label: 'Excise Monthly Statement', desc: 'Monthly excise statement', badge: 'FLR-4' },
+    { to: '/excise', state: { tab: 'chatai' }, icon: FileText, label: 'FL-3 Chatai', desc: 'Chatai register for a date range', badge: 'FL-3' },
+    { to: '/excise', state: { tab: 'flr4' }, icon: FileText, label: 'FLR-4', desc: 'FLR-4 compliance matrix', badge: 'FLR-4' },
   ]},
 ]
 
-function ReportCard({ icon: Icon, label, desc, onClick }) {
+// Group color identity — icon tile + accent bar per section so the hub
+// scans by color, not by reading 30 identical cards.
+const GROUP_COLORS = {
+  'Sales':               { tile: 'bg-amber-50 text-amber-600 group-hover:bg-amber-100',   bar: 'bg-amber-400' },
+  'Liquor':              { tile: 'bg-violet-50 text-violet-600 group-hover:bg-violet-100', bar: 'bg-violet-400' },
+  'Stock':               { tile: 'bg-sky-50 text-sky-600 group-hover:bg-sky-100',         bar: 'bg-sky-400' },
+  'Purchase':            { tile: 'bg-emerald-50 text-emerald-600 group-hover:bg-emerald-100', bar: 'bg-emerald-400' },
+  'Customer & Khata':    { tile: 'bg-rose-50 text-rose-600 group-hover:bg-rose-100',      bar: 'bg-rose-400' },
+  'Operations':          { tile: 'bg-orange-50 text-orange-600 group-hover:bg-orange-100', bar: 'bg-orange-400' },
+  'Financial':           { tile: 'bg-teal-50 text-teal-600 group-hover:bg-teal-100',      bar: 'bg-teal-400' },
+  'Excise / Regulatory': { tile: 'bg-slate-100 text-slate-600 group-hover:bg-slate-200',  bar: 'bg-slate-500' },
+}
+
+function ReportCard({ icon: Icon, label, desc, badge, external, color, onClick }) {
+  const c = color || GROUP_COLORS['Sales']
   return (
     <button
       onClick={onClick}
-      className="bg-white border border-gray-200 rounded-xl p-4 text-left shadow-sm hover:border-amber-300 hover:shadow-md transition-all group"
+      className="bg-white border border-gray-200 rounded-xl p-4 text-left shadow-sm hover:border-amber-300 hover:shadow-md hover:-translate-y-0.5 transition-all group"
     >
       <div className="flex items-start justify-between mb-3">
-        <div className="w-9 h-9 bg-amber-50 rounded-lg flex items-center justify-center group-hover:bg-amber-100 transition-colors">
-          <Icon className="w-4 h-4 text-amber-600" />
+        <div className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${c.tile}`}>
+          <Icon className="w-4 h-4" />
         </div>
-        <ChevronRight className="w-4 h-4 text-gray-300 group-hover:text-amber-500 transition-colors" />
+        <div className="flex items-center gap-1.5">
+          {badge && (
+            <span className="text-[9px] font-extrabold font-mono text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded">{badge}</span>
+          )}
+          {external
+            ? <ArrowUpRight className="w-4 h-4 text-gray-300 group-hover:text-amber-500 transition-colors" />
+            : <ChevronRight className="w-4 h-4 text-gray-300 group-hover:text-amber-500 transition-colors" />}
+        </div>
       </div>
       <div className="text-sm font-bold text-gray-900">{label}</div>
       <div className="text-xs text-gray-500 mt-0.5 leading-snug">{desc}</div>
@@ -103,22 +127,65 @@ function ReportCard({ icon: Icon, label, desc, onClick }) {
   )
 }
 
+// Hero strip — the hub doubles as a mini-dashboard: today's headline
+// numbers + 7-day revenue sparkline, one dashboard IPC call on mount.
+function GlanceStrip({ data, currency }) {
+  const stats = [
+    { icon: IndianRupee, label: "Today's Collection", value: fmtC(data?.todaySales, currency), accent: 'text-amber-300' },
+    { icon: Receipt, label: 'Bills Today', value: data?.todayOrders ?? '—', accent: 'text-sky-300' },
+    { icon: UtensilsCrossed, label: 'Active Tables', value: data?.activeTables ?? '—', accent: 'text-emerald-300' },
+    { icon: AlertTriangle, label: 'Low Stock', value: data?.lowStock ?? '—', accent: data?.lowStock > 0 ? 'text-red-300' : 'text-emerald-300' },
+    { icon: Landmark, label: 'Khata Pending', value: fmtC(data?.khataPending, currency), accent: 'text-rose-300' },
+  ]
+  const week = (data?.weeklyRevenue || []).map(d => Number(d.total) || 0)
+  const max = Math.max(...week, 1)
+  return (
+    <div className="rounded-2xl bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 text-white p-5 shadow-md">
+      <div className="flex items-center justify-between mb-4">
+        <div>
+          <div className="text-sm font-extrabold tracking-wide">Today at a Glance</div>
+          <div className="text-[11px] text-gray-400">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+        </div>
+        {week.length > 0 && (
+          <div className="flex items-end gap-1 h-9" title="Last 7 days revenue">
+            {week.map((v, i) => (
+              <div key={i} className="w-2 rounded-sm bg-amber-400/70" style={{ height: `${Math.max(8, (v / max) * 100)}%` }} />
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
+        {stats.map(s => (
+          <div key={s.label} className="bg-white/5 border border-white/10 rounded-xl px-3 py-2.5">
+            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+              <s.icon className={`w-3 h-3 ${s.accent}`} /> {s.label}
+            </div>
+            <div className="text-lg font-extrabold mt-0.5">{s.value}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export function Reports() {
   const t = useT()
   const navigate = useNavigate()
+  const currency = useSettingsStore(s => s.currency())
   const [activeReport, setActiveReport] = useState(null)
+  const [glance, setGlance] = useState(null)
   const Panel = activeReport ? PANELS[activeReport] : null
+
+  useEffect(() => {
+    let live = true
+    window.api.reports.dashboard()
+      .then(d => { if (live) setGlance(d) })
+      .catch(() => {})
+    return () => { live = false }
+  }, [])
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <style>{`
-        @media print {
-          .sidebar, .topbar, .no-print { display: none !important; }
-          .print-only { display: block !important; }
-          body { font-size: 11px; }
-          .page-break { page-break-before: always; }
-        }
-      `}</style>
       <TopBar title={t('reports.title')} subtitle="Reporting & business insights" />
 
       <div className="flex-1 overflow-y-auto p-6">
@@ -126,24 +193,35 @@ export function Reports() {
           <Panel onBack={() => setActiveReport(null)} />
         ) : (
           <div className="space-y-6">
-            {GROUPS.map(group => (
-              <section key={group.title}>
-                <h3 className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-2.5">{group.title}</h3>
-                <div className="grid grid-cols-4 gap-3">
-                  {group.items.map(item => (
-                    <ReportCard
-                      key={item.label}
-                      icon={item.icon}
-                      label={item.label}
-                      desc={item.desc}
-                      onClick={() => item.key
-                        ? setActiveReport(item.key)
-                        : navigate(item.to, item.state ? { state: item.state } : undefined)}
-                    />
-                  ))}
-                </div>
-              </section>
-            ))}
+            <GlanceStrip data={glance} currency={currency} />
+            {GROUPS.map(group => {
+              const c = GROUP_COLORS[group.title] || GROUP_COLORS['Sales']
+              return (
+                <section key={group.title}>
+                  <div className="flex items-center gap-2 mb-2.5">
+                    <span className={`w-1 h-4 rounded-full ${c.bar}`} />
+                    <h3 className="text-xs font-bold text-gray-600 uppercase tracking-widest">{group.title}</h3>
+                    <span className="text-[10px] font-semibold text-gray-400">{group.items.length}</span>
+                  </div>
+                  <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
+                    {group.items.map(item => (
+                      <ReportCard
+                        key={item.label}
+                        icon={item.icon}
+                        label={item.label}
+                        desc={item.desc}
+                        badge={item.badge}
+                        external={!item.key}
+                        color={c}
+                        onClick={() => item.key
+                          ? setActiveReport(item.key)
+                          : navigate(item.to, item.state ? { state: item.state } : undefined)}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )
+            })}
           </div>
         )}
       </div>

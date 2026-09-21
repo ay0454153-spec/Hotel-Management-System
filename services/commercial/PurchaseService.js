@@ -145,6 +145,87 @@ class PurchaseService extends BaseService {
     });
   }
 
+  // Draft-only full edit: header fields + complete item replacement, atomic.
+  // Confirmed/paid/cancelled are locked — stock already moved (or reversed);
+  // changing them would corrupt store_stock and the movement ledger.
+  updateDraft(purchaseId, data) {
+    return this._inTransaction(() => {
+      const p = this._getPurchase(purchaseId);
+      if (p.status !== 'draft') {
+        throw new CommercialDomainError(
+          'CANNOT_EDIT_NON_DRAFT',
+          `Purchase ${purchaseId} is '${p.status}' and cannot be edited. Only draft purchases may be edited.`,
+          { status: p.status }
+        );
+      }
+      const items = data.items || [];
+      if (items.length === 0) {
+        throw new CommercialDomainError('PURCHASE_NO_ITEMS', `Purchase ${purchaseId} has no items`);
+      }
+      for (const it of items) {
+        this._validateItemQuantity(it);
+        this._validateInventoryItem(it);
+      }
+
+      const subtotal = items.reduce((s, i) => s + (Number(i.total_amount) || 0), 0);
+      const tax_amount = items.reduce((s, i) => s + (Number(i.quantity) || 0) * (Number(i.rate) || 0) * (Number(i.tax_percent) || 0) / 100, 0);
+
+      const exemptCol = this._hasColumn('purchases', 'excise_exempt');
+      const params = [
+        data.supplier_id,
+        data.invoice_number || '',
+        data.tp_number || '',
+        data.tp_date || '',
+        data.invoice_date,
+        data.due_date || '',
+        subtotal,
+        tax_amount,
+        subtotal,
+        data.notes || '',
+        data.manual_tp_no || null,
+        data.received_date || null,
+        data.inward_no || null,
+        data.inward_date || null,
+        data.paid_amount || 0,
+        data.discount_amount || 0,
+        data.tcs_percent || 0,
+        data.extra_charges || 0,
+        data.transporter_name || null,
+        data.transporter_address || null,
+        data.transporter_route || null,
+        data.vehicle_no || null,
+        data.driver_name || null,
+        data.driver_mobile || null,
+        data.driver_license || null,
+        data.transporter_city || null,
+      ];
+      if (exemptCol) params.push(data.excise_exempt ? 1 : 0);
+      params.push(purchaseId);
+      this._exec(
+        `UPDATE purchases SET supplier_id=?, invoice_number=?, tp_number=?, tp_date=?, invoice_date=?, due_date=?,
+          subtotal=?, tax_amount=?, total_amount=?, notes=?,
+          manual_tp_no=?, received_date=?, inward_no=?, inward_date=?, paid_amount=?, discount_amount=?, tcs_percent=?, extra_charges=?,
+          transporter_name=?, transporter_address=?, transporter_route=?, vehicle_no=?, driver_name=?, driver_mobile=?, driver_license=?, transporter_city=?
+          ${exemptCol ? ', excise_exempt=?' : ''} WHERE id=?`,
+        params
+      );
+
+      // Items are replaced wholesale — drafts have no stock movements yet, so
+      // no reversal bookkeeping is needed.
+      this._exec('DELETE FROM purchase_items WHERE purchase_id = ?', [purchaseId]);
+      const iStmt = this.db.prepare(`
+        INSERT INTO purchase_items (purchase_id, inventory_item_id, item_name, quantity, unit, rate, tax_percent, total_amount, tp_no, qty_cases, batch_no, mfg_month, mrp)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const item of items) {
+        iStmt.run([purchaseId, item.inventory_item_id || null, item.item_name, item.quantity, item.unit || 'units', item.rate, item.tax_percent || 0, item.total_amount,
+          item.tp_no || null, item.qty_cases ?? null, item.batch_no || null, item.mfg_month || null, item.mrp ?? null]);
+      }
+      iStmt.free();
+      return { purchaseId, updated: true, itemCount: items.length };
+    });
+  }
+
   // Only draft purchases may be hard-deleted. Confirmed/paid/cancelled preserve accounting history.
   deletePurchase(purchaseId) {
     return this._inTransaction(() => {

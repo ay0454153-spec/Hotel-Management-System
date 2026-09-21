@@ -15,6 +15,9 @@ import { KhataCustomerDetail } from '../components/khata/KhataCustomerDetail'
 import { KhataGroupManager } from '../components/khata/KhataGroupManager'
 import { KhataCustomerModal } from '../components/khata/KhataCustomerModal'
 import { KhataReminderModal } from '../components/khata/KhataReminderModal'
+import { ExportMenu } from '../components/reports/ExportMenu'
+import { reportDoc } from '../utils/reportDoc'
+import { format } from 'date-fns'
 
 const MANAGE_ROLES = ['owner', 'manager']
 
@@ -271,6 +274,35 @@ export function Khata() {
 
   const empty = rows.length === 0
 
+  // Unified export doc — mirrors the filtered outstanding table exactly.
+  const outstandingDoc = reportDoc({
+    title: 'Customer Outstanding (Khata)',
+    subtitle: 'Pending khata balances',
+    meta: [
+      ...(selectedGroupObj ? [['Group', selectedGroupObj.name]] : []),
+      ...(search.trim() ? [['Search', search.trim()]] : []),
+      ['Customers', filteredRows.length],
+      ['Total Outstanding', `${currency}${filteredRows.reduce((s, r) => s + Number(r.total_amount || 0), 0).toLocaleString('en-IN')}`],
+    ],
+    head: [
+      { label: 'Customer' }, { label: 'Phone' }, { label: 'Group' },
+      { label: 'Open Bills', right: true }, { label: 'Outstanding', right: true },
+      { label: 'Oldest Bill' },
+    ],
+    rows: filteredRows.map(r => [
+      r.customer, r.phone || '—', r.group_name || '—',
+      r.bill_count || 0,
+      `${currency}${Number(r.total_amount || 0).toLocaleString('en-IN')}`,
+      r.oldest_bill || '—',
+    ]),
+    foot: [[
+      'Total', '', '',
+      filteredRows.reduce((s, r) => s + (r.bill_count || 0), 0),
+      `${currency}${filteredRows.reduce((s, r) => s + Number(r.total_amount || 0), 0).toLocaleString('en-IN')}`,
+      '',
+    ]],
+  })
+
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <TopBar
@@ -279,6 +311,7 @@ export function Khata() {
         actions={
           <div className="flex items-center gap-2">
             {lastUpdated && <span className="text-xs text-gray-400 mr-1">Updated {lastUpdated.toLocaleTimeString()}</span>}
+            <ExportMenu doc={outstandingDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
             <Button size="sm" variant="secondary" icon={UserPlus} onClick={() => setCustomerModal({ open: true, customer: null })}>Add Customer</Button>
             {canManage && <Button size="sm" variant="secondary" icon={Layers} onClick={() => setGroupManagerOpen(true)}>Groups</Button>}
             <Button size="sm" icon={RefreshCw} onClick={load}>Refresh</Button>

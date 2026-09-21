@@ -1,6 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react'
-import { ReportShell, DateRangeBar, PrintButton, ReportTable, Td, fmtC, defaultRange } from './ReportShell'
+import { ReportShell, DateRangeBar, ReportTable, Td, fmtC, defaultRange } from './ReportShell'
+import { reportDoc, reportDocMulti } from '../../utils/reportDoc'
 import { useSettingsStore } from '../../store/settingsStore'
+import { format, parseISO } from 'date-fns'
+
+const fmtDate = (v) => { try { return format(parseISO(v), 'd MMM yyyy') } catch { return v || '—' } }
 
 // Category-wise Sales — the client's reference report.
 // Summary:  categoryRevenue (category → qty → amount)
@@ -87,13 +91,35 @@ export function CategorySalesPanel({ onBack }) {
 
   const isEmpty = mode === 'summary' ? summaryRows.length === 0 : detailGroups.length === 0
 
+  const meta = [['From', fmtDate(range.start)], ['To', fmtDate(range.end)], ['Mode', mode === 'summary' ? 'Summary' : 'Details']]
+  const doc = mode === 'summary'
+    ? reportDoc({
+        title: 'Category-wise Sales', subtitle: 'Sales grouped by menu category',
+        meta,
+        head: [{ label: 'Category' }, { label: 'Qty', right: true }, { label: 'Amount', right: true }],
+        rows: summaryRows.map((r) => [`${r.icon || ''} ${r.category}`.trim(), r.qty, fmtC(r.revenue, currency)]),
+        foot: [['Grand Total', grandQty, fmtC(grandAmt, currency)]],
+      })
+    : reportDocMulti({
+        title: 'Category-wise Sales — Details', subtitle: 'Item-level sales grouped by category',
+        meta,
+        tables: detailGroups.map((g) => ({
+          head: [{ label: g.category }, { label: 'Qty', right: true }, { label: 'Rate', right: true }, { label: 'Amount', right: true }],
+          rows: g.items.map((it) => [it.item_name, it.qty_sold, fmtC(it.qty_sold ? it.revenue / it.qty_sold : 0, currency), fmtC(it.revenue, currency)]),
+          foot: [[`${g.category} — Subtotal`, g.qty, '', fmtC(g.amount, currency)]],
+        })).concat([{
+          head: [{ label: 'Grand Total' }, { label: '', right: true }],
+          rows: [[`${detailQty} items`, fmtC(detailAmt, currency)]],
+        }]),
+      })
+
   return (
     <ReportShell
       title="Category-wise Sales" description="Sales grouped by menu category — summary or item-level detail"
       onBack={onBack} loading={loading} error={error} isEmpty={isEmpty}
       emptyText="No sales for the selected categories in this range"
       filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
-      actions={<PrintButton />}>
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
 
       {/* Category picker */}
       <div className="mb-4 no-print">

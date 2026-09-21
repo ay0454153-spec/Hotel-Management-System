@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { ChevronLeft, ChevronRight, Share2 } from 'lucide-react'
-import { ReportShell, PrintButton, fmtC } from './ReportShell'
+import { ReportShell, fmtC } from './ReportShell'
+import { reportDocMulti } from '../../utils/reportDoc'
 import { Button } from '../shared/Button'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useToast } from '../Toast'
@@ -57,7 +58,50 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
           <button onClick={() => navigateEodDate(1)} className="p-1.5 hover:bg-gray-100 rounded-lg"><ChevronRight className="w-4 h-4" /></button>
         </div>
       }
-      actions={<><Button variant="secondary" size="sm" icon={Share2} onClick={handleShareText}>Share as Text</Button><PrintButton /></>}>
+      actions={<Button variant="secondary" size="sm" icon={Share2} onClick={handleShareText}>Share as Text</Button>}
+      doc={eodData ? reportDocMulti({
+        title: 'Daily Collection (End of Day)',
+        subtitle: 'Full-day totals, payments, items, tables and shift',
+        meta: [['Date', new Date(eodData.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })]],
+        tables: [
+          {
+            head: [{ label: 'Metric' }, { label: 'Value', right: true }],
+            rows: [
+              ['Total Bills', eodData.totalSales.bill_count],
+              ['Food Sales', fmtC(eodData.totalSales.food_total, currency)],
+              ['Liquor Sales', fmtC(eodData.totalSales.liquor_total, currency)],
+              ['Discount Given', fmtC(eodData.totalSales.total_discount, currency)],
+              ['Grand Total', fmtC(eodData.totalSales.grand_total, currency)],
+              ['Yesterday Total', eodData.yesterdaySales.total > 0 ? fmtC(eodData.yesterdaySales.total, currency) : '—'],
+            ],
+          },
+          {
+            head: [{ label: 'Payment Mode' }, { label: 'Bills', right: true }, { label: 'Amount', right: true }],
+            rows: eodData.paymentBreakdown.map((p) => [p.payment_method, p.count, fmtC(p.total, currency)]),
+          },
+          {
+            head: [{ label: '#' }, { label: 'Top Items' }, { label: 'Qty', right: true }, { label: 'Revenue', right: true }],
+            rows: eodData.topItems.map((it, i) => [i + 1, it.item_name, it.qty, fmtC(it.revenue, currency)]),
+          },
+          {
+            head: [{ label: 'Hour' }, { label: 'Bills', right: true }, { label: 'Sales', right: true }],
+            rows: eodData.hourlyBreakdown.map((h) => [`${h.hour}:00`, h.bill_count, fmtC(h.total, currency)]),
+          },
+          {
+            head: [{ label: 'Table' }, { label: 'Bills', right: true }, { label: 'Total', right: true }],
+            rows: eodData.tablesSummary.map((t) => [`T-${t.table_number}`, t.bill_count, fmtC(t.total, currency)]),
+          },
+          ...(eodData.shiftInfo?.id ? [{
+            head: [{ label: 'Shift' }, { label: 'Detail', right: true }],
+            rows: [
+              ['Opened', `${eodData.shiftInfo.opened_by_name || ''} · ${new Date(eodData.shiftInfo.opening_time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`],
+              ...(eodData.shiftInfo.closing_time ? [['Closed', new Date(eodData.shiftInfo.closing_time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })]] : []),
+              ['Duration', `${Math.round((new Date(eodData.shiftInfo.closing_time || new Date()) - new Date(eodData.shiftInfo.opening_time)) / 3600000)} hours`],
+            ],
+          }] : []),
+        ],
+      }) : null}
+      dateTag={eodDate}>
 
       {eodData && (
         <div className="space-y-5">

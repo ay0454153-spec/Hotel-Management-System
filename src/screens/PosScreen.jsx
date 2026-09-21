@@ -1081,45 +1081,55 @@ export function PosScreen() {
         category_name: item.category_name,
       }]
     })
+
+    // Clear + refocus search so the next item can be typed immediately —
+    // the filtered list collapses instead of lingering after every add.
+    setSearch('')
+    setHighlightedIdx(-1)
+    searchInputRef.current?.focus()
   }, [selectedTable, quickBill, toast, t])
 
-  // Quick Add — ad-hoc bill line. The rate applies to this bill line only;
-  // nothing is written back to the menu master.
-  const [quickAddForm, setQuickAddForm] = useState({ name: '', rate: '' })
-  const quickAddNameRef = useRef(null)
-  const quickAddRateRef = useRef(null)
+  // Custom line — '+ Custom' in the bill header inserts a blank line and
+  // opens inline name edit; rate is set by tapping the price on the line.
+  const [editingNameIdx, setEditingNameIdx] = useState(null)
+  const [editingNameValue, setEditingNameValue] = useState('')
 
-  const handleQuickAdd = () => {
+  const handleAddCustomLine = () => {
     if (!selectedTable && !quickBill) {
       toast.error(t('pos.selectTableFirst'))
       return
     }
-    const name = quickAddForm.name.trim()
-    const rate = parseFloat(quickAddForm.rate)
-    if (!name) {
-      toast.error('Enter item name')
-      quickAddNameRef.current?.focus()
-      return
-    }
-    if (!Number.isFinite(rate) || rate <= 0) {
-      toast.error('Enter a valid rate')
-      quickAddRateRef.current?.focus()
-      return
-    }
     const lineKey = `qa-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-    setLocalCart(prev => [...prev, {
-      menu_item_id: null,
-      line_key: lineKey,
-      item_name: name,
-      quantity: 1,
-      unit_price: rate,
-    }])
+    setLocalCart(prev => {
+      const next = [...prev, {
+        menu_item_id: null,
+        line_key: lineKey,
+        item_name: '',
+        quantity: 1,
+        unit_price: 0,
+      }]
+      setEditingNameIdx(next.length - 1)
+      setEditingNameValue('')
+      return next
+    })
     updateActiveCartTables(prev => new Set([...prev, cartKey]))
     if (!cartsByTable.current[cartKey] || cartsByTable.current[cartKey].length === 0) {
       cartStartTime.current[cartKey] = new Date().toISOString()
     }
-    setQuickAddForm({ name: '', rate: '' })
-    quickAddNameRef.current?.focus()
+  }
+
+  // Commit an inline name edit on a custom line. Empty name removes the
+  // line — no orphan blanks left in the bill.
+  const commitNameEdit = (idx) => {
+    const name = editingNameValue.trim()
+    setLocalCart(prev => {
+      const item = prev[idx]
+      if (!item || !item.line_key) return prev
+      if (!name) return prev.filter((_, n) => n !== idx)
+      return prev.map((i, n) => n === idx ? { ...i, item_name: name } : i)
+    })
+    setEditingNameIdx(null)
+    setEditingNameValue('')
   }
 
   const searchPlaceholder = isLiquorCategoryActive
@@ -2061,11 +2071,6 @@ export function PosScreen() {
                 onSearchChange={setSearch}
                 searchPlaceholder={searchPlaceholder}
                 searchInputRef={searchInputRef}
-                quickAddForm={quickAddForm}
-                onQuickAddFormChange={setQuickAddForm}
-                onQuickAdd={handleQuickAdd}
-                quickAddNameRef={quickAddNameRef}
-                quickAddRateRef={quickAddRateRef}
                 scannerActive={scannerActive}
                 categories={categories}
                 activeCat={activeCat}
@@ -2124,6 +2129,13 @@ export function PosScreen() {
                 onQtyEditChange={setEditingQtyValue}
                 onQtyEditCommit={commitQtyEdit}
                 onQtyEditCancel={() => { setEditingQtyIdx(null); setEditingQtyValue('') }}
+                onAddCustom={handleAddCustomLine}
+                editingNameIdx={editingNameIdx}
+                editingNameValue={editingNameValue}
+                onNameEditStart={(idx, val) => { setEditingRateIdx(null); setEditingRateValue(''); setEditingQtyIdx(null); setEditingQtyValue(''); setEditingNameIdx(idx); setEditingNameValue(val) }}
+                onNameEditChange={setEditingNameValue}
+                onNameEditCommit={commitNameEdit}
+                onNameEditCancel={() => { setEditingNameIdx(null); setEditingNameValue('') }}
                 discountType={discountType}
                 discountValue={discountValue}
                 onDiscountTypeChange={(v) => { setDiscountType(v); setDiscountValue('') }}
@@ -2291,7 +2303,7 @@ export function PosScreen() {
           ) : !splitKhataMode ? (
             /* Split editor — each row is one payment: method + amount. Rows are
                recorded in order on confirm; the bill closes when the splits
-               cover the remaining balance. */}
+               cover the remaining balance. */
             <div className="mt-3">
               <div className="flex items-center justify-between mb-1.5">
                 <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wider">Split Payment</div>

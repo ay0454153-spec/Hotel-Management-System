@@ -30,19 +30,19 @@ function registerInventoryHandlers() {
 
   ipcMain.handle('inventory:add', (_, data) => {
     const db = getDb();
-    const { name, category, current_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, store_stock, counter_stock, excise_class, origin } = data;
+    const { name, category, current_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, store_stock, counter_stock, excise_class, origin, scm_item_code } = data;
     try {
       const finalStoreStock = store_stock || current_stock || 0;
       const finalCounterStock = counter_stock || 0;
       const finalCurrentStock = finalStoreStock + finalCounterStock;
       
       const stmt = db.prepare(`
-        INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, excise_class, origin)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, excise_class, origin, scm_item_code)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       stmt.run([name, category || 'General', finalCurrentStock, finalStoreStock, finalCounterStock, unit || 'units', min_stock_level || 0,
              cost_per_unit || 0, is_liquor ? 1 : 0, bottle_size_ml || 750, commission_type || 'fixed', commission_value || 0,
-             excise_class || null, origin || null]);
+             excise_class || null, origin || null, scm_item_code || null]);
       const id = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       stmt.free();
       saveDb();
@@ -69,14 +69,14 @@ function registerInventoryHandlers() {
       const stmt = db.prepare(`
         UPDATE inventory_items SET name=?, category=?, unit=?, min_stock_level=?,
           cost_per_unit=?, is_liquor=?, bottle_size_ml=?, commission_type=?, commission_value=?,
-          excise_class=?, origin=?,
+          excise_class=?, origin=?, scm_item_code=?,
           store_stock=?, counter_stock=?, current_stock=?, updated_at=datetime('now','localtime')
         WHERE id=?
       `);
       stmt.run([data.name, data.category, data.unit, data.min_stock_level,
              data.cost_per_unit || 0, data.is_liquor ? 1 : 0, data.bottle_size_ml || 750,
              data.commission_type || 'fixed', data.commission_value || 0,
-             data.excise_class || null, data.origin || null,
+             data.excise_class || null, data.origin || null, data.scm_item_code || null,
              storeStock || 0, counterStock || 0, finalCurrentStock, id]);
       stmt.free();
       saveDb();

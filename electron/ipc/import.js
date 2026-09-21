@@ -5,6 +5,8 @@
 const { ipcMain, dialog } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { parseTpFile, groupIntoPurchases } = require('../utils/tpParser');
+const { enrichTpPreview } = require('../utils/tpPreview');
+const { commitTpPurchases } = require('../utils/tpCommit');
 const { parseRawMaterialFile, parseRecipeFile } = require('../utils/clientImportParser');
 
 const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -75,134 +77,37 @@ function registerImportHandlers() {
   });
 
   // ---- TP preview ----
+  // Read-only: parse -> group -> enrich (match, classify, dup pre-check,
+  // estimates). Nothing is written; unresolved rows are surfaced for the
+  // fix-pending workflow in the review UI.
   ipcMain.handle('import:previewTP', (_, filePath) => {
     const db = getDb();
     try {
       const parsed = parseTpFile(filePath);
       const grouped = groupIntoPurchases(parsed);
-      const purchases = grouped.purchases.map((p) => {
-        const supplier = matchSupplier(db, p);
-        const lines = p.lines.map((l) => ({
-          ...l,
-          match: matchInventoryByCodeOrName(db, l),
-        }));
-        return {
-          ...p,
-          supplier_match: supplier,
-          lines,
-          unmatched_lines: lines.filter(l => !l.match).length,
-        };
-      });
-      return {
-        success: true,
-        licensee: grouped.licensee,
-        purchases,
-        total_purchases: purchases.length,
-        total_lines: purchases.reduce((s, p) => s + p.lines.length, 0),
-        unmatched_lines: purchases.reduce((s, p) => s + p.unmatched_lines, 0),
-        unmatched_suppliers: purchases.filter(p => !p.supplier_match).length,
-      };
+      const suppliers = allRows(db, 'SELECT id, name, scm_party_code, district FROM suppliers');
+      const items = allRows(db, 'SELECT id, name, scm_item_code, bottle_size_ml, case_size, mrp, category, is_liquor, store_stock, counter_stock FROM inventory_items');
+      const existingPurchases = allRows(db,
+        `SELECT p.id, p.status, p.tp_number, p.tp_date, p.supplier_id, p.total_amount, p.notes,
+                s.name AS supplier_name, s.scm_party_code AS supplier_scm
+         FROM purchases p LEFT JOIN suppliers s ON s.id = p.supplier_id`);
+      const enriched = enrichTpPreview({ purchases: grouped.purchases, suppliers, items, existingPurchases });
+      return { success: true, licensee: grouped.licensee, ...enriched };
     } catch (e) {
       return { success: false, error: e.message };
     }
   });
 
   // ---- TP commit: create draft purchase(s) ----
-  // payload: { purchases: [{...preview purchase, supplier_id, lines:[{...,
-  //   inventory_item_id, create_new}]}] }
+  // payload: { purchases: [{...preview purchase, skip?, supplier_id,
+  //   create_supplier, lines:[{..., skip?, inventory_item_id, create_new}]}] }
+  // Transaction body lives in utils/tpCommit.js (testable without Electron).
   ipcMain.handle('import:commitTP', (_, payload) => {
     const db = getDb();
     try {
-      const created = [];
-      const duplicates = [];
-      db.run('BEGIN');
-      try {
-        for (const p of payload.purchases || []) {
-          let supplierId = p.supplier_id || p.supplier_match?.id || null;
-          // create supplier if requested
-          if (!supplierId && p.create_supplier && p.party_name) {
-            db.run(
-              'INSERT INTO suppliers (name, scm_party_code, district) VALUES (?, ?, ?)',
-              [p.party_name, p.scm_party_code || null, p.district || null]
-            );
-            supplierId = oneRow(db, 'SELECT last_insert_rowid() as id').id;
-          }
-
-          const total = (p.lines || []).reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.rate) || Number(l.mrp) || 0), 0);
-
-          // Duplicate protection — same supplier + TP number + TP date already
-          // imported. Never relies on TP number alone (false collisions); when
-          // TP number is absent, falls back to a supplier+date+total fingerprint.
-          const tpNo = (p.auto_tp_no || '').trim();
-          let existing = null;
-          if (tpNo) {
-            existing = oneRow(db,
-              `SELECT id, status, tp_number, tp_date, supplier_id FROM purchases
-               WHERE tp_number = ? AND tp_date = ? AND supplier_id IS ?`,
-              [tpNo, p.tp_date || '', supplierId]);
-          } else {
-            existing = oneRow(db,
-              `SELECT id, status, tp_number, tp_date, supplier_id FROM purchases
-               WHERE supplier_id IS ? AND tp_date = ? AND total_amount = ? AND notes LIKE 'TP import%'`,
-              [supplierId, p.tp_date || '', total]);
-          }
-          if (existing) {
-            duplicates.push({
-              auto_tp_no: tpNo, tp_date: p.tp_date || '', party_name: p.party_name || '',
-              existing_purchase_id: existing.id, existing_status: existing.status,
-            });
-            continue; // do NOT create another draft
-          }
-
-          db.run(
-            `INSERT INTO purchases (supplier_id, invoice_number, tp_number, tp_date, invoice_date, due_date,
-               subtotal, tax_amount, total_amount, status, notes, created_by,
-               manual_tp_no, received_date, inward_no, inward_date, paid_amount, discount_amount, tcs_percent, extra_charges,
-               transporter_name, transporter_address, transporter_route, vehicle_no, driver_name, driver_mobile, driver_license, transporter_city)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [
-              supplierId, p.auto_tp_no || '', p.auto_tp_no || '', p.tp_date || '', p.tp_date || '', '',
-              total, 0, total, `TP import ${p.auto_tp_no || ''}`, p.created_by || null,
-              p.manual_tp_no || null, p.received_date || null, null, null,
-              p.transporter_name || null, p.transporter_address || null, p.transporter_route || null,
-              p.vehicle_no || null, p.driver_name || null, p.driver_mobile || null,
-              p.driver_license || null, p.transporter_city || null,
-            ]
-          );
-          const purchaseId = oneRow(db, 'SELECT last_insert_rowid() as id').id;
-
-          for (const l of p.lines || []) {
-            let itemId = l.inventory_item_id || l.match?.id || null;
-            if (!itemId && l.create_new && l.item_name) {
-              db.run(
-                `INSERT INTO inventory_items (name, category, unit, is_liquor, bottle_size_ml, case_size, mrp, abv_percent, scm_item_code)
-                 VALUES (?, 'Liquor', 'bottles', 1, ?, ?, ?, ?, ?)`,
-                [l.item_name, l.bottle_size_ml || null, l.case_size || null, l.mrp || null, l.abv_percent || null, l.scm_item_code || null]
-              );
-              itemId = oneRow(db, 'SELECT last_insert_rowid() as id').id;
-            }
-            db.run(
-              `INSERT INTO purchase_items (purchase_id, inventory_item_id, item_name, quantity, unit, rate, tax_percent, total_amount,
-                 tp_no, qty_cases, batch_no, mfg_month, mrp)
-               VALUES (?, ?, ?, ?, 'bottles', ?, 0, ?, ?, ?, ?, ?, ?)`,
-              [
-                purchaseId, itemId, l.item_name, Number(l.quantity) || 0,
-                Number(l.rate) || Number(l.mrp) || 0,
-                (Number(l.quantity) || 0) * (Number(l.rate) || Number(l.mrp) || 0),
-                l.tp_no || p.auto_tp_no || null, l.qty_cases || null,
-                l.batch_no || null, l.mfg_month || null, l.mrp || null,
-              ]
-            );
-          }
-          created.push({ purchase_id: purchaseId, auto_tp_no: p.auto_tp_no, lines: (p.lines || []).length });
-        }
-        db.run('COMMIT');
-      } catch (e) {
-        db.run('ROLLBACK');
-        throw e;
-      }
+      const result = commitTpPurchases(db, payload);
       saveDb();
-      return { success: true, created, duplicates };
+      return { success: true, ...result };
     } catch (e) {
       return { success: false, error: e.message };
     }

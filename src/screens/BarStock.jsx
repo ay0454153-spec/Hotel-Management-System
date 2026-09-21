@@ -10,6 +10,17 @@ import { useToast } from '../components/Toast'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
+import { ExportMenu } from '../components/reports/ExportMenu'
+import { reportDoc } from '../utils/reportDoc'
+import { format } from 'date-fns'
+
+function healthText(item) {
+  if (item.store_stock < 0 || item.counter_stock < 0) return 'Negative'
+  if (item.current_stock <= 0) return 'Out of Stock'
+  if (item.current_stock <= item.min_stock_level) return 'Critical'
+  if (item.current_stock <= item.min_stock_level * 1.5) return 'Low Stock'
+  return 'In Stock'
+}
 
 function HealthBadge({ item }) {
   if (item.store_stock < 0 || item.counter_stock < 0) return <Badge variant="red">Negative</Badge>
@@ -46,8 +57,21 @@ export function BarStock() {
   const [movementsLoading, setMovementsLoading] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', quantity: '', notes: '', supplier: '', invoice: '' })
-  const emptyForm = { name: '', category: 'Whisky', current_stock: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '' }
+  const emptyForm = { name: '', category: 'Whisky', current_stock: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '' }
   const [form, setForm] = useState(emptyForm)
+
+  // Category -> suggested excise classification (mirrors backfill mapping).
+  // Applied on category change; user can still override via the selects.
+  const EXCISE_SUGGEST = {
+    'Whisky': { excise_class: 'spirits', origin: 'im' }, 'Vodka': { excise_class: 'spirits', origin: 'im' },
+    'Rum': { excise_class: 'spirits', origin: 'im' }, 'Gin': { excise_class: 'spirits', origin: 'im' },
+    'Brandy': { excise_class: 'spirits', origin: 'im' }, 'Scotch': { excise_class: 'spirits', origin: 'imp' },
+    'Breezer': { excise_class: 'mild', origin: 'im' }, 'Liquor': { excise_class: 'spirits', origin: 'imp' },
+    'Wines': { excise_class: 'wine', origin: 'im' }, 'Wine': { excise_class: 'wine', origin: 'im' },
+    'Strong Beer': { excise_class: 'fermented', origin: 'im' }, 'Beer': { excise_class: 'fermented', origin: 'im' },
+    'Mild Beer': { excise_class: 'mild', origin: 'im' },
+  }
+  const onCategoryChange = (v) => setForm(f => ({ ...f, category: v, ...(EXCISE_SUGGEST[v] || {}) }))
   const [lastUpdated, setLastUpdated] = useState(Date.now())
 
   const load = useCallback(async ({ showSpinner = false } = {}) => {
@@ -152,7 +176,8 @@ export function BarStock() {
       commission_type: item.commission_type || 'fixed',
       commission_value: String(item.commission_value || ''),
       excise_class: item.excise_class || '',
-      origin: item.origin || ''
+      origin: item.origin || '',
+      scm_item_code: item.scm_item_code || ''
     });
     setShowAdd(true)
   }
@@ -234,6 +259,58 @@ export function BarStock() {
     return filter === 'all' || (filter === 'low' ? i.current_stock <= i.min_stock_level : filter === 'counterLow' ? i.counter_stock <= i.min_stock_level : i.category === filter)
   })
 
+  // Unified export doc — mirrors the on-screen filtered table exactly.
+  const filterLabel = filter === 'all' ? 'All Liquor' : filter === 'low' ? 'Low Stock' : filter === 'counterLow' ? 'Low at Counter' : filter
+  const stockDoc = reportDoc({
+    title: 'Bar Stock',
+    subtitle: 'Liquor store & counter stock',
+    meta: [
+      ['Filter', filterLabel],
+      ...(search.trim() ? [['Search', search.trim()]] : []),
+      ['Items', filteredItems.length],
+      ['Est. Value', `${currency}${totalValue.toFixed(2)}`],
+    ],
+    head: [
+      { label: 'Brand' }, { label: 'Category' }, { label: 'Size', right: true },
+      { label: 'Store', right: true }, { label: 'Counter', right: true },
+      { label: 'Total', right: true }, { label: 'Min', right: true }, { label: 'Health' },
+    ],
+    rows: filteredItems.map(i => [
+      i.name, i.category, `${i.bottle_size_ml}ml`,
+      Number(i.store_stock).toFixed(2), Number(i.counter_stock).toFixed(2),
+      Number(i.current_stock).toFixed(2), i.min_stock_level, healthText(i),
+    ]),
+    foot: [[
+      'Total', '', '',
+      filteredItems.reduce((s, i) => s + (i.store_stock || 0), 0).toFixed(2),
+      filteredItems.reduce((s, i) => s + (i.counter_stock || 0), 0).toFixed(2),
+      filteredItems.reduce((s, i) => s + (i.current_stock || 0), 0).toFixed(2),
+      '', '',
+    ]],
+  })
+
+  // Per-item movement audit doc — built only while the modal is open.
+  const movementsDoc = showMovements ? reportDoc({
+    title: `Stock Movement — ${showMovements.name}`,
+    subtitle: 'Per-item stock audit log',
+    meta: [
+      ['Item', showMovements.name],
+      ['Category', showMovements.category || '—'],
+      ['Entries', movements.length],
+    ],
+    head: [
+      { label: 'Type' }, { label: 'Qty', right: true }, { label: 'Notes' },
+      { label: 'Date' }, { label: 'By' },
+    ],
+    rows: movements.map(m => [
+      (m.movement_type || m.type || '').replace(/_/g, ' '),
+      `${['in', 'return_to_store', 'purchase'].includes(m.movement_type) ? '+' : '-'}${Math.abs(Number(m.quantity) || 0)}`,
+      m.notes || '—',
+      m.created_at ? String(m.created_at).slice(0, 16) : '—',
+      m.created_by_name || '—',
+    ]),
+  }) : null
+
   // Arrow-key nav — ↑/↓ move the highlighted row, Enter opens edit.
   // Skipped while typing in a field or when a modal is open.
   const [highlightedIdx, setHighlightedIdx] = useState(-1)
@@ -264,6 +341,7 @@ export function BarStock() {
                 {Math.floor((Date.now() - lastUpdated) / 1000)}s ago
               </span>
             </div>
+            <ExportMenu doc={stockDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
             <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => load()}>Refresh</Button>
             <Button size="sm" icon={Plus} onClick={() => { setEditItem(null); setShowAdd(true) }}>Add Item</Button>
           </div>
@@ -450,7 +528,7 @@ export function BarStock() {
       >
         <div className="grid grid-cols-2 gap-4">
           <div className="col-span-2"><Input label="Brand Name *" placeholder="e.g., Johnnie Walker Black Label" value={form.name} onChange={e => setForm(f=>({...f,name:e.target.value}))} /></div>
-          <Input label="Category" placeholder="e.g., Whisky" value={form.category} onChange={e => setForm(f=>({...f,category:e.target.value}))} />
+          <Input label="Category" placeholder="e.g., Whisky" value={form.category} onChange={e => onCategoryChange(e.target.value)} />
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Bottle Size (ml) *</label>
             <div className="flex gap-2 mb-2 flex-wrap">
@@ -516,7 +594,7 @@ export function BarStock() {
             </div>
           )}
           <Select label="Excise Class (FLR-4)" value={form.excise_class || ''} onChange={e => setForm(f=>({...f,excise_class:e.target.value}))}>
-            <option value="">— Auto (from category) —</option>
+            <option value="">— Select (auto-fills from category) —</option>
             <option value="spirits">Spirits</option>
             <option value="wine">Wine</option>
             <option value="fermented">Fermented (Beer)</option>
@@ -528,6 +606,7 @@ export function BarStock() {
             <option value="im">Indian Made (IM)</option>
             <option value="imp">Imported (Imp)</option>
           </Select>
+          <Input label="SCM Item Code" placeholder="e.g., SCMLS0019503" value={form.scm_item_code || ''} onChange={e => setForm(f=>({...f,scm_item_code:e.target.value}))} />
           <div className="flex flex-col gap-1.5">
             <label className="text-sm font-semibold text-gray-700">Liquor Item</label>
             <label className="flex items-center gap-2 cursor-pointer mt-1">
@@ -730,6 +809,10 @@ export function BarStock() {
           ) : movements.length === 0 ? (
             <div className="text-center text-gray-400 text-sm py-8">No stock movements recorded</div>
           ) : (
+            <>
+            <div className="flex justify-end mb-2">
+              <ExportMenu doc={movementsDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
+            </div>
             <div className="max-h-96 overflow-y-auto divide-y divide-gray-100">
               {movements.map((m, i) => (
                 <div key={m.id || i} className="flex items-center justify-between py-2 text-xs">
@@ -744,6 +827,7 @@ export function BarStock() {
                 </div>
               ))}
             </div>
+            </>
           )}
         </Modal>
       )}

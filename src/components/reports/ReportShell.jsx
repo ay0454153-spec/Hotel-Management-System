@@ -1,6 +1,7 @@
 import React from 'react'
 import { ArrowLeft, Printer, Download } from 'lucide-react'
 import { Button } from '../shared/Button'
+import { ExportMenu } from './ExportMenu'
 import { format, startOfMonth } from 'date-fns'
 
 export const fmtC = (v, sym = '₹') => `${sym}${Number(v || 0).toLocaleString('en-IN')}`
@@ -47,7 +48,7 @@ export function CsvButton({ onClick, label = 'Export CSV' }) {
 // Shared report chrome: back link, title, filters, actions, and
 // loading / empty / error states. Panels render their table as children.
 export function ReportShell({
-  title, description, onBack, filters, actions,
+  title, description, onBack, filters, actions, doc, dateTag, stats,
   loading, error, isEmpty, emptyText = 'No data for this selection', children,
 }) {
   return (
@@ -59,7 +60,12 @@ export function ReportShell({
         >
           <ArrowLeft className="w-4 h-4" /> All Reports
         </button>
-        {actions && <div className="flex items-center gap-2">{actions}</div>}
+        {(actions || doc) && (
+          <div className="flex items-center gap-2">
+            {actions}
+            {doc && <ExportMenu doc={doc} dateTag={dateTag} disabled={isEmpty} />}
+          </div>
+        )}
       </div>
 
       <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm">
@@ -70,6 +76,17 @@ export function ReportShell({
           </div>
           {filters}
         </div>
+
+        {!loading && !error && !isEmpty && stats?.length > 0 && (
+          <div className="flex flex-wrap gap-2 mb-4">
+            {stats.map(s => (
+              <div key={s.label} className="px-3 py-1.5 bg-gray-50 border border-gray-200 rounded-lg min-w-[90px]">
+                <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">{s.label}</div>
+                <div className={`text-sm font-bold ${s.tone === 'good' ? 'text-emerald-600' : s.tone === 'bad' ? 'text-red-600' : 'text-gray-900'}`}>{s.value}</div>
+              </div>
+            ))}
+          </div>
+        )}
 
         {loading ? (
           <div className="flex items-center justify-center h-48">

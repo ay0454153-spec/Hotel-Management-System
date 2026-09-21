@@ -3,6 +3,11 @@ const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { PurchaseService } = require('../../services/commercial/PurchaseService');
 
+function hasExciseExemptCol(db) {
+  const cols = db.exec('PRAGMA table_info(purchases)');
+  return !!(cols[0] && cols[0].values.some(r => r[1] === 'excise_exempt'));
+}
+
 function registerPurchasesHandlers() {
   // Suppliers
   ipcMain.handle('purchases:getSuppliers', () => {
@@ -34,7 +39,8 @@ function registerPurchasesHandlers() {
   ipcMain.handle('purchases:getAll', () => {
     const db = getDb();
     const stmt = db.prepare(`
-      SELECT p.*, s.name as supplier_name
+      SELECT p.*, s.name as supplier_name,
+        (SELECT COUNT(*) FROM purchase_items pi WHERE pi.purchase_id = p.id) as item_count
       FROM purchases p
       LEFT JOIN suppliers s ON p.supplier_id=s.id
       ORDER BY p.created_at DESC
@@ -45,6 +51,29 @@ function registerPurchasesHandlers() {
     }
     stmt.free();
     return purchases;
+  });
+
+  // Last purchase rate per inventory item — informational display only
+  // (Phase B §8.5). Latest non-cancelled purchase line wins; no averaging,
+  // no valuation. Returns { [inventory_item_id]: { rate, date, supplier_id } }.
+  ipcMain.handle('purchases:lastRates', () => {
+    const db = getDb();
+    const stmt = db.prepare(`
+      SELECT pi.inventory_item_id, pi.rate, p.invoice_date, p.supplier_id
+      FROM purchase_items pi
+      JOIN purchases p ON p.id = pi.purchase_id
+      WHERE pi.inventory_item_id IS NOT NULL AND p.status != 'cancelled'
+      ORDER BY p.invoice_date DESC, p.id DESC, pi.id DESC
+    `);
+    const rates = {};
+    while (stmt.step()) {
+      const r = stmt.getAsObject();
+      if (rates[r.inventory_item_id] === undefined) {
+        rates[r.inventory_item_id] = { rate: r.rate, date: r.invoice_date, supplier_id: r.supplier_id };
+      }
+    }
+    stmt.free();
+    return rates;
   });
 
   ipcMain.handle('purchases:getById', (_, id) => {
@@ -110,13 +139,23 @@ function registerPurchasesHandlers() {
       db.run('BEGIN');
       db._inTx = true;
       try {
-        const pStmt = db.prepare(`
-          INSERT INTO purchases (supplier_id, invoice_number, tp_number, tp_date, invoice_date, due_date, subtotal, tax_amount, total_amount, status, notes, created_by,
-            manual_tp_no, received_date, inward_no, inward_date, paid_amount, discount_amount, tcs_percent, extra_charges,
-            transporter_name, transporter_address, transporter_route, vehicle_no, driver_name, driver_mobile, driver_license, transporter_city)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `);
-        pStmt.run([
+        // excise_exempt: direct (no-TP) purchases update stock but stay out of
+        // the excise register. Column-guarded so pre-v28 DBs still work.
+        const exemptCol = hasExciseExemptCol(db);
+        const pStmt = exemptCol
+          ? db.prepare(`
+            INSERT INTO purchases (supplier_id, invoice_number, tp_number, tp_date, invoice_date, due_date, subtotal, tax_amount, total_amount, status, notes, created_by,
+              manual_tp_no, received_date, inward_no, inward_date, paid_amount, discount_amount, tcs_percent, extra_charges,
+              transporter_name, transporter_address, transporter_route, vehicle_no, driver_name, driver_mobile, driver_license, transporter_city, excise_exempt)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `)
+          : db.prepare(`
+            INSERT INTO purchases (supplier_id, invoice_number, tp_number, tp_date, invoice_date, due_date, subtotal, tax_amount, total_amount, status, notes, created_by,
+              manual_tp_no, received_date, inward_no, inward_date, paid_amount, discount_amount, tcs_percent, extra_charges,
+              transporter_name, transporter_address, transporter_route, vehicle_no, driver_name, driver_mobile, driver_license, transporter_city)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `);
+        const pParams = [
           supplier_id,
           invoice_number || '',
           tp_number || '',
@@ -145,7 +184,9 @@ function registerPurchasesHandlers() {
           driver_mobile || null,
           driver_license || null,
           transporter_city || null,
-        ]);
+        ];
+        if (exemptCol) pParams.push(data.excise_exempt ? 1 : 0);
+        pStmt.run(pParams);
         purchaseId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
         pStmt.free();
 
@@ -177,6 +218,19 @@ function registerPurchasesHandlers() {
 
       saveDb();
       return { success: true, id: purchaseId };
+    } catch (e) { return { success: false, error: e.message, code: e.code }; }
+  });
+
+  // Full edit of a DRAFT purchase — header fields + complete item
+  // replacement, atomic via PurchaseService.updateDraft. Non-draft bills
+  // are rejected by the service (stock already moved or reversed).
+  ipcMain.handle('purchases:update', (_, id, data) => {
+    const db = getDb();
+    const purchaseService = new PurchaseService(db);
+    try {
+      purchaseService.updateDraft(id, data || {});
+      saveDb();
+      return { success: true };
     } catch (e) { return { success: false, error: e.message, code: e.code }; }
   });
 
@@ -225,7 +279,12 @@ function registerPurchasesHandlers() {
   ipcMain.handle('purchases:updateTp', (_, id, tpNumber, tpDate) => {
     const db = getDb();
     try {
-      const stmt = db.prepare('UPDATE purchases SET tp_number=?, tp_date=? WHERE id=?');
+      // Supplying a real TP on a direct (excise-exempt) purchase clears the
+      // flag — the receipt then appears in excise on its original date.
+      const exemptCol = hasExciseExemptCol(db);
+      const stmt = exemptCol && (tpNumber || '').trim()
+        ? db.prepare('UPDATE purchases SET tp_number=?, tp_date=?, excise_exempt=0 WHERE id=?')
+        : db.prepare('UPDATE purchases SET tp_number=?, tp_date=? WHERE id=?');
       stmt.run([tpNumber || '', tpDate || '', id]);
       stmt.free();
       saveDb();

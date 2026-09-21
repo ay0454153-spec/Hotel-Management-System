@@ -10,7 +10,9 @@ import { FilterChips } from '../components/shared/FilterChips'
 import { useToast } from '../components/Toast'
 import { useAuthStore } from '../store/authStore'
 import { useT } from '../hooks/useT'
-import { formatDistanceToNow, parseISO } from 'date-fns'
+import { ExportMenu } from '../components/reports/ExportMenu'
+import { reportDoc } from '../utils/reportDoc'
+import { format, formatDistanceToNow, parseISO } from 'date-fns'
 
 function fmtPrice(n, sym = '₹') { return `${sym}${Number(n || 0).toFixed(2)}` }
 
@@ -250,6 +252,40 @@ export function ServiceBoard() {
   }, [filteredHistory])
   const multiDay = dateFrom !== dateTo
 
+  // Unified export doc — mirrors the filtered history list exactly.
+  const historyDoc = reportDoc({
+    title: 'Kitchen & Bar History',
+    subtitle: 'Paid bills with item details',
+    landscape: true,
+    meta: [
+      ['Period', dateFrom === dateTo ? dateFrom : `${dateFrom} to ${dateTo}`],
+      ...(kindFilter !== 'all' ? [['Items', kindFilter]] : []),
+      ...(payFilter !== 'all' ? [['Payment', payFilter.toUpperCase()]] : []),
+      ...(search.trim() ? [['Search', search.trim()]] : []),
+      ['Bills', filteredHistory.length],
+      ['Total', fmtPrice(filteredHistory.reduce((s, b) => s + Number(b.grand_total), 0))],
+    ],
+    head: [
+      { label: 'Bill #' }, { label: 'Source' }, { label: 'Customer' },
+      { label: 'Items' }, { label: 'Payment' },
+      { label: 'Total', right: true }, { label: 'Paid At' },
+    ],
+    rows: filteredHistory.map(b => [
+      b.bill_number,
+      b.table_number || (b.order_type === 'delivery' ? 'Delivery' : b.order_type === 'takeaway' ? 'Takeaway' : 'Quick'),
+      b.khata_customer_name || '—',
+      (b.items || []).map(i => `${i.item_name} ×${i.quantity}`).join(', '),
+      b.payment_method || '—',
+      fmtPrice(b.grand_total),
+      b.paid_at ? String(b.paid_at).slice(0, 16) : '—',
+    ]),
+    foot: [[
+      'Total', '', '', '', '',
+      fmtPrice(filteredHistory.reduce((s, b) => s + Number(b.grand_total), 0)),
+      '',
+    ]],
+  })
+
   // Full bill details — richer than the summary card (tax, discount, customer, payments)
   const openBillDetails = async (billId) => {
     setViewBillLoading(true); setViewBill({ id: billId })
@@ -394,8 +430,11 @@ export function ServiceBoard() {
           <div className="text-[13px] font-bold text-gray-700">
             {filteredHistory.length} {filteredHistory.length === 1 ? 'bill' : 'bills'}{payFilter !== 'all' ? ` (${payFilter.toUpperCase()})` : ''}
           </div>
-          <div className="text-base font-extrabold text-gray-900 tabular-nums">
-            {fmtPrice(filteredHistory.reduce((s, b) => s + Number(b.grand_total), 0))}
+          <div className="flex items-center gap-3">
+            <ExportMenu doc={historyDoc} dateTag={dateFrom === dateTo ? dateFrom : `${dateFrom}_to_${dateTo}`} />
+            <div className="text-base font-extrabold text-gray-900 tabular-nums">
+              {fmtPrice(filteredHistory.reduce((s, b) => s + Number(b.grand_total), 0))}
+            </div>
           </div>
         </div>
       )}

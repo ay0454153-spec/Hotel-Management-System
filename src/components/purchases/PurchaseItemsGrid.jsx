@@ -1,86 +1,330 @@
-import React from 'react'
-import { Pencil, Trash2 } from 'lucide-react'
-import { SectionHead } from './SectionHead'
-import { IconButton } from '../shared/Button'
+import React, { useState, useRef, useEffect } from 'react'
+import { Pencil, Trash2, Check, X, Wine, UtensilsCrossed, Package, ShoppingCart, Lock, Copy } from 'lucide-react'
 
-// ADDED ITEMS — committed purchase lines, read-only with edit/remove.
-// Liquor metadata renders as a compact sub-line under the item name so the
-// table stays narrow. Column widths prioritize Item / Qty / Rate / Total.
-export function PurchaseItemsGrid({ lines, onEdit, onRemove, currency, t }) {
+// BILL ITEMS — the client's purchase mini-grid, redesigned for glanceability.
+// Columns: # | Product | Brand/Size | Qty | Purchase | Menu | Total | TP | Stock | Excise | Actions
+//
+// Status semantics (frontend display only — backend unchanged):
+//   Stock  READY  = inventory-linked draft line (posts to store on confirm)
+//          POSTED = confirmed purchase (only when `posted` prop is true)
+//          N/A    = custom/unlinked line
+//   Excise READY  = liquor + linked + TP + not exempt
+//          POSTED = confirmed (posted prop)
+//          ATTENTION = liquor + linked + no TP + not exempt (blocked)
+//          N/A    = kitchen / exempt / custom
+// A draft NEVER shows POSTED.
+//
+// Inline edit covers Qty / Purchase rate / TP only (frontend line state).
+// Menu price is display-only. No backend payload or logic is altered.
+export function PurchaseItemsGrid({
+  lines, onUpdateLine, onRemove, onClearAll, onDuplicate,
+  exciseExempt, hasHeaderTp, currency, t, posted = false,
+}) {
+  const [selIdx, setSelIdx] = useState(-1)
+  const [editIdx, setEditIdx] = useState(-1)
+  const [draft, setDraft] = useState({ quantity: '', rate: '', tp_no: '' })
+  const tableRef = useRef(null)
+
+  // Keep selection/edit in range when lines change.
+  useEffect(() => {
+    if (selIdx >= lines.length) setSelIdx(lines.length - 1)
+    if (editIdx >= lines.length) setEditIdx(-1)
+  }, [lines.length]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const totalQty = lines.reduce((s, l) => s + (parseFloat(l.quantity) || 0), 0)
+  const billTotal = lines.reduce((s, l) => s + (l.total_amount || 0), 0)
+  const stockLinked = lines.filter(l => !!l.inventory_item_id).length
+  const liquorLinked = lines.filter(l => l.stock_type === 'bar' && !!l.inventory_item_id).length
+  const exciseReady = lines.filter(l =>
+    l.stock_type === 'bar' && !!l.inventory_item_id && (l.tp_no || hasHeaderTp) && !exciseExempt
+  ).length
+
+  const startEdit = (i) => {
+    const l = lines[i]
+    setDraft({ quantity: String(l.quantity ?? ''), rate: String(l.rate ?? ''), tp_no: l.tp_no || '' })
+    setEditIdx(i)
+    setSelIdx(i)
+  }
+  const cancelEdit = () => setEditIdx(-1)
+  const saveEdit = (i) => {
+    const q = parseFloat(draft.quantity)
+    const r = parseFloat(draft.rate)
+    if (!(q > 0) || !(r >= 0)) return // invalid — stay in edit
+    onUpdateLine(i, { quantity: draft.quantity, rate: draft.rate, tp_no: draft.tp_no })
+    setEditIdx(-1)
+  }
+
+  // Keyboard: arrows navigate a focused/selected row; Enter edits; Esc exits.
+  // Only active when the table body has focus — never traps the composer.
+  const onRowKey = (e, i) => {
+    if (editIdx === i) {
+      if (e.key === 'Escape') { e.preventDefault(); cancelEdit() }
+      if (e.key === 'Enter') { e.preventDefault(); saveEdit(i) }
+      return
+    }
+    if (e.key === 'ArrowDown') { e.preventDefault(); const n = Math.min(i + 1, lines.length - 1); setSelIdx(n); focusRow(n) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); const p = Math.max(i - 1, 0); setSelIdx(p); focusRow(p) }
+    else if (e.key === 'Enter') { e.preventDefault(); startEdit(i) }
+    else if (e.key === 'Delete') { e.preventDefault(); onRemove(i) }
+    else if (e.key === 'Escape') { e.preventDefault(); setSelIdx(-1); e.currentTarget.blur() }
+  }
+  const focusRow = (i) => {
+    const row = tableRef.current?.querySelector(`[data-row="${i}"]`)
+    row?.focus()
+  }
+
+  const fmt = (n, dp = 2) => `${currency}${Number(n || 0).toFixed(dp)}`
+
+  // --- presentational helpers ---
+  const pill = (txt, cls) => (
+    <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-extrabold tracking-wide ${cls}`}>{txt}</span>
+  )
+  const catPill = (l) => l.stock_type === 'bar'
+    ? pill('LIQUOR', 'bg-amber-100 text-amber-700 border border-amber-200')
+    : pill('KITCHEN', 'bg-sky-100 text-sky-700 border border-sky-200')
+
+  const statusBadge = (kind) => {
+    const map = {
+      ready: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      posted: 'bg-emerald-600 text-white border-emerald-600',
+      na: 'bg-gray-50 text-gray-400 border-gray-200',
+      warn: 'bg-amber-50 text-amber-700 border-amber-300',
+    }
+    const label = { ready: '✓ READY', posted: '✓ POSTED', na: '— N/A', warn: '! ATTENTION' }[kind]
+    return <span className={`inline-block px-2 py-0.5 rounded border text-[10px] font-extrabold whitespace-nowrap ${map[kind]}`}>{label}</span>
+  }
+
+  const itemIcon = (l) => {
+    const cls = 'w-3.5 h-3.5 flex-shrink-0'
+    if (!l.inventory_item_id) return <Package className={`${cls} text-gray-400`} />
+    return l.stock_type === 'bar'
+      ? <Wine className={`${cls} text-amber-600`} />
+      : <UtensilsCrossed className={`${cls} text-sky-600`} />
+  }
+
+  const numCls = 'px-2 py-1.5 text-right tabular-nums'
+  const editInput = 'w-full text-xs bg-white border border-amber-400 rounded px-1.5 py-1 text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-amber-300'
+
   return (
-    <section>
-      <SectionHead
-        step={3}
-        title="Added Items"
-        right={lines.length > 0 && (
-          <span className="text-[11px] font-bold text-gray-500 bg-gray-100 rounded-full px-2.5 py-0.5">
-            {lines.length} item{lines.length !== 1 ? 's' : ''}
-          </span>
+    <section className="rounded-lg border-2 border-slate-400 bg-white overflow-hidden shadow-sm">
+      {/* ===== Header — informative badges + compact actions ===== */}
+      <div className="flex items-center gap-2 px-3 py-2 border-b border-gray-200 bg-slate-800">
+        <span className="w-5 h-5 rounded-full bg-white/15 border border-white/30 flex items-center justify-center text-[10px] font-extrabold text-white">3</span>
+        <span className="text-[12px] font-bold text-white uppercase tracking-wider">Bill Items</span>
+        {lines.length > 0 && (
+          <>
+            <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-slate-700 text-slate-200 border border-slate-600">{lines.length} ITEM{lines.length !== 1 ? 'S' : ''}</span>
+            <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-slate-700 text-slate-200 border border-slate-600">{totalQty} QTY</span>
+            <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-amber-500/90 text-white border border-amber-400">{fmt(billTotal)}</span>
+          </>
         )}
-      />
+        <span className="flex-1" />
+        {lines.length > 0 && (
+          <div className="flex items-center gap-1">
+            <button type="button" onClick={() => selIdx >= 0 && startEdit(selIdx)} disabled={selIdx < 0}
+              title={selIdx >= 0 ? 'Edit selected line' : 'Select a row to edit'}
+              className="px-2 py-1 rounded text-[10px] font-bold text-slate-200 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">Edit</button>
+            <button type="button" onClick={() => selIdx >= 0 && onRemove(selIdx)} disabled={selIdx < 0}
+              title={selIdx >= 0 ? 'Delete selected line' : 'Select a row to delete'}
+              className="px-2 py-1 rounded text-[10px] font-bold text-slate-200 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">Delete</button>
+            <button type="button" onClick={onClearAll}
+              title="Remove all lines"
+              className="px-2 py-1 rounded text-[10px] font-bold text-red-300 hover:bg-red-500/20 transition-colors">Clear All</button>
+          </div>
+        )}
+      </div>
+
       {lines.length === 0 ? (
-        <div className="border border-dashed border-gray-300 rounded-xl px-4 py-5 text-center">
-          <div className="text-xs font-semibold text-gray-500">No stock items added yet</div>
-          <div className="text-[11px] text-gray-500 mt-0.5">Select an item above and click <span className="font-semibold text-amber-600">+ ADD ITEM</span> or press Enter.</div>
+        /* ===== Empty state — teaches the next action ===== */
+        <div className="px-4 py-8 flex flex-col items-center justify-center text-center">
+          <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center mb-2">
+            <ShoppingCart className="w-5 h-5 text-slate-400" />
+          </div>
+          <div className="text-[13px] font-semibold text-gray-600">No items added yet</div>
+          <div className="text-[11px] text-gray-400 mt-1 max-w-xs">
+            Search a product above, enter <span className="font-semibold text-gray-500">Qty</span> + <span className="font-semibold text-gray-500">Total Price</span>, then press <kbd className="px-1 py-px bg-gray-100 border border-gray-300 rounded text-[10px] font-mono">Enter</kbd> to add the first item.
+          </div>
         </div>
       ) : (
-        <div className="border border-gray-200 rounded-xl overflow-hidden">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="bg-gray-50 border-b border-gray-200 text-[10px] font-bold text-gray-500 uppercase tracking-wider">
-                <th className="px-3 py-2.5 text-left w-14">Type</th>
-                <th className="px-3 py-2.5 text-left">Item</th>
-                <th className="px-3 py-2.5 text-left w-24">Category</th>
-                <th className="px-3 py-2.5 text-left w-16">Size</th>
-                <th className="px-3 py-2.5 text-right w-16">{t('purchases.qty')}</th>
-                <th className="px-3 py-2.5 text-left w-20">{t('purchases.unit')}</th>
-                <th className="px-3 py-2.5 text-right w-24">{t('purchases.rate')}</th>
-                <th className="px-3 py-2.5 text-right w-14">{t('purchases.tax')}%</th>
-                <th className="px-3 py-2.5 text-right w-28">{t('purchases.total')}</th>
-                <th className="px-3 py-2.5 w-16"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 bg-white">
-              {lines.map((l, i) => {
-                const meta = [
-                  l.tp_no ? `TP ${l.tp_no}` : null,
-                  l.qty_cases ? `${l.qty_cases} case${l.qty_cases > 1 ? 's' : ''}` : null,
-                  l.batch_no ? `Batch ${l.batch_no}` : null,
-                  l.mfg_month ? `Mfg ${l.mfg_month}` : null,
-                  l.mrp ? `MRP ${currency}${l.mrp}` : null,
-                ].filter(Boolean).join(' • ')
-                return (
-                  <tr key={i} className="hover:bg-amber-50/40 group">
-                    <td className="px-3 py-2.5">
-                      <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                        l.stock_type === 'bar' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
-                      }`}>
-                        {l.stock_type === 'bar' ? 'BAR' : 'KIT'}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <div className="font-semibold text-gray-900 text-[13px]">{l.item_name}</div>
-                      {meta && <div className="text-[10px] text-gray-500 mt-0.5">{meta}</div>}
-                    </td>
-                    <td className="px-3 py-2.5 text-gray-600">{l.category || '—'}</td>
-                    <td className="px-3 py-2.5 text-gray-600">{l.size_label || '—'}</td>
-                    <td className="px-3 py-2.5 text-right font-bold text-gray-900 text-[13px]">{l.quantity}</td>
-                    <td className="px-3 py-2.5 text-gray-600">{l.unit}</td>
-                    <td className="px-3 py-2.5 text-right font-semibold text-gray-900">{currency}{Number(l.rate || 0).toFixed(2)}</td>
-                    <td className="px-3 py-2.5 text-right text-gray-600">{l.tax_percent || 0}</td>
-                    <td className="px-3 py-2.5 text-right font-extrabold text-gray-900 text-[13px]">{currency}{Number(l.total_amount || 0).toFixed(2)}</td>
-                    <td className="px-3 py-2.5">
-                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <IconButton icon={Pencil} tone="blue" onClick={() => onEdit(i)} title="Edit line" />
-                        <IconButton icon={Trash2} tone="red" onClick={() => onRemove(i)} title="Remove line" />
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+        <>
+          {/* ===== Scrollable table — sticky header ===== */}
+          <div ref={tableRef} className="max-h-72 overflow-y-auto">
+            <table className="w-full text-xs border-collapse">
+              <thead className="sticky top-0 z-10">
+                <tr className="bg-slate-100 border-b border-gray-300 text-[10px] font-bold text-slate-600 uppercase tracking-wider">
+                  <th className="px-2 py-2 text-left w-8">#</th>
+                  <th className="px-2 py-2 text-left">Product</th>
+                  <th className="px-2 py-2 text-center w-16">{t('purchases.qty')}</th>
+                  <th className="px-2 py-2 text-right w-20">Purchase</th>
+                  <th className="px-2 py-2 text-right w-16">Menu</th>
+                  <th className="px-2 py-2 text-right w-24">{t('purchases.total')}</th>
+                  <th className="px-2 py-2 text-center w-20">TP</th>
+                  <th className="px-2 py-2 text-center w-20">Stock</th>
+                  <th className="px-2 py-2 text-center w-20">Excise</th>
+                  <th className="px-2 py-2 text-center w-16">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 bg-white">
+                {lines.map((l, i) => {
+                  const linked = !!l.inventory_item_id
+                  const liquor = l.stock_type === 'bar'
+                  const tpOk = !!(l.tp_no || hasHeaderTp)
+                  const exciseOk = liquor && linked && tpOk && !exciseExempt
+                  const exciseWarn = liquor && linked && !tpOk && !exciseExempt
+                  const editing = editIdx === i
+                  const selected = selIdx === i
+                  const meta = [
+                    l.qty_cases ? `${l.qty_cases} case${l.qty_cases > 1 ? 's' : ''}` : null,
+                    l.batch_no ? `Batch ${l.batch_no}` : null,
+                    l.mfg_month ? `Mfg ${l.mfg_month}` : null,
+                  ].filter(Boolean).join(' · ')
+
+                  const rowCls = [
+                    'group outline-none transition-colors duration-150',
+                    editing ? 'bg-amber-50 ring-1 ring-inset ring-amber-400' :
+                    selected ? 'bg-amber-50/70' :
+                    exciseWarn ? 'bg-amber-50/40 hover:bg-amber-50/70' :
+                    'hover:bg-slate-50',
+                  ].join(' ')
+
+                  return (
+                    <tr key={i} data-row={i} tabIndex={0}
+                      onClick={() => setSelIdx(i)}
+                      onKeyDown={(e) => onRowKey(e, i)}
+                      onDoubleClick={() => startEdit(i)}
+                      className={rowCls}>
+                      {/* # */}
+                      <td className="px-2 py-1.5 text-gray-400 font-mono text-[11px]">{i + 1}</td>
+
+                      {/* Product — icon + name + category pill + size/scm/meta */}
+                      <td className="px-2 py-1.5">
+                        <div className="flex items-center gap-2">
+                          {itemIcon(l)}
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-semibold text-gray-900 text-[12.5px] leading-tight truncate">{l.item_name}</span>
+                              {catPill(l)}
+                            </div>
+                            <div className="text-[10px] text-gray-400 leading-tight truncate">
+                              {l.size_label ? <span className="font-semibold text-gray-500">{l.size_label}</span> : null}
+                              {l.size_label && (l.scm_item_code || meta) ? ' · ' : ''}
+                              {l.scm_item_code ? <span className="font-mono">{l.scm_item_code}</span> : null}
+                              {l.scm_item_code && meta ? ' · ' : ''}{meta}
+                              {!l.size_label && !l.scm_item_code && !meta ? (l.category || '') : ''}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* Qty — prominent; inline-editable */}
+                      <td className="px-2 py-1.5 text-center">
+                        {editing ? (
+                          <input autoFocus type="number" min="0" step="any" className={editInput}
+                            value={draft.quantity} onChange={e => setDraft(d => ({ ...d, quantity: e.target.value }))} />
+                        ) : (
+                          <span className="font-bold text-gray-900 text-[13px] tabular-nums">{l.quantity}
+                            <span className="text-[10px] font-normal text-gray-400 ml-0.5">{l.unit}</span>
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Purchase rate — muted; inline-editable */}
+                      <td className={numCls}>
+                        {editing ? (
+                          <input type="number" min="0" step="any" className={editInput}
+                            value={draft.rate} onChange={e => setDraft(d => ({ ...d, rate: e.target.value }))} />
+                        ) : (
+                          <span className="font-medium text-gray-600">{fmt(l.rate)}</span>
+                        )}
+                      </td>
+
+                      {/* Menu — subtle, display-only */}
+                      <td className={numCls}>
+                        <span className="inline-flex items-center justify-end gap-1 text-gray-500">
+                          {l.menu_price != null && l.menu_price !== '' ? fmt(l.menu_price, 0) : '—'}
+                          <Lock className="w-2.5 h-2.5 text-gray-300" />
+                        </span>
+                      </td>
+
+                      {/* Total — strongest value */}
+                      <td className={numCls}>
+                        {editing ? (
+                          <span className="font-extrabold text-amber-700">
+                            {fmt((parseFloat(draft.quantity) || 0) * (parseFloat(draft.rate) || 0) * (1 + (parseFloat(l.tax_percent) || 0) / 100))}
+                          </span>
+                        ) : (
+                          <span className="font-extrabold text-gray-900 text-[13px]">{fmt(l.total_amount)}</span>
+                        )}
+                      </td>
+
+                      {/* TP — semantic pill + number; inline-editable */}
+                      <td className="px-2 py-1.5 text-center">
+                        {editing ? (
+                          <input className={`${editInput} text-left font-mono`} placeholder="TP"
+                            value={draft.tp_no} onChange={e => setDraft(d => ({ ...d, tp_no: e.target.value }))} />
+                        ) : tpOk ? (
+                          <div className="flex flex-col items-center gap-0.5">
+                            {pill('✓ TP', 'bg-emerald-50 text-emerald-700 border border-emerald-200')}
+                            <span className="font-mono text-[10px] text-gray-600">{l.tp_no || 'header'}</span>
+                          </div>
+                        ) : (
+                          pill('— NO TP', 'bg-gray-50 text-gray-400 border border-gray-200')
+                        )}
+                      </td>
+
+                      {/* Stock */}
+                      <td className="px-2 py-1.5 text-center">
+                        {!linked ? statusBadge('na') : posted ? statusBadge('posted') : statusBadge('ready')}
+                      </td>
+
+                      {/* Excise */}
+                      <td className="px-2 py-1.5 text-center">
+                        {exciseWarn ? statusBadge('warn')
+                          : exciseOk ? (posted ? statusBadge('posted') : statusBadge('ready'))
+                          : statusBadge('na')}
+                      </td>
+
+                      {/* Actions — edit/save/cancel/delete */}
+                      <td className="px-2 py-1.5">
+                        <div className="flex items-center justify-center gap-0.5">
+                          {editing ? (
+                            <>
+                              <button type="button" onClick={() => saveEdit(i)} title="Save line"
+                                className="p-1 rounded text-emerald-600 hover:bg-emerald-50 transition-colors"><Check className="w-3.5 h-3.5" /></button>
+                              <button type="button" onClick={cancelEdit} title="Cancel"
+                                className="p-1 rounded text-gray-400 hover:bg-gray-100 transition-colors"><X className="w-3.5 h-3.5" /></button>
+                            </>
+                          ) : (
+                            <div className={`flex items-center gap-0.5 transition-opacity ${selected ? 'opacity-100' : 'opacity-40 group-hover:opacity-100'}`}>
+                              <button type="button" onClick={(e) => { e.stopPropagation(); startEdit(i) }} title="Edit line"
+                                className="p-1 rounded text-sky-600 hover:bg-sky-50 transition-colors"><Pencil className="w-3.5 h-3.5" /></button>
+                              <button type="button" onClick={(e) => { e.stopPropagation(); onDuplicate?.(i) }} title="Duplicate line"
+                                className="p-1 rounded text-violet-600 hover:bg-violet-50 transition-colors"><Copy className="w-3.5 h-3.5" /></button>
+                              <button type="button" onClick={(e) => { e.stopPropagation(); onRemove(i) }} title="Delete line"
+                                className="p-1 rounded text-red-500 hover:bg-red-50 transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
+                            </div>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* ===== Compact footer summary ===== */}
+          <div className="flex items-center gap-4 px-3 py-1.5 border-t border-gray-200 bg-slate-50 text-[10px] font-semibold text-slate-600">
+            <span>{lines.length} Item{lines.length !== 1 ? 's' : ''}</span>
+            <span>{totalQty} Qty</span>
+            <span className="text-slate-400">|</span>
+            <span>Stock <span className="text-emerald-700 font-bold">{stockLinked}/{lines.length}</span></span>
+            <span>Excise <span className={exciseExempt ? 'text-rose-600 font-bold' : 'text-indigo-700 font-bold'}>{exciseExempt ? 'DIRECT' : `${exciseReady}/${liquorLinked}`}</span></span>
+            <span className="flex-1" />
+            <span className="text-slate-500 uppercase tracking-wide">Bill Total</span>
+            <span className="text-[13px] font-extrabold text-gray-900 tabular-nums">{fmt(billTotal)}</span>
+          </div>
+        </>
       )}
     </section>
   )

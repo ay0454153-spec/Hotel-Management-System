@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react'
-import { ReportShell, DateRangeBar, PrintButton, CsvButton, ReportTable, Td, fmtC, defaultRange } from './ReportShell'
+import { ReportShell, DateRangeBar, ReportTable, Td, fmtC, defaultRange } from './ReportShell'
+import { reportDoc, reportDocMulti } from '../../utils/reportDoc'
 import { useSettingsStore } from '../../store/settingsStore'
-import { useToast } from '../Toast'
 import { format, parseISO } from 'date-fns'
 
 const fmtDate = (v) => { try { return format(parseISO(v), 'd MMM yyyy') } catch { return v || '—' } }
@@ -34,12 +34,26 @@ export function DailySalesPanel({ onBack }) {
     gst: a.gst + (r.gst_total || 0), disc: a.disc + (r.discount_total || 0),
   }), { bills: 0, total: 0, gst: 0, disc: 0 })
 
+  const doc = reportDoc({
+    title: 'Daily Sales', subtitle: 'Day-by-day revenue, bills, GST and discounts',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    head: [{ label: 'Date' }, { label: 'Bills', right: true }, { label: 'Discount', right: true }, { label: 'GST', right: true }, { label: 'Total', right: true }],
+    rows: rows.map((r) => [fmtDate(r.date), r.bill_count, fmtC(r.discount_total, currency), fmtC(r.gst_total, currency), fmtC(r.total, currency)]),
+    foot: [['Total', totals.bills, fmtC(totals.disc, currency), fmtC(totals.gst, currency), fmtC(totals.total, currency)]],
+  })
+
   return (
     <ReportShell title="Daily Sales" description="Day-by-day revenue, bills, GST and discounts"
       onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      stats={[
+        { label: 'Total', value: fmtC(totals.total, currency) },
+        { label: 'Bills', value: totals.bills },
+        { label: 'GST', value: fmtC(totals.gst, currency) },
+        { label: 'Discount', value: fmtC(totals.disc, currency) },
+      ]}
       emptyText="No sales in this range"
       filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
-      actions={<PrintButton />}>
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
         head={[{ label: 'Date' }, { label: 'Bills', right: true }, { label: 'Discount', right: true }, { label: 'GST', right: true }, { label: 'Total', right: true }]}
         footer={
@@ -75,12 +89,24 @@ export function ItemSalesPanel({ onBack }) {
     () => window.api.reports.topProducts(range.start, range.end, 200), [range])
   const rows = Array.isArray(data) ? data : []
 
+  const doc = reportDoc({
+    title: 'Item-wise Sales', subtitle: 'Items ranked by revenue for the period',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    head: [{ label: '#' }, { label: 'Item' }, { label: 'Qty Sold', right: true }, { label: 'Avg Rate', right: true }, { label: 'Revenue', right: true }],
+    rows: rows.map((r, i) => [i + 1, r.item_name, r.qty_sold, fmtC(r.qty_sold ? r.revenue / r.qty_sold : 0, currency), fmtC(r.revenue, currency)]),
+  })
+
   return (
     <ReportShell title="Item-wise Sales" description="Items ranked by revenue for the period"
       onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      stats={[
+        { label: 'Items', value: rows.length },
+        { label: 'Qty Sold', value: rows.reduce((s, r) => s + (r.qty_sold || 0), 0) },
+        { label: 'Revenue', value: fmtC(rows.reduce((s, r) => s + (r.revenue || 0), 0), currency) },
+      ]}
       emptyText="No items sold in this range"
       filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
-      actions={<PrintButton />}>
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
         head={[{ label: '#' }, { label: 'Item' }, { label: 'Qty Sold', right: true }, { label: 'Avg Rate', right: true }, { label: 'Revenue', right: true }]}>
         {rows.map((r, i) => (
@@ -106,12 +132,25 @@ export function PaymentSalesPanel({ onBack }) {
   const rows = Array.isArray(data) ? data : []
   const grand = rows.reduce((s, r) => s + r.total, 0)
 
+  const doc = reportDoc({
+    title: 'Payment-wise Sales', subtitle: 'Collection split by payment mode',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    head: [{ label: 'Payment Mode' }, { label: 'Bills', right: true }, { label: 'Amount', right: true }, { label: 'Share', right: true }],
+    rows: rows.map((r) => [r.payment_method, r.count, fmtC(r.total, currency), grand ? `${(r.total / grand * 100).toFixed(1)}%` : '—']),
+    foot: [['Total', rows.reduce((s, r) => s + r.count, 0), fmtC(grand, currency), '100%']],
+  })
+
   return (
     <ReportShell title="Payment-wise Sales" description="Collection split by payment mode"
       onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      stats={[
+        { label: 'Collected', value: fmtC(grand, currency) },
+        { label: 'Bills', value: rows.reduce((s, r) => s + r.count, 0) },
+        { label: 'Modes', value: rows.length },
+      ]}
       emptyText="No payments in this range"
       filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
-      actions={<PrintButton />}>
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
         head={[{ label: 'Payment Mode' }, { label: 'Bills', right: true }, { label: 'Amount', right: true }, { label: 'Share', right: true }]}
         footer={
@@ -138,28 +177,31 @@ export function PaymentSalesPanel({ onBack }) {
 // ---------- Bill-wise Sales ----------
 export function BillSalesPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
-  const toast = useToast()
   const [range, setRange] = useState(defaultRange())
   const { data, loading, error } = useReport(
     () => window.api.billing.getByDateRange(range.start, range.end), [range])
   const rows = Array.isArray(data) ? data : []
 
-  const exportCsv = async () => {
-    const csv = await window.api.reports.exportCSV('sales', range.start, range.end)
-    const blob = new Blob([csv], { type: 'text/csv' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url; a.download = `hotelbardost-bills-${range.start}-${range.end}.csv`; a.click()
-    URL.revokeObjectURL(url)
-    toast.success('CSV exported')
-  }
+  const doc = reportDoc({
+    title: 'Bill-wise Sales', subtitle: 'Every bill in the period',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    landscape: true,
+    head: [{ label: 'Date' }, { label: 'Bill No' }, { label: 'Table' }, { label: 'Customer' }, { label: 'Payment' }, { label: 'Discount', right: true }, { label: 'GST', right: true }, { label: 'Total', right: true }],
+    rows: rows.map((r) => [fmtDateTime(r.paid_at), r.bill_number, r.table_number ? `T-${r.table_number}` : 'Quick bill', r.customer_name || '—', r.payment_method, fmtC(r.discount_amount, currency), fmtC(r.gst_amount, currency), fmtC(r.grand_total, currency)]),
+    foot: [['Total', '', '', '', '', fmtC(rows.reduce((s, r) => s + (r.discount_amount || 0), 0), currency), fmtC(rows.reduce((s, r) => s + (r.gst_amount || 0), 0), currency), fmtC(rows.reduce((s, r) => s + (r.grand_total || 0), 0), currency)]],
+  })
 
   return (
     <ReportShell title="Bill-wise Sales" description="Every bill in the period"
       onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      stats={[
+        { label: 'Bills', value: rows.length },
+        { label: 'Total', value: fmtC(rows.reduce((s, r) => s + (r.grand_total || 0), 0), currency) },
+        { label: 'Avg Bill', value: fmtC(rows.length ? rows.reduce((s, r) => s + (r.grand_total || 0), 0) / rows.length : 0, currency) },
+      ]}
       emptyText="No bills in this range"
       filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
-      actions={<><CsvButton onClick={exportCsv} /><PrintButton /></>}>
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
         head={[{ label: 'Date' }, { label: 'Bill No' }, { label: 'Table' }, { label: 'Customer' }, { label: 'Payment' }, { label: 'Discount', right: true }, { label: 'GST', right: true }, { label: 'Total', right: true }]}
         footer={
@@ -207,12 +249,25 @@ export function TableSalesPanel({ onBack }) {
     return [...map.values()].sort((a, b) => b.total - a.total)
   }, [data])
 
+  const doc = reportDoc({
+    title: 'Table-wise Sales', subtitle: 'Sales grouped by table; quick bills kept separate',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    head: [{ label: 'Table' }, { label: 'Bills', right: true }, { label: 'Total', right: true }],
+    rows: groups.map((g) => [g.table, g.bills, fmtC(g.total, currency)]),
+    foot: [['Grand Total', groups.reduce((s, g) => s + g.bills, 0), fmtC(groups.reduce((s, g) => s + g.total, 0), currency)]],
+  })
+
   return (
     <ReportShell title="Table-wise Sales" description="Sales grouped by table; quick bills kept separate"
       onBack={onBack} loading={loading} error={error} isEmpty={groups.length === 0}
+      stats={[
+        { label: 'Tables', value: groups.length },
+        { label: 'Bills', value: groups.reduce((s, g) => s + g.bills, 0) },
+        { label: 'Total', value: fmtC(groups.reduce((s, g) => s + g.total, 0), currency) },
+      ]}
       emptyText="No bills in this range"
       filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
-      actions={<PrintButton />}>
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
         head={[{ label: 'Table' }, { label: 'Bills', right: true }, { label: 'Total', right: true }]}
         footer={
@@ -251,11 +306,33 @@ export function ShiftSalesPanel({ onBack }) {
     setStatsLoading(false)
   }
 
+  const doc = reportDocMulti({
+    title: 'Shift-wise Sales', subtitle: 'Shifts with sales and payment breakdown',
+    tables: [
+      {
+        head: [{ label: 'Shift' }, { label: 'Opened' }, { label: 'Closed' }],
+        rows: shifts.map((s) => [s.shift_name || `Shift #${s.id}`, fmtDateTime(s.opening_time), s.closing_time ? fmtDateTime(s.closing_time) : 'Open']),
+      },
+      ...(stats ? [{
+        head: [{ label: `Selected: ${selected?.shift_name || `Shift #${selected?.id}`}` }, { label: 'Value', right: true }],
+        rows: [
+          ['Bills', stats.bill_count],
+          ['Total Sales', fmtC(stats.total_sales, currency)],
+          ['Food Sales', fmtC(stats.food_sales, currency)],
+          ['Liquor Sales', fmtC(stats.liquor_sales, currency)],
+          ['Cash Sales', fmtC(stats.cash_sales, currency)],
+          ['Opening Cash', fmtC(stats.opening_cash, currency)],
+          ...(stats.payment_breakdown || []).map((p) => [`${p.payment_method} (${p.count})`, fmtC(p.total, currency)]),
+        ],
+      }] : []),
+    ],
+  })
+
   return (
     <ReportShell title="Shift-wise Sales" description="Select a shift to see its sales and payment breakdown"
       onBack={onBack} loading={loading} error={error} isEmpty={shifts.length === 0}
       emptyText="No shifts recorded"
-      actions={<PrintButton />}>
+      doc={doc}>
       <div className="grid grid-cols-2 gap-5">
         <div>
           <ReportTable head={[{ label: 'Shift' }, { label: 'Opened' }, { label: 'Closed' }]}>
@@ -319,12 +396,24 @@ export function LiquorMarginPanel({ onBack }) {
     () => window.api.reports.liquorMargin(range.start, range.end), [range])
   const rows = Array.isArray(data) ? data : []
 
+  const doc = reportDoc({
+    title: 'Liquor Margin', subtitle: 'Per-item liquor revenue, cost and margin',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    head: [{ label: 'Item' }, { label: 'Brand' }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }],
+    rows: rows.map((r) => [r.item_name, r.brand_name || '—', r.units_sold, fmtC(r.revenue, currency), fmtC(r.total_cost, currency), fmtC(r.total_margin, currency)]),
+  })
+
   return (
     <ReportShell title="Liquor Margin" description="Per-item liquor revenue, cost and margin. Margin = revenue − estimated pour cost."
       onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      stats={[
+        { label: 'Revenue', value: fmtC(rows.reduce((s, r) => s + (r.revenue || 0), 0), currency) },
+        { label: 'Cost', value: fmtC(rows.reduce((s, r) => s + (r.total_cost || 0), 0), currency) },
+        { label: 'Margin', value: fmtC(rows.reduce((s, r) => s + (r.total_margin || 0), 0), currency), tone: rows.reduce((s, r) => s + (r.total_margin || 0), 0) >= 0 ? 'good' : 'bad' },
+      ]}
       emptyText="No liquor sales in this range"
       filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
-      actions={<PrintButton />}>
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
         head={[{ label: 'Item' }, { label: 'Brand' }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }]}>
         {rows.map((r, i) => (
@@ -361,12 +450,25 @@ export function BrandSalesPanel({ onBack }) {
     return [...map.values()].sort((a, b) => b.revenue - a.revenue)
   }, [data])
 
+  const doc = reportDoc({
+    title: 'Brand-wise Sales', subtitle: 'Liquor sales grouped by brand',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    head: [{ label: 'Brand' }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }],
+    rows: groups.map((g) => [g.brand, g.units, fmtC(g.revenue, currency), fmtC(g.cost, currency), fmtC(g.margin, currency)]),
+    foot: [['Total', groups.reduce((s, g) => s + g.units, 0), fmtC(groups.reduce((s, g) => s + g.revenue, 0), currency), fmtC(groups.reduce((s, g) => s + g.cost, 0), currency), fmtC(groups.reduce((s, g) => s + g.margin, 0), currency)]],
+  })
+
   return (
     <ReportShell title="Brand-wise Sales" description="Liquor sales grouped by brand"
       onBack={onBack} loading={loading} error={error} isEmpty={groups.length === 0}
+      stats={[
+        { label: 'Brands', value: groups.length },
+        { label: 'Units', value: groups.reduce((s, g) => s + g.units, 0) },
+        { label: 'Revenue', value: fmtC(groups.reduce((s, g) => s + g.revenue, 0), currency) },
+      ]}
       emptyText="No liquor sales in this range"
       filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
-      actions={<PrintButton />}>
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
         head={[{ label: 'Brand' }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }]}
         footer={
@@ -397,25 +499,26 @@ export function BrandSalesPanel({ onBack }) {
 // ---------- Inventory Value ----------
 export function InventoryValuePanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
-  const toast = useToast()
   const { data, loading, error } = useReport(() => window.api.reports.inventoryValue(), [])
   const items = data?.items || []
 
-  const exportCsv = async () => {
-    const csv = await window.api.reports.exportCSV('inventory')
-    const blob = new Blob([csv], { type: 'text/csv' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url; a.download = `hotelbardost-inventory-${format(new Date(), 'yyyy-MM-dd')}.csv`; a.click()
-    URL.revokeObjectURL(url)
-    toast.success('CSV exported')
-  }
+  const doc = reportDoc({
+    title: 'Inventory Value', subtitle: 'Current stock valuation at cost price',
+    meta: [['As on', fmtDate(new Date().toISOString().split('T')[0])]],
+    head: [{ label: 'Item' }, { label: 'Stock', right: true }, { label: 'Unit' }, { label: 'Cost/Unit', right: true }, { label: 'Value', right: true }],
+    rows: items.map((r) => [r.name, r.current_stock, r.unit, fmtC(r.cost_per_unit, currency), fmtC((r.current_stock || 0) * (r.cost_per_unit || 0), currency)]),
+    foot: [['Total Inventory Value', '', '', '', fmtC(data?.totalValue, currency)]],
+  })
 
   return (
     <ReportShell title="Inventory Value" description="Current stock valuation at cost price"
       onBack={onBack} loading={loading} error={error} isEmpty={items.length === 0}
+      stats={[
+        { label: 'Items', value: items.length },
+        { label: 'Total Value', value: fmtC(data?.totalValue, currency) },
+      ]}
       emptyText="No inventory items"
-      actions={<><CsvButton onClick={exportCsv} /><PrintButton /></>}>
+      doc={doc} dateTag={format(new Date(), 'yyyy-MM-dd')}>
       <div className="mb-3 bg-amber-50 border border-amber-200 rounded-lg px-4 py-2.5 inline-block">
         <span className="text-xs text-amber-700 font-semibold">Total Inventory Value: </span>
         <span className="text-base font-extrabold text-amber-800">{fmtC(data?.totalValue, currency)}</span>
@@ -453,11 +556,23 @@ export function SupplierPurchasePanel({ onBack }) {
     return [...map.values()].sort((a, b) => b.total - a.total)
   }, [data])
 
+  const doc = reportDoc({
+    title: 'Supplier-wise Purchase', subtitle: 'Purchases grouped by supplier',
+    head: [{ label: 'Supplier' }, { label: 'Invoices', right: true }, { label: 'Confirmed', right: true }, { label: 'Total', right: true }],
+    rows: groups.map((g) => [g.supplier, g.invoices, g.confirmed, fmtC(g.total, currency)]),
+    foot: [['Grand Total', groups.reduce((s, g) => s + g.invoices, 0), groups.reduce((s, g) => s + g.confirmed, 0), fmtC(groups.reduce((s, g) => s + g.total, 0), currency)]],
+  })
+
   return (
     <ReportShell title="Supplier-wise Purchase" description="Purchases grouped by supplier"
       onBack={onBack} loading={loading} error={error} isEmpty={groups.length === 0}
+      stats={[
+        { label: 'Suppliers', value: groups.length },
+        { label: 'Invoices', value: groups.reduce((s, g) => s + g.invoices, 0) },
+        { label: 'Total', value: fmtC(groups.reduce((s, g) => s + g.total, 0), currency) },
+      ]}
       emptyText="No purchases recorded"
-      actions={<PrintButton />}>
+      doc={doc}>
       <ReportTable
         head={[{ label: 'Supplier' }, { label: 'Invoices', right: true }, { label: 'Confirmed', right: true }, { label: 'Total', right: true }]}
         footer={
@@ -493,12 +608,25 @@ export function DiscountPanel({ onBack }) {
   const totalDisc = rows.reduce((s, r) => s + r.discount_total, 0)
   const totalSales = rows.reduce((s, r) => s + r.total, 0)
 
+  const doc = reportDoc({
+    title: 'Discount Summary', subtitle: 'Discounts given per day',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    head: [{ label: 'Date' }, { label: 'Bills', right: true }, { label: 'Sales', right: true }, { label: 'Discount', right: true }, { label: 'Disc %', right: true }],
+    rows: rows.map((r) => [fmtDate(r.date), r.bill_count, fmtC(r.total, currency), fmtC(r.discount_total, currency), r.total ? `${(r.discount_total / r.total * 100).toFixed(1)}%` : '—']),
+    foot: [['Total', rows.reduce((s, r) => s + r.bill_count, 0), fmtC(totalSales, currency), fmtC(totalDisc, currency), totalSales ? `${(totalDisc / totalSales * 100).toFixed(1)}%` : '—']],
+  })
+
   return (
     <ReportShell title="Discount Summary" description="Discounts given per day"
       onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      stats={[
+        { label: 'Discount', value: fmtC(totalDisc, currency), tone: 'bad' },
+        { label: 'On Sales', value: fmtC(totalSales, currency) },
+        { label: 'Disc %', value: totalSales ? `${(totalDisc / totalSales * 100).toFixed(1)}%` : '—' },
+      ]}
       emptyText="No discounts given in this range"
       filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
-      actions={<PrintButton />}>
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
         head={[{ label: 'Date' }, { label: 'Bills', right: true }, { label: 'Sales', right: true }, { label: 'Discount', right: true }, { label: 'Disc %', right: true }]}
         footer={

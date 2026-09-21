@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useRef } from 'react'
 import {
   Plus, Minus, CreditCard, Banknote, Smartphone, Tag, BookOpen,
   User, Send, RefreshCw, Receipt, Split,
@@ -34,6 +34,14 @@ export function CartPanel({
   onQtyEditChange,          // (value) => void
   onQtyEditCommit,          // (idx) => void
   onQtyEditCancel,          // () => void
+  // custom lines — '+ Custom' inserts a blank line, name/rate edited inline
+  onAddCustom,              // () => void
+  editingNameIdx,
+  editingNameValue,
+  onNameEditStart,          // (idx, currentValue) => void
+  onNameEditChange,         // (value) => void
+  onNameEditCommit,         // (idx) => void
+  onNameEditCancel,         // () => void
   // discount
   discountType,
   discountValue,
@@ -86,6 +94,16 @@ export function CartPanel({
   currency,
   t,
 }) {
+  // Auto-scroll the items list to the newest line when the cart grows.
+  const itemsRef = useRef(null)
+  const prevCountRef = useRef(0)
+  useEffect(() => {
+    if (localCart.length > prevCountRef.current && itemsRef.current) {
+      itemsRef.current.scrollTo({ top: itemsRef.current.scrollHeight, behavior: 'smooth' })
+    }
+    prevCountRef.current = localCart.length
+  }, [localCart.length])
+
   if (!hasContext) {
     return (
       <div style={{
@@ -154,13 +172,22 @@ export function CartPanel({
               : (customerForm.customer_name || 'Quick bill')}
           </div>
         </div>
-        <div className="text-[10px] font-bold text-gray-400 uppercase tracking-wider flex-shrink-0 ml-2">
-          Current Bill
+        <div className="flex items-center gap-2 flex-shrink-0 ml-2">
+          <button
+            onClick={onAddCustom}
+            className="flex items-center gap-1 text-[10px] font-extrabold text-amber-700 bg-amber-100 hover:bg-amber-200 border border-amber-200 rounded-lg px-2 py-1 transition-colors"
+            title="Add a custom line — type name and price right here in the bill"
+          >
+            <Plus className="w-3 h-3" /> Custom
+          </button>
+          <div className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
+            Current Bill
+          </div>
         </div>
       </div>
 
-      {/* Order items */}
-      <div className="flex-1 overflow-y-auto p-3">
+      {/* Order items — auto-scrolls to the newest line */}
+      <div ref={itemsRef} className="flex-1 overflow-y-auto p-3">
         {localCart.length === 0 ? (
           <div style={{
             display: 'flex',
@@ -224,8 +251,32 @@ export function CartPanel({
                 <div key={`local-${idx}`} className={`bg-white border border-gray-200 border-l-4 ${rail} rounded-xl shadow-sm p-2.5`}>
                   {/* Row 1 — name + line total (the money pops) */}
                   <div className="flex items-start justify-between gap-2">
-                    <div className="text-[14px] font-semibold text-gray-900 leading-snug line-clamp-2 min-w-0">
-                      {item.item_name}
+                    <div className="text-[14px] font-semibold text-gray-900 leading-snug line-clamp-2 min-w-0 flex-1">
+                      {item.line_key && editingNameIdx === idx ? (
+                        <input
+                          autoFocus
+                          type="text"
+                          placeholder="Item name…"
+                          className="w-full text-[13px] bg-white border border-amber-400 rounded px-1.5 py-0.5 outline-none font-semibold"
+                          value={editingNameValue}
+                          onChange={e => onNameEditChange(e.target.value)}
+                          onBlur={() => onNameEditCommit(idx)}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') onNameEditCommit(idx)
+                            if (e.key === 'Escape') onNameEditCancel()
+                          }}
+                        />
+                      ) : item.line_key ? (
+                        <span
+                          className={`cursor-pointer hover:text-amber-600 ${!item.item_name ? 'text-amber-600 font-bold' : ''}`}
+                          title="Tap to edit name"
+                          onClick={() => onNameEditStart(idx, item.item_name || '')}
+                        >
+                          {item.item_name || 'Tap to name…'}
+                        </span>
+                      ) : (
+                        item.item_name
+                      )}
                       {unsentQty > 0 && (
                         <span
                           className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 ml-1.5 align-middle"
@@ -260,7 +311,9 @@ export function CartPanel({
                         title="Tap to edit rate"
                         onClick={() => onRateEditStart(idx, String(item.unit_price))}
                       >
-                        {fmtPrice(item.unit_price, currency)} each
+                        {item.unit_price > 0
+                          ? `${fmtPrice(item.unit_price, currency)} each`
+                          : 'Set price'}
                       </button>
                     )}
                     <div className="flex items-center gap-1.5 flex-shrink-0">

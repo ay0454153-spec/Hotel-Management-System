@@ -85,6 +85,7 @@ const { registerUsersHandlers } = require('./ipc/users');
 const { registerSettingsHandlers } = require('./ipc/settings');
 const { registerBackupHandlers } = require('./ipc/backup');
 const { registerShiftHandlers } = require('./ipc/shifts');
+const { registerDocsHandlers } = require('./ipc/docs');
 
 const isDev = !app.isPackaged;
 
@@ -492,6 +493,7 @@ app.whenReady().then(async () => {
   registerBackupHandlers();
   registerShiftHandlers();
   registerExciseHandlers();
+  registerDocsHandlers();
   registerTaxHandlers();
   registerImportHandlers();
   registerRecipeHandlers();

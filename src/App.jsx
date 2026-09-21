@@ -16,6 +16,7 @@ import { ServiceBoard } from './screens/ServiceBoard'
 import { BarStock } from './screens/BarStock'
 import { KitchenStock } from './screens/KitchenStock'
 import { Purchases } from './screens/Purchases'
+import { PurchaseHistory } from './screens/PurchaseHistory'
 import { Reports } from './screens/Reports'
 import { Users } from './screens/Users'
 import { Settings } from './screens/Settings'
@@ -365,6 +366,7 @@ function AppLoader() {
           <Route path="khata" element={guarded(['owner','manager','cashier'], <Khata />)} />
           <Route path="bar-stock" element={guarded(['owner','manager'], <BarStock />)} />
           <Route path="kitchen-stock" element={guarded(['owner','manager'], <KitchenStock />)} />
+          <Route path="purchase-history" element={guarded(['owner','manager'], <PurchaseHistory />)} />
           <Route path="purchases" element={guarded(['owner','manager'], <Purchases />)} />
           <Route path="reports" element={guarded(['owner','manager','cashier'], <Reports />)} />
           <Route path="import" element={guarded(['owner','manager'], <Import />)} />

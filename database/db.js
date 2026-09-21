@@ -10,6 +10,7 @@ const { MIGRATIONS: phase1Migrations } = require('./phase1_foundation_migrations
 const { MIGRATIONS: phase5Migrations } = require('./phase5_purchase_migrations');
 const { MIGRATIONS: phase6Migrations } = require('./phase6_billsequence_migrations');
 const { MIGRATIONS: phase7Migrations } = require('./phase7_customer_groups_migrations');
+const { MIGRATIONS: phase8Migrations } = require('./phase8_excise_exempt_migrations');
 
 let db = null;
 let SQL = null;
@@ -822,7 +823,8 @@ function runMigrations(db, preUpgradeBackupPath = null) {
       }
     },
     ...phase6Migrations,
-    ...phase7Migrations
+    ...phase7Migrations,
+    ...phase8Migrations
   ]
 
   const currentVersion = getSchemaVersion(db)

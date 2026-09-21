@@ -115,7 +115,9 @@ contextBridge.exposeInMainWorld('api', {
     addSupplier: (data) => ipcRenderer.invoke('purchases:addSupplier', data),
     getAll: () => ipcRenderer.invoke('purchases:getAll'),
     getById: (id) => ipcRenderer.invoke('purchases:getById', id),
+    lastRates: () => ipcRenderer.invoke('purchases:lastRates'),
     create: (data) => ipcRenderer.invoke('purchases:create', data),
+    update: (id, data) => ipcRenderer.invoke('purchases:update', id, data),
     updateStatus: (id, status, userId) => ipcRenderer.invoke('purchases:updateStatus', id, status, userId),
     updateTp: (id, tpNumber, tpDate) => ipcRenderer.invoke('purchases:updateTp', id, tpNumber, tpDate),
     delete: (id) => ipcRenderer.invoke('purchases:delete', id),
@@ -176,8 +178,18 @@ contextBridge.exposeInMainWorld('api', {
     exportMonthlyPDF: (year, month) => ipcRenderer.invoke('excise:exportMonthlyPDF', year, month),
     getChatai: (fromDate, toDate) => ipcRenderer.invoke('excise:getChatai', fromDate, toDate),
     getFLR4: (year, month) => ipcRenderer.invoke('excise:getFLR4', year, month),
+    getLitreStatement: (year, month) => ipcRenderer.invoke('excise:getLitreStatement', year, month),
     exportChataiPDF: (fromDate, toDate) => ipcRenderer.invoke('excise:exportChataiPDF', fromDate, toDate),
     exportFLR4PDF: (year, month) => ipcRenderer.invoke('excise:exportFLR4PDF', year, month),
+    exportLitrePDF: (year, month) => ipcRenderer.invoke('excise:exportLitrePDF', year, month),
+    print: (kind, params) => ipcRenderer.invoke('excise:print', kind, params),
+  },
+
+  // Generic document export — descriptor → branded A4 PDF / OS print / CSV.
+  docs: {
+    pdf: (doc, fileName) => ipcRenderer.invoke('docs:pdf', doc, fileName),
+    print: (doc) => ipcRenderer.invoke('docs:print', doc),
+    saveCsv: (csvText, fileName) => ipcRenderer.invoke('docs:saveCsv', csvText, fileName),
   },
 
   tax: {

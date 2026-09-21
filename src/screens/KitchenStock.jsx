@@ -10,6 +10,16 @@ import { useToast } from '../components/Toast'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
+import { ExportMenu } from '../components/reports/ExportMenu'
+import { reportDoc } from '../utils/reportDoc'
+import { format } from 'date-fns'
+
+function healthText(item) {
+  if (item.current_stock <= 0) return 'Out of Stock'
+  if (item.current_stock <= item.min_stock_level) return 'Critical'
+  if (item.current_stock <= item.min_stock_level * 1.5) return 'Low Stock'
+  return 'In Stock'
+}
 
 function HealthBadge({ item }) {
   if (item.current_stock <= 0) return <Badge variant="red">Out of Stock</Badge>
@@ -128,6 +138,36 @@ export function KitchenStock() {
     return filter === 'all' || (filter === 'low' ? i.current_stock <= i.min_stock_level : i.category === filter)
   })
 
+  // Unified export doc — mirrors the on-screen filtered table exactly.
+  const filterLabel = filter === 'all' ? 'All Kitchen' : filter === 'low' ? 'Low Stock' : filter
+  const stockDoc = reportDoc({
+    title: 'Kitchen Stock',
+    subtitle: 'Raw materials and kitchen ingredients',
+    meta: [
+      ['Filter', filterLabel],
+      ...(search.trim() ? [['Search', search.trim()]] : []),
+      ['Items', filteredItems.length],
+      ['Stock Value', `${currency}${totalValue.toFixed(2)}`],
+    ],
+    head: [
+      { label: 'Item' }, { label: 'Category' }, { label: 'Stock', right: true },
+      { label: 'Unit' }, { label: 'Min', right: true },
+      { label: 'Cost/Unit', right: true }, { label: 'Health' },
+    ],
+    rows: filteredItems.map(i => [
+      i.name, i.category, i.current_stock, i.unit, i.min_stock_level,
+      i.cost_per_unit > 0 ? `${currency}${Number(i.cost_per_unit).toFixed(2)}` : '—',
+      healthText(i),
+    ]),
+    foot: [[
+      'Total', '',
+      filteredItems.reduce((s, i) => s + (Number(i.current_stock) || 0), 0),
+      '', '',
+      `${currency}${filteredItems.reduce((s, i) => s + (i.current_stock || 0) * (i.cost_per_unit || 0), 0).toFixed(2)}`,
+      '',
+    ]],
+  })
+
   // Arrow-key nav — ↑/↓ move the highlighted row, Enter opens edit.
   const [highlightedIdx, setHighlightedIdx] = useState(-1)
   useEffect(() => { setHighlightedIdx(-1) }, [search, filter])
@@ -151,6 +191,7 @@ export function KitchenStock() {
         subtitle="Raw materials and kitchen ingredients"
         actions={
           <div className="flex items-center gap-2">
+            <ExportMenu doc={stockDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
             <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => load()}>Refresh</Button>
             <Button size="sm" icon={Plus} onClick={() => { setEditItem(null); setShowAdd(true) }}>Add Item</Button>
           </div>

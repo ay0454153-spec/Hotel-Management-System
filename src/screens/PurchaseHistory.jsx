@@ -1,0 +1,443 @@
+import React, { useState, useEffect, useMemo, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { ShoppingCart, Plus, Search, Eye, Pencil, CheckCircle, Trash2, XCircle, FileText, IndianRupee } from 'lucide-react'
+import { TopBar } from '../components/TopBar'
+import { Button } from '../components/shared/Button'
+import { EmptyState } from '../components/EmptyState'
+import { Modal, ConfirmDialog } from '../components/Modal'
+import { Input } from '../components/shared/Input'
+import { StatusBadge } from '../components/shared/Badge'
+import { useToast } from '../components/Toast'
+import { useAuthStore } from '../store/authStore'
+import { useSettingsStore } from '../store/settingsStore'
+import { useT } from '../hooks/useT'
+import { ExportMenu } from '../components/reports/ExportMenu'
+import { reportDoc } from '../utils/reportDoc'
+import { format } from 'date-fns'
+
+// PURCHASE HISTORY — full-width bill manager. Every saved purchase listed with
+// per-row actions; drafts are fully editable (loaded back into the entry
+// workstation and saved via purchases:update). Confirmed/paid/cancelled bills
+// are locked except TP edit + status transitions — stock already moved.
+export function PurchaseHistory() {
+  const toast = useToast()
+  const t = useT()
+  const navigate = useNavigate()
+  const { user } = useAuthStore()
+  const currency = useSettingsStore(s => s.currency())
+  const today = format(new Date(), 'yyyy-MM-dd')
+
+  const [purchases, setPurchases] = useState([])
+  const [suppliers, setSuppliers] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [supplierFilter, setSupplierFilter] = useState('')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
+  const [viewing, setViewing] = useState(null)       // full purchase for the view modal
+  const [tpEdit, setTpEdit] = useState(null)         // { purchase_id, tp_number, tp_date }
+  const [confirm, setConfirm] = useState(null)       // { title, message, label, run }
+  const [actionLoading, setActionLoading] = useState(false)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      const [p, s] = await Promise.all([
+        window.api.purchases.getAll(),
+        window.api.purchases.getSuppliers(),
+      ])
+      setPurchases(p); setSuppliers(s)
+    } catch (e) {
+      toast.error(e?.message || 'Failed to load purchases')
+    } finally {
+      setLoading(false)
+    }
+  }, [toast])
+
+  useEffect(() => { load() }, [])
+
+  const purchaseSource = (p) => {
+    if (p.excise_exempt) return 'direct'
+    if (String(p.notes || '').startsWith('TP import')) return 'tp'
+    return 'manual'
+  }
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return purchases.filter(p => {
+      if (q && !`${p.invoice_number || ''} ${p.tp_number || ''} ${p.supplier_name || ''}`.toLowerCase().includes(q)) return false
+      if (statusFilter !== 'all' && p.status !== statusFilter) return false
+      if (supplierFilter && String(p.supplier_id) !== supplierFilter) return false
+      if (dateFrom && (p.invoice_date || '') < dateFrom) return false
+      if (dateTo && (p.invoice_date || '') > dateTo) return false
+      return true
+    })
+  }, [purchases, search, statusFilter, supplierFilter, dateFrom, dateTo])
+
+  const totals = useMemo(() => filtered.reduce((acc, p) => {
+    acc.amount += Number(p.total_amount) || 0
+    acc.paid += Number(p.paid_amount) || 0
+    return acc
+  }, { amount: 0, paid: 0 }), [filtered])
+
+  // ---------- actions ----------
+  const openView = async (p) => {
+    const full = await window.api.purchases.getById(p.id)
+    if (full) setViewing(full)
+  }
+
+  const openEdit = (p) => navigate('/purchases', { state: { editId: p.id } })
+
+  const doStatus = async (id, status, successMsg) => {
+    setActionLoading(true)
+    const r = await window.api.purchases.updateStatus(id, status, user?.id)
+    setActionLoading(false)
+    if (!r.success) { toast.error(r.error); return }
+    toast.success(successMsg)
+    setConfirm(null); setViewing(null)
+    load()
+  }
+
+  const doDelete = async (id) => {
+    setActionLoading(true)
+    const r = await window.api.purchases.delete(id)
+    setActionLoading(false)
+    if (!r.success) { toast.error(r.error); return }
+    toast.success('Draft purchase deleted')
+    setConfirm(null); setViewing(null)
+    load()
+  }
+
+  const saveTpEdit = async () => {
+    setActionLoading(true)
+    const r = await window.api.purchases.updateTp(tpEdit.purchase_id, tpEdit.tp_number.trim(), tpEdit.tp_date || '')
+    setActionLoading(false)
+    if (!r.success) { toast.error(r.error || 'Failed to save TP details'); return }
+    toast.success('TP details updated')
+    setTpEdit(null)
+    if (viewing?.id === tpEdit.purchase_id) openView(viewing)
+    load()
+  }
+
+  const askConfirm = (p) => setConfirm({
+    title: 'Confirm this purchase?',
+    message: `Stock will be added to store for ${p.item_count || ''} item(s). This cannot be edited afterwards.`,
+    label: 'Confirm & Post',
+    run: () => doStatus(p.id, 'confirmed', 'Purchase confirmed & inventory updated!'),
+  })
+  const askPaid = (p) => setConfirm({
+    title: 'Mark as paid?',
+    message: `Bill ${p.invoice_number || p.id} will be marked paid.`,
+    label: 'Mark Paid',
+    run: () => doStatus(p.id, 'paid', 'Purchase marked as paid'),
+  })
+  const askCancel = (p) => setConfirm({
+    title: 'Cancel this purchase?',
+    message: 'Stock inward will be reversed via reversal movements (originals preserved).',
+    label: 'Cancel Purchase',
+    run: () => doStatus(p.id, 'cancelled', 'Purchase cancelled — stock inward reversed'),
+  })
+  const askDelete = (p) => setConfirm({
+    title: 'Delete this draft?',
+    message: 'The draft and its items will be permanently removed.',
+    label: 'Delete',
+    run: () => doDelete(p.id),
+  })
+
+  // Per-row action buttons by status.
+  const RowActions = ({ p }) => (
+    <div className="flex items-center justify-end gap-0.5">
+      <button onClick={(e) => { e.stopPropagation(); openView(p) }} title="View bill"
+        className="p-1.5 rounded text-slate-500 hover:bg-slate-100 transition-colors"><Eye className="w-4 h-4" /></button>
+      {p.status === 'draft' && (
+        <>
+          <button onClick={(e) => { e.stopPropagation(); openEdit(p) }} title="Edit draft — opens in Purchase Entry"
+            className="p-1.5 rounded text-sky-600 hover:bg-sky-50 transition-colors"><Pencil className="w-4 h-4" /></button>
+          <button onClick={(e) => { e.stopPropagation(); askConfirm(p) }} title="Confirm & post stock"
+            className="p-1.5 rounded text-emerald-600 hover:bg-emerald-50 transition-colors"><CheckCircle className="w-4 h-4" /></button>
+          <button onClick={(e) => { e.stopPropagation(); askDelete(p) }} title="Delete draft"
+            className="p-1.5 rounded text-red-500 hover:bg-red-50 transition-colors"><Trash2 className="w-4 h-4" /></button>
+        </>
+      )}
+      {p.status === 'confirmed' && (
+        <>
+          <button onClick={(e) => { e.stopPropagation(); setTpEdit({ purchase_id: p.id, tp_number: p.tp_number || '', tp_date: p.tp_date || today }) }} title="Edit TP"
+            className="p-1.5 rounded text-indigo-600 hover:bg-indigo-50 transition-colors"><FileText className="w-4 h-4" /></button>
+          <button onClick={(e) => { e.stopPropagation(); askPaid(p) }} title="Mark paid"
+            className="p-1.5 rounded text-emerald-600 hover:bg-emerald-50 transition-colors"><IndianRupee className="w-4 h-4" /></button>
+          <button onClick={(e) => { e.stopPropagation(); askCancel(p) }} title="Cancel purchase (reverses stock)"
+            className="p-1.5 rounded text-red-500 hover:bg-red-50 transition-colors"><XCircle className="w-4 h-4" /></button>
+        </>
+      )}
+      {p.status === 'paid' && (
+        <button onClick={(e) => { e.stopPropagation(); setTpEdit({ purchase_id: p.id, tp_number: p.tp_number || '', tp_date: p.tp_date || today }) }} title="Edit TP"
+          className="p-1.5 rounded text-indigo-600 hover:bg-indigo-50 transition-colors"><FileText className="w-4 h-4" /></button>
+      )}
+    </div>
+  )
+
+  const hasFilters = search || statusFilter !== 'all' || supplierFilter || dateFrom || dateTo
+
+  // Unified export doc — mirrors the filtered register table exactly.
+  const registerDoc = reportDoc({
+    title: 'Purchase Register',
+    subtitle: 'All supplier invoices & transport permits',
+    landscape: true,
+    meta: [
+      ...(statusFilter !== 'all' ? [['Status', statusFilter]] : []),
+      ...(supplierFilter ? [['Supplier', suppliers.find(s => String(s.id) === supplierFilter)?.name || supplierFilter]] : []),
+      ...(dateFrom || dateTo ? [['Period', `${dateFrom || '…'} to ${dateTo || '…'}`]] : []),
+      ...(search.trim() ? [['Search', search.trim()]] : []),
+      ['Bills', filtered.length],
+      ['Total', `${currency}${totals.amount.toFixed(2)}`],
+    ],
+    head: [
+      { label: 'Invoice' }, { label: 'TP No' }, { label: 'Supplier' }, { label: 'Date' },
+      { label: 'Items', right: true }, { label: 'Total', right: true },
+      { label: 'Paid', right: true }, { label: 'Balance', right: true }, { label: 'Status' },
+    ],
+    rows: filtered.map(p => {
+      const paid = Number(p.paid_amount) || 0
+      const bal = (Number(p.total_amount) || 0) - paid
+      return [
+        p.invoice_number || `PO-${String(p.id).padStart(4, '0')}`,
+        p.excise_exempt ? 'DIRECT' : (p.tp_number || '—'),
+        p.supplier_name || '—',
+        p.invoice_date || '—',
+        p.item_count ?? '—',
+        `${currency}${Number(p.total_amount).toFixed(2)}`,
+        paid > 0 ? `${currency}${paid.toFixed(2)}` : '—',
+        p.status === 'cancelled' ? '—' : `${currency}${bal.toFixed(2)}`,
+        p.status,
+      ]
+    }),
+    foot: [[
+      'Total', '', '', '', '',
+      `${currency}${totals.amount.toFixed(2)}`,
+      `${currency}${totals.paid.toFixed(2)}`,
+      `${currency}${(totals.amount - totals.paid).toFixed(2)}`,
+      '',
+    ]],
+  })
+
+  return (
+    <div className="flex flex-col h-full">
+      <TopBar title="Purchase History" subtitle="every bill — view, edit drafts, post, pay, cancel"
+        actions={
+          <div className="flex items-center gap-2">
+            <ExportMenu doc={registerDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
+            <Button size="sm" icon={Plus} onClick={() => navigate('/purchases')}>New Bill</Button>
+          </div>
+        }
+      />
+
+      <div className="flex-1 overflow-y-auto p-4">
+        <div className="max-w-7xl mx-auto space-y-3">
+
+          {/* Filters */}
+          <div className="rounded-xl border border-gray-200 bg-white px-4 py-3 flex flex-wrap items-center gap-2">
+            <div className="relative w-56">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+              <input value={search} onChange={e => setSearch(e.target.value)}
+                placeholder="Invoice, TP or supplier…"
+                className="w-full pl-8 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400" />
+            </div>
+            <div className="flex items-center gap-1">
+              {['all', 'draft', 'confirmed', 'paid', 'cancelled'].map(s => (
+                <button key={s} onClick={() => setStatusFilter(s)}
+                  className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors ${
+                    statusFilter === s ? 'bg-amber-500 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
+                  {s === 'all' ? 'All' : s.charAt(0).toUpperCase() + s.slice(1)}
+                </button>
+              ))}
+            </div>
+            <select value={supplierFilter} onChange={e => setSupplierFilter(e.target.value)}
+              className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-amber-400 max-w-[160px]">
+              <option value="">All suppliers</option>
+              {suppliers.map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+            </select>
+            <div className="flex items-center gap-1 text-xs text-gray-500">
+              <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
+                className="border border-gray-200 rounded-lg px-1.5 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-amber-400" />
+              <span>–</span>
+              <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
+                className="border border-gray-200 rounded-lg px-1.5 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-amber-400" />
+            </div>
+            {hasFilters && (
+              <button onClick={() => { setSearch(''); setStatusFilter('all'); setSupplierFilter(''); setDateFrom(''); setDateTo('') }}
+                className="text-[11px] font-semibold text-amber-600 hover:text-amber-700">Clear</button>
+            )}
+            <span className="flex-1" />
+            <div className="flex items-center gap-1.5">
+              <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200">{filtered.length} BILL{filtered.length !== 1 ? 'S' : ''}</span>
+              <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">{currency}{totals.amount.toFixed(2)}</span>
+              {totals.amount - totals.paid > 0.005 && (
+                <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-red-50 text-red-600 border border-red-200">DUE {currency}{(totals.amount - totals.paid).toFixed(2)}</span>
+              )}
+            </div>
+          </div>
+
+          {/* Table */}
+          <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+            {loading ? (
+              <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
+            ) : filtered.length === 0 ? (
+              <div className="p-6">
+                <EmptyState icon={ShoppingCart} title={t('purchases.noPurchases')} description={t('purchases.noPurchasesDesc')}
+                  action={() => navigate('/purchases')} actionLabel={t('purchases.recordFirstPurchase')} actionIcon={Plus} />
+              </div>
+            ) : (
+              <table className="w-full">
+                <thead>
+                  <tr className="bg-slate-700 text-white">
+                    {['Invoice', 'TP No', 'Supplier', 'Date', 'Items', 'Total', 'Paid', 'Balance', 'Status', ''].map((h, i) => (
+                      <th key={i} className={`px-3 py-2.5 text-[10px] font-extrabold uppercase tracking-wider ${['Total','Paid','Balance'].includes(h) ? 'text-right' : h === 'Items' ? 'text-center' : 'text-left'}`}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {filtered.map(p => {
+                    const paid = Number(p.paid_amount) || 0
+                    const bal = (Number(p.total_amount) || 0) - paid
+                    return (
+                      <tr key={p.id} onClick={() => openView(p)} className="hover:bg-amber-50/40 cursor-pointer group">
+                        <td className="px-3 py-2.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[12.5px] font-bold text-gray-900 font-mono">{p.invoice_number || `PO-${String(p.id).padStart(4, '0')}`}</span>
+                            {purchaseSource(p) === 'tp' && <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">TP</span>}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          {p.excise_exempt
+                            ? <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">DIRECT</span>
+                            : <span className="text-xs font-semibold text-gray-700 font-mono">{p.tp_number || '—'}</span>}
+                        </td>
+                        <td className="px-3 py-2.5 text-xs font-semibold text-gray-800">{p.supplier_name || '—'}</td>
+                        <td className="px-3 py-2.5 text-xs text-gray-500">{p.invoice_date || '—'}</td>
+                        <td className="px-3 py-2.5 text-center text-xs font-bold text-gray-600">{p.item_count ?? '—'}</td>
+                        <td className="px-3 py-2.5 text-right text-xs font-extrabold text-gray-900 tabular-nums">{currency}{Number(p.total_amount).toFixed(2)}</td>
+                        <td className="px-3 py-2.5 text-right text-xs font-semibold text-emerald-700 tabular-nums">{paid > 0 ? `${currency}${paid.toFixed(2)}` : '—'}</td>
+                        <td className={`px-3 py-2.5 text-right text-xs font-bold tabular-nums ${bal > 0.005 && p.status !== 'cancelled' ? 'text-red-600' : 'text-gray-400'}`}>
+                          {p.status === 'cancelled' ? '—' : `${currency}${bal.toFixed(2)}`}
+                        </td>
+                        <td className="px-3 py-2.5"><StatusBadge status={p.status} /></td>
+                        <td className="px-3 py-2.5"><RowActions p={p} /></td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* ============ VIEW MODAL — read-only bill detail ============ */}
+      <Modal isOpen={!!viewing} onClose={() => setViewing(null)} size="3xl"
+        title={viewing ? `${viewing.invoice_number || `PO-${String(viewing.id).padStart(4, '0')}`} — ${viewing.supplier_name || ''}` : ''}
+        footer={viewing && (
+          <div className="flex items-center gap-2 w-full">
+            <StatusBadge status={viewing.status} />
+            <span className="flex-1" />
+            {viewing.status === 'draft' && (
+              <>
+                <Button variant="secondary" size="sm" icon={Pencil} onClick={() => { setViewing(null); openEdit(viewing) }}>Edit Draft</Button>
+                <Button size="sm" icon={CheckCircle} onClick={() => askConfirm(viewing)}>Confirm & Post</Button>
+                <Button variant="danger" size="sm" icon={Trash2} onClick={() => askDelete(viewing)}>Delete</Button>
+              </>
+            )}
+            {viewing.status === 'confirmed' && (
+              <>
+                <Button variant="secondary" size="sm" icon={FileText} onClick={() => setTpEdit({ purchase_id: viewing.id, tp_number: viewing.tp_number || '', tp_date: viewing.tp_date || today })}>Edit TP</Button>
+                <Button size="sm" icon={IndianRupee} onClick={() => askPaid(viewing)}>Mark Paid</Button>
+                <Button variant="danger" size="sm" icon={XCircle} onClick={() => askCancel(viewing)}>Cancel Bill</Button>
+              </>
+            )}
+            {viewing.status === 'paid' && (
+              <Button variant="secondary" size="sm" icon={FileText} onClick={() => setTpEdit({ purchase_id: viewing.id, tp_number: viewing.tp_number || '', tp_date: viewing.tp_date || today })}>Edit TP</Button>
+            )}
+          </div>
+        )}
+      >
+        {viewing && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-4 gap-3 text-sm">
+              <div><span className="text-[10px] font-bold text-gray-400 uppercase">{t('purchases.supplier')}</span><div className="font-bold">{viewing.supplier_name || '—'}</div></div>
+              <div><span className="text-[10px] font-bold text-gray-400 uppercase">TP No</span><div className="font-bold font-mono">{viewing.tp_number || '—'}</div></div>
+              <div><span className="text-[10px] font-bold text-gray-400 uppercase">TP Date</span><div className="font-bold">{viewing.tp_date || '—'}</div></div>
+              <div><span className="text-[10px] font-bold text-gray-400 uppercase">Bill Date</span><div className="font-bold">{viewing.invoice_date || '—'}</div></div>
+              {viewing.manual_tp_no && <div><span className="text-[10px] font-bold text-gray-400 uppercase">Manual TP</span><div className="font-bold font-mono">{viewing.manual_tp_no}</div></div>}
+              {viewing.inward_no && <div><span className="text-[10px] font-bold text-gray-400 uppercase">Inward</span><div className="font-bold">{viewing.inward_no}{viewing.inward_date ? ` · ${viewing.inward_date}` : ''}</div></div>}
+              {viewing.transporter_name && <div><span className="text-[10px] font-bold text-gray-400 uppercase">Transporter</span><div className="font-bold">{viewing.transporter_name}{viewing.vehicle_no ? ` · ${viewing.vehicle_no}` : ''}</div></div>}
+              {viewing.notes && <div className="col-span-2"><span className="text-[10px] font-bold text-gray-400 uppercase">Remark</span><div className="font-semibold text-gray-700">{viewing.notes}</div></div>}
+            </div>
+
+            {viewing.status === 'confirmed' || viewing.status === 'paid' ? (
+              <div className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                POSTED — stock added to store stock on confirmation.
+              </div>
+            ) : viewing.status === 'cancelled' ? (
+              <div className="text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                Cancelled — stock was reversed via reversal movements.
+              </div>
+            ) : (
+              <div className="text-[11px] font-semibold text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
+                Draft — no stock movement yet. Fully editable until confirmed.
+              </div>
+            )}
+
+            <div className="rounded-lg border border-gray-200 overflow-hidden">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="bg-gray-50 border-b border-gray-200 text-[10px] font-bold text-gray-500 uppercase tracking-wider">
+                    <th className="px-3 py-2 text-left w-8">#</th>
+                    <th className="px-3 py-2 text-left">{t('purchases.item')}</th>
+                    <th className="px-3 py-2 text-right w-16">{t('purchases.qty')}</th>
+                    <th className="px-3 py-2 text-right w-24">{t('purchases.rate')}</th>
+                    <th className="px-3 py-2 text-right w-16">TP</th>
+                    <th className="px-3 py-2 text-right w-24">{t('purchases.total')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {viewing.items?.map((item, i) => (
+                    <tr key={i}>
+                      <td className="px-3 py-2 text-gray-400 font-mono">{i + 1}</td>
+                      <td className="px-3 py-2 font-semibold text-gray-900">{item.item_name}</td>
+                      <td className="px-3 py-2 text-right font-bold tabular-nums">{item.quantity} <span className="text-[10px] font-normal text-gray-400">{item.unit}</span></td>
+                      <td className="px-3 py-2 text-right tabular-nums">{currency}{Number(item.rate).toFixed(2)}</td>
+                      <td className="px-3 py-2 text-right font-mono text-[11px]">{item.tp_no || '—'}</td>
+                      <td className="px-3 py-2 text-right font-extrabold tabular-nums">{currency}{Number(item.total_amount).toFixed(2)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t border-gray-200 bg-gray-50/60">
+                    <td colSpan="5" className="px-3 py-2 font-bold text-right text-gray-900">{t('purchases.grandTotal')}</td>
+                    <td className="px-3 py-2 font-extrabold text-right text-amber-600 tabular-nums">{currency}{Number(viewing.total_amount).toFixed(2)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* ============ TP EDIT MODAL ============ */}
+      <Modal isOpen={!!tpEdit} onClose={() => setTpEdit(null)} onEnter={saveTpEdit} title="Edit TP Details" size="sm"
+        footer={<><Button variant="secondary" onClick={() => setTpEdit(null)}>{t('common.cancel')}</Button><Button onClick={saveTpEdit} disabled={actionLoading}>Save TP</Button></>}
+      >
+        {tpEdit && (
+          <div className="space-y-3">
+            <Input label="TP Number" value={tpEdit.tp_number} onChange={e => setTpEdit(f => ({ ...f, tp_number: e.target.value }))} />
+            <Input label="TP Date" type="date" value={tpEdit.tp_date} onChange={e => setTpEdit(f => ({ ...f, tp_date: e.target.value }))} />
+          </div>
+        )}
+      </Modal>
+
+      {/* ============ CONFIRM DIALOG ============ */}
+      <ConfirmDialog isOpen={!!confirm} onClose={() => setConfirm(null)} onConfirm={confirm?.run}
+        title={confirm?.title} message={confirm?.message} confirmLabel={confirm?.label} loading={actionLoading} />
+    </div>
+  )
+}

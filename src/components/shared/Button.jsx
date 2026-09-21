@@ -7,6 +7,7 @@ const variants = {
   danger: 'bg-red-50 border border-red-200 text-red-600 hover:bg-red-100',
   ghost: 'text-gray-600 hover:bg-gray-100 hover:text-gray-900',
   success: 'bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100',
+  blue: 'bg-blue-600 hover:bg-blue-700 text-white shadow-sm shadow-blue-200',
 }
 
 const sizes = {

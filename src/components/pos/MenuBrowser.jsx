@@ -3,19 +3,14 @@ import { Plus, Search, Trash2, Grid3X3, Settings } from 'lucide-react'
 import { EmptyState } from '../EmptyState'
 import { fmtPrice, LIQUOR_FAMILY_ORDER, LIQUOR_FAMILY_META } from './posUtils'
 
-// Menu browser — search, quick-add, category pills, liquor family pills and
+// Menu browser — search, category pills, liquor family pills and
 // the item grid (normal + liquor family/brand grouped). Presentational only.
 export function MenuBrowser({
-  // search + quick add
+  // search
   search,
   onSearchChange,
   searchPlaceholder,
   searchInputRef,
-  quickAddForm,
-  onQuickAddFormChange,
-  onQuickAdd,
-  quickAddNameRef,
-  quickAddRateRef,
   scannerActive,
   // categories
   categories,
@@ -120,35 +115,6 @@ export function MenuBrowser({
               <Trash2 className="w-4 h-4" />
             </button>
           )}
-        </div>
-        {/* Quick Add — ad-hoc line, rate is a bill-line override */}
-        <div className="flex items-center gap-2 mt-2">
-          <input
-            ref={quickAddNameRef}
-            type="text"
-            className="flex-1 min-w-0 px-3 py-1.5 text-xs font-medium bg-gray-50 border border-dashed border-gray-300 rounded-lg focus:border-amber-500 outline-none"
-            placeholder="Quick add item…"
-            value={quickAddForm.name}
-            onChange={e => onQuickAddFormChange({ ...quickAddForm, name: e.target.value })}
-            onKeyDown={e => { if (e.key === 'Enter') quickAddRateRef.current?.focus() }}
-          />
-          <input
-            ref={quickAddRateRef}
-            type="number"
-            min="0"
-            className="w-20 px-2 py-1.5 text-xs font-medium bg-gray-50 border border-dashed border-gray-300 rounded-lg focus:border-amber-500 outline-none"
-            placeholder="Rate"
-            value={quickAddForm.rate}
-            onChange={e => onQuickAddFormChange({ ...quickAddForm, rate: e.target.value })}
-            onKeyDown={e => { if (e.key === 'Enter') onQuickAdd() }}
-          />
-          <button
-            onClick={onQuickAdd}
-            className="px-2.5 py-1.5 text-xs font-bold text-amber-700 bg-amber-100 hover:bg-amber-200 rounded-lg transition-colors flex items-center gap-1"
-            title="Add custom line (rate applies to this bill only)"
-          >
-            <Plus className="w-3.5 h-3.5" /> Add
-          </button>
         </div>
         {/* Barcode scanner indicator */}
         {scannerActive && (
