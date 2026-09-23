@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react'
-import { ReportShell, DateRangeBar, ReportTable, Td, fmtC, defaultRange } from './ReportShell'
+import { ReportShell, DateRangeBar, ReportTable, Td, fmtC, defaultRange, SortBar, useReportSort } from './ReportShell'
 import { reportDoc, reportDocMulti } from '../../utils/reportDoc'
 import { useSettingsStore } from '../../store/settingsStore'
 import { format, parseISO } from 'date-fns'
@@ -11,9 +11,15 @@ const fmtDate = (v) => { try { return format(parseISO(v), 'd MMM yyyy') } catch 
 // Details:  topProducts (item → qty → revenue) grouped by category via
 //           menu.getItems name→category map. Same 'paid orders' semantics
 //           as the summary source. No new backend endpoints.
+const CAT_SORTS = [
+  { key: 'amount', label: 'Amount ↓' },
+  { key: 'name', label: 'Name A–Z' },
+]
+
 export function CategorySalesPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
   const [range, setRange] = useState(defaultRange())
+  const [sort, setSort] = useReportSort('category', CAT_SORTS, 'amount')
   const [mode, setMode] = useState('summary')
   const [selected, setSelected] = useState(null) // null = all
   const [data, setData] = useState(null)
@@ -63,10 +69,13 @@ export function CategorySalesPanel({ onBack }) {
   }
   const allChecked = selected === null || selected.size === pickerCats.length
 
-  // Summary rows filtered by selection
-  const summaryRows = useMemo(() =>
-    (data?.summary || []).filter(r => isSel(r.category)),
-    [data, selected]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Summary rows filtered by selection, then sorted
+  const summaryRows = useMemo(() => {
+    const list = (data?.summary || []).filter(r => isSel(r.category))
+    if (sort === 'name') list.sort((a, b) => (a.category || '').localeCompare(b.category || ''))
+    else list.sort((a, b) => (b.revenue || 0) - (a.revenue || 0))
+    return list
+  }, [data, selected, sort]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Details: group sold items by mapped category
   const detailGroups = useMemo(() => {
@@ -81,8 +90,16 @@ export function CategorySalesPanel({ onBack }) {
       g.amount += it.revenue || 0
       map.set(cat, g)
     }
-    return [...map.values()].sort((a, b) => b.amount - a.amount)
-  }, [data, selected]) // eslint-disable-line react-hooks/exhaustive-deps
+    const list = [...map.values()]
+    if (sort === 'name') {
+      list.sort((a, b) => a.category.localeCompare(b.category))
+      list.forEach(g => g.items.sort((a, b) => (a.item_name || '').localeCompare(b.item_name || '')))
+    } else {
+      list.sort((a, b) => b.amount - a.amount)
+      list.forEach(g => g.items.sort((a, b) => (b.revenue || 0) - (a.revenue || 0)))
+    }
+    return list
+  }, [data, selected, sort]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const grandQty = summaryRows.reduce((s, r) => s + (r.qty || 0), 0)
   const grandAmt = summaryRows.reduce((s, r) => s + (r.revenue || 0), 0)
@@ -118,7 +135,12 @@ export function CategorySalesPanel({ onBack }) {
       title="Category-wise Sales" description="Sales grouped by menu category — summary or item-level detail"
       onBack={onBack} loading={loading} error={error} isEmpty={isEmpty}
       emptyText="No sales for the selected categories in this range"
-      filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
+      filters={
+        <div className="flex items-center gap-2 flex-wrap">
+          <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          <SortBar options={CAT_SORTS} sort={sort} onSort={setSort} />
+        </div>
+      }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
 
       {/* Category picker */}

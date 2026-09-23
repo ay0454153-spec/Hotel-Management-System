@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react'
-import { ReportShell, DateRangeBar, ReportTable, Td, fmtC, defaultRange } from './ReportShell'
+import { ReportShell, DateRangeBar, ReportTable, Td, fmtC, defaultRange, SortBar, useReportSort } from './ReportShell'
 import { reportDoc, reportDocMulti } from '../../utils/reportDoc'
 import { useSettingsStore } from '../../store/settingsStore'
 import { format, parseISO } from 'date-fns'
@@ -82,12 +82,28 @@ export function DailySalesPanel({ onBack }) {
 }
 
 // ---------- Item-wise Sales ----------
+const ITEM_SORTS = [
+  { key: 'revenue', label: 'Revenue ↓' },
+  { key: 'qty', label: 'Qty Sold ↓' },
+  { key: 'name', label: 'Name A–Z' },
+]
+
 export function ItemSalesPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
   const [range, setRange] = useState(defaultRange())
+  const [sort, setSort] = useReportSort('items', ITEM_SORTS, 'revenue')
+  const [search, setSearch] = useState('')
   const { data, loading, error } = useReport(
     () => window.api.reports.topProducts(range.start, range.end, 200), [range])
-  const rows = Array.isArray(data) ? data : []
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const list = (Array.isArray(data) ? data : [])
+      .filter(r => !q || (r.item_name || '').toLowerCase().includes(q))
+    if (sort === 'name') list.sort((a, b) => (a.item_name || '').localeCompare(b.item_name || ''))
+    else if (sort === 'qty') list.sort((a, b) => (b.qty_sold || 0) - (a.qty_sold || 0))
+    else list.sort((a, b) => (b.revenue || 0) - (a.revenue || 0))
+    return list
+  }, [data, sort, search])
 
   const doc = reportDoc({
     title: 'Item-wise Sales', subtitle: 'Items ranked by revenue for the period',
@@ -105,7 +121,12 @@ export function ItemSalesPanel({ onBack }) {
         { label: 'Revenue', value: fmtC(rows.reduce((s, r) => s + (r.revenue || 0), 0), currency) },
       ]}
       emptyText="No items sold in this range"
-      filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
+      filters={
+        <div className="flex items-center gap-2 flex-wrap">
+          <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          <SortBar options={ITEM_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search item…" />
+        </div>
+      }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
         head={[{ label: '#' }, { label: 'Item' }, { label: 'Qty Sold', right: true }, { label: 'Avg Rate', right: true }, { label: 'Revenue', right: true }]}>
@@ -175,12 +196,28 @@ export function PaymentSalesPanel({ onBack }) {
 }
 
 // ---------- Bill-wise Sales ----------
+const BILL_SORTS = [
+  { key: 'latest', label: 'Latest First' },
+  { key: 'amount', label: 'Amount ↓' },
+  { key: 'billno', label: 'Bill No A–Z' },
+]
+
 export function BillSalesPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
   const [range, setRange] = useState(defaultRange())
+  const [sort, setSort] = useReportSort('bills', BILL_SORTS, 'latest')
+  const [search, setSearch] = useState('')
   const { data, loading, error } = useReport(
     () => window.api.billing.getByDateRange(range.start, range.end), [range])
-  const rows = Array.isArray(data) ? data : []
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const list = (Array.isArray(data) ? data : [])
+      .filter(r => !q || `${r.bill_number} ${r.table_number || ''} ${r.customer_name || ''}`.toLowerCase().includes(q))
+    if (sort === 'amount') list.sort((a, b) => (b.grand_total || 0) - (a.grand_total || 0))
+    else if (sort === 'billno') list.sort((a, b) => (a.bill_number || '').localeCompare(b.bill_number || '', undefined, { numeric: true }))
+    else list.sort((a, b) => String(b.paid_at || '').localeCompare(String(a.paid_at || '')))
+    return list
+  }, [data, sort, search])
 
   const doc = reportDoc({
     title: 'Bill-wise Sales', subtitle: 'Every bill in the period',
@@ -200,7 +237,12 @@ export function BillSalesPanel({ onBack }) {
         { label: 'Avg Bill', value: fmtC(rows.length ? rows.reduce((s, r) => s + (r.grand_total || 0), 0) / rows.length : 0, currency) },
       ]}
       emptyText="No bills in this range"
-      filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
+      filters={
+        <div className="flex items-center gap-2 flex-wrap">
+          <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          <SortBar options={BILL_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search bill / table…" />
+        </div>
+      }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
         head={[{ label: 'Date' }, { label: 'Bill No' }, { label: 'Table' }, { label: 'Customer' }, { label: 'Payment' }, { label: 'Discount', right: true }, { label: 'GST', right: true }, { label: 'Total', right: true }]}
@@ -232,22 +274,34 @@ export function BillSalesPanel({ onBack }) {
 }
 
 // ---------- Table-wise Sales ----------
+const TABLE_SORTS = [
+  { key: 'total', label: 'Total ↓' },
+  { key: 'name', label: 'Table A–Z' },
+]
+
 export function TableSalesPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
   const [range, setRange] = useState(defaultRange())
+  const [sort, setSort] = useReportSort('tables', TABLE_SORTS, 'total')
+  const [search, setSearch] = useState('')
   const { data, loading, error } = useReport(
     () => window.api.billing.getByDateRange(range.start, range.end), [range])
 
   const groups = useMemo(() => {
+    const q = search.trim().toLowerCase()
     const map = new Map()
     for (const b of data || []) {
       const key = b.table_number ? `Table ${b.table_number}` : 'Quick Bill (Takeaway/Delivery)'
+      if (q && !key.toLowerCase().includes(q)) continue
       const g = map.get(key) || { table: key, bills: 0, total: 0 }
       g.bills += 1; g.total += b.grand_total || 0
       map.set(key, g)
     }
-    return [...map.values()].sort((a, b) => b.total - a.total)
-  }, [data])
+    const list = [...map.values()]
+    if (sort === 'name') list.sort((a, b) => a.table.localeCompare(b.table, undefined, { numeric: true }))
+    else list.sort((a, b) => b.total - a.total)
+    return list
+  }, [data, sort, search])
 
   const doc = reportDoc({
     title: 'Table-wise Sales', subtitle: 'Sales grouped by table; quick bills kept separate',
@@ -266,7 +320,12 @@ export function TableSalesPanel({ onBack }) {
         { label: 'Total', value: fmtC(groups.reduce((s, g) => s + g.total, 0), currency) },
       ]}
       emptyText="No bills in this range"
-      filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
+      filters={
+        <div className="flex items-center gap-2 flex-wrap">
+          <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          <SortBar options={TABLE_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search table…" />
+        </div>
+      }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
         head={[{ label: 'Table' }, { label: 'Bills', right: true }, { label: 'Total', right: true }]}
@@ -389,18 +448,38 @@ export function ShiftSalesPanel({ onBack }) {
 }
 
 // ---------- Liquor Margin ----------
+const MARGIN_SORTS = [
+  { key: 'margin', label: 'Margin ↓' },
+  { key: 'revenue', label: 'Revenue ↓' },
+  { key: 'brand', label: 'Brand A–Z' },
+  { key: 'size', label: 'Size (ml) ↑' },
+  { key: 'units', label: 'Units Sold ↓' },
+]
+
 export function LiquorMarginPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
   const [range, setRange] = useState(defaultRange())
+  const [sort, setSort] = useReportSort('margin', MARGIN_SORTS, 'margin')
+  const [search, setSearch] = useState('')
   const { data, loading, error } = useReport(
     () => window.api.reports.liquorMargin(range.start, range.end), [range])
-  const rows = Array.isArray(data) ? data : []
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const list = (Array.isArray(data) ? data : [])
+      .filter(r => !q || (r.item_name || '').toLowerCase().includes(q) || (r.brand_name || '').toLowerCase().includes(q))
+    if (sort === 'brand') list.sort((a, b) => (a.brand_name || '').localeCompare(b.brand_name || '') || (a.item_name || '').localeCompare(b.item_name || ''))
+    else if (sort === 'size') list.sort((a, b) => (a.bottle_size_ml || 0) - (b.bottle_size_ml || 0) || (a.brand_name || '').localeCompare(b.brand_name || ''))
+    else if (sort === 'revenue') list.sort((a, b) => (b.revenue || 0) - (a.revenue || 0))
+    else if (sort === 'units') list.sort((a, b) => (b.units_sold || 0) - (a.units_sold || 0))
+    else list.sort((a, b) => (b.total_margin || 0) - (a.total_margin || 0))
+    return list
+  }, [data, sort, search])
 
   const doc = reportDoc({
     title: 'Liquor Margin', subtitle: 'Per-item liquor revenue, cost and margin',
     meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
-    head: [{ label: 'Item' }, { label: 'Brand' }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }],
-    rows: rows.map((r) => [r.item_name, r.brand_name || '—', r.units_sold, fmtC(r.revenue, currency), fmtC(r.total_cost, currency), fmtC(r.total_margin, currency)]),
+    head: [{ label: 'Item' }, { label: 'Brand' }, { label: 'Size', right: true }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }],
+    rows: rows.map((r) => [r.item_name, r.brand_name || '—', r.bottle_size_ml ? `${r.bottle_size_ml}ml` : '—', r.units_sold, fmtC(r.revenue, currency), fmtC(r.total_cost, currency), fmtC(r.total_margin, currency)]),
   })
 
   return (
@@ -412,14 +491,20 @@ export function LiquorMarginPanel({ onBack }) {
         { label: 'Margin', value: fmtC(rows.reduce((s, r) => s + (r.total_margin || 0), 0), currency), tone: rows.reduce((s, r) => s + (r.total_margin || 0), 0) >= 0 ? 'good' : 'bad' },
       ]}
       emptyText="No liquor sales in this range"
-      filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
+      filters={
+        <div className="flex items-center gap-2 flex-wrap">
+          <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          <SortBar options={MARGIN_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search item / brand…" />
+        </div>
+      }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
-        head={[{ label: 'Item' }, { label: 'Brand' }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }]}>
+        head={[{ label: 'Item' }, { label: 'Brand' }, { label: 'Size', right: true }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }]}>
         {rows.map((r, i) => (
           <tr key={i} className="border-b border-gray-100 last:border-0">
             <Td>{r.item_name}</Td>
             <Td className="text-gray-500">{r.brand_name || '—'}</Td>
+            <Td right className="text-gray-500">{r.bottle_size_ml ? `${r.bottle_size_ml}ml` : '—'}</Td>
             <Td right>{r.units_sold}</Td>
             <Td right>{fmtC(r.revenue, currency)}</Td>
             <Td right>{fmtC(r.total_cost, currency)}</Td>
@@ -432,49 +517,74 @@ export function LiquorMarginPanel({ onBack }) {
 }
 
 // ---------- Brand-wise Sales ----------
+// 'register' = excise-register layout: size segment (180/375/750…) → brand
+// A–Z inside each segment — matches how the client reads stock registers.
+const BRAND_SORTS = [
+  { key: 'register', label: 'Register (Size → Brand)' },
+  { key: 'revenue', label: 'Revenue ↓' },
+  { key: 'brand', label: 'Brand A–Z' },
+  { key: 'units', label: 'Units ↓' },
+]
+
 export function BrandSalesPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
   const [range, setRange] = useState(defaultRange())
+  const [sort, setSort] = useReportSort('brand', BRAND_SORTS, 'register')
+  const [search, setSearch] = useState('')
   const { data, loading, error } = useReport(
     () => window.api.reports.liquorMargin(range.start, range.end), [range])
 
+  // Group by brand + bottle size so the register view can segment by ml.
   const groups = useMemo(() => {
+    const q = search.trim().toLowerCase()
     const map = new Map()
     for (const r of data || []) {
-      const key = r.brand_name || 'Other'
-      const g = map.get(key) || { brand: key, units: 0, revenue: 0, cost: 0, margin: 0 }
+      if (q && !(r.brand_name || '').toLowerCase().includes(q)) continue
+      const key = `${r.brand_name || 'Other'}|${r.bottle_size_ml || 0}`
+      const g = map.get(key) || { brand: r.brand_name || 'Other', size: r.bottle_size_ml || 0, units: 0, revenue: 0, cost: 0, margin: 0 }
       g.units += r.units_sold || 0; g.revenue += r.revenue || 0
       g.cost += r.total_cost || 0; g.margin += r.total_margin || 0
       map.set(key, g)
     }
-    return [...map.values()].sort((a, b) => b.revenue - a.revenue)
-  }, [data])
+    const list = [...map.values()]
+    if (sort === 'brand') list.sort((a, b) => a.brand.localeCompare(b.brand) || a.size - b.size)
+    else if (sort === 'units') list.sort((a, b) => b.units - a.units)
+    else if (sort === 'register') list.sort((a, b) => a.size - b.size || a.brand.localeCompare(b.brand))
+    else list.sort((a, b) => b.revenue - a.revenue)
+    return list
+  }, [data, sort, search])
 
   const doc = reportDoc({
     title: 'Brand-wise Sales', subtitle: 'Liquor sales grouped by brand',
     meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
-    head: [{ label: 'Brand' }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }],
-    rows: groups.map((g) => [g.brand, g.units, fmtC(g.revenue, currency), fmtC(g.cost, currency), fmtC(g.margin, currency)]),
-    foot: [['Total', groups.reduce((s, g) => s + g.units, 0), fmtC(groups.reduce((s, g) => s + g.revenue, 0), currency), fmtC(groups.reduce((s, g) => s + g.cost, 0), currency), fmtC(groups.reduce((s, g) => s + g.margin, 0), currency)]],
+    head: [{ label: 'Brand' }, { label: 'Size', right: true }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }],
+    rows: groups.map((g) => [g.brand, g.size ? `${g.size}ml` : '—', g.units, fmtC(g.revenue, currency), fmtC(g.cost, currency), fmtC(g.margin, currency)]),
+    foot: [['Total', '', groups.reduce((s, g) => s + g.units, 0), fmtC(groups.reduce((s, g) => s + g.revenue, 0), currency), fmtC(groups.reduce((s, g) => s + g.cost, 0), currency), fmtC(groups.reduce((s, g) => s + g.margin, 0), currency)]],
   })
 
   return (
     <ReportShell title="Brand-wise Sales" description="Liquor sales grouped by brand"
       onBack={onBack} loading={loading} error={error} isEmpty={groups.length === 0}
       stats={[
-        { label: 'Brands', value: groups.length },
+        { label: 'Brands', value: new Set(groups.map(g => g.brand)).size },
         { label: 'Units', value: groups.reduce((s, g) => s + g.units, 0) },
         { label: 'Revenue', value: fmtC(groups.reduce((s, g) => s + g.revenue, 0), currency) },
       ]}
       emptyText="No liquor sales in this range"
-      filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
+      filters={
+        <div className="flex items-center gap-2 flex-wrap">
+          <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          <SortBar options={BRAND_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search brand…" />
+        </div>
+      }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
-        head={[{ label: 'Brand' }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }]}
+        head={[{ label: 'Brand' }, { label: 'Size', right: true }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }]}
         footer={
           <tfoot>
             <tr className="border-t-2 border-gray-200">
               <Td bold>Total</Td>
+              <Td />
               <Td right bold>{groups.reduce((s, g) => s + g.units, 0)}</Td>
               <Td right bold>{fmtC(groups.reduce((s, g) => s + g.revenue, 0), currency)}</Td>
               <Td right bold>{fmtC(groups.reduce((s, g) => s + g.cost, 0), currency)}</Td>
@@ -482,25 +592,55 @@ export function BrandSalesPanel({ onBack }) {
             </tr>
           </tfoot>
         }>
-        {groups.map((g, i) => (
-          <tr key={i} className="border-b border-gray-100 last:border-0">
-            <Td>{g.brand}</Td>
-            <Td right>{g.units}</Td>
-            <Td right bold>{fmtC(g.revenue, currency)}</Td>
-            <Td right>{fmtC(g.cost, currency)}</Td>
-            <Td right className={`font-bold ${g.margin >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{fmtC(g.margin, currency)}</Td>
-          </tr>
-        ))}
+        {groups.map((g, i) => {
+          // Register view: section header row when the size segment changes
+          const showSeg = sort === 'register' && (i === 0 || groups[i - 1].size !== g.size)
+          return (
+            <React.Fragment key={i}>
+              {showSeg && (
+                <tr className="bg-violet-50/60">
+                  <td colSpan={6} className="py-1.5 pr-3 text-[10px] font-extrabold uppercase tracking-widest text-violet-700">
+                    {g.size ? `${g.size} ml` : 'Other size'}
+                  </td>
+                </tr>
+              )}
+              <tr className="border-b border-gray-100 last:border-0">
+                <Td>{g.brand}</Td>
+                <Td right className="text-gray-500">{g.size ? `${g.size}ml` : '—'}</Td>
+                <Td right>{g.units}</Td>
+                <Td right bold>{fmtC(g.revenue, currency)}</Td>
+                <Td right>{fmtC(g.cost, currency)}</Td>
+                <Td right className={`font-bold ${g.margin >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{fmtC(g.margin, currency)}</Td>
+              </tr>
+            </React.Fragment>
+          )
+        })}
       </ReportTable>
     </ReportShell>
   )
 }
 
 // ---------- Inventory Value ----------
+const INV_SORTS = [
+  { key: 'name', label: 'Name A–Z' },
+  { key: 'value', label: 'Value ↓' },
+  { key: 'stock', label: 'Stock ↓' },
+]
+
 export function InventoryValuePanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
+  const [sort, setSort] = useReportSort('invval', INV_SORTS, 'name')
+  const [search, setSearch] = useState('')
   const { data, loading, error } = useReport(() => window.api.reports.inventoryValue(), [])
-  const items = data?.items || []
+  const items = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const list = (data?.items || [])
+      .filter(r => !q || (r.name || '').toLowerCase().includes(q))
+    if (sort === 'value') list.sort((a, b) => (b.current_stock || 0) * (b.cost_per_unit || 0) - (a.current_stock || 0) * (a.cost_per_unit || 0))
+    else if (sort === 'stock') list.sort((a, b) => (b.current_stock || 0) - (a.current_stock || 0))
+    else list.sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+    return list
+  }, [data, sort, search])
 
   const doc = reportDoc({
     title: 'Inventory Value', subtitle: 'Current stock valuation at cost price',
@@ -518,6 +658,7 @@ export function InventoryValuePanel({ onBack }) {
         { label: 'Total Value', value: fmtC(data?.totalValue, currency) },
       ]}
       emptyText="No inventory items"
+      filters={<SortBar options={INV_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search item…" />}
       doc={doc} dateTag={format(new Date(), 'yyyy-MM-dd')}>
       <div className="mb-3 bg-amber-50 border border-amber-200 rounded-lg px-4 py-2.5 inline-block">
         <span className="text-xs text-amber-700 font-semibold">Total Inventory Value: </span>
@@ -540,21 +681,33 @@ export function InventoryValuePanel({ onBack }) {
 }
 
 // ---------- Supplier-wise Purchase ----------
+const SUPPLIER_SORTS = [
+  { key: 'total', label: 'Total ↓' },
+  { key: 'name', label: 'Supplier A–Z' },
+]
+
 export function SupplierPurchasePanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
+  const [sort, setSort] = useReportSort('supplier', SUPPLIER_SORTS, 'total')
+  const [search, setSearch] = useState('')
   const { data, loading, error } = useReport(() => window.api.purchases.getAll(), [])
 
   const groups = useMemo(() => {
+    const q = search.trim().toLowerCase()
     const map = new Map()
     for (const p of data || []) {
       const key = p.supplier_name || 'Unknown Supplier'
+      if (q && !key.toLowerCase().includes(q)) continue
       const g = map.get(key) || { supplier: key, invoices: 0, total: 0, confirmed: 0 }
       g.invoices += 1; g.total += p.total_amount || 0
       if (p.status === 'confirmed') g.confirmed += 1
       map.set(key, g)
     }
-    return [...map.values()].sort((a, b) => b.total - a.total)
-  }, [data])
+    const list = [...map.values()]
+    if (sort === 'name') list.sort((a, b) => a.supplier.localeCompare(b.supplier))
+    else list.sort((a, b) => b.total - a.total)
+    return list
+  }, [data, sort, search])
 
   const doc = reportDoc({
     title: 'Supplier-wise Purchase', subtitle: 'Purchases grouped by supplier',
@@ -572,6 +725,7 @@ export function SupplierPurchasePanel({ onBack }) {
         { label: 'Total', value: fmtC(groups.reduce((s, g) => s + g.total, 0), currency) },
       ]}
       emptyText="No purchases recorded"
+      filters={<SortBar options={SUPPLIER_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search supplier…" />}
       doc={doc}>
       <ReportTable
         head={[{ label: 'Supplier' }, { label: 'Invoices', right: true }, { label: 'Confirmed', right: true }, { label: 'Total', right: true }]}

@@ -150,6 +150,24 @@ function registerTablesHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
+  // Rename an area/floor — updates floor_name on every table in it so the
+  // whole group (Garden, Hall…) renames in one shot.
+  ipcMain.handle('tables:renameFloor', (_, oldName, newName) => {
+    const db = getDb();
+    try {
+      const from = String(oldName || '').trim();
+      const to = String(newName || '').trim();
+      if (!from || !to) return { success: false, error: 'Floor name required' };
+      if (from === to) return { success: true, updated: 0 };
+      const stmt = db.prepare('UPDATE tables SET floor_name=? WHERE floor_name=?');
+      stmt.run([to, from]);
+      stmt.free();
+      const changed = db.exec('SELECT changes() as n')[0].values[0][0];
+      saveDb();
+      return { success: true, updated: changed };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
   ipcMain.handle('tables:getFloors', () => {
     const db = getDb();
     try {

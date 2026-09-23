@@ -228,7 +228,9 @@ export function ServiceBoard() {
         if (kindFilter !== 'all' && !(bill.items || []).length) return false
         if (payFilter === 'khata') {
           if (!(bill.khata_status === 'pending' || bill.khata_status === 'collected')) return false
-        } else if (payFilter !== 'all' && bill.payment_method !== payFilter) {
+        } else if (payFilter !== 'all' && (bill.payment_method !== payFilter || bill.khata_status === 'pending' || bill.khata_status === 'collected')) {
+          // Khata bills store payment_method='cash' — exclude them from tender
+          // filters so 'cash' means actual cash received, not credit sales.
           return false
         }
         if (search.trim()) {

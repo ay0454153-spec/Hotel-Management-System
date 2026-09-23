@@ -334,6 +334,8 @@ function registerReportsHandlers() {
       SELECT
         mi.name as item_name,
         ii.name as brand_name,
+        ii.bottle_size_ml,
+        mi.peg_size_ml,
         ii.commission_type,
         ii.commission_value,
         SUM(oi.quantity) as units_sold,

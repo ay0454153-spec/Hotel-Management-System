@@ -963,19 +963,22 @@ function registerBillingHandlers() {
       const from = rf.from || single || new Date().toISOString().split('T')[0];
       const to = rf.to || single || from;
 
-      // Get all bills in the date range
+      // Get all bills in the date range. COALESCE(paid_at, billed_at) — a bill
+      // that was generated but never payment-completed (e.g. khata settled at
+      // bill time) has paid_at NULL; it still belongs in history on its billed
+      // date, otherwise it vanishes here while showing in Khata outstanding.
       const billsStmt = db.prepare(`
         SELECT b.id, b.bill_number,
           b.grand_total, b.payment_method,
-          b.paid_at, b.khata_status,
+          COALESCE(b.paid_at, b.billed_at) as paid_at, b.khata_status,
           b.khata_customer_name,
           o.id as order_id, o.order_type,
           t.table_number, t.floor_name
         FROM bills b
         JOIN orders o ON b.order_id = o.id
         LEFT JOIN tables t ON o.table_id = t.id
-        WHERE date(b.paid_at) BETWEEN date(?) AND date(?)
-        ORDER BY b.paid_at DESC
+        WHERE date(COALESCE(b.paid_at, b.billed_at)) BETWEEN date(?) AND date(?)
+        ORDER BY COALESCE(b.paid_at, b.billed_at) DESC
       `);
       billsStmt.bind([from, to]);
       const bills = [];
@@ -1036,15 +1039,15 @@ function registerBillingHandlers() {
       const billsStmt = db.prepare(`
         SELECT b.id, b.bill_number,
           b.grand_total, b.payment_method,
-          b.paid_at, b.khata_status,
+          COALESCE(b.paid_at, b.billed_at) as paid_at, b.khata_status,
           b.khata_customer_name,
           o.id as order_id, o.order_type,
           t.table_number, t.floor_name
         FROM bills b
         JOIN orders o ON b.order_id = o.id
         LEFT JOIN tables t ON o.table_id = t.id
-        WHERE date(b.paid_at) BETWEEN date(?) AND date(?)
-        ORDER BY b.paid_at DESC
+        WHERE date(COALESCE(b.paid_at, b.billed_at)) BETWEEN date(?) AND date(?)
+        ORDER BY COALESCE(b.paid_at, b.billed_at) DESC
       `);
       billsStmt.bind([from, to]);
       const bills = [];

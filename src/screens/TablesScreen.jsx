@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { Plus, RefreshCw, Grid3X3, List, History, Search, Pencil, ArrowLeftRight, Trash2, RotateCcw, AlertTriangle } from 'lucide-react'
+import { Plus, RefreshCw, Grid3X3, List, History, Search, Pencil, ArrowLeftRight, Trash2, RotateCcw, AlertTriangle, ArrowUp, ArrowDown, LayoutGrid } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Modal, ConfirmDialog } from '../components/Modal'
 import { Button } from '../components/shared/Button'
@@ -77,6 +77,13 @@ export function TablesScreen() {
   const [deletingTable, setDeletingTable] = useState(false)
   const [resettingTable, setResettingTable] = useState(false)
 
+  // Area (floor) management — rename + reorder. Order persists in settings
+  // key 'floor_order' as a JSON array of floor names.
+  const [floorOrder, setFloorOrder] = useState([])
+  const [showAreaManager, setShowAreaManager] = useState(false)
+  const [areaDraft, setAreaDraft] = useState([]) // [{name, tables}] editable copy
+  const [savingAreas, setSavingAreas] = useState(false)
+
   // Shift history
   const [showShiftHistory, setShowShiftHistory] = useState(false)
   const [shiftHistory, setShiftHistory] = useState([])
@@ -96,6 +103,14 @@ export function TablesScreen() {
   const loadTables = useCallback(async () => {
     const t = await window.api.tables.getAll()
     setTables(t)
+  }, [])
+
+  const loadFloorOrder = useCallback(async () => {
+    try {
+      const raw = await window.api.settings.get('floor_order')
+      const arr = raw ? JSON.parse(raw) : []
+      setFloorOrder(Array.isArray(arr) ? arr : [])
+    } catch { setFloorOrder([]) }
   }, [])
 
   const loadTodayStats = useCallback(async () => {
@@ -124,7 +139,7 @@ export function TablesScreen() {
   // Initial load
   useEffect(() => {
     const init = async () => {
-      await Promise.all([loadTables(), loadTodayStats(), loadLowCounterCount(), loadQuickOrders()])
+      await Promise.all([loadTables(), loadTodayStats(), loadLowCounterCount(), loadQuickOrders(), loadFloorOrder()])
       setLoading(false)
     }
     init()
@@ -330,8 +345,15 @@ export function TablesScreen() {
     // from the backend would give G1, G10, G2…). Presentation-layer only.
     const result = Object.values(groups)
     result.forEach(g => g.tables.sort(naturalTableSort))
+    // Stored floor order wins; floors not in the list append alphabetically.
+    result.sort((a, b) => {
+      const ia = floorOrder.indexOf(a.name)
+      const ib = floorOrder.indexOf(b.name)
+      if (ia !== -1 || ib !== -1) return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib)
+      return a.name.localeCompare(b.name)
+    })
     return result
-  }, [tables])
+  }, [tables, floorOrder])
 
   // Group + search filtering — fully client-side
   const visibleAreaGroups = useMemo(() => {
@@ -361,6 +383,54 @@ export function TablesScreen() {
       floor_name: 'Ground Floor',
     })
     setShowAddTableModal(true)
+  }
+
+  // --- Area manager --------------------------------------------------------
+  const openAreaManager = () => {
+    setAreaDraft(areaGroups.map(g => ({ name: g.name, orig: g.name, count: g.tables.length })))
+    setShowAreaManager(true)
+  }
+
+  const moveArea = (idx, dir) => {
+    setAreaDraft(prev => {
+      const next = [...prev]
+      const j = idx + dir
+      if (j < 0 || j >= next.length) return prev
+      ;[next[idx], next[j]] = [next[j], next[idx]]
+      return next
+    })
+  }
+
+  const renameAreaDraft = (idx, val) => {
+    setAreaDraft(prev => prev.map((a, i) => i === idx ? { ...a, name: val } : a))
+  }
+
+  const handleSaveAreas = async () => {
+    const names = areaDraft.map(a => a.name.trim())
+    if (names.some(n => !n)) { toast.error('Area name cannot be empty'); return }
+    if (new Set(names).size !== names.length) { toast.error('Duplicate area names'); return }
+    setSavingAreas(true)
+    try {
+      // Apply renames first — each draft row carries its original name so
+      // reordering doesn't misalign the rename pairs.
+      for (const a of areaDraft) {
+        const from = a.orig
+        const to = a.name.trim()
+        if (from !== to) {
+          const r = await window.api.tables.renameFloor(from, to)
+          if (!r?.success) { toast.error(r?.error || `Rename failed: ${from}`); setSavingAreas(false); return }
+        }
+      }
+      // Persist the new sequence
+      await window.api.settings.set('floor_order', JSON.stringify(names))
+      setFloorOrder(names)
+      setShowAreaManager(false)
+      toast.success('Areas updated')
+      await loadTables()
+    } catch (e) {
+      toast.error('Save failed: ' + e.message)
+    }
+    setSavingAreas(false)
   }
 
   return (
@@ -443,6 +513,13 @@ export function TablesScreen() {
                 className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold rounded-lg flex items-center gap-1 transition-colors flex-shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" /> {t('tables.addTable')}
+              </button>
+              <button
+                onClick={openAreaManager}
+                title="Rename / reorder areas"
+                className="px-2.5 py-1.5 bg-white border border-gray-200 text-gray-600 text-[11px] font-bold rounded-lg flex items-center gap-1 hover:border-amber-300 hover:text-amber-700 transition-colors flex-shrink-0"
+              >
+                <LayoutGrid className="w-3.5 h-3.5" /> Areas
               </button>
               <div className="flex border border-gray-200 rounded-lg overflow-hidden flex-shrink-0">
                 <button
@@ -700,6 +777,47 @@ export function TablesScreen() {
         confirmVariant="danger"
         loading={resettingTable}
       />
+
+      {/* Manage Areas modal — rename floors + set display sequence */}
+      <Modal
+        isOpen={showAreaManager}
+        onClose={() => setShowAreaManager(false)}
+        title="Manage Areas"
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowAreaManager(false)}>Cancel</Button>
+            <Button onClick={handleSaveAreas} disabled={savingAreas}>{savingAreas ? 'Saving…' : 'Save'}</Button>
+          </>
+        }
+      >
+        <div className="text-xs text-gray-500 mb-3 -mt-1">Rename areas and set the order they appear on the tables screen.</div>
+        <div className="space-y-2">
+          {areaDraft.map((a, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <input
+                value={a.name}
+                onChange={e => renameAreaDraft(i, e.target.value)}
+                className="flex-1 px-2.5 py-1.5 text-[13px] font-semibold border border-gray-200 rounded-lg focus:outline-none focus:border-amber-400"
+              />
+              <span className="text-[10px] text-gray-400 font-bold w-14 text-right flex-shrink-0">{a.count} tables</span>
+              <button
+                onClick={() => moveArea(i, -1)}
+                disabled={i === 0}
+                className="p-1.5 rounded-lg border border-gray-200 text-gray-500 hover:border-amber-300 hover:text-amber-700 disabled:opacity-30 transition-colors"
+              ><ArrowUp className="w-3.5 h-3.5" /></button>
+              <button
+                onClick={() => moveArea(i, 1)}
+                disabled={i === areaDraft.length - 1}
+                className="p-1.5 rounded-lg border border-gray-200 text-gray-500 hover:border-amber-300 hover:text-amber-700 disabled:opacity-30 transition-colors"
+              ><ArrowDown className="w-3.5 h-3.5" /></button>
+            </div>
+          ))}
+          {areaDraft.length === 0 && (
+            <div className="text-center text-gray-400 text-[13px] py-4">No areas yet — add a table first</div>
+          )}
+        </div>
+      </Modal>
 
       {/* Shift History Modal */}
       <ShiftHistoryModal

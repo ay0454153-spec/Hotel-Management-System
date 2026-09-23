@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('api', {
     setStatus: (id, status) => ipcRenderer.invoke('tables:setStatus', id, status),
     forceReset: (id) => ipcRenderer.invoke('tables:forceReset', id),
     getFloors: () => ipcRenderer.invoke('tables:getFloors'),
+    renameFloor: (oldName, newName) => ipcRenderer.invoke('tables:renameFloor', oldName, newName),
   },
 
   orders: {
@@ -52,6 +53,7 @@ contextBridge.exposeInMainWorld('api', {
     hold: (orderId) => ipcRenderer.invoke('orders:hold', orderId),
     cancel: (orderId) => ipcRenderer.invoke('orders:cancel', orderId),
     transfer: (orderId, newTableId) => ipcRenderer.invoke('orders:transfer', orderId, newTableId),
+    merge: (sourceOrderId, targetOrderId) => ipcRenderer.invoke('orders:merge', sourceOrderId, targetOrderId),
     getHeld: () => ipcRenderer.invoke('orders:getHeld'),
     getTableOrders: (tableId) => ipcRenderer.invoke('orders:getTableOrders', tableId),
   },

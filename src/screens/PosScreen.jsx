@@ -1244,6 +1244,48 @@ export function PosScreen() {
     setPriceOverrideValue('')
   }
 
+  // Permanent: write the new price to menu_items so every future bill uses
+  // it, refresh the menu tiles, and also apply it to the open cart line.
+  const applyMenuPrice = async () => {
+    const item = priceOverride?.item
+    const price = parseFloat(priceOverrideValue)
+    if (!item) { setPriceOverride(null); return }
+    if (!Number.isFinite(price) || price <= 0) {
+      toast.error('Enter a valid price')
+      return
+    }
+    const r = await window.api.menu.setPrice(item.id, price)
+    if (!r?.success) {
+      toast.error(r?.error || 'Failed to update menu price')
+      return
+    }
+    // Apply to the open cart line as well (same logic as applyPriceOverride)
+    const key = selectedTable ? selectedTable.id : quickBill
+    updateActiveCartTables(prev => new Set([...prev, key]))
+    if (!cartsByTable.current[key] || cartsByTable.current[key].length === 0) {
+      cartStartTime.current[key] = new Date().toISOString()
+    }
+    setLocalCart(prev => {
+      const existing = prev.find(i => i.menu_item_id === item.id)
+      if (existing) {
+        return prev.map(i => i.menu_item_id === item.id ? { ...i, unit_price: price } : i)
+      }
+      return [...prev, {
+        menu_item_id: item.id,
+        item_name: item.name,
+        unit_price: price,
+        quantity: 1,
+        category_name: item.category_name,
+      }]
+    })
+    setPulsedItem(item.id)
+    setTimeout(() => setPulsedItem(null), 200)
+    toast.success(`${item.name} menu price → ${fmtPrice(price, currency)}`)
+    setPriceOverride(null)
+    setPriceOverrideValue('')
+    loadMenuData()
+  }
+
 
 
   // Send unsent items to kitchen (food) and bar (liquor). Operational only —
@@ -2447,7 +2489,7 @@ export function PosScreen() {
         <>
           <div className="fixed inset-0 z-40" onClick={() => setPriceOverride(null)} onContextMenu={(e) => { e.preventDefault(); setPriceOverride(null) }} />
           <div
-            className="fixed z-50 bg-white border border-gray-200 rounded-xl shadow-2xl p-3 w-56"
+            className="fixed z-50 bg-white border border-gray-200 rounded-xl shadow-2xl p-3 w-64"
             style={{
               left: Math.min(priceOverride.x, window.innerWidth - 240),
               top: Math.min(priceOverride.y, window.innerHeight - 170),
@@ -2476,8 +2518,16 @@ export function PosScreen() {
               <button
                 onClick={applyPriceOverride}
                 className="flex-1 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold py-1.5 rounded-lg transition-colors"
+                title="This bill only"
               >
                 Apply
+              </button>
+              <button
+                onClick={applyMenuPrice}
+                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-1.5 rounded-lg transition-colors"
+                title="Update menu price permanently"
+              >
+                Set Menu Price
               </button>
               <button
                 onClick={() => setPriceOverride(null)}
@@ -2486,7 +2536,7 @@ export function PosScreen() {
                 Esc
               </button>
             </div>
-            <div className="text-[9px] text-gray-400 mt-1.5 text-center">This bill only — menu price unchanged</div>
+            <div className="text-[9px] text-gray-400 mt-1.5 text-center">Apply = this bill · Set Menu Price = permanent</div>
           </div>
         </>
       )}

@@ -305,6 +305,7 @@ export function TablesPOS() {
   const [confirmDeleteTable, setConfirmDeleteTable] = useState(null)
   const [confirmResetTable, setConfirmResetTable] = useState(null)
   const [transferSource, setTransferSource] = useState(null) // table being moved
+  const [mergeSource, setMergeSource] = useState(null) // table whose bill merges into another
   const [confirmRegenerateBill, setConfirmRegenerateBill] = useState(false)
   const [deletingTable, setDeletingTable] = useState(false)
   const [resettingTable, setResettingTable] = useState(false)
@@ -1969,6 +1970,61 @@ export function TablesPOS() {
       await loadTables()
     } catch (e) {
       toast.error('Transfer failed: ' + e.message)
+    }
+  }
+
+  // Merge the source table's bill into the target table's bill.
+  // - Both have persisted orders → orders:merge moves order_items over.
+  // - Source has an order, target only a local cart → transfer the order
+  //   onto the target table, then merge the local carts.
+  // - Source only has a local cart → append its lines to the target cart.
+  const handleMergeTable = async (targetTable) => {
+    const src = mergeSource
+    if (!src || !targetTable) return
+    if (targetTable.id === src.id) { setMergeSource(null); return }
+    try {
+      const srcOrder = await window.api.orders.getActiveByTable(src.id)
+      const tgtOrder = await window.api.orders.getActiveByTable(targetTable.id)
+      const srcCart = cartsByTable.current[src.id] || []
+      const tgtCart = cartsByTable.current[targetTable.id] || []
+
+      if (srcOrder?.id && tgtOrder?.id) {
+        const r = await window.api.orders.merge(srcOrder.id, tgtOrder.id)
+        if (!r?.success) { toast.error(r?.error || 'Merge failed'); return }
+      } else if (srcOrder?.id && !tgtOrder?.id) {
+        // Target has no persisted order — move the source order onto it,
+        // then fold the target's local cart lines in below.
+        await window.api.tables.setStatus(targetTable.id, 'available')
+        const r = await window.api.orders.transfer(srcOrder.id, targetTable.id)
+        if (!r?.success) { toast.error(r?.error || 'Merge failed'); return }
+      } else {
+        // No persisted source order — pure local-cart merge.
+        await window.api.tables.setStatus(src.id, 'available')
+      }
+
+      // Merge local carts: source lines append to the target cart.
+      const mergedCart = [...tgtCart, ...srcCart]
+      cartsByTable.current[targetTable.id] = mergedCart
+      delete cartsByTable.current[src.id]
+      delete cartStartTime.current[src.id]
+      delete sentQtyByCart.current[src.id]
+      updateActiveCartTables(prev => {
+        const next = new Set(prev)
+        next.delete(src.id)
+        if (mergedCart.length > 0) next.add(targetTable.id)
+        return next
+      })
+
+      // If the target is open, push the merged cart into the live view so
+      // the debounced sync persists it onto the target order.
+      if (selectedTable?.id === targetTable.id) setLocalCart(mergedCart)
+      if (selectedTable?.id === src.id) setSelectedTable(targetTable)
+
+      setMergeSource(null)
+      toast.success(`Merged ${src.table_number} → ${targetTable.table_number}`)
+      await loadTables()
+    } catch (e) {
+      toast.error('Merge failed: ' + e.message)
     }
   }
 
@@ -4407,6 +4463,28 @@ export function TablesPOS() {
                 🔀 Transfer to Table
               </div>
             )}
+            {(contextMenu.table.status === 'occupied' || cartsByTable.current[contextMenu.table.id]?.length > 0) && (
+              <div
+                onClick={() => {
+                  setMergeSource(contextMenu.table)
+                  setContextMenu(null)
+                }}
+                style={{
+                  padding: '10px 16px',
+                  fontSize: '13px',
+                  color: '#047857',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  transition: 'background 0.15s',
+                }}
+                onMouseEnter={(e) => e.currentTarget.style.background = '#ecfdf5'}
+                onMouseLeave={(e) => e.currentTarget.style.background = '#fff'}
+              >
+                🧾 Merge Into Table
+              </div>
+            )}
             <div
               onClick={() => {
                 if (contextMenu.table.status !== 'available') {
@@ -4503,6 +4581,52 @@ export function TablesPOS() {
             </div>
             <button
               onClick={() => setTransferSource(null)}
+              style={{ marginTop: '14px', width: '100%', padding: '10px', borderRadius: '8px', border: '1.5px solid #e5e7eb', background: '#fff', fontSize: '13px', fontWeight: '600', color: '#374151', cursor: 'pointer' }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Merge Bill picker — pick the table that absorbs this bill */}
+      {mergeSource && (
+        <div
+          onClick={() => setMergeSource(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ background: '#fff', borderRadius: '14px', padding: '20px', width: '340px', maxWidth: '90vw', boxShadow: '0 12px 40px rgba(0,0,0,0.25)' }}
+          >
+            <div style={{ fontSize: '15px', fontWeight: '800', color: '#111827', marginBottom: '4px' }}>
+              Merge {mergeSource.table_number} into…
+            </div>
+            <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '14px' }}>
+              All items move to the chosen table's bill; {mergeSource.table_number} becomes available
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', maxHeight: '300px', overflowY: 'auto' }}>
+              {tables.filter(t => t.id !== mergeSource.id && (t.status === 'occupied' || (cartsByTable.current[t.id]?.length || 0) > 0)).map(t => (
+                <button
+                  key={t.id}
+                  onClick={() => handleMergeTable(t)}
+                  style={{
+                    padding: '14px 8px', borderRadius: '10px', border: '1.5px solid #a7f3d0',
+                    background: '#ecfdf5', fontSize: '14px', fontWeight: '700', color: '#065f46',
+                    cursor: 'pointer', transition: 'all 0.15s',
+                  }}
+                >
+                  {t.table_number}
+                </button>
+              ))}
+              {tables.filter(t => t.id !== mergeSource.id && (t.status === 'occupied' || (cartsByTable.current[t.id]?.length || 0) > 0)).length === 0 && (
+                <div style={{ gridColumn: '1/-1', textAlign: 'center', color: '#9ca3af', fontSize: '13px', padding: '20px 0' }}>
+                  No other occupied tables
+                </div>
+              )}
+            </div>
+            <button
+              onClick={() => setMergeSource(null)}
               style={{ marginTop: '14px', width: '100%', padding: '10px', borderRadius: '8px', border: '1.5px solid #e5e7eb', background: '#fff', fontSize: '13px', fontWeight: '600', color: '#374151', cursor: 'pointer' }}
             >
               Cancel

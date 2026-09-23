@@ -35,11 +35,13 @@ export function BarOrders() {
   }, [load])
 
   const filteredBills = bills.filter(bill => {
+    const isKhata = bill.khata_status === 'pending' ||
+                    bill.khata_status === 'collected'
     if (payFilter === 'all') return true
-    if (payFilter === 'khata')
-      return bill.khata_status === 'pending' ||
-             bill.khata_status === 'collected'
-    return bill.payment_method === payFilter
+    if (payFilter === 'khata') return isKhata
+    // Khata bills store payment_method='cash' — keep them out of tender
+    // filters so 'cash' reflects money actually received.
+    return bill.payment_method === payFilter && !isKhata
   })
 
   const totalBills = filteredBills.length

@@ -20,6 +20,16 @@ export function PaymentBadge({ method, khataStatus, customerName }) {
       </span>
     )
   }
+  // Collected khata bills keep method='cash' — without this they render as
+  // plain CASH and are indistinguishable from real cash bills in history.
+  if (khataStatus === 'collected') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold bg-emerald-50 text-emerald-700 border-emerald-200">
+        <BookOpen className="w-3 h-3" />
+        KHATA ✓{customerName ? ` — ${customerName}` : ''}
+      </span>
+    )
+  }
   const v = VARIANTS[method]
   const Icon = v?.icon
   return (

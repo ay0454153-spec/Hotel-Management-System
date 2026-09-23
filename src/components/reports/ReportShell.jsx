@@ -1,5 +1,5 @@
-import React from 'react'
-import { ArrowLeft, Printer, Download } from 'lucide-react'
+import React, { useState, useRef, useEffect } from 'react'
+import { ArrowLeft, Printer, Download, ArrowUpDown, Check, Search } from 'lucide-react'
 import { Button } from '../shared/Button'
 import { ExportMenu } from './ExportMenu'
 import { format, startOfMonth } from 'date-fns'
@@ -25,6 +25,83 @@ export function DateRangeBar({ start, end, onChange }) {
         onChange={e => onChange({ start, end: e.target.value })}
         className="text-xs px-2.5 py-2 border border-gray-200 rounded-lg focus:border-amber-500 outline-none bg-white"
       />
+    </div>
+  )
+}
+
+// Per-panel sort + search bar. `options` = [{ key, label }]. The active
+// option is highlighted amber with a tick. Selection persists in
+// localStorage under `report_sort_<persistKey>` so the client's preferred
+// view sticks across sessions.
+export function useReportSort(persistKey, options, defaultKey) {
+  const [sort, setSort] = useState(() => {
+    try {
+      const saved = localStorage.getItem(`report_sort_${persistKey}`)
+      return options.some(o => o.key === saved) ? saved : defaultKey
+    } catch { return defaultKey }
+  })
+  const pick = (key) => {
+    setSort(key)
+    try { localStorage.setItem(`report_sort_${persistKey}`, key) } catch {}
+  }
+  return [sort, pick]
+}
+
+export function SortBar({ options, sort, onSort, search, onSearch, searchPlaceholder = 'Search…' }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef(null)
+  const active = options.find(o => o.key === sort)
+
+  useEffect(() => {
+    if (!open) return
+    const close = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false) }
+    window.addEventListener('mousedown', close)
+    return () => window.removeEventListener('mousedown', close)
+  }, [open])
+
+  return (
+    <div className="flex items-center gap-2 no-print">
+      {onSearch && (
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            value={search}
+            onChange={e => onSearch(e.target.value)}
+            placeholder={searchPlaceholder}
+            className="pl-8 pr-2 py-2 text-xs font-medium bg-white border border-gray-200 rounded-lg outline-none focus:border-amber-500 w-40"
+          />
+        </div>
+      )}
+      <div className="relative" ref={ref}>
+        <button
+          onClick={() => setOpen(o => !o)}
+          className="flex items-center gap-1.5 text-xs font-bold px-2.5 py-2 border border-gray-200 rounded-lg bg-white text-gray-700 hover:border-amber-400 transition-colors"
+        >
+          <ArrowUpDown className="w-3.5 h-3.5 text-gray-400" />
+          {active?.label || 'Sort'}
+        </button>
+        {open && (
+          <div className="absolute right-0 top-full mt-1 z-50 bg-white border border-gray-200 rounded-lg shadow-xl min-w-[170px] py-1 overflow-hidden">
+            {options.map(o => {
+              const isActive = o.key === sort
+              return (
+                <button
+                  key={o.key}
+                  onClick={() => { onSort(o.key); setOpen(false) }}
+                  className={`w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-left transition-colors ${
+                    isActive
+                      ? 'bg-amber-50 text-amber-700'
+                      : 'text-gray-600 hover:bg-gray-50'
+                  }`}
+                >
+                  <Check className={`w-3.5 h-3.5 ${isActive ? 'text-amber-600' : 'text-transparent'}`} />
+                  {o.label}
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
