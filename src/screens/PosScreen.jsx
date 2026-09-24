@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import { formatDistanceToNow, parseISO } from 'date-fns'
-import { Grid3X3, GripVertical, ArrowLeft } from 'lucide-react'
+import { Grid3X3, ArrowLeft } from 'lucide-react'
 import { EmptyState } from '../components/EmptyState'
 import { Modal, ConfirmDialog } from '../components/Modal'
 import { Button } from '../components/shared/Button'
@@ -44,24 +44,8 @@ export function PosScreen() {
     foodGst: s.foodGst(), liquorGst: s.liquorGst(), currency: s.currency(), settings: s.settings
   }))
 
-  // Column widths (resizable) — same localStorage key as before; only the
-  // right (cart) column is resizable on this screen.
-  const [colWidths, setColWidths] = useState(() => {
-    const saved = localStorage.getItem('samindra_col_widths')
-    if (saved) {
-      try {
-        return JSON.parse(saved)
-      } catch (e) {
-        return { left: 240, right: 240 }
-      }
-    }
-    return { left: 240, right: 300 }
-  })
-
-  const saveColWidths = (widths) => {
-    setColWidths(widths)
-    localStorage.setItem('samindra_col_widths', JSON.stringify(widths))
-  }
+  // Cart column is a fixed 440px — locked layout, no drag-resize.
+  const CART_WIDTH = 440
 
   // Data
   const [tables, setTables] = useState([])
@@ -276,6 +260,7 @@ export function PosScreen() {
   const billedToastShownRef = useRef(_billedToastShown)
 
   const [pulsedItem, setPulsedItem] = useState(null)
+  const [lastAdded, setLastAdded] = useState(null) // {key, n} — cart line flash + scroll-into-view
   const [showHeldModal, setShowHeldModal] = useState(false)
   const [heldOrders, setHeldOrders] = useState([])
   const [showShortcuts, setShowShortcuts] = useState(false)
@@ -283,11 +268,6 @@ export function PosScreen() {
   // Right-click → temporary price override popup: { item, x, y } | null
   const [priceOverride, setPriceOverride] = useState(null)
   const [priceOverrideValue, setPriceOverrideValue] = useState('')
-
-  // Resizing state (right column only)
-  const [resizing, setResizing] = useState(null) // 'right'
-  const startX = useRef(0)
-  const startWidths = useRef({})
 
   const intervalRef = useRef(null)
 
@@ -650,6 +630,7 @@ export function PosScreen() {
                   unit_price: item.price,
                 }])
               }
+              setLastAdded({ key: item.id, n: Date.now() })
               toast.success(`Added: ${item.name}`)
             } else {
               toast.error('Item not found for barcode: ' + barcode)
@@ -1032,41 +1013,6 @@ export function PosScreen() {
     }
   }, [activeCat, liquorCatId, activeLiquorFamily])
 
-  // Resizing handlers
-  const handleResizeStart = (e, side) => {
-    setResizing(side)
-    startX.current = e.clientX
-    startWidths.current = { ...colWidths }
-    e.preventDefault()
-  }
-
-  const handleResizeMove = useCallback((e) => {
-    if (!resizing) return
-    const delta = e.clientX - startX.current
-    const newWidths = { ...startWidths.current }
-
-    if (resizing === 'right') {
-      newWidths.right = Math.max(200, Math.min(380, startWidths.current.right - delta))
-    }
-
-    saveColWidths(newWidths)
-  }, [resizing, saveColWidths])
-
-  const handleResizeEnd = () => {
-    setResizing(null)
-  }
-
-  useEffect(() => {
-    if (resizing) {
-      window.addEventListener('mousemove', handleResizeMove)
-      window.addEventListener('mouseup', handleResizeEnd)
-      return () => {
-        window.removeEventListener('mousemove', handleResizeMove)
-        window.removeEventListener('mouseup', handleResizeEnd)
-      }
-    }
-  }, [resizing, handleResizeMove])
-
   // Actions
   const handleAddToCart = useCallback((item) => {
     if (!selectedTable && !quickBill) {
@@ -1112,6 +1058,10 @@ export function PosScreen() {
       }]
     })
 
+    // Flash the affected line in the bill panel — fires on both new lines
+    // and qty+1 of an existing line (the common "can't see it" case).
+    setLastAdded({ key: item.id, n: Date.now() })
+
     // Clear + refocus search so the next item can be typed immediately —
     // the filtered list collapses instead of lingering after every add.
     setSearch('')
@@ -1142,6 +1092,7 @@ export function PosScreen() {
       setEditingNameValue('')
       return next
     })
+    setLastAdded({ key: lineKey, n: Date.now() })
     updateActiveCartTables(prev => new Set([...prev, cartKey]))
     if (!cartsByTable.current[cartKey] || cartsByTable.current[cartKey].length === 0) {
       cartStartTime.current[cartKey] = new Date().toISOString()
@@ -1183,6 +1134,7 @@ export function PosScreen() {
           ? { ...i, quantity: newQty }
           : i
       ))
+      setLastAdded({ key: lineId, n: Date.now() })
     }
   }
 
@@ -1269,6 +1221,7 @@ export function PosScreen() {
     })
     setPulsedItem(item.id)
     setTimeout(() => setPulsedItem(null), 200)
+    setLastAdded({ key: item.id, n: Date.now() })
     toast.success(`${item.name} @ ${fmtPrice(price, currency)}`)
     setPriceOverride(null)
     setPriceOverrideValue('')
@@ -1310,6 +1263,7 @@ export function PosScreen() {
     })
     setPulsedItem(item.id)
     setTimeout(() => setPulsedItem(null), 200)
+    setLastAdded({ key: item.id, n: Date.now() })
     toast.success(`${item.name} menu price → ${fmtPrice(price, currency)}`)
     setPriceOverride(null)
     setPriceOverrideValue('')
@@ -2174,16 +2128,8 @@ export function PosScreen() {
               />
             </div>
 
-            {/* Right resize handle */}
-            <div
-              className="w-1 bg-gray-200 cursor-col-resize hover:bg-amber-400 transition-colors flex-shrink-0"
-              onMouseDown={(e) => handleResizeStart(e, 'right')}
-            >
-              <GripVertical className="w-4 h-4 mx-auto text-gray-400" />
-            </div>
-
-            {/* CART COLUMN */}
-            <div style={{ width: colWidths.right, minWidth: 200, maxWidth: 380 }} className="flex flex-col bg-white border-l border-gray-200">
+            {/* CART COLUMN — fixed 440px, no resize (locked layout) */}
+            <div style={{ width: CART_WIDTH, minWidth: CART_WIDTH, maxWidth: CART_WIDTH }} className="flex flex-col bg-white border-l border-gray-200">
               <CartPanel
                 hasContext={hasContext}
                 selectedTable={selectedTable}
@@ -2191,6 +2137,7 @@ export function PosScreen() {
                 customerForm={customerForm}
                 onOpenCustomerModal={() => setShowCustomerModal(true)}
                 localCart={localCart}
+                flashLine={lastAdded}
                 liquorKeys={liquorLineKeys}
                 sentMap={sentQtyByCart.current[cartKey] || {}}
                 onUpdateQty={handleUpdateQty}

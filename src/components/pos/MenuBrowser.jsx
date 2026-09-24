@@ -1,5 +1,5 @@
-import React from 'react'
-import { Plus, Search, Trash2, Grid3X3, Settings } from 'lucide-react'
+import React, { useState } from 'react'
+import { Plus, Search, Trash2, Grid3X3, Settings, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { EmptyState } from '../EmptyState'
 import { fmtPrice, LIQUOR_FAMILY_ORDER, LIQUOR_FAMILY_META } from './posUtils'
 
@@ -73,42 +73,95 @@ export function MenuBrowser({
     </div>
   )
 
+  // Rail collapse — persisted; collapsed = 44px icon strip (icon + count).
+  const [railCollapsed, setRailCollapsed] = useState(() => localStorage.getItem('pos_rail_collapsed') === '1')
+  const toggleRail = () => setRailCollapsed(v => {
+    localStorage.setItem('pos_rail_collapsed', v ? '0' : '1')
+    return !v
+  })
+
+  const renderCatButtonCollapsed = (cat) => (
+    <button
+      key={cat.id}
+      onClick={() => onCategoryChange(cat.id)}
+      title={cat.name}
+      className={`w-full flex flex-col items-center py-1.5 border-l-4 transition-colors ${
+        activeCat === cat.id
+          ? 'bg-amber-50 border-amber-500'
+          : 'border-transparent hover:bg-gray-50'
+      }`}
+    >
+      <span className="text-sm leading-none">{cat.icon || cat.name?.[0] || '·'}</span>
+      <span className="text-[8px] font-bold text-gray-400 mt-0.5">{categoryCounts[cat.id] || 0}</span>
+    </button>
+  )
+
   return (
     <div className="flex-1 flex overflow-hidden min-w-0">
-      {/* CATEGORY RAIL — fixed left column, independent scroll */}
-      <div className="w-[190px] flex-shrink-0 bg-white border-r border-gray-200 overflow-y-auto py-2">
-        <button
-          onClick={() => onCategoryChange('all')}
-          className={`w-full flex items-center justify-between px-3 py-2 text-left text-[13px] transition-colors border-l-4 ${
-            activeCat === 'all'
-              ? 'bg-amber-50 border-amber-500 font-bold text-gray-900'
-              : 'border-transparent font-semibold text-gray-600 hover:bg-gray-50'
-          }`}
-        >
-          <span className="truncate">All</span>
-          <span className="text-[10px] font-semibold text-gray-400 flex-shrink-0 ml-1">
-            {allMenuItems.filter(i => i.is_available).length}
-          </span>
-        </button>
-        {barCats.length > 0 && renderSectionHeader('🥃 Bar', 'text-amber-600 bg-amber-50/60')}
-        {barCats.map(renderCatButton)}
-        {foodCats.length > 0 && renderSectionHeader('🍽️ Kitchen', 'text-emerald-600 bg-emerald-50/60')}
-        {foodCats.map(renderCatButton)}
+      {/* CATEGORY RAIL — fixed left column, independent scroll; collapses to icon strip */}
+      <div className={`${railCollapsed ? 'w-[44px]' : 'w-[170px]'} flex-shrink-0 bg-white border-r border-gray-200 overflow-y-auto py-2 transition-all`}>
+        {railCollapsed ? (
+          <>
+            <button onClick={toggleRail} title="Expand categories" className="w-full py-1.5 flex justify-center text-gray-400 hover:text-amber-600">
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => onCategoryChange('all')}
+              title="All"
+              className={`w-full flex flex-col items-center py-1.5 border-l-4 transition-colors ${
+                activeCat === 'all' ? 'bg-amber-50 border-amber-500' : 'border-transparent hover:bg-gray-50'
+              }`}
+            >
+              <Grid3X3 className="w-4 h-4 text-gray-600" />
+              <span className="text-[8px] font-bold text-gray-400 mt-0.5">{allMenuItems.filter(i => i.is_available).length}</span>
+            </button>
+            {barCats.length > 0 && <div className="border-t border-amber-100 my-1" />}
+            {barCats.map(renderCatButtonCollapsed)}
+            {foodCats.length > 0 && <div className="border-t border-emerald-100 my-1" />}
+            {foodCats.map(renderCatButtonCollapsed)}
+          </>
+        ) : (
+          <>
+            <div className="flex items-center justify-between px-3 pb-1">
+              <span className="text-[9px] font-extrabold uppercase tracking-[0.15em] text-gray-400">Categories</span>
+              <button onClick={toggleRail} title="Collapse categories" className="text-gray-400 hover:text-amber-600">
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+            </div>
+            <button
+              onClick={() => onCategoryChange('all')}
+              className={`w-full flex items-center justify-between px-3 py-2 text-left text-[13px] transition-colors border-l-4 ${
+                activeCat === 'all'
+                  ? 'bg-amber-50 border-amber-500 font-bold text-gray-900'
+                  : 'border-transparent font-semibold text-gray-600 hover:bg-gray-50'
+              }`}
+            >
+              <span className="truncate">All</span>
+              <span className="text-[10px] font-semibold text-gray-400 flex-shrink-0 ml-1">
+                {allMenuItems.filter(i => i.is_available).length}
+              </span>
+            </button>
+            {barCats.length > 0 && renderSectionHeader('🥃 Bar', 'text-amber-600 bg-amber-50/60')}
+            {barCats.map(renderCatButton)}
+            {foodCats.length > 0 && renderSectionHeader('🍽️ Kitchen', 'text-emerald-600 bg-emerald-50/60')}
+            {foodCats.map(renderCatButton)}
+          </>
+        )}
       </div>
 
       {/* CENTER — search + menu */}
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
       {/* Search bar */}
-      <div className="p-3 bg-white border-b border-gray-200">
+      <div className="p-2 bg-white border-b border-gray-200">
         <div className="relative">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             ref={searchInputRef}
-            className="w-full pl-10 pr-10 py-3 text-sm font-medium bg-gray-50 border border-gray-200 rounded-lg focus:border-amber-500 outline-none"
+            className="w-full pl-10 pr-10 py-2 text-sm font-medium bg-gray-50 border border-gray-200 rounded-lg focus:border-amber-500 outline-none"
             placeholder={searchPlaceholder}
             value={search}
             onChange={e => onSearchChange(e.target.value)}
-            style={{ height: '44px', fontSize: '14px' }}
+            style={{ height: '38px', fontSize: '14px' }}
           />
           {search && (
             <button onClick={() => onSearchChange('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
@@ -160,7 +213,7 @@ export function MenuBrowser({
       )}
 
       {/* Menu items grid */}
-      <div className="flex-1 overflow-y-auto p-3">
+      <div className="flex-1 overflow-y-auto p-2">
         {categories.length === 0 ? (
           <EmptyState
             icon={Grid3X3}
@@ -303,7 +356,7 @@ export function MenuBrowser({
               key={`${activeCat}-${search ? 'search' : 'browse'}`}
               data-menu-grid
               className="menu-grid-fade"
-              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '12px' }}
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(105px, 1fr))', gap: '6px' }}
             >
               {displayedItems.map((item, idx) => {
                 const inOrder = localCart.find(i => i.menu_item_id === item.id)
@@ -320,7 +373,7 @@ export function MenuBrowser({
                     data-item-idx={idx}
                     onClick={() => !disabled && onAddToCart(item)}
                     onContextMenu={(e) => { e.preventDefault(); onItemRightClick?.(item, e.clientX, e.clientY) }}
-                    className={`bg-white border rounded-xl p-3 text-left transition-all group relative ${
+                    className={`bg-white border rounded-lg p-1.5 text-left transition-all group relative ${
                       disabled
                         ? 'opacity-50 cursor-not-allowed border-gray-200'
                         : `cursor-pointer hover:shadow-md hover:-translate-y-0.5 ${inOrder ? 'border-l-4 border-l-emerald-500 border-gray-200' : item.is_liquor ? 'border-l-4 border-l-purple-300 border-gray-200 hover:border-amber-300' : 'border-gray-200 hover:border-amber-300'} ${noStock ? 'opacity-60' : ''}`
@@ -341,8 +394,7 @@ export function MenuBrowser({
                         NO STOCK
                       </div>
                     )}
-                    <div className="text-2xl mb-2">{item.category_icon || '🍽️'}</div>
-                    <div className="text-sm font-bold text-gray-900 leading-tight mb-1 line-clamp-2" style={{ fontSize: '13px' }}>{item.name}</div>
+                    <div className="font-bold text-gray-900 leading-tight mb-0.5 line-clamp-2" style={{ fontSize: '11.5px' }}>{item.name}</div>
                     {search && (
                       <div className="text-[10px] text-gray-500 mb-1">{item.category_name}</div>
                     )}
@@ -351,10 +403,10 @@ export function MenuBrowser({
                         {item.peg_size_ml}ml
                       </span>
                     )}
-                    <div className={`text-[15px] font-extrabold ${noPrice ? 'text-gray-400' : 'text-amber-600'}`}>{fmtPrice(item.price, currency)}</div>
+                    <div className={`text-[12.5px] font-extrabold ${noPrice ? 'text-gray-400' : 'text-amber-600'}`}>{fmtPrice(item.price, currency)}</div>
                     {!noPrice && (
-                      <button className={`absolute bottom-2 right-2 bg-amber-500 rounded-full flex items-center justify-center text-white hover:bg-amber-600 transition-colors ${pulsedItem === item.id ? 'btn-pulse-active' : ''}`} style={{ width: '40px', height: '40px', minWidth: '40px', minHeight: '40px' }}>
-                        <Plus className="w-5 h-5" style={{ fontSize: '20px' }} />
+                      <button className={`absolute bottom-1 right-1 bg-amber-500 rounded-full flex items-center justify-center text-white hover:bg-amber-600 transition-colors ${pulsedItem === item.id ? 'btn-pulse-active' : ''}`} style={{ width: '26px', height: '26px', minWidth: '26px', minHeight: '26px' }}>
+                        <Plus className="w-3.5 h-3.5" />
                       </button>
                     )}
                   </div>

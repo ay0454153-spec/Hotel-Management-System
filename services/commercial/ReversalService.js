@@ -34,9 +34,11 @@ class ReversalService extends BaseService {
       let stockResult;
 
       if (m.movement_type === 'out') {
-        // Bill consumption came from the counter (consumeFromCounter) — restore
-        // counter stock. Other 'out' movements (store consumption) restore store.
-        const restore = m.reference_type === 'bill'
+        // Bill consumption restores the bucket the item actually used:
+        // liquor sells from the counter, kitchen-linked items from store.
+        // Other 'out' movements (store consumption) restore store.
+        const inv = this._one('SELECT is_liquor FROM inventory_items WHERE id = ?', [m.inventory_item_id]);
+        const restore = (m.reference_type === 'bill' && Number(inv && inv.is_liquor) === 1)
           ? this.stockService.addToCounter.bind(this.stockService)
           : this.stockService.addToStore.bind(this.stockService);
         stockResult = restore({

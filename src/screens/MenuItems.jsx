@@ -18,12 +18,13 @@ export function MenuItems() {
   const [categories, setCategories] = useState([])
   const [activeCat, setActiveCat] = useState('all')
   const [search, setSearch] = useState('')
+  const [typeFilter, setTypeFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [showAdd, setShowAdd] = useState(false)
   const [editItem, setEditItem] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [deleting, setDeleting] = useState(false)
-  const [form, setForm] = useState({ category_id: '', name: '', description: '', price: '', is_available: true, inventory_item_id: '', peg_size_ml: '', barcode: '' })
+  const [form, setForm] = useState({ item_type: 'kitchen', category_id: '', name: '', description: '', price: '', is_available: true, inventory_item_id: '', peg_size_ml: '', barcode: '' })
   const [inventoryItems, setInventoryItems] = useState([])
   const [calculatedPrice, setCalculatedPrice] = useState(null)
   // Recipe editor
@@ -108,7 +109,7 @@ export function MenuItems() {
     const [cats, its, inv] = await Promise.all([
       window.api.menu.getCategories(),
       window.api.menu.getItems(activeCat === 'all' ? undefined : activeCat),
-      window.api.inventory.getAll('liquor'),
+      window.api.inventory.getAll(),
     ])
     setCategories(cats)
     setItems(its)
@@ -118,8 +119,15 @@ export function MenuItems() {
 
   useEffect(() => { load() }, [load])
 
+  // Stock lists for the link dropdown — split exactly like the Bar Stock
+  // and Kitchen Stock screens split inventory.
+  const barInv = inventoryItems.filter(i => i.is_liquor)
+  const kitchenInv = inventoryItems.filter(i => !i.is_liquor)
+  const isBar = form.item_type === 'bar'
+
   const filtered = items.filter(i =>
-    !search || i.name.toLowerCase().includes(search.toLowerCase())
+    (typeFilter === 'all' || (typeFilter === 'bar' ? !!i.is_liquor : !i.is_liquor)) &&
+    (!search || i.name.toLowerCase().includes(search.toLowerCase()))
   )
 
   const handleRecalculate = async () => {
@@ -166,7 +174,7 @@ export function MenuItems() {
 
     setShowAdd(false)
     setEditItem(null)
-    setForm({ category_id: '', name: '', description: '', price: '', is_available: true, inventory_item_id: '', peg_size_ml: '', barcode: '' })
+    setForm({ item_type: 'kitchen', category_id: '', name: '', description: '', price: '', is_available: true, inventory_item_id: '', peg_size_ml: '', barcode: '' })
     setCalculatedPrice(null)
     load()
   }
@@ -203,6 +211,7 @@ export function MenuItems() {
   const openEdit = (item) => {
     setEditItem(item)
     setForm({
+      item_type: item.is_liquor ? 'bar' : 'kitchen',
       category_id: item.category_id ? String(item.category_id) : '',
       name: item.name,
       description: item.description || '',
@@ -219,6 +228,7 @@ export function MenuItems() {
   const openAdd = () => {
     setEditItem(null)
     setForm({
+      item_type: 'kitchen',
       category_id: activeCat !== 'all' ? String(activeCat) : '',
       name: '', description: '', price: '', is_available: true,
       inventory_item_id: '', peg_size_ml: '', barcode: '',
@@ -289,6 +299,15 @@ export function MenuItems() {
                 onChange={e => setSearch(e.target.value)}
               />
             </div>
+            {/* Bar / Kitchen filter — same split as the stock screens. */}
+            <div className="flex items-center gap-1">
+              {[['all', 'All'], ['bar', '🍺 Bar'], ['kitchen', '🍳 Kitchen']].map(([k, l]) => (
+                <button key={k} onClick={() => setTypeFilter(k)}
+                  className={`px-2.5 py-1.5 text-xs font-bold rounded-lg border transition-colors ${typeFilter === k ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-500 border-gray-200 hover:border-gray-300'}`}>
+                  {l}
+                </button>
+              ))}
+            </div>
             <div className="text-xs text-gray-500 ml-auto">
               {filtered.length} {filtered.length !== 1 ? t('menu.items') : t('menu.item')}
             </div>
@@ -334,6 +353,9 @@ export function MenuItems() {
                         <div className="flex items-center gap-2">
                           <span className="text-base">{item.category_icon || '🍽️'}</span>
                           <span className="text-sm font-semibold text-gray-900">{item.name}</span>
+                          {item.is_liquor
+                            ? <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">BAR</span>
+                            : <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">KITCHEN</span>}
                         </div>
                       </td>
                       <td className="px-5 py-3.5">
@@ -415,6 +437,26 @@ export function MenuItems() {
         }
       >
         <div className="space-y-4">
+          {/* Item type — mirrors the Bar Stock / Kitchen Stock split. It
+              chooses which stock list the link dropdown shows and whether
+              the ml size picker appears. Not stored on the item — the
+              badge derives from the linked item's is_liquor. */}
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1.5">Item Type *</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button"
+                onClick={() => setForm(f => ({ ...f, item_type: 'bar', inventory_item_id: '', peg_size_ml: '' }))}
+                className={`px-3 py-2.5 text-sm font-bold rounded-xl border transition-all ${isBar ? 'bg-amber-500 text-white border-amber-500 shadow-sm' : 'bg-white text-gray-600 border-gray-200 hover:border-amber-300'}`}>
+                🍺 Bar — liquor / drinks
+              </button>
+              <button type="button"
+                onClick={() => setForm(f => ({ ...f, item_type: 'kitchen', inventory_item_id: '', peg_size_ml: '' }))}
+                className={`px-3 py-2.5 text-sm font-bold rounded-xl border transition-all ${!isBar ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm' : 'bg-white text-gray-600 border-gray-200 hover:border-emerald-300'}`}>
+                🍳 Kitchen — food / recipe
+              </button>
+            </div>
+          </div>
+
           <Select
             label={t('menu.category')}
             value={form.category_id}
@@ -483,21 +525,23 @@ export function MenuItems() {
           )}
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1.5">Link to Inventory (Liquor)</label>
+              <label className="block text-xs font-semibold text-gray-700 mb-1.5">{isBar ? 'Link to Bar Stock' : 'Link to Kitchen Stock'}</label>
               <select
                 value={form.inventory_item_id}
                 onChange={e => setForm(f => ({ ...f, inventory_item_id: e.target.value }))}
                 className="w-full px-3 py-2 text-sm bg-white border border-gray-200 rounded-lg focus:border-amber-500 outline-none"
               >
-                <option value="">None (Food item)</option>
-                {inventoryItems.map(item => (
-                  <option key={item.id} value={item.id}>{item.name}</option>
+                <option value="">{isBar ? 'None — no stock deduction' : 'None — recipe-based dish'}</option>
+                {(isBar ? barInv : kitchenInv).map(item => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}{isBar && item.bottle_size_ml ? ` · ${item.bottle_size_ml}ml` : ''}{!isBar && item.unit ? ` (${item.unit})` : ''}
+                  </option>
                 ))}
               </select>
             </div>
-            {form.inventory_item_id && (
+            {isBar && form.inventory_item_id && (
               <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1.5">Peg Size (ml)</label>
+                <label className="block text-xs font-semibold text-gray-700 mb-1.5">Size (ml)</label>
                 <div className="flex gap-2 mb-2 flex-wrap">
                   {[60, 90, 180, 275, 330, 375, 500, 650, 750, 1000, 2000].map(size => (
                     <button

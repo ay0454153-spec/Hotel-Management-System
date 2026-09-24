@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   Plus, Minus, CreditCard, Banknote, Smartphone, Tag, BookOpen,
   User, Send, RefreshCw, Receipt, Split,
@@ -18,6 +18,7 @@ export function CartPanel({
   onOpenCustomerModal,
   // cart lines
   localCart,
+  flashLine,                // {key, n} | null — bump n to flash + scroll that line into view
   liquorKeys,               // Set<line_key|menu_item_id> — liquor lines get the indigo rail
   sentMap,                  // {line_key|menu_item_id: qty} — lines with unsent qty get a dot
   onUpdateQty,              // (item, delta) => void
@@ -104,6 +105,18 @@ export function CartPanel({
     prevCountRef.current = localCart.length
   }, [localCart.length])
 
+  // Flash + scroll-to-line on every add/qty-bump — keyed by line id, so
+  // re-adding an existing item (no length change) still gives feedback.
+  const [flashKey, setFlashKey] = useState(null)
+  useEffect(() => {
+    if (!flashLine || flashLine.key == null) return
+    setFlashKey(flashLine.key)
+    const el = itemsRef.current?.querySelector(`[data-line-key="${CSS.escape(String(flashLine.key))}"]`)
+    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    const t = setTimeout(() => setFlashKey(null), 750)
+    return () => clearTimeout(t)
+  }, [flashLine])
+
   if (!hasContext) {
     return (
       <div style={{
@@ -186,8 +199,9 @@ export function CartPanel({
         </div>
       </div>
 
-      {/* Order items — auto-scrolls to the newest line */}
-      <div ref={itemsRef} className="flex-1 overflow-y-auto p-3">
+      {/* Order items — auto-scrolls to the newest line; 45% height floor
+          so the billed-state action zone can never crush it. */}
+      <div ref={itemsRef} className="flex-1 overflow-y-auto p-2" style={{ minHeight: '45%' }}>
         {localCart.length === 0 ? (
           <div style={{
             display: 'flex',
@@ -229,7 +243,7 @@ export function CartPanel({
             </div>
           </div>
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {/* Section header — bill shape at a glance */}
             <div className="flex items-center justify-between px-0.5">
               <span className="text-[10px] font-extrabold text-gray-400 uppercase tracking-wider">
@@ -248,84 +262,80 @@ export function CartPanel({
                 ? 'border-l-rose-400'
                 : isLiquor ? 'border-l-indigo-400' : 'border-l-amber-400'
               return (
-                <div key={`local-${idx}`} className={`bg-white border border-gray-200 border-l-4 ${rail} rounded-xl shadow-sm p-2.5`}>
-                  {/* Row 1 — name + line total (the money pops) */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="text-[14px] font-semibold text-gray-900 leading-snug line-clamp-2 min-w-0 flex-1">
-                      {item.line_key && editingNameIdx === idx ? (
+                <div key={`local-${idx}`} data-line-key={lineKey} className={`bg-white border border-gray-200 border-l-4 ${rail} rounded-lg px-2 py-1.5 ${flashKey === lineKey ? 'cart-line-flash' : ''}`}>
+                  {/* Single row — name+rate cell · qty stepper · line total */}
+                  <div className="flex items-center gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-semibold text-gray-900 leading-tight truncate" title={item.item_name || undefined}>
+                        {item.line_key && editingNameIdx === idx ? (
+                          <input
+                            autoFocus
+                            type="text"
+                            placeholder="Item name…"
+                            className="w-full text-[12px] bg-white border border-amber-400 rounded px-1.5 py-0.5 outline-none font-semibold"
+                            value={editingNameValue}
+                            onChange={e => onNameEditChange(e.target.value)}
+                            onBlur={() => onNameEditCommit(idx)}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') onNameEditCommit(idx)
+                              if (e.key === 'Escape') onNameEditCancel()
+                            }}
+                          />
+                        ) : item.line_key ? (
+                          <span
+                            className={`cursor-pointer hover:text-amber-600 ${!item.item_name ? 'text-amber-600 font-bold' : ''}`}
+                            title="Tap to edit name"
+                            onClick={() => onNameEditStart(idx, item.item_name || '')}
+                          >
+                            {item.item_name || 'Tap to name…'}
+                          </span>
+                        ) : (
+                          item.item_name
+                        )}
+                        {unsentQty > 0 && (
+                          <span
+                            className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 ml-1 align-middle"
+                            title={`${unsentQty} not sent to kitchen/bar yet`}
+                          />
+                        )}
+                      </div>
+                      {editingRateIdx === idx ? (
                         <input
                           autoFocus
-                          type="text"
-                          placeholder="Item name…"
-                          className="w-full text-[13px] bg-white border border-amber-400 rounded px-1.5 py-0.5 outline-none font-semibold"
-                          value={editingNameValue}
-                          onChange={e => onNameEditChange(e.target.value)}
-                          onBlur={() => onNameEditCommit(idx)}
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          className="w-20 text-[12px] bg-white border border-amber-400 rounded px-1.5 py-0.5 outline-none"
+                          value={editingRateValue}
+                          onChange={e => onRateEditChange(e.target.value)}
+                          onBlur={() => onRateEditCommit(idx)}
                           onKeyDown={e => {
-                            if (e.key === 'Enter') onNameEditCommit(idx)
-                            if (e.key === 'Escape') onNameEditCancel()
+                            if (e.key === 'Enter') onRateEditCommit(idx)
+                            if (e.key === 'Escape') onRateEditCancel()
                           }}
                         />
-                      ) : item.line_key ? (
-                        <span
-                          className={`cursor-pointer hover:text-amber-600 ${!item.item_name ? 'text-amber-600 font-bold' : ''}`}
-                          title="Tap to edit name"
-                          onClick={() => onNameEditStart(idx, item.item_name || '')}
-                        >
-                          {item.item_name || 'Tap to name…'}
-                        </span>
                       ) : (
-                        item.item_name
-                      )}
-                      {unsentQty > 0 && (
-                        <span
-                          className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 ml-1.5 align-middle"
-                          title={`${unsentQty} not sent to kitchen/bar yet`}
-                        />
+                        <button
+                          className="text-[10px] font-bold text-gray-400 hover:text-amber-600 tabular-nums leading-tight"
+                          title="Tap to edit rate"
+                          onClick={() => onRateEditStart(idx, String(item.unit_price))}
+                        >
+                          {item.unit_price > 0
+                            ? `${fmtPrice(item.unit_price, currency)} each`
+                            : 'Set price'}
+                        </button>
                       )}
                     </div>
-                    <div className="text-[15px] font-extrabold text-gray-900 tabular-nums whitespace-nowrap flex-shrink-0">
-                      {fmtPrice(item.unit_price * item.quantity, currency)}
-                    </div>
-                  </div>
-                  {/* Row 2 — rate chip + qty stepper */}
-                  <div className="flex items-center justify-between mt-1.5 gap-2">
-                    {editingRateIdx === idx ? (
-                      <input
-                        autoFocus
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        className="w-20 text-[13px] bg-white border border-amber-400 rounded px-1.5 py-0.5 outline-none"
-                        value={editingRateValue}
-                        onChange={e => onRateEditChange(e.target.value)}
-                        onBlur={() => onRateEditCommit(idx)}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter') onRateEditCommit(idx)
-                          if (e.key === 'Escape') onRateEditCancel()
-                        }}
-                      />
-                    ) : (
-                      <button
-                        className="text-[11px] font-bold text-gray-500 bg-gray-100 hover:bg-amber-100 hover:text-amber-700 rounded-lg px-2 py-1 transition-colors tabular-nums"
-                        title="Tap to edit rate"
-                        onClick={() => onRateEditStart(idx, String(item.unit_price))}
-                      >
-                        {item.unit_price > 0
-                          ? `${fmtPrice(item.unit_price, currency)} each`
-                          : 'Set price'}
-                      </button>
-                    )}
-                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <div className="flex items-center gap-1 flex-shrink-0">
                       <button
                         onClick={() => onUpdateQty(item, -1)}
-                        className={`w-9 h-9 flex items-center justify-center rounded-lg transition-colors ${
+                        className={`w-7 h-7 flex items-center justify-center rounded-md transition-colors ${
                           confirmRemoveId === lineKey
                             ? 'bg-red-500 hover:bg-red-600 text-white'
                             : 'bg-gray-100 hover:bg-gray-200 text-gray-600'
                         }`}
                       >
-                        {confirmRemoveId === lineKey ? <span className="text-[10px] font-bold">?</span> : <Minus className="w-4 h-4" />}
+                        {confirmRemoveId === lineKey ? <span className="text-[10px] font-bold">?</span> : <Minus className="w-3.5 h-3.5" />}
                       </button>
                       {editingQtyIdx === idx ? (
                         <input
@@ -333,7 +343,7 @@ export function CartPanel({
                           type="number"
                           min="1"
                           step="1"
-                          className="w-10 text-[13px] font-bold text-center bg-white border border-amber-400 rounded px-1 py-0.5 outline-none"
+                          className="w-9 text-[12px] font-bold text-center bg-white border border-amber-400 rounded px-1 py-0.5 outline-none"
                           value={editingQtyValue}
                           onChange={e => onQtyEditChange(e.target.value)}
                           onFocus={e => e.target.select()}
@@ -345,16 +355,19 @@ export function CartPanel({
                         />
                       ) : (
                         <span
-                          className="min-w-[30px] text-center text-[14px] font-extrabold text-gray-900 bg-gray-100 rounded-lg px-1.5 py-1 cursor-pointer hover:bg-amber-100 hover:text-amber-700 tabular-nums transition-colors"
+                          className="min-w-[24px] text-center text-[13px] font-extrabold text-gray-900 bg-gray-100 rounded-md px-1 py-0.5 cursor-pointer hover:bg-amber-100 hover:text-amber-700 tabular-nums transition-colors"
                           title="Tap to edit quantity"
                           onClick={() => onQtyEditStart(idx, String(item.quantity))}
                         >
                           {item.quantity}
                         </span>
                       )}
-                      <button onClick={() => onUpdateQty(item, 1)} className="w-9 h-9 flex items-center justify-center rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-700 transition-colors">
-                        <Plus className="w-4 h-4" />
+                      <button onClick={() => onUpdateQty(item, 1)} className="w-7 h-7 flex items-center justify-center rounded-md bg-amber-100 hover:bg-amber-200 text-amber-700 transition-colors">
+                        <Plus className="w-3.5 h-3.5" />
                       </button>
+                    </div>
+                    <div className="text-[13px] font-extrabold text-gray-900 tabular-nums whitespace-nowrap flex-shrink-0 w-[62px] text-right">
+                      {fmtPrice(item.unit_price * item.quantity, currency)}
                     </div>
                   </div>
                 </div>
@@ -364,9 +377,13 @@ export function CartPanel({
         )}
       </div>
 
-      {/* Bill summary */}
+      {/* Bill summary — fixed totals strip + capped action zone. The items
+          list keeps a height floor: this block never exceeds ~55% of the
+          panel and the action zone scrolls internally if it overflows. */}
       {localCart.length > 0 && (
-        <div className="border-t border-gray-200 p-4 space-y-3 bg-gray-50">
+        <div className="border-t border-gray-200 bg-gray-50 flex-shrink-0 flex flex-col" style={{ maxHeight: '55%' }}>
+        {/* Totals strip — fixed */}
+        <div className="px-3 pt-2 pb-1.5 space-y-2 flex-shrink-0">
           {/* Customer details (quick bill only) */}
           {quickBill && (
             <button
@@ -426,80 +443,57 @@ export function CartPanel({
             {discountAmount > 0 && <div className="flex justify-between text-emerald-600"><span>{t('pos.discount')}</span><span className="font-semibold">−{fmtPrice(discountAmount, currency)}</span></div>}
             {foodTax > 0 && <div className="flex justify-between text-gray-700"><span>Food GST ({foodGst}%)</span><span className="font-semibold">{fmtPrice(foodTax, currency)}</span></div>}
             {liquorTax > 0 && <div className="flex justify-between text-gray-700"><span>Excise ({liquorGst}%)</span><span className="font-semibold">{fmtPrice(liquorTax, currency)}</span></div>}
-            <div className="flex justify-between text-base font-extrabold text-gray-900 pt-2 border-t-2 border-gray-200 bg-amber-50 px-2 py-1 rounded-lg">
+            <div className="flex justify-between text-base font-extrabold text-gray-900 pt-1.5 border-t-2 border-gray-200 bg-amber-50 px-2 py-1 rounded-lg">
               <span>{t('pos.grandTotal')}</span><span className="text-amber-600" style={{ fontSize: '16px' }}>{fmtPrice(grandTotal, currency)}</span>
             </div>
           </div>
+        </div>
+
+        {/* Action zone — swaps by bill state; internal scroll, never
+            pushes the items list below its floor. */}
+        <div className="px-3 pb-3 pt-1.5 space-y-2 overflow-y-auto min-h-0" style={{ height: '200px' }}>
 
           {/* Payment method */}
           {generatedBillId && (
             <>
-              <div style={{
-                background: '#f0fdf4',
-                border: '1.5px solid #bbf7d0',
-                borderRadius: '10px',
-                padding: '12px',
-                marginBottom: '10px',
-              }}>
-                <div style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                }}>
-                  <span style={{
-                    fontSize: '12px',
-                    fontWeight: '600',
-                    color: '#15803d',
-                  }}>
-                    Bill Generated ✓
-                  </span>
-                  <span style={{
-                    fontSize: '16px',
-                    fontWeight: '700',
-                    color: '#15803d',
-                    fontFamily: 'monospace',
-                  }}>
-                    ₹{grandTotal?.toFixed(2) || '0.00'}
-                  </span>
-                </div>
-                <div style={{
-                  fontSize: '11px',
-                  color: '#6b7280',
-                  marginTop: '4px',
-                }}>
-                  Select payment method and complete payment
-                </div>
+              {/* Status strip — one 28px line: billed state + total +
+                  remaining + khata warning (was a ~70px card + banner). */}
+              <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 rounded-lg px-2.5" style={{ height: '28px' }}>
+                <span className="text-[11px] font-bold text-emerald-700 flex items-center gap-1.5">
+                  ✓ Billed
+                  {tableKhataInfo?.pendingCount > 0 && (
+                    <span
+                      className="text-amber-600"
+                      title={`${tableKhataInfo.pendingCount} pending khata bill(s) — ${fmtPrice(tableKhataInfo.totalPending, currency)} unpaid`}
+                    >
+                      ⚠ {tableKhataInfo.pendingCount} khata
+                    </span>
+                  )}
+                </span>
+                <span className="text-[13px] font-extrabold text-emerald-700 tabular-nums">
+                  {fmtPrice(grandTotal, currency)}
+                  {billPayments?.paid_amount > 0 && (
+                    <span className="text-amber-700 font-bold"> · {fmtPrice(billPayments.remaining, currency)} left</span>
+                  )}
+                </span>
               </div>
-              {tableKhataInfo?.pendingCount > 0 && (
-                <div style={{
-                  background: '#fff7ed',
-                  border: '1.5px solid #fed7aa',
-                  borderRadius: '8px',
-                  padding: '8px 12px',
-                  marginBottom: '8px',
-                  fontSize: '11px',
-                  color: '#92400e',
-                }}>
-                  ⚠️ {tableKhataInfo.pendingCount} pending khata bill(s) — ₹{tableKhataInfo.totalPending.toFixed(0)} unpaid
-                </div>
-              )}
               {/* Method tiles — per-method brand colors. 'partial' is a
                   UI-only mode: it reveals an inline amount + tender picker
                   below and records directly (no modal) for cash/card. */}
               <div className="grid grid-cols-5 gap-1.5">
                 {[
-                  { value: 'cash', icon: Banknote, label: t('pos.cash'), sel: 'bg-emerald-500 border-emerald-500 text-white shadow-md shadow-emerald-200 scale-[1.04]', un: 'bg-emerald-50/70 border-emerald-200 text-emerald-700 hover:bg-emerald-100 hover:border-emerald-300' },
-                  { value: 'upi', icon: Smartphone, label: t('pos.upi'), sel: 'bg-indigo-500 border-indigo-500 text-white shadow-md shadow-indigo-200 scale-[1.04]', un: 'bg-indigo-50/70 border-indigo-200 text-indigo-700 hover:bg-indigo-100 hover:border-indigo-300' },
-                  { value: 'card', icon: CreditCard, label: t('pos.card'), sel: 'bg-sky-500 border-sky-500 text-white shadow-md shadow-sky-200 scale-[1.04]', un: 'bg-sky-50/70 border-sky-200 text-sky-700 hover:bg-sky-100 hover:border-sky-300' },
-                  { value: 'khata', icon: BookOpen, label: t('pos.khata') || 'Khata', sel: 'bg-amber-500 border-amber-500 text-white shadow-md shadow-amber-200 scale-[1.04]', un: 'bg-amber-50/70 border-amber-200 text-amber-700 hover:bg-amber-100 hover:border-amber-300' },
-                  { value: 'partial', icon: Split, label: 'Partial', sel: 'bg-rose-500 border-rose-500 text-white shadow-md shadow-rose-200 scale-[1.04]', un: 'bg-rose-50/70 border-rose-200 text-rose-700 hover:bg-rose-100 hover:border-rose-300' },
+                  { value: 'cash', icon: Banknote, label: t('pos.cash'), sel: 'bg-emerald-500 border-emerald-500 text-white', un: 'bg-emerald-50/70 border-emerald-200 text-emerald-700 hover:bg-emerald-100 hover:border-emerald-300' },
+                  { value: 'upi', icon: Smartphone, label: t('pos.upi'), sel: 'bg-indigo-500 border-indigo-500 text-white', un: 'bg-indigo-50/70 border-indigo-200 text-indigo-700 hover:bg-indigo-100 hover:border-indigo-300' },
+                  { value: 'card', icon: CreditCard, label: t('pos.card'), sel: 'bg-sky-500 border-sky-500 text-white', un: 'bg-sky-50/70 border-sky-200 text-sky-700 hover:bg-sky-100 hover:border-sky-300' },
+                  { value: 'khata', icon: BookOpen, label: t('pos.khata') || 'Khata', sel: 'bg-amber-500 border-amber-500 text-white', un: 'bg-amber-50/70 border-amber-200 text-amber-700 hover:bg-amber-100 hover:border-amber-300' },
+                  { value: 'partial', icon: Split, label: 'Partial', sel: 'bg-rose-500 border-rose-500 text-white', un: 'bg-rose-50/70 border-rose-200 text-rose-700 hover:bg-rose-100 hover:border-rose-300' },
                 ].map(pm => (
                   <button key={pm.value} onClick={() => onPaymentMethodChange(pm.value)}
-                    className={`flex flex-col items-center gap-1 py-2.5 rounded-xl text-[10px] font-extrabold border-2 transition-all ${
+                    className={`flex flex-col items-center gap-0.5 py-1.5 rounded-lg text-[10px] font-extrabold border-2 transition-all ${
                       paymentMethod === pm.value ? pm.sel : pm.un
                     }`}
                   >
-                    <pm.icon className="w-5 h-5" />
+                    <pm.icon className="w-4 h-4" />
                     {pm.label}
                   </button>
                 ))}
@@ -549,53 +543,37 @@ export function CartPanel({
                 </div>
               )}
 
-              {/* Customer name input - show for all payment methods */}
-              <div style={{
-                marginTop: '10px',
-                padding: '8px',
-                background: '#fff',
-                border: '1px solid #e5e7eb',
-                borderRadius: '10px',
-              }}>
+              {/* Customer name — bare 32px input (no card wrapper). Hidden in
+                  partial mode — the amount+tender row takes this slot.
+                  Autocomplete overlays downward so it never pushes layout. */}
+              {paymentMethod !== 'partial' && (
+              <div className="relative">
                 <input
                   type="text"
                   placeholder="Customer name (optional)"
                   value={khataCustomerName}
                   onChange={e => onKhataSearch(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    border: '1px solid #d1d5db',
-                    borderRadius: '6px',
-                    fontSize: '13px',
-                    fontFamily: 'inherit',
-                    outline: 'none',
-                    background: '#fff',
-                  }}
+                  className="w-full px-2.5 text-[12px] bg-white border border-gray-200 rounded-lg focus:border-amber-500 outline-none"
+                  style={{ height: '32px' }}
                 />
                 {khataCustResults.length > 0 && (
-                  <div style={{ marginTop: '4px', border: '1px solid #e5e7eb', borderRadius: '6px', background: '#fff', maxHeight: '140px', overflowY: 'auto' }}>
+                  <div className="absolute top-full left-0 right-0 mt-1 border border-gray-200 rounded-lg bg-white shadow-lg z-20" style={{ maxHeight: '140px', overflowY: 'auto' }}>
                     {khataCustResults.map(c => (
                       <button key={c.id} onClick={() => onKhataSelect(c)}
-                        style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 10px', fontSize: '12px', border: 'none', background: 'none', cursor: 'pointer' }}
-                        onMouseEnter={e => e.currentTarget.style.background = '#fef3c7'}
-                        onMouseLeave={e => e.currentTarget.style.background = 'none'}>
+                        className="block w-full text-left px-2.5 py-1.5 text-[12px] hover:bg-amber-50">
                         {c.name}{c.phone ? ` · ${c.phone}` : ''}
                       </button>
                     ))}
                   </div>
                 )}
-                {khataCustomerId && <div style={{ fontSize: '11px', color: '#059669', marginTop: '4px' }}>Linked to saved customer #{khataCustomerId}</div>}
-                {paymentMethod === 'khata' && (
-                  <div style={{
-                    fontSize: '10px',
-                    color: '#ca8a04',
-                    marginTop: '6px',
-                  }}>
-                    🪙 Khata — Bill will be saved as pending. Table will be freed.
+                {(khataCustomerId || paymentMethod === 'khata') && (
+                  <div className="text-[10px] mt-0.5 flex items-center gap-2">
+                    {khataCustomerId && <span className="text-emerald-600">Linked #{khataCustomerId}</span>}
+                    {paymentMethod === 'khata' && <span className="text-amber-600">🪙 Saved as pending — table freed</span>}
                   </div>
                 )}
               </div>
+              )}
             </>
           )}
 
@@ -652,20 +630,6 @@ export function CartPanel({
             )}
             {generatedBillId && (
               <>
-                {/* Partial-payment progress — derived from the payments
-                    ledger; only shown once money has been recorded. */}
-                {billPayments && billPayments.paid_amount > 0 && (
-                  <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs space-y-0.5">
-                    <div className="flex justify-between">
-                      <span className="text-amber-800 font-semibold">Paid</span>
-                      <span className="font-bold text-amber-900">{fmtPrice(billPayments.paid_amount, currency)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-amber-800 font-semibold">Remaining</span>
-                      <span className="font-bold text-amber-900">{fmtPrice(billPayments.remaining, currency)}</span>
-                    </div>
-                  </div>
-                )}
                 {/* PRIMARY — record/complete payment. Partial mode records
                     the entered amount directly (cash/card) or routes to the
                     UPI QR modal; other methods open the pay modal. */}
@@ -710,6 +674,7 @@ export function CartPanel({
               </>
             )}
           </div>
+        </div>
         </div>
       )}
 

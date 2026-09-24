@@ -82,9 +82,10 @@ class StockConsumptionService extends BaseService {
         throw new CommercialDomainError('NO_INVENTORY_LINK', `Bill item ${billItemId} has no inventory item`);
       }
 
-      // Liquor/counter path — non-blocking like the recipe path: a stock
-      // shortfall is logged and the bill still completes.
-      return this._consumeViaCounter(bi);
+      // Direct-link path — non-blocking like the recipe path: a stock
+      // shortfall is logged and the bill still completes. Liquor sells
+      // from the bar counter; kitchen-linked items sell from store stock.
+      return bi.is_liquor ? this._consumeViaCounter(bi) : this._consumeViaStore(bi);
     });
   }
 
@@ -177,6 +178,51 @@ class StockConsumptionService extends BaseService {
       try { this._exec('ROLLBACK TO counter_consume'); this._exec('RELEASE counter_consume'); } catch (_) {}
       console.warn(`Counter consumption failed for bill item ${bi.id} (inventory_item ${bi.inventory_item_id}): ${e.message}`);
       return { billItemId: bi.id, inventoryItemId: bi.inventory_item_id, consumedQuantity: 0, via: 'counter', stockError: e.message };
+    }
+  }
+
+  // Kitchen-linked path: deduct from store stock via
+  // StockService.consumeFromStore. Same non-blocking SAVEPOINT semantics
+  // as the counter path — a shortfall is logged, never blocks the sale.
+  _consumeViaStore(bi) {
+    const consumedQuantity = this._calculateConsumedQuantity(bi);
+    this._exec('SAVEPOINT store_consume');
+    try {
+      const stockResult = this.stockService.consumeFromStore({
+        inventoryItemId: bi.inventory_item_id,
+        quantity: consumedQuantity,
+        referenceType: 'bill',
+        referenceId: bi.bill_id,
+        orderItemId: bi.order_item_id,
+        billItemId: bi.id,
+        allowNegative: true
+      });
+      this._exec(
+        `UPDATE bill_items
+         SET consumed_quantity = ?, consumed_at = datetime('now','localtime'), consumption_movement_id = ?
+         WHERE id = ?`,
+        [consumedQuantity, stockResult.movementId, bi.id]
+      );
+      if (bi.order_item_id) {
+        this._exec(
+          `UPDATE order_items
+           SET consumed_quantity = ?, consumed_at = datetime('now','localtime'), consumption_movement_id = ?
+           WHERE id = ?`,
+          [consumedQuantity, stockResult.movementId, bi.order_item_id]
+        );
+      }
+      this._exec('RELEASE store_consume');
+      return {
+        billItemId: bi.id,
+        inventoryItemId: bi.inventory_item_id,
+        consumedQuantity,
+        movementId: stockResult.movementId,
+        via: 'store'
+      };
+    } catch (e) {
+      try { this._exec('ROLLBACK TO store_consume'); this._exec('RELEASE store_consume'); } catch (_) {}
+      console.warn(`Store consumption failed for bill item ${bi.id} (inventory_item ${bi.inventory_item_id}): ${e.message}`);
+      return { billItemId: bi.id, inventoryItemId: bi.inventory_item_id, consumedQuantity: 0, via: 'store', stockError: e.message };
     }
   }
 }

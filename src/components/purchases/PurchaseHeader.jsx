@@ -1,13 +1,13 @@
-import React, { useState, useRef, useImperativeHandle, forwardRef } from 'react'
-import { Lock, Pencil, ChevronDown } from 'lucide-react'
+import React, { useRef, useImperativeHandle, forwardRef } from 'react'
+import { Lock, Pencil } from 'lucide-react'
 import { SupplierPicker } from './SupplierPicker'
 import { StatusBadge } from '../shared/Badge'
 
 // BILL HEADER — one-row daily chain: supplier → bill no/date → TP no/date →
 // direct flag. Rare fields (inward, manual TP, received, remark, transporter)
-// live under the More expander. Presentational only: every input binds to an
-// existing `purchases` column (notes = Reference/Remark). The lock is pure
-// frontend state owned by the parent — it disables inputs, it is NOT a
+// are not on this screen — the columns still exist and Purchase History can
+// display them, but the operator never needs them during entry. The lock is
+// pure frontend state owned by the parent — it disables inputs, it is NOT a
 // database lock. tpRelevant only changes TP Number's visual emphasis — the
 // conditional TP gate itself is unchanged.
 export const PurchaseHeader = forwardRef(function PurchaseHeader(
@@ -18,7 +18,6 @@ export const PurchaseHeader = forwardRef(function PurchaseHeader(
   const supplierRef = useRef(null)
   const billNoRef = useRef(null)
   const billDateRef = useRef(null)
-  const [moreOpen, setMoreOpen] = useState(false)
 
   useImperativeHandle(ref, () => ({
     focusSupplier: () => supplierRef.current?.focus(),
@@ -34,8 +33,10 @@ export const PurchaseHeader = forwardRef(function PurchaseHeader(
   const labelCls = 'block text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-1'
 
   return (
-    <section className="rounded-xl border-2 border-indigo-300 bg-white overflow-hidden shadow-sm">
-      <div className="flex items-center gap-3 px-4 py-2 bg-indigo-600">
+    // No overflow-hidden — the supplier typeahead must overlay the content
+    // below. Rounding lives on the band (top) and the body (bottom).
+    <section className="rounded-xl border-2 border-indigo-300 bg-white shadow-sm">
+      <div className="flex items-center gap-3 px-4 py-2 bg-indigo-600 rounded-t-lg">
         <span className="w-5 h-5 rounded-full bg-white/20 border border-white/40 flex items-center justify-center text-[10px] font-extrabold text-white">1</span>
         <span className="text-xs font-extrabold text-white uppercase tracking-wider">Bill Header</span>
         {status && <StatusBadge status={status} />}
@@ -54,7 +55,7 @@ export const PurchaseHeader = forwardRef(function PurchaseHeader(
           <span className="text-[10px] font-semibold text-indigo-200">editing header — select supplier to lock</span>
         )}
       </div>
-      <div className="p-3">
+      <div className="p-3 rounded-b-lg">
 
       {/* Primary row — the daily chain. Rare fields live under More. */}
       <div className="flex items-end gap-2.5">
@@ -135,50 +136,7 @@ export const PurchaseHeader = forwardRef(function PurchaseHeader(
           </span>
         </label>
 
-        <button type="button" onClick={() => setMoreOpen(o => !o)}
-          className="flex items-center gap-1 pb-2.5 text-[11px] font-bold text-indigo-600 hover:text-indigo-800 whitespace-nowrap flex-shrink-0">
-          <ChevronDown className={`w-3.5 h-3.5 transition-transform ${moreOpen ? 'rotate-180' : ''}`} />
-          {moreOpen ? 'Less' : 'More'}
-        </button>
       </div>
-
-      {/* More — occasional fields. All still persist to the same columns. */}
-      {moreOpen && (
-        <div className="grid grid-cols-4 gap-2.5 mt-3 pt-3 border-t border-indigo-100">
-          <div>
-            <label className={labelCls}>Reference / Remark</label>
-            <input className={inputCls} placeholder="Optional remark" value={form.notes} onChange={set('notes')} disabled={locked} />
-          </div>
-          <div>
-            <label className={labelCls}>Inward No.</label>
-            <input className={inputCls} placeholder="Inward #" value={form.inward_no} onChange={set('inward_no')} disabled={locked} />
-          </div>
-          <div>
-            <label className={labelCls}>Inward Date</label>
-            <input type="date" className={inputCls} value={form.inward_date} onChange={set('inward_date')} disabled={locked} />
-          </div>
-          <div>
-            <label className={labelCls}>Manual TP No.</label>
-            <input className={inputCls} placeholder="Manual TP (if any)" value={form.manual_tp_no} onChange={set('manual_tp_no')} disabled={locked} />
-          </div>
-          <div>
-            <label className={labelCls}>Received Date</label>
-            <input type="date" className={inputCls} value={form.received_date} onChange={set('received_date')} disabled={locked} />
-          </div>
-          <div>
-            <label className={labelCls}>Transporter</label>
-            <input className={inputCls} placeholder="Transporter name" value={form.transporter_name} onChange={set('transporter_name')} disabled={locked} />
-          </div>
-          <div>
-            <label className={labelCls}>Vehicle No.</label>
-            <input className={inputCls} placeholder="MH-15-…" value={form.vehicle_no} onChange={set('vehicle_no')} disabled={locked} />
-          </div>
-          <div>
-            <label className={labelCls}>Driver Mobile</label>
-            <input className={inputCls} placeholder="Mobile" value={form.driver_mobile} onChange={set('driver_mobile')} disabled={locked} />
-          </div>
-        </div>
-      )}
       </div>
     </section>
   )

@@ -208,17 +208,23 @@ export function Purchases() {
     else if (viewId) window.api.purchases.getById(viewId).then(full => full && setViewing(full))
   }, [location.state])
 
-  // Menu price lookup — menu_items.price by inventory_item_id, falling back to
-  // inventory_items.mrp inside the composer. The map carries the menu item's
-  // id too so the grid can save price edits straight back to menu_items.
-  const menuPriceMap = useMemo(() => {
-    const m = {}
+  // Menu price lookup — menu_items.price by inventory_item_id, with a
+  // case-insensitive NAME fallback for menu items that exist but were never
+  // linked to a stock item (created in the Menu screen / imported). Without
+  // the fallback the grid showed "+ ADD" for items that already had a price.
+  // The maps carry the menu item's id so edits save straight back.
+  const { menuByInv, menuByName } = useMemo(() => {
+    const byInv = {}, byName = {}
     for (const mi of menuItems) {
-      if (mi.inventory_item_id != null && m[mi.inventory_item_id] == null) m[mi.inventory_item_id] = { id: mi.id, price: mi.price }
+      if (mi.inventory_item_id != null && byInv[mi.inventory_item_id] == null) byInv[mi.inventory_item_id] = { id: mi.id, price: mi.price }
+      const k = (mi.name || '').trim().toLowerCase()
+      if (k && byName[k] == null) byName[k] = { id: mi.id, price: mi.price }
     }
-    return m
+    return { menuByInv: byInv, menuByName: byName }
   }, [menuItems])
-  const menuPriceFor = useCallback((item) => menuPriceMap[item?.id]?.price ?? null, [menuPriceMap])
+  const menuLinkFor = useCallback((invId, name) =>
+    menuByInv[invId] ?? menuByName[(name || '').trim().toLowerCase()] ?? null, [menuByInv, menuByName])
+  const menuPriceFor = useCallback((item) => menuLinkFor(item?.id, item?.name)?.price ?? null, [menuLinkFor])
 
   // Items for the composer derive from inventory_items.is_liquor — never names.
   const typeFilteredItems = inventoryItems.filter(i => entryType === 'bar' ? !!i.is_liquor : !i.is_liquor)
@@ -256,8 +262,10 @@ export function Purchases() {
     const q = parseFloat(entry.quantity) || 0
     const r = parseFloat(entry.rate) || 0
     const tx = parseFloat(entry.tax_percent) || 0
+    // _custom is composer UI state — never belongs on a committed line.
+    const { _custom, ...lineEntry } = entry
     setLines(prev => [...prev, {
-      ...entry,
+      ...lineEntry,
       // TP auto-fill: a blank line TP inherits the bill-header TP so the
       // operator doesn't retype it on every liquor line. Still editable.
       tp_no: entry.tp_no || form.tp_number || '',
@@ -266,7 +274,7 @@ export function Purchases() {
       category: item ? (item.category || 'General') : '—',
       size_label: item?.is_liquor && item?.bottle_size_ml ? `${item.bottle_size_ml} ml` : '',
       scm_item_code: item?.scm_item_code || '',
-      menu_price: item ? (menuPriceMap[item.id]?.price ?? item.mrp ?? '') : (entry.menu_price || ''),
+      menu_price: item ? (menuLinkFor(item.id, item.name)?.price ?? item.mrp ?? '') : (entry.menu_price || ''),
       total_amount: q * r * (1 + tx / 100),
     }])
     // Keep Type + case size for fast repeat entry; clear the rest, refocus search.
@@ -310,7 +318,7 @@ export function Purchases() {
     if (!line?.inventory_item_id) return
     const price = parseFloat(value)
     if (!Number.isFinite(price) || price < 0) { toast.error('Enter a valid menu price'); return }
-    const link = menuPriceMap[line.inventory_item_id]
+    const link = menuLinkFor(line.inventory_item_id, line.item_name)
     if (link?.id) {
       const res = await window.api.menu.setPrice(link.id, price)
       if (!res?.success) { toast.error(res?.error || 'Could not save menu price'); return }
@@ -839,43 +847,45 @@ export function Purchases() {
               t={t}
             />
 
-            {/* Left column = entry flow (composer on top, grid fills all
-                remaining height); right rail = summary + save actions.
-                The page never scrolls — only the items grid scrolls. */}
+            {/* Left column = the items grid with the entry strip pinned inside
+                it (Tally/Marg style — the grid IS the editor); right rail =
+                summary + save actions. The page never scrolls — only the
+                items grid scrolls. */}
             <div className="flex-1 min-h-0 flex gap-3">
-              <div className="flex-1 min-w-0 flex flex-col gap-3">
-                <PurchaseItemEntry
-                  ref={entryRef}
-                  entryType={entryType}
-                  onTypeChange={onTypeChange}
-                  items={typeFilteredItems}
-                  entry={entry}
-                  onChange={onEntryChange}
-                  onAdd={addLine}
-                  lastRates={lastRates}
-                  menuPriceFor={menuPriceFor}
+              <div className="flex-1 min-w-0 flex flex-col">
+                <PurchaseItemsGrid
+                  lines={lines}
+                  onUpdateLine={updateLine}
+                  onRemove={removeLine}
+                  onDuplicate={duplicateLine}
+                  onClearAll={clearAllLines}
+                  exciseExempt={!!form.excise_exempt}
+                  hasHeaderTp={!!form.tp_number.trim()}
                   currency={currency}
                   t={t}
-                  dupPending={dupPending}
-                  defaultTp={form.tp_number}
-                  recentItems={recentItems}
+                  posted={false}
+                  onMenuPrice={handleMenuPriceSave}
+                  entryType={entryType}
+                  onTypeChange={onTypeChange}
+                  showTp={entryType === 'bar' || lines.some(l => l.stock_type === 'bar')}
+                  entryRow={
+                    <PurchaseItemEntry
+                      ref={entryRef}
+                      entryType={entryType}
+                      items={typeFilteredItems}
+                      entry={entry}
+                      onChange={onEntryChange}
+                      onAdd={addLine}
+                      lastRates={lastRates}
+                      menuPriceFor={menuPriceFor}
+                      currency={currency}
+                      t={t}
+                      dupPending={dupPending}
+                      defaultTp={form.tp_number}
+                      recentItems={recentItems}
+                    />
+                  }
                 />
-
-                <div className="flex-1 min-h-0">
-                  <PurchaseItemsGrid
-                    lines={lines}
-                    onUpdateLine={updateLine}
-                    onRemove={removeLine}
-                    onDuplicate={duplicateLine}
-                    onClearAll={clearAllLines}
-                    exciseExempt={!!form.excise_exempt}
-                    hasHeaderTp={!!form.tp_number.trim()}
-                    currency={currency}
-                    t={t}
-                    posted={false}
-                    onMenuPrice={handleMenuPriceSave}
-                  />
-                </div>
               </div>
 
               {/* Right rail — summary, charges, save actions. */}

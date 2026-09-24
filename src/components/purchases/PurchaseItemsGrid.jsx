@@ -19,6 +19,7 @@ import { Pencil, Trash2, Check, X, Wine, UtensilsCrossed, Package, ShoppingCart,
 export function PurchaseItemsGrid({
   lines, onUpdateLine, onRemove, onClearAll, onDuplicate,
   exciseExempt, hasHeaderTp, currency, t, posted = false, onMenuPrice,
+  entryRow = null, entryType = 'bar', onTypeChange, showTp = true,
 }) {
   const [selIdx, setSelIdx] = useState(-1)
   const [editIdx, setEditIdx] = useState(-1)
@@ -35,11 +36,6 @@ export function PurchaseItemsGrid({
 
   const totalQty = lines.reduce((s, l) => s + (parseFloat(l.quantity) || 0), 0)
   const billTotal = lines.reduce((s, l) => s + (l.total_amount || 0), 0)
-  const stockLinked = lines.filter(l => !!l.inventory_item_id).length
-  const liquorLinked = lines.filter(l => l.stock_type === 'bar' && !!l.inventory_item_id).length
-  const exciseReady = lines.filter(l =>
-    l.stock_type === 'bar' && !!l.inventory_item_id && (l.tp_no || hasHeaderTp) && !exciseExempt
-  ).length
 
   const startEdit = (i) => {
     const l = lines[i]
@@ -107,12 +103,28 @@ export function PurchaseItemsGrid({
   const numCls = 'px-2 py-1.5 text-right tabular-nums'
   const editInput = 'w-full text-xs bg-white border border-amber-400 rounded px-1.5 py-1 text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-amber-300'
 
+  const isBar = entryType === 'bar'
+
   return (
-    <section className="rounded-lg border-2 border-slate-400 bg-white overflow-hidden shadow-sm flex flex-col min-h-0 h-full">
-      {/* ===== Header — informative badges + compact actions ===== */}
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-gray-200 bg-slate-800">
-        <span className="w-5 h-5 rounded-full bg-white/15 border border-white/30 flex items-center justify-center text-[10px] font-extrabold text-white">3</span>
+    // No overflow-hidden — the entry row's typeahead must overlay the table.
+    // Rounding lives on the band (top) and the scroll container (bottom).
+    <section className="rounded-lg border-2 border-slate-400 bg-white shadow-sm flex flex-col min-h-0 h-full">
+      {/* ===== Header — title + type toggle + badges + compact actions ===== */}
+      <div className="flex items-center gap-2 px-3 py-2 border-b border-gray-200 bg-slate-800 rounded-t-md">
+        <span className="w-5 h-5 rounded-full bg-white/15 border border-white/30 flex items-center justify-center text-[10px] font-extrabold text-white">2</span>
         <span className="text-[12px] font-bold text-white uppercase tracking-wider">Bill Items</span>
+        {onTypeChange && (
+          <div className="flex rounded-md border border-white/30 bg-white/10 overflow-hidden ml-1">
+            <button type="button" onClick={() => onTypeChange('bar')}
+              className={`px-2.5 py-1 text-[10px] font-extrabold tracking-wide transition-colors ${isBar ? 'bg-amber-500 text-white' : 'text-slate-300 hover:bg-white/10'}`}>
+              LIQUOR
+            </button>
+            <button type="button" onClick={() => onTypeChange('kitchen')}
+              className={`px-2.5 py-1 text-[10px] font-extrabold tracking-wide transition-colors ${!isBar ? 'bg-sky-500 text-white' : 'text-slate-300 hover:bg-white/10'}`}>
+              KITCHEN
+            </button>
+          </div>
+        )}
         {lines.length > 0 && (
           <>
             <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-slate-700 text-slate-200 border border-slate-600">{lines.length} ITEM{lines.length !== 1 ? 'S' : ''}</span>
@@ -136,9 +148,12 @@ export function PurchaseItemsGrid({
         )}
       </div>
 
+      {/* ===== Entry strip — the composer lives inside the grid ===== */}
+      {entryRow}
+
       {lines.length === 0 ? (
         /* ===== Empty state — teaches the next action ===== */
-        <div className="px-4 py-8 flex flex-col items-center justify-center text-center">
+        <div className="px-4 py-8 flex flex-col items-center justify-center text-center rounded-b-md">
           <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center mb-2">
             <ShoppingCart className="w-5 h-5 text-slate-400" />
           </div>
@@ -150,17 +165,17 @@ export function PurchaseItemsGrid({
       ) : (
         <>
           {/* ===== Scrollable table — sticky header, fills remaining height ===== */}
-          <div ref={tableRef} className="flex-1 min-h-0 overflow-y-auto">
+          <div ref={tableRef} className="flex-1 min-h-0 overflow-y-auto rounded-b-md">
             <table className="w-full text-xs border-collapse">
               <thead className="sticky top-0 z-10">
                 <tr className="bg-slate-100 border-b border-gray-300 text-[10px] font-bold text-slate-600 uppercase tracking-wider">
                   <th className="px-2 py-2 text-left w-8">#</th>
                   <th className="px-2 py-2 text-left">Product</th>
-                  <th className="px-2 py-2 text-center w-16">{t('purchases.qty')}</th>
+                  <th className="px-2 py-2 text-center w-16">Qty</th>
                   <th className="px-2 py-2 text-right w-20">Purchase</th>
                   <th className="px-2 py-2 text-right w-20">Menu</th>
                   <th className="px-2 py-2 text-right w-24">{t('purchases.total')}</th>
-                  <th className="px-2 py-2 text-center w-20">TP</th>
+                  {showTp && <th className="px-2 py-2 text-center w-20">TP</th>}
                   <th className="px-2 py-2 text-center w-24">Status</th>
                   <th className="px-2 py-2 text-center w-16">Actions</th>
                 </tr>
@@ -286,7 +301,9 @@ export function PurchaseItemsGrid({
                         )}
                       </td>
 
-                      {/* TP — semantic pill + number; inline-editable */}
+                      {/* TP — semantic pill + number; inline-editable.
+                          Column hidden entirely for kitchen-only bills. */}
+                      {showTp && (
                       <td className="px-2 py-1.5 text-center">
                         {editing ? (
                           <input className={`${editInput} text-left font-mono`} placeholder="TP"
@@ -300,6 +317,7 @@ export function PurchaseItemsGrid({
                           pill('— NO TP', 'bg-gray-50 text-gray-400 border border-gray-200')
                         )}
                       </td>
+                      )}
 
                       {/* Status — one pill: posted / no-TP warning / direct /
                           ready / n-a. Excise readiness is implied for liquor
@@ -341,17 +359,6 @@ export function PurchaseItemsGrid({
             </table>
           </div>
 
-          {/* ===== Compact footer summary ===== */}
-          <div className="flex items-center gap-4 px-3 py-1.5 border-t border-gray-200 bg-slate-50 text-[10px] font-semibold text-slate-600">
-            <span>{lines.length} Item{lines.length !== 1 ? 's' : ''}</span>
-            <span>{totalQty} Qty</span>
-            <span className="text-slate-400">|</span>
-            <span>Stock <span className="text-emerald-700 font-bold">{stockLinked}/{lines.length}</span></span>
-            <span>Excise <span className={exciseExempt ? 'text-rose-600 font-bold' : 'text-indigo-700 font-bold'}>{exciseExempt ? 'DIRECT' : `${exciseReady}/${liquorLinked}`}</span></span>
-            <span className="flex-1" />
-            <span className="text-slate-500 uppercase tracking-wide">Bill Total</span>
-            <span className="text-[13px] font-extrabold text-gray-900 tabular-nums">{fmt(billTotal)}</span>
-          </div>
         </>
       )}
     </section>

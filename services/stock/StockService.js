@@ -109,6 +109,17 @@ class StockService {
     if (!item) throw new Error(`Inventory item ${inventoryItemId} not found`);
   }
 
+  // current_stock is the displayed total (store_stock + counter_stock).
+  // Every bucket mutation must re-sync it or the stock screens show stale
+  // totals. Must run as a separate UPDATE — SQLite evaluates all SET
+  // expressions against pre-update values.
+  _syncCurrentStock(inventoryItemId) {
+    this.db.run(
+      'UPDATE inventory_items SET current_stock = store_stock + counter_stock WHERE id = ?',
+      [inventoryItemId]
+    );
+  }
+
   consumeFromCounter({
     inventoryItemId,
     quantity,
@@ -136,6 +147,7 @@ class StockService {
       if (update.changes === 0) {
         throw new Error(`Failed to update counter stock for item ${inventoryItemId}`);
       }
+      this._syncCurrentStock(inventoryItemId);
 
       const newItem = this._getItem(inventoryItemId);
       if (!allowNegative && Number(newItem.counter_stock) < 0) {
@@ -185,6 +197,7 @@ class StockService {
       if (update.changes === 0) {
         throw new Error(`Failed to add to store stock for item ${inventoryItemId}`);
       }
+      this._syncCurrentStock(inventoryItemId);
 
       const newItem = this._getItem(inventoryItemId);
       const movementId = this._insertMovement({
@@ -230,6 +243,7 @@ class StockService {
       if (update.changes === 0) {
         throw new Error(`Failed to add to counter stock for item ${inventoryItemId}`);
       }
+      this._syncCurrentStock(inventoryItemId);
 
       const newItem = this._getItem(inventoryItemId);
       const movementId = this._insertMovement({
@@ -281,6 +295,7 @@ class StockService {
       if (update.changes === 0) {
         throw new Error(`Failed to consume from store for item ${inventoryItemId}`);
       }
+      this._syncCurrentStock(inventoryItemId);
 
       const newItem = this._getItem(inventoryItemId);
       if (!allowNegative && Number(newItem.store_stock) < 0) {
@@ -332,6 +347,7 @@ class StockService {
       if (update.changes === 0) {
         throw new Error(`Failed to issue to counter for item ${inventoryItemId}`);
       }
+      this._syncCurrentStock(inventoryItemId);
 
       const newItem = this._getItem(inventoryItemId);
       if (Number(newItem.store_stock) < 0) {
@@ -380,6 +396,7 @@ class StockService {
       if (update.changes === 0) {
         throw new Error(`Failed to return to store for item ${inventoryItemId}`);
       }
+      this._syncCurrentStock(inventoryItemId);
 
       const newItem = this._getItem(inventoryItemId);
       if (Number(newItem.counter_stock) < 0) {
@@ -438,6 +455,7 @@ class StockService {
       if (update.changes === 0) {
         throw new Error(`Failed to adjust stock for item ${inventoryItemId}`);
       }
+      this._syncCurrentStock(inventoryItemId);
 
       const newItem = this._getItem(inventoryItemId);
       const newValue = Number(newItem[column]);

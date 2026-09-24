@@ -39,7 +39,7 @@ export function PurchaseSummary({ lines, subtotal, taxAmount, form, onChange, cu
   return (
     <section className="rounded-xl border-2 border-emerald-300 bg-white shadow-sm flex flex-col min-h-0 h-full overflow-hidden">
       <div className="flex items-center gap-2 px-3 py-2 bg-emerald-600 flex-shrink-0">
-        <span className="w-5 h-5 rounded-full bg-white/20 border border-white/40 flex items-center justify-center text-[10px] font-extrabold text-white">4</span>
+        <span className="w-5 h-5 rounded-full bg-white/20 border border-white/40 flex items-center justify-center text-[10px] font-extrabold text-white">3</span>
         <span className="text-xs font-extrabold text-white uppercase tracking-wider">Summary</span>
         <span className="flex-1" />
         <span className="text-[10px] font-semibold text-emerald-100">draft — not posted</span>
