@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ShoppingCart, Plus, CheckCircle, Eye, Upload, Search, ChevronRight, History } from 'lucide-react'
+import { ShoppingCart, Plus, CheckCircle, Eye, Upload, Search, History } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -47,7 +47,7 @@ export function Purchases() {
   const [showTpConfirm, setShowTpConfirm] = useState(false)
   const [supplierForm, setSupplierForm] = useState({ name: '', phone: '', email: '', address: '', gstin: '' })
   const today = format(new Date(), 'yyyy-MM-dd')
-  const emptyForm = { supplier_id: '', invoice_number: '', tp_number: '', tp_date: today, invoice_date: today, due_date: '', notes: '', status: 'draft',
+  const emptyForm = { supplier_id: '', invoice_number: '', tp_number: '', tp_date: today, invoice_date: today, notes: '', status: 'draft',
     excise_exempt: false,
     manual_tp_no: '', received_date: '', inward_no: '', inward_date: '',
     paid_amount: '', discount_amount: '', tcs_percent: '', extra_charges: '',
@@ -76,7 +76,6 @@ export function Purchases() {
   // Soft warning — entered TP suffix-matches an existing purchase's TP for
   // the same supplier (partial TP entry). Confirm to save anyway.
   const [tpWarn, setTpWarn] = useState(null) // { message, run }
-  const [calcFlash, setCalcFlash] = useState(false)
   // Paper-invoice total for the cross-check in Summary — display-only, never
   // sent to the backend (no column exists for it).
   const [invoiceTotal, setInvoiceTotal] = useState('')
@@ -86,7 +85,6 @@ export function Purchases() {
 
   const headerRef = useRef(null)
   const entryRef = useRef(null)
-  const summaryRef = useRef(null)
 
   // TP import — staged preview -> reconcile -> commit as draft purchase(s).
   const [tpPreview, setTpPreview] = useState(null)
@@ -211,15 +209,16 @@ export function Purchases() {
   }, [location.state])
 
   // Menu price lookup — menu_items.price by inventory_item_id, falling back to
-  // inventory_items.mrp inside the composer. Display-only; never written back.
+  // inventory_items.mrp inside the composer. The map carries the menu item's
+  // id too so the grid can save price edits straight back to menu_items.
   const menuPriceMap = useMemo(() => {
     const m = {}
     for (const mi of menuItems) {
-      if (mi.inventory_item_id != null && m[mi.inventory_item_id] == null) m[mi.inventory_item_id] = mi.price
+      if (mi.inventory_item_id != null && m[mi.inventory_item_id] == null) m[mi.inventory_item_id] = { id: mi.id, price: mi.price }
     }
     return m
   }, [menuItems])
-  const menuPriceFor = useCallback((item) => menuPriceMap[item?.id] ?? null, [menuPriceMap])
+  const menuPriceFor = useCallback((item) => menuPriceMap[item?.id]?.price ?? null, [menuPriceMap])
 
   // Items for the composer derive from inventory_items.is_liquor — never names.
   const typeFilteredItems = inventoryItems.filter(i => entryType === 'bar' ? !!i.is_liquor : !i.is_liquor)
@@ -267,7 +266,7 @@ export function Purchases() {
       category: item ? (item.category || 'General') : '—',
       size_label: item?.is_liquor && item?.bottle_size_ml ? `${item.bottle_size_ml} ml` : '',
       scm_item_code: item?.scm_item_code || '',
-      menu_price: item ? (menuPriceMap[item.id] ?? item.mrp ?? '') : (entry.menu_price || ''),
+      menu_price: item ? (menuPriceMap[item.id]?.price ?? item.mrp ?? '') : (entry.menu_price || ''),
       total_amount: q * r * (1 + tx / 100),
     }])
     // Keep Type + case size for fast repeat entry; clear the rest, refocus search.
@@ -302,6 +301,29 @@ export function Purchases() {
     })
   }
   const removeLine = (i) => setLines(prev => prev.filter((_, j) => j !== i))
+
+  // Menu price edit from the grid — writes to the ITEM, not the bill line.
+  // Linked menu item → menu:setPrice; none → menu:addItem creates a sellable
+  // menu item bound to this stock item. Saves immediately, draft-independent.
+  const handleMenuPriceSave = async (idx, value) => {
+    const line = lines[idx]
+    if (!line?.inventory_item_id) return
+    const price = parseFloat(value)
+    if (!Number.isFinite(price) || price < 0) { toast.error('Enter a valid menu price'); return }
+    const link = menuPriceMap[line.inventory_item_id]
+    if (link?.id) {
+      const res = await window.api.menu.setPrice(link.id, price)
+      if (!res?.success) { toast.error(res?.error || 'Could not save menu price'); return }
+      setMenuItems(mi => mi.map(m => m.id === link.id ? { ...m, price } : m))
+      toast.success(`Menu price → ${currency}${price}`)
+    } else {
+      const res = await window.api.menu.addItem({ name: line.item_name, price, inventory_item_id: line.inventory_item_id, is_available: true })
+      if (!res?.success) { toast.error(res?.error || 'Could not create menu item'); return }
+      setMenuItems(mi => [...mi, { id: res.id, name: line.item_name, price, inventory_item_id: line.inventory_item_id, is_available: 1 }])
+      toast.success(`Menu item created — ${currency}${price}`)
+    }
+    updateLine(idx, { menu_price: price })
+  }
 
   // TP is required only when at least one committed line resolves to a liquor
   // inventory item (is_liquor=1). Custom/unlinked lines are never liquor.
@@ -357,7 +379,6 @@ export function Purchases() {
       tp_number: full.tp_number || '',
       tp_date: full.tp_date || today,
       invoice_date: full.invoice_date || today,
-      due_date: full.due_date || '',
       notes: full.notes || '',
       excise_exempt: !!full.excise_exempt,
       manual_tp_no: full.manual_tp_no || '',
@@ -393,7 +414,7 @@ export function Purchases() {
         batch_no: it.batch_no || '',
         mfg_month: it.mfg_month || '',
         mrp: it.mrp ?? '',
-        menu_price: inv ? (menuPriceMap[inv.id] ?? inv.mrp ?? '') : '',
+        menu_price: inv ? (menuPriceMap[inv.id]?.price ?? inv.mrp ?? '') : '',
         stock_type: inv?.is_liquor ? 'bar' : 'kitchen',
         category: inv ? (inv.category || 'General') : '—',
         size_label: inv?.is_liquor && inv?.bottle_size_ml ? `${inv.bottle_size_ml} ml` : '',
@@ -465,12 +486,6 @@ export function Purchases() {
       return
     }
     startNewBill()
-  }
-
-  const handleCalculate = () => {
-    setCalcFlash(true)
-    summaryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-    setTimeout(() => setCalcFlash(false), 600)
   }
 
   const handleSave = async (status, tpAcked = false) => {
@@ -721,11 +736,11 @@ export function Purchases() {
       />
 
       {/* ============ WORKSTATION BODY ============ */}
-      <div className="flex-1 overflow-y-auto">
-        {loading ? (
-          <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
-        ) : mode === 'view' && viewing ? (
-          /* ---------- VIEW MODE — existing purchase, read-only ---------- */
+      {loading ? (
+        <div className="flex-1 flex items-center justify-center"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
+      ) : mode === 'view' && viewing ? (
+        /* ---------- VIEW MODE — existing purchase, read-only ---------- */
+        <div className="flex-1 overflow-y-auto">
           <div className="max-w-6xl mx-auto p-4 space-y-4">
             <div className="rounded-xl border border-gray-200 bg-white p-4">
               <div className="flex items-center gap-3 mb-3">
@@ -798,9 +813,10 @@ export function Purchases() {
               </table>
             </div>
           </div>
-        ) : (
-          /* ---------- ENTRY MODE — the workstation ---------- */
-          <div className="max-w-6xl mx-auto p-4 space-y-3">
+        </div>
+      ) : (
+        /* ---------- ENTRY MODE — the workstation ---------- */
+        <div className="flex-1 min-h-0 flex flex-col p-3 gap-3">
             {editingId && (
               <div className="flex items-center gap-2 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2">
                 <span className="text-[11px] font-extrabold text-sky-800 uppercase tracking-wider">Editing draft bill {form.invoice_number || `PO-${String(editingId).padStart(4, '0')}`}</span>
@@ -823,71 +839,66 @@ export function Purchases() {
               t={t}
             />
 
-            {/* Transporter — collapsed by default, chevron toggle, 2-col grid. */}
-            <details className="group rounded-xl border-2 border-slate-200 bg-white overflow-hidden">
-              <summary className="flex items-center gap-2 px-4 py-2 cursor-pointer select-none list-none bg-slate-50 hover:bg-slate-100 transition-colors">
-                <ChevronRight className="w-4 h-4 text-slate-400 transition-transform group-open:rotate-90" />
-                <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">Transporter Details</span>
-                <span className="text-[10px] text-slate-400 font-normal">Optional</span>
-              </summary>
-              <div className="grid grid-cols-4 gap-3 px-4 pb-3 pt-1 border-t border-gray-100">
-                <Input label="Transporter Name" value={form.transporter_name} onChange={e => onFormChange('transporter_name', e.target.value)} />
-                <Input label="Vehicle No" value={form.vehicle_no} onChange={e => onFormChange('vehicle_no', e.target.value)} />
-                <Input label="Driver Name" value={form.driver_name} onChange={e => onFormChange('driver_name', e.target.value)} />
-                <Input label="Driver Mobile" value={form.driver_mobile} onChange={e => onFormChange('driver_mobile', e.target.value)} />
-                <Input label="Driver License" value={form.driver_license} onChange={e => onFormChange('driver_license', e.target.value)} />
-                <Input label="Route" value={form.transporter_route} onChange={e => onFormChange('transporter_route', e.target.value)} />
-                <Input label="City" value={form.transporter_city} onChange={e => onFormChange('transporter_city', e.target.value)} />
-                <Input label="Transporter Address" value={form.transporter_address} onChange={e => onFormChange('transporter_address', e.target.value)} />
+            {/* Left column = entry flow (composer on top, grid fills all
+                remaining height); right rail = summary + save actions.
+                The page never scrolls — only the items grid scrolls. */}
+            <div className="flex-1 min-h-0 flex gap-3">
+              <div className="flex-1 min-w-0 flex flex-col gap-3">
+                <PurchaseItemEntry
+                  ref={entryRef}
+                  entryType={entryType}
+                  onTypeChange={onTypeChange}
+                  items={typeFilteredItems}
+                  entry={entry}
+                  onChange={onEntryChange}
+                  onAdd={addLine}
+                  lastRates={lastRates}
+                  menuPriceFor={menuPriceFor}
+                  currency={currency}
+                  t={t}
+                  dupPending={dupPending}
+                  defaultTp={form.tp_number}
+                  recentItems={recentItems}
+                />
+
+                <div className="flex-1 min-h-0">
+                  <PurchaseItemsGrid
+                    lines={lines}
+                    onUpdateLine={updateLine}
+                    onRemove={removeLine}
+                    onDuplicate={duplicateLine}
+                    onClearAll={clearAllLines}
+                    exciseExempt={!!form.excise_exempt}
+                    hasHeaderTp={!!form.tp_number.trim()}
+                    currency={currency}
+                    t={t}
+                    posted={false}
+                    onMenuPrice={handleMenuPriceSave}
+                  />
+                </div>
               </div>
-            </details>
 
-            <PurchaseItemEntry
-              ref={entryRef}
-              entryType={entryType}
-              onTypeChange={onTypeChange}
-              items={typeFilteredItems}
-              entry={entry}
-              onChange={onEntryChange}
-              onAdd={addLine}
-              lastRates={lastRates}
-              menuPriceFor={menuPriceFor}
-              currency={currency}
-              t={t}
-              dupPending={dupPending}
-              defaultTp={form.tp_number}
-              recentItems={recentItems}
-            />
-
-            <PurchaseItemsGrid
-              lines={lines}
-              onUpdateLine={updateLine}
-              onRemove={removeLine}
-              onDuplicate={duplicateLine}
-              onClearAll={clearAllLines}
-              exciseExempt={!!form.excise_exempt}
-              hasHeaderTp={!!form.tp_number.trim()}
-              currency={currency}
-              t={t}
-              posted={false}
-            />
-
-            <div ref={summaryRef} className={calcFlash ? 'ring-2 ring-amber-400 rounded-xl transition-shadow' : 'transition-shadow'}>
-              <PurchaseSummary
-                lines={lines}
-                subtotal={subtotal}
-                taxAmount={taxAmount}
-                form={form}
-                onChange={onFormChange}
-                currency={currency}
-                exciseExempt={!!form.excise_exempt}
-                invoiceTotal={invoiceTotal}
-                onInvoiceTotalChange={setInvoiceTotal}
-              />
+              {/* Right rail — summary, charges, save actions. */}
+              <div className="w-80 flex-shrink-0">
+                <PurchaseSummary
+                  lines={lines}
+                  subtotal={subtotal}
+                  taxAmount={taxAmount}
+                  form={form}
+                  onChange={onFormChange}
+                  currency={currency}
+                  exciseExempt={!!form.excise_exempt}
+                  invoiceTotal={invoiceTotal}
+                  onInvoiceTotalChange={setInvoiceTotal}
+                  onSaveDraft={() => handleSave('draft')}
+                  onPost={() => handleSave('confirmed')}
+                  saving={saving}
+                  posting={posting}
+                />
+              </div>
             </div>
           </div>
         )}
-      </div>
 
       {/* ============ STICKY ACTION BAR ============ */}
       <PurchaseActionBar
@@ -895,10 +906,7 @@ export function Purchases() {
         viewStatus={viewing?.status}
         canPrev={canPrev} canNext={canNext}
         onPrev={goPrev} onNext={goNext}
-        onCalculate={handleCalculate}
         onNewBill={handleNewBill}
-        onSaveDraft={() => handleSave('draft')}
-        onPost={() => handleSave('confirmed')}
         onClose={handleClose}
         onConfirm={() => viewing && openConfirmPurchase(viewing)}
         onMarkPaid={() => viewing && markPaid(viewing)}

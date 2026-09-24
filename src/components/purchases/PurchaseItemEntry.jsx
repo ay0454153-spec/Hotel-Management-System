@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useImperativeHandle, forwardRef } from 'react'
-import { Plus, Search, AlertTriangle } from 'lucide-react'
+import { Plus, Search, AlertTriangle, ChevronDown } from 'lucide-react'
 
 // ADD PURCHASE ITEM — keyboard-first line composer for the workstation.
 //
@@ -22,6 +22,7 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
   const [itemQuery, setItemQuery] = useState('')
   const [itemOpen, setItemOpen] = useState(false)
   const [hi, setHi] = useState(0)
+  const [extrasOpen, setExtrasOpen] = useState(false)
   const itemBoxRef = useRef(null)
   const searchRef = useRef(null)
   const qtyRef = useRef(null)
@@ -258,6 +259,7 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
               <span className="text-gray-500">{selectedItem.category || '—'} · {sizeLabel}</span>
               <span className="text-gray-500">Store: <span className="font-bold text-gray-800">{selectedItem.store_stock ?? 0}</span></span>
               <span className="text-gray-400">Counter: {selectedItem.counter_stock ?? 0}</span>
+              {menuPrice != null && menuPrice !== '' && <span className="text-gray-500">Menu: <span className="font-bold text-gray-700">{currency}{Number(menuPrice).toFixed(0)}</span></span>}
               {lastRate && <span className="text-indigo-500">Last: {currency}{Number(lastRate.rate).toFixed(2)} ({lastRate.date})</span>}
               <span className="text-amber-600 font-semibold ml-auto">→ adds to STORE</span>
             </div>
@@ -299,21 +301,9 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
         </div>
       </div>
 
-      {/* Secondary row — menu price (display-only), liquor metadata, add. */}
+      {/* Secondary row — case math + line TP + extras toggle + add. */}
       <div className="flex items-end gap-3 pt-2 border-t border-amber-200/60">
-        <div className="w-24">
-          <label className={metaLabelCls}>Menu Price</label>
-          <div className="text-xs px-2.5 py-1.5 bg-gray-100 border border-gray-200 rounded-lg text-gray-700 font-bold text-center tabular-nums"
-            title="Display only — menu pricing is managed in Menu Items">
-            {menuPrice != null && menuPrice !== '' ? `${currency}${Number(menuPrice).toFixed(0)}` : '—'}
-          </div>
-        </div>
         <div className={`flex items-end gap-2.5 flex-1 ${isBar ? '' : 'opacity-60'}`}>
-          <div className="w-28">
-            <label className={metaLabelCls}>TP No</label>
-            <input ref={tpRef} className={metaInputCls} placeholder={defaultTp || 'TP'} value={entry.tp_no} onChange={set('tp_no')} onKeyDown={enterAdd}
-              title={defaultTp ? `Blank = bill TP ${defaultTp}` : 'Line TP number'} />
-          </div>
           <div className="w-16">
             <label className={metaLabelCls}>Cases</label>
             <input type="number" min="0" step="any" className={metaInputCls} value={entry.qty_cases} onChange={onCases} onKeyDown={enterAdd} />
@@ -322,7 +312,36 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
             <label className={metaLabelCls}>Per Case</label>
             <input type="number" min="0" step="any" className={metaInputCls} placeholder="×" value={entry.case_size} onChange={onCaseSize} onKeyDown={enterAdd} />
           </div>
-          <div className="w-24">
+          <div className="w-28">
+            <label className={metaLabelCls}>TP No</label>
+            <input ref={tpRef} className={metaInputCls} placeholder={defaultTp || 'TP'} value={entry.tp_no} onChange={set('tp_no')} onKeyDown={enterAdd}
+              title={defaultTp ? `Blank = bill TP ${defaultTp}` : 'Line TP number'} />
+          </div>
+          <button type="button" onClick={() => setExtrasOpen(o => !o)}
+            className="flex items-center gap-1 pb-1.5 text-[10px] font-bold text-gray-500 hover:text-gray-700 whitespace-nowrap">
+            <ChevronDown className={`w-3 h-3 transition-transform ${extrasOpen ? 'rotate-180' : ''}`} />
+            {extrasOpen ? 'Less' : 'Extras'}
+          </button>
+        </div>
+        <div className="flex items-center gap-3 flex-shrink-0">
+          <div className="text-right">
+            <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider">Line Total{tx > 0 ? ' (incl. tax)' : ''}</div>
+            <div className="text-base font-extrabold text-gray-900 tabular-nums">{currency}{lineTotal.toFixed(2)}</div>
+          </div>
+          <button
+            type="button"
+            onClick={onAdd}
+            className={`flex items-center gap-1.5 px-5 py-2.5 text-sm font-bold text-white ${addBtnCls} rounded-lg shadow-sm transition-colors whitespace-nowrap`}
+          >
+            <Plus className="w-4 h-4" /> ADD ITEM
+          </button>
+        </div>
+      </div>
+
+      {/* Extras — occasional per-line metadata. All persist to purchase_items. */}
+      {extrasOpen && (
+        <div className="flex items-end gap-2.5 pt-2 border-t border-gray-200/70">
+          <div className="w-28">
             <label className={metaLabelCls}>Batch No</label>
             <input className={metaInputCls} value={entry.batch_no} onChange={set('batch_no')} onKeyDown={enterAdd} />
           </div>
@@ -339,20 +358,7 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
             <input className={metaInputCls} value={entry.unit} onChange={set('unit')} onKeyDown={enterAdd} />
           </div>
         </div>
-        <div className="flex items-center gap-3 flex-shrink-0">
-          <div className="text-right">
-            <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider">Line Total{tx > 0 ? ' (incl. tax)' : ''}</div>
-            <div className="text-base font-extrabold text-gray-900 tabular-nums">{currency}{lineTotal.toFixed(2)}</div>
-          </div>
-          <button
-            type="button"
-            onClick={onAdd}
-            className={`flex items-center gap-1.5 px-5 py-2.5 text-sm font-bold text-white ${addBtnCls} rounded-lg shadow-sm transition-colors whitespace-nowrap`}
-          >
-            <Plus className="w-4 h-4" /> ADD ITEM
-          </button>
-        </div>
-      </div>
+      )}
 
       {/* Duplicate-line warning — separate lines stay separate; the operator
           confirms by pressing Enter/Add again. No silent merge. */}

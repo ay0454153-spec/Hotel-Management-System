@@ -92,6 +92,27 @@ class PurchaseService extends BaseService {
         });
       }
 
+      // Item-master sync — same transaction as the stock movements.
+      // cost_per_unit tracks the last purchase rate (feeds recipe costing);
+      // mrp only fills when the item has none — imported/curated MRPs are
+      // never overwritten by a purchase line.
+      for (const it of stockItems) {
+        const rate = Number(it.rate) || 0;
+        if (rate > 0) {
+          this._exec(
+            "UPDATE inventory_items SET cost_per_unit = ?, updated_at = datetime('now','localtime') WHERE id = ?",
+            [rate, it.inventory_item_id]
+          );
+        }
+        const mrp = Number(it.mrp) || 0;
+        if (mrp > 0) {
+          this._exec(
+            "UPDATE inventory_items SET mrp = ?, updated_at = datetime('now','localtime') WHERE id = ? AND (mrp IS NULL OR mrp <= 0)",
+            [mrp, it.inventory_item_id]
+          );
+        }
+      }
+
       this._exec('UPDATE purchases SET status = ? WHERE id = ?', ['confirmed', purchaseId]);
       return { purchaseId, status: 'confirmed', itemsAdded: stockItems.length };
     });

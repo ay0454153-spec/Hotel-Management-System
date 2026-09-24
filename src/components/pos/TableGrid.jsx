@@ -130,6 +130,22 @@ export function TableGrid({
           }}>
             {meta.label}
           </span>
+          {Number(table.active_order_count) > 1 && (
+            <span style={{
+              display: 'inline-block',
+              background: '#7c3aed',
+              color: '#fff',
+              fontSize: '9px',
+              fontWeight: '800',
+              padding: '2px 6px',
+              borderRadius: '4px',
+              marginTop: '3px',
+              marginLeft: '4px',
+              letterSpacing: '0.05em',
+            }}>
+              ×{table.active_order_count} BILLS
+            </span>
+          )}
         </div>
       </div>
     )
@@ -157,6 +173,9 @@ export function TableGrid({
           <span className="text-[10px] text-gray-500 uppercase">{localStatus}</span>
           {derivedStatus === 'billing' && (
             <span className="text-[9px] font-extrabold text-yellow-700 bg-yellow-100 border border-yellow-300 rounded px-1">BILL</span>
+          )}
+          {Number(table.active_order_count) > 1 && (
+            <span className="text-[9px] font-extrabold text-white bg-violet-600 rounded px-1">×{table.active_order_count}</span>
           )}
         </div>
         <div className="text-right flex-shrink-0">

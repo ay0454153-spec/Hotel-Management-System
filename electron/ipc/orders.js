@@ -341,64 +341,6 @@ function registerOrdersHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
-  // Merge one table's order into another table's order — all order_items
-  // move to the target, the source order is closed as 'merged' and its
-  // table freed. Blocked when the source already has a non-voided bill
-  // (void it first) or when the target has a generated bill (a printed
-  // bill can't silently gain items).
-  ipcMain.handle('orders:merge', (_, sourceOrderId, targetOrderId) => {
-    const db = getDb();
-    try {
-      if (sourceOrderId === targetOrderId) return { success: false, error: 'Cannot merge an order into itself' };
-
-      const getOrder = db.prepare('SELECT id, table_id, status FROM orders WHERE id=?');
-      getOrder.bind([sourceOrderId]);
-      getOrder.step();
-      const src = getOrder.getAsObject();
-      getOrder.reset();
-      getOrder.bind([targetOrderId]);
-      getOrder.step();
-      const tgt = getOrder.getAsObject();
-      getOrder.free();
-
-      if (!src || !src.id) return { success: false, error: 'Source order not found' };
-      if (!tgt || !tgt.id) return { success: false, error: 'Target order not found' };
-      if (src.status === 'merged' || src.status === 'cancelled' || src.status === 'paid') {
-        return { success: false, error: 'Source order is already closed' };
-      }
-      if (!['open', 'held'].includes(tgt.status)) {
-        return { success: false, error: 'Target order already has a bill — void it first' };
-      }
-
-      const billCheck = db.prepare('SELECT id FROM bills WHERE order_id=? AND is_voided=0 LIMIT 1');
-      billCheck.bind([sourceOrderId]);
-      const hasBill = billCheck.step();
-      billCheck.free();
-      if (hasBill) return { success: false, error: 'Source table has a generated bill — void it first' };
-
-      const move = db.prepare('UPDATE order_items SET order_id=? WHERE order_id=?');
-      move.run([targetOrderId, sourceOrderId]);
-      move.free();
-
-      const closeSrc = db.prepare("UPDATE orders SET status='merged', updated_at=datetime('now','localtime') WHERE id=?");
-      closeSrc.run([sourceOrderId]);
-      closeSrc.free();
-
-      const touchTgt = db.prepare("UPDATE orders SET updated_at=datetime('now','localtime') WHERE id=?");
-      touchTgt.run([targetOrderId]);
-      touchTgt.free();
-
-      if (src.table_id) {
-        const free = db.prepare("UPDATE tables SET status='available' WHERE id=?");
-        free.run([src.table_id]);
-        free.free();
-      }
-
-      saveDb();
-      return { success: true };
-    } catch (e) { return { success: false, error: e.message }; }
-  });
-
   // Latest active quick order (takeaway/delivery) — table-less orders
   ipcMain.handle('orders:getActiveQuickBill', (_, orderType) => {
     const db = getDb();

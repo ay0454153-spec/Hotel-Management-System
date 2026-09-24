@@ -1,28 +1,30 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { Pencil, Trash2, Check, X, Wine, UtensilsCrossed, Package, ShoppingCart, Lock, Copy } from 'lucide-react'
+import { Pencil, Trash2, Check, X, Wine, UtensilsCrossed, Package, ShoppingCart, Copy } from 'lucide-react'
 
 // BILL ITEMS — the client's purchase mini-grid, redesigned for glanceability.
-// Columns: # | Product | Brand/Size | Qty | Purchase | Menu | Total | TP | Stock | Excise | Actions
+// Columns: # | Product | Qty | Purchase | Menu | Total | TP | Status | Actions
 //
-// Status semantics (frontend display only — backend unchanged):
-//   Stock  READY  = inventory-linked draft line (posts to store on confirm)
-//          POSTED = confirmed purchase (only when `posted` prop is true)
-//          N/A    = custom/unlinked line
-//   Excise READY  = liquor + linked + TP + not exempt
-//          POSTED = confirmed (posted prop)
-//          ATTENTION = liquor + linked + no TP + not exempt (blocked)
-//          N/A    = kitchen / exempt / custom
+// Status semantics (frontend display only — backend unchanged), one pill:
+//   POSTED    = confirmed purchase (only when `posted` prop is true)
+//   N/A       = custom/unlinked line (no stock, no excise)
+//   ! NO TP   = liquor + linked + no TP + not exempt — blocks excise posting
+//   DIRECT    = excise-exempt bill (stock posts, register skips it)
+//   READY     = linked line, will post to store on confirm
 // A draft NEVER shows POSTED.
 //
-// Inline edit covers Qty / Purchase rate / TP only (frontend line state).
-// Menu price is display-only. No backend payload or logic is altered.
+// Inline edit covers Qty / Purchase rate / TP (frontend line state) plus the
+// Menu cell — which writes to the ITEM's menu price via onMenuPrice (menu_items
+// price update, or menu item creation when none exists). It is item master
+// data, saved immediately — independent of the draft bill.
 export function PurchaseItemsGrid({
   lines, onUpdateLine, onRemove, onClearAll, onDuplicate,
-  exciseExempt, hasHeaderTp, currency, t, posted = false,
+  exciseExempt, hasHeaderTp, currency, t, posted = false, onMenuPrice,
 }) {
   const [selIdx, setSelIdx] = useState(-1)
   const [editIdx, setEditIdx] = useState(-1)
   const [draft, setDraft] = useState({ quantity: '', rate: '', tp_no: '' })
+  const [menuEditIdx, setMenuEditIdx] = useState(-1)
+  const [menuDraft, setMenuDraft] = useState('')
   const tableRef = useRef(null)
 
   // Keep selection/edit in range when lines change.
@@ -106,7 +108,7 @@ export function PurchaseItemsGrid({
   const editInput = 'w-full text-xs bg-white border border-amber-400 rounded px-1.5 py-1 text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-amber-300'
 
   return (
-    <section className="rounded-lg border-2 border-slate-400 bg-white overflow-hidden shadow-sm">
+    <section className="rounded-lg border-2 border-slate-400 bg-white overflow-hidden shadow-sm flex flex-col min-h-0 h-full">
       {/* ===== Header — informative badges + compact actions ===== */}
       <div className="flex items-center gap-2 px-3 py-2 border-b border-gray-200 bg-slate-800">
         <span className="w-5 h-5 rounded-full bg-white/15 border border-white/30 flex items-center justify-center text-[10px] font-extrabold text-white">3</span>
@@ -147,8 +149,8 @@ export function PurchaseItemsGrid({
         </div>
       ) : (
         <>
-          {/* ===== Scrollable table — sticky header ===== */}
-          <div ref={tableRef} className="max-h-72 overflow-y-auto">
+          {/* ===== Scrollable table — sticky header, fills remaining height ===== */}
+          <div ref={tableRef} className="flex-1 min-h-0 overflow-y-auto">
             <table className="w-full text-xs border-collapse">
               <thead className="sticky top-0 z-10">
                 <tr className="bg-slate-100 border-b border-gray-300 text-[10px] font-bold text-slate-600 uppercase tracking-wider">
@@ -156,11 +158,10 @@ export function PurchaseItemsGrid({
                   <th className="px-2 py-2 text-left">Product</th>
                   <th className="px-2 py-2 text-center w-16">{t('purchases.qty')}</th>
                   <th className="px-2 py-2 text-right w-20">Purchase</th>
-                  <th className="px-2 py-2 text-right w-16">Menu</th>
+                  <th className="px-2 py-2 text-right w-20">Menu</th>
                   <th className="px-2 py-2 text-right w-24">{t('purchases.total')}</th>
                   <th className="px-2 py-2 text-center w-20">TP</th>
-                  <th className="px-2 py-2 text-center w-20">Stock</th>
-                  <th className="px-2 py-2 text-center w-20">Excise</th>
+                  <th className="px-2 py-2 text-center w-24">Status</th>
                   <th className="px-2 py-2 text-center w-16">Actions</th>
                 </tr>
               </thead>
@@ -169,7 +170,6 @@ export function PurchaseItemsGrid({
                   const linked = !!l.inventory_item_id
                   const liquor = l.stock_type === 'bar'
                   const tpOk = !!(l.tp_no || hasHeaderTp)
-                  const exciseOk = liquor && linked && tpOk && !exciseExempt
                   const exciseWarn = liquor && linked && !tpOk && !exciseExempt
                   const editing = editIdx === i
                   const selected = selIdx === i
@@ -238,12 +238,41 @@ export function PurchaseItemsGrid({
                         )}
                       </td>
 
-                      {/* Menu — subtle, display-only */}
+                      {/* Menu — the item's sell price. Click to edit: saves
+                          straight to menu_items (or creates a linked menu item
+                          when none exists). Display-only once posted or for
+                          unlinked custom lines. */}
                       <td className={numCls}>
-                        <span className="inline-flex items-center justify-end gap-1 text-gray-500">
-                          {l.menu_price != null && l.menu_price !== '' ? fmt(l.menu_price, 0) : '—'}
-                          <Lock className="w-2.5 h-2.5 text-gray-300" />
-                        </span>
+                        {(() => {
+                          const hasPrice = l.menu_price !== '' && l.menu_price != null
+                          if (!linked || posted) {
+                            return <span className="font-semibold text-gray-500">{hasPrice ? fmt(l.menu_price, 0) : '—'}</span>
+                          }
+                          if (menuEditIdx === i) {
+                            return (
+                              <input autoFocus type="number" min="0" step="any" className={editInput}
+                                value={menuDraft}
+                                onChange={e => setMenuDraft(e.target.value)}
+                                onKeyDown={e => {
+                                  if (e.key === 'Enter') { e.preventDefault(); setMenuEditIdx(-1); if (menuDraft.trim() !== '') onMenuPrice?.(i, menuDraft.trim()) }
+                                  if (e.key === 'Escape') setMenuEditIdx(-1)
+                                }}
+                                onBlur={() => { setMenuEditIdx(-1); if (menuDraft.trim() !== '') onMenuPrice?.(i, menuDraft.trim()) }} />
+                            )
+                          }
+                          return (
+                            <button type="button"
+                              onClick={() => { setMenuEditIdx(i); setMenuDraft(hasPrice ? String(l.menu_price) : '') }}
+                              className={`w-full text-right rounded px-1.5 py-1 transition-colors ${
+                                hasPrice
+                                  ? 'font-extrabold text-[13px] text-amber-700 hover:bg-amber-50'
+                                  : 'text-[10px] font-extrabold text-amber-500 border border-dashed border-amber-300 hover:bg-amber-50'
+                              }`}
+                              title={hasPrice ? 'Click to change menu price — saves to the item' : 'No menu price — click to add one (creates a sellable menu item)'}>
+                              {hasPrice ? fmt(l.menu_price, 0) : '+ ADD'}
+                            </button>
+                          )
+                        })()}
                       </td>
 
                       {/* Total — strongest value */}
@@ -272,16 +301,15 @@ export function PurchaseItemsGrid({
                         )}
                       </td>
 
-                      {/* Stock */}
+                      {/* Status — one pill: posted / no-TP warning / direct /
+                          ready / n-a. Excise readiness is implied for liquor
+                          lines with a TP; the warn state is the blocker. */}
                       <td className="px-2 py-1.5 text-center">
-                        {!linked ? statusBadge('na') : posted ? statusBadge('posted') : statusBadge('ready')}
-                      </td>
-
-                      {/* Excise */}
-                      <td className="px-2 py-1.5 text-center">
-                        {exciseWarn ? statusBadge('warn')
-                          : exciseOk ? (posted ? statusBadge('posted') : statusBadge('ready'))
-                          : statusBadge('na')}
+                        {posted ? statusBadge('posted')
+                          : !linked ? statusBadge('na')
+                          : exciseWarn ? statusBadge('warn')
+                          : exciseExempt ? pill('DIRECT', 'bg-rose-50 text-rose-700 border border-rose-200')
+                          : statusBadge('ready')}
                       </td>
 
                       {/* Actions — edit/save/cancel/delete */}

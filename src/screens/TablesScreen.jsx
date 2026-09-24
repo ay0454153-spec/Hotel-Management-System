@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { Plus, RefreshCw, Grid3X3, List, History, Search, Pencil, ArrowLeftRight, Trash2, RotateCcw, AlertTriangle, ArrowUp, ArrowDown, LayoutGrid } from 'lucide-react'
+import { Plus, RefreshCw, Grid3X3, List, History, Search, Pencil, ArrowLeftRight, Trash2, RotateCcw, AlertTriangle, ArrowUp, ArrowDown, LayoutGrid, Merge } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Modal, ConfirmDialog } from '../components/Modal'
 import { Button } from '../components/shared/Button'
 import { Input } from '../components/shared/Input'
 import { useSettingsStore } from '../store/settingsStore'
+import { useAuthStore } from '../store/authStore'
 import { useToast } from '../components/Toast'
 import { useT } from '../hooks/useT'
 import { TableGrid } from '../components/pos/TableGrid'
@@ -30,7 +31,10 @@ export function TablesScreen() {
   const location = useLocation()
   const toast = useToast()
   const t = useT()
-  const { currency } = useSettingsStore(s => ({ currency: s.currency() }))
+  const { user } = useAuthStore()
+  const { currency, foodGst, liquorGst } = useSettingsStore(s => ({
+    currency: s.currency(), foodGst: s.foodGst(), liquorGst: s.liquorGst()
+  }))
 
   // Data
   const [tables, setTables] = useState([])
@@ -74,6 +78,10 @@ export function TablesScreen() {
   const [confirmDeleteTable, setConfirmDeleteTable] = useState(null)
   const [confirmResetTable, setConfirmResetTable] = useState(null)
   const [transferSource, setTransferSource] = useState(null)
+  const [mergeSource, setMergeSource] = useState(null) // bill-ready table being merged into another
+  const [mergeTarget, setMergeTarget] = useState(null) // picked target awaiting confirm
+  const [merging, setMerging] = useState(false) // busy-lock while merge runs
+  const [confirmNewBill, setConfirmNewBill] = useState(null) // table with unsent cart items
   const [deletingTable, setDeletingTable] = useState(false)
   const [resettingTable, setResettingTable] = useState(false)
 
@@ -183,10 +191,13 @@ export function TablesScreen() {
       if (showAddTableModal) { setShowAddTableModal(false); return }
       if (showShiftHistory) { setShowShiftHistory(false); return }
       if (transferSource) { setTransferSource(null); return }
+      if (mergeTarget) { setMergeTarget(null); return }
+      if (mergeSource) { setMergeSource(null); return }
+      if (confirmNewBill) { setConfirmNewBill(null); return }
     }
     window.addEventListener('keydown', handleEscape)
     return () => window.removeEventListener('keydown', handleEscape)
-  }, [contextMenu, showEditTableModal, showAddTableModal, showShiftHistory, transferSource])
+  }, [contextMenu, showEditTableModal, showAddTableModal, showShiftHistory, transferSource, mergeSource, mergeTarget, confirmNewBill])
 
   // Navigation — table/quick-bill selection opens PosScreen
   const handleSelectTable = (table) => {
@@ -319,6 +330,108 @@ export function TablesScreen() {
       await loadTables()
     } catch (e) {
       toast.error('Transfer failed: ' + e.message)
+    }
+  }
+
+  // Merge two bill-ready tables into one bill on the target table.
+  // Flow: void BOTH bills (cancelBill reverses each bill's stock OUT
+  // movements, cancels the orders and frees both tables), then generate a
+  // single fresh bill on the target table with the combined items — so
+  // stock is consumed exactly once and the audit trail keeps both voided
+  // bills. Bills with recorded payments can't be voided → merge blocked.
+  const handleMergeTable = async (targetTable) => {
+    const src = mergeSource
+    if (!src || !targetTable || merging) return
+    if (targetTable.id === src.id) { setMergeSource(null); setMergeTarget(null); return }
+    setMerging(true)
+    try {
+      const srcBill = await window.api.billing.getBilledOrder(src.id)
+      const tgtBill = await window.api.billing.getBilledOrder(targetTable.id)
+      if (!srcBill?.id) { toast.error(`${src.table_number} has no generated bill to merge`); return }
+      if (!tgtBill?.id) { toast.error(`${targetTable.table_number} has no generated bill`); return }
+
+      const c1 = await window.api.billing.cancelBill(srcBill.id)
+      if (!c1?.success) { toast.error(c1?.error || `Could not void ${src.table_number} bill`); return }
+      const c2 = await window.api.billing.cancelBill(tgtBill.id)
+      if (!c2?.success) { toast.error(c2?.error || `Could not void ${targetTable.table_number} bill`); return }
+
+      const menuItems = await window.api.menu.getItems().catch(() => []) || []
+      const mergedItems = [...(tgtBill.items || []), ...(srcBill.items || [])]
+      const itemsWithInventory = mergedItems.map(item => {
+        const menuItem = menuItems.find(m => m.id === item.menu_item_id)
+        return {
+          menu_item_id: item.menu_item_id,
+          name: item.item_name,
+          quantity: item.quantity,
+          unit_price: item.unit_price,
+          is_liquor: menuItem?.is_liquor === 1 || menuItem?.is_liquor === true,
+          category_id: menuItem?.category_id || null,
+          inventory_item_id: menuItem?.inventory_item_id,
+          peg_size_ml: menuItem?.peg_size_ml,
+        }
+      })
+
+      const mSub = mergedItems.reduce((s, i) => s + i.unit_price * i.quantity, 0)
+      const mFood = mergedItems
+        .filter(i => { const m = menuItems.find(x => x.id === i.menu_item_id); return m && !(m.is_liquor === 1 || m.is_liquor === true) })
+        .reduce((s, i) => s + i.unit_price * i.quantity, 0)
+      const mLiq = mSub - mFood
+      const taxItems = mergedItems.map(i => {
+        const mi = menuItems.find(m => m.id === i.menu_item_id)
+        return { quantity: i.quantity, unit_price: i.unit_price, category_id: mi?.category_id || null, is_liquor: mi?.is_liquor === 1 || mi?.is_liquor === true }
+      })
+      const taxR = await Promise.resolve(window.api.tax?.compute?.(taxItems, { discountAmount: 0 })).catch(() => null)
+      const mFoodTax = taxR && !taxR.error ? (taxR.food || 0) : mFood * foodGst / 100
+      const mLiqTax = taxR && !taxR.error ? (taxR.liquor || 0) : mLiq * liquorGst / 100
+      const mGrand = mSub + mFoodTax + mLiqTax
+
+      const billRes = await window.api.billing.generateBill({
+        table_id: targetTable.id,
+        user_id: user?.id,
+        items: itemsWithInventory,
+        subtotal: mSub,
+        food_subtotal: mFood,
+        liquor_subtotal: mLiq,
+        gst_percent: foodGst,
+        gst_amount: mFoodTax,
+        food_gst_percent: foodGst,
+        food_gst_amount: mFoodTax,
+        liquor_excise_percent: liquorGst,
+        liquor_excise_amount: mLiqTax,
+        discount_type: 'none',
+        discount_value: 0,
+        discount_amount: 0,
+        grand_total: mGrand,
+        payment_method: 'cash',
+        created_by: user?.id,
+        idempotency_key: crypto.randomUUID(),
+      }, false)
+      if (!billRes?.success) { toast.error(billRes?.error || 'Merged bill failed to generate'); return }
+
+      // Clear stale cart state for both tables — PosScreen restores the
+      // target from the new bill on open.
+      delete cartsByTable.current[src.id]
+      delete cartsByTable.current[targetTable.id]
+      delete cartStartTime.current[src.id]
+      delete cartStartTime.current[targetTable.id]
+      delete sentQtyByCart.current[src.id]
+      delete sentQtyByCart.current[targetTable.id]
+      updateActiveCartTables(prev => {
+        const next = new Set(prev)
+        next.delete(src.id)
+        next.delete(targetTable.id)
+        return next
+      })
+
+      setMergeSource(null)
+      setMergeTarget(null)
+      toast.success(`Merged ${src.table_number} → ${targetTable.table_number} · Bill ${billRes.billNumber}`)
+      await loadTables()
+      navigate(`/pos/table/${targetTable.id}`)
+    } catch (e) {
+      toast.error('Merge failed: ' + e.message)
+    } finally {
+      setMerging(false)
     }
   }
 
@@ -695,6 +808,36 @@ export function TablesScreen() {
                 <ArrowLeftRight className="w-3.5 h-3.5" /> Transfer to Table
               </div>
             )}
+            {(contextMenu.table.status === 'occupied' || contextMenu.table.status === 'billing' || contextMenu.table.order_status) && (
+              <div
+                onClick={() => {
+                  const t = contextMenu.table
+                  setContextMenu(null)
+                  // Unsent cart items would be discarded by the fresh cart —
+                  // confirm first so nothing is silently lost.
+                  if ((cartsByTable.current[t.id] || []).length > 0) {
+                    setConfirmNewBill(t)
+                    return
+                  }
+                  navigate(`/pos/table/${t.id}`, { state: { newOrder: true } })
+                  toast.info(`New bill on ${t.table_number} — existing bill kept separate`)
+                }}
+                className="px-4 py-2.5 text-[13px] text-violet-700 cursor-pointer flex items-center gap-2 hover:bg-violet-50 transition-colors border-t border-gray-200"
+              >
+                <Plus className="w-3.5 h-3.5" /> New Bill (2nd party)
+              </div>
+            )}
+            {(contextMenu.table.status === 'billing' || contextMenu.table.order_status === 'billed') && (
+              <div
+                onClick={() => {
+                  setMergeSource(contextMenu.table)
+                  setContextMenu(null)
+                }}
+                className="px-4 py-2.5 text-[13px] text-emerald-700 cursor-pointer flex items-center gap-2 hover:bg-emerald-50 transition-colors border-t border-gray-200"
+              >
+                <Merge className="w-3.5 h-3.5" /> Merge Into Table
+              </div>
+            )}
             <div
               onClick={() => {
                 if (contextMenu.table.status !== 'available') {
@@ -753,6 +896,65 @@ export function TablesScreen() {
           )}
         </div>
       </Modal>
+
+      {/* Merge Bill picker — bill-ready tables only, shown as billing tiles */}
+      <Modal
+        isOpen={!!mergeSource}
+        onClose={() => setMergeSource(null)}
+        title={`Merge ${mergeSource?.table_number || ''} into…`}
+        size="sm"
+        footer={<Button variant="secondary" className="w-full" onClick={() => setMergeSource(null)}>Cancel</Button>}
+      >
+        <div className="text-xs text-gray-500 mb-3 -mt-1">
+          Both bills are voided and one merged bill is generated on the chosen table; {mergeSource?.table_number} becomes available
+        </div>
+        <div className="grid grid-cols-3 gap-2 max-h-[300px] overflow-y-auto">
+          {tables.filter(t => t.id !== mergeSource?.id && (t.status === 'billing' || t.order_status === 'billed')).map(t => (
+            <button
+              key={t.id}
+              onClick={() => setMergeTarget(t)}
+              className="py-2.5 px-2 rounded-xl border-2 border-yellow-700 bg-yellow-500 hover:bg-yellow-400 transition-colors flex flex-col items-center gap-0.5"
+            >
+              <span className="text-sm font-extrabold text-white">{t.table_number}</span>
+              <span className="text-[11px] font-bold text-white/90">{fmtPrice(t.current_bill || 0, currency)}</span>
+              <span className="text-[8px] font-extrabold text-yellow-900 bg-white/85 rounded px-1.5 py-px">BILL</span>
+            </button>
+          ))}
+          {tables.filter(t => t.id !== mergeSource?.id && (t.status === 'billing' || t.order_status === 'billed')).length === 0 && (
+            <div className="col-span-3 text-center text-gray-400 text-[13px] py-5">
+              No other bill-ready tables
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      {/* Confirm: Merge bills — shows combined total before committing */}
+      <ConfirmDialog
+        isOpen={!!mergeTarget}
+        onClose={() => setMergeTarget(null)}
+        onConfirm={() => handleMergeTable(mergeTarget)}
+        title={`Merge ${mergeSource?.table_number} into ${mergeTarget?.table_number}?`}
+        message={`Both bills will be voided and one merged bill of ${fmtPrice((mergeSource?.current_bill || 0) + (mergeTarget?.current_bill || 0), currency)} (+tax) will be generated on ${mergeTarget?.table_number}. ${mergeSource?.table_number} becomes available.`}
+        confirmLabel="Merge Bills"
+        confirmVariant="primary"
+        loading={merging}
+      />
+
+      {/* Confirm: discard unsent cart items before starting a 2nd bill */}
+      <ConfirmDialog
+        isOpen={!!confirmNewBill}
+        onClose={() => setConfirmNewBill(null)}
+        onConfirm={() => {
+          const t = confirmNewBill
+          setConfirmNewBill(null)
+          navigate(`/pos/table/${t.id}`, { state: { newOrder: true } })
+          toast.info(`New bill on ${t.table_number} — existing bill kept separate`)
+        }}
+        title={`Start new bill on ${confirmNewBill?.table_number}?`}
+        message={`${(cartsByTable.current[confirmNewBill?.id] || []).length} unsent item(s) in the current cart will be discarded.`}
+        confirmLabel="Discard & New Bill"
+        confirmVariant="danger"
+      />
 
       {/* Confirm: Delete Table */}
       <ConfirmDialog

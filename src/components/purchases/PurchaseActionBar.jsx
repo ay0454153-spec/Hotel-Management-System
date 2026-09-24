@@ -1,16 +1,16 @@
 import React from 'react'
-import { Calculator, ChevronLeft, ChevronRight, FilePlus2, Save, CheckCircle, X, BadgeCheck, XCircle, Trash2, Pencil } from 'lucide-react'
+import { ChevronLeft, ChevronRight, FilePlus2, CheckCircle, X, BadgeCheck, XCircle, Trash2, Pencil } from 'lucide-react'
 
 // ACTION BAR — sticky bottom bar for the purchase workstation.
 // Two modes:
-//   entry  — Calculate / Prev / Next / New Bill / Save Draft / SAVE & POST / Close
+//   entry  — Prev / Next / New Bill / Close (save actions live in the rail)
 //   view   — Prev / Next / status actions (Confirm, Paid, Cancel, Delete, Edit TP) / Close
 // All actions call the parent's existing handlers — no new IPC, no fake state.
 export function PurchaseActionBar({
   mode, // 'entry' | 'view'
   viewStatus, // draft|confirmed|paid|cancelled when mode==='view'
   canPrev, canNext, onPrev, onNext,
-  onCalculate, onNewBill, onSaveDraft, onPost, onClose,
+  onNewBill, onClose,
   onConfirm, onMarkPaid, onCancel, onDelete, onEditTp,
   saving, posting, actionLoading,
   currency, total, itemCount = 0, totalQty = 0,
@@ -25,11 +25,7 @@ export function PurchaseActionBar({
 
   return (
     <div className="flex items-center gap-2 px-4 py-2.5 bg-slate-50 border-t-2 border-slate-300 flex-shrink-0">
-      {/* Left — utility + navigation */}
-      <button className={util} onClick={onCalculate} title="Recalculate totals (live)">
-        <Calculator className="w-3.5 h-3.5" /> Calculate
-      </button>
-      <span className="w-px h-6 bg-gray-200 mx-1" />
+      {/* Left — navigation */}
       <button className={nav} onClick={onPrev} disabled={!canPrev} title="Previous purchase">
         <ChevronLeft className="w-3.5 h-3.5" /> Prev
       </button>
@@ -53,17 +49,9 @@ export function PurchaseActionBar({
 
       {/* Right — contextual actions */}
       {mode === 'entry' ? (
-        <>
-          <button className={secondary} onClick={onNewBill} disabled={saving || posting}>
-            <FilePlus2 className="w-3.5 h-3.5" /> New Bill
-          </button>
-          <button className={secondary} onClick={onSaveDraft} disabled={saving || posting}>
-            <Save className="w-3.5 h-3.5" /> {saving ? 'Saving…' : 'Save Draft'}
-          </button>
-          <button className={primary} onClick={onPost} disabled={saving || posting}>
-            <CheckCircle className="w-4 h-4" /> {posting ? 'Posting…' : 'SAVE / POST'}
-          </button>
-        </>
+        <button className={secondary} onClick={onNewBill} disabled={saving || posting}>
+          <FilePlus2 className="w-3.5 h-3.5" /> New Bill
+        </button>
       ) : (
         <>
           {viewStatus === 'draft' && (

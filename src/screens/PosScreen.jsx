@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import { formatDistanceToNow, parseISO } from 'date-fns'
 import { Grid3X3, GripVertical, ArrowLeft } from 'lucide-react'
 import { EmptyState } from '../components/EmptyState'
@@ -35,6 +35,7 @@ import {
 // TablesScreen and back. Business logic is ported verbatim from TablesPOS.
 export function PosScreen() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { tableId, quickType } = useParams()
   const toast = useToast()
   const t = useT()
@@ -242,6 +243,18 @@ export function PosScreen() {
   const [tableOrdersList, setTableOrdersList] = useState([])
   const [showTableBills, setShowTableBills] = useState(false)
   const newOrderIntentRef = useRef(false) // explicit '+ New Order' intent → allow_additional
+  // 'New Bill (2nd party)' from TablesScreen arrives as location.state.newOrder.
+  // Consumed ONCE into a ref (state persists on the history entry — the seen
+  // ref stops re-arming on every render, replaceState clears it for remounts).
+  const newOrderNavRef = useRef(false)
+  const newOrderNavSeenRef = useRef(false)
+  const [secondBill, setSecondBill] = useState(false) // '2nd bill' header chip
+  if (location.state?.newOrder && !newOrderNavSeenRef.current) {
+    newOrderNavSeenRef.current = true
+    newOrderNavRef.current = true
+    setSecondBill(true)
+    try { window.history.replaceState({ ...window.history.state, usr: { ...(window.history.state?.usr || {}), newOrder: false } }, '') } catch (e) {}
+  }
   const [taxResult, setTaxResult] = useState(null) // {total, food, liquor} from tax:compute
   const [todayStats, setTodayStats] = useState({ total_amount: 0, bill_count: 0 })
   const [lastUpdated, setLastUpdated] = useState(Date.now())
@@ -390,11 +403,28 @@ export function PosScreen() {
       // Context (re)load — any previous '+ New Order' intent no longer
       // applies. startNewOrder re-sets it explicitly when needed.
       newOrderIntentRef.current = false
+      setSecondBill(false)
 
       const key = selectedTable ? selectedTable.id : quickBill
       let restoredCart = cartsByTable.current[key] || []
       let restoredBillId = null
       let restoredOrderId = null
+
+      // '+ New Bill' intent from TablesScreen — skip restoring the existing
+      // order/bill and open a fresh cart. The cart sync creates a second
+      // order via allow_additional; the old bill stays untouched.
+      if (selectedTable && newOrderNavRef.current) {
+        newOrderNavRef.current = false
+        newOrderIntentRef.current = true
+        setSecondBill(true)
+        cartsByTable.current[key] = []
+        delete sentQtyByCart.current[key]
+        setCurrentOrderId(null)
+        setGeneratedBillId(null)
+        setLocalCart([])
+        hydratingOrderRef.current = false
+        return
+      }
 
       if (quickBill) {
         // Table-less quick order: hydrate from latest active quick order
@@ -1573,6 +1603,7 @@ export function PosScreen() {
   const startNewOrder = () => {
     setShowTableBills(false)
     newOrderIntentRef.current = true
+    setSecondBill(true)
     const key = selectedTable?.id
     cartsByTable.current[key] = []
     delete sentQtyByCart.current[key]
@@ -2052,10 +2083,15 @@ export function PosScreen() {
             Tables
           </button>
           <div>
-            <div className="text-[15px] font-bold text-gray-900 leading-none">
+            <div className="text-[15px] font-bold text-gray-900 leading-none flex items-center gap-1.5">
               {selectedTable
                 ? selectedTable.table_number
                 : quickBill === 'delivery' ? 'Delivery' : quickBill === 'takeaway' ? 'Takeaway' : 'POS'}
+              {secondBill && (
+                <span className="text-[9px] font-extrabold text-white bg-violet-600 rounded px-1.5 py-0.5 tracking-wide">
+                  2ND BILL — SEPARATE
+                </span>
+              )}
             </div>
             <div className="text-[11px] text-gray-500 mt-0.5">
               {selectedTable

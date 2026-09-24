@@ -1,14 +1,15 @@
-import React, { useRef, useImperativeHandle, forwardRef } from 'react'
-import { Lock, Pencil } from 'lucide-react'
+import React, { useState, useRef, useImperativeHandle, forwardRef } from 'react'
+import { Lock, Pencil, ChevronDown } from 'lucide-react'
 import { SupplierPicker } from './SupplierPicker'
 import { StatusBadge } from '../shared/Badge'
 
-// BILL HEADER — dealer typeahead + bill/inward/TP fields + header lock.
-// Presentational only: every input binds to an existing `purchases` column
-// (notes = Reference/Remark). The lock is pure frontend state owned by the
-// parent — it disables inputs, it is NOT a database lock.
-// tpRelevant (committed liquor lines OR bar composer) only changes the visual
-// emphasis of TP Number — the conditional TP gate itself is unchanged.
+// BILL HEADER — one-row daily chain: supplier → bill no/date → TP no/date →
+// direct flag. Rare fields (inward, manual TP, received, remark, transporter)
+// live under the More expander. Presentational only: every input binds to an
+// existing `purchases` column (notes = Reference/Remark). The lock is pure
+// frontend state owned by the parent — it disables inputs, it is NOT a
+// database lock. tpRelevant only changes TP Number's visual emphasis — the
+// conditional TP gate itself is unchanged.
 export const PurchaseHeader = forwardRef(function PurchaseHeader(
   { form, onChange, suppliers, onNewSupplier, tpRelevant, locked, onToggleLock, status, onEnterDone, t }, ref
 ) {
@@ -17,6 +18,7 @@ export const PurchaseHeader = forwardRef(function PurchaseHeader(
   const supplierRef = useRef(null)
   const billNoRef = useRef(null)
   const billDateRef = useRef(null)
+  const [moreOpen, setMoreOpen] = useState(false)
 
   useImperativeHandle(ref, () => ({
     focusSupplier: () => supplierRef.current?.focus(),
@@ -52,11 +54,12 @@ export const PurchaseHeader = forwardRef(function PurchaseHeader(
           <span className="text-[10px] font-semibold text-indigo-200">editing header — select supplier to lock</span>
         )}
       </div>
-      <div className="p-4">
+      <div className="p-3">
 
-      <div className="grid grid-cols-12 gap-3">
+      {/* Primary row — the daily chain. Rare fields live under More. */}
+      <div className="flex items-end gap-2.5">
         {/* Dealer */}
-        <div className="col-span-4">
+        <div className="w-72 flex-shrink-0">
           <label className={labelCls}>{t('purchases.supplier')} / Dealer *</label>
           <SupplierPicker
             ref={supplierRef}
@@ -71,87 +74,111 @@ export const PurchaseHeader = forwardRef(function PurchaseHeader(
             autoFocus
           />
           {/* Read-only echo of the selected supplier's stored details. */}
-          <div className="text-[11px] text-gray-500 mt-1 truncate">
+          <div className="text-[10px] text-gray-400 mt-0.5 truncate h-3.5">
             {supplier ? (
               <>
-                {supplier.address && <span className="text-gray-600">{supplier.address}</span>}
-                {supplier.phone && <span className="ml-1.5 text-gray-400">· {supplier.phone}</span>}
-                {supplier.gstin && <span className="ml-1.5 text-gray-400 font-mono">· {supplier.gstin}</span>}
-                {supplier.scm_party_code && <span className="ml-1.5 text-gray-400 font-mono">· SCM {supplier.scm_party_code}</span>}
+                {supplier.address && <span className="text-gray-500">{supplier.address}</span>}
+                {supplier.phone && <span className="ml-1">· {supplier.phone}</span>}
+                {supplier.gstin && <span className="ml-1 font-mono">· {supplier.gstin}</span>}
+                {supplier.scm_party_code && <span className="ml-1 font-mono">· SCM {supplier.scm_party_code}</span>}
               </>
             ) : ' '}
           </div>
         </div>
 
         {/* Bill identity */}
-        <div className="col-span-2">
+        <div className="w-32 flex-shrink-0">
           <label className={labelCls}>Bill No.</label>
-          <input ref={billNoRef} className={inputCls} placeholder="Supplier bill / invoice no"
+          <input ref={billNoRef} className={inputCls} placeholder="Invoice no"
             value={form.invoice_number} onChange={set('invoice_number')} disabled={locked}
             onKeyDown={enterTo(billDateRef)} />
         </div>
-        <div className="col-span-2">
+        <div className="w-36 flex-shrink-0">
           <label className={labelCls}>Bill Date</label>
           <input ref={billDateRef} type="date" className={inputCls}
             value={form.invoice_date} onChange={set('invoice_date')} disabled={locked}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onEnterDone?.() } }} />
         </div>
-        <div className="col-span-2">
-          <label className={labelCls}>Inward No.</label>
-          <input className={inputCls} placeholder="Inward #" value={form.inward_no} onChange={set('inward_no')} disabled={locked} />
-        </div>
-        <div className="col-span-2">
-          <label className={labelCls}>Inward Date</label>
-          <input type="date" className={inputCls} value={form.inward_date} onChange={set('inward_date')} disabled={locked} />
-        </div>
-
-        {/* Reference / TP row */}
-        <div className="col-span-4">
-          <label className={labelCls}>Reference / Remark</label>
-          <input className={inputCls} placeholder="Optional remark (saved to notes)"
-            value={form.notes} onChange={set('notes')} disabled={locked} />
-        </div>
-        <div className="col-span-2">
+        <div className="w-40 flex-shrink-0">
           <label className={`${labelCls} ${tpRelevant && !form.excise_exempt ? 'text-amber-700' : ''}`}>
             TP Number {tpRelevant && !form.excise_exempt && <span className="text-amber-600">*</span>}
           </label>
           <input
             className={`${inputCls} ${!form.excise_exempt && tpRelevant ? 'bg-amber-50 border-amber-300' : ''}`}
-            placeholder={form.excise_exempt ? 'Not needed — direct' : 'TP / permit no (liquor)'}
+            placeholder={form.excise_exempt ? 'Not needed — direct' : 'TP / permit no'}
             value={form.tp_number}
             onChange={set('tp_number')}
             disabled={locked || !!form.excise_exempt}
           />
         </div>
-        <div className="col-span-2">
+        <div className="w-36 flex-shrink-0">
           <label className={labelCls}>TP Date</label>
           <input type="date" className={inputCls} value={form.tp_date} onChange={set('tp_date')} disabled={locked || !!form.excise_exempt} />
         </div>
-        <div className="col-span-2">
-          <label className={labelCls}>Manual TP No.</label>
-          <input className={inputCls} placeholder="Manual TP (if any)" value={form.manual_tp_no} onChange={set('manual_tp_no')} disabled={locked} />
-        </div>
-        <div className="col-span-2">
-          <label className={labelCls}>Received Date</label>
-          <input type="date" className={inputCls} value={form.received_date} onChange={set('received_date')} disabled={locked} />
-        </div>
+
+        <span className="flex-1" />
+
+        {/* Direct purchase — bought retail with no TP. Stock updates normally
+            but the purchase is excluded from the excise register. */}
+        <label
+          className={`flex items-center gap-1.5 select-none pb-2 flex-shrink-0 ${locked ? 'opacity-60 pointer-events-none' : 'cursor-pointer'}`}
+          title="Bought retail with no TP — stock updates, excluded from excise register">
+          <input
+            type="checkbox"
+            checked={!!form.excise_exempt}
+            onChange={e => onChange('excise_exempt', e.target.checked)}
+            disabled={locked}
+            className="w-4 h-4 accent-rose-500"
+          />
+          <span className="text-[11px] font-bold text-gray-700 leading-tight">
+            Direct<br /><span className="text-[9px] font-normal text-gray-400">no TP</span>
+          </span>
+        </label>
+
+        <button type="button" onClick={() => setMoreOpen(o => !o)}
+          className="flex items-center gap-1 pb-2.5 text-[11px] font-bold text-indigo-600 hover:text-indigo-800 whitespace-nowrap flex-shrink-0">
+          <ChevronDown className={`w-3.5 h-3.5 transition-transform ${moreOpen ? 'rotate-180' : ''}`} />
+          {moreOpen ? 'Less' : 'More'}
+        </button>
       </div>
 
-      {/* Direct purchase — bought retail with no TP. Stock updates normally
-          but the purchase is excluded from the excise register. */}
-      <label className={`flex items-center gap-2 select-none w-fit mt-3 ${locked ? 'opacity-60 pointer-events-none' : 'cursor-pointer'}`}>
-        <input
-          type="checkbox"
-          checked={!!form.excise_exempt}
-          onChange={e => onChange('excise_exempt', e.target.checked)}
-          disabled={locked}
-          className="w-4 h-4 accent-rose-500"
-        />
-        <span className="text-xs font-semibold text-gray-700">
-          Direct purchase — no TP
-          <span className="ml-1.5 font-normal text-[10px] text-gray-400">stock updates, excluded from excise register</span>
-        </span>
-      </label>
+      {/* More — occasional fields. All still persist to the same columns. */}
+      {moreOpen && (
+        <div className="grid grid-cols-4 gap-2.5 mt-3 pt-3 border-t border-indigo-100">
+          <div>
+            <label className={labelCls}>Reference / Remark</label>
+            <input className={inputCls} placeholder="Optional remark" value={form.notes} onChange={set('notes')} disabled={locked} />
+          </div>
+          <div>
+            <label className={labelCls}>Inward No.</label>
+            <input className={inputCls} placeholder="Inward #" value={form.inward_no} onChange={set('inward_no')} disabled={locked} />
+          </div>
+          <div>
+            <label className={labelCls}>Inward Date</label>
+            <input type="date" className={inputCls} value={form.inward_date} onChange={set('inward_date')} disabled={locked} />
+          </div>
+          <div>
+            <label className={labelCls}>Manual TP No.</label>
+            <input className={inputCls} placeholder="Manual TP (if any)" value={form.manual_tp_no} onChange={set('manual_tp_no')} disabled={locked} />
+          </div>
+          <div>
+            <label className={labelCls}>Received Date</label>
+            <input type="date" className={inputCls} value={form.received_date} onChange={set('received_date')} disabled={locked} />
+          </div>
+          <div>
+            <label className={labelCls}>Transporter</label>
+            <input className={inputCls} placeholder="Transporter name" value={form.transporter_name} onChange={set('transporter_name')} disabled={locked} />
+          </div>
+          <div>
+            <label className={labelCls}>Vehicle No.</label>
+            <input className={inputCls} placeholder="MH-15-…" value={form.vehicle_no} onChange={set('vehicle_no')} disabled={locked} />
+          </div>
+          <div>
+            <label className={labelCls}>Driver Mobile</label>
+            <input className={inputCls} placeholder="Mobile" value={form.driver_mobile} onChange={set('driver_mobile')} disabled={locked} />
+          </div>
+        </div>
+      )}
       </div>
     </section>
   )

@@ -15,7 +15,10 @@ function registerTablesHandlers() {
          WHERE oi.order_id = o.id) as current_bill,
         (SELECT COALESCE(SUM(oi.quantity), 0)
          FROM order_items oi
-         WHERE oi.order_id = o.id) as item_count
+         WHERE oi.order_id = o.id) as item_count,
+        (SELECT COUNT(*) FROM orders o2
+         WHERE o2.table_id = t.id
+           AND o2.status IN ('open','held','billed')) as active_order_count
       FROM tables t
       LEFT JOIN orders o ON o.id = (
         SELECT id FROM orders

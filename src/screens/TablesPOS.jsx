@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Plus, Minus, Trash2, CreditCard, Banknote, Smartphone, Tag, Search, Pause, Printer, Grid3X3, RefreshCw, Users, Clock, GripVertical, Settings, BookOpen, Play, Square, X, AlertTriangle, CheckCircle, Calculator, ArrowLeftRight, TrendingUp, Wine, Save, List, ShoppingBag, Bike, User, Send, History } from 'lucide-react'
 import { EmptyState } from '../components/EmptyState'
 import { Modal, ConfirmDialog } from '../components/Modal'
+import { TableBillsModal } from '../components/pos/TableBillsModal'
 import { Button } from '../components/shared/Button'
 import { useCartStore } from '../store/cartStore'
 import { useAuthStore } from '../store/authStore'
@@ -306,6 +307,12 @@ export function TablesPOS() {
   const [confirmResetTable, setConfirmResetTable] = useState(null)
   const [transferSource, setTransferSource] = useState(null) // table being moved
   const [mergeSource, setMergeSource] = useState(null) // table whose bill merges into another
+  // Multi-bill picker — a table with >1 active order/bill makes the
+  // cashier explicitly choose one (or '+ New Order').
+  const [tableOrdersList, setTableOrdersList] = useState([])
+  const [showTableBills, setShowTableBills] = useState(false)
+  const newOrderIntentRef = useRef(false) // explicit '+ New Order' intent → allow_additional
+  const newOrderForTableRef = useRef(null) // table id a '+ New Bill' intent was issued for (survives restore)
   const [confirmRegenerateBill, setConfirmRegenerateBill] = useState(false)
   const [deletingTable, setDeletingTable] = useState(false)
   const [resettingTable, setResettingTable] = useState(false)
@@ -427,11 +434,46 @@ export function TablesPOS() {
       }
 
       hydratingOrderRef.current = true
+      // Context (re)load — any previous '+ New Order' intent no longer
+      // applies. startNewOrder re-sets it explicitly when needed.
+      newOrderIntentRef.current = false
 
       const key = selectedTable ? selectedTable.id : quickBill
       let restoredCart = cartsByTable.current[key] || []
       let restoredBillId = null
       let restoredOrderId = null
+
+      // '+ New Bill' intent issued for this table (right-click → New Bill):
+      // skip restoring the existing order and open a fresh cart. The cart
+      // sync then creates a second order via allow_additional.
+      if (selectedTable && newOrderForTableRef.current === selectedTable.id) {
+        newOrderForTableRef.current = null
+        newOrderIntentRef.current = true
+        cartsByTable.current[key] = []
+        delete sentQtyByCart.current[key]
+        setCurrentOrderId(null)
+        setGeneratedBillId(null)
+        setLocalCart([])
+        hydratingOrderRef.current = false
+        return
+      }
+
+      // Multi-bill table — more than one active order/bill means the
+      // cashier must explicitly pick which one to open (or start a new
+      // order for a second party at the same table).
+      if (selectedTable) {
+        try {
+          const activeOrders = await window.api.orders.getTableOrders(selectedTable.id)
+          if (!cancelled && activeOrders && activeOrders.length > 1) {
+            setTableOrdersList(activeOrders)
+            setShowTableBills(true)
+            hydratingOrderRef.current = false
+            return
+          }
+        } catch (e) {
+          // Fall through to the single-order restore path
+        }
+      }
 
       if (quickBill) {
         // Table-less quick order: hydrate from latest active quick order
@@ -876,6 +918,7 @@ export function TablesPOS() {
           user_id: user?.id,
           items,
           order_type: quickBill || 'dine_in',
+          allow_additional: newOrderIntentRef.current,
           customer_name: customerForm.customer_name || null,
           customer_phone: customerForm.customer_phone || null,
           delivery_address: customerForm.delivery_address || null,
@@ -1595,6 +1638,7 @@ export function TablesPOS() {
         items: itemsWithInventory,
         status: 'held',
         order_type: quickBill || 'dine_in',
+        allow_additional: newOrderIntentRef.current,
         customer_name: customerForm.customer_name || null,
         customer_phone: customerForm.customer_phone || null,
         delivery_address: customerForm.delivery_address || null,
@@ -1973,59 +2017,158 @@ export function TablesPOS() {
     }
   }
 
-  // Merge the source table's bill into the target table's bill.
-  // - Both have persisted orders → orders:merge moves order_items over.
-  // - Source has an order, target only a local cart → transfer the order
-  //   onto the target table, then merge the local carts.
-  // - Source only has a local cart → append its lines to the target cart.
+  // Merge two bill-ready tables into one bill on the target table.
+  // Flow: void BOTH bills (cancelBill reverses each bill's stock OUT
+  // movements, cancels the orders and frees both tables), then generate a
+  // single fresh bill on the target table with the combined items — so
+  // stock is consumed exactly once and the audit trail keeps both voided
+  // bills. Bills with recorded payments can't be voided → merge blocked.
   const handleMergeTable = async (targetTable) => {
     const src = mergeSource
     if (!src || !targetTable) return
     if (targetTable.id === src.id) { setMergeSource(null); return }
     try {
-      const srcOrder = await window.api.orders.getActiveByTable(src.id)
-      const tgtOrder = await window.api.orders.getActiveByTable(targetTable.id)
-      const srcCart = cartsByTable.current[src.id] || []
-      const tgtCart = cartsByTable.current[targetTable.id] || []
+      const srcBill = await window.api.billing.getBilledOrder(src.id)
+      const tgtBill = await window.api.billing.getBilledOrder(targetTable.id)
+      if (!srcBill?.id) { toast.error(`${src.table_number} has no generated bill to merge`); return }
+      if (!tgtBill?.id) { toast.error(`${targetTable.table_number} has no generated bill`); return }
 
-      if (srcOrder?.id && tgtOrder?.id) {
-        const r = await window.api.orders.merge(srcOrder.id, tgtOrder.id)
-        if (!r?.success) { toast.error(r?.error || 'Merge failed'); return }
-      } else if (srcOrder?.id && !tgtOrder?.id) {
-        // Target has no persisted order — move the source order onto it,
-        // then fold the target's local cart lines in below.
-        await window.api.tables.setStatus(targetTable.id, 'available')
-        const r = await window.api.orders.transfer(srcOrder.id, targetTable.id)
-        if (!r?.success) { toast.error(r?.error || 'Merge failed'); return }
-      } else {
-        // No persisted source order — pure local-cart merge.
-        await window.api.tables.setStatus(src.id, 'available')
-      }
+      const c1 = await window.api.billing.cancelBill(srcBill.id)
+      if (!c1?.success) { toast.error(c1?.error || `Could not void ${src.table_number} bill`); return }
+      const c2 = await window.api.billing.cancelBill(tgtBill.id)
+      if (!c2?.success) { toast.error(c2?.error || `Could not void ${targetTable.table_number} bill`); return }
 
-      // Merge local carts: source lines append to the target cart.
-      const mergedCart = [...tgtCart, ...srcCart]
-      cartsByTable.current[targetTable.id] = mergedCart
+      const mergedItems = [...(tgtBill.items || []), ...(srcBill.items || [])]
+      const itemsWithInventory = mergedItems.map(item => {
+        const menuItem = allMenuItems.find(m => m.id === item.menu_item_id)
+        return {
+          menu_item_id: item.menu_item_id,
+          name: item.item_name,
+          quantity: item.quantity,
+          unit_price: item.unit_price,
+          is_liquor: menuItem?.is_liquor === 1 || menuItem?.is_liquor === true,
+          category_id: menuItem?.category_id || null,
+          inventory_item_id: menuItem?.inventory_item_id,
+          peg_size_ml: menuItem?.peg_size_ml,
+        }
+      })
+
+      const mSub = mergedItems.reduce((s, i) => s + i.unit_price * i.quantity, 0)
+      const mFood = mergedItems
+        .filter(i => { const m = allMenuItems.find(x => x.id === i.menu_item_id); return m && !(m.is_liquor === 1 || m.is_liquor === true) })
+        .reduce((s, i) => s + i.unit_price * i.quantity, 0)
+      const mLiq = mSub - mFood
+      const taxItems = mergedItems.map(i => {
+        const mi = allMenuItems.find(m => m.id === i.menu_item_id)
+        return { quantity: i.quantity, unit_price: i.unit_price, category_id: mi?.category_id || null, is_liquor: mi?.is_liquor === 1 || mi?.is_liquor === true }
+      })
+      const taxR = await Promise.resolve(window.api.tax?.compute?.(taxItems, { discountAmount: 0 })).catch(() => null)
+      const mFoodTax = taxR && !taxR.error ? (taxR.food || 0) : mFood * foodGst / 100
+      const mLiqTax = taxR && !taxR.error ? (taxR.liquor || 0) : mLiq * liquorGst / 100
+      const mGrand = mSub + mFoodTax + mLiqTax
+
+      const billRes = await window.api.billing.generateBill({
+        table_id: targetTable.id,
+        user_id: user?.id,
+        items: itemsWithInventory,
+        subtotal: mSub,
+        food_subtotal: mFood,
+        liquor_subtotal: mLiq,
+        gst_percent: foodGst,
+        gst_amount: mFoodTax,
+        food_gst_percent: foodGst,
+        food_gst_amount: mFoodTax,
+        liquor_excise_percent: liquorGst,
+        liquor_excise_amount: mLiqTax,
+        discount_type: 'none',
+        discount_value: 0,
+        discount_amount: 0,
+        grand_total: mGrand,
+        payment_method: 'cash',
+        created_by: user?.id,
+        idempotency_key: crypto.randomUUID(),
+      }, false)
+      if (!billRes?.success) { toast.error(billRes?.error || 'Merged bill failed to generate'); return }
+
+      // Clear stale cart state for both tables — the target restores from
+      // the new bill on selection.
       delete cartsByTable.current[src.id]
+      delete cartsByTable.current[targetTable.id]
       delete cartStartTime.current[src.id]
+      delete cartStartTime.current[targetTable.id]
       delete sentQtyByCart.current[src.id]
+      delete sentQtyByCart.current[targetTable.id]
       updateActiveCartTables(prev => {
         const next = new Set(prev)
         next.delete(src.id)
-        if (mergedCart.length > 0) next.add(targetTable.id)
+        next.delete(targetTable.id)
         return next
       })
 
-      // If the target is open, push the merged cart into the live view so
-      // the debounced sync persists it onto the target order.
-      if (selectedTable?.id === targetTable.id) setLocalCart(mergedCart)
-      if (selectedTable?.id === src.id) setSelectedTable(targetTable)
-
       setMergeSource(null)
-      toast.success(`Merged ${src.table_number} → ${targetTable.table_number}`)
+      toast.success(`Merged ${src.table_number} → ${targetTable.table_number} · Bill ${billRes.billNumber}`)
       await loadTables()
+      // Navigate to the merged bill — fresh object ref forces the restore
+      // effect even if the target was already selected.
+      setSelectedTable({ ...targetTable })
     } catch (e) {
       toast.error('Merge failed: ' + e.message)
     }
+  }
+
+  // Multi-order picker — open the chosen order/bill. Each order restores
+  // independently; nothing about the other orders is touched.
+  const openTableOrder = async (o) => {
+    setShowTableBills(false)
+    newOrderIntentRef.current = false
+    const key = selectedTable?.id
+    if (o.order_status === 'billed' && o.bill_id) {
+      try {
+        const bill = await window.api.billing.getBillByOrder(o.order_id)
+        if (bill?.id) {
+          const cart = bill.items || []
+          cartsByTable.current[key] = cart
+          const sentMap = sentQtyByCart.current[key] || {}
+          for (const i of cart) { const k = i.line_key || i.menu_item_id; sentMap[k] = Math.max(sentMap[k] || 0, i.quantity) }
+          sentQtyByCart.current[key] = sentMap
+          setCurrentOrderId(bill.order_id)
+          setGeneratedBillId(bill.id)
+          setLocalCart(cart)
+        }
+      } catch (e) { toast.error(e.message) }
+    } else {
+      try {
+        const order = await window.api.orders.getById(o.order_id)
+        if (order?.id) {
+          const cart = (order.items || []).map(item => ({
+            menu_item_id: item.menu_item_id,
+            item_name: item.item_name,
+            quantity: item.quantity,
+            unit_price: item.unit_price,
+          }))
+          cartsByTable.current[key] = cart
+          const sentMap = sentQtyByCart.current[key] || {}
+          for (const i of cart) { const k = i.line_key || i.menu_item_id; sentMap[k] = Math.max(sentMap[k] || 0, i.quantity) }
+          sentQtyByCart.current[key] = sentMap
+          setCurrentOrderId(order.id)
+          setGeneratedBillId(null)
+          setLocalCart(cart)
+        }
+      } catch (e) { toast.error(e.message) }
+    }
+  }
+
+  // Explicit '+ New Order' intent — the ONLY path that may create a second
+  // order on an occupied table (separate bill for a different party).
+  const startNewOrder = () => {
+    setShowTableBills(false)
+    newOrderIntentRef.current = true
+    const key = selectedTable?.id
+    cartsByTable.current[key] = []
+    delete sentQtyByCart.current[key]
+    setCurrentOrderId(null)
+    setGeneratedBillId(null)
+    setLocalCart([])
   }
 
   const tableStats = {
@@ -4463,7 +4606,32 @@ export function TablesPOS() {
                 🔀 Transfer to Table
               </div>
             )}
-            {(contextMenu.table.status === 'occupied' || cartsByTable.current[contextMenu.table.id]?.length > 0) && (
+            {(contextMenu.table.status === 'occupied' || contextMenu.table.status === 'billing' || contextMenu.table.order_status) && (
+              <div
+                onClick={() => {
+                  const t = contextMenu.table
+                  newOrderForTableRef.current = t.id
+                  setContextMenu(null)
+                  setSelectedTable({ ...t })
+                  toast.info(`New bill started on ${t.table_number} — existing bill kept separate`)
+                }}
+                style={{
+                  padding: '10px 16px',
+                  fontSize: '13px',
+                  color: '#7c3aed',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  transition: 'background 0.15s',
+                }}
+                onMouseEnter={(e) => e.currentTarget.style.background = '#f5f3ff'}
+                onMouseLeave={(e) => e.currentTarget.style.background = '#fff'}
+              >
+                ➕ New Bill (2nd party)
+              </div>
+            )}
+            {(contextMenu.table.status === 'billing' || contextMenu.table.order_status === 'billed') && (
               <div
                 onClick={() => {
                   setMergeSource(contextMenu.table)
@@ -4603,25 +4771,32 @@ export function TablesPOS() {
               Merge {mergeSource.table_number} into…
             </div>
             <div style={{ fontSize: '12px', color: '#6b7280', marginBottom: '14px' }}>
-              All items move to the chosen table's bill; {mergeSource.table_number} becomes available
+              Both bills are voided and one merged bill is generated on the chosen table; {mergeSource.table_number} becomes available
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', maxHeight: '300px', overflowY: 'auto' }}>
-              {tables.filter(t => t.id !== mergeSource.id && (t.status === 'occupied' || (cartsByTable.current[t.id]?.length || 0) > 0)).map(t => (
+              {tables.filter(t => t.id !== mergeSource.id && (t.status === 'billing' || t.order_status === 'billed')).map(t => (
                 <button
                   key={t.id}
                   onClick={() => handleMergeTable(t)}
                   style={{
-                    padding: '14px 8px', borderRadius: '10px', border: '1.5px solid #a7f3d0',
-                    background: '#ecfdf5', fontSize: '14px', fontWeight: '700', color: '#065f46',
-                    cursor: 'pointer', transition: 'all 0.15s',
+                    padding: '10px 8px', borderRadius: '10px', border: '2px solid #a16207',
+                    background: '#eab308', cursor: 'pointer', transition: 'all 0.15s',
+                    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px',
                   }}
                 >
-                  {t.table_number}
+                  <span style={{ fontSize: '14px', fontWeight: '800', color: '#fff' }}>{t.table_number}</span>
+                  <span style={{ fontSize: '11px', fontWeight: '700', color: 'rgba(255,255,255,0.9)' }}>
+                    {fmtPrice(t.current_bill || 0, currency)}
+                  </span>
+                  <span style={{
+                    fontSize: '8px', fontWeight: '800', color: '#713f12',
+                    background: 'rgba(255,255,255,0.85)', borderRadius: '4px', padding: '1px 5px',
+                  }}>BILL</span>
                 </button>
               ))}
-              {tables.filter(t => t.id !== mergeSource.id && (t.status === 'occupied' || (cartsByTable.current[t.id]?.length || 0) > 0)).length === 0 && (
+              {tables.filter(t => t.id !== mergeSource.id && (t.status === 'billing' || t.order_status === 'billed')).length === 0 && (
                 <div style={{ gridColumn: '1/-1', textAlign: 'center', color: '#9ca3af', fontSize: '13px', padding: '20px 0' }}>
-                  No other occupied tables
+                  No other bill-ready tables
                 </div>
               )}
             </div>
@@ -4634,6 +4809,17 @@ export function TablesPOS() {
           </div>
         </div>
       )}
+
+      {/* Multi-bill picker — table has >1 active order/bill */}
+      <TableBillsModal
+        isOpen={showTableBills}
+        onClose={() => setShowTableBills(false)}
+        tableNumber={selectedTable?.table_number}
+        orders={tableOrdersList}
+        onOpenOrder={openTableOrder}
+        onNewOrder={startNewOrder}
+        currency={currency}
+      />
 
       {/* Confirm: Regenerate Bill */}
       <ConfirmDialog

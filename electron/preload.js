@@ -53,7 +53,6 @@ contextBridge.exposeInMainWorld('api', {
     hold: (orderId) => ipcRenderer.invoke('orders:hold', orderId),
     cancel: (orderId) => ipcRenderer.invoke('orders:cancel', orderId),
     transfer: (orderId, newTableId) => ipcRenderer.invoke('orders:transfer', orderId, newTableId),
-    merge: (sourceOrderId, targetOrderId) => ipcRenderer.invoke('orders:merge', sourceOrderId, targetOrderId),
     getHeld: () => ipcRenderer.invoke('orders:getHeld'),
     getTableOrders: (tableId) => ipcRenderer.invoke('orders:getTableOrders', tableId),
   },
