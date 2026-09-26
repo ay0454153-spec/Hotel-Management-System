@@ -35,6 +35,19 @@ function registerPurchasesHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
+  ipcMain.handle('purchases:updateSupplier', (_, id, data) => {
+    const db = getDb();
+    try {
+      const stmt = db.prepare(
+        'UPDATE suppliers SET name=?, phone=?, email=?, address=?, gstin=?, scm_party_code=?, district=? WHERE id=?'
+      );
+      stmt.run([data.name, data.phone || '', data.email || '', data.address || '', data.gstin || '', data.scm_party_code || null, data.district || null, id]);
+      stmt.free();
+      saveDb();
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
   // Purchases
   ipcMain.handle('purchases:getAll', () => {
     const db = getDb();

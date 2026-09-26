@@ -245,7 +245,7 @@ export function ExciseRegister() {
         ? row.purchase_details.map(p => `Inv: ${p.invoice_number}`).join('; ')
         : ''
       rows.push(
-        `"${row.brand_name}",${row.bottle_size_ml}ml,${row.opening_stock.toFixed(3)},${row.purchased_today.toFixed(3)},${row.sold_today.toFixed(3)},${row.closing_stock.toFixed(3)},"${tpNo}","${remarks}"`
+        `"${row.brand_name}",${row.bottle_size_ml}ml,${fmtCell(row.opening_stock)},${fmtCell(row.purchased_today)},${fmtCell(row.sold_today)},${fmtCell(row.closing_stock)},"${tpNo}","${remarks}"`
       )
     })
     const csvContent = rows.join('\n')
@@ -266,7 +266,7 @@ export function ExciseRegister() {
     ]
     monthlyData.statement.forEach(row => {
       rows.push(
-        `"${row.brand_name}",${row.bottle_size_ml}ml,${row.opening_stock.toFixed(3)},${row.total_purchased.toFixed(3)},${row.total_sold.toFixed(3)},${row.closing_stock.toFixed(3)}`
+        `"${row.brand_name}",${row.bottle_size_ml}ml,${fmtCell(row.opening_stock)},${fmtCell(row.total_purchased)},${fmtCell(row.total_sold)},${fmtCell(row.closing_stock)}`
       )
     })
     const csvContent = rows.join('\n')
@@ -491,9 +491,15 @@ export function ExciseRegister() {
                 </button>
                 {registerData && (
                   <div className="ml-auto flex items-center gap-5 text-sm">
-                    <div><span className="text-gray-500">{t('excise.sold')} </span><span className="font-bold text-gray-900">{registerData.register.reduce((s, r) => s + r.sold_today, 0).toFixed(3)}</span></div>
-                    <div><span className="text-gray-500">{t('excise.stockIn')} </span><span className="font-bold text-gray-900">{registerData.register.reduce((s, r) => s + r.purchased_today, 0).toFixed(3)}</span></div>
-                    <div><span className="text-gray-500">{t('excise.closing')} </span><span className="font-bold text-gray-900">{registerData.register.reduce((s, r) => s + r.closing_stock, 0).toFixed(3)}</span></div>
+                    <div><span className="text-gray-500">{t('excise.sold')} </span><span className="font-bold text-gray-900">{Math.round(registerData.register.reduce((s, r) => s + r.sold_today, 0))} btl</span></div>
+                    <div><span className="text-gray-500">{t('excise.stockIn')} </span><span className="font-bold text-gray-900">{fmtCell(registerData.register.reduce((s, r) => s + r.purchased_today, 0))} btl</span></div>
+                    <div><span className="text-gray-500">{t('excise.closing')} </span><span className="font-bold text-gray-900">{fmtCell(registerData.register.reduce((s, r) => s + r.closing_stock, 0))} btl</span></div>
+                    {registerData.register.some(r => r.pending_fraction > 0.0005) && (
+                      <div title="Brands with an open bottle in progress — counts as sold when it reaches 100%">
+                        <span className="text-amber-600">Open </span>
+                        <span className="font-bold text-amber-700">{registerData.register.filter(r => r.pending_fraction > 0.0005).length} btl</span>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -540,17 +546,50 @@ export function ExciseRegister() {
                         </tr>
                       </thead>
                       <tbody>
-                        {rows.map(row => (
+                        {rows.map(row => {
+                          // The item's own size column — where its stock lives.
+                          const sizeCol = grid.find(s => (row.buckets.opening[s] || 0) > 0
+                            || (row.buckets.receipts[s] || 0) > 0 || (row.buckets.sales[s] || 0) > 0
+                            || (row.buckets.closing[s] || 0) > 0)
+                          return (
                           <React.Fragment key={row.brand_id}>
                             <tr className={row.closing_stock < 0 ? 'bg-red-50' : ''}>
-                              <td className={`${tdCls} text-left font-sans font-medium sticky left-0 z-10 ${row.closing_stock < 0 ? 'bg-red-50' : 'bg-white'}`}>{row.brand_name}</td>
+                              <td className={`${tdCls} text-left font-sans font-medium sticky left-0 z-10 ${row.closing_stock < 0 ? 'bg-red-50' : 'bg-white'}`}>
+                                {row.brand_name}
+                                {row.pending_fraction > 0.0005 && (
+                                  <span className="ml-2 inline-flex items-center gap-1 align-middle no-print" title={`Open bottle — ${(row.pending_fraction * 100).toFixed(0)}% poured; counts as sold when it reaches 100%`}>
+                                    <span className="w-8 h-1.5 bg-gray-200 rounded-full overflow-hidden inline-block">
+                                      <span className="block h-full bg-amber-500" style={{ width: `${Math.min(100, row.pending_fraction * 100)}%` }} />
+                                    </span>
+                                    <span className="text-[9px] font-bold text-amber-600">{(row.pending_fraction * 100).toFixed(0)}%</span>
+                                  </span>
+                                )}
+                              </td>
                               <td className={`${tdCls} text-center font-sans text-[10px]`}>
                                 {[...new Set(row.purchase_details.map(p => (p.tp_number || '').trim()).filter(Boolean))].join(' / ') || '---'}
                               </td>
                               {grid.map((s, i) => <td key={`o${s}`} className={tdCls + (i === 0 ? SEP : '') + zeroCls(row.buckets.opening[s])}>{fmtCell(row.buckets.opening[s])}</td>)}
                               {grid.map((s, i) => <td key={`r${s}`} className={tdCls + (i === 0 ? SEP : '') + zeroCls(row.buckets.receipts[s])}>{fmtCell(row.buckets.receipts[s])}</td>)}
-                              {grid.map((s, i) => <td key={`s${s}`} className={tdCls + (i === 0 ? SEP : '') + zeroCls(row.buckets.sales[s])}>{fmtCell(row.buckets.sales[s])}</td>)}
-                              {grid.map((s, i) => <td key={`c${s}`} className={tdCls + (i === 0 ? SEP : '') + zeroCls(row.buckets.closing[s])}>{fmtCell(row.buckets.closing[s])}</td>)}
+                              {grid.map((s, i) => (
+                                <td key={`s${s}`} className={tdCls + (i === 0 ? SEP : '') + zeroCls(row.buckets.sales[s])}>
+                                  {fmtCell(row.buckets.sales[s])}
+                                  {s === sizeCol && row.pending_fraction > 0.0005 && (
+                                    <div className="text-[9px] leading-tight text-amber-600 font-sans font-bold no-print" title="Poured but bottle not finished — counts when it reaches 100%">
+                                      +{fmtCell(row.pending_fraction)} open
+                                    </div>
+                                  )}
+                                </td>
+                              ))}
+                              {grid.map((s, i) => (
+                                <td key={`c${s}`} className={tdCls + (i === 0 ? SEP : '') + zeroCls(row.buckets.closing[s])}>
+                                  {fmtCell(row.buckets.closing[s])}
+                                  {s === sizeCol && row.pending_fraction > 0.0005 && (
+                                    <div className="text-[9px] leading-tight text-gray-400 font-sans no-print" title="Physical bottles + open bottle counted as 1">
+                                      {fmtCell(row.closing_stock - row.pending_fraction)}+{fmtCell(row.pending_fraction)}
+                                    </div>
+                                  )}
+                                </td>
+                              ))}
                             </tr>
                             {row.closing_stock < 0 && (
                               <tr className="bg-red-50"><td colSpan={span} className="px-3 py-1 text-[10px] font-bold text-red-700">⚠️ {t('excise.varianceWarning')}</td></tr>
@@ -566,13 +605,19 @@ export function ExciseRegister() {
                                       {row.sales_breakdown.map((b, i) => (
                                         <span key={i} className="mr-3">{b.peg_size_ml}ml × {b.total_pegs} pegs = {(b.total_ml / row.bottle_size_ml).toFixed(3)} bottles</span>
                                       ))}
+                                      {row.pending_fraction > 0.0005 && (
+                                        <span className="mr-3 text-amber-700 font-semibold">
+                                          · open bottle {(row.pending_fraction * 100).toFixed(0)}% poured — {Math.round((1 - row.pending_fraction) * row.bottle_size_ml)}ml left
+                                        </span>
+                                      )}
                                     </span>
                                   )}
                                 </td>
                               </tr>
                             )}
                           </React.Fragment>
-                        ))}
+                          )
+                        })}
                         <tr className="bg-gray-100 font-bold">
                           <td className={`${tdCls} text-left font-sans sticky left-0 z-10 bg-gray-100`}>Total:-&nbsp;&nbsp;{sec.label}</td>
                           <td className={tdCls}></td>

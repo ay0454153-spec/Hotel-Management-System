@@ -102,6 +102,7 @@ contextBridge.exposeInMainWorld('api', {
     update: (id, data) => ipcRenderer.invoke('inventory:update', id, data),
     delete: (id) => ipcRenderer.invoke('inventory:delete', id),
     adjust: (data) => ipcRenderer.invoke('inventory:adjust', data),
+    setStock: (data) => ipcRenderer.invoke('inventory:setStock', data),
     zeroAll: (scope, userId) => ipcRenderer.invoke('inventory:zeroAll', scope, userId),
     getMovements: (itemId, limit) => ipcRenderer.invoke('inventory:getMovements', itemId, limit),
     getLowStockCount: () => ipcRenderer.invoke('inventory:getLowStockCount'),
@@ -110,11 +111,14 @@ contextBridge.exposeInMainWorld('api', {
     returnToStore: (data) => ipcRenderer.invoke('inventory:returnToStore', data),
     getLowCounterStockCount: () => ipcRenderer.invoke('inventory:getLowCounterStockCount'),
     getCounterStatus: () => ipcRenderer.invoke('inventory:getCounterStatus'),
+    getStockPools: () => ipcRenderer.invoke('inventory:getStockPools'),
+    setPoolPriority: (itemId, mode, userId) => ipcRenderer.invoke('inventory:setPoolPriority', itemId, mode, userId),
   },
 
   purchases: {
     getSuppliers: () => ipcRenderer.invoke('purchases:getSuppliers'),
     addSupplier: (data) => ipcRenderer.invoke('purchases:addSupplier', data),
+    updateSupplier: (id, data) => ipcRenderer.invoke('purchases:updateSupplier', id, data),
     getAll: () => ipcRenderer.invoke('purchases:getAll'),
     getById: (id) => ipcRenderer.invoke('purchases:getById', id),
     lastRates: () => ipcRenderer.invoke('purchases:lastRates'),

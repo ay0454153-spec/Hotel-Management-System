@@ -11,7 +11,7 @@ function safeDate(v) {
 }
 const fmtDate = (v) => {
   const d = safeDate(v)
-  return d ? format(d, 'dd MMM') : '—'
+  return d ? format(d, 'dd MMM, h:mm a') : '—'
 }
 
 // Compact customer detail — header, outstanding, bill history, collect panel,

@@ -824,7 +824,32 @@ function runMigrations(db, preUpgradeBackupPath = null) {
     },
     ...phase6Migrations,
     ...phase7Migrations,
-    ...phase8Migrations
+    ...phase8Migrations,
+    {
+      version: 29,
+      description: 'menu_items.short_code — free-text short code, searchable in POS + menu screens',
+      up: (db) => {
+        if (!hasColumn(db, 'menu_items', 'short_code')) {
+          db.run('ALTER TABLE menu_items ADD COLUMN short_code TEXT')
+        }
+      }
+    },
+    {
+      version: 30,
+      description: 'categories.item_type — bar/kitchen split so item forms can filter categories',
+      up: (db) => {
+        if (!hasColumn(db, 'categories', 'item_type')) {
+          db.run("ALTER TABLE categories ADD COLUMN item_type TEXT NOT NULL DEFAULT 'kitchen'")
+        }
+        // A category is 'bar' when it holds any liquor menu item (flagged on
+        // the item itself or via its linked inventory item).
+        db.run(`UPDATE categories SET item_type='bar' WHERE id IN (
+          SELECT DISTINCT mi.category_id FROM menu_items mi
+          LEFT JOIN inventory_items ii ON mi.inventory_item_id = ii.id
+          WHERE mi.category_id IS NOT NULL AND (mi.is_liquor = 1 OR ii.is_liquor = 1)
+        )`)
+      }
+    }
   ]
 
   const currentVersion = getSchemaVersion(db)

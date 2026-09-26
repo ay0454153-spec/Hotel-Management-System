@@ -284,7 +284,7 @@ export function Dashboard() {
                   <div key={i} className="flex items-center justify-between px-5 py-3">
                     <div>
                       <div className="text-xs font-bold text-gray-900 font-mono">{bill.bill_number}</div>
-                      <div className="text-xs text-gray-500">{bill.table_number || 'N/A'} · {bill.paid_at ? format(parseISO(bill.paid_at), 'h:mm a') : '—'}</div>
+                      <div className="text-xs font-semibold text-gray-600">{bill.table_number || 'N/A'} · {bill.paid_at ? format(parseISO(bill.paid_at), 'd MMM, h:mm a') : '—'}</div>
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-medium text-gray-600 capitalize">{bill.payment_method || 'cash'}</span>

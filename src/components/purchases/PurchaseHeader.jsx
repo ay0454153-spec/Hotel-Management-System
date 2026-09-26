@@ -11,7 +11,7 @@ import { StatusBadge } from '../shared/Badge'
 // database lock. tpRelevant only changes TP Number's visual emphasis — the
 // conditional TP gate itself is unchanged.
 export const PurchaseHeader = forwardRef(function PurchaseHeader(
-  { form, onChange, suppliers, onNewSupplier, tpRelevant, locked, onToggleLock, status, onEnterDone, t }, ref
+  { form, onChange, suppliers, onNewSupplier, onEditSupplier, tpRelevant, locked, onToggleLock, status, onEnterDone, t }, ref
 ) {
   const supplier = suppliers.find(s => s.id === parseInt(form.supplier_id))
   const set = (key) => (e) => onChange(key, e.target.value)
@@ -71,6 +71,7 @@ export const PurchaseHeader = forwardRef(function PurchaseHeader(
               if (s) setTimeout(() => billNoRef.current?.focus(), 0)
             }}
             onNewSupplier={onNewSupplier}
+            onEditSupplier={onEditSupplier}
             disabled={locked}
             autoFocus
           />

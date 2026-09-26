@@ -98,8 +98,8 @@ describe('Phase 5 Purchase + Stock Integration', () => {
     });
   });
 
-  describe('E. current_stock not used', () => {
-    it('does not touch current_stock even when it mismatches', () => {
+  describe('E. current_stock re-synced', () => {
+    it('current_stock is repaired to store+counter on mutation', () => {
       const db = freshDb();
       const invId = setupInventory(db, { store: 10, counter: 5, current: 999 });
       const { purchaseId } = setupDraftPurchase(db, [{ inventory_item_id: invId, quantity: 10 }]);
@@ -107,7 +107,7 @@ describe('Phase 5 Purchase + Stock Integration', () => {
       const item = getItem(db, invId);
       expect(item.store_stock).toBe(20);
       expect(item.counter_stock).toBe(5);
-      expect(item.current_stock).toBe(999); // untouched, not repaired
+      expect(item.current_stock).toBe(25); // synced: store + counter
     });
   });
 
@@ -577,8 +577,9 @@ describe('Phase 5 Purchase + Stock Integration', () => {
       const billMovs = all(db, "SELECT * FROM stock_movements WHERE reference_type='bill' AND reference_id=?", [res.billId]);
       expect(billMovs.length).toBe(1);
       expect(billMovs[0].movement_type).toBe('out');
-      expect(getItem(db, invId).counter_stock).toBe(8);   // 10 - 2
-      expect(getItem(db, invId).store_stock).toBe(70);    // purchase stock untouched by billing
+      // Food items deduct store_stock — kitchen stock lives in store.
+      expect(getItem(db, invId).counter_stock).toBe(10);  // counter untouched
+      expect(getItem(db, invId).store_stock).toBe(68);    // 70 - 2
     });
   });
 });

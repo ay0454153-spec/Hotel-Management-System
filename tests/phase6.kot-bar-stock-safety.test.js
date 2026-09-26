@@ -233,7 +233,9 @@ describe('Phase 6 KOT/Bar Stock-Consumption Safety', () => {
       expect(getItem(db, foodInvId).counter_stock).toBe(20); // KOT did nothing
 
       const res = makeBill(db, orderId, [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 2, unit_price: 100, is_liquor: false, inventory_item_id: foodInvId, peg_size_ml: null }], 'p6-kot-bill');
-      expect(getItem(db, foodInvId).counter_stock).toBe(18);
+      // Food items deduct store_stock — kitchen stock lives in store.
+      expect(getItem(db, foodInvId).counter_stock).toBe(20);
+      expect(getItem(db, foodInvId).store_stock).toBe(48);
       const billMovs = movementsFor(db, 'bill', res.billId);
       expect(billMovs.length).toBe(1);
       expect(billMovs[0].movement_type).toBe('out');
@@ -274,7 +276,8 @@ describe('Phase 6 KOT/Bar Stock-Consumption Safety', () => {
       ], 'p6-mixed-bill');
       const billMovs = movementsFor(db, 'bill', res.billId);
       expect(billMovs.length).toBe(2); // one per bill item
-      expect(getItem(db, foodInvId).counter_stock).toBe(18);
+      expect(getItem(db, foodInvId).counter_stock).toBe(20);
+      expect(getItem(db, foodInvId).store_stock).toBe(48);
       expect(getItem(db, liquorInvId).counter_stock).toBeCloseTo(20 - 0.16, 6);
       expect(kotMovements(db).length).toBe(0);
       expect(barMovements(db).length).toBe(0);
@@ -354,12 +357,15 @@ describe('Phase 6 KOT/Bar Stock-Consumption Safety', () => {
       expect(one(db, 'SELECT COALESCE(MAX(id),0) as m FROM stock_movements').m).toBe(preMove);
     });
 
-    it('Y. insufficient counter stock prevents billing', () => {
+    it('Y. insufficient stock is non-blocking — bill completes, store deducted', () => {
       const db = freshDb();
       const { foodInvId } = seed(db, { store: 50, counter: 1 });
       const orderId = setupOrder(db);
-      expect(() => makeBill(db, orderId, [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 5, unit_price: 100, is_liquor: false, inventory_item_id: foodInvId, peg_size_ml: null }], 'p6-insuff-bill')).toThrow();
+      // Consumption is deliberately non-blocking; food deducts store_stock.
+      const res = makeBill(db, orderId, [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 5, unit_price: 100, is_liquor: false, inventory_item_id: foodInvId, peg_size_ml: null }], 'p6-insuff-bill');
+      expect(res.billId).toBeTruthy();
       expect(getItem(db, foodInvId).counter_stock).toBe(1);
+      expect(getItem(db, foodInvId).store_stock).toBe(45);
     });
 
     it('Z. insufficient counter stock does not cause KOT/Bar deduction', async () => {
@@ -402,7 +408,8 @@ describe('Phase 6 KOT/Bar Stock-Consumption Safety', () => {
 
       const db2 = new SQL.Database(db.export());
       expect(one(db2, 'SELECT status FROM kot_tickets WHERE id=?', [k.kotId]).status).toBe('delivered');
-      expect(getItem(db2, foodInvId).counter_stock).toBe(18);
+      expect(getItem(db2, foodInvId).store_stock).toBe(48);
+      expect(getItem(db2, foodInvId).counter_stock).toBe(20);
       expect(movementsFor(db2, 'bill', res.billId).length).toBe(1);
       expect(all(db2, "SELECT * FROM stock_movements WHERE reference_type='kot'").length).toBe(0);
       db2.close();
@@ -480,7 +487,9 @@ describe('Phase 6 KOT/Bar Stock-Consumption Safety', () => {
         { menu_item_id: 900, name: 'P6 Whisky 60ml', quantity: 2, unit_price: 200, is_liquor: true, inventory_item_id: liquorInvId, peg_size_ml: 60 }
       ], 'p6-e2e-bill');
 
-      expect(getItem(db, foodInvId).counter_stock).toBe(18);
+      // Food deducts store_stock; liquor deducts counter_stock.
+      expect(getItem(db, foodInvId).counter_stock).toBe(20);
+      expect(getItem(db, foodInvId).store_stock).toBe(48);
       expect(getItem(db, liquorInvId).counter_stock).toBeCloseTo(20 - 120 / 750, 6);
       const billMovs = movementsFor(db, 'bill', res.billId);
       expect(billMovs.length).toBe(2); // one per bill item
@@ -497,6 +506,7 @@ describe('Phase 6 KOT/Bar Stock-Consumption Safety', () => {
       expect(allBillMovs.length).toBe(4); // 2 original OUT + 2 reversal IN
       expect(allBillMovs.filter(m => m.is_reversal === 1).length).toBe(2);
       expect(getItem(db, foodInvId).counter_stock).toBe(20);
+      expect(getItem(db, foodInvId).store_stock).toBe(50);
       expect(getItem(db, liquorInvId).counter_stock).toBe(20);
     });
   });

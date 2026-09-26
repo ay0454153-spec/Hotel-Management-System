@@ -1,0 +1,16 @@
+const initSqlJs = require('sql.js')
+const fs = require('fs')
+const path = require('path')
+const dbPath = path.join(process.env.APPDATA, 'samindra', 'samindra.db')
+
+;(async () => {
+  const SQL = await initSqlJs()
+  const db = new SQL.Database(fs.readFileSync(dbPath))
+  const v = db.exec('SELECT MAX(version) FROM schema_version')
+  console.log('schema_version:', v[0].values[0][0])
+  const c = db.exec('SELECT item_type, COUNT(*) FROM categories GROUP BY item_type')
+  console.log('category types:')
+  ;(c[0]?.values || []).forEach(r => console.log(' ', r[0], '→', r[1]))
+  const bar = db.exec("SELECT name FROM categories WHERE item_type='bar' ORDER BY sort_order")
+  console.log('bar cats:', (bar[0]?.values || []).map(r => r[0]).join(', '))
+})()

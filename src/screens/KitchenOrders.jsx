@@ -7,7 +7,7 @@ import { PaymentBadge } from '../components/shared/PaymentBadge'
 import { FilterChips } from '../components/shared/FilterChips'
 import { useToast } from '../components/Toast'
 import { useT } from '../hooks/useT'
-import { formatDistanceToNow, parseISO } from 'date-fns'
+import { fmtDateTime } from '../utils/datetime'
 
 export function KitchenOrders() {
   const toast = useToast()
@@ -151,7 +151,7 @@ export function KitchenOrders() {
                 </div>
                 <div className="flex items-center gap-1 text-xs text-gray-500 mt-3">
                   <Clock className="w-3 h-3" />
-                  {bill.paid_at ? formatDistanceToNow(parseISO(bill.paid_at), { addSuffix: true }) : '—'}
+                  <span className="font-semibold text-gray-600">{fmtDateTime(bill.paid_at)}</span>
                 </div>
               </div>
             ))}

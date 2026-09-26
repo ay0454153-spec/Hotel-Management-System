@@ -30,7 +30,7 @@ export function Settings() {
   const [editCat, setEditCat] = useState(null)
   const [deleteCat, setDeleteCat] = useState(null)
   const [deleting, setDeleting] = useState(false)
-  const [catForm, setCatForm] = useState({ name: '', icon: '🍽️', sort_order: '0' })
+  const [catForm, setCatForm] = useState({ name: '', icon: '🍽️', sort_order: '0', item_type: 'kitchen' })
   const [loading, setLoading] = useState(true)
   const [printers, setPrinters] = useState([])
   // Tax profiles
@@ -109,7 +109,7 @@ export function Settings() {
       if (!r.success) { toast.error(r.error); return }
       toast.success(t('settings.categoryAdded'))
     }
-    setShowCatModal(false); setEditCat(null); setCatForm({ name:'',icon:'🍽️',sort_order:'0' }); load()
+    setShowCatModal(false); setEditCat(null); setCatForm({ name:'',icon:'🍽️',sort_order:'0',item_type:'kitchen' }); load()
   }
 
   const handleDeleteCat = async () => {
@@ -364,7 +364,7 @@ export function Settings() {
         <Section title={t('settings.menuCategories')}>
           <div className="flex items-center justify-between mb-3">
             <p className="text-xs text-gray-500">{t('settings.menuCategoriesDesc')}</p>
-            <Button size="sm" icon={Plus} onClick={() => { setEditCat(null); setCatForm({name:'',icon:'🍽️',sort_order:'0'}); setShowCatModal(true) }}>{t('settings.addCategory')}</Button>
+            <Button size="sm" icon={Plus} onClick={() => { setEditCat(null); setCatForm({name:'',icon:'🍽️',sort_order:'0',item_type:'kitchen'}); setShowCatModal(true) }}>{t('settings.addCategory')}</Button>
           </div>
           {categories.length === 0 ? (
             <EmptyState icon={SettingsIcon} title={t('settings.noCategories')} description={t('settings.noCategoriesDesc')} />
@@ -379,9 +379,9 @@ export function Settings() {
                       <div className="text-xs text-gray-500">Sort: {cat.sort_order}</div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <button onClick={() => { setEditCat(cat); setCatForm({name:cat.name,icon:cat.icon,sort_order:String(cat.sort_order)}); setShowCatModal(true) }} className="p-1.5 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors"><Edit2 className="w-3.5 h-3.5"/></button>
-                    <button onClick={() => setDeleteCat(cat)} className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"><Trash2 className="w-3.5 h-3.5"/></button>
+                  <div className="flex items-center gap-1.5">
+                    <button onClick={() => { setEditCat(cat); setCatForm({name:cat.name,icon:cat.icon,sort_order:String(cat.sort_order),item_type:cat.item_type||'kitchen'}); setShowCatModal(true) }} className="p-1.5 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors" title="Edit category"><Edit2 className="w-3.5 h-3.5"/></button>
+                    <button onClick={() => setDeleteCat(cat)} className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors" title="Delete category"><Trash2 className="w-3.5 h-3.5"/></button>
                   </div>
                 </div>
               ))}
@@ -428,6 +428,21 @@ export function Settings() {
             </div>
           </div>
           <Input label={t('settings.sortOrder')} type="number" min="0" placeholder={t('settings.sortOrderPlaceholder')} value={catForm.sort_order} onChange={e=>setCatForm(f=>({...f,sort_order:e.target.value}))} />
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1.5">Type — where it shows in POS</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button"
+                onClick={() => setCatForm(f => ({ ...f, item_type: 'bar' }))}
+                className={`px-3 py-2 text-sm font-bold rounded-xl border transition-all ${catForm.item_type === 'bar' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-amber-300'}`}>
+                🍺 Bar
+              </button>
+              <button type="button"
+                onClick={() => setCatForm(f => ({ ...f, item_type: 'kitchen' }))}
+                className={`px-3 py-2 text-sm font-bold rounded-xl border transition-all ${catForm.item_type !== 'bar' ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-white text-gray-600 border-gray-200 hover:border-emerald-300'}`}>
+                🍳 Kitchen
+              </button>
+            </div>
+          </div>
         </div>
       </Modal>
 

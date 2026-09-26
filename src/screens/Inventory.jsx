@@ -154,7 +154,7 @@ export function Inventory() {
                   <td className="px-5 py-3.5"><HealthBadge item={item} /></td>
                   <td className="px-5 py-3.5 text-sm text-gray-600">{item.cost_per_unit > 0 ? `₹${Number(item.cost_per_unit).toFixed(2)}` : '—'}</td>
                   <td className="px-5 py-3.5">
-                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="flex items-center gap-1">
                       <button onClick={() => setShowAdjust(item)} className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors" title={t('users.tooltipAdjustStock')}><ArrowUpDown className="w-3.5 h-3.5" /></button>
                       <button onClick={() => openEdit(item)} className="p-1.5 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors" title={t('users.tooltipEdit')}><Edit2 className="w-3.5 h-3.5" /></button>
                       <button onClick={() => setDeleteTarget(item)} className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors" title={t('users.tooltipDelete')}><Trash2 className="w-3.5 h-3.5" /></button>

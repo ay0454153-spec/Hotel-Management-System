@@ -245,13 +245,19 @@ function buildExciseDataset(db) {
     const reason = (m.reason || '').toString().trim().toLowerCase();
     if (m.movement_type === 'in') {
       m.kind = 'receipt';
-      m.exempt = m.reference_type === 'purchase' && Number(m.excise_exempt) === 1;
+      // Excise-visible receipt = stock that entered through a non-exempt
+      // purchase (real TP/invoice trail). Everything else — manual stock
+      // adjustments, unreferenced 'in' movements — has no TP and is pooled
+      // as exempt, invisible to the register.
+      m.exempt = m.reference_type !== 'purchase' || Number(m.excise_exempt) === 1;
     } else if (m.movement_type === 'out') {
       if (BREAKAGE_REASONS.has(reason)) m.kind = 'breakage';
       else if (m.reference_type === 'bill') m.kind = 'sale';
       else m.kind = 'other_out';
     } else if (m.movement_type === 'issue_to_counter' || m.movement_type === 'return_to_store') {
       m.kind = 'transfer';
+    } else if (m.movement_type === 'opening_pour') {
+      m.kind = 'opening_pour'; // open-bottle seed — ledger-only, not a sale/receipt
     } else {
       m.kind = 'adjustment';
     }
@@ -271,15 +277,24 @@ function buildExciseDataset(db) {
   // this movement. A stock_zero_reset adjustment wipes the pool too.
   for (const movs of byItem.values()) {
     let pool = 0;
+    let priority = 'ntp'; // default — exempt (no-TP) stock consumed first
     for (const m of movs) {
+      const rsn = (m.reason || '').toString().trim().toLowerCase();
       if (m.kind === 'receipt' && m.exempt) {
         pool += m.quantity;
       } else if (m.kind === 'sale' || m.kind === 'breakage' || m.kind === 'other_out') {
-        const take = Math.min(pool, m.quantity);
+        // 'clear_tp' and TP-first mode drain excise-tracked stock only —
+        // both bypass the exempt pool. Otherwise exempt stock goes first.
+        const take = (rsn === 'clear_tp' || priority === 'tp') ? 0 : Math.min(pool, m.quantity);
         m.exempt_out = take;
         pool -= take;
-      } else if (m.kind === 'adjustment' && (m.reason || '').toString().trim().toLowerCase() === 'stock_zero_reset') {
-        pool = 0;
+      } else if (m.kind === 'adjustment') {
+        if (rsn === 'stock_zero_reset') pool = 0;
+        // Priority markers — zero-qty ledger entries the operator writes to
+        // switch which pool sales consume first, effective from this point
+        // in the timeline (earlier movements keep their own attribution).
+        else if (rsn === 'pool_tp_first') priority = 'tp';
+        else if (rsn === 'pool_ntp_first') priority = 'ntp';
       }
       m.poolAfter = pool;
     }
@@ -313,7 +328,7 @@ function closingAt(dataset, item, date) {
   let netAfter = 0;
   for (const m of movs) {
     if (m.move_date <= date) continue;
-    if (m.kind === 'transfer' || m.kind === 'adjustment') continue;
+    if (m.kind === 'transfer' || m.kind === 'adjustment' || m.kind === 'opening_pour') continue;
     netAfter += (m.movement_type === 'in' ? 1 : -1) * m.quantity;
   }
   return item.current_stock - netAfter;
@@ -333,6 +348,46 @@ function exemptOnHand(dataset, item, date) {
 // Excise-visible closing = physical closing minus exempt stock on hand.
 function exciseClosingAt(dataset, item, date) {
   return closingAt(dataset, item, date) - exemptOnHand(dataset, item, date);
+}
+
+// Whole-bottle ledger — client rule: a bottle is "sold" for excise only when
+// its cumulative poured ml reaches the full bottle size (pegs accumulate
+// across days/periods). Cumulative sale ml is tracked in INTEGER ml so the
+// floor math is exact — no float dust from fractional-bottle quantities.
+function cumSaleMl(dataset, item, date) {
+  const movs = dataset.byItem.get(item.id) || [];
+  const sizeMl = Number(item.bottle_size_ml) || 1;
+  let ml = 0;
+  for (const m of movs) {
+    if (m.move_date > date) break; // movements are date-ordered
+    if (m.kind === 'sale' || m.kind === 'opening_pour') {
+      // opening_pour quantity is a SIGNED bottle-fraction correction that
+      // seeds the open bottle's already-poured ml at stock-entry time.
+      ml += Math.round((m.quantity - (m.exempt_out || 0)) * sizeMl);
+    } else if (m.kind === 'adjustment'
+      && (m.reason || '').toString().trim().toLowerCase() === 'stock_zero_reset') {
+      ml = 0; // zero-reset wipes the pour baseline too
+    }
+  }
+  return ml;
+}
+
+// Signed ml correction aligning the opening-pour seed with the item's current
+// fractional stock. The ledger target is: already-reported whole bottles
+// (floor of cumulative ml) + poured ml of the current open bottle
+// (size − remaining). Returns { correction_ml, bottle_size_ml } — the IPC
+// layer writes it as an opening_pour movement when non-zero.
+function openingPourCorrection(db, itemId) {
+  const ds = buildExciseDataset(db);
+  const item = ds.itemMap.get(itemId);
+  if (!item) return { correction_ml: 0, bottle_size_ml: 0 };
+  const sizeMl = Number(item.bottle_size_ml) || 1;
+  const cum = cumSaleMl(ds, item, '9999-12-31');
+  const stock = Number(item.current_stock) || 0;
+  const frac = stock - Math.floor(stock);
+  const openPouredMl = frac > 0.0005 ? sizeMl - Math.round(frac * sizeMl) : 0;
+  const target = Math.floor(cum / sizeMl) * sizeMl + openPouredMl;
+  return { correction_ml: target - cum, bottle_size_ml: sizeMl };
 }
 
 function bucketsForRange(dataset, item, from, to) {
@@ -371,10 +426,36 @@ function bucketsForRange(dataset, item, from, to) {
       otherOut += m.quantity - (m.exempt_out || 0);
     }
   }
-  const closing = exciseClosingAt(dataset, item, to);
-  const opening = exciseClosingAt(dataset, item, dayBefore(from));
+  // Whole-bottle reporting — `sales` (raw fractional) is converted to whole
+  // bottles completed inside [from,to] via the cumulative-ml ledger.
+  // pending_fraction = the open bottle's poured share (UI annotation only).
+  // opening/closing are whole bottles via ceil below, so opening = prior
+  // register closing by construction — it carries into the next period.
+  const sizeMl = Number(item.bottle_size_ml) || 1;
+  const before = dayBefore(from);
+  const cumTo = cumSaleMl(dataset, item, to);
+  const cumBefore = cumSaleMl(dataset, item, before);
+  const salesWhole = Math.floor(cumTo / sizeMl) - Math.floor(cumBefore / sizeMl);
+  const pendingTo = (cumTo % sizeMl) / sizeMl;
+  const pendingBefore = (cumBefore % sizeMl) / sizeMl;
+  // Whole-bottle stock columns — client rule: the register only ever counts
+  // FULL bottles. A partially-poured open bottle still counts as 1 (ceil),
+  // so opening/closing are always integers and fractions never print. The
+  // pending floor matters when physical reconstruction is blind (e.g. a
+  // stock_zero_reset adjustment isn't delta-quantified): the ledger says a
+  // poured bottle exists → the books show 1. Negatives stay negative (away
+  // from zero) so over-sale data errors still flag red.
+  const wholeBottles = (v, pending) => {
+    const n = Number(v) || 0;
+    const w = n >= 0 ? Math.ceil(n - 1e-9) : -Math.ceil(-n - 1e-9);
+    return w < 0 ? w : Math.max(w, pending > 0.0005 ? 1 : 0);
+  };
+  const closing = wholeBottles(exciseClosingAt(dataset, item, to), pendingTo);
+  const opening = wholeBottles(exciseClosingAt(dataset, item, before), pendingBefore);
   return {
-    opening, receipts, sales, breakage, otherOut, exemptIn, closing,
+    opening, receipts, sales: salesWhole, breakage, otherOut, exemptIn, closing,
+    sales_raw: sales, pending_fraction: pendingTo,
+    physical_closing: round3(exciseClosingAt(dataset, item, to)),
     tps: [...new Set(tps.filter(Boolean))],
     purchase_details: purchaseDetails,
     sales_breakdown: [...pegMap.values()].filter((p) => p.total_ml > 0),
@@ -424,6 +505,8 @@ function getDailyRegisterData(db, date) {
       opening_stock: round3(b.opening),
       purchased_today: round3(b.receipts),
       sold_today: round3(b.sales),
+      sold_today_raw: round3(b.sales_raw),
+      pending_fraction: round3(b.pending_fraction),
       closing_stock: round3(b.closing),
       breakage_today: round3(b.breakage),
       other_out_today: round3(b.otherOut),
@@ -981,10 +1064,39 @@ function buildFlr4PdfHtml(meta, data) {
   </body></html>`;
 }
 
+// Per-brand TP / non-TP stock split — the same exempt-pool math the
+// register uses, surfaced for the Bar Stock screen. physical =
+// current_stock; non_tp = exempt pool on hand (capped at physical —
+// TP-first sales can leave the ledger pool larger than bottles on hand);
+// tp = the excise-tracked remainder. priority = which pool sales consume
+// first right now (latest marker, default 'ntp').
+function getStockPools(db) {
+  const ds = buildExciseDataset(db);
+  return ds.items.map((item) => {
+    const physical = Number(item.current_stock) || 0;
+    const nonTp = Math.min(exemptOnHand(ds, item, '9999-12-31'), Math.max(0, physical));
+    const tp = Math.max(0, physical - nonTp);
+    let priority = 'ntp';
+    for (const m of ds.byItem.get(item.id) || []) {
+      const r = (m.reason || '').toString().trim().toLowerCase();
+      if (r === 'pool_tp_first') priority = 'tp';
+      else if (r === 'pool_ntp_first') priority = 'ntp';
+    }
+    return {
+      inventory_item_id: item.id,
+      name: item.name,
+      physical: round3(physical),
+      tp: round3(tp),
+      non_tp: round3(nonTp),
+      priority,
+    };
+  });
+}
+
 module.exports = {
   SECTION_DEFS, FLR4_GROUPS, GRID_SPIRITS, GRID_STANDARD,
   escapeHtml, fmtNum, fmtNum0, fmtDate, fmtChataiDate, sizeLabel,
-  buildExciseDataset, closingAt, bucketsForRange,
+  buildExciseDataset, closingAt, bucketsForRange, openingPourCorrection, getStockPools,
   getDailyRegisterData, getChataiData, getMonthlyStatementData,
   getLitreStatementData, getFLR4Data, getExciseMeta,
   buildDailyPdfHtml, buildChataiPdfHtml, buildMonthlyPdfHtml,

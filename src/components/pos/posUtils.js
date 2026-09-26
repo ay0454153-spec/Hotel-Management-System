@@ -43,19 +43,145 @@ export const normalizeLiquorFamily = (value) => {
   return 'Other'
 }
 
-// Extract brand name from item name (strip size suffix)
-export const getBrandName = (itemName) =>
-  itemName
-    .replace(' 60ml', '')
-    .replace(' 90ml', '')
-    .replace(' 180ml', '')
-    .replace(' 330ml', '')
-    .replace(' 375ml', '')
-    .replace(' 500ml', '')
-    .replace(' 650ml', '')
-    .replace(' 750ml', '')
-    .replace(' 1000ml', '')
-    .trim()
+// Brand grouping — one tile per brand across ALL its sellable pours.
+// Key prefers the source-bottle name (cleaner than menu names) and strips
+// every size token: "Royal Stag (90 Ml)" and bottle "Royal Stag 180ml"
+// both key to 'royal stag'. No schema change — derived at render.
+const STRIP_SIZE = /\s*\(?\d+(?:\.\d+)?\s*ml\)?/gi
+const cleanName = (s) =>
+  String(s || '').replace(STRIP_SIZE, ' ').replace(/\s+/g, ' ').trim()
+
+export const brandKey = (item) =>
+  cleanName(item.bottle_name || item.name).toLowerCase()
+
+// items → [{ key, label, items, bottles, minPrice, sizeCount }]
+// bottles[] groups pours by source bottle (inventory_item_id) sorted by
+// size — the popup renders one section per bottle with that bottle's stock.
+export const groupByBrand = (items) => {
+  const map = new Map()
+  items.forEach(item => {
+    const key = brandKey(item) || `item-${item.id}`
+    let g = map.get(key)
+    if (!g) { g = { key, items: [], bottles: new Map() }; map.set(key, g) }
+    g.items.push(item)
+    const bKey = item.inventory_item_id ?? `none-${item.id}`
+    let b = g.bottles.get(bKey)
+    if (!b) {
+      b = {
+        id: item.inventory_item_id,
+        name: item.bottle_name || '',
+        sizeMl: Number(item.bottle_size_ml) || 0,
+        stock: item.counter_stock,
+        items: [],
+      }
+      g.bottles.set(bKey, b)
+    }
+    b.items.push(item)
+  })
+  return [...map.values()].map(g => {
+    const bottles = [...g.bottles.values()].sort((a, b) => a.sizeMl - b.sizeMl)
+    bottles.forEach(b =>
+      b.items.sort((x, y) => (x.peg_size_ml || x.bottle_size_ml || 0) - (y.peg_size_ml || y.bottle_size_ml || 0))
+    )
+    const prices = g.items.map(i => Number(i.price)).filter(p => p > 0)
+    // Label = shortest bottle name stripped of size; falls back to item name.
+    const names = bottles.map(b => b.name).filter(Boolean)
+    const raw = names.sort((a, b) => a.length - b.length)[0] || g.items[0]?.name || ''
+    const label = cleanName(raw) || raw.trim() || g.key
+    const sizes = [...new Set(g.items.map(i => Number(i.peg_size_ml)).filter(Boolean))].sort((a, b) => a - b)
+    return {
+      key: g.key,
+      label,
+      items: g.items,
+      bottles,
+      sizes,
+      minPrice: prices.length ? Math.min(...prices) : 0,
+      sizeCount: g.items.length,
+    }
+  }).sort((a, b) => a.label.localeCompare(b.label))
+}
+
+// Food rail groups — VIRTUAL categories. The rail shows one button per
+// group ('grp:<key>'); selecting it filters the grid to every item whose
+// real category name classifies into that group. Name-derived — there is
+// no veg flag in the schema. Order matters: 'NON VEG' contains 'VEG',
+// so it must be checked first.
+export const classifyFoodCat = (name) => {
+  const n = (name || '').toUpperCase()
+  if (n.includes('NON VEG')) return 'nonveg'
+  if (n.includes('VEG')) return 'veg'
+  if (n.includes('EGG') || n.includes('BIRYANI')) return 'nonveg'
+  if (n.includes('ROTI') || n.includes('NAAN')) return 'roti'
+  return 'snacks'
+}
+
+export const FOOD_GROUP_DEFS = [
+  { key: 'veg', label: 'Veg', icon: '🥬' },
+  { key: 'nonveg', label: 'Non-Veg', icon: '🍗' },
+  { key: 'snacks', label: 'Snacks', icon: '🍟' },
+  { key: 'roti', label: 'Roti / Naan', icon: '🫓' },
+]
+
+// foodCats (non-liquor categories) -> { groupKey: Set<categoryId> }.
+export const foodGroupCatIds = (foodCats) => {
+  const map = {}
+  foodCats.forEach(c => {
+    const key = classifyFoodCat(c.name)
+    ;(map[key] = map[key] || new Set()).add(c.id)
+  })
+  return map
+}
+
+// Bar rail groups — VIRTUAL categories, excise_class-driven. Labels are
+// cashier terms; the class underneath matches the excise register.
+//   spirits → Hard Liquor · fermented → Beer · wine → Wine · mild → Mild
+// Non-liquor bar-counter cats are name-matched in (CIGARETTES/BEVERAGES).
+export const BAR_EXTRA_CAT_NAMES = { CIGARETTES: 'cigs', BEVERAGES: 'cold' }
+
+export const isBarExtraCat = (name) => !!BAR_EXTRA_CAT_NAMES[(name || '').toUpperCase()]
+
+export const classifyBarCat = (exciseClass, name) => {
+  const n = (name || '').toUpperCase()
+  if (BAR_EXTRA_CAT_NAMES[n]) return BAR_EXTRA_CAT_NAMES[n]
+  const e = (exciseClass || '').toLowerCase()
+  if (e === 'spirits') return 'hard'
+  if (e === 'fermented') return 'beer'
+  if (e === 'wine') return 'wine'
+  if (e === 'mild') return 'mild'
+  if (n.includes('BEER')) return 'beer'   // empty-cat name fallback
+  return 'other'
+}
+
+export const BAR_GROUP_DEFS = [
+  { key: 'hard', label: 'Hard Liquor', icon: '🥃' },
+  { key: 'beer', label: 'Beer', icon: '🍺' },
+  { key: 'wine', label: 'Wine', icon: '🍷' },
+  { key: 'mild', label: 'Mild & Breezer', icon: '🥤' },
+  { key: 'cigs', label: 'Cigarettes', icon: '🚬' },
+  { key: 'cold', label: 'Cold Drinks', icon: '🧊' },
+  { key: 'other', label: 'Other', icon: '🍹' },
+]
+
+// categories + liquorCatIds + items -> { groupKey: Set<categoryId> }.
+// A cat's dominant excise_class decides its group; extras are name-matched.
+export const barGroupCatIds = (categories, liquorCatIds, items) => {
+  const map = {}
+  const push = (key, id) => { (map[key] = map[key] || new Set()).add(id) }
+  categories.forEach(c => {
+    const extra = BAR_EXTRA_CAT_NAMES[(c.name || '').toUpperCase()]
+    if (extra) { push(extra, c.id); return }
+    if (!liquorCatIds.has(c.id)) return   // food cat — not bar-side
+    const tally = {}
+    items.forEach(i => {
+      if (i.category_id === c.id && i.is_available && i.excise_class) {
+        tally[i.excise_class] = (tally[i.excise_class] || 0) + 1
+      }
+    })
+    const dominant = Object.entries(tally).sort((a, b) => b[1] - a[1])[0]?.[0] || null
+    push(classifyBarCat(dominant, c.name), c.id)
+  })
+  return map
+}
 
 export const TABLE_STATUS_COLORS = {
   available: 'bg-white border-2 border-gray-200',

@@ -1,6 +1,34 @@
 // electron/ipc/inventory.js
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
+const { openingPourCorrection, getStockPools } = require('../../services/excise/ExciseReportService');
+
+function one(db, sql, params = []) {
+  const stmt = db.prepare(sql);
+  stmt.bind(params);
+  const row = stmt.step() ? stmt.getAsObject() : null;
+  stmt.free();
+  return row;
+}
+
+// Writes the signed opening-pour seed so the excise whole-bottle ledger
+// treats fractional stock as a partially-poured open bottle. The correction
+// is computed from the authoritative excise dataset (sales + prior seeds),
+// so repeated calls are self-consistent — it only writes when the seed
+// actually needs to move. Best-effort: never blocks a stock operation.
+function seedOpeningPour(db, itemId, createdBy) {
+  try {
+    const { correction_ml, bottle_size_ml } = openingPourCorrection(db, itemId);
+    if (!correction_ml || !bottle_size_ml) return;
+    const stmt = db.prepare(`
+      INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, notes, created_by, created_at)
+      VALUES (?, 'opening_pour', ?, 'opening', ?, ?, datetime('now','localtime'))
+    `);
+    stmt.run([itemId, correction_ml / bottle_size_ml,
+      `Open-bottle seed ${correction_ml > 0 ? '+' : ''}${correction_ml}ml`, createdBy || null]);
+    stmt.free();
+  } catch (_) { /* seed is best-effort */ }
+}
 
 function registerInventoryHandlers() {
   ipcMain.handle('inventory:getAll', (_, filter) => {
@@ -45,6 +73,7 @@ function registerInventoryHandlers() {
              excise_class || null, origin || null, scm_item_code || null]);
       const id = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       stmt.free();
+      seedOpeningPour(db, id, data.created_by);
       saveDb();
       return { success: true, id };
     } catch (e) { return { success: false, error: e.message }; }
@@ -53,15 +82,23 @@ function registerInventoryHandlers() {
   ipcMain.handle('inventory:update', (_, id, data) => {
     const db = getDb();
     try {
-      // If current_stock is provided, calculate store_stock and counter_stock
+      // If current_stock is provided it is the TOTAL — counter_stock is
+      // preserved (was: silently zeroed on every edit) and store gets the
+      // remainder. Explicit store/counter values still win when passed.
       let storeStock = data.store_stock;
       let counterStock = data.counter_stock;
       
       if (data.current_stock !== undefined) {
-        // If current_stock is provided, set store_stock to it
-        // counter_stock remains unchanged (or 0 if not set)
-        storeStock = data.current_stock;
-        counterStock = data.counter_stock || 0;
+        if (counterStock === undefined) {
+          const cur = one(db, 'SELECT counter_stock FROM inventory_items WHERE id = ?', [id]);
+          counterStock = cur ? Number(cur.counter_stock) || 0 : 0;
+        }
+        storeStock = Math.max(0, (Number(data.current_stock) || 0) - counterStock);
+      } else if (storeStock === undefined && counterStock === undefined) {
+        // No stock fields at all — keep existing buckets (was: zeroed).
+        const cur = one(db, 'SELECT store_stock, counter_stock FROM inventory_items WHERE id = ?', [id]);
+        storeStock = cur ? Number(cur.store_stock) || 0 : 0;
+        counterStock = cur ? Number(cur.counter_stock) || 0 : 0;
       }
       
       const finalCurrentStock = (storeStock || 0) + (counterStock || 0);
@@ -79,6 +116,7 @@ function registerInventoryHandlers() {
              data.excise_class || null, data.origin || null, data.scm_item_code || null,
              storeStock || 0, counterStock || 0, finalCurrentStock, id]);
       stmt.free();
+      if (data.current_stock !== undefined) seedOpeningPour(db, id, data.created_by);
       saveDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
@@ -162,9 +200,53 @@ function registerInventoryHandlers() {
         updateStmt.run([newCurrent, newStore, newCounter, inventory_item_id]);
         updateStmt.free();
       }
+      seedOpeningPour(db, inventory_item_id, created_by);
       saveDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // Absolute stock set — used by linked-item stock editors (e.g. MenuItems).
+  // Entered value is TOTAL stock; counter is preserved, store gets the rest.
+  ipcMain.handle('inventory:setStock', (_, data) => {
+    const db = getDb();
+    const { inventory_item_id, total_stock, notes, created_by } = data;
+    const total = Number(total_stock);
+    if (!Number.isFinite(total) || total < 0) {
+      return { success: false, error: 'Invalid stock quantity' };
+    }
+    try {
+      db.run('BEGIN');
+      const item = one(db, 'SELECT counter_stock, store_stock, name FROM inventory_items WHERE id = ?', [inventory_item_id]);
+      if (!item) {
+        db.run('ROLLBACK');
+        return { success: false, error: 'Item not found' };
+      }
+      const counter = Number(item.counter_stock) || 0;
+      const store = Math.max(0, total - counter);
+      const updateStmt = db.prepare(`
+        UPDATE inventory_items
+        SET store_stock = ?, current_stock = ?, updated_at = datetime('now','localtime')
+        WHERE id = ?
+      `);
+      updateStmt.run([store, store + counter, inventory_item_id]);
+      updateStmt.free();
+
+      const moveStmt = db.prepare(`
+        INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, reason, notes, created_by, created_at)
+        VALUES (?, 'adjustment', ?, 'adjustment', 'stock_set', ?, ?, datetime('now','localtime'))
+      `);
+      moveStmt.run([inventory_item_id, total, notes || `Stock set to ${total}`, created_by || null]);
+      moveStmt.free();
+
+      seedOpeningPour(db, inventory_item_id, created_by);
+      db.run('COMMIT');
+      saveDb();
+      return { success: true };
+    } catch (e) {
+      try { db.run('ROLLBACK'); } catch (_) {}
+      return { success: false, error: e.message };
+    }
   });
 
   // Bulk zero — sets current/store/counter stock to 0 for every item in the
@@ -407,6 +489,48 @@ function registerInventoryHandlers() {
       return [];
     }
   });
+
+  // Per-brand TP / non-TP (excise-exempt) stock split — same math as the
+  // excise register, so the bar stock screen and the register can never
+  // disagree about which pool a bottle sits in.
+  ipcMain.handle('inventory:getStockPools', () => {
+    const db = getDb();
+    try {
+      return getStockPools(db);
+    } catch (e) {
+      console.error('inventory:getStockPools error:', e.message);
+      return [];
+    }
+  });
+
+  // Switch which pool sales consume first for a brand. Writes a zero-qty
+  // marker movement ('adjustment', reason pool_tp_first/pool_ntp_first) —
+  // the excise pool replay reads it in place, so the new order applies to
+  // sales from this timestamp on and never rewrites earlier days.
+  ipcMain.handle('inventory:setPoolPriority', (_, itemId, mode, userId) => {
+    const db = getDb();
+    if (!['tp', 'ntp'].includes(mode)) {
+      return { success: false, error: 'mode must be tp or ntp' };
+    }
+    try {
+      const item = one(db, 'SELECT id, name FROM inventory_items WHERE id = ?', [itemId]);
+      if (!item) return { success: false, error: 'Item not found' };
+      const reason = mode === 'tp' ? 'pool_tp_first' : 'pool_ntp_first';
+      const stmt = db.prepare(`
+        INSERT INTO stock_movements
+          (inventory_item_id, movement_type, quantity, reference_type, reason, notes, created_by, created_at)
+        VALUES (?, 'adjustment', 0, 'adjustment', ?, ?, ?, datetime('now','localtime'))
+      `);
+      stmt.run([itemId, reason,
+        `Sell order: ${mode === 'tp' ? 'TP' : 'non-TP'} stock first`, userId || null]);
+      stmt.free();
+      saveDb();
+      return { success: true };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
 }
 
 module.exports = { registerInventoryHandlers };

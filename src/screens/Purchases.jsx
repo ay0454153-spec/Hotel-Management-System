@@ -44,6 +44,7 @@ export function Purchases() {
   const [loading, setLoading] = useState(true)
   const [showBills, setShowBills] = useState(false)
   const [showSupplier, setShowSupplier] = useState(false)
+  const [editSupplier, setEditSupplier] = useState(null)
   const [showTpConfirm, setShowTpConfirm] = useState(false)
   const [supplierForm, setSupplierForm] = useState({ name: '', phone: '', email: '', address: '', gstin: '' })
   const today = format(new Date(), 'yyyy-MM-dd')
@@ -711,12 +712,23 @@ export function Purchases() {
     load()
   }
 
-  const handleAddSupplier = async () => {
+  const emptySupplierForm = { name: '', phone: '', email: '', address: '', gstin: '', scm_party_code: '', district: '' }
+  const openNewSupplier = () => { setEditSupplier(null); setSupplierForm(emptySupplierForm); setShowSupplier(true) }
+  const openEditSupplier = (s) => {
+    setEditSupplier(s)
+    setSupplierForm({ name: s.name || '', phone: s.phone || '', email: s.email || '', address: s.address || '', gstin: s.gstin || '', scm_party_code: s.scm_party_code || '', district: s.district || '' })
+    setShowSupplier(true)
+  }
+
+  const handleSaveSupplier = async () => {
     if (!supplierForm.name) { toast.error(t('toast.required')); return }
-    const r = await window.api.purchases.addSupplier(supplierForm)
+    const r = editSupplier
+      ? await window.api.purchases.updateSupplier(editSupplier.id, supplierForm)
+      : await window.api.purchases.addSupplier(supplierForm)
     if (!r.success) { toast.error(r.error); return }
-    toast.success('Supplier added'); setShowSupplier(false)
-    setSupplierForm({ name: '', phone: '', email: '', address: '', gstin: '', scm_party_code: '', district: '' }); load()
+    toast.success(editSupplier ? 'Supplier updated' : 'Supplier added')
+    setShowSupplier(false); setEditSupplier(null)
+    setSupplierForm(emptySupplierForm); load()
   }
 
   const onFormChange = (k, v) => {
@@ -838,7 +850,8 @@ export function Purchases() {
               form={form}
               onChange={onFormChange}
               suppliers={suppliers}
-              onNewSupplier={() => setShowSupplier(true)}
+              onNewSupplier={openNewSupplier}
+              onEditSupplier={openEditSupplier}
               tpRelevant={hasLiquorLines || entryType === 'bar'}
               locked={headerLocked}
               onToggleLock={() => setHeaderLocked(l => !l)}
@@ -990,7 +1003,7 @@ export function Purchases() {
               {filteredPurchases.length === 0 ? (
                 <div className="p-6">
                   {suppliers.length === 0 ? (
-                    <EmptyState icon={ShoppingCart} title="No suppliers found" description="Start by adding a supplier to record purchases." action={() => setShowSupplier(true)} actionLabel="Add Supplier" actionIcon={Plus} />
+                    <EmptyState icon={ShoppingCart} title="No suppliers found" description="Start by adding a supplier to record purchases." action={openNewSupplier} actionLabel="Add Supplier" actionIcon={Plus} />
                   ) : (
                     <EmptyState icon={ShoppingCart} title={t('purchases.noPurchases')} description={t('purchases.noPurchasesDesc')} action={handleNewBill} actionLabel={t('purchases.recordFirstPurchase')} actionIcon={Plus} />
                   )}
@@ -1034,9 +1047,9 @@ export function Purchases() {
         </div>
       )}
 
-      {/* Add Supplier */}
-      <Modal isOpen={showSupplier} onClose={() => setShowSupplier(false)} onEnter={handleAddSupplier} title={t('purchases.addSupplier')} size="sm"
-        footer={<><Button variant="secondary" onClick={() => setShowSupplier(false)}>{t('common.cancel')}</Button><Button onClick={handleAddSupplier}>{t('purchases.addSupplier')}</Button></>}
+      {/* Add / Edit Supplier */}
+      <Modal isOpen={showSupplier} onClose={() => { setShowSupplier(false); setEditSupplier(null) }} onEnter={handleSaveSupplier} title={editSupplier ? 'Edit Supplier' : t('purchases.addSupplier')} size="sm"
+        footer={<><Button variant="secondary" onClick={() => { setShowSupplier(false); setEditSupplier(null) }}>{t('common.cancel')}</Button><Button onClick={handleSaveSupplier}>{editSupplier ? t('common.save') : t('purchases.addSupplier')}</Button></>}
       >
         <div className="space-y-3">
           <Input label={`${t('purchases.supplierName')} *`} value={supplierForm.name} onChange={e => setSupplierForm(f => ({ ...f, name: e.target.value }))} />

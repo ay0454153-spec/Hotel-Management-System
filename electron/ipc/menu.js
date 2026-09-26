@@ -17,10 +17,10 @@ function registerMenuHandlers() {
 
   ipcMain.handle('menu:addCategory', (_, data) => {
     const db = getDb();
-    const { name, icon, sort_order } = data;
+    const { name, icon, sort_order, item_type } = data;
     try {
-      const stmt = db.prepare('INSERT INTO categories (name, icon, sort_order) VALUES (?, ?, ?)');
-      stmt.run([name, icon || '🍽️', sort_order || 0]);
+      const stmt = db.prepare('INSERT INTO categories (name, icon, sort_order, item_type) VALUES (?, ?, ?, ?)');
+      stmt.run([name, icon || '🍽️', sort_order || 0, item_type === 'bar' ? 'bar' : 'kitchen']);
       const id = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       stmt.free();
       saveDb();
@@ -31,8 +31,8 @@ function registerMenuHandlers() {
   ipcMain.handle('menu:updateCategory', (_, id, data) => {
     const db = getDb();
     try {
-      const stmt = db.prepare('UPDATE categories SET name=?, icon=?, sort_order=? WHERE id=?');
-      stmt.run([data.name, data.icon, data.sort_order || 0, id]);
+      const stmt = db.prepare('UPDATE categories SET name=?, icon=?, sort_order=?, item_type=? WHERE id=?');
+      stmt.run([data.name, data.icon, data.sort_order || 0, data.item_type === 'bar' ? 'bar' : 'kitchen', id]);
       stmt.free();
       saveDb();
       return { success: true };
@@ -56,7 +56,7 @@ function registerMenuHandlers() {
     const rows = [];
     if (categoryId) {
       const stmt = db.prepare(`
-        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor, ii.category as liquor_family, ii.counter_stock, ii.bottle_size_ml
+        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor, ii.category as liquor_family, ii.counter_stock, ii.bottle_size_ml, ii.excise_class, ii.name as bottle_name
         FROM menu_items mi LEFT JOIN categories c ON mi.category_id = c.id
         LEFT JOIN inventory_items ii ON mi.inventory_item_id = ii.id
         WHERE mi.category_id = ? ORDER BY mi.name
@@ -68,7 +68,7 @@ function registerMenuHandlers() {
       stmt.free();
     } else {
       const stmt = db.prepare(`
-        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor, ii.category as liquor_family, ii.counter_stock, ii.bottle_size_ml
+        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor, ii.category as liquor_family, ii.counter_stock, ii.bottle_size_ml, ii.excise_class, ii.name as bottle_name
         FROM menu_items mi LEFT JOIN categories c ON mi.category_id = c.id
         LEFT JOIN inventory_items ii ON mi.inventory_item_id = ii.id
         ORDER BY c.sort_order, mi.name
@@ -83,7 +83,7 @@ function registerMenuHandlers() {
 
   ipcMain.handle('menu:addItem', (_, data) => {
     const db = getDb();
-    const { category_id, name, description, price, is_available, inventory_item_id, peg_size_ml, barcode } = data;
+    const { category_id, name, description, price, is_available, inventory_item_id, peg_size_ml, barcode, short_code } = data;
     try {
       // Validate foreign keys
       if (category_id) {
@@ -109,9 +109,9 @@ function registerMenuHandlers() {
       }
 
       const stmt = db.prepare(
-        'INSERT INTO menu_items (category_id, name, description, price, is_available, inventory_item_id, peg_size_ml, barcode) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO menu_items (category_id, name, description, price, is_available, inventory_item_id, peg_size_ml, barcode, short_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
       );
-      stmt.run([category_id, name, description || '', price, is_available !== false ? 1 : 0, inventory_item_id || null, peg_size_ml || null, barcode || null]);
+      stmt.run([category_id, name, description || '', price, is_available !== false ? 1 : 0, inventory_item_id || null, peg_size_ml || null, barcode || null, short_code || null]);
       const id = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       stmt.free();
       saveDb();
@@ -123,9 +123,9 @@ function registerMenuHandlers() {
     const db = getDb();
     try {
       const stmt = db.prepare(
-        'UPDATE menu_items SET category_id=?, name=?, description=?, price=?, is_available=?, inventory_item_id=?, peg_size_ml=?, barcode=? WHERE id=?'
+        'UPDATE menu_items SET category_id=?, name=?, description=?, price=?, is_available=?, inventory_item_id=?, peg_size_ml=?, barcode=?, short_code=? WHERE id=?'
       );
-      stmt.run([data.category_id, data.name, data.description || '', data.price, data.is_available !== false ? 1 : 0, data.inventory_item_id || null, data.peg_size_ml || null, data.barcode || null, id]);
+      stmt.run([data.category_id, data.name, data.description || '', data.price, data.is_available !== false ? 1 : 0, data.inventory_item_id || null, data.peg_size_ml || null, data.barcode || null, data.short_code || null, id]);
       stmt.free();
       saveDb();
       return { success: true };
@@ -218,11 +218,11 @@ function registerMenuHandlers() {
       SELECT mi.*, c.name as category_name, c.icon as category_icon
       FROM menu_items mi
       LEFT JOIN categories c ON mi.category_id = c.id
-      WHERE mi.barcode = ?
+      WHERE (mi.barcode = ? OR mi.short_code = ?)
         AND mi.is_available = 1
       LIMIT 1
     `);
-    itemStmt.bind([barcode.trim()]);
+    itemStmt.bind([barcode.trim(), barcode.trim()]);
     itemStmt.step();
     const item = itemStmt.getAsObject();
     itemStmt.free();

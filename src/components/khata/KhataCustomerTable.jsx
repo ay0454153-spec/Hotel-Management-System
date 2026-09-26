@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { Eye, IndianRupee, MoreVertical, Pencil, FileText, MessageCircle, MessageSquare, BellRing, User } from 'lucide-react'
-import { formatDistanceToNow, parseISO, isValid } from 'date-fns'
+import { parseISO, isValid } from 'date-fns'
+import { fmtDateTime } from '../../utils/datetime'
 
 function safeDate(v) {
   if (!v) return null
@@ -100,7 +101,7 @@ export function KhataCustomerTable({ rows, currency, onView, onCollect, onEdit, 
                     {fmt(r.total_amount)}
                   </td>
                   <td className="px-3 py-2.5 text-xs text-gray-500">
-                    {lastActivity ? formatDistanceToNow(lastActivity, { addSuffix: true }) : '—'}
+                    <span className="font-semibold text-gray-600">{fmtDateTime(lastActivity)}</span>
                   </td>
                   <td className="px-3 py-2.5" onClick={e => e.stopPropagation()}>
                     <div className="flex items-center justify-end gap-1">

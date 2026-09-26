@@ -1,5 +1,5 @@
 import React from 'react'
-import { ShoppingBag, Bike, Grid3X3, Plus, Circle, CircleDot, Clock, Bookmark } from 'lucide-react'
+import { ShoppingBag, Bike, Grid3X3, Plus, Circle, CircleDot, Clock, Bookmark, MoreVertical } from 'lucide-react'
 import { formatDistanceToNow, parseISO } from 'date-fns'
 import { EmptyState } from '../EmptyState'
 import { fmtPrice, TABLE_STATUS_COLORS, TABLE_STATUS_TEXT } from './posUtils'
@@ -147,6 +147,16 @@ export function TableGrid({
             </span>
           )}
         </div>
+        {/* Visible options button — same menu as right-click, discoverable */}
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); e.preventDefault(); onContextMenu(e, table) }}
+          title="Table options"
+          className="absolute bottom-1.5 right-1.5 w-6 h-6 flex items-center justify-center rounded-md transition-colors hover:bg-black/10"
+          style={{ color: localStatus === 'available' ? '#9ca3af' : 'rgba(255,255,255,0.9)' }}
+        >
+          <MoreVertical style={{ width: 14, height: 14 }} />
+        </button>
       </div>
     )
   }
@@ -178,15 +188,25 @@ export function TableGrid({
             <span className="text-[9px] font-extrabold text-white bg-violet-600 rounded px-1">×{table.active_order_count}</span>
           )}
         </div>
-        <div className="text-right flex-shrink-0">
-          {itemCount > 0 ? (
-            <>
-              <div className="text-[10px] font-semibold text-gray-500">{itemCount} ITEM{itemCount !== 1 ? 'S' : ''}</div>
-              <div className="text-xs font-bold text-gray-900">{fmtPrice(table.current_bill, currency)}</div>
-            </>
-          ) : (
-            <span className="text-[10px] font-bold text-emerald-600">FREE</span>
-          )}
+        <div className="flex items-center gap-1 flex-shrink-0">
+          <div className="text-right">
+            {itemCount > 0 ? (
+              <>
+                <div className="text-[10px] font-semibold text-gray-500">{itemCount} ITEM{itemCount !== 1 ? 'S' : ''}</div>
+                <div className="text-xs font-bold text-gray-900">{fmtPrice(table.current_bill, currency)}</div>
+              </>
+            ) : (
+              <span className="text-[10px] font-bold text-emerald-600">FREE</span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); e.preventDefault(); onContextMenu(e, table) }}
+            title="Table options"
+            className="p-1 rounded-md text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors"
+          >
+            <MoreVertical className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
     )

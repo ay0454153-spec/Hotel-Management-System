@@ -293,7 +293,7 @@ export function KitchenStock() {
                   <td className="px-5 py-3.5 text-sm text-gray-600">{item.cost_per_unit > 0 ? `${currency}${Number(item.cost_per_unit).toFixed(2)}` : '—'}</td>
                   <td className="px-5 py-3.5"><HealthBadge item={item} /></td>
                   <td className="px-5 py-3.5">
-                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="flex items-center gap-1">
                       <IconButton icon={ArrowUpDown} tone="blue" onClick={() => setShowAdjust(item)} title="Adjust Stock" />
                       <IconButton icon={Edit2} tone="amber" onClick={() => openEdit(item)} title="Edit" />
                       <IconButton icon={Trash2} tone="red" onClick={() => setDeleteTarget(item)} title="Delete" />

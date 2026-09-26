@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { Plus, Search, Trash2, Grid3X3, Settings, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { EmptyState } from '../EmptyState'
-import { fmtPrice, LIQUOR_FAMILY_ORDER, LIQUOR_FAMILY_META } from './posUtils'
+import { fmtPrice, LIQUOR_FAMILY_ORDER, LIQUOR_FAMILY_META, FOOD_GROUP_DEFS, BAR_GROUP_DEFS, foodGroupCatIds, barGroupCatIds, isBarExtraCat } from './posUtils'
 
 // Menu browser — search, category pills, liquor family pills and
 // the item grid (normal + liquor family/brand grouped). Presentational only.
@@ -23,16 +23,17 @@ export function MenuBrowser({
   activeLiquorFamily,
   onLiquorFamilyChange,
   liquorFamilyCounts,
-  groupedLiquorByFamily,
   // items
   displayedItems,
+  brandGroups,            // liquor browse: [{key,label,items,bottles,minPrice,sizeCount}] | null
+  onOpenVariation,        // ({brandName, items, bottles}) => void
+  onBrandRightClick,      // (group, singleItem|null, x, y) => void — right-click → options menu
   localCart,
   preparableMap,
   highlightedIdx,
   pulsedItem,
   onAddToCart,
   onItemRightClick,     // (item, x, y) => void — right-click → temp price override
-  onOpenVariation,      // ({ brandName, family, items }) => void
   currency,
   navigate,
   t,
@@ -44,32 +45,67 @@ export function MenuBrowser({
   const liquorCatIds = new Set(
     allMenuItems.filter(i => i.is_available && i.is_liquor).map(i => i.category_id)
   )
+  // Explicitly bar-typed cats are bar-side even with no liquor items yet.
+  categories.forEach(c => { if (c.item_type === 'bar') liquorCatIds.add(c.id) })
   if (liquorCatId) liquorCatIds.add(liquorCatId)
-  const barCats = categories
-    .filter(c => liquorCatIds.has(c.id))
-    .sort((a, b) => (categoryCounts[b.id] || 0) - (categoryCounts[a.id] || 0))
-  const foodCats = categories.filter(c => !liquorCatIds.has(c.id))
+  // Bar rail = VIRTUAL group buttons (excise_class-driven — see posUtils).
+  // CIGARETTES/BEVERAGES are bar-counter cats: name-matched out of food.
+  const barGroupIds = barGroupCatIds(categories, liquorCatIds, allMenuItems)
+  const barGroups = BAR_GROUP_DEFS
+    .map(g => ({
+      ...g,
+      count: [...(barGroupIds[g.key] || [])].reduce((s, id) => s + (categoryCounts[id] || 0), 0),
+    }))
+    .filter(g => g.count > 0)
+  const foodCats = categories.filter(c => !liquorCatIds.has(c.id) && !isBarExtraCat(c.name))
 
-  const renderCatButton = (cat) => (
+  // Food rail = VIRTUAL group buttons (Veg / Non-Veg / Snacks / Roti-Naan).
+  // One tap shows every item from all member categories — the 20 real food
+  // cats never render as rail buttons. Bar grouping is a later phase.
+  const foodGroupIds = foodGroupCatIds(foodCats)
+  const foodGroups = FOOD_GROUP_DEFS
+    .map(g => ({
+      ...g,
+      count: [...(foodGroupIds[g.key] || [])].reduce((s, id) => s + (categoryCounts[id] || 0), 0),
+    }))
+    .filter(g => g.count > 0)
+
+  const renderGroupButton = (g) => {
+    const active = activeCat === `grp:${g.key}`
+    return (
+      <button
+        key={g.key}
+        onClick={() => onCategoryChange(`grp:${g.key}`)}
+        className={`w-[calc(100%-8px)] mx-1 flex items-center justify-between px-2.5 py-2.5 text-left text-[13.5px] rounded-lg transition-all ${
+          active
+            ? 'bg-amber-500 text-white font-bold shadow-sm shadow-amber-200'
+            : 'font-semibold text-gray-600 hover:bg-gray-100'
+        }`}
+      >
+        <span className="truncate">{g.icon} {g.label}</span>
+        <span className={`text-[11px] font-bold flex-shrink-0 ml-1 ${active ? 'text-amber-100' : 'text-gray-400'}`}>{g.count}</span>
+      </button>
+    )
+  }
+
+  const renderGroupButtonCollapsed = (g) => (
     <button
-      key={cat.id}
-      onClick={() => onCategoryChange(cat.id)}
-      className={`w-full flex items-center justify-between px-3 py-2 text-left text-[13px] transition-colors border-l-4 ${
-        activeCat === cat.id
-          ? 'bg-amber-50 border-amber-500 font-bold text-gray-900'
-          : 'border-transparent font-semibold text-gray-600 hover:bg-gray-50'
+      key={g.key}
+      onClick={() => onCategoryChange(`grp:${g.key}`)}
+      title={g.label}
+      className={`w-full flex flex-col items-center py-1.5 border-l-4 transition-colors ${
+        activeCat === `grp:${g.key}` ? 'bg-amber-50 border-amber-500' : 'border-transparent hover:bg-gray-50'
       }`}
     >
-      <span className="truncate">{cat.icon ? `${cat.icon} ` : ''}{cat.name}</span>
-      <span className="text-[10px] font-semibold text-gray-400 flex-shrink-0 ml-1">
-        {categoryCounts[cat.id] || 0}
-      </span>
+      <span className="text-base leading-none">{g.icon}</span>
+      <span className="text-[9px] font-bold text-gray-400 mt-0.5">{g.count}</span>
     </button>
   )
 
-  const renderSectionHeader = (label, tint) => (
-    <div className={`px-3 pt-2.5 pb-1.5 text-[9px] font-extrabold uppercase tracking-[0.15em] border-t border-gray-100 mt-1 ${tint}`}>
-      {label}
+  const renderSectionHeader = (label, tint, count) => (
+    <div className={`px-2.5 pt-2.5 pb-1.5 text-[10px] font-extrabold uppercase tracking-[0.15em] border-t border-gray-100 mt-1 flex items-center justify-between ${tint}`}>
+      <span>{label}</span>
+      {count != null && <span className="text-[10px] font-bold opacity-70">{count}</span>}
     </div>
   )
 
@@ -80,26 +116,11 @@ export function MenuBrowser({
     return !v
   })
 
-  const renderCatButtonCollapsed = (cat) => (
-    <button
-      key={cat.id}
-      onClick={() => onCategoryChange(cat.id)}
-      title={cat.name}
-      className={`w-full flex flex-col items-center py-1.5 border-l-4 transition-colors ${
-        activeCat === cat.id
-          ? 'bg-amber-50 border-amber-500'
-          : 'border-transparent hover:bg-gray-50'
-      }`}
-    >
-      <span className="text-sm leading-none">{cat.icon || cat.name?.[0] || '·'}</span>
-      <span className="text-[8px] font-bold text-gray-400 mt-0.5">{categoryCounts[cat.id] || 0}</span>
-    </button>
-  )
 
   return (
     <div className="flex-1 flex overflow-hidden min-w-0">
       {/* CATEGORY RAIL — fixed left column, independent scroll; collapses to icon strip */}
-      <div className={`${railCollapsed ? 'w-[44px]' : 'w-[170px]'} flex-shrink-0 bg-white border-r border-gray-200 overflow-y-auto py-2 transition-all`}>
+      <div className={`${railCollapsed ? 'w-[44px]' : 'w-[160px]'} flex-shrink-0 bg-white border-r border-gray-200 overflow-y-auto py-2 transition-all`}>
         {railCollapsed ? (
           <>
             <button onClick={toggleRail} title="Expand categories" className="w-full py-1.5 flex justify-center text-gray-400 hover:text-amber-600">
@@ -115,14 +136,14 @@ export function MenuBrowser({
               <Grid3X3 className="w-4 h-4 text-gray-600" />
               <span className="text-[8px] font-bold text-gray-400 mt-0.5">{allMenuItems.filter(i => i.is_available).length}</span>
             </button>
-            {barCats.length > 0 && <div className="border-t border-amber-100 my-1" />}
-            {barCats.map(renderCatButtonCollapsed)}
-            {foodCats.length > 0 && <div className="border-t border-emerald-100 my-1" />}
-            {foodCats.map(renderCatButtonCollapsed)}
+            {foodGroups.length > 0 && <div className="border-t border-emerald-100 my-1" />}
+            {foodGroups.map(renderGroupButtonCollapsed)}
+            {barGroups.length > 0 && <div className="border-t border-amber-100 my-1" />}
+            {barGroups.map(renderGroupButtonCollapsed)}
           </>
         ) : (
           <>
-            <div className="flex items-center justify-between px-3 pb-1">
+            <div className="flex items-center justify-between px-2.5 pb-1">
               <span className="text-[9px] font-extrabold uppercase tracking-[0.15em] text-gray-400">Categories</span>
               <button onClick={toggleRail} title="Collapse categories" className="text-gray-400 hover:text-amber-600">
                 <PanelLeftClose className="w-4 h-4" />
@@ -130,21 +151,21 @@ export function MenuBrowser({
             </div>
             <button
               onClick={() => onCategoryChange('all')}
-              className={`w-full flex items-center justify-between px-3 py-2 text-left text-[13px] transition-colors border-l-4 ${
+              className={`w-[calc(100%-8px)] mx-1 flex items-center justify-between px-2.5 py-2.5 text-left text-[13.5px] rounded-lg transition-all ${
                 activeCat === 'all'
-                  ? 'bg-amber-50 border-amber-500 font-bold text-gray-900'
-                  : 'border-transparent font-semibold text-gray-600 hover:bg-gray-50'
+                  ? 'bg-amber-500 text-white font-bold shadow-sm shadow-amber-200'
+                  : 'font-semibold text-gray-600 hover:bg-gray-100'
               }`}
             >
               <span className="truncate">All</span>
-              <span className="text-[10px] font-semibold text-gray-400 flex-shrink-0 ml-1">
+              <span className={`text-[11px] font-bold flex-shrink-0 ml-1 ${activeCat === 'all' ? 'text-amber-100' : 'text-gray-400'}`}>
                 {allMenuItems.filter(i => i.is_available).length}
               </span>
             </button>
-            {barCats.length > 0 && renderSectionHeader('🥃 Bar', 'text-amber-600 bg-amber-50/60')}
-            {barCats.map(renderCatButton)}
-            {foodCats.length > 0 && renderSectionHeader('🍽️ Kitchen', 'text-emerald-600 bg-emerald-50/60')}
-            {foodCats.map(renderCatButton)}
+            {foodGroups.length > 0 && renderSectionHeader('🍽️ Food', 'text-emerald-600 bg-emerald-50/60', foodGroups.reduce((s, g) => s + g.count, 0))}
+            {foodGroups.map(renderGroupButton)}
+            {barGroups.length > 0 && renderSectionHeader('🥃 Bar', 'text-amber-600 bg-amber-50/60', barGroups.reduce((s, g) => s + g.count, 0))}
+            {barGroups.map(renderGroupButton)}
           </>
         )}
       </div>
@@ -152,16 +173,16 @@ export function MenuBrowser({
       {/* CENTER — search + menu */}
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
       {/* Search bar */}
-      <div className="p-2 bg-white border-b border-gray-200">
+      <div className="p-1.5 bg-white border-b border-gray-200">
         <div className="relative">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             ref={searchInputRef}
-            className="w-full pl-10 pr-10 py-2 text-sm font-medium bg-gray-50 border border-gray-200 rounded-lg focus:border-amber-500 outline-none"
+            className="w-full pl-10 pr-10 py-1.5 text-sm font-medium bg-gray-50 border border-gray-200 rounded-lg focus:border-amber-500 outline-none"
             placeholder={searchPlaceholder}
             value={search}
             onChange={e => onSearchChange(e.target.value)}
-            style={{ height: '38px', fontSize: '14px' }}
+            style={{ height: '34px', fontSize: '14px' }}
           />
           {search && (
             <button onClick={() => onSearchChange('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
@@ -171,7 +192,7 @@ export function MenuBrowser({
         </div>
         {/* Barcode scanner indicator */}
         {scannerActive && (
-          <div className="mt-2 flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+          <div className="mt-1.5 flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
             <div className="w-2 h-2 bg-amber-500 rounded-full animate-pulse" />
             <span className="text-xs font-semibold text-amber-700">Barcode scanner active</span>
           </div>
@@ -179,18 +200,15 @@ export function MenuBrowser({
       </div>
 
       {isLiquorCategoryActive && (
-        <div className="px-3 py-3 bg-gradient-to-r from-amber-50 via-orange-50 to-rose-50 border-b border-gray-200">
-          <div className="flex items-center justify-between mb-2">
-            <div>
-              <div className="text-[11px] font-black uppercase tracking-[0.18em] text-gray-500">Liquor families</div>
-              <div className="text-[12px] text-gray-600">Pick whisky, rum, beer, or another family first</div>
-            </div>
+        <div className="px-3 py-2 bg-gradient-to-r from-amber-50 via-orange-50 to-rose-50 border-b border-gray-200">
+          <div className="mb-1.5 text-[11px] font-black uppercase tracking-[0.18em] text-gray-500">
+            Liquor families <span className="normal-case tracking-normal font-semibold text-gray-400">— pick a family first</span>
           </div>
           <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollBehavior: 'smooth', WebkitOverflowScrolling: 'touch' }}>
             <button
               onClick={() => onLiquorFamilyChange('all')}
-              className={`px-3 py-2 rounded-full text-[11px] font-bold whitespace-nowrap border transition-all ${activeLiquorFamily === 'all' ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-600 border-gray-200'}`}
-              style={{ minHeight: '32px' }}
+              className={`px-3 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap border transition-all ${activeLiquorFamily === 'all' ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-600 border-gray-200'}`}
+              style={{ minHeight: '28px' }}
             >
               All ({Object.values(liquorFamilyCounts).reduce((sum, count) => sum + count, 0)})
             </button>
@@ -201,8 +219,8 @@ export function MenuBrowser({
                 <button
                   key={family}
                   onClick={() => onLiquorFamilyChange(family)}
-                  className={`px-3 py-2 rounded-full text-[11px] font-bold whitespace-nowrap border transition-all ${activeLiquorFamily === family ? 'bg-gray-900 text-white border-gray-900' : `${meta.chip}`}`}
-                  style={{ minHeight: '32px' }}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap border transition-all ${activeLiquorFamily === family ? 'bg-gray-900 text-white border-gray-900' : `${meta.chip}`}`}
+                  style={{ minHeight: '28px' }}
                 >
                   {family} ({liquorFamilyCounts[family] || 0})
                 </button>
@@ -236,7 +254,7 @@ export function MenuBrowser({
           ) : (
             <EmptyState
               icon={Grid3X3}
-              title={`No items in ${categories.find(c => c.id === activeCat)?.name || 'this category'} yet`}
+              title={`No items in ${categories.find(c => c.id === activeCat)?.name || [...FOOD_GROUP_DEFS, ...BAR_GROUP_DEFS].find(g => `grp:${g.key}` === activeCat)?.label || 'this category'} yet`}
               description="Go to Menu Items screen to add items"
               action={() => navigate('/menu')}
               actionLabel="Add Menu Items"
@@ -277,7 +295,7 @@ export function MenuBrowser({
                     <div className="flex-1 min-w-0">
                       <div className="text-[13px] font-bold text-gray-900 truncate">
                         {item.name}
-                        {item.peg_size_ml && <span className="ml-1.5 text-[10px] font-semibold text-gray-500">{item.peg_size_ml}ml</span>}
+                        {item.peg_size_ml && !String(item.name).toLowerCase().includes(`${item.peg_size_ml}ml`) && <span className="ml-1.5 text-[10px] font-semibold text-gray-500">{item.peg_size_ml}ml</span>}
                       </div>
                       <div className="text-[10px] text-gray-500 truncate">{item.category_name}</div>
                     </div>
@@ -298,53 +316,85 @@ export function MenuBrowser({
                 )
               })}
             </div>
-          ) : groupedLiquorByFamily ? (
-            <div className="space-y-4">
-              {LIQUOR_FAMILY_ORDER.map(family => {
-                const familyGroups = groupedLiquorByFamily[family]
-                if (!familyGroups) return null
-                const familyMeta = LIQUOR_FAMILY_META[family] || LIQUOR_FAMILY_META.Other
-                const brands = Object.entries(familyGroups).sort((a, b) => a[0].localeCompare(b[0]))
+          ) : brandGroups ? (
+            // Liquor browse — one tile per brand. Multi-size brands open
+            // the variation popup; single-size adds straight to cart.
+            <div
+              key={`brands-${activeCat}`}
+              data-menu-grid
+              className="menu-grid-fade"
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: '6px' }}
+            >
+              {brandGroups.map((g, idx) => {
+                const single = g.items.length === 1 ? g.items[0] : null
+                const qtyInCart = g.items.reduce((s, i) =>
+                  s + (localCart.find(c => c.menu_item_id === i.id)?.quantity || 0), 0)
+                const noPrice = g.minPrice <= 0
+                const noStock = g.items.every(i => preparableMap[i.id] === 0)
+                // noPrice = hard block. noStock = warning only — sale allowed.
+                const disabled = noPrice
+                const highlighted = idx === highlightedIdx
                 return (
-                  <div key={family} className="rounded-2xl border border-gray-200 bg-white p-3 shadow-sm">
-                    <div className="flex items-center justify-between mb-3">
-                      <div>
-                        <div className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-[0.12em] border ${familyMeta.chip}`}>{family}</div>
-                        <div className="text-[11px] text-gray-500 mt-1">{familyGroups ? Object.values(familyGroups).reduce((sum, items) => sum + items.length, 0) : 0} size options</div>
+                  <div
+                    key={g.key}
+                    data-item-idx={idx}
+                    onClick={() => {
+                      if (disabled) return
+                      if (single) onAddToCart(single)
+                      else onOpenVariation?.({ brandName: g.label, items: g.items, bottles: g.bottles })
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      // Right-click → PosScreen shows a small menu:
+                      // "Override price (this bill)" (singles) + "Edit sizes & pegs".
+                      onBrandRightClick?.(g, single, e.clientX, e.clientY)
+                    }}
+                    className={`bg-white border rounded-lg p-1.5 text-left transition-all group relative h-16 flex flex-col ${
+                      disabled
+                        ? 'opacity-50 cursor-not-allowed border-gray-200'
+                        : `cursor-pointer hover:border-amber-300 border-l-4 border-l-purple-300 border-gray-200 ${noStock ? 'opacity-60' : ''}`
+                    } ${highlighted ? 'ring-2 ring-amber-500 border-amber-500' : ''}`}
+                  >
+                    {qtyInCart > 0 && (
+                      <div className="absolute top-1 right-1 w-6 h-6 bg-red-500 rounded-full flex items-center justify-center text-xs font-bold text-white">
+                        {qtyInCart}
                       </div>
+                    )}
+                    {(noPrice || noStock) && (
+                      <div className={`h-[13px] mb-0.5 flex items-center justify-center rounded text-[8px] font-extrabold tracking-wide text-white ${qtyInCart > 0 ? 'pr-8' : ''} ${noPrice ? 'bg-gray-700' : 'bg-red-600'}`}>
+                        {noPrice ? 'NO PRICE' : 'NO STOCK'}
+                      </div>
+                    )}
+                    <div className={`font-bold text-gray-900 leading-tight text-[12px] ${qtyInCart > 0 ? 'pr-8' : ''} ${(noPrice || noStock) ? 'line-clamp-1' : 'line-clamp-2'}`} title={single ? single.name : g.label}>
+                      {g.label}
                     </div>
-                    <div className="space-y-2">
-                      {brands.map(([brandName, items]) => {
-                        const sortedItems = [...items].sort((a, b) => (a.peg_size_ml || 0) - (b.peg_size_ml || 0))
-                        const inOrderCount = sortedItems.reduce((s, it) => {
-                          const ci = localCart.find(i => i.menu_item_id === it.id)
-                          return s + (ci?.quantity || 0)
-                        }, 0)
-                        const minPrice = Math.min(...sortedItems.map(i => i.price))
-                        return (
-                          <button
-                            key={brandName}
-                            onClick={() => onOpenVariation({ brandName, family, items: sortedItems })}
-                            className="w-full text-left bg-gray-50 hover:bg-amber-50 border border-gray-200 hover:border-amber-300 rounded-xl px-3 py-2.5 transition-all flex items-center justify-between"
-                          >
-                            <div className="min-w-0">
-                              <div className="font-bold text-gray-900 truncate" style={{ fontSize: '13px' }}>{brandName}</div>
-                              <div className="text-[10px] text-gray-500 mt-0.5">
-                                {sortedItems.length} size{sortedItems.length !== 1 ? 's' : ''} · from {fmtPrice(minPrice, currency)}
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2 flex-shrink-0">
-                              {inOrderCount > 0 && (
-                                <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[10px] font-bold text-white">
-                                  {inOrderCount}
-                                </span>
-                              )}
-                              <Plus className="w-4 h-4 text-gray-400" />
-                            </div>
-                          </button>
-                        )
-                      })}
+                    <div className="mt-auto flex items-center gap-1 pr-7 overflow-hidden">
+                      {single ? (
+                        <>
+                          {single.peg_size_ml && !g.label.endsWith(`${single.peg_size_ml}ml`) && (
+                            <span className="px-1.5 py-0.5 rounded border border-gray-300 bg-white text-gray-800 text-[10px] font-extrabold leading-none flex-shrink-0">{single.peg_size_ml}ml</span>
+                          )}
+                          {preparableMap[single.id] != null && (
+                            <span className="text-[8.5px] font-bold text-gray-400 truncate">{preparableMap[single.id]} left</span>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          {(g.sizes || []).slice(0, 4).map(s => (
+                            <span key={s} className="px-1.5 py-0.5 rounded border border-gray-300 bg-white text-gray-800 text-[10px] font-extrabold leading-none flex-shrink-0">{s}</span>
+                          ))}
+                          {(g.sizes || []).length > 4 && (
+                            <span className="text-[9px] font-bold text-gray-400 flex-shrink-0">+{g.sizes.length - 4}</span>
+                          )}
+                          {(g.sizes || []).length > 0 && <span className="text-[8px] font-bold text-gray-400 flex-shrink-0">ml</span>}
+                        </>
+                      )}
                     </div>
+                    {!noPrice && (
+                      <button className={`absolute bottom-1 right-1 bg-amber-500 rounded-full flex items-center justify-center text-white hover:bg-amber-600 transition-colors ${single && pulsedItem === single.id ? 'btn-pulse-active' : ''}`} style={{ width: '26px', height: '26px', minWidth: '26px', minHeight: '26px' }}>
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 )
               })}
@@ -356,7 +406,7 @@ export function MenuBrowser({
               key={`${activeCat}-${search ? 'search' : 'browse'}`}
               data-menu-grid
               className="menu-grid-fade"
-              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(105px, 1fr))', gap: '6px' }}
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: '6px' }}
             >
               {displayedItems.map((item, idx) => {
                 const inOrder = localCart.find(i => i.menu_item_id === item.id)
@@ -373,37 +423,30 @@ export function MenuBrowser({
                     data-item-idx={idx}
                     onClick={() => !disabled && onAddToCart(item)}
                     onContextMenu={(e) => { e.preventDefault(); onItemRightClick?.(item, e.clientX, e.clientY) }}
-                    className={`bg-white border rounded-lg p-1.5 text-left transition-all group relative ${
+                    className={`bg-white border rounded-lg p-1.5 text-left transition-all group relative h-16 flex flex-col ${
                       disabled
                         ? 'opacity-50 cursor-not-allowed border-gray-200'
-                        : `cursor-pointer hover:shadow-md hover:-translate-y-0.5 ${inOrder ? 'border-l-4 border-l-emerald-500 border-gray-200' : item.is_liquor ? 'border-l-4 border-l-purple-300 border-gray-200 hover:border-amber-300' : 'border-gray-200 hover:border-amber-300'} ${noStock ? 'opacity-60' : ''}`
-                    } ${highlighted ? 'ring-2 ring-amber-500 border-amber-500 shadow-md' : ''}`}
+                        : `cursor-pointer hover:border-amber-300 ${inOrder ? 'border-l-4 border-l-emerald-500 hover:border-l-emerald-500 border-gray-200' : item.is_liquor ? 'border-l-4 border-l-purple-300 border-gray-200' : 'border-gray-200'} ${noStock ? 'opacity-60' : ''}`
+                    } ${highlighted ? 'ring-2 ring-amber-500 border-amber-500' : ''}`}
                   >
                     {inOrder && (
-                      <div className="absolute -top-2 -right-2 w-6 h-6 bg-red-500 rounded-full flex items-center justify-center text-xs font-bold text-white">
+                      <div className="absolute top-1 right-1 w-6 h-6 bg-red-500 rounded-full flex items-center justify-center text-xs font-bold text-white">
                         {inOrder.quantity}
                       </div>
                     )}
-                    {noPrice && (
-                      <div className="absolute top-2 right-2 bg-gray-700 text-white rounded px-1.5 py-0.5 text-[9px] font-extrabold tracking-wide">
-                        NO PRICE
+                    {(noPrice || noStock) && (
+                      <div className={`h-[13px] mb-0.5 flex items-center justify-center rounded text-[8px] font-extrabold tracking-wide text-white ${inOrder ? 'pr-7' : ''} ${noPrice ? 'bg-gray-700' : 'bg-red-600'}`}>
+                        {noPrice ? 'NO PRICE' : 'NO STOCK'}
                       </div>
                     )}
-                    {noStock && !noPrice && (
-                      <div className="absolute top-2 right-2 bg-red-600 text-white rounded px-1.5 py-0.5 text-[9px] font-extrabold tracking-wide">
-                        NO STOCK
-                      </div>
-                    )}
-                    <div className="font-bold text-gray-900 leading-tight mb-0.5 line-clamp-2" style={{ fontSize: '11.5px' }}>{item.name}</div>
+                    <div className={`font-bold text-gray-900 leading-tight text-[11px] ${inOrder ? 'pr-7' : ''} ${(noPrice || noStock) ? 'line-clamp-1' : 'line-clamp-2'}`} title={item.name}>
+                      {item.name}
+                      {item.peg_size_ml && !String(item.name).toLowerCase().includes(`${item.peg_size_ml}ml`) && <span className="ml-1 text-[9.5px] font-semibold text-gray-500">{item.peg_size_ml}ml</span>}
+                    </div>
                     {search && (
-                      <div className="text-[10px] text-gray-500 mb-1">{item.category_name}</div>
+                      <div className="text-[9.5px] text-gray-500 truncate">{item.category_name}</div>
                     )}
-                    {item.peg_size_ml && (
-                      <span style={{ fontSize: '10px', color: '#6b7280', fontWeight: '600' }}>
-                        {item.peg_size_ml}ml
-                      </span>
-                    )}
-                    <div className={`text-[12.5px] font-extrabold ${noPrice ? 'text-gray-400' : 'text-amber-600'}`}>{fmtPrice(item.price, currency)}</div>
+                    <div className={`mt-auto pr-7 text-[12.5px] font-extrabold ${noPrice ? 'text-gray-400' : 'text-amber-600'}`}>{fmtPrice(item.price, currency)}</div>
                     {!noPrice && (
                       <button className={`absolute bottom-1 right-1 bg-amber-500 rounded-full flex items-center justify-center text-white hover:bg-amber-600 transition-colors ${pulsedItem === item.id ? 'btn-pulse-active' : ''}`} style={{ width: '26px', height: '26px', minWidth: '26px', minHeight: '26px' }}>
                         <Plus className="w-3.5 h-3.5" />

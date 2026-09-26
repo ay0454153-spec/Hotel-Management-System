@@ -501,8 +501,8 @@ describe('Phase 3 Commercial Domain', () => {
     });
   });
 
-  describe('O. insufficient stock propagates failure', () => {
-    it('throws when counter stock is insufficient', () => {
+  describe('O. insufficient stock is non-blocking', () => {
+    it('consumption completes and counter stock goes negative', () => {
       const db = freshDb();
       db.run('UPDATE inventory_items SET store_stock=100, counter_stock=0.01, current_stock=100.01 WHERE id=1');
       const snapshotService = new BillItemSnapshotService(db);
@@ -525,7 +525,12 @@ describe('Phase 3 Commercial Domain', () => {
         pegSizeMl: 60,
         bottleSizeMl: 750
       });
-      expect(() => consumptionService.consumeForBillItem(snapId)).toThrow();
+      // Non-blocking contract: a shortfall is logged, never blocks the sale.
+      const r = consumptionService.consumeForBillItem(snapId);
+      expect(r.via).toBe('counter');
+      expect(r.consumedQuantity).toBeCloseTo(0.08, 5);
+      const item = one(db, 'SELECT counter_stock FROM inventory_items WHERE id=1');
+      expect(item.counter_stock).toBeCloseTo(-0.07, 5);
     });
   });
 
@@ -619,10 +624,14 @@ describe('Phase 3 Commercial Domain', () => {
         unitPrice: 50,
         lineTotal: 100
       });
-      expect(() => consumptionService.consumeForBillItem(snapId)).toThrow();
+      // Food item deducts store_stock; current_stock is re-synced to
+      // store+counter (the stale 999 is repaired, never read).
+      const r = consumptionService.consumeForBillItem(snapId);
+      expect(r.via).toBe('store');
       const item = one(db, 'SELECT store_stock, counter_stock, current_stock FROM inventory_items WHERE id=2');
+      expect(item.store_stock).toBe(8);
       expect(item.counter_stock).toBe(1);
-      expect(item.current_stock).toBe(999);
+      expect(item.current_stock).toBe(9);
     });
   });
 
@@ -720,19 +729,20 @@ describe('Phase 3 Commercial Domain', () => {
   });
 
   describe('transaction failure atomicity', () => {
-    it('bill creation rolls back on stock failure', () => {
+    it('stock shortfall does not roll back the bill (non-blocking consumption)', () => {
       const db = freshDb();
       db.run('UPDATE inventory_items SET store_stock=100, counter_stock=0.001, current_stock=100.001 WHERE id=1');
       const billingTx = new BillingTransactionService(db);
       const id = setupOrder(db);
       const menuItemId = setupMenuItemLiquor(db, 1, 60);
       const orderItemId = setupOrderItem(db, id, menuItemId, 'Liquor', 1, 100);
-      const preSeq = one(db, 'SELECT next_number FROM bill_sequences WHERE prefix=?', ['B-']);
       const preBills = one(db, 'SELECT COUNT(*) as c FROM bills').c;
       const preItems = one(db, 'SELECT COUNT(*) as c FROM bill_items').c;
       const preMove = one(db, 'SELECT COALESCE(MAX(id),0) as m FROM stock_movements').m;
 
-      expect(() => billingTx.createBillFromOrder({
+      // Consumption is deliberately non-blocking: the bill completes and the
+      // counter goes negative rather than rolling back the sale.
+      const res = billingTx.createBillFromOrder({
         orderId: id,
         idempotencyKey: 'tx-fail-1',
         billItems: [{
@@ -746,17 +756,18 @@ describe('Phase 3 Commercial Domain', () => {
           pegSizeMl: 60,
           bottleSizeMl: 750
         }]
-      })).toThrow();
+      });
 
+      expect(res.billId).toBeTruthy();
       const postBills = one(db, 'SELECT COUNT(*) as c FROM bills').c;
       const postItems = one(db, 'SELECT COUNT(*) as c FROM bill_items').c;
-      const postSeq = one(db, 'SELECT next_number FROM bill_sequences WHERE prefix=?', ['B-']);
       const postMove = one(db, 'SELECT COALESCE(MAX(id),0) as m FROM stock_movements').m;
 
-      expect(postBills).toBe(preBills);
-      expect(postItems).toBe(preItems);
-      expect(postSeq.next_number).toBe(preSeq.next_number);
-      expect(postMove).toBe(preMove);
+      expect(postBills).toBe(preBills + 1);
+      expect(postItems).toBe(preItems + 1);
+      expect(postMove).toBeGreaterThan(preMove);
+      const item = one(db, 'SELECT counter_stock FROM inventory_items WHERE id=1');
+      expect(item.counter_stock).toBeCloseTo(-0.079, 5);
     });
   });
 

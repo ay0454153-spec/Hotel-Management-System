@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { useLocation } from 'react-router-dom'
-import { ChefHat, Wine, RefreshCw, Clock, History, CheckCircle, Armchair, Bike, ShoppingBag, UtensilsCrossed, User, Printer, X } from 'lucide-react'
+import { ChefHat, Wine, RefreshCw, Clock, History, CheckCircle, Armchair, Bike, ShoppingBag, UtensilsCrossed, User, Printer, X, Eye } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { Modal } from '../components/Modal'
@@ -318,7 +318,7 @@ export function ServiceBoard() {
   ]
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
+    <div className="flex flex-col h-full overflow-hidden bg-slate-100">
       <TopBar
         title="Service Board"
         subtitle="Live kitchen & bar orders + bill history"
@@ -352,7 +352,8 @@ export function ServiceBoard() {
 
       {/* History filters */}
       {tab === 'history' && (
-        <div className="px-6 py-3 bg-white border-b border-gray-200 space-y-2">
+        <div className="px-6 pb-3">
+        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm px-4 py-3 space-y-2">
           {/* Quick-range chips + custom date range */}
           <div className="flex items-center gap-2 flex-wrap">
             <FilterChips
@@ -424,24 +425,27 @@ export function ServiceBoard() {
             />
           </div>
         </div>
+        </div>
       )}
 
-      {/* History summary bar */}
+      {/* History summary strip — sits inside the table card look */}
       {tab === 'history' && (
-        <div className="flex items-center justify-between px-4 py-2.5 bg-gray-50 border-b border-gray-200">
-          <div className="text-[13px] font-bold text-gray-700">
-            {filteredHistory.length} {filteredHistory.length === 1 ? 'bill' : 'bills'}{payFilter !== 'all' ? ` (${payFilter.toUpperCase()})` : ''}
-          </div>
-          <div className="flex items-center gap-3">
-            <ExportMenu doc={historyDoc} dateTag={dateFrom === dateTo ? dateFrom : `${dateFrom}_to_${dateTo}`} />
-            <div className="text-base font-extrabold text-gray-900 tabular-nums">
-              {fmtPrice(filteredHistory.reduce((s, b) => s + Number(b.grand_total), 0))}
+        <div className="px-6 pb-3">
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm flex items-center justify-between px-4 py-2.5">
+            <div className="text-[13px] font-extrabold text-gray-700">
+              {filteredHistory.length} {filteredHistory.length === 1 ? 'bill' : 'bills'}{payFilter !== 'all' ? ` (${payFilter.toUpperCase()})` : ''}
+            </div>
+            <div className="flex items-center gap-3">
+              <ExportMenu doc={historyDoc} dateTag={dateFrom === dateTo ? dateFrom : `${dateFrom}_to_${dateTo}`} />
+              <div className="text-base font-extrabold text-gray-900 tabular-nums">
+                {fmtPrice(filteredHistory.reduce((s, b) => s + Number(b.grand_total), 0))}
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="flex-1 overflow-y-auto px-6 pb-6">
         {loading ? (
           <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
         ) : tab === 'kitchen' ? (
@@ -472,78 +476,87 @@ export function ServiceBoard() {
               </div>
             </div>
           ) : (
-            <div className="space-y-4">
-              {groupedHistory.map(([day, bills]) => (
-                <div key={day}>
-                  {multiDay && (
-                    <div className="flex items-center justify-between px-1 py-1.5 mb-2 border-b-2 border-gray-200">
-                      <span className="text-[13px] font-extrabold text-gray-700">{day}</span>
-                      <span className="text-xs font-bold text-gray-500 tabular-nums">
-                        {bills.length} bills · {fmtPrice(bills.reduce((s, b) => s + Number(b.grand_total), 0))}
-                      </span>
-                    </div>
-                  )}
-                  <div className="space-y-4">
-                    {bills.map(bill => (
-                      <div key={bill.id} className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm hover:shadow-md transition-shadow">
-                        <div className="flex items-start justify-between mb-2">
-                          <div>
-                            <div className="text-[15px] font-extrabold text-gray-900 tracking-tight">{bill.bill_number}</div>
-                            <div className="text-xs text-gray-500 mt-0.5 flex items-center gap-1.5">
-                              <span>{orderLabel(bill)}</span>
-                              {bill.floor_name && <><span>·</span><span>{bill.floor_name}</span></>}
-                            </div>
-                            {bill.khata_customer_name && (
-                              <div className="text-xs font-semibold text-orange-700 mt-0.5 flex items-center gap-1">
-                                <User className="w-3.5 h-3.5" />
-                                {bill.khata_customer_name}
-                                {bill.khata_status === 'pending' && <span className="bg-red-100 text-red-600 text-[9px] font-extrabold px-1.5 py-0.5 rounded ml-1">UNPAID</span>}
-                                {bill.khata_status === 'collected' && <span className="bg-emerald-100 text-emerald-700 text-[9px] font-extrabold px-1.5 py-0.5 rounded ml-1">COLLECTED</span>}
-                              </div>
-                            )}
-                          </div>
-                          <div className="text-right">
-                            <div className="text-lg font-extrabold text-gray-900 tabular-nums">{fmtPrice(bill.grand_total)}</div>
-                            <div className="mt-1"><PaymentBadge method={bill.payment_method} khataStatus={bill.khata_status} customerName={bill.khata_customer_name} /></div>
-                          </div>
-                        </div>
-                        <div className="border-t border-gray-100 pt-3">
-                          <div className="space-y-1">
-                            {bill.items?.map((item, i) => (
-                              <div key={i} className="flex items-center justify-between py-0.5 text-[13px] text-gray-700">
-                                <span className="flex items-center gap-1.5">
-                                  {item._kind === 'liquor'
-                                    ? <Wine className="w-3.5 h-3.5 text-gray-400" />
-                                    : <UtensilsCrossed className="w-3.5 h-3.5 text-gray-400" />}
-                                  {item.item_name}
-                                  {item.peg_size_ml && <span className="text-[10px] text-gray-500 ml-0.5 bg-gray-100 px-1 py-0.5 rounded">{item.peg_size_ml}ml</span>}
-                                </span>
-                                <span className="font-bold text-gray-500 text-xs">×{item.quantity}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between text-xs text-gray-500 mt-3">
-                          <span className="flex items-center gap-1">
-                            <Clock className="w-3 h-3" />
-                            {bill.paid_at ? formatDistanceToNow(parseISO(bill.paid_at), { addSuffix: true }) : '—'}
-                          </span>
-                          <div className="flex gap-1.5">
-                            <button
-                              onClick={() => openBillDetails(bill.id)}
-                              className="px-3 py-1 rounded-lg border border-gray-200 bg-white text-gray-700 text-[11px] font-bold hover:border-amber-300 hover:text-amber-700 transition-colors"
-                            >View</button>
-                            <button
-                              onClick={() => reprint(bill.id)}
-                              className="px-3 py-1 rounded-lg border border-gray-200 bg-gray-50 text-gray-700 text-[11px] font-bold hover:border-amber-300 hover:text-amber-700 transition-colors inline-flex items-center gap-1"
-                            ><Printer className="w-3 h-3" /> Reprint</button>
-                          </div>
-                        </div>
-                      </div>
+            <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+              <table className="w-full">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-gray-200">
+                    {['Time','Bill #','Source','Customer','Items','Payment','Total',''].map(h => (
+                      <th key={h || 'actions'} className={`text-left px-4 py-2.5 text-[11px] font-extrabold text-gray-600 uppercase tracking-wider sticky top-0 bg-slate-50 z-10 ${h === 'Total' ? 'text-right' : ''}`}>{h}</th>
                     ))}
-                  </div>
-                </div>
-              ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {groupedHistory.map(([day, bills]) => (
+                    <React.Fragment key={day}>
+                      {multiDay && (
+                        <tr className="bg-slate-100/80">
+                          <td colSpan={8} className="px-4 py-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[11px] font-extrabold text-gray-700 uppercase tracking-wide">{day}</span>
+                              <span className="text-[11px] font-bold text-gray-500 tabular-nums">
+                                {bills.length} bills · {fmtPrice(bills.reduce((s, b) => s + Number(b.grand_total), 0))}
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      {bills.map(bill => {
+                        const items = bill.items || []
+                        const first = items[0]
+                        return (
+                          <tr key={bill.id}
+                            onClick={() => openBillDetails(bill.id)}
+                            title="Click to view bill"
+                            className={`border-b border-gray-100 cursor-pointer transition-colors hover:bg-amber-50/60 ${bill.khata_status === 'pending' ? 'bg-red-50/50 hover:bg-red-50' : ''}`}
+                          >
+                            <td className={`px-4 py-2.5 text-xs font-semibold text-gray-500 tabular-nums border-l-4 ${bill.khata_status === 'pending' ? 'border-red-400' : 'border-transparent'}`}>
+                              {bill.paid_at ? String(bill.paid_at).slice(11, 16) : '—'}
+                            </td>
+                            <td className="px-4 py-2.5 text-[13px] font-extrabold text-gray-900">{bill.bill_number}</td>
+                            <td className="px-4 py-2.5 text-xs text-gray-600 whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1.5">
+                                {orderLabel(bill)}
+                                {bill.floor_name && <span className="text-gray-400">· {bill.floor_name}</span>}
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5 text-xs whitespace-nowrap">
+                              {bill.khata_customer_name ? (
+                                <span className="inline-flex items-center gap-1.5 font-semibold text-orange-700">
+                                  <User className="w-3 h-3" />{bill.khata_customer_name}
+                                  {bill.khata_status === 'pending' && <span className="bg-red-100 text-red-600 text-[9px] font-extrabold px-1.5 py-0.5 rounded">UNPAID</span>}
+                                  {bill.khata_status === 'collected' && <span className="bg-emerald-100 text-emerald-700 text-[9px] font-extrabold px-1.5 py-0.5 rounded">COLLECTED</span>}
+                                </span>
+                              ) : <span className="text-gray-300">—</span>}
+                            </td>
+                            <td className="px-4 py-2.5 text-xs text-gray-600 max-w-[240px]">
+                              <div className="truncate">
+                                <span className="font-bold text-gray-700">{items.length} item{items.length !== 1 ? 's' : ''}</span>
+                                {first && <span className="text-gray-400"> · {first.item_name} ×{first.quantity}{items.length > 1 ? `, +${items.length - 1}` : ''}</span>}
+                              </div>
+                            </td>
+                            <td className="px-4 py-2.5"><PaymentBadge method={bill.payment_method} khataStatus={bill.khata_status} customerName={bill.khata_customer_name} /></td>
+                            <td className="px-4 py-2.5 text-right text-[13px] font-extrabold text-gray-900 tabular-nums">{fmtPrice(bill.grand_total)}</td>
+                            <td className="px-4 py-2.5">
+                              <div className="flex items-center gap-1 justify-end">
+                                <button
+                                  onClick={(e) => { e.stopPropagation(); openBillDetails(bill.id) }}
+                                  title="View bill"
+                                  className="w-7 h-7 rounded-lg flex items-center justify-center bg-slate-100 text-slate-600 hover:bg-amber-500 hover:text-white transition-colors"
+                                ><Eye className="w-3.5 h-3.5" /></button>
+                                <button
+                                  onClick={(e) => { e.stopPropagation(); reprint(bill.id) }}
+                                  title="Reprint bill"
+                                  className="w-7 h-7 rounded-lg flex items-center justify-center bg-slate-100 text-slate-600 hover:bg-amber-500 hover:text-white transition-colors"
+                                ><Printer className="w-3.5 h-3.5" /></button>
+                              </div>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </React.Fragment>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )
         )}

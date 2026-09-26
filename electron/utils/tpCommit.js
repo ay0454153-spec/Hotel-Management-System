@@ -149,6 +149,15 @@ function commitTpPurchases(db, payload) {
         } else {
           itemId = l.inventory_item_id || l.match?.id || null;
         }
+        // TP stock is excise liquor by definition — a matched item that
+        // isn't liquor-flagged would move stock the excise dataset never
+        // sees (it filters is_liquor=1). Flag it, never unset.
+        if (itemId) {
+          db.run(
+            'UPDATE inventory_items SET is_liquor=1 WHERE id=? AND (is_liquor IS NULL OR is_liquor=0)',
+            [itemId]
+          );
+        }
         // Backfill SCM item code onto the matched/operator-picked item —
         // conditional UPDATE never overwrites an existing code.
         if (itemId && l.scm_item_code) {

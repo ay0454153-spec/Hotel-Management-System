@@ -1,16 +1,16 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
-import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight, ArrowLeft, History, Search } from 'lucide-react'
+import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight, ArrowLeft, History, Search, Store, IndianRupee } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
-import { Button, IconButton } from '../components/shared/Button'
+import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
 import { Modal, ConfirmDialog } from '../components/Modal'
 import { Input, Select } from '../components/shared/Input'
-import { Badge } from '../components/shared/Badge'
 import { useToast } from '../components/Toast'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
 import { ExportMenu } from '../components/reports/ExportMenu'
+import { BottleStockInput, splitBottleStock, joinBottleStock } from '../components/BottleStockInput'
 import { reportDoc } from '../utils/reportDoc'
 import { format } from 'date-fns'
 
@@ -23,11 +23,12 @@ function healthText(item) {
 }
 
 function HealthBadge({ item }) {
-  if (item.store_stock < 0 || item.counter_stock < 0) return <Badge variant="red">Negative</Badge>
-  if (item.current_stock <= 0) return <Badge variant="red">Out of Stock</Badge>
-  if (item.current_stock <= item.min_stock_level) return <Badge variant="red">Critical</Badge>
-  if (item.current_stock <= item.min_stock_level * 1.5) return <Badge variant="orange">Low Stock</Badge>
-  return <Badge variant="green">In Stock</Badge>
+  const base = 'inline-block text-[10px] font-extrabold px-2.5 py-1 rounded-full uppercase tracking-wide border'
+  if (item.store_stock < 0 || item.counter_stock < 0) return <span className={`${base} bg-red-100 text-red-700 border-red-300`}>Negative</span>
+  if (item.current_stock <= 0) return <span className={`${base} bg-red-600 text-white border-red-600`}>Out of Stock</span>
+  if (item.current_stock <= item.min_stock_level) return <span className={`${base} bg-red-100 text-red-700 border-red-300`}>Critical</span>
+  if (item.current_stock <= item.min_stock_level * 1.5) return <span className={`${base} bg-amber-100 text-amber-800 border-amber-300`}>Low Stock</span>
+  return <span className={`${base} bg-emerald-100 text-emerald-700 border-emerald-300`}>In Stock</span>
 }
 
 export function BarStock() {
@@ -58,8 +59,9 @@ export function BarStock() {
   const [movements, setMovements] = useState([])
   const [movementsLoading, setMovementsLoading] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', quantity: '', notes: '', supplier: '', invoice: '' })
-  const emptyForm = { name: '', category: 'Whisky', current_stock: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '' }
+  const [pools, setPools] = useState({})
+  const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', stock_full: '', stock_open_ml: '', notes: '', supplier: '', invoice: '' })
+  const emptyForm = { name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '' }
   const [form, setForm] = useState(emptyForm)
 
   // Category -> suggested excise classification (mirrors backfill mapping).
@@ -83,13 +85,17 @@ export function BarStock() {
     if (showSpinner) setLoading(true)
 
     try {
-      const [inv, cats, counter] = await Promise.all([
+      const [inv, cats, counter, poolList] = await Promise.all([
         window.api.inventory.getAll('liquor'),
         window.api.inventory.getCategories(),
         window.api.inventory.getCounterStatus(),
+        window.api.inventory.getStockPools ? window.api.inventory.getStockPools() : Promise.resolve([]),
       ])
       setItems(inv)
       setCounterStatus(Array.isArray(counter) ? counter : [])
+      const poolMap = {}
+      ;(Array.isArray(poolList) ? poolList : []).forEach(p => { poolMap[p.inventory_item_id] = p })
+      setPools(poolMap)
       setCategories(['all', ...cats.filter(c => c !== 'General')])
       setLastUpdated(Date.now())
     } finally {
@@ -110,9 +116,9 @@ export function BarStock() {
 
   const handleSave = async () => {
     if (!form.name.trim()) { toast.error('Brand name is required'); return }
-    const data = { 
-      ...form, 
-      current_stock: parseFloat(form.current_stock) || 0, 
+    const data = {
+      ...form,
+      current_stock: joinBottleStock(form.stock_full, form.stock_open_ml, form.bottle_size_ml),
       min_stock_level: parseFloat(form.min_stock_level) || 0, 
       cost_per_unit: parseFloat(form.cost_per_unit) || 0, 
       bottle_size_ml: parseInt(form.bottle_size_ml) || 750,
@@ -153,7 +159,7 @@ export function BarStock() {
   }
 
   const handleAdjust = async () => {
-    if (!adjustForm.quantity) { toast.error('Quantity is required'); return }
+    if (!adjustForm.stock_full && !adjustForm.stock_open_ml) { toast.error('Quantity is required'); return }
     let notes = adjustForm.notes || ''
     if (adjustForm.movement_type === 'in' && (adjustForm.supplier || adjustForm.invoice)) {
       const parts = []
@@ -164,22 +170,24 @@ export function BarStock() {
     const r = await window.api.inventory.adjust({
       inventory_item_id: showAdjust.id,
       movement_type: adjustForm.movement_type,
-      quantity: parseFloat(adjustForm.quantity),
+      quantity: joinBottleStock(adjustForm.stock_full, adjustForm.stock_open_ml, showAdjust.bottle_size_ml),
       notes,
       created_by: user?.id,
       reason: adjustForm.reason || null,
     })
     if (!r.success) { toast.error(r.error); return }
     toast.success('Stock adjusted'); setShowAdjust(null)
-    setAdjustForm({ movement_type: 'in', quantity: '', notes: '', supplier: '', invoice: '', reason: '' }); load()
+    setAdjustForm({ movement_type: 'in', stock_full: '', stock_open_ml: '', notes: '', supplier: '', invoice: '', reason: '' }); load()
   }
 
   const openEdit = (item) => {
     setEditItem(item);
+    const split = splitBottleStock(item.current_stock, item.bottle_size_ml)
     setForm({
       name: item.name,
       category: item.category,
-      current_stock: String(item.current_stock),
+      stock_full: split.full,
+      stock_open_ml: split.openMl,
       unit: item.unit,
       min_stock_level: String(item.min_stock_level),
       cost_per_unit: String(item.cost_per_unit || ''),
@@ -246,6 +254,31 @@ export function BarStock() {
     toast.success(`${qty} bottle(s) of ${showReturnModal.name} returned to store`)
     setShowReturnModal(null); setReturnQty(''); setReturnNotes(''); load()
   }
+
+  // Sell-order switch — which pool sales drain first for a brand. Writes
+  // a dated marker movement, so earlier days keep their own order.
+  const togglePoolPriority = async (item) => {
+    const cur = pools[item.id]?.priority || 'ntp'
+    const next = cur === 'tp' ? 'ntp' : 'tp'
+    const r = await window.api.inventory.setPoolPriority(item.id, next, user?.id)
+    if (!r?.success) { toast.error(r?.error || 'Failed to change sell order'); return }
+    toast.success(`${item.name}: sales will use ${next === 'tp' ? 'TP' : 'non-TP'} stock first`)
+    load()
+  }
+
+  const bulkSetPoolPriority = async (mode) => {
+    let changed = 0
+    for (const item of items) {
+      if ((pools[item.id]?.priority || 'ntp') === mode) continue
+      const r = await window.api.inventory.setPoolPriority(item.id, mode, user?.id)
+      if (r?.success) changed++
+    }
+    toast.success(`Sell order set to ${mode === 'tp' ? 'TP' : 'non-TP'} first for ${changed} brand${changed !== 1 ? 's' : ''}`)
+    load()
+  }
+
+  const allTpFirst = items.length > 0 && items.every(i => (pools[i.id]?.priority || 'ntp') === 'tp')
+  const allNtpFirst = items.length > 0 && items.every(i => (pools[i.id]?.priority || 'ntp') === 'ntp')
 
   // Per-item stock movement audit log
   const openMovements = async (item) => {
@@ -341,7 +374,7 @@ export function BarStock() {
   }, [filteredItems, highlightedIdx, showAdd, editItem, showAdjust, showIssueModal, showReturnModal, showMovements, deleteTarget, showZeroConfirm])
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
+    <div className="flex flex-col h-full overflow-hidden bg-slate-100">
       <TopBar
         title="Bar Stock"
         subtitle="Liquor and drink inventory"
@@ -349,11 +382,26 @@ export function BarStock() {
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-2 mr-2">
               <div className={`w-2 h-2 rounded-full ${Date.now() - lastUpdated < 60000 ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-              <span className="text-xs text-gray-500">
-                {Math.floor((Date.now() - lastUpdated) / 1000)}s ago
+              <span className="text-xs font-semibold text-gray-600">
+                Updated {format(lastUpdated, 'h:mm:ss a')}
               </span>
             </div>
             <ExportMenu doc={stockDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-extrabold text-gray-500 uppercase tracking-wide">Sell first</span>
+              <div className="flex rounded-lg border border-gray-300 overflow-hidden bg-white shadow-sm">
+                <button
+                  onClick={() => bulkSetPoolPriority('ntp')}
+                  title="All brands: sales consume non-TP (direct purchase) stock first"
+                  className={`px-3 py-1.5 text-[11px] font-extrabold transition-colors ${allNtpFirst ? 'bg-rose-600 text-white' : 'text-rose-700 hover:bg-rose-50'}`}
+                >NTP first</button>
+                <button
+                  onClick={() => bulkSetPoolPriority('tp')}
+                  title="All brands: sales consume TP (excise-tracked) stock first"
+                  className={`px-3 py-1.5 text-[11px] font-extrabold border-l border-gray-300 transition-colors ${allTpFirst ? 'bg-indigo-600 text-white' : 'text-indigo-700 hover:bg-indigo-50'}`}
+                >TP first</button>
+              </div>
+            </div>
             <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => load()}>Refresh</Button>
             <Button variant="danger" size="sm" icon={AlertTriangle} onClick={() => setShowZeroConfirm(true)}>Zero Stock</Button>
             <Button size="sm" icon={Plus} onClick={() => { setEditItem(null); setShowAdd(true) }}>Add Item</Button>
@@ -361,102 +409,131 @@ export function BarStock() {
         }
       />
 
-      {/* Summary Cards */}
-      <div className="px-6 py-3 bg-white border-b border-gray-200 grid grid-cols-4 gap-4">
-        <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3">
-          <div className="text-xs text-indigo-600 font-medium">Total Bottles</div>
-          <div className="text-lg font-bold text-indigo-900 tabular-nums">{totalBottles.toFixed(2)}</div>
+      {/* Summary stat cards */}
+      <div className="px-6 pt-4 pb-3 grid grid-cols-4 gap-4">
+        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 flex items-center gap-3">
+          <div className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 ${totalBottles < 0 ? 'bg-red-100' : 'bg-indigo-100'}`}>
+            <Wine className={`w-5 h-5 ${totalBottles < 0 ? 'text-red-600' : 'text-indigo-600'}`} />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Total Bottles</div>
+            <div className={`text-2xl font-extrabold tabular-nums leading-tight ${totalBottles < 0 ? 'text-red-600' : 'text-gray-900'}`}>{totalBottles.toFixed(2)}</div>
+          </div>
         </div>
-        <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
-          <div className="text-xs text-amber-600 font-medium">Estimated Value</div>
-          <div className="text-lg font-bold text-amber-900 tabular-nums">{currency}{totalValue.toFixed(2)}</div>
+        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 flex items-center gap-3">
+          <div className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 ${totalValue < 0 ? 'bg-red-100' : 'bg-amber-100'}`}>
+            <IndianRupee className={`w-5 h-5 ${totalValue < 0 ? 'text-red-600' : 'text-amber-600'}`} />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Estimated Value</div>
+            <div className={`text-2xl font-extrabold tabular-nums leading-tight ${totalValue < 0 ? 'text-red-600' : 'text-gray-900'}`}>{currency}{totalValue.toFixed(2)}</div>
+          </div>
         </div>
         <button
           onClick={() => setFilter('low')}
           title="Show low-stock items"
-          className={`text-left rounded-xl p-3 border transition-all ${filter==='low' ? 'bg-red-100 border-red-400 ring-1 ring-red-300' : 'bg-red-50 border-red-200 hover:border-red-300'}`}
+          className={`bg-white rounded-2xl border shadow-sm p-4 flex items-center gap-3 text-left transition-all ${filter==='low' ? 'border-red-400 ring-2 ring-red-200' : 'border-gray-200 hover:border-red-300'}`}
         >
-          <div className="text-xs text-red-600 font-medium">Below Minimum</div>
-          <div className="text-lg font-bold text-red-900">{lowStockCount} items</div>
+          <div className="w-11 h-11 rounded-xl bg-red-100 flex items-center justify-center flex-shrink-0">
+            <AlertTriangle className="w-5 h-5 text-red-600" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Below Minimum</div>
+            <div className="text-2xl font-extrabold text-red-600 leading-tight">{lowStockCount} <span className="text-sm font-bold text-gray-500">items</span></div>
+          </div>
         </button>
-        <div className={counterEmptyCount > 0 ? "bg-red-50 border border-red-200 rounded-xl p-3" : "bg-green-50 border border-green-200 rounded-xl p-3"}>
-          <div className={counterEmptyCount > 0 ? "text-xs text-red-600 font-medium" : "text-xs text-green-600 font-medium"}>Counter Empty</div>
-          <div className={counterEmptyCount > 0 ? "text-lg font-bold text-red-900" : "text-lg font-bold text-green-900"}>{counterEmptyCount} items</div>
+        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 flex items-center gap-3">
+          <div className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 ${counterEmptyCount > 0 ? 'bg-red-100' : 'bg-emerald-100'}`}>
+            <Store className={`w-5 h-5 ${counterEmptyCount > 0 ? 'text-red-600' : 'text-emerald-600'}`} />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Counter Empty</div>
+            <div className={`text-2xl font-extrabold leading-tight ${counterEmptyCount > 0 ? 'text-red-600' : 'text-emerald-600'}`}>{counterEmptyCount} <span className="text-sm font-bold text-gray-500">items</span></div>
+          </div>
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="px-6 py-3 bg-white border-b border-gray-200 flex items-center gap-2 flex-wrap">
-        <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Search brand or category…"
-            className="pl-8 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 w-52"
-          />
+      {/* Filters card */}
+      <div className="px-6 pb-3">
+        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm px-4 py-3">
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              <input
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Search brand or category…"
+                className="pl-9 pr-3 py-2 text-sm border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 w-64"
+              />
+            </div>
+            <button
+              onClick={() => setFilter('all')}
+              className={`px-3.5 py-1.5 text-xs font-bold rounded-full border transition-all ${filter==='all' ? 'bg-amber-500 text-white border-amber-500 shadow-sm' : 'bg-white text-gray-600 border-gray-300 hover:border-amber-300 hover:text-amber-700'}`}
+            >All Liquor <span className="opacity-60">· {items.length}</span></button>
+            <button
+              onClick={() => setFilter('low')}
+              className={`px-3.5 py-1.5 text-xs font-bold rounded-full border transition-all ${filter==='low' ? 'bg-amber-500 text-white border-amber-500 shadow-sm' : 'bg-white text-gray-600 border-gray-300 hover:border-amber-300 hover:text-amber-700'}`}
+            >Low Stock</button>
+            <button
+              onClick={() => setFilter('counterLow')}
+              className={`px-3.5 py-1.5 text-xs font-bold rounded-full border transition-all ${filter==='counterLow' ? 'bg-amber-500 text-white border-amber-500 shadow-sm' : 'bg-white text-gray-600 border-gray-300 hover:border-amber-300 hover:text-amber-700'}`}
+            >Low at Counter{lowAtCounterCount > 0 ? ` · ${lowAtCounterCount}` : ''}</button>
+            {categories.filter(c=>c!=='all').map(c => (
+              <button key={c} onClick={() => setFilter(c)}
+                className={`px-3.5 py-1.5 text-xs font-bold rounded-full border transition-all ${filter===c ? 'bg-amber-500 text-white border-amber-500 shadow-sm' : 'bg-white text-gray-600 border-gray-300 hover:border-amber-300 hover:text-amber-700'}`}
+              >{c} <span className="opacity-60">· {items.filter(i => i.category === c).length}</span></button>
+            ))}
+          </div>
+          <div className="mt-2.5 pt-2 border-t border-gray-100 text-[11px] text-gray-500 flex items-center gap-1.5">
+            <span className="font-extrabold text-indigo-700">TP</span> excise-tracked stock
+            <span className="text-gray-300">·</span>
+            <span className="font-extrabold text-rose-700">NTP</span> direct purchase — never in excise
+            <span className="text-gray-300">·</span>
+            <span className="font-bold text-gray-700">Sell order</span> = which pool drains first on sale
+          </div>
         </div>
-        <button 
-          onClick={() => setFilter('all')}
-          className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter==='all' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
-        >All Liquor</button>
-        <button 
-          onClick={() => setFilter('low')}
-          className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter==='low' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
-        >Low Stock</button>
-        <button 
-          onClick={() => setFilter('counterLow')}
-          className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter==='counterLow' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
-        >Low at Counter{lowAtCounterCount > 0 ? ` (${lowAtCounterCount})` : ''}</button>
-        {categories.filter(c=>c!=='all').map(c => (
-          <button key={c} onClick={() => setFilter(c)}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter===c ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
-          >{c}</button>
-        ))}
       </div>
 
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto px-6 pb-6">
         {loading && items.length === 0 ? (
           <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
         ) : items.length === 0 ? (
-          <div className="p-6">
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm">
             <EmptyState icon={Wine} title="No liquor items" description="Add your first liquor item to start tracking bar stock" action={() => setShowAdd(true)} actionLabel="Add Item" actionIcon={Plus} />
           </div>
         ) : (
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
           <table className="w-full">
             <thead>
-              <tr className="bg-gray-50 border-b border-gray-200">
+              <tr className="bg-slate-50 border-b border-gray-200">
                 {['Brand Name','Category','Bottle Size','Store Stock','Counter Stock','Total','Min Stock Level','Health','Actions'].map(h => (
-                  <th key={h} className="text-left px-5 py-3 text-[11px] font-bold text-gray-500 uppercase tracking-wider sticky top-0 bg-gray-50 z-10">{h}</th>
+                  <th key={h} className="text-left px-5 py-3 text-[11px] font-extrabold text-gray-600 uppercase tracking-wider sticky top-0 bg-slate-50 z-10">{h}</th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-50">
+            <tbody className="divide-y divide-gray-100">
               {filteredItems.map((item, idx) => (
                 <tr key={item.id} className={`transition-colors group ${
                   idx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/60' :
                   item.store_stock < 0 || item.counter_stock < 0
-                    ? 'bg-red-50 hover:bg-red-100'
+                    ? 'bg-red-50/70 hover:bg-red-50'
                     : item.current_stock <= 0
-                    ? 'bg-gray-50/60 hover:bg-gray-100/60 opacity-70'
-                    : 'hover:bg-gray-50'
+                    ? 'bg-slate-50/60 hover:bg-slate-50 opacity-70'
+                    : 'hover:bg-slate-50'
                 }`}>
-                  <td className="px-5 py-3.5">
-                    <div className="flex items-center gap-2">
-                      <div className={`w-2 h-2 rounded-full flex-shrink-0 ${
-                        item.store_stock < 0 || item.counter_stock < 0
-                          ? 'bg-red-600 animate-pulse'
-                          : item.current_stock <= item.min_stock_level
-                          ? 'bg-red-500'
-                          : item.current_stock <= item.min_stock_level * 1.5
-                          ? 'bg-orange-400'
-                          : 'bg-emerald-500'
-                      }`} />
-                      <div className="text-sm font-semibold text-gray-900">{item.name}</div>
-                    </div>
+                  <td className={`px-5 py-3.5 border-l-4 ${
+                    item.store_stock < 0 || item.counter_stock < 0 || item.current_stock <= 0
+                      ? 'border-red-500'
+                      : item.current_stock <= item.min_stock_level
+                      ? 'border-red-400'
+                      : item.current_stock <= item.min_stock_level * 1.5
+                      ? 'border-amber-400'
+                      : 'border-emerald-500'
+                  }`}>
+                    <div className="text-[15px] font-bold text-gray-900">{item.name}</div>
                   </td>
-                  <td className="px-5 py-3.5 text-sm text-gray-600">{item.category}</td>
-                  <td className="px-5 py-3.5 text-sm text-gray-600">{item.bottle_size_ml}ml</td>
+                  <td className="px-5 py-3.5 text-sm font-medium text-gray-700">{item.category}</td>
+                  <td className="px-5 py-3.5 text-sm font-medium text-gray-700">{item.bottle_size_ml}ml</td>
                   <td className="px-5 py-3.5">
                     <div style={{
                       display: 'inline-flex', flexDirection: 'column', alignItems: 'center',
@@ -464,10 +541,10 @@ export function BarStock() {
                       border: `1.5px solid ${item.store_stock < 0 ? '#fecaca' : item.store_stock === 0 ? '#e5e7eb' : '#bae6fd'}`,
                       borderRadius: '8px', padding: '4px 10px', minWidth: '64px', textAlign: 'center',
                     }}>
-                      <span style={{ fontFamily: 'monospace', fontWeight: '800', fontSize: '15px', color: item.store_stock < 0 ? '#dc2626' : item.store_stock === 0 ? '#9ca3af' : '#0369a1', lineHeight: 1.2 }}>
+                      <span style={{ fontFamily: 'monospace', fontWeight: '800', fontSize: '16px', color: item.store_stock < 0 ? '#dc2626' : item.store_stock === 0 ? '#6b7280' : '#0369a1', lineHeight: 1.2 }}>
                         {item.store_stock.toFixed(2)}
                       </span>
-                      <span style={{ fontSize: '9px', fontWeight: '600', color: item.store_stock < 0 ? '#dc2626' : '#6b7280', marginTop: '1px' }}>
+                      <span style={{ fontSize: '10px', fontWeight: '700', color: item.store_stock < 0 ? '#dc2626' : '#4b5563', marginTop: '1px' }}>
                         {item.store_stock < 0 ? 'NEGATIVE' : 'btl'}
                       </span>
                     </div>
@@ -479,10 +556,10 @@ export function BarStock() {
                       border: `1.5px solid ${item.counter_stock < 0 ? '#fecaca' : item.counter_stock === 0 ? '#fde68a' : item.counter_stock <= item.min_stock_level ? '#fde68a' : '#bbf7d0'}`,
                       borderRadius: '8px', padding: '4px 10px', minWidth: '64px', textAlign: 'center',
                     }}>
-                      <span style={{ fontFamily: 'monospace', fontWeight: '800', fontSize: '15px', color: item.counter_stock < 0 ? '#dc2626' : item.counter_stock === 0 ? '#d97706' : item.counter_stock <= item.min_stock_level ? '#d97706' : '#15803d', lineHeight: 1.2 }}>
+                      <span style={{ fontFamily: 'monospace', fontWeight: '800', fontSize: '16px', color: item.counter_stock < 0 ? '#dc2626' : item.counter_stock === 0 ? '#b45309' : item.counter_stock <= item.min_stock_level ? '#b45309' : '#15803d', lineHeight: 1.2 }}>
                         {item.counter_stock.toFixed(2)}
                       </span>
-                      <span style={{ fontSize: '9px', fontWeight: '600', color: item.counter_stock < 0 ? '#dc2626' : item.counter_stock === 0 ? '#d97706' : '#6b7280', marginTop: '1px' }}>
+                      <span style={{ fontSize: '10px', fontWeight: '700', color: item.counter_stock < 0 ? '#dc2626' : item.counter_stock === 0 ? '#b45309' : '#4b5563', marginTop: '1px' }}>
                         {item.counter_stock < 0 ? 'NEGATIVE' : item.counter_stock === 0 ? 'EMPTY' : 'btl'}
                       </span>
                     </div>
@@ -494,13 +571,46 @@ export function BarStock() {
                       border: `1.5px solid ${item.current_stock < 0 ? '#fecaca' : '#e5e7eb'}`,
                       borderRadius: '8px', padding: '4px 10px', minWidth: '52px', textAlign: 'center',
                     }}>
-                      <span style={{ fontFamily: 'monospace', fontWeight: '700', fontSize: '14px', color: item.current_stock < 0 ? '#dc2626' : item.current_stock === 0 ? '#9ca3af' : '#374151', lineHeight: 1.2 }}>
+                      <span style={{ fontFamily: 'monospace', fontWeight: '800', fontSize: '16px', color: item.current_stock < 0 ? '#dc2626' : item.current_stock === 0 ? '#6b7280' : '#1f2937', lineHeight: 1.2 }}>
                         {item.current_stock.toFixed(2)}
                       </span>
-                      <span style={{ fontSize: '9px', color: '#9ca3af', marginTop: '1px' }}>total</span>
+                      <span style={{ fontSize: '10px', fontWeight: '700', color: '#4b5563', marginTop: '1px' }}>btl</span>
                     </div>
+                    {pools[item.id] && item.current_stock > 0 && (() => {
+                      const tpQ = Number(pools[item.id].tp) || 0
+                      const ntpQ = Number(pools[item.id].non_tp) || 0
+                      const tot = tpQ + ntpQ
+                      const tpPct = tot > 0 ? (tpQ / tot) * 100 : 100
+                      const isTp = pools[item.id].priority === 'tp'
+                      return (
+                        <div className="mt-2 w-36">
+                          {/* Proportional TP/NTP split bar */}
+                          <div className="flex h-5 rounded-md overflow-hidden border border-gray-300 text-[9px] font-extrabold" title={`TP ${tpQ.toFixed(2)} · NTP ${ntpQ.toFixed(2)}`}>
+                            {tpQ > 0.0005 && (
+                              <div className="bg-indigo-200 text-indigo-900 flex items-center justify-center px-1 truncate" style={{ width: `${tpPct}%` }}>TP {tpQ.toFixed(1)}</div>
+                            )}
+                            {ntpQ > 0.0005 && (
+                              <div className="bg-rose-200 text-rose-900 flex items-center justify-center px-1 truncate" style={{ width: `${100 - tpPct}%` }}>NTP {ntpQ.toFixed(1)}</div>
+                            )}
+                          </div>
+                          {/* Segmented sell-order switch */}
+                          <div className="mt-1 flex rounded-md overflow-hidden border border-gray-300 text-[10px] font-extrabold">
+                            <button
+                              onClick={() => !isTp || togglePoolPriority(item)}
+                              title={!isTp ? 'Active — sales drain non-TP (direct) stock first' : 'Switch: sales drain non-TP stock first'}
+                              className={`flex-1 py-1 transition-colors ${!isTp ? 'bg-rose-600 text-white' : 'bg-rose-50 text-rose-700 hover:bg-rose-100'}`}
+                            >NTP first</button>
+                            <button
+                              onClick={() => isTp || togglePoolPriority(item)}
+                              title={isTp ? 'Active — sales drain TP (excise) stock first' : 'Switch: sales drain TP stock first'}
+                              className={`flex-1 py-1 border-l border-gray-300 transition-colors ${isTp ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'}`}
+                            >TP first</button>
+                          </div>
+                        </div>
+                      )
+                    })()}
                   </td>
-                  <td className="px-5 py-3.5 text-sm text-gray-600">{item.min_stock_level}</td>
+                  <td className="px-5 py-3.5 text-sm font-semibold text-gray-800">{item.min_stock_level}</td>
                   <td className="px-5 py-3.5"><HealthBadge item={item} /></td>
                   <td className="px-5 py-3.5">
                     <div className="flex items-center gap-1.5">
@@ -508,7 +618,7 @@ export function BarStock() {
                         onClick={() => item.store_stock > 0 && setShowIssueModal(item)}
                         disabled={item.store_stock <= 0}
                         title={item.store_stock <= 0 ? 'No store stock available to issue' : 'Issue to Counter'}
-                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors bg-blue-600 text-white hover:bg-blue-700 disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed"
+                        className="px-3 py-1.5 rounded-lg text-[12px] font-bold flex items-center gap-1 transition-colors bg-blue-600 text-white hover:bg-blue-700 shadow-sm disabled:bg-gray-100 disabled:text-gray-400 disabled:shadow-none disabled:cursor-not-allowed"
                       >
                         <ArrowRight className="w-3.5 h-3.5" /> Issue
                       </button>
@@ -516,15 +626,27 @@ export function BarStock() {
                         onClick={() => item.counter_stock > 0 && setShowReturnModal(item)}
                         disabled={item.counter_stock <= 0}
                         title={item.counter_stock <= 0 ? 'No counter stock to return' : 'Return to Store'}
-                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors bg-emerald-600 text-white hover:bg-emerald-700 disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed"
+                        className="px-3 py-1.5 rounded-lg text-[12px] font-bold flex items-center gap-1 transition-colors bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm disabled:bg-gray-100 disabled:text-gray-400 disabled:shadow-none disabled:cursor-not-allowed"
                       >
                         <ArrowLeft className="w-3.5 h-3.5" /> Return
                       </button>
-                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <IconButton icon={History} tone="indigo" onClick={() => openMovements(item)} title="Stock History" />
-                        <IconButton icon={ArrowUpDown} tone="blue" onClick={() => setShowAdjust(item)} title="Adjust Stock" />
-                        <IconButton icon={Edit2} tone="amber" onClick={() => openEdit(item)} title="Edit" />
-                        <IconButton icon={Trash2} tone="red" onClick={() => setDeleteTarget(item)} title="Delete" />
+                      <div className="flex items-center gap-1">
+                        <button onClick={() => openMovements(item)} title="Stock History"
+                          className="w-7 h-7 rounded-lg flex items-center justify-center bg-indigo-100 text-indigo-700 hover:bg-indigo-600 hover:text-white transition-colors">
+                          <History className="w-3.5 h-3.5" />
+                        </button>
+                        <button onClick={() => setShowAdjust(item)} title="Adjust Stock"
+                          className="w-7 h-7 rounded-lg flex items-center justify-center bg-sky-100 text-sky-700 hover:bg-sky-600 hover:text-white transition-colors">
+                          <ArrowUpDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button onClick={() => openEdit(item)} title="Edit"
+                          className="w-7 h-7 rounded-lg flex items-center justify-center bg-amber-100 text-amber-700 hover:bg-amber-500 hover:text-white transition-colors">
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button onClick={() => setDeleteTarget(item)} title="Delete"
+                          className="w-7 h-7 rounded-lg flex items-center justify-center bg-red-100 text-red-600 hover:bg-red-600 hover:text-white transition-colors">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
                   </td>
@@ -532,6 +654,7 @@ export function BarStock() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
 
@@ -554,7 +677,13 @@ export function BarStock() {
             </div>
             <Input type="number" placeholder="Or enter custom size" value={form.bottle_size_ml} onChange={e => setForm(f=>({...f,bottle_size_ml:e.target.value}))} />
           </div>
-          <Input label="Opening Stock (Bottles)" type="number" min="0" step="0.01" placeholder="0.00" value={form.current_stock} onChange={e => setForm(f=>({...f,current_stock:e.target.value}))} />
+          <BottleStockInput
+            label="Opening Stock"
+            bottleSizeMl={form.bottle_size_ml}
+            full={form.stock_full}
+            openMl={form.stock_open_ml}
+            onChange={v => setForm(f => ({ ...f, stock_full: v.full, stock_open_ml: v.openMl }))}
+          />
           <Input label="Min Stock Level (Bottles)" type="number" min="0" step="0.01" placeholder="0.00" value={form.min_stock_level} onChange={e => setForm(f=>({...f,min_stock_level:e.target.value}))} />
           <Input label="Cost Price per Bottle (₹)" type="number" min="0" step="0.01" placeholder="0.00" value={form.cost_per_unit} onChange={e => setForm(f=>({...f,cost_per_unit:e.target.value}))} />
           <div>
@@ -643,7 +772,14 @@ export function BarStock() {
             <option value="out">Stock Out (manual removal)</option>
             <option value="adjustment">Set Exact Count</option>
           </Select>
-          <Input label="Quantity (Bottles)" type="number" min="0" step="0.01" placeholder="0.00" value={adjustForm.quantity} onChange={e => setAdjustForm(f=>({...f,quantity:e.target.value}))} />
+          <BottleStockInput
+            label={adjustForm.movement_type === 'adjustment' ? 'Exact Count' : 'Quantity'}
+            bottleSizeMl={showAdjust?.bottle_size_ml}
+            full={adjustForm.stock_full}
+            openMl={adjustForm.stock_open_ml}
+            onChange={v => setAdjustForm(f => ({ ...f, stock_full: v.full, stock_open_ml: v.openMl }))}
+            compact
+          />
           {adjustForm.movement_type === 'in' && (
             <>
               <Input label="Supplier (optional)" placeholder="Supplier name" value={adjustForm.supplier} onChange={e => setAdjustForm(f=>({...f,supplier:e.target.value}))} />

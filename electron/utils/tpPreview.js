@@ -163,8 +163,14 @@ function enrichTpPreview({ purchases, suppliers, items, existingPurchases }) {
       // TP carries an SCM code the matched item doesn't have yet — commit
       // will backfill it onto the item (never overwrites an existing code).
       const capture_scm = !!(match && !match.scm_item_code && l.scm_item_code);
-      const reason = capture_scm ? `${cls.reason} · SCM code will be saved` : cls.reason;
-      return { ...l, match, candidates, status: cls.status, reason, capture_scm };
+      // Matched item isn't liquor-flagged — commit will flag it so the
+      // stock lands in the excise register instead of slipping through.
+      const flag_liquor = !!(match && !match.is_liquor);
+      const parts = [cls.reason];
+      if (capture_scm) parts.push('SCM code will be saved');
+      if (flag_liquor) parts.push('will be marked as liquor');
+      const reason = parts.join(' · ');
+      return { ...l, match, candidates, status: cls.status, reason, capture_scm, flag_liquor };
     });
     return {
       ...p,

@@ -20,7 +20,8 @@ import { EBillModal } from '../components/pos/EBillModal'
 import { TableBillsModal } from '../components/pos/TableBillsModal'
 import { SplitUpiQr } from '../components/pos/SplitUpiQr'
 import {
-  fmtPrice, LIQUOR_FAMILY_ORDER, normalizeLiquorFamily, getBrandName,
+  fmtPrice, normalizeLiquorFamily,
+  foodGroupCatIds, barGroupCatIds, isBarExtraCat, groupByBrand,
 } from '../components/pos/posUtils'
 import {
   _cartsByTable, _cartStartTime, _sentQtyByCart,
@@ -44,8 +45,9 @@ export function PosScreen() {
     foodGst: s.foodGst(), liquorGst: s.liquorGst(), currency: s.currency(), settings: s.settings
   }))
 
-  // Cart column is a fixed 440px — locked layout, no drag-resize.
-  const CART_WIDTH = 440
+  // Cart column is ~50% of the screen (clamp 520–680px) — locked layout,
+  // no drag-resize. The bill is the hero half of the POS workspace.
+  const CART_WIDTH = 'clamp(520px, 50%, 680px)'
 
   // Data
   const [tables, setTables] = useState([])
@@ -258,6 +260,10 @@ export function PosScreen() {
   const hydratingOrderRef = useRef(false)
   const creatingOrderRef = useRef(false)
   const billedToastShownRef = useRef(_billedToastShown)
+  // Duplicate-bill guard: in-flight lock kills double-click/F10 races;
+  // stable idempotency key lets the backend catch a retried submission.
+  const billingInFlightRef = useRef(false)
+  const billIdemKeyRef = useRef(null)
 
   const [pulsedItem, setPulsedItem] = useState(null)
   const [lastAdded, setLastAdded] = useState(null) // {key, n} — cart line flash + scroll-into-view
@@ -268,6 +274,11 @@ export function PosScreen() {
   // Right-click → temporary price override popup: { item, x, y } | null
   const [priceOverride, setPriceOverride] = useState(null)
   const [priceOverrideValue, setPriceOverrideValue] = useState('')
+  const [tileMenu, setTileMenu] = useState(null) // { group, single, x, y } — brand-tile right-click options
+  const [addPegModal, setAddPegModal] = useState(null) // { group, x, y } — quick add-peg popup
+  const [addPegMl, setAddPegMl] = useState('')
+  const [addPegPrice, setAddPegPrice] = useState('')
+  const [addPegBottleId, setAddPegBottleId] = useState(null)
 
   const intervalRef = useRef(null)
 
@@ -285,13 +296,12 @@ export function PosScreen() {
     const uniqueCategories = Array.from(
       new Map(cats.map(cat => [cat.id, cat])).values()
     )
-    // Show every category that actually has menu items, except the vestigial
-    // liquor-family categories (Whisky/Rum/Beer/Vodka/Wine/Brandy/Gin/Other) —
-    // liquor is browsed via the single "Liquor" tab + family sub-nav. This
-    // surfaces the imported client food categories without hardcoding names.
+    // Show every category that actually has menu items. Liquor-family-named
+    // cats (Whisky/Vodka/...) must stay — the bar group buttons resolve to
+    // their ids via barGroupCatIds; hiding them starves the groups.
     const catsWithItems = new Set(items.map(i => i.category_id))
     const mainCategories = uniqueCategories.filter(cat =>
-      catsWithItems.has(cat.id) && !LIQUOR_FAMILY_ORDER.includes(cat.name)
+      catsWithItems.has(cat.id)
     )
     setCategories(mainCategories)
     setAllMenuItems(items)
@@ -667,8 +677,9 @@ export function PosScreen() {
   // Mirror the state + handlers the keyboard listener needs (registered once below)
   useEffect(() => {
     kbRef.current = {
-      displayedItems, localCart, highlightedIdx, selectedTable, quickBill, showPayModal, generatedBillId,
+      displayedItems, brandGroups, localCart, highlightedIdx, selectedTable, quickBill, showPayModal, generatedBillId,
       handleAddToCart, handleUpdateQty, handleSendToKitchenBar, handleGenerateBill, handleCompletePayment, handleHoldOrder,
+      setVariationModal,
     }
   })
 
@@ -703,7 +714,8 @@ export function PosScreen() {
         case 'ArrowDown': {
           e.preventDefault()
           const cols = getMenuColumnCount()
-          setHighlightedIdx(i => Math.min((i < 0 ? 0 : i + cols), s.displayedItems.length - 1))
+          const len = s.brandGroups ? s.brandGroups.length : s.displayedItems.length
+          setHighlightedIdx(i => Math.min((i < 0 ? 0 : i + cols), len - 1))
           break
         }
         case 'ArrowUp': {
@@ -712,15 +724,27 @@ export function PosScreen() {
           setHighlightedIdx(i => Math.max(i - cols, 0))
           break
         }
-        case 'ArrowRight':
-          e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, s.displayedItems.length - 1)); break
+        case 'ArrowRight': {
+          e.preventDefault()
+          const len = s.brandGroups ? s.brandGroups.length : s.displayedItems.length
+          setHighlightedIdx(i => Math.min(i + 1, len - 1))
+          break
+        }
         case 'ArrowLeft':
           e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)); break
         case 'Enter': {
-          // Add highlighted item — skip if a barcode scan is mid-buffer
-          const item = s.displayedItems[s.highlightedIdx]
-          if (s.highlightedIdx >= 0 && item && barcodeBufferRef.current.length === 0) {
-            e.preventDefault(); s.handleAddToCart(item)
+          // Add highlighted item / open highlighted brand — skip if a
+          // barcode scan is mid-buffer.
+          if (s.highlightedIdx < 0 || barcodeBufferRef.current.length > 0) break
+          if (s.brandGroups) {
+            const g = s.brandGroups[s.highlightedIdx]
+            if (!g) break
+            e.preventDefault()
+            if (g.items.length === 1) s.handleAddToCart(g.items[0])
+            else s.setVariationModal({ brandName: g.label, items: g.items, bottles: g.bottles })
+          } else {
+            const item = s.displayedItems[s.highlightedIdx]
+            if (item) { e.preventDefault(); s.handleAddToCart(item) }
           }
           break
         }
@@ -949,69 +973,104 @@ export function PosScreen() {
     return counts
   }, [allMenuItems])
 
-  // Displayed items based on search and category filter
-  const displayedItems = useMemo(() => {
-    if (search.trim()) {
-      const searchTerm = search.toLowerCase()
-      return allMenuItems.filter(i =>
-        i.is_available && (
-          i.name.toLowerCase().includes(searchTerm) ||
-          i.category_name?.toLowerCase().includes(searchTerm) ||
-          i.liquor_family?.toLowerCase().includes(searchTerm)
-        )
-      )
-    }
-    if (activeCat === 'all') {
-      return allMenuItems.filter(i => i.is_available)
-    }
-    return allMenuItems.filter(i => i.category_id === activeCat && i.is_available)
-  }, [allMenuItems, activeCat, search])
+  // Bar-side cats: every cat holding liquor items + the legacy 'Liquor' cat
+  // + any cat explicitly typed 'bar' (covers empty/new bar categories).
+  const liquorCatIds = useMemo(() => {
+    const ids = new Set(
+      allMenuItems.filter(i => i.is_available && i.is_liquor).map(i => i.category_id)
+    )
+    categories.forEach(c => { if (c.item_type === 'bar') ids.add(c.id) })
+    const liqId = categories.find(c => c.name === 'Liquor')?.id
+    if (liqId) ids.add(liqId)
+    return ids
+  }, [categories, allMenuItems])
+
+  // Virtual groups — 'grp:<key>' resolves to member category ids.
+  // Food: name-derived. Bar: excise_class-driven. CIGARETTES/BEVERAGES are
+  // name-matched out of food into the bar groups.
+  const foodGroupIds = useMemo(() =>
+    foodGroupCatIds(categories.filter(c => !liquorCatIds.has(c.id) && !isBarExtraCat(c.name)))
+  , [categories, liquorCatIds])
+
+  const barGroupIds = useMemo(() =>
+    barGroupCatIds(categories, liquorCatIds, allMenuItems)
+  , [categories, liquorCatIds, allMenuItems])
+
+  const groupIds = useMemo(() => ({ ...foodGroupIds, ...barGroupIds }), [foodGroupIds, barGroupIds])
 
   // Get liquor category ID
   const liquorCatId = useMemo(() =>
     categories.find(c => c.name === 'Liquor')?.id
   , [categories])
 
-  const isLiquorCategoryActive = activeCat === liquorCatId
+  // Liquor browsing view = legacy Liquor cat OR the Hard Liquor group.
+  const isLiquorCategoryActive = activeCat === liquorCatId || activeCat === 'grp:hard'
+
+  // Items in the liquor scope BEFORE the family pill filter — family counts
+  // must be computed over the full scope, not the filtered result.
+  const liquorScopeItems = useMemo(() => {
+    if (!isLiquorCategoryActive) return []
+    if (activeCat === 'grp:hard') {
+      const ids = barGroupIds.hard
+      return ids ? allMenuItems.filter(i => i.is_available && ids.has(i.category_id)) : []
+    }
+    return allMenuItems.filter(i => i.is_available && i.category_id === liquorCatId)
+  }, [allMenuItems, isLiquorCategoryActive, activeCat, barGroupIds, liquorCatId])
 
   const liquorFamilyCounts = useMemo(() => {
-    if (!isLiquorCategoryActive) return {}
     const counts = {}
-    allMenuItems.forEach(item => {
-      if (!item.is_available || item.category_id !== liquorCatId) return
+    liquorScopeItems.forEach(item => {
       const family = normalizeLiquorFamily(item.liquor_family || item.category_name || item.name)
       counts[family] = (counts[family] || 0) + 1
     })
     return counts
-  }, [allMenuItems, isLiquorCategoryActive, liquorCatId])
+  }, [liquorScopeItems])
 
-  const liquorItemsForDisplay = useMemo(() => {
-    if (!isLiquorCategoryActive) return []
-    return displayedItems.filter(item => {
-      if (item.category_id !== liquorCatId) return false
-      if (activeLiquorFamily === 'all') return true
-      return normalizeLiquorFamily(item.liquor_family || item.category_name || item.name) === activeLiquorFamily
-    })
-  }, [displayedItems, isLiquorCategoryActive, liquorCatId, activeLiquorFamily])
+  // Displayed items based on search and category filter
+  const displayedItems = useMemo(() => {
+    let items
+    if (search.trim()) {
+      const searchTerm = search.toLowerCase()
+      items = allMenuItems.filter(i =>
+        i.is_available && (
+          i.name.toLowerCase().includes(searchTerm) ||
+          i.category_name?.toLowerCase().includes(searchTerm) ||
+          i.liquor_family?.toLowerCase().includes(searchTerm) ||
+          i.short_code?.toLowerCase().includes(searchTerm)
+        )
+      )
+    } else if (activeCat === 'all') {
+      items = allMenuItems.filter(i => i.is_available)
+    } else if (typeof activeCat === 'string' && activeCat.startsWith('grp:')) {
+      // Virtual group — every item whose category belongs to the group.
+      const ids = groupIds[activeCat.slice(4)]
+      items = ids ? allMenuItems.filter(i => i.is_available && ids.has(i.category_id)) : []
+    } else {
+      items = allMenuItems.filter(i => i.category_id === activeCat && i.is_available)
+    }
+    // Family pill filter — liquor views render the same tile grid as
+    // everything else; the pills just narrow it.
+    if (isLiquorCategoryActive && activeLiquorFamily !== 'all') {
+      items = items.filter(i =>
+        normalizeLiquorFamily(i.liquor_family || i.category_name || i.name) === activeLiquorFamily
+      )
+    }
+    return items
+  }, [allMenuItems, activeCat, search, groupIds, isLiquorCategoryActive, activeLiquorFamily])
 
-  const groupedLiquorByFamily = useMemo(() => {
-    if (!isLiquorCategoryActive) return null
-    const groups = {}
-    liquorItemsForDisplay.forEach(item => {
-      const family = normalizeLiquorFamily(item.liquor_family || item.category_name || item.name)
-      if (!groups[family]) groups[family] = {}
-      const brand = getBrandName(item.name)
-      if (!groups[family][brand]) groups[family][brand] = []
-      groups[family][brand].push(item)
-    })
-    return groups
-  }, [liquorItemsForDisplay, isLiquorCategoryActive])
+  // Brand tiles — liquor browse view only (no search). One tile per brand;
+  // multi-size brands open the variation popup, single-size adds direct.
+  // null outside the liquor view so keyboard nav falls back to items.
+  const brandGroups = useMemo(() => {
+    if (!isLiquorCategoryActive || search.trim()) return null
+    return groupByBrand(displayedItems)
+  }, [isLiquorCategoryActive, search, displayedItems])
 
   useEffect(() => {
-    if (activeCat !== liquorCatId && activeLiquorFamily !== 'all') {
+    if (!isLiquorCategoryActive && activeLiquorFamily !== 'all') {
       setActiveLiquorFamily('all')
     }
-  }, [activeCat, liquorCatId, activeLiquorFamily])
+  }, [isLiquorCategoryActive, activeLiquorFamily])
 
   // Actions
   const handleAddToCart = useCallback((item) => {
@@ -1180,12 +1239,11 @@ export function PosScreen() {
 
   // Right-click a menu tile → open the temporary price popup at the cursor.
   // Works on any item (incl. no-price ones — the override supplies the price).
-  const openPriceOverride = (item, x, y) => {
-    if (!selectedTable && !quickBill) {
-      toast.error(t('pos.selectTableFirst'))
-      return
-    }
-    setPriceOverride({ item, x, y })
+  const openPriceOverride = (item, x, y, group) => {
+    // Always open — 'Set Menu Price' (permanent) works without a table;
+    // the temporary 'Apply' path guards itself inside applyPriceOverride.
+    // `group` (optional) → popup gets a size picker for multi-size brands.
+    setPriceOverride({ item, group, x, y })
     setPriceOverrideValue(item.price > 0 ? String(item.price) : '')
   }
 
@@ -1199,6 +1257,10 @@ export function PosScreen() {
     if (!item) { setPriceOverride(null); return }
     if (!Number.isFinite(price) || price <= 0) {
       toast.error('Enter a valid price')
+      return
+    }
+    if (!selectedTable && !quickBill) {
+      toast.error(t('pos.selectTableFirst'))
       return
     }
     const key = selectedTable ? selectedTable.id : quickBill
@@ -1242,31 +1304,87 @@ export function PosScreen() {
       toast.error(r?.error || 'Failed to update menu price')
       return
     }
-    // Apply to the open cart line as well (same logic as applyPriceOverride)
+    // Apply to the open cart line as well — only when an order is open.
     const key = selectedTable ? selectedTable.id : quickBill
-    updateActiveCartTables(prev => new Set([...prev, key]))
-    if (!cartsByTable.current[key] || cartsByTable.current[key].length === 0) {
-      cartStartTime.current[key] = new Date().toISOString()
-    }
-    setLocalCart(prev => {
-      const existing = prev.find(i => i.menu_item_id === item.id)
-      if (existing) {
-        return prev.map(i => i.menu_item_id === item.id ? { ...i, unit_price: price } : i)
+    if (key) {
+      updateActiveCartTables(prev => new Set([...prev, key]))
+      if (!cartsByTable.current[key] || cartsByTable.current[key].length === 0) {
+        cartStartTime.current[key] = new Date().toISOString()
       }
-      return [...prev, {
-        menu_item_id: item.id,
-        item_name: item.name,
-        unit_price: price,
-        quantity: 1,
-        category_name: item.category_name,
-      }]
-    })
-    setPulsedItem(item.id)
-    setTimeout(() => setPulsedItem(null), 200)
-    setLastAdded({ key: item.id, n: Date.now() })
+      setLocalCart(prev => {
+        const existing = prev.find(i => i.menu_item_id === item.id)
+        if (existing) {
+          return prev.map(i => i.menu_item_id === item.id ? { ...i, unit_price: price } : i)
+        }
+        return [...prev, {
+          menu_item_id: item.id,
+          item_name: item.name,
+          unit_price: price,
+          quantity: 1,
+          category_name: item.category_name,
+        }]
+      })
+      setPulsedItem(item.id)
+      setTimeout(() => setPulsedItem(null), 200)
+      setLastAdded({ key: item.id, n: Date.now() })
+    }
     toast.success(`${item.name} menu price → ${fmtPrice(price, currency)}`)
     setPriceOverride(null)
     setPriceOverrideValue('')
+    loadMenuData()
+  }
+
+  // Quick add-peg popup — pick bottle (if several), enter ml, price is
+  // auto-suggested from the bottle's cost via menu:calculatePrice.
+  const openAddPeg = (group, x, y) => {
+    const bottles = group.bottles || []
+    // Default to the LARGEST bottle — a new peg is usually poured from the
+    // full bottle, not the 180ml quarter.
+    const largest = bottles.slice().sort((a, b) => (b.sizeMl || 0) - (a.sizeMl || 0))[0]
+    setAddPegModal({ group, x, y })
+    setAddPegBottleId(largest?.id ?? null)
+    setAddPegMl('')
+    setAddPegPrice('')
+  }
+  const suggestAddPegPrice = async (mlVal) => {
+    const ml = parseInt(mlVal, 10)
+    if (!Number.isFinite(ml) || ml <= 0) return
+    // Auto-pick the smallest bottle that can pour this ml (never a bottle
+    // smaller than the peg).
+    const bottles = addPegModal?.group?.bottles || []
+    const fit = bottles.filter(b => !b.sizeMl || b.sizeMl >= ml).sort((a, b) => (a.sizeMl || 0) - (b.sizeMl || 0))[0]
+    const bid = fit?.id ?? addPegBottleId
+    if (fit && fit.id !== addPegBottleId) setAddPegBottleId(fit.id)
+    if (!bid) return
+    const r = await window.api.menu.calculatePrice({ inventory_item_id: bid, peg_size_ml: ml })
+    if (r?.success && r.price > 0) setAddPegPrice(String(Math.round(r.price)))
+  }
+  const submitAddPeg = async () => {
+    const group = addPegModal?.group
+    const ml = parseInt(addPegMl, 10)
+    const price = parseFloat(addPegPrice)
+    if (!group) { setAddPegModal(null); return }
+    if (!Number.isFinite(ml) || ml <= 0 || !Number.isFinite(price) || price <= 0) {
+      toast.error('Enter a valid ml and price')
+      return
+    }
+    const bottle = group.bottles?.find(b => b.id === addPegBottleId) || group.bottles?.[0]
+    if (bottle?.sizeMl && ml > bottle.sizeMl) {
+      toast.error(`${ml}ml can't come from a ${bottle.sizeMl}ml bottle`)
+      return
+    }
+    const sibling = bottle?.items?.[0] || group.items[0]
+    const r = await window.api.menu.addItem({
+      category_id: sibling?.category_id,
+      name: `${group.label} ${ml}ml`,
+      price,
+      is_available: 1,
+      inventory_item_id: bottle?.id ?? sibling?.inventory_item_id,
+      peg_size_ml: ml,
+    })
+    if (!r?.success) { toast.error(r?.error || 'Failed to add peg'); return }
+    toast.success(`${group.label} ${ml}ml added`)
+    setAddPegModal(null)
     loadMenuData()
   }
 
@@ -1371,6 +1489,17 @@ export function PosScreen() {
   }
 
   const handleBillGeneration = async (print) => {
+    // In-flight lock: a second call while one is running is a duplicate.
+    if (billingInFlightRef.current) return null
+    billingInFlightRef.current = true
+    try {
+      return await _runBillGeneration(print)
+    } finally {
+      billingInFlightRef.current = false
+    }
+  }
+
+  const _runBillGeneration = async (print) => {
     if (localCart.length === 0) {
       toast.error(t('pos.noItems'))
       return
@@ -1417,10 +1546,13 @@ export function PosScreen() {
       payment_method: paymentMethod,
       khata_customer_name: customerForm.customer_name || khataCustomerName,
       created_by: user?.id,
-      idempotency_key: crypto.randomUUID(),
+      // Stable key per bill attempt — a retried submission hits the
+      // backend's assertUnique instead of minting a second bill.
+      idempotency_key: (billIdemKeyRef.current ||= crypto.randomUUID()),
     }, print)
 
     if (billRes.success) {
+      billIdemKeyRef.current = null // bill done — next attempt gets a fresh key
       toast.success(`Bill ${billRes.billNumber} generated!`)
       setGeneratedBillId(billRes.billId)
       setCurrentOrderId(billRes.orderId)
@@ -1850,6 +1982,7 @@ export function PosScreen() {
     }
 
     billedToastShownRef.current.delete(generatedBillId)
+    billIdemKeyRef.current = null // voided — the next bill is a new attempt
     setGeneratedBillId(null)
     setCurrentOrderId(null)
     await loadTables()
@@ -2027,13 +2160,13 @@ export function PosScreen() {
   return (
     <div className="flex flex-col h-full overflow-hidden bg-gray-50">
       {/* Compact POS header */}
-      <div className="bg-white border-b border-gray-200 px-4 h-14 flex items-center justify-between flex-shrink-0">
+      <div className="bg-white border-b border-gray-200 px-4 h-12 flex items-center justify-between flex-shrink-0">
         <div className="flex items-center gap-3">
           <button
             onClick={() => navigate('/tables')}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 bg-gray-50 text-gray-700 text-xs font-semibold hover:border-amber-300 hover:text-amber-700 transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-700 text-[12px] font-bold hover:bg-amber-100 hover:border-amber-300 transition-colors shadow-sm"
           >
-            <ArrowLeft size={13} />
+            <ArrowLeft size={14} strokeWidth={2.5} />
             Tables
           </button>
           <div>
@@ -2113,23 +2246,35 @@ export function PosScreen() {
                 activeLiquorFamily={activeLiquorFamily}
                 onLiquorFamilyChange={setActiveLiquorFamily}
                 liquorFamilyCounts={liquorFamilyCounts}
-                groupedLiquorByFamily={groupedLiquorByFamily}
                 displayedItems={displayedItems}
+                brandGroups={brandGroups}
+                onOpenVariation={setVariationModal}
                 localCart={localCart}
                 preparableMap={preparableMap}
                 highlightedIdx={highlightedIdx}
                 pulsedItem={pulsedItem}
                 onAddToCart={handleAddToCart}
-                onItemRightClick={openPriceOverride}
-                onOpenVariation={setVariationModal}
+                onItemRightClick={(item, x, y) => {
+                  // Liquor item outside the brand view (All / search) — build
+                  // its brand group on the fly so it gets the bar menu too.
+                  // `item` stays the exact clicked tile → Change price hits it.
+                  if (item.is_liquor || item.peg_size_ml) {
+                    const g = groupByBrand(displayedItems.filter(i => i.is_liquor || i.peg_size_ml))
+                      .find(gr => gr.items.some(i => i.id === item.id))
+                    if (g) { setTileMenu({ item, group: g, x, y }); return }
+                  }
+                  setTileMenu({ food: item, x, y })
+                }}
+                onBrandRightClick={(g, single, x, y) => setTileMenu({ item: single, group: g, x, y })}
                 currency={currency}
                 navigate={navigate}
                 t={t}
               />
             </div>
 
-            {/* CART COLUMN — fixed 440px, no resize (locked layout) */}
-            <div style={{ width: CART_WIDTH, minWidth: CART_WIDTH, maxWidth: CART_WIDTH }} className="flex flex-col bg-white border-l border-gray-200">
+            {/* CART COLUMN — ~50% width (clamp 520–680px), no resize.
+                Gray-50 tint separates the bill workspace from the white menu. */}
+            <div style={{ width: CART_WIDTH, minWidth: CART_WIDTH, maxWidth: CART_WIDTH }} className="flex flex-col bg-gray-50 border-l-2 border-gray-300">
               <CartPanel
                 hasContext={hasContext}
                 selectedTable={selectedTable}
@@ -2464,8 +2609,123 @@ export function PosScreen() {
         onClose={() => setVariationModal(null)}
         localCart={localCart}
         onAddToCart={handleAddToCart}
+        onDataChanged={loadMenuData}
         currency={currency}
       />
+
+      {/* Right-click tile → options menu: price override per size + edit pegs (bar) */}
+      {tileMenu && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setTileMenu(null)} onContextMenu={(e) => { e.preventDefault(); setTileMenu(null) }} />
+          <div
+            className="fixed z-50 bg-white border border-gray-200 rounded-xl shadow-2xl py-1.5 w-60 max-h-72 overflow-y-auto"
+            style={{
+              left: Math.min(tileMenu.x, window.innerWidth - 250),
+              top: Math.min(tileMenu.y, window.innerHeight - 220),
+            }}
+          >
+            <div className="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-gray-400 truncate">
+              {tileMenu.food ? tileMenu.food.name : tileMenu.group.label}
+            </div>
+            {/* Change price — always the immediate temp/permanent popup on
+                the exact item clicked; multi-size brands get a size picker
+                inside the popup. */}
+            <button
+              onClick={() => {
+                const g = tileMenu.group
+                const it = tileMenu.food || tileMenu.item || g?.items?.[0]
+                if (it) openPriceOverride(it, tileMenu.x, tileMenu.y, g)
+                setTileMenu(null)
+              }}
+              className="w-full text-left px-3 py-2 text-[12.5px] font-semibold text-gray-700 hover:bg-amber-50 hover:text-amber-700 transition-colors"
+            >
+              ₹ Change price
+            </button>
+            {tileMenu.group && (
+              <button
+                onClick={() => { openAddPeg(tileMenu.group, tileMenu.x, tileMenu.y); setTileMenu(null) }}
+                className="w-full text-left px-3 py-2 text-[12.5px] font-semibold text-gray-700 hover:bg-amber-50 hover:text-amber-700 transition-colors border-t border-gray-100"
+              >
+                ➕ Add peg ml
+              </button>
+            )}
+            {tileMenu.group && (
+              <button
+                onClick={() => {
+                  setVariationModal({ brandName: tileMenu.group.label, items: tileMenu.group.items, bottles: tileMenu.group.bottles, edit: true })
+                  setTileMenu(null)
+                }}
+                className="w-full text-left px-3 py-2 text-[12.5px] font-semibold text-gray-700 hover:bg-amber-50 hover:text-amber-700 transition-colors"
+              >
+                ✏️ Edit sizes &amp; pegs
+              </button>
+            )}
+            {tileMenu.food && (
+              <button
+                onClick={() => { setTileMenu(null); navigate('/menu') }}
+                className="w-full text-left px-3 py-2 text-[12.5px] font-semibold text-gray-700 hover:bg-amber-50 hover:text-amber-700 transition-colors border-t border-gray-100"
+              >
+                ✏️ Edit in Menu Items
+              </button>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* Right-click → Add peg ml popup (bottle picker + auto price) */}
+      {addPegModal && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setAddPegModal(null)} onContextMenu={(e) => { e.preventDefault(); setAddPegModal(null) }} />
+          <div
+            className="fixed z-50 bg-white border border-gray-200 rounded-xl shadow-2xl p-3 w-64"
+            style={{
+              left: Math.min(addPegModal.x, window.innerWidth - 270),
+              top: Math.min(addPegModal.y, window.innerHeight - 260),
+            }}
+          >
+            <div className="text-[10px] font-extrabold uppercase tracking-wider text-gray-400 truncate mb-2">
+              Add peg — {addPegModal.group.label}
+            </div>
+            {(addPegModal.group.bottles || []).length > 1 && (
+              <select
+                value={addPegBottleId ?? ''}
+                onChange={e => setAddPegBottleId(Number(e.target.value))}
+                className="w-full mb-2 px-2 py-1.5 text-xs font-semibold border border-gray-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-amber-400"
+              >
+                {addPegModal.group.bottles.map(b => (
+                  <option key={b.id} value={b.id}>{b.name}{b.sizeMl ? ` ${b.sizeMl}ml` : ''}</option>
+                ))}
+              </select>
+            )}
+            <div className="flex items-center gap-1.5 mb-2">
+              <input
+                type="number" min="1" autoFocus
+                value={addPegMl}
+                onChange={e => setAddPegMl(e.target.value)}
+                onBlur={e => { if (!addPegPrice) suggestAddPegPrice(e.target.value) }}
+                onKeyDown={e => { if (e.key === 'Enter') suggestAddPegPrice(addPegMl) }}
+                placeholder="ml"
+                className="w-20 px-2 py-1.5 text-xs font-bold border border-gray-300 rounded-lg text-center focus:outline-none focus:ring-1 focus:ring-amber-400"
+              />
+              <span className="text-[10px] font-bold text-gray-400">ml</span>
+              <input
+                type="number" min="0" step="0.01"
+                value={addPegPrice}
+                onChange={e => setAddPegPrice(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') submitAddPeg() }}
+                placeholder="price"
+                className="flex-1 min-w-0 px-2 py-1.5 text-xs font-bold border border-gray-300 rounded-lg text-right focus:outline-none focus:ring-1 focus:ring-amber-400"
+              />
+            </div>
+            <button
+              onClick={submitAddPeg}
+              className="w-full py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold transition-colors"
+            >
+              Add {addPegMl ? `${addPegMl}ml` : 'peg'}
+            </button>
+          </div>
+        </>
+      )}
 
       {/* Right-click → temporary price override popup */}
       {priceOverride && (
@@ -2482,6 +2742,26 @@ export function PosScreen() {
             <div className="text-[10px] text-gray-500 mb-2">
               Menu price: {priceOverride.item.price > 0 ? fmtPrice(priceOverride.item.price, currency) : '—'}
             </div>
+            {/* Multi-size brand → pick which size this price change hits */}
+            {priceOverride.group?.items?.length > 1 && (
+              <select
+                value={priceOverride.item.id}
+                onChange={e => {
+                  const it = priceOverride.group.items.find(i => i.id === Number(e.target.value))
+                  if (it) {
+                    setPriceOverride(prev => ({ ...prev, item: it }))
+                    setPriceOverrideValue(it.price > 0 ? String(it.price) : '')
+                  }
+                }}
+                className="w-full mb-2 px-2 py-1.5 text-xs font-semibold border border-gray-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-amber-400"
+              >
+                {priceOverride.group.items.slice().sort((a, b) => (a.peg_size_ml || 0) - (b.peg_size_ml || 0)).map(i => (
+                  <option key={i.id} value={i.id}>
+                    {i.peg_size_ml ? `${i.peg_size_ml}ml` : i.name} — {fmtPrice(i.price, currency)}
+                  </option>
+                ))}
+              </select>
+            )}
             <input
               autoFocus
               type="number"

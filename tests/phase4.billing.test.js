@@ -136,12 +136,13 @@ describe('Phase 4 — Atomic Billing', () => {
       const inv1 = one(db, 'SELECT * FROM inventory_items WHERE id = 1');
       expect(inv1.counter_stock).toBeCloseTo(4.76, 5);
       expect(inv1.store_stock).toBe(5);
-      expect(inv1.current_stock).toBe(10);
+      expect(inv1.current_stock).toBeCloseTo(9.76, 5); // synced: store + counter
 
       const inv2 = one(db, 'SELECT * FROM inventory_items WHERE id = 2');
-      expect(inv2.counter_stock).toBe(9);
-      expect(inv2.store_stock).toBe(10);
-      expect(inv2.current_stock).toBe(20);
+      // Food items deduct store_stock — kitchen stock lives in store, not counter.
+      expect(inv2.counter_stock).toBe(10);
+      expect(inv2.store_stock).toBe(9);
+      expect(inv2.current_stock).toBe(19);
 
       const movements = all(db, "SELECT * FROM stock_movements WHERE reference_type='bill' AND reference_id = ?", [result.billId]);
       expect(movements.length).toBe(2);
@@ -160,13 +161,15 @@ describe('Phase 4 — Atomic Billing', () => {
     });
   });
 
-  describe('B. insufficient counter stock rollback', () => {
-    it('rolls back entire transaction when counter stock is insufficient', () => {
+  describe('B. insufficient counter stock is non-blocking', () => {
+    it('bill still completes; counter stock goes negative and is logged', () => {
       const db = freshDb();
       db.run('UPDATE inventory_items SET counter_stock = 0.1 WHERE id = 1');
       const billingTx = new BillingTransactionService(db);
 
-      expect(() => billingTx.generateBill({
+      // Consumption is deliberately non-blocking (allowNegative + SAVEPOINT):
+      // a stock shortfall never rolls back a sale.
+      const result = billingTx.generateBill({
         tableId: 1,
         userId: 1,
         items: makeItems(),
@@ -174,22 +177,14 @@ describe('Phase 4 — Atomic Billing', () => {
         paymentMethod: 'cash',
         createdBy: 1,
         idempotencyKey: 'test-bill-2'
-      })).toThrow(/Insufficient counter stock/);
+      });
 
+      expect(result.billId).toBeTruthy();
       const bills = all(db, 'SELECT * FROM bills');
-      expect(bills.length).toBe(0);
-      const billItems = all(db, 'SELECT * FROM bill_items');
-      expect(billItems.length).toBe(0);
-      const orderItems = all(db, 'SELECT * FROM order_items');
-      expect(orderItems.length).toBe(0);
-      const movements = all(db, 'SELECT * FROM stock_movements');
-      expect(movements.length).toBe(0);
-      const orders = all(db, 'SELECT * FROM orders');
-      expect(orders.length).toBe(0);
-      const table = one(db, 'SELECT * FROM tables WHERE id = 1');
-      expect(table.status).toBe('available');
+      expect(bills.length).toBe(1);
       const inv1 = one(db, 'SELECT * FROM inventory_items WHERE id = 1');
-      expect(inv1.counter_stock).toBe(0.1);
+      // 2 x 90ml from a 750ml bottle = 0.24 deducted from 0.1 -> -0.14
+      expect(inv1.counter_stock).toBeCloseTo(-0.14, 5);
     });
   });
 

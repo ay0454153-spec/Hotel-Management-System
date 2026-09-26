@@ -1,12 +1,12 @@
 import React, { useState, useRef, useEffect, useImperativeHandle, forwardRef } from 'react'
-import { Search, Plus, Lock } from 'lucide-react'
+import { Search, Plus, Lock, Pencil } from 'lucide-react'
 
 // SupplierPicker — keyboard-first dealer typeahead for the purchase header.
 // Enter picks the highlighted/first match; ArrowUp/Down move the highlight;
 // Escape closes the list without disturbing the screen. Pure frontend — it
 // reads the existing suppliers array; no backend or IPC change.
 export const SupplierPicker = forwardRef(function SupplierPicker(
-  { suppliers, value, onSelect, onNewSupplier, disabled, autoFocus }, ref
+  { suppliers, value, onSelect, onNewSupplier, onEditSupplier, disabled, autoFocus }, ref
 ) {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
@@ -78,8 +78,14 @@ export const SupplierPicker = forwardRef(function SupplierPicker(
           <span className="truncate">{selected.name}</span>
           {disabled
             ? <Lock className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
-            : <button type="button" onClick={clear} title="Change supplier"
-                className="text-[10px] font-bold text-gray-400 hover:text-red-500 flex-shrink-0">✕</button>}
+            : <span className="flex items-center gap-1.5 flex-shrink-0">
+                {onEditSupplier && (
+                  <button type="button" onClick={() => onEditSupplier(selected)} title="Edit supplier details"
+                    className="text-gray-400 hover:text-amber-600 transition-colors"><Pencil className="w-3 h-3" /></button>
+                )}
+                <button type="button" onClick={clear} title="Change supplier"
+                  className="text-[10px] font-bold text-gray-400 hover:text-red-500">✕</button>
+              </span>}
         </div>
       </div>
     )
