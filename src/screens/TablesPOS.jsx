@@ -65,8 +65,8 @@ const normalizeLiquorFamily = (value) => {
 
 const TABLE_STATUS_COLORS = {
   available: 'bg-white border-2 border-gray-200',
-  occupied: 'bg-red-600 border-2 border-red-800',
-  billing: 'bg-yellow-500 border-2 border-yellow-700',
+  occupied: 'bg-emerald-600 border-2 border-emerald-800',
+  billing: 'bg-red-600 border-2 border-red-800',
   reserved: 'bg-blue-600 border-2 border-blue-800',
   inactive: 'bg-gray-100 border-2 border-dashed border-gray-300 opacity-50',
 }
@@ -2316,7 +2316,7 @@ export function TablesPOS() {
     const { isSelected, derivedStatus, localStatus, textStyle } = getTableDisplay(table)
     const itemCount = Number(table.item_count || 0)
     const statusDot = {
-      available: '#9ca3af', occupied: '#dc2626', billing: '#eab308',
+      available: '#9ca3af', occupied: '#059669', billing: '#dc2626',
       reserved: '#2563eb', inactive: '#d1d5db',
     }[localStatus] || '#9ca3af'
     return (
@@ -2333,7 +2333,7 @@ export function TablesPOS() {
           <span className="font-bold text-sm text-gray-900">{table.table_number}</span>
           <span className="text-[10px] text-gray-500 uppercase">{localStatus}</span>
           {derivedStatus === 'billing' && (
-            <span className="text-[9px] font-extrabold text-yellow-700 bg-yellow-100 border border-yellow-300 rounded px-1">BILL</span>
+            <span className="text-[9px] font-extrabold text-red-700 bg-red-100 border border-red-300 rounded px-1">BILL</span>
           )}
         </div>
         <div className="text-right flex-shrink-0">
@@ -2865,7 +2865,7 @@ export function TablesPOS() {
           {/* Summary stats */}
           <div className="p-3 border-b border-gray-100 bg-gray-50" style={{ fontSize: '11px' }}>
             <div className="font-bold text-gray-900">Today {fmtPrice(todayStats.total_amount, currency)} · {todayStats.bill_count} bills</div>
-            <div className="text-gray-600 mt-1">🟢 {tableStats.available} free · 🔴 {tableStats.occupied} busy · 🟡 {tableStats.billing} bill</div>
+            <div className="text-gray-600 mt-1">⚪ {tableStats.available} free · 🟢 {tableStats.occupied} busy · 🔴 {tableStats.billing} bill</div>
             {lowCounterCount > 0 && (
               <div
                 onClick={() => navigate('/bar-stock')}
@@ -2949,7 +2949,7 @@ export function TablesPOS() {
                         isActive
                           ? 'bg-amber-500 border-amber-600 text-white shadow-md'
                           : running
-                            ? 'bg-red-500 border-red-600 text-white'
+                            ? 'bg-emerald-600 border-emerald-700 text-white'
                             : 'bg-white border-gray-200 text-gray-700 hover:border-amber-300'
                       }`}
                     >

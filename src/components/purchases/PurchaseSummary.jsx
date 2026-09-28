@@ -46,6 +46,30 @@ export function PurchaseSummary({ lines, subtotal, taxAmount, form, onChange, cu
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto">
+        {/* Invoice cross-check FIRST — type the paper bill's grand total; green
+            when it matches the computed net, red with the difference when it
+            doesn't. This is the error-catcher so it leads the rail. */}
+        <div className={`px-3 py-2.5 border-b border-gray-100 ${
+          invDiff == null ? 'bg-gray-50/60'
+          : Math.abs(invDiff) < 0.01 ? 'bg-emerald-50'
+          : 'bg-red-50'
+        }`}>
+          <label className={labelCls}>Invoice Total <span className="text-gray-400 normal-case font-medium">(paper bill)</span></label>
+          <input type="number" min="0" step="0.01"
+            className={`w-full text-base font-extrabold tabular-nums bg-white border-2 rounded-lg px-2.5 py-2 focus:border-amber-500 outline-none transition-colors ${
+              invDiff == null ? 'border-gray-200' : Math.abs(invDiff) < 0.01 ? 'border-emerald-400' : 'border-red-400'
+            }`}
+            placeholder={currency + '0.00'} value={invoiceTotal}
+            onChange={e => onInvoiceTotalChange?.(e.target.value)} />
+          {invDiff != null && (
+            <div className={`mt-1 text-[11px] font-extrabold flex items-center gap-1 ${Math.abs(invDiff) < 0.01 ? 'text-emerald-700' : 'text-red-600'}`}>
+              {Math.abs(invDiff) < 0.01
+                ? '✓ MATCHES COMPUTED TOTAL'
+                : `⚠ ${invDiff > 0 ? '+' : ''}${currency}${invDiff.toFixed(2)} — net ${currency}${netTotal.toFixed(2)}`}
+            </div>
+          )}
+        </div>
+
         {/* Derived counters — computed from draft state, nothing persisted. */}
         <div className="grid grid-cols-3 divide-x divide-gray-100 border-b border-gray-100 bg-gray-50/60">
           {stat('Items', lines.length)}
@@ -76,22 +100,6 @@ export function PurchaseSummary({ lines, subtotal, taxAmount, form, onChange, cu
           </div>
         </div>
 
-        {/* Invoice cross-check — type the paper bill's grand total; green when
-            it matches the computed net, red with the difference when it doesn't. */}
-        <div className="px-3 pb-2">
-          <label className={labelCls}>Invoice Total (paper bill)</label>
-          <input type="number" min="0" step="0.01"
-            className={`${inputCls} font-bold ${invDiff == null ? '' : Math.abs(invDiff) < 0.01 ? 'border-emerald-400 bg-emerald-50/50' : 'border-red-400 bg-red-50/50'}`}
-            placeholder={currency + '0.00'} value={invoiceTotal}
-            onChange={e => onInvoiceTotalChange?.(e.target.value)} />
-          {invDiff != null && (
-            <div className={`mt-0.5 text-[10px] font-extrabold ${Math.abs(invDiff) < 0.01 ? 'text-emerald-600' : 'text-red-600'}`}>
-              {Math.abs(invDiff) < 0.01
-                ? '✓ matches bill'
-                : `⚠ ${invDiff > 0 ? '+' : ''}${currency}${invDiff.toFixed(2)} vs net ${currency}${netTotal.toFixed(2)}`}
-            </div>
-          )}
-        </div>
       </div>
 
       {/* Balance + primary actions — pinned to the rail bottom. */}

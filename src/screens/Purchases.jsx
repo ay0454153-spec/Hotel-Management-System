@@ -12,6 +12,7 @@ import { PurchaseItemEntry } from '../components/purchases/PurchaseItemEntry'
 import { PurchaseItemsGrid } from '../components/purchases/PurchaseItemsGrid'
 import { PurchaseSummary } from '../components/purchases/PurchaseSummary'
 import { PurchaseActionBar } from '../components/purchases/PurchaseActionBar'
+import { PasteBillLines } from '../components/purchases/PasteBillLines'
 import { useToast } from '../components/Toast'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
@@ -83,6 +84,8 @@ export function Purchases() {
   // Edit mode — a draft loaded from Purchase History for full editing.
   // Saves via purchases:update instead of purchases:create.
   const [editingId, setEditingId] = useState(null)
+  // Paste Lines modal — bulk line entry from Excel paste.
+  const [showPaste, setShowPaste] = useState(false)
 
   const headerRef = useRef(null)
   const entryRef = useRef(null)
@@ -92,6 +95,10 @@ export function Purchases() {
   const [tpLoading, setTpLoading] = useState(false)
   const [tpCommitting, setTpCommitting] = useState(false)
   const [tpDuplicates, setTpDuplicates] = useState([])
+  // Import-result handoff — what commitTP just created, enriched with
+  // supplier/lines from the still-in-memory preview so drafts can be
+  // reviewed & posted straight from here (the old flow ended at a toast).
+  const [tpResult, setTpResult] = useState(null)
   // Match dialog: { type: 'item'|'supplier', pi, li? } — li null for supplier.
   const [tpMatchDialog, setTpMatchDialog] = useState(null)
   const [tpMatchSearch, setTpMatchSearch] = useState('')
@@ -170,10 +177,29 @@ export function Purchases() {
       if (res.duplicates && res.duplicates.length > 0) {
         setTpDuplicates(res.duplicates)
       }
-      if (res.created.length > 0) toast.success(`Imported ${res.created.length} draft purchase(s)`)
-      if (res.skipped?.length > 0) toast.success(`${res.skipped.length} TP(s) skipped`)
+      // Handoff: enrich created ids ({purchase_id, auto_tp_no, lines}) with
+      // the preview rows still in state — supplier name + est value at MRP.
+      const byTp = new Map((tpPreview.purchases || []).map(p => [String(p.auto_tp_no || ''), p]))
+      const createdRows = (res.created || []).map(c => {
+        const src = byTp.get(String(c.auto_tp_no || ''))
+        return {
+          ...c,
+          supplier_name: src?._supplier?.name || src?.supplier_match?.name || src?.party_name || '',
+          est_value: (src?.lines || []).reduce((s, l) => l._skip ? s : s + (Number(l.mrp) || 0) * (Number(l.quantity) || 0), 0),
+        }
+      })
       setTpPreview(null)
-      load()
+      if (createdRows.length === 1) {
+        // Single draft — skip the picker, land it open in the workstation
+        // for immediate review. await load() so items/suppliers are fresh.
+        await load()
+        toast.success(`Draft ${createdRows[0].auto_tp_no || ''} imported — review & confirm`)
+        await openDraftById(createdRows[0].purchase_id)
+      } else {
+        // Multi-TP file or all-skipped — the result modal lists each outcome.
+        setTpResult({ created: createdRows, skipped: res.skipped || [] })
+        load()
+      }
     } catch (e) { toast.error(e.message) } finally { setTpCommitting(false) }
   }
 
@@ -270,7 +296,7 @@ export function Purchases() {
       // TP auto-fill: a blank line TP inherits the bill-header TP so the
       // operator doesn't retype it on every liquor line. Still editable.
       tp_no: entry.tp_no || form.tp_number || '',
-      item_name: item ? item.name : entry.item_name.trim(),
+      item_name: item ? ((item.display_name || '').trim() || item.name) : entry.item_name.trim(),
       stock_type: entryType,
       category: item ? (item.category || 'General') : '—',
       size_label: item?.is_liquor && item?.bottle_size_ml ? `${item.bottle_size_ml} ml` : '',
@@ -310,6 +336,38 @@ export function Purchases() {
     })
   }
   const removeLine = (i) => setLines(prev => prev.filter((_, j) => j !== i))
+
+  // Paste Lines — modal emits normalized rows; each becomes a committed line
+  // with the same enrichment addLine does (stock_type from the item's own
+  // is_liquor, TP inherits the bill header, total_amount = qty·rate·(1+tax)).
+  const applyPastedLines = (pasted) => {
+    setLines(prev => [...prev, ...pasted.map(p => {
+      const item = p.item
+      const q = Number(p.quantity) || 0
+      const r = Number(p.rate) || 0
+      const tx = Number(p.tax_percent) || 0
+      return {
+        ...emptyEntry,
+        inventory_item_id: item ? String(item.id) : '',
+        item_name: p.item_name,
+        quantity: String(q),
+        unit: item?.unit || 'units',
+        rate: String(r),
+        total_price: (q * r).toFixed(2),
+        tax_percent: String(tx),
+        tp_no: p.tp_no || form.tp_number || '',
+        mrp: p.mrp != null ? String(p.mrp) : '',
+        stock_type: item?.is_liquor ? 'bar' : 'kitchen',
+        category: item ? (item.category || 'General') : '—',
+        size_label: item?.is_liquor && item?.bottle_size_ml ? `${item.bottle_size_ml} ml` : '',
+        scm_item_code: item?.scm_item_code || '',
+        menu_price: item ? (menuLinkFor(item.id, item.name)?.price ?? item.mrp ?? '') : '',
+        total_amount: q * r * (1 + tx / 100),
+      }
+    })])
+    toast.success(`${pasted.length} line${pasted.length !== 1 ? 's' : ''} added — review the grid, then Save/Post`)
+    setTimeout(() => entryRef.current?.focusSearch(), 0)
+  }
 
   // Menu price edit from the grid — writes to the ITEM, not the bill line.
   // Linked menu item → menu:setPrice; none → menu:addItem creates a sellable
@@ -408,7 +466,13 @@ export function Purchases() {
       transporter_city: full.transporter_city || '',
     })
     setLines((full.items || []).map(it => {
+      // Item truth comes from the getById JOIN (is_liquor, inv_category,
+      // bottle_size_ml, item_case_size, inv_scm_item_code) — NOT the
+      // inventoryItems map, which may be stale right after an import commit.
+      // inv only remains as fallback for menu_price display.
       const inv = inventoryItems.find(i => i.id === it.inventory_item_id)
+      const isLiquor = !!(it.is_liquor ?? inv?.is_liquor)
+      const sizeMl = it.bottle_size_ml ?? inv?.bottle_size_ml
       return {
         inventory_item_id: it.inventory_item_id || '',
         item_name: it.item_name,
@@ -419,15 +483,15 @@ export function Purchases() {
         tax_percent: String(it.tax_percent || 0),
         tp_no: it.tp_no || '',
         qty_cases: it.qty_cases ?? '',
-        case_size: '',
+        case_size: it.item_case_size ?? inv?.case_size ?? '',
         batch_no: it.batch_no || '',
         mfg_month: it.mfg_month || '',
         mrp: it.mrp ?? '',
         menu_price: inv ? (menuPriceMap[inv.id]?.price ?? inv.mrp ?? '') : '',
-        stock_type: inv?.is_liquor ? 'bar' : 'kitchen',
-        category: inv ? (inv.category || 'General') : '—',
-        size_label: inv?.is_liquor && inv?.bottle_size_ml ? `${inv.bottle_size_ml} ml` : '',
-        scm_item_code: inv?.scm_item_code || '',
+        stock_type: isLiquor ? 'bar' : 'kitchen',
+        category: it.inv_category || inv?.category || 'General',
+        size_label: isLiquor && sizeMl ? `${sizeMl} ml` : '',
+        scm_item_code: it.inv_scm_item_code || inv?.scm_item_code || '',
         total_amount: Number(it.total_amount) || 0,
       }
     }))
@@ -469,6 +533,27 @@ export function Purchases() {
     const full = await window.api.purchases.getById(p.id)
     setViewing(full)
     setShowBills(false)
+  }
+
+  // Drafts inbox — unposted purchases awaiting review. Drafts are the only
+  // editable bills and post no stock until confirmed.
+  const drafts = useMemo(() => purchases.filter(p => p.status === 'draft'), [purchases])
+
+  // Open a draft into the workstation for review — same unsaved-lines
+  // guard as openPurchase; closes whatever overlay we came from.
+  const openDraftById = async (id) => {
+    if (!viewing && lines.length > 0) {
+      setTpResult(null)
+      setShowBills(false)
+      setConfirmNav({
+        message: `Open this draft? You have ${lines.length} unsaved item${lines.length !== 1 ? 's' : ''} on this bill.`,
+        run: async () => { await loadForEdit(id) },
+      })
+      return
+    }
+    setTpResult(null)
+    setShowBills(false)
+    await loadForEdit(id)
   }
 
   // Prev/Next navigate the filtered purchase list (newest first).
@@ -744,9 +829,17 @@ export function Purchases() {
       <TopBar title="Purchase Entry" subtitle="keyboard-first bill workstation"
         actions={
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="blue" icon={History} onClick={() => navigate('/purchase-history')}>
-              Bills
-            </Button>
+            <div className="relative">
+              <Button size="sm" variant="blue" icon={History} onClick={() => navigate('/purchase-history')}>
+                Bills
+              </Button>
+              {drafts.length > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center shadow-sm"
+                  title={`${drafts.length} draft purchase(s) awaiting review`}>
+                  {drafts.length}
+                </span>
+              )}
+            </div>
             <Button size="sm" variant="secondary" icon={Upload} onClick={handleImportTP} disabled={tpLoading}>
               {tpLoading ? 'Parsing…' : 'Import TP'}
             </Button>
@@ -840,7 +933,7 @@ export function Purchases() {
             {editingId && (
               <div className="flex items-center gap-2 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2">
                 <span className="text-[11px] font-extrabold text-sky-800 uppercase tracking-wider">Editing draft bill {form.invoice_number || `PO-${String(editingId).padStart(4, '0')}`}</span>
-                <span className="text-[10px] font-semibold text-sky-600">— changes save to the same bill, not a new one</span>
+                <span className="text-[10px] font-semibold text-sky-600">— {String(form.notes || '').includes('TP import') ? 'TP import — review items, then Confirm & Post. ' : ''}changes save to the same bill, not a new one</span>
                 <span className="flex-1" />
                 <button onClick={handleNewBill} className="text-[10px] font-bold text-sky-700 hover:text-sky-900 underline">Discard &amp; new bill</button>
               </div>
@@ -880,6 +973,7 @@ export function Purchases() {
                   onMenuPrice={handleMenuPriceSave}
                   entryType={entryType}
                   onTypeChange={onTypeChange}
+                  onPasteLines={() => setShowPaste(true)}
                   showTp={entryType === 'bar' || lines.some(l => l.stock_type === 'bar')}
                   entryRow={
                     <PurchaseItemEntry
@@ -1046,6 +1140,15 @@ export function Purchases() {
           </div>
         </div>
       )}
+
+      {/* Paste Lines — bulk bill-line entry from Excel */}
+      <PasteBillLines
+        isOpen={showPaste}
+        onClose={() => setShowPaste(false)}
+        items={inventoryItems}
+        currency={currency}
+        onApply={applyPastedLines}
+      />
 
       {/* Add / Edit Supplier */}
       <Modal isOpen={showSupplier} onClose={() => { setShowSupplier(false); setEditSupplier(null) }} onEnter={handleSaveSupplier} title={editSupplier ? 'Edit Supplier' : t('purchases.addSupplier')} size="sm"
@@ -1256,6 +1359,55 @@ export function Purchases() {
                 </div>
               )
             })}
+          </div>
+        )}
+      </Modal>
+
+      {/* TP import result — the handoff into review. Drafts were created;
+          each row opens straight into the edit workstation. Skipped TPs
+          listed dimmed for the record; duplicates surface via the existing
+          tpDuplicates dialog. */}
+      <Modal isOpen={!!tpResult} onClose={() => setTpResult(null)} title="TP Import — Drafts Created" size="lg"
+        footer={
+          <div className="flex items-center justify-between w-full gap-3">
+            <span className="text-[11px] text-gray-500 font-semibold">
+              Nothing posts stock yet — drafts wait in Purchase History until confirmed.
+            </span>
+            <div className="flex gap-2 flex-shrink-0">
+              <Button variant="secondary" onClick={() => setTpResult(null)}>Done</Button>
+              {tpResult?.created?.length > 0 && (
+                <Button icon={CheckCircle} onClick={() => openDraftById(tpResult.created[0].purchase_id)}>
+                  Review first draft
+                </Button>
+              )}
+            </div>
+          </div>
+        }
+      >
+        {tpResult && (
+          <div className="space-y-2">
+            {tpResult.created.map(c => (
+              <div key={c.purchase_id} className="flex items-center gap-3 border border-gray-200 rounded-lg px-3 py-2">
+                <span className="font-mono text-sm font-bold text-gray-900">{c.auto_tp_no || `PO-${c.purchase_id}`}</span>
+                <span className="text-xs text-gray-600 truncate flex-1">{c.supplier_name || '—'}</span>
+                <span className="text-[10px] font-bold text-gray-500 bg-gray-100 rounded-full px-2 py-0.5 whitespace-nowrap">{c.lines} lines</span>
+                {c.est_value > 0 && <span className="text-[10px] font-bold text-gray-400 whitespace-nowrap">≈ {currency}{c.est_value.toFixed(0)} MRP</span>}
+                <button onClick={() => openDraftById(c.purchase_id)}
+                  className="text-[11px] font-extrabold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1 hover:bg-amber-100 transition-colors whitespace-nowrap">
+                  Review &amp; Post
+                </button>
+              </div>
+            ))}
+            {tpResult.created.length === 0 && (
+              <div className="text-xs text-gray-500 text-center py-3">No drafts created — every TP was skipped or a duplicate.</div>
+            )}
+            {(tpResult.skipped || []).map((s, i) => (
+              <div key={`sk-${i}`} className="flex items-center gap-3 border border-gray-100 rounded-lg px-3 py-1.5 opacity-60">
+                <span className="font-mono text-[12px] font-semibold text-gray-500">{s.auto_tp_no || '—'}</span>
+                <span className="text-[11px] text-gray-500 truncate flex-1">{s.party_name || ''}</span>
+                <span className="text-[10px] font-bold text-gray-500">skipped</span>
+              </div>
+            ))}
           </div>
         )}
       </Modal>

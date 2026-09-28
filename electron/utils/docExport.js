@@ -63,6 +63,20 @@ async function saveTextWithDialog(win, content, { title, defaultName, ext = 'csv
   return { success: true, path: saveResult.filePath };
 }
 
+// Save-dialog → write binary content (xlsx/etc). Same UX as PDF export.
+async function saveBufferWithDialog(win, buffer, { title, defaultName, ext = 'xlsx', filterName = 'Excel Workbook' }) {
+  const saveResult = await dialog.showSaveDialog(win, {
+    title: title || 'Export File',
+    defaultPath: downloadsPath(defaultName || `export.${ext}`),
+    filters: [{ name: filterName, extensions: [ext] }],
+  });
+  if (saveResult.canceled || !saveResult.filePath) {
+    return { success: false, canceled: true };
+  }
+  fs.writeFileSync(saveResult.filePath, buffer);
+  return { success: true, path: saveResult.filePath };
+}
+
 // Print HTML through the OS print dialog (silent:false) so the user controls
 // printer, copies, orientation and duplex. Hidden window — NOT offscreen,
 // because offscreen rendering cannot reach real printers.
@@ -185,6 +199,7 @@ module.exports = {
   htmlToPdfBuffer,
   savePdfWithDialog,
   saveTextWithDialog,
+  saveBufferWithDialog,
   printHtml,
   previewHtml,
 };

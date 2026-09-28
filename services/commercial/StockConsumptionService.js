@@ -167,12 +167,23 @@ class StockConsumptionService extends BaseService {
         );
       }
       this._exec('RELEASE counter_consume');
+      // Counter par auto-replenish — if the dip pushed the item below its
+      // counter_par (and auto is on), issue whole bottles from store right
+      // here so the next sale finds the counter stocked. Non-blocking: a
+      // replenish failure is logged, the sale still completes.
+      let replenished = null;
+      try {
+        replenished = this.stockService.autoReplenishCounter(bi.inventory_item_id);
+      } catch (re) {
+        console.warn(`Counter auto-replenish failed for item ${bi.inventory_item_id}: ${re.message}`);
+      }
       return {
         billItemId: bi.id,
         inventoryItemId: bi.inventory_item_id,
         consumedQuantity,
         movementId: stockResult.movementId,
-        via: 'counter'
+        via: 'counter',
+        ...(replenished ? { replenishedQty: replenished.quantity } : {})
       };
     } catch (e) {
       try { this._exec('ROLLBACK TO counter_consume'); this._exec('RELEASE counter_consume'); } catch (_) {}

@@ -88,6 +88,9 @@ export function TablesScreen() {
   // Area (floor) management — rename + reorder. Order persists in settings
   // key 'floor_order' as a JSON array of floor names.
   const [floorOrder, setFloorOrder] = useState([])
+  const [floorsReady, setFloorsReady] = useState(false) // gates group chips until floor_order resolves
+  const [newFloorCustom, setNewFloorCustom] = useState(false) // Add-table: "+ New area…" selected
+  const [editFloorCustom, setEditFloorCustom] = useState(false) // Edit-table: same
   const [showAreaManager, setShowAreaManager] = useState(false)
   const [areaDraft, setAreaDraft] = useState([]) // [{name, tables}] editable copy
   const [savingAreas, setSavingAreas] = useState(false)
@@ -119,6 +122,7 @@ export function TablesScreen() {
       const arr = raw ? JSON.parse(raw) : []
       setFloorOrder(Array.isArray(arr) ? arr : [])
     } catch { setFloorOrder([]) }
+    setFloorsReady(true)
   }, [])
 
   const loadTodayStats = useCallback(async () => {
@@ -468,6 +472,19 @@ export function TablesScreen() {
     return result
   }, [tables, floorOrder])
 
+  // Self-heal the saved order — a floor created outside the Area Manager
+  // (add/edit table) isn't in floor_order and would float to the end,
+  // re-sorting differently every time the floor set changes. Append unseen
+  // floors once so every area keeps a stable position forever.
+  useEffect(() => {
+    if (!floorsReady) return
+    const missing = areaGroups.map(g => g.name).filter(n => !floorOrder.includes(n))
+    if (!missing.length) return
+    const next = [...floorOrder, ...missing]
+    setFloorOrder(next)
+    window.api.settings.set('floor_order', JSON.stringify(next)).catch(() => {})
+  }, [areaGroups, floorOrder, floorsReady])
+
   // Group + search filtering — fully client-side
   const visibleAreaGroups = useMemo(() => {
     const q = tableSearch.trim().toLowerCase()
@@ -493,8 +510,9 @@ export function TablesScreen() {
     setNewTableForm({
       table_number: '',
       capacity: '4',
-      floor_name: 'Ground Floor',
+      floor_name: areaGroups[0]?.name || 'Ground Floor',
     })
+    setNewFloorCustom(false)
     setShowAddTableModal(true)
   }
 
@@ -566,9 +584,9 @@ export function TablesScreen() {
           <div className="p-3 border-b border-gray-100 bg-gray-50 text-[11px]">
             <div className="font-bold text-gray-900 tabular-nums">Today {fmtPrice(todayStats.total_amount, currency)} · {todayStats.bill_count} bills</div>
             <div className="text-gray-600 mt-1 flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> {tableStats.available} free ·
-              <span className="w-2 h-2 rounded-full bg-red-500 inline-block" /> {tableStats.occupied} busy ·
-              <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" /> {tableStats.billing} bill
+              <span className="w-2 h-2 rounded-full bg-gray-300 inline-block" /> {tableStats.available} free ·
+              <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" /> {tableStats.occupied} busy ·
+              <span className="w-2 h-2 rounded-full bg-red-500 inline-block" /> {tableStats.billing} bill
             </div>
             {lowCounterCount > 0 && (
               <div
@@ -596,7 +614,7 @@ export function TablesScreen() {
               >
                 All
               </button>
-              {areaGroups.map(g => (
+              {floorsReady && areaGroups.map(g => (
                 <button
                   key={g.name}
                   onClick={() => setActiveGroup(g.name)}
@@ -698,12 +716,34 @@ export function TablesScreen() {
             value={newTableForm.table_number}
             onChange={e => setNewTableForm(f => ({ ...f, table_number: e.target.value }))}
           />
-          <Input
-            label="Floor Name"
-            placeholder="e.g. Ground Floor"
-            value={newTableForm.floor_name}
-            onChange={e => setNewTableForm(f => ({ ...f, floor_name: e.target.value }))}
-          />
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1.5">Area (Floor)</label>
+            <select
+              value={newFloorCustom || !areaGroups.some(g => g.name === newTableForm.floor_name) ? '__new__' : newTableForm.floor_name}
+              onChange={e => {
+                if (e.target.value === '__new__') {
+                  setNewFloorCustom(true)
+                  setNewTableForm(f => ({ ...f, floor_name: '' }))
+                } else {
+                  setNewFloorCustom(false)
+                  setNewTableForm(f => ({ ...f, floor_name: e.target.value }))
+                }
+              }}
+              className="w-full px-3 py-2 text-sm font-medium bg-white border border-gray-200 rounded-lg outline-none focus:border-amber-500"
+            >
+              {areaGroups.map(g => <option key={g.name} value={g.name}>{g.name}</option>)}
+              <option value="__new__">+ New area…</option>
+            </select>
+            {newFloorCustom && (
+              <div className="mt-2">
+                <Input
+                  placeholder="New area name (e.g. Terrace)"
+                  value={newTableForm.floor_name}
+                  onChange={e => setNewTableForm(f => ({ ...f, floor_name: e.target.value }))}
+                />
+              </div>
+            )}
+          </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1.5">Capacity (seats)</label>
             <div className="flex gap-2">
@@ -746,11 +786,36 @@ export function TablesScreen() {
             value={editTableForm.table_number}
             onChange={e => setEditTableForm(f => ({ ...f, table_number: e.target.value }))}
           />
-          <Input
-            label="Floor Name"
-            value={editTableForm.floor_name}
-            onChange={e => setEditTableForm(f => ({ ...f, floor_name: e.target.value }))}
-          />
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1.5">Area (Floor)</label>
+            <select
+              value={editFloorCustom ? '__new__' : editTableForm.floor_name}
+              onChange={e => {
+                if (e.target.value === '__new__') {
+                  setEditFloorCustom(true)
+                  setEditTableForm(f => ({ ...f, floor_name: '' }))
+                } else {
+                  setEditFloorCustom(false)
+                  setEditTableForm(f => ({ ...f, floor_name: e.target.value }))
+                }
+              }}
+              className="w-full px-3 py-2 text-sm font-medium bg-white border border-gray-200 rounded-lg outline-none focus:border-amber-500"
+            >
+              {[...new Set([...areaGroups.map(g => g.name), editTableForm.floor_name].filter(Boolean))].map(n => (
+                <option key={n} value={n}>{n}</option>
+              ))}
+              <option value="__new__">+ New area…</option>
+            </select>
+            {editFloorCustom && (
+              <div className="mt-2">
+                <Input
+                  placeholder="New area name"
+                  value={editTableForm.floor_name}
+                  onChange={e => setEditTableForm(f => ({ ...f, floor_name: e.target.value }))}
+                />
+              </div>
+            )}
+          </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1.5">Capacity</label>
             <div className="flex gap-2">
@@ -791,6 +856,7 @@ export function TablesScreen() {
                   floor_name: contextMenu.table.floor_name || 'Ground Floor',
                   capacity: String(contextMenu.table.capacity || 4),
                 })
+                setEditFloorCustom(false)
                 setShowEditTableModal(true)
               }}
               className="px-4 py-2.5 text-[13px] text-gray-900 cursor-pointer flex items-center gap-2 hover:bg-gray-100 transition-colors"

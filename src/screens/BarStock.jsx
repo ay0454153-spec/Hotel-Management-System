@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
-import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight, ArrowLeft, History, Search, Store, IndianRupee } from 'lucide-react'
+import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight, ArrowLeft, ArrowUp, History, Search, Store, IndianRupee, ClipboardPaste } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -11,6 +11,7 @@ import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
 import { ExportMenu } from '../components/reports/ExportMenu'
 import { BottleStockInput, splitBottleStock, joinBottleStock } from '../components/BottleStockInput'
+import { OpeningStockImport } from '../components/stock/OpeningStockImport'
 import { reportDoc } from '../utils/reportDoc'
 import { format } from 'date-fns'
 
@@ -49,9 +50,14 @@ export function BarStock() {
   const [showAdjust, setShowAdjust] = useState(null)
   const [showZeroConfirm, setShowZeroConfirm] = useState(false)
   const [zeroing, setZeroing] = useState(false)
+  const [showOpeningStock, setShowOpeningStock] = useState(false)
+  const [showParConfirm, setShowParConfirm] = useState(false)
+  const [parIssuing, setParIssuing] = useState(false)
   const [showIssueModal, setShowIssueModal] = useState(null)
   const [issueQty, setIssueQty] = useState('')
   const [issueNotes, setIssueNotes] = useState('')
+  const [parDraft, setParDraft] = useState('')
+  const [parAutoDraft, setParAutoDraft] = useState(false)
   const [showReturnModal, setShowReturnModal] = useState(null)
   const [returnQty, setReturnQty] = useState('')
   const [returnNotes, setReturnNotes] = useState('')
@@ -61,8 +67,10 @@ export function BarStock() {
   const [deleting, setDeleting] = useState(false)
   const [pools, setPools] = useState({})
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', stock_full: '', stock_open_ml: '', notes: '', supplier: '', invoice: '' })
-  const emptyForm = { name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '' }
+  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', counter_par: '', counter_auto: false }
   const [form, setForm] = useState(emptyForm)
+  // Operator-facing name — display_name wins, falls back to the legal name.
+  const dn = (i) => (i?.display_name || '').trim() || (i?.name || '')
 
   // Category -> suggested excise classification (mirrors backfill mapping).
   // Applied on category change; user can still override via the selects.
@@ -197,7 +205,10 @@ export function BarStock() {
       commission_value: String(item.commission_value || ''),
       excise_class: item.excise_class || '',
       origin: item.origin || '',
-      scm_item_code: item.scm_item_code || ''
+      scm_item_code: item.scm_item_code || '',
+      display_name: item.display_name || '',
+      counter_par: item.counter_par ?? '',
+      counter_auto: !!item.counter_auto
     });
     setShowAdd(true)
   }
@@ -228,7 +239,7 @@ export function BarStock() {
     }
 
     toast.success(
-      `${qty} bottle(s) of ${showIssueModal.name} issued to counter`
+      `${qty} bottle(s) of ${dn(showIssueModal)} issued to counter`
     )
     setShowIssueModal(null)
     setIssueQty('')
@@ -251,8 +262,61 @@ export function BarStock() {
       created_by: user?.id,
     })
     if (!r.success) { toast.error(r.error); return }
-    toast.success(`${qty} bottle(s) of ${showReturnModal.name} returned to store`)
+    toast.success(`${qty} bottle(s) of ${dn(showReturnModal)} returned to store`)
     setShowReturnModal(null); setReturnQty(''); setReturnNotes(''); load()
+  }
+
+  // Issue modal — prefills "to par" when the item has a counter_par and
+  // sits below it, so the common case is open -> press Issue.
+  const openIssueModal = (item) => {
+    setShowIssueModal(item)
+    const par = Number(item.counter_par) || 0
+    const shortfall = par > 0 ? Math.ceil(par - (Number(item.counter_stock) || 0)) : 0
+    setIssueQty(shortfall > 0 ? String(shortfall) : '')
+    setIssueNotes('')
+    setParDraft(item.counter_par ?? '')
+    setParAutoDraft(!!item.counter_auto)
+  }
+
+  // Inline par setter inside the issue modal — writes only the two par
+  // columns, then updates the open modal + list so the "to par" math
+  // reflects the new value immediately.
+  const saveCounterPar = async () => {
+    const par = parDraft === '' ? null : Number(parDraft)
+    const r = await window.api.inventory.setCounterPar(showIssueModal.id, par, parAutoDraft ? 1 : 0)
+    if (!r.success) { toast.error(r.error); return }
+    toast.success(par > 0 ? `Counter par set to ${par} btl${parAutoDraft ? ' + auto-replenish' : ''}` : 'Counter par cleared')
+    setShowIssueModal(m => m ? { ...m, counter_par: par, counter_auto: parAutoDraft ? 1 : 0 } : m)
+    load()
+  }
+
+  // One-click "up to par" on a row — same whole-bottle store cap as the
+  // bulk path, skips the modal entirely.
+  const issueToPar = async (item) => {
+    const qty = Math.min(
+      Math.ceil((Number(item.counter_par) || 0) - (Number(item.counter_stock) || 0)),
+      Math.floor(Number(item.store_stock) || 0)
+    )
+    if (qty <= 0) { toast.error('Store has no stock to issue'); return }
+    const r = await window.api.inventory.issueToCounter({
+      inventory_item_id: item.id, quantity: qty,
+      notes: `Issued to par (${item.counter_par})`, created_by: user?.id,
+    })
+    if (!r.success) { toast.error(r.error); return }
+    toast.success(`${qty} bottle(s) of ${dn(item)} issued to counter`)
+    load()
+  }
+
+  // Bulk: top every below-par brand up to its counter_par in one shot.
+  const handleIssueAllToPar = async () => {
+    setParIssuing(true)
+    const r = await window.api.inventory.issueAllToPar(user?.id)
+    setParIssuing(false)
+    if (!r.success) { toast.error(r.error); return }
+    const bottles = (r.issued || []).reduce((s, i) => s + i.qty, 0)
+    toast.success(`Issued ${bottles} bottle(s) to par across ${(r.issued || []).length} brand(s)` + (r.skipped?.length ? ` · ${r.skipped.length} skipped (store empty)` : ''))
+    setShowParConfirm(false)
+    load()
   }
 
   // Sell-order switch — which pool sales drain first for a brand. Writes
@@ -262,7 +326,7 @@ export function BarStock() {
     const next = cur === 'tp' ? 'ntp' : 'tp'
     const r = await window.api.inventory.setPoolPriority(item.id, next, user?.id)
     if (!r?.success) { toast.error(r?.error || 'Failed to change sell order'); return }
-    toast.success(`${item.name}: sales will use ${next === 'tp' ? 'TP' : 'non-TP'} stock first`)
+    toast.success(`${dn(item)}: sales will use ${next === 'tp' ? 'TP' : 'non-TP'} stock first`)
     load()
   }
 
@@ -294,18 +358,20 @@ export function BarStock() {
   const totalValue = items.reduce((sum, i) => sum + ((i.current_stock || 0) * (i.cost_per_unit || 0)), 0)
   const lowStockCount = items.filter(i => i.current_stock <= i.min_stock_level).length
   const counterEmptyCount = items.filter(i => i.counter_stock <= 0).length
-  // Low at counter: counter stock at/below min but not necessarily empty — needs issueToCounter
-  const lowAtCounterCount = counterStatus.filter(i => i.counter_stock <= i.min_stock_level).length
+  // Below par: items with a counter_par whose counter stock sits under it
+  // — the replenish queue (replaces the old min_stock_level proxy, which
+  // measured the wrong thing).
+  const belowParCount = counterStatus.filter(i => (Number(i.counter_par) || 0) > 0 && Number(i.counter_stock) < Number(i.counter_par)).length
 
   // Filtered list — shared by the table render and arrow-key nav
   const filteredItems = items.filter(i => {
     const q = search.trim().toLowerCase()
-    if (q && !(`${i.name} ${i.category} ${i.brand || ''}`.toLowerCase().includes(q))) return false
-    return filter === 'all' || (filter === 'low' ? i.current_stock <= i.min_stock_level : filter === 'counterLow' ? i.counter_stock <= i.min_stock_level : i.category === filter)
+    if (q && !(`${i.name} ${i.display_name || ''} ${i.category} ${i.brand || ''}`.toLowerCase().includes(q))) return false
+    return filter === 'all' || (filter === 'low' ? i.current_stock <= i.min_stock_level : filter === 'counterLow' ? ((Number(i.counter_par) || 0) > 0 && i.counter_stock < i.counter_par) : i.category === filter)
   })
 
   // Unified export doc — mirrors the on-screen filtered table exactly.
-  const filterLabel = filter === 'all' ? 'All Liquor' : filter === 'low' ? 'Low Stock' : filter === 'counterLow' ? 'Low at Counter' : filter
+  const filterLabel = filter === 'all' ? 'All Liquor' : filter === 'low' ? 'Low Stock' : filter === 'counterLow' ? 'Below Par' : filter
   const stockDoc = reportDoc({
     title: 'Bar Stock',
     subtitle: 'Liquor store & counter stock',
@@ -321,8 +387,8 @@ export function BarStock() {
       { label: 'Total', right: true }, { label: 'Min', right: true }, { label: 'Health' },
     ],
     rows: filteredItems.map(i => [
-      i.name, i.category, `${i.bottle_size_ml}ml`,
-      Number(i.store_stock).toFixed(2), Number(i.counter_stock).toFixed(2),
+      dn(i), i.category, `${i.bottle_size_ml}ml`,
+      Number(i.store_stock).toFixed(2), Number(i.counter_stock).toFixed(2) + (Number(i.counter_par) > 0 ? ` / ${i.counter_par}` : ''),
       Number(i.current_stock).toFixed(2), i.min_stock_level, healthText(i),
     ]),
     foot: [[
@@ -336,10 +402,10 @@ export function BarStock() {
 
   // Per-item movement audit doc — built only while the modal is open.
   const movementsDoc = showMovements ? reportDoc({
-    title: `Stock Movement — ${showMovements.name}`,
+    title: `Stock Movement — ${dn(showMovements)}`,
     subtitle: 'Per-item stock audit log',
     meta: [
-      ['Item', showMovements.name],
+      ['Item', dn(showMovements)],
       ['Category', showMovements.category || '—'],
       ['Entries', movements.length],
     ],
@@ -402,7 +468,14 @@ export function BarStock() {
                 >TP first</button>
               </div>
             </div>
+            {belowParCount > 0 && (
+              <Button size="sm" icon={ArrowUp} onClick={() => setShowParConfirm(true)}
+                title="Top every below-par brand up to its counter level — whole bottles from store">
+                Issue to par · {belowParCount}
+              </Button>
+            )}
             <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => load()}>Refresh</Button>
+            <Button variant="secondary" size="sm" icon={ClipboardPaste} onClick={() => setShowOpeningStock(true)} title="Set opening stock from a paste or file">Opening Stock</Button>
             <Button variant="danger" size="sm" icon={AlertTriangle} onClick={() => setShowZeroConfirm(true)}>Zero Stock</Button>
             <Button size="sm" icon={Plus} onClick={() => { setEditItem(null); setShowAdd(true) }}>Add Item</Button>
           </div>
@@ -476,8 +549,9 @@ export function BarStock() {
             >Low Stock</button>
             <button
               onClick={() => setFilter('counterLow')}
+              title="Items below their counter par level"
               className={`px-3.5 py-1.5 text-xs font-bold rounded-full border transition-all ${filter==='counterLow' ? 'bg-amber-500 text-white border-amber-500 shadow-sm' : 'bg-white text-gray-600 border-gray-300 hover:border-amber-300 hover:text-amber-700'}`}
-            >Low at Counter{lowAtCounterCount > 0 ? ` · ${lowAtCounterCount}` : ''}</button>
+            >Below Par{belowParCount > 0 ? ` · ${belowParCount}` : ''}</button>
             {categories.filter(c=>c!=='all').map(c => (
               <button key={c} onClick={() => setFilter(c)}
                 className={`px-3.5 py-1.5 text-xs font-bold rounded-full border transition-all ${filter===c ? 'bg-amber-500 text-white border-amber-500 shadow-sm' : 'bg-white text-gray-600 border-gray-300 hover:border-amber-300 hover:text-amber-700'}`}
@@ -530,7 +604,7 @@ export function BarStock() {
                       ? 'border-amber-400'
                       : 'border-emerald-500'
                   }`}>
-                    <div className="text-[15px] font-bold text-gray-900">{item.name}</div>
+                    <div className="text-[15px] font-bold text-gray-900" title={item.display_name && item.display_name !== item.name ? `Excise: ${item.name}` : undefined}>{dn(item)}</div>
                   </td>
                   <td className="px-5 py-3.5 text-sm font-medium text-gray-700">{item.category}</td>
                   <td className="px-5 py-3.5 text-sm font-medium text-gray-700">{item.bottle_size_ml}ml</td>
@@ -550,19 +624,36 @@ export function BarStock() {
                     </div>
                   </td>
                   <td className="px-5 py-3.5">
-                    <div style={{
-                      display: 'inline-flex', flexDirection: 'column', alignItems: 'center',
-                      background: item.counter_stock < 0 ? '#fef2f2' : item.counter_stock === 0 ? '#fffbeb' : item.counter_stock <= item.min_stock_level ? '#fffbeb' : '#f0fdf4',
-                      border: `1.5px solid ${item.counter_stock < 0 ? '#fecaca' : item.counter_stock === 0 ? '#fde68a' : item.counter_stock <= item.min_stock_level ? '#fde68a' : '#bbf7d0'}`,
-                      borderRadius: '8px', padding: '4px 10px', minWidth: '64px', textAlign: 'center',
-                    }}>
-                      <span style={{ fontFamily: 'monospace', fontWeight: '800', fontSize: '16px', color: item.counter_stock < 0 ? '#dc2626' : item.counter_stock === 0 ? '#b45309' : item.counter_stock <= item.min_stock_level ? '#b45309' : '#15803d', lineHeight: 1.2 }}>
-                        {item.counter_stock.toFixed(2)}
-                      </span>
-                      <span style={{ fontSize: '10px', fontWeight: '700', color: item.counter_stock < 0 ? '#dc2626' : item.counter_stock === 0 ? '#b45309' : '#4b5563', marginTop: '1px' }}>
-                        {item.counter_stock < 0 ? 'NEGATIVE' : item.counter_stock === 0 ? 'EMPTY' : 'btl'}
-                      </span>
-                    </div>
+                    {(() => {
+                      const par = Number(item.counter_par) || 0
+                      const belowPar = par > 0 && Number(item.counter_stock) < par
+                      const warn = item.counter_stock > 0 && (par > 0 ? belowPar : item.counter_stock <= item.min_stock_level)
+                      const tone = item.counter_stock < 0 ? 'neg' : item.counter_stock === 0 || warn ? 'warn' : 'ok'
+                      return (
+                        <div>
+                          <div style={{
+                            display: 'inline-flex', flexDirection: 'column', alignItems: 'center',
+                            background: tone === 'neg' ? '#fef2f2' : tone === 'warn' ? '#fffbeb' : '#f0fdf4',
+                            border: `1.5px solid ${tone === 'neg' ? '#fecaca' : tone === 'warn' ? '#fde68a' : '#bbf7d0'}`,
+                            borderRadius: '8px', padding: '4px 10px', minWidth: '64px', textAlign: 'center',
+                          }}>
+                            <span style={{ fontFamily: 'monospace', fontWeight: '800', fontSize: '16px', color: tone === 'neg' ? '#dc2626' : tone === 'warn' ? '#b45309' : '#15803d', lineHeight: 1.2 }}>
+                              {item.counter_stock.toFixed(2)}
+                            </span>
+                            <span style={{ fontSize: '10px', fontWeight: '700', color: tone === 'neg' ? '#dc2626' : tone === 'warn' ? '#b45309' : '#4b5563', marginTop: '1px' }}>
+                              {item.counter_stock < 0 ? 'NEGATIVE' : item.counter_stock === 0 ? 'EMPTY' : 'btl'}{par > 0 ? ` / par ${par}` : ''}
+                            </span>
+                          </div>
+                          {par > 0 && (
+                            <div className="mt-1 h-1 w-16 rounded-full bg-gray-200 overflow-hidden"
+                              title={`Counter par ${par} btl${item.counter_auto ? ' · auto-replenish ON' : ''}`}>
+                              <div className={`h-full rounded-full ${tone === 'neg' ? 'bg-red-500' : tone === 'warn' ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                                style={{ width: `${Math.min(100, Math.max(0, (Number(item.counter_stock) / par) * 100))}%` }} />
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })()}
                   </td>
                   <td className="px-5 py-3.5">
                     <div style={{
@@ -614,8 +705,18 @@ export function BarStock() {
                   <td className="px-5 py-3.5"><HealthBadge item={item} /></td>
                   <td className="px-5 py-3.5">
                     <div className="flex items-center gap-1.5">
+                      {(Number(item.counter_par) || 0) > 0 && Number(item.counter_stock) < Number(item.counter_par) && (
+                        <button
+                          onClick={() => issueToPar(item)}
+                          disabled={item.store_stock <= 0}
+                          title={`Top up to par (${item.counter_par} btl) — one click, no modal`}
+                          className="px-2.5 py-1.5 rounded-lg text-[12px] font-extrabold flex items-center gap-0.5 transition-colors bg-amber-500 text-white hover:bg-amber-600 shadow-sm disabled:bg-gray-100 disabled:text-gray-400 disabled:shadow-none disabled:cursor-not-allowed"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />{item.counter_par}
+                        </button>
+                      )}
                       <button
-                        onClick={() => item.store_stock > 0 && setShowIssueModal(item)}
+                        onClick={() => item.store_stock > 0 && openIssueModal(item)}
                         disabled={item.store_stock <= 0}
                         title={item.store_stock <= 0 ? 'No store stock available to issue' : 'Issue to Counter'}
                         className="px-3 py-1.5 rounded-lg text-[12px] font-bold flex items-center gap-1 transition-colors bg-blue-600 text-white hover:bg-blue-700 shadow-sm disabled:bg-gray-100 disabled:text-gray-400 disabled:shadow-none disabled:cursor-not-allowed"
@@ -663,7 +764,8 @@ export function BarStock() {
         footer={<><Button variant="secondary" onClick={() => { setShowAdd(false); setEditItem(null) }}>Cancel</Button><Button onClick={handleSave}>{editItem ? 'Save' : 'Add Item'}</Button></>}
       >
         <div className="grid grid-cols-2 gap-4">
-          <div className="col-span-2"><Input label="Brand Name *" placeholder="e.g., Johnnie Walker Black Label" value={form.name} onChange={e => setForm(f=>({...f,name:e.target.value}))} /></div>
+          <div className="col-span-2"><Input label="Brand Name (excise / SCM) *" placeholder="e.g., Johnnie Walker Black Label" value={form.name} onChange={e => setForm(f=>({...f,name:e.target.value}))} /></div>
+          <div className="col-span-2"><Input label="Short Name — shown on screens" placeholder="Optional · leave blank to use the brand name" value={form.display_name || ''} onChange={e => setForm(f=>({...f,display_name:e.target.value}))} /></div>
           <Input label="Category" placeholder="e.g., Whisky" value={form.category} onChange={e => onCategoryChange(e.target.value)} />
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Bottle Size (ml) *</label>
@@ -680,11 +782,20 @@ export function BarStock() {
           <BottleStockInput
             label="Opening Stock"
             bottleSizeMl={form.bottle_size_ml}
+            caseSize={editItem?.case_size}
             full={form.stock_full}
             openMl={form.stock_open_ml}
             onChange={v => setForm(f => ({ ...f, stock_full: v.full, stock_open_ml: v.openMl }))}
           />
           <Input label="Min Stock Level (Bottles)" type="number" min="0" step="0.01" placeholder="0.00" value={form.min_stock_level} onChange={e => setForm(f=>({...f,min_stock_level:e.target.value}))} />
+          <div>
+            <Input label="Counter Par — bottles kept at counter" type="number" min="0" step="1" placeholder="e.g. 2 — blank = no rule" value={form.counter_par} onChange={e => setForm(f=>({...f,counter_par:e.target.value}))} />
+            <label className="flex items-center gap-2 mt-1.5 cursor-pointer">
+              <input type="checkbox" checked={!!form.counter_auto} disabled={!(Number(form.counter_par) > 0)}
+                onChange={e => setForm(f=>({...f,counter_auto:e.target.checked}))} className="w-4 h-4 accent-amber-500" />
+              <span className="text-xs font-semibold text-gray-600">Auto-replenish counter to par on sales{!(Number(form.counter_par) > 0) ? ' — set a par first' : ''}</span>
+            </label>
+          </div>
           <Input label="Cost Price per Bottle (₹)" type="number" min="0" step="0.01" placeholder="0.00" value={form.cost_per_unit} onChange={e => setForm(f=>({...f,cost_per_unit:e.target.value}))} />
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Commission Type</label>
@@ -760,7 +871,7 @@ export function BarStock() {
       </Modal>
 
       {/* Adjust Stock modal */}
-      <Modal isOpen={!!showAdjust} onClose={() => setShowAdjust(null)} title={`Adjust Stock — ${showAdjust?.name}`} size="sm"
+      <Modal isOpen={!!showAdjust} onClose={() => setShowAdjust(null)} title={`Adjust Stock — ${dn(showAdjust)}`} size="sm"
         footer={<><Button variant="secondary" onClick={() => setShowAdjust(null)}>Cancel</Button><Button onClick={handleAdjust}>Apply Adjustment</Button></>}
       >
         <div className="space-y-4">
@@ -775,6 +886,7 @@ export function BarStock() {
           <BottleStockInput
             label={adjustForm.movement_type === 'adjustment' ? 'Exact Count' : 'Quantity'}
             bottleSizeMl={showAdjust?.bottle_size_ml}
+            caseSize={showAdjust?.case_size}
             full={adjustForm.stock_full}
             openMl={adjustForm.stock_open_ml}
             onChange={v => setAdjustForm(f => ({ ...f, stock_full: v.full, stock_open_ml: v.openMl }))}
@@ -799,7 +911,13 @@ export function BarStock() {
       </Modal>
 
       {/* Issue to Counter modal */}
-      {showIssueModal && (
+      {showIssueModal && (() => {
+        const parN = Number(showIssueModal.counter_par) || 0
+        const toPar = Math.min(
+          Math.max(0, Math.ceil(parN - (Number(showIssueModal.counter_stock) || 0))),
+          Math.floor(Number(showIssueModal.store_stock) || 0)
+        )
+        return (
         <Modal
           isOpen={!!showIssueModal}
           onClose={() => {
@@ -807,7 +925,7 @@ export function BarStock() {
             setIssueQty('')
             setIssueNotes('')
           }}
-          title={`Issue to Counter — ${showIssueModal.name}`}
+          title={`Issue to Counter — ${dn(showIssueModal)}`}
           size="sm"
           footer={
             <>
@@ -836,6 +954,35 @@ export function BarStock() {
                   {showIssueModal.counter_stock.toFixed(2)} bottles
                 </span>
               </div>
+              {parN > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
+                  <span style={{ color: '#6b7280' }}>Counter par:</span>
+                  <span style={{ fontWeight: '700', color: toPar > 0 ? '#b45309' : '#15803d' }}>
+                    {parN} bottles{toPar > 0 ? ` — issue ${toPar}` : ' · at par'}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Par setter — always visible so the rule is discoverable right
+                where stock gets issued; blank = manual only. */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', padding: '7px 10px' }}>
+              <span style={{ fontSize: '11px', fontWeight: 700, color: '#92400e', whiteSpace: 'nowrap' }}>Counter par</span>
+              <input
+                type="number" min="0" step="1" value={parDraft} placeholder="—"
+                onChange={e => setParDraft(e.target.value)}
+                style={{ width: '54px', padding: '3px 6px', fontSize: '12px', fontWeight: 700, border: '1px solid #e5e7eb', borderRadius: '6px', textAlign: 'center', outline: 'none' }}
+              />
+              <span style={{ fontSize: '10px', color: '#6b7280' }}>btl</span>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: 600, color: '#78350f', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                <input type="checkbox" checked={parAutoDraft} disabled={!(Number(parDraft) > 0)}
+                  onChange={e => setParAutoDraft(e.target.checked)} style={{ accentColor: '#f59e0b' }} />
+                auto-reload
+              </label>
+              <button type="button" onClick={saveCounterPar}
+                style={{ marginLeft: 'auto', padding: '4px 12px', fontSize: '11px', fontWeight: 800, borderRadius: '6px', border: 'none', background: '#f59e0b', color: '#fff', cursor: 'pointer' }}>
+                Set
+              </button>
             </div>
 
             <div>
@@ -866,6 +1013,16 @@ export function BarStock() {
                   {showIssueModal.store_stock.toFixed(2)} bottles
                 </p>
               )}
+              <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
+                {[1, 2, 4].map(n => (
+                  <button key={n} type="button" onClick={() => setIssueQty(String(n))}
+                    style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 700, borderRadius: '999px', border: '1px solid #e5e7eb', background: issueQty === String(n) ? '#f59e0b' : '#fff', color: issueQty === String(n) ? '#fff' : '#374151' }}>{n}</button>
+                ))}
+                {toPar > 0 && (
+                  <button type="button" onClick={() => setIssueQty(String(toPar))}
+                    style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 800, borderRadius: '999px', border: '1px solid #f59e0b', background: '#fef3c7', color: '#b45309' }}>To par · {toPar}</button>
+                )}
+              </div>
             </div>
 
             <div>
@@ -889,14 +1046,15 @@ export function BarStock() {
             </div>
           </div>
         </Modal>
-      )}
+        )
+      })()}
 
       {/* Return to Store modal — counter → store */}
       {showReturnModal && (
         <Modal
           isOpen={!!showReturnModal}
           onClose={() => { setShowReturnModal(null); setReturnQty(''); setReturnNotes('') }}
-          title={`Return to Store — ${showReturnModal.name}`}
+          title={`Return to Store — ${dn(showReturnModal)}`}
           size="sm"
           footer={
             <>
@@ -950,7 +1108,7 @@ export function BarStock() {
         <Modal
           isOpen={!!showMovements}
           onClose={() => setShowMovements(null)}
-          title={`Stock History — ${showMovements.name}`}
+          title={`Stock History — ${dn(showMovements)}`}
           size="md"
         >
           {movementsLoading ? (
@@ -967,6 +1125,7 @@ export function BarStock() {
                 <div key={m.id || i} className="flex items-center justify-between py-2 text-xs">
                   <div>
                     <span className="font-bold text-gray-800 capitalize">{(m.movement_type || m.type || '').replace(/_/g, ' ')}</span>
+                    {m.reference_type === 'auto' && <span className="ml-1 text-[9px] font-extrabold text-amber-700 bg-amber-100 border border-amber-200 rounded px-1 py-0.5">AUTO</span>}
                     {m.notes && <span className="text-gray-400 ml-2">{m.notes}</span>}
                     <div className="text-[10px] text-gray-400">{m.created_at ? String(m.created_at).slice(0, 16) : ''}{m.created_by_name ? ` · ${m.created_by_name}` : ''}</div>
                   </div>
@@ -982,7 +1141,19 @@ export function BarStock() {
       )}
 
       <ConfirmDialog isOpen={!!deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={handleDelete} loading={deleting}
-        title="Delete Liquor Item" message={`Are you sure you want to delete "${deleteTarget?.name}"? This action cannot be undone.`}
+        title="Delete Liquor Item" message={`Are you sure you want to delete "${dn(deleteTarget)}"? This action cannot be undone.`}
+      />
+
+      <ConfirmDialog isOpen={showParConfirm} onClose={() => setShowParConfirm(false)} onConfirm={handleIssueAllToPar} loading={parIssuing}
+        title="Issue All to Par" message={`Top up all ${belowParCount} brand(s) below their counter par? Whole bottles issue from store, capped by what's available.`}
+      />
+
+      <OpeningStockImport
+        isOpen={showOpeningStock}
+        onClose={() => setShowOpeningStock(false)}
+        scope="bar"
+        items={items}
+        onApplied={load}
       />
 
       <ConfirmDialog isOpen={showZeroConfirm} onClose={() => setShowZeroConfirm(false)} onConfirm={handleZeroAll} loading={zeroing}

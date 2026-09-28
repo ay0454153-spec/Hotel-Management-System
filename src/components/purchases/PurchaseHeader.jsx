@@ -29,14 +29,14 @@ export const PurchaseHeader = forwardRef(function PurchaseHeader(
     if (e.key === 'Enter') { e.preventDefault(); nextRef?.current?.focus() }
   }
 
-  const inputCls = 'w-full text-sm bg-white border border-gray-300 rounded-lg px-3 py-2 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 outline-none transition-colors disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed'
-  const labelCls = 'block text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-1'
+  const inputCls = 'w-full text-xs bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 outline-none transition-colors disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed'
+  const labelCls = 'block text-[10px] font-bold text-gray-600 uppercase tracking-wider mb-0.5'
 
   return (
     // No overflow-hidden — the supplier typeahead must overlay the content
     // below. Rounding lives on the band (top) and the body (bottom).
     <section className="rounded-xl border-2 border-indigo-300 bg-white shadow-sm">
-      <div className="flex items-center gap-3 px-4 py-2 bg-indigo-600 rounded-t-lg">
+      <div className="flex items-center gap-3 px-4 py-1.5 bg-indigo-600 rounded-t-lg">
         <span className="w-5 h-5 rounded-full bg-white/20 border border-white/40 flex items-center justify-center text-[10px] font-extrabold text-white">1</span>
         <span className="text-xs font-extrabold text-white uppercase tracking-wider">Bill Header</span>
         {status && <StatusBadge status={status} />}
@@ -55,10 +55,10 @@ export const PurchaseHeader = forwardRef(function PurchaseHeader(
           <span className="text-[10px] font-semibold text-indigo-200">editing header — select supplier to lock</span>
         )}
       </div>
-      <div className="p-3 rounded-b-lg">
+      <div className="px-3 py-2 rounded-b-lg">
 
       {/* Primary row — the daily chain. Rare fields live under More. */}
-      <div className="flex items-end gap-2.5">
+      <div className="flex items-end gap-2">
         {/* Dealer */}
         <div className="w-72 flex-shrink-0">
           <label className={labelCls}>{t('purchases.supplier')} / Dealer *</label>

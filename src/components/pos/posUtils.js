@@ -69,7 +69,7 @@ export const groupByBrand = (items) => {
     if (!b) {
       b = {
         id: item.inventory_item_id,
-        name: item.bottle_name || '',
+        name: item.bottle_display_name || item.bottle_name || '',
         sizeMl: Number(item.bottle_size_ml) || 0,
         stock: item.counter_stock,
         items: [],
@@ -185,8 +185,8 @@ export const barGroupCatIds = (categories, liquorCatIds, items) => {
 
 export const TABLE_STATUS_COLORS = {
   available: 'bg-white border-2 border-gray-200',
-  occupied: 'bg-red-600 border-2 border-red-800',
-  billing: 'bg-yellow-500 border-2 border-yellow-700',
+  occupied: 'bg-emerald-600 border-2 border-emerald-800',
+  billing: 'bg-red-600 border-2 border-red-800',
   reserved: 'bg-blue-600 border-2 border-blue-800',
   inactive: 'bg-gray-100 border-2 border-dashed border-gray-300 opacity-50',
 }

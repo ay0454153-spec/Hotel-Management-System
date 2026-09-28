@@ -156,6 +156,24 @@ function blankSizeMap(sizes) {
   return m;
 }
 
+// Brand display name for excise reports — drops a size token that just
+// repeats the row's own size column ("100 Piper 180ml" under the 180 col
+// reads "100 Piper"). Only strips when the token equals bottle_size_ml,
+// so a mismatched label (name says 180 but item is 750) stays visible as
+// a data-red-flag. Inventory/menu names are untouched.
+function stripSizeFromName(name, bottleSizeMl) {
+  const size = Number(bottleSizeMl) || 0;
+  const raw = String(name || '').trim();
+  if (!raw || size <= 0) return raw;
+  const litres = String(size / 1000).replace('.', '\\.');
+  const token = `(?:${size}\\s*(?:ml|m\\.?l\\.?)|${litres}\\s*(?:l|ltr|litre)s?)`;
+  // Trailing — "…180ml", "…(180 ml)", "…- 0.18L"
+  let out = raw.replace(new RegExp(`[\\s\\(\\[\\-–—]*${token}[\\s\\)\\]]*\\s*$`, 'i'), '').trim();
+  // Inline — "100 Piper 180ML Nips"
+  if (out === raw) out = raw.replace(new RegExp(`\\s*${token}\\b`, 'i'), ' ').replace(/\s{2,}/g, ' ').trim();
+  return out || raw;
+}
+
 function nearestSize(size, grid) {
   const s = Number(size);
   if (!Number.isFinite(s) || s <= 0) return null;
@@ -194,7 +212,7 @@ function getExciseMeta(db) {
 
 function buildExciseDataset(db) {
   const items = all(db, `
-    SELECT id, name, category, excise_class, origin, bottle_size_ml, current_stock
+    SELECT id, name, category, excise_class, origin, bottle_size_ml, current_stock, scm_item_code
     FROM inventory_items
     WHERE is_liquor = 1
     ORDER BY name
@@ -496,7 +514,7 @@ function getDailyRegisterData(db, date) {
     }
     return {
       brand_id: item.id,
-      brand_name: item.name,
+      brand_name: stripSizeFromName(item.name, item.bottle_size_ml),
       category: item.category,
       excise_class: item.excise_class,
       origin: item.origin,
@@ -520,6 +538,47 @@ function getDailyRegisterData(db, date) {
     date, register, warnings: ds.warnings, generated_at: new Date().toISOString(),
     sections: SECTION_DEFS.map((s) => ({ key: s.key, label: s.label, grid: s.grid })),
   };
+}
+
+// ---------------------------------------------------------------------------
+// SCM portal — "Multiple Sales Entry" bulk-upload file.
+// Rows use the SAME daily sales buckets as FL-3A (excise-tracked bottle
+// equivalents, pegs converted, exempt pool excluded) so what the operator
+// uploads equals what the register shows. Brand/size strings come verbatim
+// from scm_code_map — the portal's own labels, not reconstructed ones.
+// ---------------------------------------------------------------------------
+
+function getScmSalesFileData(db, date) {
+  const ds = buildExciseDataset(db);
+  const codeMap = new Map();
+  try {
+    all(db, 'SELECT code, brand, size_label FROM scm_code_map')
+      .forEach((r) => codeMap.set(String(r.code || '').trim(), r));
+  } catch (e) { /* table may not exist yet on very old DBs */ }
+
+  const rows = [];
+  const missing = [];
+  for (const item of ds.items) {
+    const b = bucketsForRange(ds, item, date, date);
+    const sold = round3(b.sales);
+    if (!sold || sold <= 0) continue;
+    const code = String(item.scm_item_code || '').trim();
+    if (!code) {
+      missing.push({ id: item.id, name: item.name, display_name: item.display_name || null, bottle_size_ml: item.bottle_size_ml, sold });
+      continue;
+    }
+    const m = codeMap.get(code) || {};
+    rows.push({
+      code,
+      brand: m.brand || item.name,
+      size_label: m.size_label || (item.bottle_size_ml ? `${item.bottle_size_ml} ML` : ''),
+      label_verbatim: !!m.code,
+      sold_bottles: sold,
+      item_name: item.name,
+    });
+  }
+  rows.sort((a, b) => a.brand.localeCompare(b.brand));
+  return { date, rows, missing, generated_at: new Date().toISOString() };
 }
 
 function round3(n) { return parseFloat(Number(n || 0).toFixed(3)); }
@@ -587,7 +646,7 @@ function getMonthlyStatementData(db, year, month) {
     .map(({ item, b }) => {
     return {
       brand_id: item.id,
-      brand_name: item.name,
+      brand_name: stripSizeFromName(item.name, item.bottle_size_ml),
       category: item.category,
       excise_class: item.excise_class,
       origin: item.origin,
@@ -628,7 +687,7 @@ function getLitreStatementData(db, year, month) {
       const ml = Number(item.bottle_size_ml) || 0;
       return {
         brand_id: item.id,
-        brand_name: item.name,
+        brand_name: stripSizeFromName(item.name, item.bottle_size_ml),
         bottle_size_ml: item.bottle_size_ml,
         opening_litres: round3((b.opening * ml) / 1000),
         receipt_litres: round3((b.receipts * ml) / 1000),
@@ -1096,7 +1155,7 @@ function getStockPools(db) {
 module.exports = {
   SECTION_DEFS, FLR4_GROUPS, GRID_SPIRITS, GRID_STANDARD,
   escapeHtml, fmtNum, fmtNum0, fmtDate, fmtChataiDate, sizeLabel,
-  buildExciseDataset, closingAt, bucketsForRange, openingPourCorrection, getStockPools,
+  buildExciseDataset, closingAt, bucketsForRange, openingPourCorrection, getStockPools, getScmSalesFileData,
   getDailyRegisterData, getChataiData, getMonthlyStatementData,
   getLitreStatementData, getFLR4Data, getExciseMeta,
   buildDailyPdfHtml, buildChataiPdfHtml, buildMonthlyPdfHtml,

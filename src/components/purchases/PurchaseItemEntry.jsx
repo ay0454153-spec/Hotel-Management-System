@@ -40,16 +40,17 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
     return () => document.removeEventListener('mousedown', close)
   }, [])
 
+  const dn = (i) => (i?.display_name || '').trim() || (i?.name || '')
   const iq = itemQuery.trim().toLowerCase()
   const itemResults = (iq
     ? items.filter(i =>
-        `${i.name} ${i.scm_item_code || ''} ${i.barcode || ''} ${i.bottle_size_ml || ''} ${i.category || ''}`.toLowerCase().includes(iq))
+        `${i.name} ${i.display_name || ''} ${i.scm_item_code || ''} ${i.barcode || ''} ${i.bottle_size_ml || ''} ${i.category || ''}`.toLowerCase().includes(iq))
     : items
   ).slice(0, 30)
 
   const pickItem = (item) => {
     onChange('inventory_item_id', String(item.id))
-    onChange('item_name', item.name)
+    onChange('item_name', dn(item))
     onChange('unit', item.unit)
     // Pre-fill the unit rate from cost_per_unit; total derives from it.
     const r = item.cost_per_unit != null ? String(item.cost_per_unit) : ''
@@ -67,7 +68,7 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
   // text so the same entry can be added as a custom (unlinked) line.
   const clearItem = () => {
     onChange('inventory_item_id', '')
-    setItemQuery(entry.item_name || selectedItem?.name || '')
+    setItemQuery(entry.item_name || (selectedItem ? dn(selectedItem) : '') || '')
     setTimeout(() => searchRef.current?.focus(), 0)
   }
 
@@ -169,7 +170,7 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
           {selectedItem ? (
             <div className={`${inputCls} flex items-center justify-between`}>
               <span className="truncate font-medium">
-                {selectedItem.name}{selectedItem.is_liquor && selectedItem.bottle_size_ml ? ` · ${selectedItem.bottle_size_ml}ml` : ''}
+                {dn(selectedItem)}{selectedItem.is_liquor && selectedItem.bottle_size_ml ? ` · ${selectedItem.bottle_size_ml}ml` : ''}
               </span>
               <button type="button" onClick={clearItem} title="Clear — typed text becomes a custom item"
                 className="text-[10px] font-bold text-gray-400 hover:text-red-500 ml-2 flex-shrink-0">✕</button>
@@ -210,7 +211,7 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
                         {recentItems.map(item => (
                           <button type="button" key={item.id} onClick={() => pickItem(item)}
                             className={`px-2 py-1 rounded-full border text-[10px] font-bold transition-colors ${isBar ? 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100' : 'bg-sky-50 border-sky-200 text-sky-700 hover:bg-sky-100'}`}>
-                            {item.name}{item.is_liquor && item.bottle_size_ml ? ` ${item.bottle_size_ml}ml` : ''}
+                            {dn(item)}{item.is_liquor && item.bottle_size_ml ? ` ${item.bottle_size_ml}ml` : ''}
                           </button>
                         ))}
                       </div>
@@ -224,7 +225,7 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
                         onClick={() => pickItem(item)}
                         className={`w-full text-left px-3 py-1.5 flex items-center justify-between gap-2 ${i === hi ? 'bg-amber-50' : ''}`}>
                         <span className="text-xs font-medium text-gray-900 truncate">
-                          {item.name}{item.is_liquor && item.bottle_size_ml ? ` · ${item.bottle_size_ml}ml` : ''}
+                          {dn(item)}{item.is_liquor && item.bottle_size_ml ? ` · ${item.bottle_size_ml}ml` : ''}
                         </span>
                         <span className="text-[10px] text-gray-400 whitespace-nowrap">
                           {item.category ? `${item.category} · ` : ''}store {item.store_stock ?? 0}{lr ? ` · last ${currency}${Number(lr.rate).toFixed(0)}` : ''}

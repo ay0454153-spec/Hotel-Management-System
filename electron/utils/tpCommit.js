@@ -165,6 +165,15 @@ function commitTpPurchases(db, payload) {
             "UPDATE inventory_items SET scm_item_code=? WHERE id=? AND (scm_item_code IS NULL OR scm_item_code='')",
             [l.scm_item_code, itemId]
           );
+          // Keep the portal's verbatim brand/size label for SCM file exports.
+          try {
+            db.run(
+              `INSERT INTO scm_code_map (code, brand, size_label, size_ml, updated_at)
+               VALUES (?, ?, ?, ?, datetime('now','localtime'))
+               ON CONFLICT(code) DO UPDATE SET brand=excluded.brand, size_label=excluded.size_label, size_ml=excluded.size_ml, updated_at=excluded.updated_at`,
+              [String(l.scm_item_code).trim(), l.item_name || '', l.size || '', l.bottle_size_ml || null]
+            );
+          } catch (e) { /* scm_code_map absent on pre-v33 DBs */ }
         }
         db.run(
           `INSERT INTO purchase_items (purchase_id, inventory_item_id, item_name, quantity, unit, rate, tax_percent, total_amount,

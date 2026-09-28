@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { FileText, Printer, Download, ChevronLeft, ChevronRight, Calendar, FileSpreadsheet, Search } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
+import { Modal } from '../components/Modal'
 import { useToast } from '../components/Toast'
 import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
@@ -83,6 +84,8 @@ export function ExciseRegister() {
   const [printing, setPrinting] = useState(false)
   const [expandedBrands, setExpandedBrands] = useState({})
   const [showUnclassified, setShowUnclassified] = useState(false)
+  const [scmPreview, setScmPreview] = useState(null)   // {rows, missing} for the SCM sales file
+  const [scmBusy, setScmBusy] = useState(false)
 
   const restaurantName = settings?.restaurant_name || 'HotelBarDost Bar & Restaurant'
   const licenceNumber = settings?.excise_licence_number || ''
@@ -256,6 +259,32 @@ export function ExciseRegister() {
     link.click()
   }
 
+  // SCM portal "Multiple Sales Entry" — preview what the upload file will
+  // contain (same excise-tracked sales as this register), then export xlsx.
+  const openScmPreview = async () => {
+    setScmBusy(true)
+    try {
+      const r = await window.api.excise.scmSalesPreview(selectedDate)
+      if (!r?.success) { toast.error(r?.error || 'Failed to build SCM file data'); return }
+      setScmPreview(r)
+    } catch (e) { toast.error(e.message) }
+    finally { setScmBusy(false) }
+  }
+
+  const downloadScmFile = async () => {
+    setScmBusy(true)
+    try {
+      const r = await window.api.excise.exportScmSales(selectedDate)
+      if (r?.success) {
+        toast.success(`SCM file saved: ${r.rows_written} rows → ${r.path}`)
+        setScmPreview(null)
+      } else if (!r?.canceled) {
+        toast.error(r?.error || 'Export failed')
+      }
+    } catch (e) { toast.error(e.message) }
+    finally { setScmBusy(false) }
+  }
+
   const exportMonthlyCSV = () => {
     if (!monthlyData) return
     const rows = [
@@ -427,6 +456,9 @@ export function ExciseRegister() {
               <Button variant="secondary" size="sm" icon={FileText} onClick={exportPDF} disabled={!hasData}>PDF</Button>
               {(activeTab === 'daily' || (activeTab === 'monthly' && monthlyMode === 'monthwise')) && (
                 <Button variant="secondary" size="sm" icon={FileSpreadsheet} onClick={activeTab === 'daily' ? exportDailyCSV : exportMonthlyCSV} disabled={!hasData}>CSV</Button>
+              )}
+              {activeTab === 'daily' && (
+                <Button variant="secondary" size="sm" icon={Download} loading={scmBusy} onClick={openScmPreview} disabled={!hasData}>SCM File</Button>
               )}
               <Button size="sm" icon={Printer} loading={printing} onClick={handlePrint} disabled={!hasData}>{t('excise.print')}</Button>
             </div>
@@ -942,6 +974,63 @@ export function ExciseRegister() {
           </div>
         ) : null}
       </div>
+
+      {/* SCM Multiple Sales Entry preview — exactly what the xlsx will contain */}
+      <Modal isOpen={!!scmPreview} onClose={() => setScmPreview(null)} title={`SCM Sales File — ${selectedDate}`} size="3xl"
+        footer={(
+          <div className="flex items-center justify-between w-full">
+            <div className="text-xs text-gray-500">
+              {scmPreview?.rows?.length || 0} coded rows will be written
+              {scmPreview?.missing?.length ? ` · ${scmPreview.missing.length} items skipped (no SCM code)` : ''}
+            </div>
+            <div className="flex gap-2">
+              <Button variant="secondary" size="sm" onClick={() => setScmPreview(null)}>Cancel</Button>
+              <Button size="sm" icon={Download} loading={scmBusy} onClick={downloadScmFile} disabled={!scmPreview?.rows?.length}>Download xlsx</Button>
+            </div>
+          </div>
+        )}>
+        {scmPreview && (
+          <div className="space-y-4">
+            <p className="text-xs text-gray-500">Upload this file in the SCM portal → Transaction Entry → Multiple Sales Entry. Quantities are bottles (pegs converted), matching today's FL-3A sales column.</p>
+            <div className="border border-gray-200 rounded-lg overflow-hidden">
+              <table className="w-full text-xs">
+                <thead className="bg-gray-50 text-gray-500 uppercase tracking-wide">
+                  <tr>
+                    <th className="px-3 py-2 text-left">Local Item Code</th>
+                    <th className="px-3 py-2 text-left">Brand Name</th>
+                    <th className="px-3 py-2 text-left">Size</th>
+                    <th className="px-3 py-2 text-right">Qty (Bottles)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {scmPreview.rows.map(r => (
+                    <tr key={r.code}>
+                      <td className="px-3 py-2 font-mono">{r.code}</td>
+                      <td className="px-3 py-2">{r.brand}{!r.label_verbatim && <span className="ml-1 text-[10px] text-amber-600 font-semibold">(our name)</span>}</td>
+                      <td className="px-3 py-2">{r.size_label}</td>
+                      <td className="px-3 py-2 text-right font-semibold tabular-nums">{r.sold_bottles}</td>
+                    </tr>
+                  ))}
+                  {!scmPreview.rows.length && (
+                    <tr><td colSpan={4} className="px-3 py-6 text-center text-gray-400">No coded sales for this date</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {!!scmPreview.missing?.length && (
+              <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
+                <div className="text-xs font-bold text-amber-800 mb-1">Sold but no SCM code — skipped ({scmPreview.missing.length})</div>
+                <div className="text-xs text-amber-700 space-y-0.5 max-h-32 overflow-y-auto">
+                  {scmPreview.missing.map(m => (
+                    <div key={m.id}>{m.display_name || m.name} {m.bottle_size_ml ? `· ${m.bottle_size_ml}ml` : ''} — {m.sold} bottles</div>
+                  ))}
+                </div>
+                <div className="text-[11px] text-amber-600 mt-1.5">Add the code in Bar Stock → item → SCM Item Code, then re-export.</div>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
     </div>
   )
 }

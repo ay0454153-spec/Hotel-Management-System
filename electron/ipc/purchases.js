@@ -100,7 +100,13 @@ function registerPurchasesHandlers() {
     const purchase = purchaseStmt.getAsObject();
     purchaseStmt.free();
     if (!purchase || !purchase.id) return null;
-    const itemsStmt = db.prepare('SELECT * FROM purchase_items WHERE purchase_id=?');
+    const itemsStmt = db.prepare(`
+      SELECT pi.*,
+             i.is_liquor, i.category AS inv_category, i.bottle_size_ml,
+             i.case_size AS item_case_size, i.scm_item_code AS inv_scm_item_code
+      FROM purchase_items pi
+      LEFT JOIN inventory_items i ON i.id = pi.inventory_item_id
+      WHERE pi.purchase_id=?`);
     itemsStmt.bind([id]);
     const items = [];
     while (itemsStmt.step()) {

@@ -8,6 +8,7 @@ const { parseTpFile, groupIntoPurchases } = require('../utils/tpParser');
 const { enrichTpPreview } = require('../utils/tpPreview');
 const { commitTpPurchases } = require('../utils/tpCommit');
 const { parseRawMaterialFile, parseRecipeFile } = require('../utils/clientImportParser');
+const XLSX = require('xlsx');
 
 const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -283,6 +284,49 @@ function registerImportHandlers() {
       }
       saveDb();
       return { success: true, menuCreated, recipesUpserted, ingredientsWritten, unmatchedIngredients };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
+  // ---- Opening stock file parse (preview only — no writes) ----
+  // Generic sheet reader for the stock-screen import: finds the header row
+  // by fuzzy column names, falls back to positional columns
+  // (name | qty | open_ml). Returns normalized rows; the renderer matches
+  // names against its own item list.
+  ipcMain.handle('import:previewOpeningStock', (_, filePath) => {
+    try {
+      const wb = XLSX.readFile(filePath, { cellDates: true });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, raw: true })
+        .filter(r => r && r.some(c => c != null && String(c).trim() !== ''));
+
+      const NAME_RE = /^(item|name|brand|product|particulars|material)/;
+      const QTY_RE = /qty|quantity|stock|closing|balance|bottle|full|count|units|nos/;
+      const OPEN_RE = /open|left|remain|partial|ml$/;
+      let nameIdx = 0, qtyIdx = 1, openIdx = 2, start = 0;
+      for (let i = 0; i < Math.min(rows.length, 15); i++) {
+        const cells = rows[i].map(c => String(c ?? '').trim().toLowerCase());
+        const nIdx = cells.findIndex(c => NAME_RE.test(c));
+        const qIdx = cells.findIndex(c => QTY_RE.test(c));
+        if (nIdx !== -1 && qIdx !== -1 && qIdx !== nIdx) {
+          nameIdx = nIdx; qtyIdx = qIdx;
+          openIdx = cells.findIndex((c, j) => j !== nIdx && j !== qIdx && OPEN_RE.test(c));
+          start = i + 1;
+          break;
+        }
+      }
+
+      const out = [];
+      for (let i = start; i < rows.length; i++) {
+        const r = rows[i];
+        const name = String(r[nameIdx] ?? '').trim();
+        if (!name) continue;
+        const qty = r[qtyIdx] != null && r[qtyIdx] !== '' ? Number(r[qtyIdx]) : null;
+        const openMl = openIdx >= 0 && r[openIdx] != null && r[openIdx] !== '' ? Number(r[openIdx]) : null;
+        out.push({ name, qty: Number.isFinite(qty) ? qty : null, open_ml: Number.isFinite(openMl) ? openMl : null });
+      }
+      return { success: true, rows: out, total: out.length };
     } catch (e) {
       return { success: false, error: e.message };
     }

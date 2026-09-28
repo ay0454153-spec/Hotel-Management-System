@@ -103,6 +103,7 @@ contextBridge.exposeInMainWorld('api', {
     delete: (id) => ipcRenderer.invoke('inventory:delete', id),
     adjust: (data) => ipcRenderer.invoke('inventory:adjust', data),
     setStock: (data) => ipcRenderer.invoke('inventory:setStock', data),
+    setStockBulk: (rows, userId) => ipcRenderer.invoke('inventory:setStockBulk', rows, userId),
     zeroAll: (scope, userId) => ipcRenderer.invoke('inventory:zeroAll', scope, userId),
     getMovements: (itemId, limit) => ipcRenderer.invoke('inventory:getMovements', itemId, limit),
     getLowStockCount: () => ipcRenderer.invoke('inventory:getLowStockCount'),
@@ -111,6 +112,8 @@ contextBridge.exposeInMainWorld('api', {
     returnToStore: (data) => ipcRenderer.invoke('inventory:returnToStore', data),
     getLowCounterStockCount: () => ipcRenderer.invoke('inventory:getLowCounterStockCount'),
     getCounterStatus: () => ipcRenderer.invoke('inventory:getCounterStatus'),
+    issueAllToPar: (userId) => ipcRenderer.invoke('inventory:issueAllToPar', userId),
+    setCounterPar: (itemId, par, auto) => ipcRenderer.invoke('inventory:setCounterPar', itemId, par, auto),
     getStockPools: () => ipcRenderer.invoke('inventory:getStockPools'),
     setPoolPriority: (itemId, mode, userId) => ipcRenderer.invoke('inventory:setPoolPriority', itemId, mode, userId),
   },
@@ -189,6 +192,8 @@ contextBridge.exposeInMainWorld('api', {
     exportFLR4PDF: (year, month) => ipcRenderer.invoke('excise:exportFLR4PDF', year, month),
     exportLitrePDF: (year, month) => ipcRenderer.invoke('excise:exportLitrePDF', year, month),
     print: (kind, params) => ipcRenderer.invoke('excise:print', kind, params),
+    scmSalesPreview: (date) => ipcRenderer.invoke('excise:scmSalesPreview', date),
+    exportScmSales: (date) => ipcRenderer.invoke('excise:exportScmSales', date),
   },
 
   // Generic document export — descriptor → branded A4 PDF / OS print / CSV.
@@ -216,6 +221,7 @@ contextBridge.exposeInMainWorld('api', {
     commitRawMaterials: (payload) => ipcRenderer.invoke('import:commitRawMaterials', payload),
     previewRecipes: (filePath) => ipcRenderer.invoke('import:previewRecipes', filePath),
     commitRecipes: (payload) => ipcRenderer.invoke('import:commitRecipes', payload),
+    previewOpeningStock: (filePath) => ipcRenderer.invoke('import:previewOpeningStock', filePath),
   },
 
   recipes: {

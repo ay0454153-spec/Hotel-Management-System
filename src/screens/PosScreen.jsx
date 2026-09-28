@@ -45,9 +45,9 @@ export function PosScreen() {
     foodGst: s.foodGst(), liquorGst: s.liquorGst(), currency: s.currency(), settings: s.settings
   }))
 
-  // Cart column is ~50% of the screen (clamp 520–680px) — locked layout,
-  // no drag-resize. The bill is the hero half of the POS workspace.
-  const CART_WIDTH = 'clamp(520px, 50%, 680px)'
+  // Cart column ~34% (clamp 400–560px) — locked layout, no drag-resize.
+  // Compact register rows need less width; the rest goes to the grid.
+  const CART_WIDTH = 'clamp(400px, 34%, 560px)'
 
   // Data
   const [tables, setTables] = useState([])
@@ -270,16 +270,16 @@ export function PosScreen() {
   const [showHeldModal, setShowHeldModal] = useState(false)
   const [heldOrders, setHeldOrders] = useState([])
   const [showShortcuts, setShowShortcuts] = useState(false)
-  const [confirmRegenerateBill, setConfirmRegenerateBill] = useState(false)
-  // Right-click → temporary price override popup: { item, x, y } | null
-  const [priceOverride, setPriceOverride] = useState(null)
-  const [priceOverrideValue, setPriceOverrideValue] = useState('')
-  const [tileMenu, setTileMenu] = useState(null) // { group, single, x, y } — brand-tile right-click options
-  const [addPegModal, setAddPegModal] = useState(null) // { group, x, y } — quick add-peg popup
-  const [addPegMl, setAddPegMl] = useState('')
-  const [addPegPrice, setAddPegPrice] = useState('')
-  const [addPegBottleId, setAddPegBottleId] = useState(null)
-
+const [confirmRegenerateBill, setConfirmRegenerateBill] = useState(false)
+// Right-click → temporary price override popup: { item, x, y } | null
+const [priceOverride, setPriceOverride] = useState(null)
+const [priceOverrideValue, setPriceOverrideValue] = useState('')
+const [tileMenu, setTileMenu] = useState(null) // { group, single, x, y } — brand-tile right-click menu
+const [cartLineMenu, setCartLineMenu] = useState(null) // { item, idx, x, y } — cart-line right-click menu
+const [addPegModal, setAddPegModal] = useState(null) // { group, x, y } — quick add-peg popup
+const [addPegMl, setAddPegMl] = useState('')
+const [addPegPrice, setAddPegPrice] = useState('')
+const [addPegBottleId, setAddPegBottleId] = useState(null)
   const intervalRef = useRef(null)
 
   // Load data
@@ -2306,6 +2306,7 @@ export function PosScreen() {
                 onNameEditChange={setEditingNameValue}
                 onNameEditCommit={commitNameEdit}
                 onNameEditCancel={() => { setEditingNameIdx(null); setEditingNameValue('') }}
+                onLineContextMenu={(item, idx, x, y) => setCartLineMenu({ item, idx, x, y })}
                 discountType={discountType}
                 discountValue={discountValue}
                 onDiscountTypeChange={(v) => { setDiscountType(v); setDiscountValue('') }}
@@ -2347,7 +2348,6 @@ export function PosScreen() {
                 onPartialAmountChange={setPayAmount}
                 onRecordPartial={handleRecordPartial}
                 billRemaining={billPayments ? billPayments.remaining : grandTotal}
-                lastUpdated={lastUpdated}
                 currency={currency}
                 t={t}
               />
@@ -2438,7 +2438,7 @@ export function PosScreen() {
                   <button
                     key={m.id}
                     onClick={() => { setPaymentMethod(m.id); paymentMethodRef.current = m.id }}
-                    className={`py-2 rounded-lg text-[11px] font-extrabold uppercase border-2 transition-colors ${paymentMethod === m.id ? m.sel : m.un}`}
+                    className={`py-1.5 rounded-lg text-[11px] font-extrabold uppercase border-2 transition-colors ${paymentMethod === m.id ? m.sel : m.un}`}
                   >
                     {m.label}
                   </button>
@@ -2453,6 +2453,32 @@ export function PosScreen() {
                     className="w-full px-3 py-2.5 text-lg font-bold text-gray-900 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 text-center"
                     autoFocus
                   />
+                  {/* Quick amounts — one-tap splits; only fills the input. */}
+                  {(() => {
+                    const rem = billPayments ? billPayments.remaining : grandTotal
+                    const chips = [
+                      { label: 'Exact', val: rem },
+                      ...[100, 200, 500, 1000, 2000].filter(v => v < rem - 0.001).map(v => ({ label: `+${fmtPrice(v, currency)}`, val: v })),
+                    ]
+                    return chips.length > 1 && (
+                      <div className="flex flex-wrap gap-1.5 mt-2">
+                        {chips.map(c => (
+                          <button
+                            key={c.label}
+                            type="button"
+                            onClick={() => setPayAmount(String(Number(c.val.toFixed(2))))}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border transition-colors ${
+                              Number(payAmount) === c.val
+                                ? 'bg-amber-500 text-white border-amber-500'
+                                : 'bg-white text-gray-600 border-gray-200 hover:bg-amber-50 hover:border-amber-300'
+                            }`}
+                          >
+                            {c.label}
+                          </button>
+                        ))}
+                      </div>
+                    )
+                  })()}
                   {Number(payAmount) > 0 && Number(payAmount) < (billPayments ? billPayments.remaining : grandTotal) - 0.001 && (
                     <div className="text-[11px] text-amber-700 mt-1 text-center font-semibold">
                       Partial — {fmtPrice((billPayments ? billPayments.remaining : grandTotal) - Number(payAmount), currency)} will remain
@@ -2668,6 +2694,37 @@ export function PosScreen() {
                 ✏️ Edit in Menu Items
               </button>
             )}
+          </div>
+        </>
+      )}
+
+      {/* Right-click a cart line → Change price opens the same inline rate
+          editor as tapping the rate text (commitRateEdit path — unit_price on
+          the cart line flows to order_items → bill → tax → reports). */}
+      {cartLineMenu && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setCartLineMenu(null)} onContextMenu={(e) => { e.preventDefault(); setCartLineMenu(null) }} />
+          <div
+            className="fixed z-50 bg-white border border-gray-200 rounded-xl shadow-2xl py-1.5 w-56"
+            style={{
+              left: Math.min(cartLineMenu.x, window.innerWidth - 240),
+              top: Math.min(cartLineMenu.y, window.innerHeight - 100),
+            }}
+          >
+            <div className="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-gray-400 truncate">
+              {cartLineMenu.item.item_name || 'Custom line'}
+            </div>
+            <button
+              onClick={() => {
+                const { item, idx } = cartLineMenu
+                setEditingQtyIdx(null); setEditingQtyValue('')
+                setEditingRateIdx(idx); setEditingRateValue(String(item.unit_price ?? ''))
+                setCartLineMenu(null)
+              }}
+              className="w-full text-left px-3 py-2 text-[12.5px] font-semibold text-gray-700 hover:bg-amber-50 hover:text-amber-700 transition-colors"
+            >
+              ₹ Change price
+            </button>
           </div>
         </>
       )}

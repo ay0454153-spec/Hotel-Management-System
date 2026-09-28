@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { Pencil, Trash2, Check, X, Wine, UtensilsCrossed, Package, ShoppingCart, Copy } from 'lucide-react'
+import { Pencil, Trash2, Check, X, Wine, UtensilsCrossed, Package, ShoppingCart, Copy, ClipboardPaste } from 'lucide-react'
 
 // BILL ITEMS — the client's purchase mini-grid, redesigned for glanceability.
 // Columns: # | Product | Qty | Purchase | Menu | Total | TP | Status | Actions
@@ -19,7 +19,7 @@ import { Pencil, Trash2, Check, X, Wine, UtensilsCrossed, Package, ShoppingCart,
 export function PurchaseItemsGrid({
   lines, onUpdateLine, onRemove, onClearAll, onDuplicate,
   exciseExempt, hasHeaderTp, currency, t, posted = false, onMenuPrice,
-  entryRow = null, entryType = 'bar', onTypeChange, showTp = true,
+  entryRow = null, entryType = 'bar', onTypeChange, showTp = true, onPasteLines,
 }) {
   const [selIdx, setSelIdx] = useState(-1)
   const [editIdx, setEditIdx] = useState(-1)
@@ -131,6 +131,13 @@ export function PurchaseItemsGrid({
             <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-slate-700 text-slate-200 border border-slate-600">{totalQty} QTY</span>
             <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-amber-500/90 text-white border border-amber-400">{fmt(billTotal)}</span>
           </>
+        )}
+        {onPasteLines && (
+          <button type="button" onClick={onPasteLines}
+            title="Paste bill lines from Excel — Name | Qty | Rate | [Total] | [Tax%] | [TP] | [MRP]"
+            className="ml-1 flex items-center gap-1 px-2 py-1 rounded text-[10px] font-extrabold tracking-wide text-emerald-200 bg-emerald-500/20 border border-emerald-400/40 hover:bg-emerald-500/30 transition-colors">
+            <ClipboardPaste className="w-3 h-3" /> PASTE LINES
+          </button>
         )}
         <span className="flex-1" />
         {lines.length > 0 && (

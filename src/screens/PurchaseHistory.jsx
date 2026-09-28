@@ -81,6 +81,10 @@ export function PurchaseHistory() {
     return acc
   }, { amount: 0, paid: 0 }), [filtered])
 
+  // Drafts inbox — unposted purchases pinned above the table regardless of
+  // filters. Drafts move no stock until confirmed; this is the review queue.
+  const drafts = useMemo(() => purchases.filter(p => p.status === 'draft'), [purchases])
+
   // ---------- actions ----------
   const openView = async (p) => {
     const full = await window.api.purchases.getById(p.id)
@@ -277,6 +281,42 @@ export function PurchaseHistory() {
               )}
             </div>
           </div>
+
+          {/* Awaiting review — drafts pinned above the history table so a
+              TP import is never invisible. */}
+          {drafts.length > 0 && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50/70 overflow-hidden">
+              <div className="px-4 py-2 flex items-center gap-2 border-b border-amber-200">
+                <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-800">
+                  Awaiting review ({drafts.length}) — drafts don't post stock until confirmed
+                </span>
+              </div>
+              {drafts.map(p => (
+                <div key={p.id} className="flex items-center gap-3 px-4 py-2 border-t border-amber-100 first:border-t-0 hover:bg-amber-100/50 transition-colors">
+                  <span className="font-mono text-[12px] font-bold text-gray-900">
+                    {p.tp_number || p.invoice_number || `PO-${String(p.id).padStart(4, '0')}`}
+                  </span>
+                  {purchaseSource(p) === 'tp' && <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">TP</span>}
+                  <span className="text-[12px] text-gray-600 truncate flex-1">{p.supplier_name || '—'}</span>
+                  <span className="text-[10px] font-bold text-gray-400 whitespace-nowrap">{p.item_count ?? '—'} items</span>
+                  <span className="text-[12px] font-extrabold text-gray-900 tabular-nums whitespace-nowrap">{currency}{Number(p.total_amount || 0).toFixed(2)}</span>
+                  <button onClick={() => openEdit(p)}
+                    className="text-[10px] font-extrabold text-sky-700 bg-sky-50 border border-sky-200 rounded-lg px-2 py-1 hover:bg-sky-100 transition-colors">
+                    Review
+                  </button>
+                  <button onClick={() => askConfirm(p)}
+                    className="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1 hover:bg-emerald-100 transition-colors">
+                    Confirm &amp; Post
+                  </button>
+                  <button onClick={() => askDelete(p)} title="Delete draft"
+                    className="p-1 rounded text-red-500 hover:bg-red-50 transition-colors">
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Table */}
           <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">

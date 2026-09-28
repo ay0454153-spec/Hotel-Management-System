@@ -4,40 +4,68 @@ import { Input } from './shared/Input'
 // Full bottles + open-bottle ml entry — the operator thinks in "9 bottles
 // and a half", not 9.5. Emits the split via onChange({ full, openMl });
 // callers combine into a bottle fraction: full + openMl / bottleSizeMl.
-export function BottleStockInput({ bottleSizeMl, full, openMl, onChange, label = 'Stock', compact = false }) {
+export function BottleStockInput({ bottleSizeMl, caseSize, full, openMl, onChange, label = 'Stock', compact = false }) {
   const size = Number(bottleSizeMl) || 750
   const fullN = Math.max(0, parseInt(full) || 0)
   const openN = Math.min(size, Math.max(0, parseFloat(openMl) || 0))
   const total = fullN + openN / size
-  // Quick chips — common pour sizes that fit inside this bottle.
-  const chips = [30, 60, 90, 120, 150].filter(m => m < size)
+  const caseN = Math.max(0, parseInt(caseSize) || 0)
+  // Bottle chips ADD to the full-bottle count — the common gesture is
+  // "received 1 case + 2 loose". A known case_size earns a "case" label.
+  const bottleChips = [1, 6, 12]
+  if (caseN > 0 && !bottleChips.includes(caseN)) bottleChips.push(caseN)
+  // ml chips — the leftover in ONE opened bottle only.
+  const mlChips = [30, 60, 90, 120, 150].filter(m => m < size)
+  const addBottles = (n) => onChange({ full: String(fullN + n), openMl })
+  const lbl = 'block text-[10px] font-extrabold uppercase tracking-wide text-gray-600 mb-1'
   return (
     <div className={compact ? '' : 'col-span-2'}>
       <label className="block text-xs font-semibold text-gray-700 mb-1.5">{label}</label>
       <div className="flex items-start gap-2">
         <div className="flex-1">
+          <div className={lbl}>Full bottles</div>
           <Input
             type="number" min="0" step="1" placeholder="0"
             value={full}
             onChange={e => onChange({ full: e.target.value, openMl })}
           />
-          <div className="text-[10px] text-gray-400 mt-1">Full bottles</div>
         </div>
-        <div className="text-gray-300 font-bold pt-2">+</div>
+        <div className="text-gray-300 font-bold pt-7">+</div>
         <div className="flex-1">
+          <div className={lbl}>Open bottle · ml left of {size}ml</div>
           <Input
             type="number" min="0" max={size} step="1" placeholder="0"
             value={openMl}
             onChange={e => onChange({ full, openMl: e.target.value })}
           />
-          <div className="text-[10px] text-gray-400 mt-1">Open bottle — ml left of {size}ml</div>
         </div>
-        <div className="px-3 py-2 mt-0.5 bg-amber-50 border border-amber-200 rounded-lg text-sm font-bold text-amber-800 whitespace-nowrap tabular-nums">
+        <div className="px-3 py-2 mt-6 bg-amber-50 border border-amber-200 rounded-lg text-sm font-bold text-amber-800 whitespace-nowrap tabular-nums">
           = {total.toFixed(2)} btl
         </div>
       </div>
-      {chips.length > 0 && (
-        <div className="flex gap-1.5 mt-2 flex-wrap">
+      {/* Bottle chips — additive ("received 1 case + 2 loose" = +case, +1, +1) */}
+      <div className="flex gap-1.5 mt-2 flex-wrap items-center">
+        <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Add:</span>
+        {bottleChips.map(n => (
+          <button
+            key={n}
+            type="button"
+            onClick={() => addBottles(n)}
+            title={n === caseN ? `One full case — ${n} bottles` : `Add ${n} bottle(s)`}
+            className="px-2.5 py-1 text-[11px] font-extrabold rounded-md border transition-all bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100 hover:border-sky-400"
+          >
+            {n === caseN ? `+case (${n})` : `+${n} btl`}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => onChange({ full: '', openMl })}
+          className="px-2 py-1 text-[10px] font-bold rounded-md border bg-white text-gray-400 border-gray-200 hover:border-gray-400 hover:text-gray-600"
+        >clear</button>
+      </div>
+      {mlChips.length > 0 && (
+        <div className="flex gap-1.5 mt-1.5 flex-wrap items-center">
+          <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Open:</span>
           <button
             type="button"
             onClick={() => onChange({ full, openMl: '' })}
@@ -45,7 +73,7 @@ export function BottleStockInput({ bottleSizeMl, full, openMl, onChange, label =
           >
             No open bottle
           </button>
-          {chips.map(m => (
+          {mlChips.map(m => (
             <button
               key={m}
               type="button"

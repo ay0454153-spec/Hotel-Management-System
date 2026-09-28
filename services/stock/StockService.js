@@ -328,7 +328,8 @@ class StockService {
     inventoryItemId,
     quantity,
     referenceType = null,
-    referenceId = null
+    referenceId = null,
+    reason = null
   }) {
     this._validateQuantity(quantity);
 
@@ -359,7 +360,8 @@ class StockService {
         movementType: 'issue_to_counter',
         referenceType,
         referenceId,
-        quantity
+        quantity,
+        reason
       });
 
       return {
@@ -370,6 +372,35 @@ class StockService {
         counterStock: Number(newItem.counter_stock),
         logicalStock: this.getLogicalStock(inventoryItemId)
       };
+    });
+  }
+
+  // Counter par replenishment — called after counter consumption. When an
+  // item has counter_par set AND counter_auto=1 and counter_stock dipped
+  // below par, issues whole bottles from store up to par (a negative
+  // counter covers the oversell too). Capped by store stock; returns null
+  // on any no-op so callers can distinguish "nothing to do" from a move.
+  autoReplenishCounter(inventoryItemId, userId = null) {
+    return this._inTransaction(() => {
+      const item = this._selectOne(
+        'SELECT id, name, store_stock, counter_stock, counter_par, counter_auto FROM inventory_items WHERE id = ?',
+        [inventoryItemId]
+      );
+      this._validateItem(item, inventoryItemId);
+      const par = Number(item.counter_par);
+      if (!Number.isFinite(par) || par <= 0 || !item.counter_auto) return null;
+      const counter = Number(item.counter_stock);
+      if (counter >= par) return null;
+      const need = Math.ceil(par - counter);
+      const available = Math.floor(Number(item.store_stock));
+      const qty = Math.min(need, available);
+      if (qty <= 0) return null; // store can't cover — leave the dip visible
+      return this.issueToCounter({
+        inventoryItemId,
+        quantity: qty,
+        referenceType: 'auto',
+        reason: 'auto_replenish'
+      });
     });
   }
 

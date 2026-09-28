@@ -4,7 +4,8 @@
 const { ipcMain, BrowserWindow } = require('electron');
 const { getDb } = require('../../database/db');
 const svc = require('../../services/excise/ExciseReportService');
-const { savePdfWithDialog, previewHtml } = require('../utils/docExport');
+const { savePdfWithDialog, saveBufferWithDialog, previewHtml } = require('../utils/docExport');
+const XLSX = require('xlsx');
 
 // Report registry — one entry per excise document. PDF export and Print both
 // render through the SAME builder, so printed output is identical to the PDF.
@@ -165,6 +166,51 @@ function registerExciseHandlers() {
       return await previewHtml(html, { landscape: true, title: 'Excise Report — Print Preview' });
     } catch (e) {
       console.error('excise:print error:', e.message);
+      return { success: false, error: e.message };
+    }
+  });
+
+  // --- SCM portal "Multiple Sales Entry" file -------------------------------
+  // Preview = same data the xlsx will contain (+ missing-code warnings).
+  // Export writes the SCM upload template: Sale Date | Local Item Code |
+  // Brand Name | Size | Quantity(Case) | Quantity(Loose Bottle).
+  ipcMain.handle('excise:scmSalesPreview', (_, date) => {
+    const db = getDb();
+    try {
+      return { success: true, ...svc.getScmSalesFileData(db, date) };
+    } catch (e) {
+      console.error('excise:scmSalesPreview error:', e.message);
+      return { success: false, error: e.message, rows: [], missing: [] };
+    }
+  });
+
+  ipcMain.handle('excise:exportScmSales', async (event, date) => {
+    try {
+      const db = getDb();
+      const data = svc.getScmSalesFileData(db, date);
+      if (!data.rows.length) {
+        return { success: false, error: 'No coded sales for this date', missing: data.missing };
+      }
+      // MM/DD/YYYY — matches the portal's sample file.
+      const [y, m, d] = String(date).split('-');
+      const saleDate = `${m}/${d}/${y}`;
+      const sheet = [
+        ['Sale Date', 'Local Item Code', 'Brand Name', 'Size', 'Quantity(Case)', 'Quantity(Loose Bottle)'],
+        ...data.rows.map(r => [saleDate, r.code, r.brand, r.size_label, '', r.sold_bottles]),
+      ];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sheet), 'Sheet1');
+      const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+      const win = BrowserWindow.fromWebContents(event.sender);
+      const res = await saveBufferWithDialog(win, buf, {
+        title: 'Export SCM Daily Sales File',
+        defaultName: `scm-sales-${date}.xlsx`,
+        ext: 'xlsx',
+        filterName: 'Excel Workbook',
+      });
+      return { ...res, missing: data.missing, rows_written: data.rows.length };
+    } catch (e) {
+      console.error('excise:exportScmSales error:', e.message);
       return { success: false, error: e.message };
     }
   });

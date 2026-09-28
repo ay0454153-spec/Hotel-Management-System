@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
-import { UtensilsCrossed, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, Search } from 'lucide-react'
+import { UtensilsCrossed, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, Search, ClipboardPaste } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button, IconButton } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -10,6 +10,7 @@ import { useToast } from '../components/Toast'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
+import { OpeningStockImport } from '../components/stock/OpeningStockImport'
 import { ExportMenu } from '../components/reports/ExportMenu'
 import { reportDoc } from '../utils/reportDoc'
 import { format } from 'date-fns'
@@ -45,9 +46,12 @@ export function KitchenStock() {
   const [showAdjust, setShowAdjust] = useState(null)
   const [showZeroConfirm, setShowZeroConfirm] = useState(false)
   const [zeroing, setZeroing] = useState(false)
+  const [showOpeningStock, setShowOpeningStock] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', quantity: '', notes: '' })
-  const [form, setForm] = useState({ name: '', category: 'Vegetables', current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false })
+  const [form, setForm] = useState({ name: '', display_name: '', category: 'Vegetables', current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false })
+  // Operator-facing name — display_name wins, falls back to the legal name.
+  const dn = (i) => (i?.display_name || '').trim() || (i?.name || '')
 
   const load = useCallback(async ({ showSpinner = false } = {}) => {
     if (refreshInFlightRef.current) return
@@ -129,6 +133,7 @@ export function KitchenStock() {
     setEditItem(item); 
     setForm({ 
       name: item.name, 
+      display_name: item.display_name || '',
       category: item.category, 
       current_stock: String(item.current_stock), 
       unit: item.unit, 
@@ -146,7 +151,7 @@ export function KitchenStock() {
   // Filtered list — shared by the table render and arrow-key nav
   const filteredItems = items.filter(i => {
     const q = search.trim().toLowerCase()
-    if (q && !(`${i.name} ${i.category}`.toLowerCase().includes(q))) return false
+    if (q && !(`${i.name} ${i.display_name || ''} ${i.category}`.toLowerCase().includes(q))) return false
     return filter === 'all' || (filter === 'low' ? i.current_stock <= i.min_stock_level : i.category === filter)
   })
 
@@ -167,7 +172,7 @@ export function KitchenStock() {
       { label: 'Cost/Unit', right: true }, { label: 'Health' },
     ],
     rows: filteredItems.map(i => [
-      i.name, i.category, i.current_stock, i.unit, i.min_stock_level,
+      dn(i), i.category, i.current_stock, i.unit, i.min_stock_level,
       i.cost_per_unit > 0 ? `${currency}${Number(i.cost_per_unit).toFixed(2)}` : '—',
       healthText(i),
     ]),
@@ -205,6 +210,7 @@ export function KitchenStock() {
           <div className="flex items-center gap-2">
             <ExportMenu doc={stockDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
             <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => load()}>Refresh</Button>
+            <Button variant="secondary" size="sm" icon={ClipboardPaste} onClick={() => setShowOpeningStock(true)} title="Set opening stock from a paste or file">Opening Stock</Button>
             <Button variant="danger" size="sm" icon={AlertTriangle} onClick={() => setShowZeroConfirm(true)}>Zero Stock</Button>
             <Button size="sm" icon={Plus} onClick={() => { setEditItem(null); setShowAdd(true) }}>Add Item</Button>
           </div>
@@ -279,7 +285,7 @@ export function KitchenStock() {
                   <td className="px-5 py-3.5">
                     <div className="flex items-center gap-2">
                       <div className={`w-2 h-2 rounded-full flex-shrink-0 ${item.current_stock <= item.min_stock_level ? 'bg-red-500' : item.current_stock <= item.min_stock_level * 1.5 ? 'bg-orange-400' : 'bg-emerald-500'}`} />
-                      <div className="text-sm font-semibold text-gray-900">{item.name}</div>
+                      <div className="text-sm font-semibold text-gray-900" title={item.display_name && item.display_name !== item.name ? `Excise: ${item.name}` : undefined}>{dn(item)}</div>
                     </div>
                   </td>
                   <td className="px-5 py-3.5 text-sm text-gray-600">{item.category}</td>
@@ -312,6 +318,7 @@ export function KitchenStock() {
       >
         <div className="grid grid-cols-2 gap-4">
           <div className="col-span-2"><Input label="Item Name *" placeholder="e.g., Tomatoes" value={form.name} onChange={e => setForm(f=>({...f,name:e.target.value}))} /></div>
+          <div className="col-span-2"><Input label="Short Name — shown on screens" placeholder="Optional · leave blank to use the item name" value={form.display_name || ''} onChange={e => setForm(f=>({...f,display_name:e.target.value}))} /></div>
           <Input label="Category" placeholder="e.g., Vegetables" value={form.category} onChange={e => setForm(f=>({...f,category:e.target.value}))} />
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Unit *</label>
@@ -339,7 +346,7 @@ export function KitchenStock() {
       </Modal>
 
       {/* Adjust Stock modal */}
-      <Modal isOpen={!!showAdjust} onClose={() => setShowAdjust(null)} title={`Adjust Stock — ${showAdjust?.name}`} size="sm"
+      <Modal isOpen={!!showAdjust} onClose={() => setShowAdjust(null)} title={`Adjust Stock — ${dn(showAdjust)}`} size="sm"
         footer={<><Button variant="secondary" onClick={() => setShowAdjust(null)}>Cancel</Button><Button onClick={handleAdjust}>Apply Adjustment</Button></>}
       >
         <div className="space-y-4">
@@ -360,7 +367,15 @@ export function KitchenStock() {
       </Modal>
 
       <ConfirmDialog isOpen={!!deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={handleDelete} loading={deleting}
-        title="Delete Kitchen Item" message={`Are you sure you want to delete "${deleteTarget?.name}"? This action cannot be undone.`}
+        title="Delete Kitchen Item" message={`Are you sure you want to delete "${dn(deleteTarget)}"? This action cannot be undone.`}
+      />
+
+      <OpeningStockImport
+        isOpen={showOpeningStock}
+        onClose={() => setShowOpeningStock(false)}
+        scope="kitchen"
+        items={items}
+        onApplied={load}
       />
 
       <ConfirmDialog isOpen={showZeroConfirm} onClose={() => setShowZeroConfirm(false)} onConfirm={handleZeroAll} loading={zeroing}

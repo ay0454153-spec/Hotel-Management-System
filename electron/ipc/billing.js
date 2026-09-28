@@ -130,8 +130,9 @@ function registerBillingHandlers() {
         }
       })
 
-      // UPI QR on the receipt when the bill was paid via UPI — best-effort.
-      const upiQrDataUrl = bill.payment_method === 'upi' ? await buildUpiQrDataUrl(bill) : null;
+      // UPI QR on every receipt when a UPI ID is configured — cash customers
+      // can scan-pay too (matches client's old Sahee bills). Best-effort.
+      const upiQrDataUrl = bill.upi_id ? await buildUpiQrDataUrl(bill) : null;
 
       const receiptHTML = buildReceiptHTML(bill, paperSize, fontSize, footerText, upiQrDataUrl)
       await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(receiptHTML)}`)
@@ -438,8 +439,8 @@ function registerBillingHandlers() {
         }
       });
 
-      // Build receipt HTML — UPI QR included when the bill was paid via UPI.
-      const upiQrDataUrl = bill.payment_method === 'upi' ? await buildUpiQrDataUrl(bill) : null;
+      // Build receipt HTML — UPI QR on every bill when a UPI ID is configured.
+      const upiQrDataUrl = bill.upi_id ? await buildUpiQrDataUrl(bill) : null;
 
       const receiptHTML = buildReceiptHTML(bill, paperSize, fontSize, footerText, upiQrDataUrl);
 
@@ -538,7 +539,7 @@ function registerBillingHandlers() {
     const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getAllWindows()[0];
     let pdfWin = null;
     try {
-      const upiQrDataUrl = bill.payment_method === 'upi' ? await buildUpiQrDataUrl(bill) : null;
+      const upiQrDataUrl = bill.upi_id ? await buildUpiQrDataUrl(bill) : null;
 
       const receiptHTML = buildReceiptHTML(bill, paperSize, 'medium', footerText, upiQrDataUrl);
       pdfWin = new BrowserWindow({
@@ -716,6 +717,7 @@ function registerBillingHandlers() {
 <div class="center" style="margin:6px 0; font-size:10px">
   ${customFooter.split('\n').map(line => `<div>${line}</div>`).join('')}
 </div>
+<div class="center" style="font-size:9px">Powered by HotelBarDost</div>
 
 </body>
 </html>`;
@@ -1341,12 +1343,12 @@ function registerBillingHandlers() {
   });
 }
 
-// Helper function to get bill data
 function getBillData(db, billId) {
   const billStmt = db.prepare(`
-    SELECT b.*,
+    SELECT      b.*,
       o.notes as order_notes,
       o.order_type,
+      o.created_at as order_started_at,
       COALESCE(b.customer_name, o.customer_name) as customer_name,
       COALESCE(b.customer_phone, o.customer_phone) as customer_phone,
       b.customer_address,
@@ -1413,248 +1415,173 @@ function getBillData(db, billId) {
   return bill;
 }
 
-// Helper to format cashier name as "First L."
-function formatCashierName(fullName) {
-  if (!fullName) return 'Staff';
-  const parts = fullName.trim().split(' ');
-  if (parts.length === 1) return parts[0];
-  const firstName = parts[0];
-  const lastNameInitial = parts[parts.length - 1].charAt(0).toUpperCase();
-  return `${firstName} ${lastNameInitial}.`;
-}
-
-// Helper to build receipt HTML string
+// Helper to build receipt HTML string — premium thermal layout. Three-level
+// emphasis ladder (store name > headers/totals > body/footer), sans-mono font,
+// consistent label colons, thin solid dividers with one thick rule before the
+// footer, ₹ prefix on Net Amount only, QR on every bill when UPI is configured.
 function buildReceiptHTML(bill, paperSize, fontSize = 'medium', footerText = '', upiQrDataUrl = null) {
   const widthMm = paperSize === '58mm' ? 52 : 72;
   const pageSizeMm = paperSize === '58mm' ? '58mm' : '80mm';
-  const itemColWidth = paperSize === '58mm' ? '40%' : '45%';
-  const qtyColWidth = paperSize === '58mm' ? '15%' : '12%';
-  const rateColWidth = paperSize === '58mm' ? '22%' : '20%';
-  const amtColWidth = '23%';
   const fontSizeMap = {
-    'small': paperSize === '58mm' ? '8px' : '10px',
-    'medium': paperSize === '58mm' ? '10px' : '12px',
-    'large': paperSize === '58mm' ? '12px' : '14px'
+    'small': paperSize === '58mm' ? '8px' : '9px',
+    'medium': paperSize === '58mm' ? '10px' : '11px',
+    'large': paperSize === '58mm' ? '12px' : '13px'
   };
   const baseFontSize = fontSizeMap[fontSize] || fontSizeMap['medium'];
-  const customFooter = footerText.trim() || 'You made our day! Hope we made yours too. Visit again!';
+  const customFooter = footerText.trim() || 'THANK YOU, VISIT AGAIN....!';
+
+  const fmtD = (v) => {
+    if (!v) return '';
+    const d = new Date(String(v).replace(' ', 'T'));
+    if (isNaN(d)) return '';
+    return `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+  };
+  const fmtT = (v) => {
+    if (!v) return '';
+    const d = new Date(String(v).replace(' ', 'T'));
+    if (isNaN(d)) return '';
+    let h = d.getHours(); const ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12;
+    return `${h}:${String(d.getMinutes()).padStart(2, '0')} ${ap}`;
+  };
+  const outTime = bill.paid_at || bill.created_at;
+  const methodLabel = (bill.payments || []).filter(p => p.status === 'completed').length > 1
+    ? (bill.payments || []).filter(p => p.status === 'completed').map(p => String(p.method).toUpperCase()).join('+')
+    : String(bill.payment_method || '').toUpperCase();
+  const metaRows = [
+    ['Cust Name:', bill.customer_name || bill.khata_customer_name || '', `Bill No: ${bill.bill_number}`],
+    ['Table No:', bill.table_number || (bill.order_type === 'delivery' ? 'DELIVERY' : 'TAKEAWAY'), `DATE: ${fmtD(outTime)}`],
+    ['Wt Name:', bill.cashier_name || 'Staff', `IN TIME: ${fmtT(bill.order_started_at)}`],
+    ['Mode:', methodLabel, `Out TIME: ${fmtT(outTime)}`],
+  ];
 
   const itemRows = (bill.items || []).map(item => `
     <tr>
-      <td style="text-align:left;padding:3px 2px;vertical-align:top;word-break:break-word;width:${itemColWidth}">
-        ${item.item_name}
-      </td>
-      <td style="text-align:center;padding:3px 2px;vertical-align:top;width:${qtyColWidth}">
-        ${item.quantity}
-      </td>
-      <td style="text-align:right;padding:3px 2px;vertical-align:top;width:${rateColWidth}">
-        ${Number(item.unit_price).toFixed(0)}
-      </td>
-      <td style="text-align:right;padding:3px 2px;vertical-align:top;width:${amtColWidth}">
-        ${Number(item.total).toFixed(0)}
-      </td>
+      <td style="text-align:left;padding:2px 2px 0 0;vertical-align:top;word-break:break-word">${item.item_name}</td>
+      <td style="text-align:center;padding:2px 2px;vertical-align:top;width:12%">${item.quantity}</td>
+      <td style="text-align:right;padding:2px 2px;vertical-align:top;width:20%">${Number(item.unit_price).toFixed(0)}</td>
+      <td style="text-align:right;padding:2px 0;vertical-align:top;width:24%">${Number(item.total).toFixed(0)}</td>
     </tr>
   `).join('');
+  const totalQty = (bill.items || []).reduce((s, i) => s + Number(i.quantity || 0), 0);
+  // "Total Amount" = gross before discount; Charge is a fixed placeholder row
+  // (0.00) so the block shape never changes.
+  const grossTotal = Number(bill.subtotal || 0) + Number(bill.food_gst_amount || 0) + Number(bill.liquor_excise_amount || 0);
+  const totalAmount = grossTotal > 0 ? grossTotal : Number(bill.grand_total || 0) + Number(bill.discount_amount || 0);
 
   return `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
 <style>
-  @page {
-    size: ${pageSizeMm} auto;
-    margin: 0;
-  }
+  @page { size: ${pageSizeMm} auto; margin: 0; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+    font-family: 'Consolas', 'Lucida Console', 'Courier New', monospace;
+    font-weight: 400;
     font-size: ${baseFontSize};
     width: ${widthMm}mm;
     margin: 0 auto;
     padding: 2mm 2mm 2mm 3mm;
     color: #000;
     background: #fff;
-    line-height: 1.3;
+    line-height: 1.4;
   }
   .center { text-align: center; }
-  .bold { font-weight: 700; }
-  .upper { text-transform: uppercase; letter-spacing: 0.5px; }
-  .divider-thick { border-top: 2px solid #000; margin: 6px 0; }
-  .divider-thin { border-top: 1px solid #000; margin: 4px 0; }
-  .divider-dashed { border-top: 1px dashed #000; margin: 4px 0; }
+  .name { font-size: calc(${baseFontSize} + 4px); font-weight: 700;
+          letter-spacing: 1px; text-transform: uppercase; margin-bottom: 1px; }
+  .quiet { font-size: calc(${baseFontSize} - 1px); }
+  .line { border-top: 1px solid #000; margin: 4px 0; }
+  .line-thick { border-top: 2px solid #000; margin: 5px 0; }
   table { width: 100%; border-collapse: collapse; font-size: ${baseFontSize}; }
-  .row-space { display: flex; justify-content: space-between; margin-bottom: 3px; }
-  .section-header { 
-    font-size: calc(${baseFontSize} - 1px); 
-    font-weight: 700; 
-    text-transform: uppercase; 
-    letter-spacing: 0.3px;
-    margin: 6px 0 3px 0;
-  }
-  .total-row { font-size: calc(${baseFontSize} + 3px); font-weight: 700; margin-top: 4px; }
-  .small-text { font-size: calc(${baseFontSize} - 1px); }
+  .meta td { vertical-align: top; padding: 1px 0; }
+  .meta .l { width: 52%; }
+  .meta .r { width: 48%; }
+  .tot td { padding: 1px 0; }
+  .tot .lbl { font-weight: 700; }
+  .tot .amt { text-align: right; white-space: nowrap; }
+  .net { font-size: calc(${baseFontSize} + 3px); }
+  .powered { font-weight: 400; font-size: calc(${baseFontSize} - 2px); }
 </style>
 </head>
 <body>
 
 ${bill.restaurant_logo
-  ? `<div class="center" style="font-size:32px;margin-bottom:4px">
-       ${bill.restaurant_logo}
-     </div>` : ''}
-<div class="center bold" style="font-size:14px;
-  text-transform:uppercase;margin-bottom:4px">
-  ${bill.restaurant_name || 'HotelBarDost Bar & Restaurant'}
-</div>
-${bill.restaurant_address
-  ? `<div class="center" style="font-size:10px">
-       ${bill.restaurant_address}
-     </div>` : ''}
-${bill.restaurant_phone
-  ? `<div class="center" style="font-size:10px">
-       Ph: ${bill.restaurant_phone}
-     </div>` : ''}
-${bill.restaurant_gstin
-  ? `<div class="center" style="font-size:10px">
-       GSTIN: ${bill.restaurant_gstin}
-     </div>` : ''}
-${bill.restaurant_license
-  ? `<div class="center" style="font-size:10px">
-       License: ${bill.restaurant_license}
-     </div>` : ''}
+  ? `<div class="center" style="font-size:32px;margin-bottom:4px">${bill.restaurant_logo}</div>` : ''}
+<div class="center name">${bill.restaurant_name || 'HotelBarDost Bar & Restaurant'}</div>
+${bill.restaurant_address ? `<div class="center">${bill.restaurant_address}</div>` : ''}
+${bill.restaurant_phone ? `<div class="center">${bill.restaurant_phone}</div>` : ''}
+${bill.restaurant_gstin ? `<div class="center quiet">GSTIN: ${bill.restaurant_gstin}</div>` : ''}
+${bill.restaurant_license ? `<div class="center quiet">Lic: ${bill.restaurant_license}</div>` : ''}
 
-<div class="divider-thick"></div>
+<div class="line"></div>
 
-<div class="row-space">
-  <span>Bill No:</span>
-  <span class="bold">${bill.bill_number}</span>
-</div>
-<div class="row-space">
-  <span>Customer:</span>
-  <span>${bill.customer_name || bill.khata_customer_name || 'Walk-in'}</span>
-</div>
-<div class="row-space">
-  <span>Table:</span>
-  <span>${bill.table_number || (bill.order_type === 'delivery' ? 'Delivery' : 'Takeaway')}</span>
-</div>
-${bill.customer_phone
-  ? `<div class="row-space">
-       <span>Phone:</span>
-       <span>${bill.customer_phone}</span>
-     </div>` : ''}
-<div class="row-space">
-  <span>Date:</span>
-  <span>${new Date(bill.paid_at || new Date()).toLocaleString('en-IN',{
-    day:'2-digit', month:'2-digit', year:'numeric',
-    hour:'2-digit', minute:'2-digit', hour12:true
-  })}</span>
-</div>
-<div class="row-space">
-  <span>Cashier:</span>
-  <span>${formatCashierName(bill.cashier_name)}</span>
-</div>
+<table class="meta">
+  ${metaRows.map(([l1, l2, r]) => `
+    <tr>
+      <td class="l">${l1} ${l2}</td>
+      <td class="r">${r}</td>
+    </tr>`).join('')}
+</table>
 
-<div class="divider-thin"></div>
-
-<div class="section-header">Items</div>
+<div class="line"></div>
 
 <table>
   <thead>
-    <tr style="font-weight:700; border-bottom:1px solid #000">
-      <th style="text-align:left;padding:3px 2px;width:${itemColWidth}">Item</th>
-      <th style="text-align:center;padding:3px 2px;width:${qtyColWidth}">Qty</th>
-      <th style="text-align:right;padding:3px 2px;width:${rateColWidth}">Rate</th>
-      <th style="text-align:right;padding:3px 2px;width:${amtColWidth}">Amt</th>
+    <tr style="font-weight:700">
+      <th style="text-align:left;padding:1px 0">PRODUCT NAME</th>
+      <th style="text-align:center;padding:1px 2px;width:12%">QTY</th>
+      <th style="text-align:right;padding:1px 2px;width:20%">RATE</th>
+      <th style="text-align:right;padding:1px 0;width:24%">AMT</th>
     </tr>
   </thead>
-  <tbody>${itemRows}</tbody>
+  <tbody>
+    ${itemRows}
+    <tr>
+      <td></td>
+      <td style="text-align:center;border-top:1px solid #000;padding-top:2px">${totalQty}</td>
+      <td style="border-top:1px solid #000"></td>
+      <td style="border-top:1px solid #000"></td>
+    </tr>
+  </tbody>
 </table>
 
-<div class="divider-thin"></div>
+<div class="line"></div>
 
-${bill.food_subtotal > 0 && bill.liquor_subtotal > 0
-  ? `<div class="row-space" style="font-size:10px">
-       <span>Food Items</span>
-       <span>Rs.${Number(bill.food_subtotal).toFixed(2)}</span>
-     </div>
-     <div class="row-space" style="font-size:10px">
-       <span>Liquor Items</span>
-       <span>Rs.${Number(bill.liquor_subtotal).toFixed(2)}</span>
-     </div>
-     <div class="row-space" style="font-size:10px; border-top:1px dashed #000; padding-top:3px; margin-top:2px">
-       <span>Subtotal</span>
-       <span>Rs.${Number(bill.subtotal).toFixed(2)}</span>
-     </div>`
-  : `<div class="row-space">
-       <span>Subtotal</span>
-       <span>Rs.${Number(bill.subtotal).toFixed(2)}</span>
-     </div>`
-}
-${bill.food_gst_percent > 0
-  ? `<div class="row-space" style="font-size:10px">
-       <span>Food GST (${bill.food_gst_percent}%)</span>
-       <span>Rs.${Number(bill.food_gst_amount).toFixed(2)}
-       </span>
-     </div>` : ''}
-${bill.liquor_excise_percent > 0
-  ? `<div class="row-space" style="font-size:10px">
-       <span>Excise (${bill.liquor_excise_percent}%)</span>
-       <span>
-         Rs.${Number(bill.liquor_excise_amount).toFixed(2)}
-       </span>
-     </div>` : ''}
-${bill.discount_amount > 0
-  ? `<div class="row-space">
-       <span>Discount</span>
-       <span>
-         -Rs.${Number(bill.discount_amount).toFixed(2)}
-       </span>
-     </div>` : ''}
+<table class="tot">
+  <tr><td class="lbl">Total Amount</td><td class="amt">${totalAmount.toFixed(2)}</td></tr>
+  <tr><td class="lbl">Discount</td><td class="amt">${Number(bill.discount_amount || 0).toFixed(2)}</td></tr>
+  <tr><td class="lbl">Charge</td><td class="amt">0.00</td></tr>
+  <tr><td class="lbl net">Net Amount</td><td class="amt net">₹${Number(bill.grand_total).toFixed(2)}</td></tr>
+</table>
 
-<div class="divider-thick"></div>
-
-<div class="row-space total-row">
-  <span>TOTAL</span>
-  <span>Rs.${Number(bill.grand_total).toFixed(2)}</span>
-</div>
 ${(() => {
   const pays = (bill.payments || []).filter(p => p.status === 'completed');
-  if (pays.length > 0) {
+  if (pays.length > 1) {
     const paidSum = pays.reduce((s, p) => s + Number(p.amount || 0), 0);
     const balance = Number(bill.grand_total) - paidSum;
     return pays.map(p => `
-<div class="row-space">
-  <span>Payment</span>
-  <span style="text-transform:uppercase;font-weight:600">
-    ${p.method} Rs.${Number(p.amount).toFixed(2)}
-  </span>
-</div>`).join('') + (balance > 0.001 ? `
-<div class="row-space" style="font-weight:700">
-  <span>Balance Due</span>
-  <span>Rs.${balance.toFixed(2)}</span>
-</div>` : '');
+<table class="tot"><tr><td>${String(p.method).toUpperCase()}</td><td class="amt">${Number(p.amount).toFixed(2)}</td></tr></table>`).join('') + (balance > 0.001 ? `
+<table class="tot"><tr><td class="lbl">Balance Due</td><td class="amt">₹${balance.toFixed(2)}</td></tr></table>` : '');
   }
-  return `
-<div class="row-space">
-  <span>Payment</span>
-  <span style="text-transform:uppercase;font-weight:600">
-    ${bill.payment_method}
-  </span>
-</div>`;
+  return '';
 })()}
 
-${upiQrDataUrl
-  ? `<div class="divider-dashed"></div>
-     <div class="center" style="margin:6px 0">
-       <div class="bold" style="font-size:10px;margin-bottom:3px">SCAN TO PAY</div>
-       <img src="${upiQrDataUrl}" style="width:38mm;height:38mm" />
-       <div style="font-size:9px;margin-top:2px">${bill.upi_id || ''}</div>
-     </div>` : ''}
+<div class="line-thick"></div>
 
-<div class="divider-dash" style="margin-top:10px"></div>
-
-<div class="center" style="margin:6px 0;font-size:10px">
+<div class="center" style="margin:3px 0">
   ${customFooter.split('\n').map(line => `<div>${line}</div>`).join('')}
 </div>
+
+${upiQrDataUrl
+  ? `<div style="display:flex;align-items:center;gap:6mm;margin:3px 0">
+       <img src="${upiQrDataUrl}" style="width:30mm;height:30mm" />
+       <div>
+         <div style="font-weight:700">SCAN &amp; PAY</div>
+         <div class="quiet">${bill.upi_id || ''}</div>
+       </div>
+     </div>` : ''}
+
+<div class="center powered">Powered by HotelBarDost</div>
 
 </body>
 </html>`;

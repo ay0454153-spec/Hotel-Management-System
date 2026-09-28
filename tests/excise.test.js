@@ -14,7 +14,9 @@ CREATE TABLE inventory_items (
   origin TEXT DEFAULT 'im',
   bottle_size_ml REAL DEFAULT 750,
   current_stock REAL DEFAULT 0,
-  is_liquor INTEGER DEFAULT 0
+  is_liquor INTEGER DEFAULT 0,
+  scm_item_code TEXT DEFAULT NULL,
+  display_name TEXT DEFAULT NULL
 );
 CREATE TABLE stock_movements (
   id INTEGER PRIMARY KEY,

@@ -58,19 +58,21 @@ function registerInventoryHandlers() {
 
   ipcMain.handle('inventory:add', (_, data) => {
     const db = getDb();
-    const { name, category, current_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, store_stock, counter_stock, excise_class, origin, scm_item_code } = data;
+    const { name, category, current_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, store_stock, counter_stock, excise_class, origin, scm_item_code, counter_par, counter_auto, display_name } = data;
     try {
       const finalStoreStock = store_stock || current_stock || 0;
       const finalCounterStock = counter_stock || 0;
       const finalCurrentStock = finalStoreStock + finalCounterStock;
       
       const stmt = db.prepare(`
-        INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, excise_class, origin, scm_item_code)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, excise_class, origin, scm_item_code, counter_par, counter_auto, display_name)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       stmt.run([name, category || 'General', finalCurrentStock, finalStoreStock, finalCounterStock, unit || 'units', min_stock_level || 0,
              cost_per_unit || 0, is_liquor ? 1 : 0, bottle_size_ml || 750, commission_type || 'fixed', commission_value || 0,
-             excise_class || null, origin || null, scm_item_code || null]);
+             excise_class || null, origin || null, scm_item_code || null,
+             counter_par === '' || counter_par == null ? null : Number(counter_par),
+             counter_auto ? 1 : 0, (display_name || '').trim() || null]);
       const id = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       stmt.free();
       seedOpeningPour(db, id, data.created_by);
@@ -102,11 +104,34 @@ function registerInventoryHandlers() {
       }
       
       const finalCurrentStock = (storeStock || 0) + (counterStock || 0);
-      
+
+      // counter_par / counter_auto — preserve existing values when the
+      // caller didn't send them (edit forms that predate par support).
+      let counterPar = data.counter_par;
+      let counterAuto = data.counter_auto;
+      if (counterPar === undefined || counterAuto === undefined) {
+        const cur = one(db, 'SELECT counter_par, counter_auto FROM inventory_items WHERE id = ?', [id]);
+        if (counterPar === undefined) counterPar = cur ? cur.counter_par : null;
+        if (counterAuto === undefined) counterAuto = cur ? cur.counter_auto : 0;
+      }
+      counterPar = (counterPar === '' || counterPar === null) ? null : Number(counterPar);
+      counterAuto = counterAuto ? 1 : 0;
+
+      // display_name — preserve existing value when the caller didn't send it;
+      // empty string clears the override back to the legal name.
+      const hasDisplayCol = !!one(db, "SELECT 1 FROM pragma_table_info('inventory_items') WHERE name='display_name'");
+      let displayName = data.display_name;
+      if (displayName === undefined) {
+        const cur = hasDisplayCol ? one(db, 'SELECT display_name FROM inventory_items WHERE id = ?', [id]) : null;
+        displayName = cur ? cur.display_name : null;
+      }
+      displayName = (displayName === '' || displayName == null) ? null : String(displayName).trim() || null;
+
       const stmt = db.prepare(`
         UPDATE inventory_items SET name=?, category=?, unit=?, min_stock_level=?,
           cost_per_unit=?, is_liquor=?, bottle_size_ml=?, commission_type=?, commission_value=?,
-          excise_class=?, origin=?, scm_item_code=?,
+          excise_class=?, origin=?, scm_item_code=?, counter_par=?, counter_auto=?,
+          display_name=?,
           store_stock=?, counter_stock=?, current_stock=?, updated_at=datetime('now','localtime')
         WHERE id=?
       `);
@@ -114,6 +139,7 @@ function registerInventoryHandlers() {
              data.cost_per_unit || 0, data.is_liquor ? 1 : 0, data.bottle_size_ml || 750,
              data.commission_type || 'fixed', data.commission_value || 0,
              data.excise_class || null, data.origin || null, data.scm_item_code || null,
+             counterPar, counterAuto, displayName,
              storeStock || 0, counterStock || 0, finalCurrentStock, id]);
       stmt.free();
       if (data.current_stock !== undefined) seedOpeningPour(db, id, data.created_by);
@@ -243,6 +269,58 @@ function registerInventoryHandlers() {
       db.run('COMMIT');
       saveDb();
       return { success: true };
+    } catch (e) {
+      try { db.run('ROLLBACK'); } catch (_) {}
+      return { success: false, error: e.message };
+    }
+  });
+
+  // Bulk absolute stock set — Opening Stock import. Same semantics as
+  // inventory:setStock per row (counter preserved, store gets the rest),
+  // one transaction for the whole batch, movements tagged 'opening_stock'
+  // so seeding is distinguishable from later 'stock_set' corrections.
+  // rows: [{ inventory_item_id, total_stock, name? }]
+  ipcMain.handle('inventory:setStockBulk', (_, rows, userId) => {
+    const db = getDb();
+    if (!Array.isArray(rows) || rows.length === 0) {
+      return { success: false, error: 'No rows' };
+    }
+    try {
+      let applied = 0;
+      const errors = [];
+      db.run('BEGIN');
+      const itemStmt = db.prepare('SELECT counter_stock, name FROM inventory_items WHERE id = ?');
+      const updateStmt = db.prepare(`
+        UPDATE inventory_items
+        SET store_stock = ?, current_stock = ?, updated_at = datetime('now','localtime')
+        WHERE id = ?
+      `);
+      const moveStmt = db.prepare(`
+        INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, reason, notes, created_by, created_at)
+        VALUES (?, 'adjustment', ?, 'opening', 'opening_stock', ?, ?, datetime('now','localtime'))
+      `);
+      for (const row of rows) {
+        const total = Number(row.total_stock);
+        const label = row.name || `#${row.inventory_item_id}`;
+        if (!Number.isFinite(total) || total < 0) {
+          errors.push({ name: label, error: 'Invalid quantity' });
+          continue;
+        }
+        itemStmt.bind([row.inventory_item_id]);
+        const item = itemStmt.step() ? itemStmt.getAsObject() : null;
+        itemStmt.reset();
+        if (!item) { errors.push({ name: label, error: 'Item not found' }); continue; }
+        const counter = Number(item.counter_stock) || 0;
+        const store = Math.max(0, total - counter);
+        updateStmt.run([store, store + counter, row.inventory_item_id]);
+        moveStmt.run([row.inventory_item_id, total, `Opening stock set to ${total}`, userId || null]);
+        seedOpeningPour(db, row.inventory_item_id, userId);
+        applied++;
+      }
+      itemStmt.free(); updateStmt.free(); moveStmt.free();
+      db.run('COMMIT');
+      saveDb();
+      return { success: true, applied, skipped: rows.length - applied - errors.length, errors };
     } catch (e) {
       try { db.run('ROLLBACK'); } catch (_) {}
       return { success: false, error: e.message };
@@ -473,14 +551,75 @@ function registerInventoryHandlers() {
     }
   });
 
+  // Bulk "issue to par" — every liquor item whose counter sits below its
+  // counter_par gets whole bottles from store (ceil of the shortfall,
+  // capped by floor(store_stock)). Manual trigger — ignores counter_auto.
+  // One transaction; store-empty items are skipped and reported.
+  ipcMain.handle('inventory:issueAllToPar', (_, userId) => {
+    const db = getDb();
+    try {
+      const rows = db.prepare(`
+        SELECT id, name, store_stock, counter_stock, counter_par
+        FROM inventory_items
+        WHERE is_liquor = 1 AND counter_par IS NOT NULL AND counter_par > 0
+          AND counter_stock < counter_par
+        ORDER BY name
+      `).all();
+      const issued = [], skipped = [];
+      db.run('BEGIN');
+      try {
+        for (const it of rows) {
+          const need = Math.ceil(Number(it.counter_par) - Number(it.counter_stock));
+          const avail = Math.floor(Number(it.store_stock));
+          const qty = Math.min(need, avail);
+          if (qty <= 0) { skipped.push({ id: it.id, name: it.name, reason: 'store empty' }); continue; }
+          db.run(`
+            UPDATE inventory_items
+            SET store_stock = store_stock - ?, counter_stock = counter_stock + ?,
+                current_stock = store_stock + counter_stock, updated_at = datetime('now','localtime')
+            WHERE id = ?`, [qty, qty, it.id]);
+          const m = db.prepare(`
+            INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, notes, created_by, created_at)
+            VALUES (?, 'issue_to_counter', ?, 'manual', ?, ?, datetime('now','localtime'))
+          `);
+          m.run([it.id, qty, `Issued to par (${it.counter_par})`, userId || null]);
+          m.free();
+          issued.push({ id: it.id, name: it.name, qty });
+        }
+        db.run('COMMIT');
+        saveDb();
+        return { success: true, issued, skipped };
+      } catch (e) {
+        db.run('ROLLBACK');
+        return { success: false, error: e.message };
+      }
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // Lightweight par setter — only counter_par + counter_auto. The issue
+  // modal's inline control can't use inventory:update (full payload).
+  ipcMain.handle('inventory:setCounterPar', (_, itemId, counterPar, counterAuto) => {
+    const db = getDb();
+    try {
+      const par = (counterPar === '' || counterPar === null || counterPar === undefined) ? null : Number(counterPar);
+      db.run(
+        "UPDATE inventory_items SET counter_par = ?, counter_auto = ?, updated_at = datetime('now','localtime') WHERE id = ?",
+        [par, counterAuto ? 1 : 0, itemId]
+      );
+      saveDb();
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
   ipcMain.handle('inventory:getCounterStatus', () => {
     const db = getDb();
     try {
       return db.prepare(`
-        SELECT id, name, category,
+        SELECT id, name, display_name, category,
           store_stock, counter_stock,
           current_stock, min_stock_level,
-          bottle_size_ml, unit
+          bottle_size_ml, unit,
+          counter_par, counter_auto
         FROM inventory_items
         WHERE is_liquor = 1
         ORDER BY category, name

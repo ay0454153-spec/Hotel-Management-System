@@ -165,7 +165,7 @@ export function TableGrid({
     const { isSelected, derivedStatus, localStatus } = getTableDisplay(table)
     const itemCount = Number(table.item_count || 0)
     const statusDot = {
-      available: '#9ca3af', occupied: '#dc2626', billing: '#eab308',
+      available: '#9ca3af', occupied: '#059669', billing: '#dc2626',
       reserved: '#2563eb', inactive: '#d1d5db',
     }[localStatus] || '#9ca3af'
     return (
@@ -182,7 +182,7 @@ export function TableGrid({
           <span className="font-bold text-sm text-gray-900">{table.table_number}</span>
           <span className="text-[10px] text-gray-500 uppercase">{localStatus}</span>
           {derivedStatus === 'billing' && (
-            <span className="text-[9px] font-extrabold text-yellow-700 bg-yellow-100 border border-yellow-300 rounded px-1">BILL</span>
+            <span className="text-[9px] font-extrabold text-red-700 bg-red-100 border border-red-300 rounded px-1">BILL</span>
           )}
           {Number(table.active_order_count) > 1 && (
             <span className="text-[9px] font-extrabold text-white bg-violet-600 rounded px-1">×{table.active_order_count}</span>
@@ -241,7 +241,7 @@ export function TableGrid({
                   isActive
                     ? 'bg-amber-500 border-amber-600 text-white shadow-md'
                     : running
-                      ? 'bg-red-500 border-red-600 text-white'
+                      ? 'bg-emerald-600 border-emerald-700 text-white'
                       : idle
                 }`}
               >

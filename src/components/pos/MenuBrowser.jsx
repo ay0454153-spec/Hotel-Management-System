@@ -230,6 +230,23 @@ export function MenuBrowser({
         </div>
       )}
 
+      {/* Context strip — what am I looking at + how many, pinned above
+          the scrolling grid. */}
+      {displayedItems.length > 0 && (
+        <div className="px-3 py-1 border-b border-gray-100 bg-gray-50/60 flex items-center justify-between flex-shrink-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 truncate">
+            {search.trim()
+              ? `Search: "${search.trim()}"`
+              : categories.find(c => c.id === activeCat)?.name
+                || [...FOOD_GROUP_DEFS, ...BAR_GROUP_DEFS].find(g => `grp:${g.key}` === activeCat)?.label
+                || 'All'}
+          </span>
+          <span className="text-[10px] font-extrabold text-amber-600 tabular-nums flex-shrink-0 ml-2">
+            {brandGroups ? `${brandGroups.length} brands · ` : ''}{displayedItems.length} items
+          </span>
+        </div>
+      )}
+
       {/* Menu items grid */}
       <div className="flex-1 overflow-y-auto p-2">
         {categories.length === 0 ? (
@@ -270,7 +287,7 @@ export function MenuBrowser({
               key={`search-list-${activeCat}`}
               data-menu-grid
               className="menu-grid-fade"
-              style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '6px' }}
+              style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '8px' }}
             >
               {displayedItems.map((item, idx) => {
                 const inOrder = localCart.find(i => i.menu_item_id === item.id)
@@ -323,7 +340,7 @@ export function MenuBrowser({
               key={`brands-${activeCat}`}
               data-menu-grid
               className="menu-grid-fade"
-              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: '6px' }}
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))', gap: '8px' }}
             >
               {brandGroups.map((g, idx) => {
                 const single = g.items.length === 1 ? g.items[0] : null
@@ -349,26 +366,34 @@ export function MenuBrowser({
                       // "Override price (this bill)" (singles) + "Edit sizes & pegs".
                       onBrandRightClick?.(g, single, e.clientX, e.clientY)
                     }}
-                    className={`bg-white border rounded-lg p-1.5 text-left transition-all group relative h-16 flex flex-col ${
+                    className={`bg-white border rounded-lg p-2 text-left transition-all group relative h-[76px] flex flex-col ${
                       disabled
-                        ? 'opacity-50 cursor-not-allowed border-gray-200'
-                        : `cursor-pointer hover:border-amber-300 border-l-4 border-l-purple-300 border-gray-200 ${noStock ? 'opacity-60' : ''}`
+                        ? 'opacity-45 cursor-not-allowed border-gray-200'
+                        : `cursor-pointer hover:border-amber-400 hover:shadow-sm border-gray-200 ${noStock ? 'opacity-60' : ''}`
                     } ${highlighted ? 'ring-2 ring-amber-500 border-amber-500' : ''}`}
                   >
                     {qtyInCart > 0 && (
-                      <div className="absolute top-1 right-1 w-6 h-6 bg-red-500 rounded-full flex items-center justify-center text-xs font-bold text-white">
+                      <div className="absolute top-1 right-1 w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[9px] font-bold text-white">
                         {qtyInCart}
                       </div>
                     )}
                     {(noPrice || noStock) && (
-                      <div className={`h-[13px] mb-0.5 flex items-center justify-center rounded text-[8px] font-extrabold tracking-wide text-white ${qtyInCart > 0 ? 'pr-8' : ''} ${noPrice ? 'bg-gray-700' : 'bg-red-600'}`}>
-                        {noPrice ? 'NO PRICE' : 'NO STOCK'}
+                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <span className={`px-1.5 py-0.5 rounded text-[8px] font-extrabold tracking-wide text-white ${noPrice ? 'bg-gray-700' : 'bg-red-600'}`}>
+                          {noPrice ? 'NO PRICE' : 'NO STOCK'}
+                        </span>
                       </div>
                     )}
-                    <div className={`font-bold text-gray-900 leading-tight text-[12px] ${qtyInCart > 0 ? 'pr-8' : ''} ${(noPrice || noStock) ? 'line-clamp-1' : 'line-clamp-2'}`} title={single ? single.name : g.label}>
+                    <div className={`font-bold text-gray-900 leading-tight text-[11.5px] ${qtyInCart > 0 ? 'pr-5' : ''} line-clamp-2`} title={single ? single.name : g.label}>
+                      <span className="inline-block w-1.5 h-1.5 rounded-[2px] bg-indigo-400 mr-1 align-middle" />
                       {g.label}
                     </div>
                     <div className="mt-auto flex items-center gap-1 pr-7 overflow-hidden">
+                      {!noPrice && (
+                        <span className="text-[12px] font-extrabold text-amber-700 tabular-nums flex-shrink-0">
+                          {single ? fmtPrice(single.price, currency) : `from ${fmtPrice(g.minPrice, currency)}`}
+                        </span>
+                      )}
                       {single ? (
                         <>
                           {single.peg_size_ml && !g.label.endsWith(`${single.peg_size_ml}ml`) && (
@@ -380,18 +405,18 @@ export function MenuBrowser({
                         </>
                       ) : (
                         <>
-                          {(g.sizes || []).slice(0, 4).map(s => (
+                          {(g.sizes || []).slice(0, 3).map(s => (
                             <span key={s} className="px-1.5 py-0.5 rounded border border-gray-300 bg-white text-gray-800 text-[10px] font-extrabold leading-none flex-shrink-0">{s}</span>
                           ))}
-                          {(g.sizes || []).length > 4 && (
-                            <span className="text-[9px] font-bold text-gray-400 flex-shrink-0">+{g.sizes.length - 4}</span>
+                          {(g.sizes || []).length > 3 && (
+                            <span className="text-[9px] font-bold text-gray-400 flex-shrink-0">+{g.sizes.length - 3}</span>
                           )}
                           {(g.sizes || []).length > 0 && <span className="text-[8px] font-bold text-gray-400 flex-shrink-0">ml</span>}
                         </>
                       )}
                     </div>
                     {!noPrice && (
-                      <button className={`absolute bottom-1 right-1 bg-amber-500 rounded-full flex items-center justify-center text-white hover:bg-amber-600 transition-colors ${single && pulsedItem === single.id ? 'btn-pulse-active' : ''}`} style={{ width: '26px', height: '26px', minWidth: '26px', minHeight: '26px' }}>
+                      <button className={`absolute bottom-1.5 right-1.5 bg-amber-500 rounded-full flex items-center justify-center text-white hover:bg-amber-600 transition-colors ${single && pulsedItem === single.id ? 'btn-pulse-active' : ''}`} style={{ width: '24px', height: '24px', minWidth: '24px', minHeight: '24px' }}>
                         <Plus className="w-3.5 h-3.5" />
                       </button>
                     )}
@@ -406,7 +431,7 @@ export function MenuBrowser({
               key={`${activeCat}-${search ? 'search' : 'browse'}`}
               data-menu-grid
               className="menu-grid-fade"
-              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: '6px' }}
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))', gap: '8px' }}
             >
               {displayedItems.map((item, idx) => {
                 const inOrder = localCart.find(i => i.menu_item_id === item.id)
@@ -423,32 +448,35 @@ export function MenuBrowser({
                     data-item-idx={idx}
                     onClick={() => !disabled && onAddToCart(item)}
                     onContextMenu={(e) => { e.preventDefault(); onItemRightClick?.(item, e.clientX, e.clientY) }}
-                    className={`bg-white border rounded-lg p-1.5 text-left transition-all group relative h-16 flex flex-col ${
+                    className={`bg-white border rounded-lg p-2 text-left transition-all group relative h-[76px] flex flex-col ${
                       disabled
-                        ? 'opacity-50 cursor-not-allowed border-gray-200'
-                        : `cursor-pointer hover:border-amber-300 ${inOrder ? 'border-l-4 border-l-emerald-500 hover:border-l-emerald-500 border-gray-200' : item.is_liquor ? 'border-l-4 border-l-purple-300 border-gray-200' : 'border-gray-200'} ${noStock ? 'opacity-60' : ''}`
+                        ? 'opacity-45 cursor-not-allowed border-gray-200'
+                        : `cursor-pointer hover:border-amber-400 hover:shadow-sm ${inOrder ? 'border-emerald-300' : 'border-gray-200'} ${noStock ? 'opacity-60' : ''}`
                     } ${highlighted ? 'ring-2 ring-amber-500 border-amber-500' : ''}`}
                   >
                     {inOrder && (
-                      <div className="absolute top-1 right-1 w-6 h-6 bg-red-500 rounded-full flex items-center justify-center text-xs font-bold text-white">
+                      <div className="absolute top-1 right-1 w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[9px] font-bold text-white">
                         {inOrder.quantity}
                       </div>
                     )}
                     {(noPrice || noStock) && (
-                      <div className={`h-[13px] mb-0.5 flex items-center justify-center rounded text-[8px] font-extrabold tracking-wide text-white ${inOrder ? 'pr-7' : ''} ${noPrice ? 'bg-gray-700' : 'bg-red-600'}`}>
-                        {noPrice ? 'NO PRICE' : 'NO STOCK'}
+                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <span className={`px-1.5 py-0.5 rounded text-[8px] font-extrabold tracking-wide text-white ${noPrice ? 'bg-gray-700' : 'bg-red-600'}`}>
+                          {noPrice ? 'NO PRICE' : 'NO STOCK'}
+                        </span>
                       </div>
                     )}
-                    <div className={`font-bold text-gray-900 leading-tight text-[11px] ${inOrder ? 'pr-7' : ''} ${(noPrice || noStock) ? 'line-clamp-1' : 'line-clamp-2'}`} title={item.name}>
+                    <div className={`font-bold text-gray-900 leading-tight text-[11.5px] ${inOrder ? 'pr-5' : ''} line-clamp-2`} title={item.name}>
+                      <span className={`inline-block w-1.5 h-1.5 rounded-[2px] mr-1 align-middle ${item.is_liquor ? 'bg-indigo-400' : 'bg-amber-400'}`} />
                       {item.name}
                       {item.peg_size_ml && !String(item.name).toLowerCase().includes(`${item.peg_size_ml}ml`) && <span className="ml-1 text-[9.5px] font-semibold text-gray-500">{item.peg_size_ml}ml</span>}
                     </div>
                     {search && (
                       <div className="text-[9.5px] text-gray-500 truncate">{item.category_name}</div>
                     )}
-                    <div className={`mt-auto pr-7 text-[12.5px] font-extrabold ${noPrice ? 'text-gray-400' : 'text-amber-600'}`}>{fmtPrice(item.price, currency)}</div>
+                    <div className={`mt-auto pr-7 text-[12px] font-extrabold tabular-nums ${noPrice ? 'text-gray-400' : 'text-amber-700'}`}>{fmtPrice(item.price, currency)}</div>
                     {!noPrice && (
-                      <button className={`absolute bottom-1 right-1 bg-amber-500 rounded-full flex items-center justify-center text-white hover:bg-amber-600 transition-colors ${pulsedItem === item.id ? 'btn-pulse-active' : ''}`} style={{ width: '26px', height: '26px', minWidth: '26px', minHeight: '26px' }}>
+                      <button className={`absolute bottom-1.5 right-1.5 bg-amber-500 rounded-full flex items-center justify-center text-white hover:bg-amber-600 transition-colors ${pulsedItem === item.id ? 'btn-pulse-active' : ''}`} style={{ width: '24px', height: '24px', minWidth: '24px', minHeight: '24px' }}>
                         <Plus className="w-3.5 h-3.5" />
                       </button>
                     )}

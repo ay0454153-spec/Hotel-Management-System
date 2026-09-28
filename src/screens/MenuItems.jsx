@@ -29,19 +29,20 @@ function LinkedStockEditor({ item, onSaved }) {
     })
     setSaving(false)
     if (!r.success) { toast.error(r.error); return }
-    toast.success(`${item.name} stock set to ${total.toFixed(2)} btl`)
+    toast.success(`${(item.display_name || '').trim() || item.name} stock set to ${total.toFixed(2)} btl`)
     onSaved()
   }
   return (
     <div className="col-span-2 bg-gray-50 border border-gray-200 rounded-xl p-3">
       <div className="flex items-center justify-between mb-2">
-        <div className="text-xs font-bold text-gray-600">Linked stock — {item.name}</div>
+        <div className="text-xs font-bold text-gray-600">Linked stock — {(item.display_name || '').trim() || item.name}</div>
         <div className="text-xs text-gray-500 tabular-nums">current: {Number(item.current_stock).toFixed(2)} btl</div>
       </div>
       <BottleStockInput
         compact
         label="Set stock"
         bottleSizeMl={item.bottle_size_ml}
+        caseSize={item.case_size}
         full={stk.full}
         openMl={stk.openMl}
         onChange={v => setStk(v)}
@@ -592,7 +593,7 @@ export function MenuItems() {
                 <option value="">{isBar ? 'None — no stock deduction' : 'None — recipe-based dish'}</option>
                 {(isBar ? barInv : kitchenInv).map(item => (
                   <option key={item.id} value={item.id}>
-                    {item.name}{isBar && item.bottle_size_ml ? ` · ${item.bottle_size_ml}ml` : ''}{!isBar && item.unit ? ` (${item.unit})` : ''}
+                    {(item.display_name || '').trim() || item.name}{isBar && item.bottle_size_ml ? ` · ${item.bottle_size_ml}ml` : ''}{!isBar && item.unit ? ` (${item.unit})` : ''}
                   </option>
                 ))}
               </select>
@@ -801,7 +802,7 @@ export function MenuItems() {
               >
                 <option value="">{ing.source_name ? `⚠ ${ing.source_name} (unmatched)` : '— select raw material —'}</option>
                 {allInventory.map(inv => (
-                  <option key={inv.id} value={inv.id}>{inv.name}{inv.consumption_unit ? ` (${inv.consumption_unit})` : ''}</option>
+                  <option key={inv.id} value={inv.id}>{(inv.display_name || '').trim() || inv.name}{inv.consumption_unit ? ` (${inv.consumption_unit})` : ''}</option>
                 ))}
               </select>
               <input

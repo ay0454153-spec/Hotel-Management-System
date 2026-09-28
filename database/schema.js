@@ -198,9 +198,22 @@ CREATE TABLE IF NOT EXISTS inventory_items (
   mrp REAL DEFAULT NULL,
   abv_percent REAL DEFAULT NULL,
   scm_item_code TEXT DEFAULT NULL,
+  display_name TEXT DEFAULT NULL,
   purchase_unit TEXT DEFAULT NULL,
   consumption_unit TEXT DEFAULT NULL,
   conversion_qty REAL DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+-- SCM portal's verbatim label for each local item code — the portal's
+-- Multiple Sales Entry upload needs its own brand/size strings, which our
+-- name/bottle_size_ml can't reconstruct (e.g. "180 ML (Pet)").
+CREATE TABLE IF NOT EXISTS scm_code_map (
+  code TEXT PRIMARY KEY,
+  brand TEXT DEFAULT '',
+  size_label TEXT DEFAULT '',
+  size_ml INTEGER DEFAULT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );

@@ -849,6 +849,45 @@ function runMigrations(db, preUpgradeBackupPath = null) {
           WHERE mi.category_id IS NOT NULL AND (mi.is_liquor = 1 OR ii.is_liquor = 1)
         )`)
       }
+    },
+    {
+      version: 31,
+      description: 'inventory_items.counter_par + counter_auto — per-brand counter par level and opt-in auto-replenish',
+      up: (db) => {
+        // counter_par: bottles to keep at the counter. NULL = no rule —
+        // item stays fully manual. counter_auto=1 lets consumption dips
+        // auto-issue from store up to par. Both default off: existing data
+        // sees zero behavior change.
+        if (!hasColumn(db, 'inventory_items', 'counter_par')) {
+          db.run('ALTER TABLE inventory_items ADD COLUMN counter_par REAL')
+        }
+        if (!hasColumn(db, 'inventory_items', 'counter_auto')) {
+          db.run('ALTER TABLE inventory_items ADD COLUMN counter_auto INTEGER NOT NULL DEFAULT 0')
+        }
+      }
+    },
+    {
+      version: 32,
+      description: 'inventory_items.display_name — short operator-facing name; name stays the legal/excise name (NULL = fallback to name)',
+      up: (db) => {
+        if (!hasColumn(db, 'inventory_items', 'display_name')) {
+          db.run('ALTER TABLE inventory_items ADD COLUMN display_name TEXT DEFAULT NULL')
+        }
+      }
+    },
+    {
+      version: 33,
+      description: 'scm_code_map — SCM portal verbatim brand/size labels per local item code (feeds Multiple Sales Entry xlsx export)',
+      up: (db) => {
+        db.run(`CREATE TABLE IF NOT EXISTS scm_code_map (
+          code TEXT PRIMARY KEY,
+          brand TEXT DEFAULT '',
+          size_label TEXT DEFAULT '',
+          size_ml INTEGER DEFAULT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+        )`)
+      }
     }
   ]
 
