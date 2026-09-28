@@ -49,8 +49,8 @@ export function BarStock() {
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [showAdjust, setShowAdjust] = useState(null)
   const [showZeroConfirm, setShowZeroConfirm] = useState(false)
+  const [showOpening, setShowOpening] = useState(false)
   const [zeroing, setZeroing] = useState(false)
-  const [showOpeningStock, setShowOpeningStock] = useState(false)
   const [showParConfirm, setShowParConfirm] = useState(false)
   const [parIssuing, setParIssuing] = useState(false)
   const [showIssueModal, setShowIssueModal] = useState(null)
@@ -443,14 +443,14 @@ export function BarStock() {
     const onKey = (e) => {
       const tag = (e.target?.tagName || '').toLowerCase()
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
-      if (showAdd || editItem || showAdjust || showIssueModal || showReturnModal || showMovements || deleteTarget || showZeroConfirm) return
+      if (showAdd || editItem || showAdjust || showIssueModal || showReturnModal || showMovements || deleteTarget || showZeroConfirm || showOpening) return
       if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filteredItems.length - 1)) }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
       else if (e.key === 'Enter' && highlightedIdx >= 0 && filteredItems[highlightedIdx]) { e.preventDefault(); openEdit(filteredItems[highlightedIdx]) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [filteredItems, highlightedIdx, showAdd, editItem, showAdjust, showIssueModal, showReturnModal, showMovements, deleteTarget, showZeroConfirm])
+  }, [filteredItems, highlightedIdx, showAdd, editItem, showAdjust, showIssueModal, showReturnModal, showMovements, deleteTarget, showZeroConfirm, showOpening])
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-slate-100">
@@ -488,7 +488,7 @@ export function BarStock() {
               </Button>
             )}
             <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => load()}>Refresh</Button>
-            <Button variant="secondary" size="sm" icon={ClipboardPaste} onClick={() => setShowOpeningStock(true)} title="Set opening stock from a paste or file">Opening Stock</Button>
+            <Button variant="secondary" size="sm" icon={ClipboardPaste} onClick={() => setShowOpening(true)} title="Set opening stock from a paste or file">Opening Stock</Button>
             <Button variant="danger" size="sm" icon={AlertTriangle} onClick={() => setShowZeroConfirm(true)}>Zero Stock</Button>
             <Button size="sm" icon={Plus} onClick={() => { setEditItem(null); setShowAdd(true) }}>Add Item</Button>
           </div>
@@ -1168,14 +1168,7 @@ export function BarStock() {
         title="Issue All to Par" message={`Top up all ${belowParCount} brand(s) below their counter par? Whole bottles issue from store, capped by what's available.`}
       />
 
-      <OpeningStockImport
-        isOpen={showOpeningStock}
-        onClose={() => setShowOpeningStock(false)}
-        scope="bar"
-        items={items}
-        onApplied={load}
-      />
-
+      <OpeningStockImport isOpen={showOpening} onClose={() => setShowOpening(false)} scope="bar" items={items} onApplied={() => load()} />
       <ConfirmDialog isOpen={showZeroConfirm} onClose={() => setShowZeroConfirm(false)} onConfirm={handleZeroAll} loading={zeroing}
         title="Zero All Bar Stock" message="Set store, counter and current stock to 0 for EVERY liquor item? Sales history is kept — only stock levels reset. This cannot be undone."
       />

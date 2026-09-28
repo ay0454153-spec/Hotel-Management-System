@@ -216,6 +216,7 @@ contextBridge.exposeInMainWorld('api', {
 
   importData: {
     pickFile: (kind) => ipcRenderer.invoke('import:pickFile', kind),
+    previewOpeningStock: (filePath) => ipcRenderer.invoke('import:previewOpeningStock', filePath),
     previewTP: (filePath) => ipcRenderer.invoke('import:previewTP', filePath),
     commitTP: (payload) => ipcRenderer.invoke('import:commitTP', payload),
     previewRawMaterials: (filePath) => ipcRenderer.invoke('import:previewRawMaterials', filePath),

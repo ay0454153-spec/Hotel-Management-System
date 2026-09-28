@@ -12,6 +12,49 @@ const XLSX = require('xlsx');
 
 const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
+// Generic opening-stock sheet reader — auto-detects a header row and the
+// Name / Qty / Open-ml columns, falls back to positional columns
+// (name, qty, open_ml) when no header is present. Read-only: matching and
+// the bulk commit happen in the renderer.
+function parseOpeningStockFile(filePath) {
+  const wb = XLSX.readFile(filePath, { cellDates: false });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const raw = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, raw: true })
+    .filter(r => Array.isArray(r) && r.some(c => c != null && String(c).trim() !== ''));
+  if (!raw.length) return { rows: [] };
+
+  const qtyRe = /qty|quantity|closing|stock|bottles?|count|nos|units/i;
+  const openRe = /open|opening|\bml\b/i;
+  const nameRe = /name|item|brand|product|particular/i;
+
+  let headerIdx = -1, nameCol = 0, qtyCol = -1, openCol = -1;
+  for (let i = 0; i < Math.min(raw.length, 10); i++) {
+    const cells = raw[i].map(c => String(c || '').toLowerCase());
+    const ni = cells.findIndex(c => nameRe.test(c));
+    if (ni < 0) continue;
+    headerIdx = i; nameCol = ni;
+    qtyCol = cells.findIndex((c, j) => j !== ni && qtyRe.test(c) && !openRe.test(c));
+    openCol = cells.findIndex((c, j) => j !== ni && j !== qtyCol && openRe.test(c));
+    if (qtyCol < 0) {
+      const probe = raw[i + 1] || [];
+      qtyCol = probe.findIndex((c, j) => j !== nameCol && c != null && Number.isFinite(Number(c)));
+    }
+    if (qtyCol < 0) qtyCol = nameCol === 0 ? 1 : 0;
+    break;
+  }
+
+  const data = headerIdx >= 0 ? raw.slice(headerIdx + 1) : raw;
+  if (qtyCol < 0) qtyCol = 1;
+  if (openCol < 0 && headerIdx < 0) openCol = 2; // positional fallback
+
+  const rows = data.map(r => ({
+    name: String(r[nameCol] ?? '').trim(),
+    qty: r[qtyCol] != null && r[qtyCol] !== '' ? Number(r[qtyCol]) : null,
+    open_ml: openCol >= 0 && r[openCol] != null && r[openCol] !== '' ? Number(r[openCol]) : null,
+  })).filter(r => r.name);
+  return { rows };
+}
+
 function allRows(db, sql, params = []) {
   const stmt = db.prepare(sql);
   stmt.bind(params);
@@ -67,7 +110,7 @@ function registerImportHandlers() {
   ipcMain.handle('import:pickFile', async (event, kind) => {
     const filters = kind === 'tp'
       ? [{ name: 'TP Details', extensions: ['xls', 'xlsx', 'html', 'htm'] }]
-      : [{ name: 'Spreadsheet', extensions: ['xls', 'xlsx'] }];
+      : [{ name: 'Spreadsheet', extensions: ['xls', 'xlsx', 'csv'] }];
     const win = require('electron').BrowserWindow.fromWebContents(event.sender);
     const r = await dialog.showOpenDialog(win, {
       properties: ['openFile'],
@@ -75,6 +118,16 @@ function registerImportHandlers() {
     });
     if (r.canceled || !r.filePaths[0]) return { success: false, canceled: true };
     return { success: true, filePath: r.filePaths[0] };
+  });
+
+  // ---- Opening stock preview — returns raw rows for the renderer modal ----
+  ipcMain.handle('import:previewOpeningStock', (_, filePath) => {
+    try {
+      const parsed = parseOpeningStockFile(filePath);
+      return { success: true, rows: parsed.rows };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
   });
 
   // ---- TP preview ----

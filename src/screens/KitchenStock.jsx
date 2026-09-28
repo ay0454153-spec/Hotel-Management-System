@@ -45,8 +45,8 @@ export function KitchenStock() {
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [showAdjust, setShowAdjust] = useState(null)
   const [showZeroConfirm, setShowZeroConfirm] = useState(false)
+  const [showOpening, setShowOpening] = useState(false)
   const [zeroing, setZeroing] = useState(false)
-  const [showOpeningStock, setShowOpeningStock] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', quantity: '', notes: '' })
   const [form, setForm] = useState({ name: '', display_name: '', category: 'Vegetables', current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false })
@@ -192,14 +192,14 @@ export function KitchenStock() {
     const onKey = (e) => {
       const tag = (e.target?.tagName || '').toLowerCase()
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
-      if (showAdd || editItem || showAdjust || deleteTarget || showZeroConfirm) return
+      if (showAdd || editItem || showAdjust || deleteTarget || showZeroConfirm || showOpening) return
       if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filteredItems.length - 1)) }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
       else if (e.key === 'Enter' && highlightedIdx >= 0 && filteredItems[highlightedIdx]) { e.preventDefault(); openEdit(filteredItems[highlightedIdx]) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [filteredItems, highlightedIdx, showAdd, editItem, showAdjust, deleteTarget, showZeroConfirm])
+  }, [filteredItems, highlightedIdx, showAdd, editItem, showAdjust, deleteTarget, showZeroConfirm, showOpening])
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -210,7 +210,7 @@ export function KitchenStock() {
           <div className="flex items-center gap-2">
             <ExportMenu doc={stockDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
             <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => load()}>Refresh</Button>
-            <Button variant="secondary" size="sm" icon={ClipboardPaste} onClick={() => setShowOpeningStock(true)} title="Set opening stock from a paste or file">Opening Stock</Button>
+            <Button variant="secondary" size="sm" icon={ClipboardPaste} onClick={() => setShowOpening(true)} title="Set opening stock from a paste or file">Opening Stock</Button>
             <Button variant="danger" size="sm" icon={AlertTriangle} onClick={() => setShowZeroConfirm(true)}>Zero Stock</Button>
             <Button size="sm" icon={Plus} onClick={() => { setEditItem(null); setShowAdd(true) }}>Add Item</Button>
           </div>
@@ -370,14 +370,7 @@ export function KitchenStock() {
         title="Delete Kitchen Item" message={`Are you sure you want to delete "${dn(deleteTarget)}"? This action cannot be undone.`}
       />
 
-      <OpeningStockImport
-        isOpen={showOpeningStock}
-        onClose={() => setShowOpeningStock(false)}
-        scope="kitchen"
-        items={items}
-        onApplied={load}
-      />
-
+      <OpeningStockImport isOpen={showOpening} onClose={() => setShowOpening(false)} scope="kitchen" items={items} onApplied={() => load()} />
       <ConfirmDialog isOpen={showZeroConfirm} onClose={() => setShowZeroConfirm(false)} onConfirm={handleZeroAll} loading={zeroing}
         title="Zero All Kitchen Stock" message="Set stock to 0 for EVERY kitchen item? Sales history is kept — only stock levels reset. This cannot be undone."
       />
