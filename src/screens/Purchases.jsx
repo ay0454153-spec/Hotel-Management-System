@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ShoppingCart, Plus, CheckCircle, Eye, Upload, Search, History } from 'lucide-react'
+import { ShoppingCart, Plus, CheckCircle, Eye, Upload, FileUp, Search, History } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -8,6 +8,7 @@ import { Modal, ConfirmDialog } from '../components/Modal'
 import { Input } from '../components/shared/Input'
 import { StatusBadge } from '../components/shared/Badge'
 import { PurchaseHeader } from '../components/purchases/PurchaseHeader'
+import { OpeningStockImport } from '../components/stock/OpeningStockImport'
 import { PurchaseItemEntry } from '../components/purchases/PurchaseItemEntry'
 import { PurchaseItemsGrid } from '../components/purchases/PurchaseItemsGrid'
 import { PurchaseSummary } from '../components/purchases/PurchaseSummary'
@@ -69,6 +70,7 @@ export function Purchases() {
   const emptyEntry = { inventory_item_id: '', item_name: '', quantity: '1', unit: '', rate: '', total_price: '', tax_percent: '0', tp_no: '', qty_cases: '', case_size: '', batch_no: '', mfg_month: '', mrp: '', menu_price: '' }
   const [entry, setEntry] = useState(emptyEntry)
   const [entryType, setEntryType] = useState('bar')
+  const [showOpening, setShowOpening] = useState(false)
   const [headerLocked, setHeaderLocked] = useState(false)
   const [dupPending, setDupPending] = useState(false)
   // View mode — an existing purchase loaded read-only into the workstation.
@@ -843,6 +845,7 @@ export function Purchases() {
             <Button size="sm" variant="secondary" icon={Upload} onClick={handleImportTP} disabled={tpLoading}>
               {tpLoading ? 'Parsing…' : 'Import TP'}
             </Button>
+            <Button size="sm" variant="secondary" icon={FileUp} onClick={() => setShowOpening(true)}>Opening Stock</Button>
             <Button size="sm" icon={Plus} onClick={handleNewBill}>New Bill</Button>
           </div>
         }
@@ -1193,6 +1196,15 @@ export function Purchases() {
           />
         </div>
       </Modal>
+
+      <OpeningStockImport
+        isOpen={showOpening}
+        onClose={() => setShowOpening(false)}
+        scope={entryType}
+        items={inventoryItems}
+        onApplied={() => load()}
+        allowScopeSwitch
+      />
 
       {/* TP Import preview — reconciliation modal */}
       <Modal isOpen={!!tpPreview} onClose={() => setTpPreview(null)} title="Import TP — Reconcile" size="5xl"
