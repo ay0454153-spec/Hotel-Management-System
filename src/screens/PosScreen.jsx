@@ -19,6 +19,7 @@ import { PaymentSuccessModal } from '../components/pos/PaymentSuccessModal'
 import { EBillModal } from '../components/pos/EBillModal'
 import { TableBillsModal } from '../components/pos/TableBillsModal'
 import { SplitUpiQr } from '../components/pos/SplitUpiQr'
+import { ShiftCashModal } from '../components/pos/ShiftCashModal'
 import {
   fmtPrice, normalizeLiquorFamily,
   foodGroupCatIds, barGroupCatIds, isBarExtraCat, groupByBrand,
@@ -273,16 +274,26 @@ export function PosScreen() {
   const [showHeldModal, setShowHeldModal] = useState(false)
   const [heldOrders, setHeldOrders] = useState([])
   const [showShortcuts, setShowShortcuts] = useState(false)
-const [confirmRegenerateBill, setConfirmRegenerateBill] = useState(false)
-// Right-click → temporary price override popup: { item, x, y } | null
-const [priceOverride, setPriceOverride] = useState(null)
-const [priceOverrideValue, setPriceOverrideValue] = useState('')
-const [tileMenu, setTileMenu] = useState(null) // { group, single, x, y } — brand-tile right-click menu
-const [cartLineMenu, setCartLineMenu] = useState(null) // { item, idx, x, y } — cart-line right-click menu
-const [addPegModal, setAddPegModal] = useState(null) // { group, x, y } — quick add-peg popup
-const [addPegMl, setAddPegMl] = useState('')
-const [addPegPrice, setAddPegPrice] = useState('')
-const [addPegBottleId, setAddPegBottleId] = useState(null)
+  // Shift open/close + day-close cash settlement
+  const [currentShift, setCurrentShift] = useState(null)
+  const [showShiftModal, setShowShiftModal] = useState(false)
+  const loadShift = useCallback(async () => {
+    try {
+      const s = await window.api.shifts.getCurrent()
+      setCurrentShift(s?.id ? s : null)
+    } catch { setCurrentShift(null) }
+  }, [])
+  const [confirmRegenerateBill, setConfirmRegenerateBill] = useState(false)
+  // Right-click → temporary price override popup: { item, x, y } | null
+  const [priceOverride, setPriceOverride] = useState(null)
+  const [priceOverrideValue, setPriceOverrideValue] = useState('')
+  const [tileMenu, setTileMenu] = useState(null) // { group, single, x, y } — brand-tile right-click options
+  const [cartLineMenu, setCartLineMenu] = useState(null) // { item, idx, x, y } — cart-line right-click menu
+  const [addPegModal, setAddPegModal] = useState(null) // { group, x, y } — quick add-peg popup
+  const [addPegMl, setAddPegMl] = useState('')
+  const [addPegPrice, setAddPegPrice] = useState('')
+  const [addPegBottleId, setAddPegBottleId] = useState(null)
+
   const intervalRef = useRef(null)
 
   // Load data
@@ -793,13 +804,9 @@ const [addPegBottleId, setAddPegBottleId] = useState(null)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [navigate]) // State via kbRef; navigate is stable
+  }, [])
 
-  // Reset grid highlight when the item list changes (search/category switch)
-  useEffect(() => { setHighlightedIdx(-1) }, [activeCat, search])
-
-  // Actual rendered column count of the responsive menu grid — arrow nav
-  // must step by this, never a hardcoded value.
+  // Column count for arrow-nav — reads the live grid template columns.
   const getMenuColumnCount = () => {
     const grid = document.querySelector('[data-menu-grid]')
     if (!grid) return 3
@@ -2236,6 +2243,15 @@ const [addPegBottleId, setAddPegBottleId] = useState(null)
               {formatDistanceToNow(parseISO(selectedTable.order_created_at), { addSuffix: true })}
             </div>
           )}
+          {/* Shift — open with float / close with cash settlement */}
+          <button
+            onClick={() => setShowShiftModal(true)}
+            title={currentShift ? `Close shift — settle cash (started ${String(currentShift.opening_time || '').slice(11, 16)})` : 'Open shift — set the day float'}
+            className={`flex items-center gap-1.5 text-[11px] px-2.5 py-1.5 rounded-lg font-bold whitespace-nowrap border transition-colors ${currentShift ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100' : 'bg-gray-50 border-gray-200 text-gray-500 hover:border-amber-300 hover:text-amber-700'}`}
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${currentShift ? 'bg-emerald-500' : 'bg-gray-400'}`} />
+            {currentShift ? 'Shift' : 'Open Shift'}
+          </button>
           <button
             onClick={() => setShowShortcuts(v => !v)}
             title="Keyboard shortcuts (F1)"
@@ -2903,6 +2919,13 @@ const [addPegBottleId, setAddPegBottleId] = useState(null)
           </div>
         </>
       )}
+
+      {/* Shift open/close + cash settlement */}
+      <ShiftCashModal
+        isOpen={showShiftModal}
+        onClose={() => setShowShiftModal(false)}
+        onChanged={loadShift}
+      />
 
       {/* Held Orders Modal */}
       <HeldOrdersModal

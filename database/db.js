@@ -888,6 +888,18 @@ function runMigrations(db, preUpgradeBackupPath = null) {
           updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
         )`)
       }
+    },
+    {
+      version: 35,
+      description: 'shifts.cash_withdrawn + cash_carried — end-of-day cash settlement split',
+      up: (db) => {
+        if (!hasColumn(db, 'shifts', 'cash_withdrawn')) {
+          db.run('ALTER TABLE shifts ADD COLUMN cash_withdrawn REAL DEFAULT 0')
+        }
+        if (!hasColumn(db, 'shifts', 'cash_carried')) {
+          db.run('ALTER TABLE shifts ADD COLUMN cash_carried REAL DEFAULT 0')
+        }
+      }
     }
   ]
 

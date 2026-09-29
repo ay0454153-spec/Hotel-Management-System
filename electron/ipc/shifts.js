@@ -59,14 +59,14 @@ function registerShiftHandlers() {
 
   ipcMain.handle('shifts:close', (_, id, data) => {
     const db = getDb();
-    const { closed_by, closing_cash, expected_closing_cash, cash_variance, shift_notes } = data;
+    const { closed_by, closing_cash, expected_closing_cash, cash_variance, cash_withdrawn, cash_carried, shift_notes } = data;
     try {
       const stmt = db.prepare(`
         UPDATE shifts
-        SET closed_by = ?, closing_time = datetime('now','localtime'), closing_cash = ?, expected_closing_cash = ?, cash_variance = ?, shift_notes = ?
+        SET closed_by = ?, closing_time = datetime('now','localtime'), closing_cash = ?, expected_closing_cash = ?, cash_variance = ?, cash_withdrawn = ?, cash_carried = ?, shift_notes = ?
         WHERE id = ?
       `);
-      stmt.run([closed_by, closing_cash || 0, expected_closing_cash || 0, cash_variance || 0, shift_notes || '', id]);
+      stmt.run([closed_by, closing_cash || 0, expected_closing_cash || 0, cash_variance || 0, cash_withdrawn || 0, cash_carried || 0, shift_notes || '', id]);
       stmt.free();
       saveDb();
       
@@ -108,6 +108,27 @@ function registerShiftHandlers() {
     } catch (e) {
       return { success: false, error: e.message };
     }
+  });
+
+  // Suggested opening float for the next shift = last close's cash_carried.
+  // Pre-v35 closes never recorded a carry — fall back to closing minus
+  // withdrawn so the drawer count still prefills sensibly.
+  ipcMain.handle('shifts:lastFloat', () => {
+    const db = getDb();
+    const stmt = db.prepare(`
+      SELECT cash_carried, closing_cash, cash_withdrawn
+      FROM shifts
+      WHERE closing_time IS NOT NULL
+      ORDER BY closing_time DESC
+      LIMIT 1
+    `);
+    const row = stmt.step() ? stmt.getAsObject() : null;
+    stmt.free();
+    if (!row) return { carried: 0 };
+    const carried = (row.cash_carried != null && row.cash_carried !== 0)
+      ? Number(row.cash_carried)
+      : Math.max(0, Number(row.closing_cash || 0) - Number(row.cash_withdrawn || 0));
+    return { carried };
   });
 
   ipcMain.handle('shifts:getById', (_, id) => {

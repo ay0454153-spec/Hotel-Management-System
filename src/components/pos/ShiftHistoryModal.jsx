@@ -35,6 +35,7 @@ export function ShiftHistoryModal({ isOpen, onClose, shiftHistory, loading }) {
               {(s.opening_cash != null || s.closing_cash != null) && (
                 <div className="text-xs text-gray-400 mt-0.5 tabular-nums">
                   Opening ₹{Number(s.opening_cash || 0).toFixed(0)}{s.closing_cash != null ? ` · Closing ₹${Number(s.closing_cash).toFixed(0)}` : ''}
+                  {s.closing_time ? ` · Home ₹${Number(s.cash_withdrawn || 0).toFixed(0)} · Drawer ₹${Number(s.cash_carried || 0).toFixed(0)}` : ''}
                 </div>
               )}
             </div>

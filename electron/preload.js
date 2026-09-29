@@ -175,6 +175,7 @@ contextBridge.exposeInMainWorld('api', {
     getCurrent: () => ipcRenderer.invoke('shifts:getCurrent'),
     open: (data) => ipcRenderer.invoke('shifts:open', data),
     close: (id, data) => ipcRenderer.invoke('shifts:close', id, data),
+    lastFloat: () => ipcRenderer.invoke('shifts:lastFloat'),
     getById: (id) => ipcRenderer.invoke('shifts:getById', id),
     getStats: (id) => ipcRenderer.invoke('shifts:getStats', id),
   },

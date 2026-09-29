@@ -312,6 +312,8 @@ CREATE TABLE IF NOT EXISTS shifts (
   closing_cash REAL DEFAULT 0,
   expected_closing_cash REAL DEFAULT 0,
   cash_variance REAL DEFAULT 0,
+  cash_withdrawn REAL DEFAULT 0,
+  cash_carried REAL DEFAULT 0,
   shift_notes TEXT DEFAULT '',
   notes TEXT DEFAULT ''
 );
