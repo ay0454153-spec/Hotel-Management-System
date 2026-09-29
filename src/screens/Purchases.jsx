@@ -845,7 +845,10 @@ export function Purchases() {
             <Button size="sm" variant="secondary" icon={Upload} onClick={handleImportTP} disabled={tpLoading}>
               {tpLoading ? 'Parsing…' : 'Import TP'}
             </Button>
-            <Button size="sm" variant="secondary" icon={FileUp} onClick={() => setShowOpening(true)}>Opening Stock</Button>
+            <button onClick={() => setShowOpening(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shadow-sm shadow-violet-200 transition-colors">
+              <FileUp className="w-3.5 h-3.5" /> Opening Stock
+            </button>
             <Button size="sm" icon={Plus} onClick={handleNewBill}>New Bill</Button>
           </div>
         }

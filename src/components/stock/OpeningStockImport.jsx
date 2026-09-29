@@ -1,22 +1,65 @@
 import React, { useState, useMemo, useEffect } from 'react'
-import { ClipboardPaste, FileUp, CheckCircle, AlertTriangle, XCircle, ArrowLeft } from 'lucide-react'
+import { ClipboardPaste, FileUp, CheckCircle, AlertTriangle, XCircle, ArrowLeft, LayoutGrid, Camera, Search } from 'lucide-react'
 import { Modal } from '../Modal'
 import { Button } from '../shared/Button'
 import { useToast } from '../Toast'
 import { useAuthStore } from '../../store/authStore'
 
-// Opening Stock import — paste-from-Excel or xlsx/csv file, one shared
-// preview + one bulk commit. SET semantics (absolute), matching
-// inventory:setStock / inventory:setStockBulk — counter stock is preserved,
-// the remainder lands in store. Movements carry reason='opening_stock';
-// non-purchase 'in' is excise-exempt by design, so registers stay clean.
+// Opening Stock — four entry paths feeding one preview + one bulk commit:
+//   Grid   — a live register: brand rows × that brand's bottle-size cells,
+//            typed counts map straight onto items (no matching needed).
+//   Paste  — TSV from Excel; understands flat rows AND FLR matrix blocks
+//            (brand | 750 | 375 | 180 … expands into per-size rows).
+//   File   — xls/xlsx/csv via the main-process parser (same matrix logic).
+//   Photo  — a photo of the paper register → offline OCR → lands in Paste
+//            for human verification (handwriting is never trusted blindly).
+// SET semantics (absolute): counter stock is preserved, the remainder lands
+// in store. Movements carry reason='opening_stock' — excise-exempt by design.
 
 const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ')
 const dn = (i) => (i?.display_name || '').trim() || (i?.name || '')
 
-// Split one pasted line into cells. Excel pastes are TSV; if no tab is
-// present fall back to right-splitting commas so names containing commas
-// survive ("Rum, Old Monk  12").
+// Bottle-size token → ml. FLR register headers (750/375/180/90/60, beer
+// 650/500/330, litre sizes) plus F/P/Q/N shorthand legends.
+const SIZE_TOKENS = {
+  '2l': 2000, '1.5l': 1500, '1l': 1000,
+  f: 750, full: 750, p: 375, half: 375, pauwa: 375,
+  q: 180, quarter: 180, n: 90, nip: 90, nips: 90,
+}
+function sizeTokenMl(cell) {
+  const s = String(cell ?? '').trim().toLowerCase()
+  if (!s) return null
+  if (SIZE_TOKENS[s] != null) return SIZE_TOKENS[s]
+  const m = s.match(/^(\d{2,4})\s*ml$/)
+  if (m && Number(m[1]) >= 60 && Number(m[1]) <= 2000) return Number(m[1])
+  const l = s.match(/^(\d+(?:\.\d+)?)\s*l$/)
+  if (l) return Math.round(Number(l[1]) * 1000)
+  const bare = s.match(/^\d{2,4}$/)
+  if (bare && Number(s) >= 60 && Number(s) <= 2000) return Number(s)
+  return null
+}
+
+// Trailing size inside a pasted name — "Royal Stag 750ml", "RS 180".
+function trailingSizeMl(name) {
+  const m = String(name || '').match(/(\d{2,4})\s*ml?$/i) || String(name || '').match(/\s(\d{2,4})$/)
+  if (!m) return null
+  const n = Number(m[1])
+  return n >= 60 && n <= 2000 ? n : null
+}
+
+// Brand grouping — strips sizes/parens/shorthand so "Royal Stag 750" and
+// "Royal Stag (180ml)" land under the same brand.
+function brandKey(name) {
+  return norm(name)
+    .replace(/[()[\]]/g, ' ')
+    .replace(/\d{2,4}\s*ml\b/g, ' ')
+    .replace(/\b(f|q|p|n|nip|nips|half|quarter|full|ml)\b/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+}
+
+// Split one pasted line into cells. Excel pastes are TSV; otherwise fall
+// back to right-splitting commas so names containing commas survive.
 function splitLine(line, minCols) {
   if (line.includes('\t')) return line.split('\t').map(c => c.trim())
   const cells = [line.trim()]
@@ -26,7 +69,6 @@ function splitLine(line, minCols) {
     if (idx === -1) { cells.push(last); break }
     cells.push(last.slice(0, idx).trim(), last.slice(idx + 1).trim())
   }
-  // More commas than needed? Peel off trailing numeric cells.
   if (cells.length === 1 && cells[0].includes(',')) {
     const rest = cells.pop()
     const parts = rest.split(',').map(c => c.trim())
@@ -38,27 +80,56 @@ function splitLine(line, minCols) {
     }
     cells.push(parts.join(', '))
     cells.reverse()
-    // cells now [name, ...nums]
     return cells
   }
   return cells
 }
 
-// Parse pasted text into raw rows. Bar: name | full_bottles | open_ml.
-// Kitchen: name | qty. Non-numeric qty lines are treated as headers and
-// skipped only when the qty column is entirely non-numeric text.
+// Pasted-text parser. Two shapes:
+//   flat   — Name | Full bottles | Open ml   (bar)  /  Name | Qty (kitchen)
+//   matrix — a header line with ≥2 size columns (750 375 180 … / F Q N)
+//            expands each brand line into one row per non-empty size cell.
+//            Size columns stop at a RECEIPT/SALES/CLOSING header cell.
 function parsePaste(text, bar) {
-  const minCols = bar ? 2 : 2
+  const lines = String(text || '').split(/\r?\n/).filter(l => l.trim())
   const rows = []
-  for (const line of String(text || '').split(/\r?\n/)) {
-    if (!line.trim()) continue
-    const cells = splitLine(line, minCols)
+  let sizeCols = null // [{cellIdx, ml}]
+  const splitCells = (line) => line.includes('\t')
+    ? line.split('\t').map(c => c.trim())
+    : line.split(/\s{2,}|,/).map(c => c.trim()) // registers align by spaces/commas
+
+  for (const line of lines) {
+    const rawCells = splitCells(line)
+    // matrix header?
+    const tokens = rawCells.map((c, j) => (j === 0 ? null : sizeTokenMl(c)))
+    if (tokens.filter(Boolean).length >= 2) {
+      const stop = rawCells.findIndex((c, j) => j > 0 && !sizeTokenMl(c) && /receipt|sales|closing|issue/i.test(c))
+      sizeCols = tokens
+        .map((ml, j) => (ml && (stop < 0 || j < stop) ? { cellIdx: j, ml } : null))
+        .filter(Boolean)
+      continue
+    }
+    if (sizeCols) {
+      const name = rawCells.find((c, j) => {
+        const s = String(c ?? '').trim()
+        return j <= sizeCols[0].cellIdx && s && !Number.isFinite(Number(s)) && !sizeTokenMl(s)
+      })?.trim() || ''
+      if (!name || /^total/i.test(name)) continue
+      for (const sc of sizeCols) {
+        const v = rawCells[sc.cellIdx]
+        const qty = v != null && v !== '' ? Number(v) : null
+        if (qty === null || !Number.isFinite(qty) || qty < 0) continue
+        rows.push({ name, qty, openMl: null, sizeMl: sc.ml })
+      }
+      continue
+    }
+    // flat line
+    const cells = splitLine(line, 2)
     const name = cells[0]
     const qtyRaw = cells[1]
     const openRaw = bar ? cells[2] : null
     const qty = qtyRaw != null && qtyRaw !== '' ? Number(qtyRaw) : null
     const openMl = openRaw != null && openRaw !== '' ? Number(openRaw) : null
-    // Header row: name cell non-empty but qty cell is pure text.
     const qtyIsText = qtyRaw != null && qtyRaw !== '' && !Number.isFinite(Number(qtyRaw))
     if (qtyIsText && rows.length === 0) continue // header
     rows.push({ name, qty: Number.isFinite(qty) ? qty : null, openMl: Number.isFinite(openMl) ? openMl : null })
@@ -73,10 +144,15 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
   const bar = scopeSel === 'bar'
 
   const [step, setStep] = useState('input') // input | preview | result
-  const [tab, setTab] = useState('paste')
+  const [tab, setTab] = useState('grid')   // grid | paste | file | photo
+  const [gridVals, setGridVals] = useState({}) // {itemId: '4' | '4+350'}
+  const [gridQ, setGridQ] = useState('')
   const [pasteText, setPasteText] = useState('')
   const [fileName, setFileName] = useState('')
   const [fileLoading, setFileLoading] = useState(false)
+  const [photo, setPhoto] = useState(null) // {path, dataUrl}
+  const [ocrText, setOcrText] = useState('')
+  const [ocrLoading, setOcrLoading] = useState(false)
   const [committing, setCommitting] = useState(false)
   const [rows, setRows] = useState([]) // resolved preview rows
   const [result, setResult] = useState(null)
@@ -85,8 +161,9 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
   useEffect(() => {
     if (!isOpen) return
     setScopeSel(scope)
-    setStep('input'); setTab('paste'); setPasteText(''); setFileName('')
-    setRows([]); setResult(null); setCommitting(false)
+    setStep('input'); setTab('grid'); setGridVals({}); setGridQ('')
+    setPasteText(''); setFileName(''); setPhoto(null); setOcrText('')
+    setRows([]); setResult(null); setCommitting(false); setOcrLoading(false)
   }, [isOpen, scope])
 
   const scopedItems = useMemo(
@@ -94,31 +171,72 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
     [items, bar]
   )
 
-  // name -> {row status} resolution against the scoped item list.
+  // Register grid — brand groups with each item's bottle-size cell.
+  const gridGroups = useMemo(() => {
+    const map = new Map()
+    for (const it of scopedItems) {
+      const key = brandKey(dn(it)) || norm(dn(it)) || 'items'
+      if (!map.has(key)) map.set(key, [])
+      map.get(key).push(it)
+    }
+    return [...map.entries()]
+      .map(([brand, list]) => ({
+        brand,
+        items: [...list].sort((a, b) => (Number(b.bottle_size_ml) || 0) - (Number(a.bottle_size_ml) || 0)),
+      }))
+      .sort((a, b) => a.brand.localeCompare(b.brand))
+  }, [scopedItems])
+
+  const filteredGroups = useMemo(() => {
+    const q = norm(gridQ)
+    if (!q) return gridGroups
+    return gridGroups
+      .map(g => ({ ...g, items: g.items.filter(i => norm(dn(i)).includes(q) || g.brand.includes(q)) }))
+      .filter(g => g.items.length)
+  }, [gridGroups, gridQ])
+
+  const gridFilled = useMemo(() => Object.values(gridVals).filter(v => String(v).trim() !== '').length, [gridVals])
+
+  // name → row status. Grid rows arrive pre-matched (_item); pasted/file rows
+  // resolve exact → candidates → size-aware narrowing (a 750ml hint prefers the
+  // 750ml variant), then ambiguous/unmatched fall to the manual picker.
   const resolveRows = (rawRows) => {
-    const seenNames = new Map() // norm name -> last row index (last wins)
+    const seenKeys = new Map() // norm name + size → last row idx (last wins)
     return rawRows.map((r, idx) => {
       const t = norm(r.name)
-      const exact = scopedItems.find(i => norm(i.name) === t || norm(i.display_name) === t) || null
-      const candidates = exact ? [exact] : scopedItems.filter(i => {
+      const sizeMl = r.sizeMl || trailingSizeMl(r.name)
+      let item = r._item || scopedItems.find(i => norm(i.name) === t || norm(i.display_name) === t) || null
+      let candidates = item ? [item] : scopedItems.filter(i => {
         const n = norm(i.name)
         const d = norm(i.display_name)
-        return n.includes(t) || t.includes(n) || (d && (d.includes(t) || t.includes(d)))
+        const base = brandKey(t)
+        return n.includes(t) || t.includes(n) || (d && (d.includes(t) || t.includes(d))) || (base && (n.includes(base) || d.includes(base)))
       })
+      // size-aware: same bottle_size_ml candidates win; exactly one → auto-match
+      if (!item && sizeMl && candidates.length) {
+        const sameSize = candidates.filter(i => Number(i.bottle_size_ml) === sizeMl)
+        if (sameSize.length === 1) item = sameSize[0]
+        else if (sameSize.length > 1) candidates = sameSize
+      }
       const status = !r.qty && r.qty !== 0 ? 'invalid'
-        : exact ? 'matched'
+        : item ? 'matched'
         : candidates.length > 0 ? 'ambiguous'
         : 'unmatched'
+      const showName = sizeMl && !/\bml\b/i.test(String(r.name)) ? `${r.name} · ${sizeMl}ml` : r.name
       const row = {
-        idx, raw: r, name: r.name, qty: r.qty, openMl: r.openMl,
-        status, item: exact, candidates, skip: status === 'unmatched' || status === 'invalid',
+        idx, raw: r, name: showName, qty: r.qty, openMl: r.openMl, sizeMl,
+        status, item, candidates, skip: status === 'unmatched' || status === 'invalid',
       }
-      seenNames.set(t, idx)
+      seenKeys.set(t + '|' + (sizeMl || ''), idx)
       return row
     }).map((row) => {
-      // Duplicate input names — last row wins, earlier copies flagged.
-      if (seenNames.get(norm(row.name)) !== row.idx) return { ...row, duplicate: true, skip: true }
+      const k = norm(row.raw.name) + '|' + (row.sizeMl || '')
+      if (seenKeys.get(k) !== row.idx) return { ...row, duplicate: true, skip: true }
       return row
+    }).sort((a, b) => {
+      const ga = brandKey(a.item ? dn(a.item) : a.raw.name) || norm(a.raw.name)
+      const gb = brandKey(b.item ? dn(b.item) : b.raw.name) || norm(b.raw.name)
+      return ga.localeCompare(gb) || (Number(b.sizeMl) || 0) - (Number(a.sizeMl) || 0) || a.idx - b.idx
     })
   }
 
@@ -130,6 +248,24 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
 
   const handleParsePaste = () => toPreview(parsePaste(pasteText, bar))
 
+  // Grid → raw rows. Cell grammar: "4" full bottles | "4+350" adds open ml.
+  const handleGridPreview = () => {
+    const raw = []
+    for (const g of gridGroups) for (const it of g.items) {
+      const v = String(gridVals[it.id] || '').trim()
+      if (!v) continue
+      const m = v.match(/^(\d+(?:\.\d+)?)(?:\s*\+\s*(\d+(?:\.\d+)?))?$/)
+      if (!m) { raw.push({ name: dn(it), qty: null, openMl: null, _item: it, sizeMl: Number(it.bottle_size_ml) || null }); continue }
+      raw.push({
+        name: dn(it), qty: Number(m[1]),
+        openMl: bar && m[2] ? Number(m[2]) : null,
+        _item: it, sizeMl: Number(it.bottle_size_ml) || null,
+      })
+    }
+    if (!raw.length) { toast.error(bar ? 'Enter counts as 4 or 4+350 (open ml)' : 'Enter at least one quantity'); return }
+    toPreview(raw)
+  }
+
   const handlePickFile = async () => {
     const pick = await window.api.importData.pickFile('spreadsheet')
     if (!pick.success) return
@@ -139,12 +275,36 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
       if (!res.success) { toast.error(res.error || 'Parse failed'); return }
       if (!res.rows?.length) { toast.error('No usable rows in that file'); return }
       setFileName(pick.filePath.split(/[\\/]/).pop())
-      toPreview(res.rows.map(r => ({ name: r.name, qty: r.qty, openMl: r.open_ml })))
+      toPreview(res.rows.map(r => ({ name: r.name, qty: r.qty, openMl: r.open_ml, sizeMl: r.size_ml || null })))
     } catch (e) {
       toast.error(e.message)
     } finally {
       setFileLoading(false)
     }
+  }
+
+  const handlePickPhoto = async () => {
+    const pick = await window.api.importData.pickFile('photo')
+    if (!pick.success) return
+    setOcrLoading(true)
+    setPhoto(null); setOcrText('')
+    try {
+      const res = await window.api.importData.ocrImage(pick.filePath)
+      if (!res.success) { toast.error(res.error || 'OCR failed — use Paste or Grid instead'); return }
+      setPhoto({ path: pick.filePath, dataUrl: res.dataUrl })
+      setOcrText(res.text || '')
+      if (!res.text?.trim()) toast.error('No text read — try a clearer photo')
+    } catch (e) {
+      toast.error(e.message)
+    } finally {
+      setOcrLoading(false)
+    }
+  }
+
+  const sendOcrToPaste = () => {
+    setPasteText(ocrText)
+    setTab('paste')
+    toast.success('Text moved to Paste — check the rows, then Preview')
   }
 
   const setRow = (idx, patch) => setRows(prev => prev.map(r => r.idx === idx ? { ...r, ...patch } : r))
@@ -201,16 +361,27 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
 
   const cell = 'px-3 py-2 text-xs'
   const th = `${cell} text-left font-semibold text-gray-600`
+  const tabs = [
+    ['grid', LayoutGrid, 'Grid'],
+    ['paste', ClipboardPaste, 'Paste'],
+    ['file', FileUp, 'File'],
+    ['photo', Camera, 'Photo'],
+  ]
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
       title={`Opening Stock — ${bar ? 'Bar (Liquor)' : 'Kitchen'}`}
-      size="3xl"
+      size="5xl"
       footer={step === 'input' ? (
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          {tab === 'grid' && (
+            <Button icon={CheckCircle} onClick={handleGridPreview} disabled={!gridFilled}>
+              Review & Apply{gridFilled ? ` (${gridFilled})` : ''}
+            </Button>
+          )}
           {tab === 'paste' && <Button icon={CheckCircle} onClick={handleParsePaste}>Preview Rows</Button>}
         </>
       ) : step === 'preview' ? (
@@ -227,61 +398,180 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
       {/* STEP 1 — input */}
       {step === 'input' && (
         <div className="space-y-4">
-          {allowScopeSwitch && (
+          <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="flex gap-1.5">
-              {[['bar', 'Bar (Liquor)'], ['kitchen', 'Kitchen']].map(([k, label]) => (
-                <button key={k} onClick={() => setScopeSel(k)}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors ${
-                    scopeSel === k ? 'bg-violet-600 text-white border-violet-600' : 'bg-white text-gray-600 border-gray-200 hover:border-violet-300'
+              {tabs.map(([k, Icon, label]) => (
+                <button key={k} onClick={() => setTab(k)}
+                  className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors flex items-center gap-1.5 ${
+                    tab === k ? 'bg-violet-600 text-white border-violet-600' : 'bg-white text-gray-600 border-gray-200 hover:border-violet-300'
                   }`}>
-                  {label}
+                  <Icon className="w-3.5 h-3.5" /> {label}
                 </button>
               ))}
             </div>
-          )}
-          <div className="flex gap-1.5">
-            {[['paste', ClipboardPaste, 'Paste rows'], ['file', FileUp, 'From file']].map(([k, Icon, label]) => (
-              <button key={k} onClick={() => setTab(k)}
-                className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors flex items-center gap-1.5 ${
-                  tab === k ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-amber-300'
-                }`}>
-                <Icon className="w-3.5 h-3.5" /> {label}
-              </button>
-            ))}
+            {allowScopeSwitch && (
+              <div className="flex gap-1.5">
+                {[['bar', 'Bar (Liquor)'], ['kitchen', 'Kitchen']].map(([k, label]) => (
+                  <button key={k} onClick={() => setScopeSel(k)}
+                    className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors ${
+                      scopeSel === k ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-amber-300'
+                    }`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
-          {tab === 'paste' ? (
+          {/* GRID — the live register */}
+          {tab === 'grid' && (
+            <div className="space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="relative flex-1 max-w-xs">
+                  <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    value={gridQ}
+                    onChange={e => setGridQ(e.target.value)}
+                    placeholder="Filter brands…"
+                    className="w-full pl-8 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg outline-none focus:border-violet-500"
+                  />
+                </div>
+                <p className="text-[11px] text-gray-500">
+                  Type <b>4</b> for full bottles{bar ? <>, <b>4+350</b> to add open ml</> : ''}. Blank = untouched.
+                </p>
+              </div>
+              <div className="border border-gray-200 rounded-lg overflow-hidden max-h-[420px] overflow-y-auto">
+                <table className="w-full">
+                  <tbody>
+                    {filteredGroups.map(g => (
+                      <React.Fragment key={g.brand}>
+                        <tr className="bg-violet-50/70 sticky">
+                          <td colSpan={3} className="px-3 py-1.5 text-[11px] font-extrabold text-violet-800 uppercase tracking-wide">
+                            {g.brand}
+                          </td>
+                        </tr>
+                        {g.items.map(it => {
+                          const v = String(gridVals[it.id] || '')
+                          const bad = v.trim() !== '' && !/^\d+(\.\d+)?(\s*\+\s*\d+(\.\d+)?)?$/.test(v.trim())
+                          return (
+                            <tr key={it.id} className="border-t border-gray-100 hover:bg-gray-50/60">
+                              <td className={`${cell} font-medium text-gray-900`}>{dn(it)}</td>
+                              <td className={`${cell} w-24`}>
+                                <span className="inline-block px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 text-[10px] font-bold">
+                                  {Number(it.bottle_size_ml) ? `${it.bottle_size_ml}ml` : (it.unit || 'qty')}
+                                </span>
+                              </td>
+                              <td className={`${cell} w-32`}>
+                                <input
+                                  value={v}
+                                  inputMode="decimal"
+                                  placeholder={bar ? '4+350' : '0'}
+                                  onChange={e => setGridVals(prev => ({ ...prev, [it.id]: e.target.value }))}
+                                  className={`w-full px-2 py-1 text-right text-[11px] border rounded outline-none tabular-nums ${
+                                    bad ? 'border-red-300 bg-red-50' : 'border-gray-200 focus:border-violet-500'
+                                  }`}
+                                />
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </React.Fragment>
+                    ))}
+                    {!filteredGroups.length && (
+                      <tr><td colSpan={3} className="px-3 py-6 text-center text-xs text-gray-400">No items match.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* PASTE */}
+          {tab === 'paste' && (
             <>
               <textarea
                 value={pasteText}
                 onChange={e => setPasteText(e.target.value)}
                 rows={10}
                 placeholder={bar
-                  ? 'Paste from Excel — one row per line:\nBrand name<TAB>Full bottles<TAB>Open ml\n\n100 Piper 180ml\t24\t90\nKingfisher 650ml\t48\t'
+                  ? 'Flat rows — one per line:\nBrand<TAB>Full bottles<TAB>Open ml\n100 Piper 180ml\t24\t90\n\nOr paste a register matrix:\nBrand\t750\t375\t180\nRoyal Stag\t4\t2\t1'
                   : 'Paste from Excel — one row per line:\nItem name<TAB>Qty\n\nTomatoes\t10\nOil\t5'}
-                className="w-full px-3 py-2 text-xs font-mono border border-gray-200 rounded-lg outline-none focus:border-amber-500 resize-y"
+                className="w-full px-3 py-2 text-xs font-mono border border-gray-200 rounded-lg outline-none focus:border-violet-500 resize-y"
               />
               <p className="text-[11px] text-gray-500">
-                {bar ? 'Columns: Name | Full bottles | Open-bottle ml (optional).' : 'Columns: Name | Quantity.'}
-                {' '}Commas also work. This <b>sets</b> stock to these values — run Zero Stock first for a clean slate.
+                {bar
+                  ? 'Flat: Name | Full bottles | Open ml. Matrix: a header line of sizes (750 375 180, or F Q N) expands every brand row per size. '
+                  : 'Columns: Name | Quantity. '}
+                This <b>sets</b> stock to these values — run Zero Stock first for a clean slate.
               </p>
             </>
-          ) : (
+          )}
+
+          {/* FILE */}
+          {tab === 'file' && (
             <div className="border-2 border-dashed border-gray-200 rounded-xl p-8 text-center">
               <FileUp className="w-8 h-8 text-gray-300 mx-auto mb-2" />
               <div className="text-sm font-semibold text-gray-700">{fileName || 'Choose an .xlsx or .csv file'}</div>
               <div className="text-[11px] text-gray-500 mt-1 mb-3">
-                We auto-detect a Name column and a Qty/Closing/Bottles column{bar ? ' (plus an Open-ml column if present)' : ''}.
+                Auto-detects a Name + Qty + Open-ml layout — or a brand × size register matrix
+                {bar ? ' (750 / 375 / 180 / 90 / F Q N columns)' : ''}.
               </div>
               <Button icon={FileUp} onClick={handlePickFile} disabled={fileLoading}>
                 {fileLoading ? 'Parsing…' : 'Choose File & Preview'}
               </Button>
             </div>
           )}
+
+          {/* PHOTO — OCR into the paste box for verification */}
+          {tab === 'photo' && (
+            <div className="space-y-3">
+              {!photo && !ocrLoading && (
+                <div className="border-2 border-dashed border-gray-200 rounded-xl p-8 text-center">
+                  <Camera className="w-8 h-8 text-gray-300 mx-auto mb-2" />
+                  <div className="text-sm font-semibold text-gray-700">Photo of the register / stock sheet</div>
+                  <div className="text-[11px] text-gray-500 mt-1 mb-3">
+                    We read the text offline — you verify it on the Paste tab before anything is applied.
+                  </div>
+                  <Button icon={Camera} onClick={handlePickPhoto}>Choose Photo</Button>
+                </div>
+              )}
+              {ocrLoading && (
+                <div className="border border-gray-200 rounded-xl p-8 text-center">
+                  <div className="w-6 h-6 border-2 border-violet-200 border-t-violet-600 rounded-full animate-spin mx-auto mb-3" />
+                  <div className="text-sm font-semibold text-gray-700">Reading photo…</div>
+                  <div className="text-[11px] text-gray-500 mt-1">OCR runs on this device — nothing is uploaded.</div>
+                </div>
+              )}
+              {photo && !ocrLoading && (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="border border-gray-200 rounded-lg overflow-hidden max-h-64 overflow-y-auto bg-gray-50">
+                      <img src={photo.dataUrl} alt="Register" className="w-full object-contain" />
+                    </div>
+                    <textarea
+                      value={ocrText}
+                      onChange={e => setOcrText(e.target.value)}
+                      rows={12}
+                      className="w-full px-3 py-2 text-xs font-mono border border-gray-200 rounded-lg outline-none focus:border-violet-500 resize-none"
+                      placeholder="Recognized text appears here — fix it before previewing."
+                    />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <button onClick={handlePickPhoto} className="text-xs font-bold text-gray-500 hover:text-gray-700">
+                      Choose a different photo
+                    </button>
+                    <Button icon={ClipboardPaste} onClick={sendOcrToPaste} disabled={!ocrText.trim()}>
+                      Send to Paste
+                    </Button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </div>
       )}
 
-      {/* STEP 2 — preview */}
+      {/* STEP 2 — preview (brand-grouped) */}
       {step === 'preview' && (
         <div className="space-y-3">
           <div className="flex gap-2 flex-wrap text-[11px] font-bold">
@@ -297,7 +587,7 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
             </div>
           )}
 
-          <div className="border border-gray-200 rounded-lg overflow-hidden max-h-[380px] overflow-y-auto">
+          <div className="border border-gray-200 rounded-lg overflow-hidden max-h-[420px] overflow-y-auto">
             <table className="w-full">
               <thead className="bg-gray-50 sticky top-0">
                 <tr>
@@ -310,80 +600,97 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
                 </tr>
               </thead>
               <tbody>
-                {rows.map(r => (
-                  <tr key={r.idx} className={`border-t border-gray-100 ${r.duplicate ? 'opacity-40' : ''} ${r.status === 'invalid' ? 'bg-red-50/50' : ''}`}>
-                    <td className={`${cell} font-medium text-gray-900 max-w-[180px] truncate`} title={r.name}>{r.name}</td>
-                    <td className={cell}>
-                      {r.item ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
-                          <CheckCircle className="w-3 h-3" /> {dn(r.item)}
-                        </span>
-                      ) : r.duplicate ? (
-                        <span className="text-gray-400">dup</span>
-                      ) : (
-                        <select
-                          value=""
-                          onChange={e => pickItem(r.idx, e.target.value)}
-                          className="w-full max-w-[220px] px-1.5 py-1 text-[11px] border border-amber-300 bg-amber-50 rounded outline-none"
-                        >
-                          <option value="">{r.status === 'ambiguous' ? 'Pick a match…' : 'No match — pick to map'}</option>
-                          {(r.candidates?.length ? r.candidates : scopedItems).map(i => (
-                            <option key={i.id} value={i.id}>{dn(i)}</option>
-                          ))}
-                        </select>
-                      )}
-                    </td>
-                    <td className={`${cell} text-right text-gray-500 tabular-nums`}>
-                      {r.item ? Number(r.item.current_stock || 0).toFixed(2) : '—'}
-                    </td>
-                    <td className={`${cell} text-right`}>
-                      <input
-                        type="number" min="0" step="1"
-                        value={r.qty ?? ''}
-                        onChange={e => setRow(r.idx, {
-                          qty: e.target.value === '' ? null : Number(e.target.value),
-                          status: e.target.value === '' ? 'invalid' : r.status === 'invalid' ? (r.item ? 'matched' : 'unmatched') : r.status,
-                          skip: e.target.value === '' ? true : (r.item ? false : r.skip),
-                        })}
-                        className={`w-16 px-1.5 py-1 text-right text-[11px] border rounded outline-none tabular-nums ${
-                          r.qty == null ? 'border-red-300 bg-red-50' : 'border-gray-200 focus:border-amber-500'
-                        }`}
-                      />
-                    </td>
-                    {bar && (
-                      <td className={`${cell} text-right`}>
-                        <input
-                          type="number" min="0" step="1"
-                          value={r.openMl ?? ''}
-                          placeholder="0"
-                          onChange={e => setRow(r.idx, { openMl: e.target.value === '' ? null : Number(e.target.value) })}
-                          className={`w-16 px-1.5 py-1 text-right text-[11px] border rounded outline-none tabular-nums ${
-                            r.item && Number(r.openMl) >= (Number(r.item.bottle_size_ml) || 750)
-                              ? 'border-red-300 bg-red-50' : 'border-gray-200 focus:border-amber-500'
-                          }`}
-                        />
-                      </td>
-                    )}
-                    <td className={`${cell} text-center`}>
-                      {r.duplicate ? (
-                        <XCircle className="w-3.5 h-3.5 text-gray-300 inline" />
-                      ) : (
-                        <button onClick={() => setRow(r.idx, { skip: !r.skip })}
-                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
-                            r.skip ? 'bg-gray-100 text-gray-500 border-gray-300' : 'bg-white text-gray-400 border-gray-200 hover:border-gray-400'
-                          }`}>
-                          {r.skip ? 'skipped' : 'skip'}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {(() => {
+                  let lastGrp = null
+                  return rows.map(r => {
+                    const grp = brandKey(r.item ? dn(r.item) : r.raw.name) || norm(r.raw.name)
+                    const showHeader = grp !== lastGrp
+                    lastGrp = grp
+                    return (
+                      <React.Fragment key={r.idx}>
+                        {showHeader && (
+                          <tr className="bg-violet-50/70">
+                            <td colSpan={bar ? 6 : 5} className="px-3 py-1.5 text-[11px] font-extrabold text-violet-800 uppercase tracking-wide">
+                              {grp || 'items'}
+                            </td>
+                          </tr>
+                        )}
+                        <tr className={`border-t border-gray-100 ${r.duplicate ? 'opacity-40' : ''} ${r.status === 'invalid' ? 'bg-red-50/50' : ''}`}>
+                          <td className={`${cell} font-medium text-gray-900 max-w-[180px] truncate`} title={r.name}>{r.name}</td>
+                          <td className={cell}>
+                            {r.item ? (
+                              <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                                <CheckCircle className="w-3 h-3" /> {dn(r.item)}
+                              </span>
+                            ) : r.duplicate ? (
+                              <span className="text-gray-400">dup</span>
+                            ) : (
+                              <select
+                                value=""
+                                onChange={e => pickItem(r.idx, e.target.value)}
+                                className="w-full max-w-[220px] px-1.5 py-1 text-[11px] border border-amber-300 bg-amber-50 rounded outline-none"
+                              >
+                                <option value="">{r.status === 'ambiguous' ? 'Pick a match…' : 'No match — pick to map'}</option>
+                                {(r.candidates?.length ? r.candidates : scopedItems).map(i => (
+                                  <option key={i.id} value={i.id}>{dn(i)}</option>
+                                ))}
+                              </select>
+                            )}
+                          </td>
+                          <td className={`${cell} text-right text-gray-500 tabular-nums`}>
+                            {r.item ? Number(r.item.current_stock || 0).toFixed(2) : '—'}
+                          </td>
+                          <td className={`${cell} text-right`}>
+                            <input
+                              type="number" min="0" step="1"
+                              value={r.qty ?? ''}
+                              onChange={e => setRow(r.idx, {
+                                qty: e.target.value === '' ? null : Number(e.target.value),
+                                status: e.target.value === '' ? 'invalid' : r.status === 'invalid' ? (r.item ? 'matched' : 'unmatched') : r.status,
+                                skip: e.target.value === '' ? true : (r.item ? false : r.skip),
+                              })}
+                              className={`w-16 px-1.5 py-1 text-right text-[11px] border rounded outline-none tabular-nums ${
+                                r.qty == null ? 'border-red-300 bg-red-50' : 'border-gray-200 focus:border-violet-500'
+                              }`}
+                            />
+                          </td>
+                          {bar && (
+                            <td className={`${cell} text-right`}>
+                              <input
+                                type="number" min="0" step="1"
+                                value={r.openMl ?? ''}
+                                placeholder="0"
+                                onChange={e => setRow(r.idx, { openMl: e.target.value === '' ? null : Number(e.target.value) })}
+                                className={`w-16 px-1.5 py-1 text-right text-[11px] border rounded outline-none tabular-nums ${
+                                  r.item && Number(r.openMl) >= (Number(r.item.bottle_size_ml) || 750)
+                                    ? 'border-red-300 bg-red-50' : 'border-gray-200 focus:border-violet-500'
+                                }`}
+                              />
+                            </td>
+                          )}
+                          <td className={`${cell} text-center`}>
+                            {r.duplicate ? (
+                              <XCircle className="w-3.5 h-3.5 text-gray-300 inline" />
+                            ) : (
+                              <button onClick={() => setRow(r.idx, { skip: !r.skip })}
+                                className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                                  r.skip ? 'bg-gray-100 text-gray-500 border-gray-300' : 'bg-white text-gray-400 border-gray-200 hover:border-gray-400'
+                                }`}>
+                                {r.skip ? 'skipped' : 'skip'}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      </React.Fragment>
+                    )
+                  })
+                })()}
               </tbody>
             </table>
           </div>
           <p className="text-[11px] text-gray-500">
             Stock is <b>set</b> (not added) per row. Unmatched rows can be mapped with the picker or left skipped.
-            Duplicate names: the last row wins.
+            Duplicates: the last row wins.
           </p>
         </div>
       )}

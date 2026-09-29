@@ -210,7 +210,10 @@ export function KitchenStock() {
           <div className="flex items-center gap-2">
             <ExportMenu doc={stockDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
             <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => load()}>Refresh</Button>
-            <Button variant="secondary" size="sm" icon={ClipboardPaste} onClick={() => setShowOpening(true)} title="Set opening stock from a paste or file">Opening Stock</Button>
+            <button onClick={() => setShowOpening(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shadow-sm shadow-violet-200 transition-colors">
+              <ClipboardPaste className="w-3.5 h-3.5" /> Opening Stock
+            </button>
             <Button variant="danger" size="sm" icon={AlertTriangle} onClick={() => setShowZeroConfirm(true)}>Zero Stock</Button>
             <Button size="sm" icon={Plus} onClick={() => { setEditItem(null); setShowAdd(true) }}>Add Item</Button>
           </div>

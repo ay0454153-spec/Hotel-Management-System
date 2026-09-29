@@ -16,6 +16,7 @@
     "vite": "vite"
   },
   "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
     "bcryptjs": "^2.4.3",
     "date-fns": "^3.6.0",
     "drizzle-orm": "^0.30.10",
@@ -26,6 +27,7 @@
     "react-router-dom": "^6.22.3",
     "recharts": "^2.12.3",
     "sql.js": "^1.8.0",
+    "tesseract.js": "^5.1.1",
     "xlsx": "^0.18.5",
     "zustand": "^4.5.2"
   },
@@ -60,7 +62,10 @@
     ],
     "asarUnpack": [
       "node_modules/sql.js/dist/*.wasm",
-      "node_modules/sql.js/dist/*.js"
+      "node_modules/sql.js/dist/*.js",
+      "node_modules/tesseract.js/**/*",
+      "node_modules/tesseract.js-core/**/*",
+      "node_modules/@tesseract.js-data/**/*"
     ],
     "extraResources": [
       {

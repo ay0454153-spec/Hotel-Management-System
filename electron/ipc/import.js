@@ -9,8 +9,30 @@ const { enrichTpPreview } = require('../utils/tpPreview');
 const { commitTpPurchases } = require('../utils/tpCommit');
 const { parseRawMaterialFile, parseRecipeFile } = require('../utils/clientImportParser');
 const XLSX = require('xlsx');
+const fs = require('fs');
+const path = require('path');
 
 const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+// Bottle-size token → ml. Covers FLR register headers (750/375/180/90/60,
+// beer 650/500/330, litre sizes 2L/1L) plus F/P/Q/N shorthand legends.
+const SIZE_TOKENS = {
+  '2l': 2000, '1.5l': 1500, '1l': 1000,
+  f: 750, full: 750, p: 375, half: 375, pauwa: 375,
+  q: 180, quarter: 180, n: 90, nip: 90, nips: 90,
+};
+function sizeTokenMl(cell) {
+  const s = String(cell ?? '').trim().toLowerCase();
+  if (!s) return null;
+  if (SIZE_TOKENS[s] != null) return SIZE_TOKENS[s];
+  const m = s.match(/^(\d{2,4})\s*ml$/);
+  if (m && Number(m[1]) >= 60 && Number(m[1]) <= 2000) return Number(m[1]);
+  const l = s.match(/^(\d+(?:\.\d+)?)\s*l$/);
+  if (l) return Math.round(Number(l[1]) * 1000);
+  const bare = s.match(/^\d{2,4}$/);
+  if (bare && Number(s) >= 60 && Number(s) <= 2000) return Number(s);
+  return null;
+}
 
 // Generic opening-stock sheet reader — auto-detects a header row and the
 // Name / Qty / Open-ml columns, falls back to positional columns
@@ -26,6 +48,36 @@ function parseOpeningStockFile(filePath) {
   const qtyRe = /qty|quantity|closing|stock|bottles?|count|nos|units/i;
   const openRe = /open|opening|\bml\b/i;
   const nameRe = /name|item|brand|product|particular/i;
+
+  // FLR register matrix: a header row with ≥2 bottle-size columns expands
+  // each brand row into one row per size. Size columns stop at the first
+  // RECEIPT/SALES/CLOSING section header on the same row.
+  for (let i = 0; i < Math.min(raw.length, 10); i++) {
+    const cells = raw[i].map(c => String(c ?? '').trim());
+    const sizeCols = cells.map((c, j) => ({ j, ml: sizeTokenMl(c) })).filter(x => x.ml);
+    if (sizeCols.length < 2) continue;
+    const stop = cells.findIndex((c, j) => j > 0 && !sizeTokenMl(c) && /receipt|sales|closing|issue|total/i.test(c));
+    const active = sizeCols.filter(x => stop < 0 || x.j < stop);
+    if (!active.length) break;
+    const rows = [];
+    for (const r of raw.slice(i + 1)) {
+      // Brand cell = first non-empty, non-numeric, non-size cell before col 1 of sizes
+      const nameCell = r.findIndex((c, j) => {
+        const s = String(c ?? '').trim();
+        return j <= active[0].j && s && !Number.isFinite(Number(s)) && !sizeTokenMl(s);
+      });
+      const name = nameCell >= 0 ? String(r[nameCell]).trim() : '';
+      if (!name || /^total/i.test(name)) continue;
+      for (const { j, ml } of active) {
+        const v = r[j];
+        const qty = v != null && v !== '' ? Number(v) : null;
+        if (qty === null || !Number.isFinite(qty) || qty < 0) continue;
+        rows.push({ name, qty, open_ml: null, size_ml: ml });
+      }
+    }
+    if (rows.length) return { rows };
+    break;
+  }
 
   let headerIdx = -1, nameCol = 0, qtyCol = -1, openCol = -1;
   for (let i = 0; i < Math.min(raw.length, 10); i++) {
@@ -110,7 +162,9 @@ function registerImportHandlers() {
   ipcMain.handle('import:pickFile', async (event, kind) => {
     const filters = kind === 'tp'
       ? [{ name: 'TP Details', extensions: ['xls', 'xlsx', 'html', 'htm'] }]
-      : [{ name: 'Spreadsheet', extensions: ['xls', 'xlsx', 'csv'] }];
+      : kind === 'photo'
+        ? [{ name: 'Photo', extensions: ['jpg', 'jpeg', 'png', 'bmp', 'webp'] }]
+        : [{ name: 'Spreadsheet', extensions: ['xls', 'xlsx', 'csv'] }];
     const win = require('electron').BrowserWindow.fromWebContents(event.sender);
     const r = await dialog.showOpenDialog(win, {
       properties: ['openFile'],
@@ -125,6 +179,35 @@ function registerImportHandlers() {
     try {
       const parsed = parseOpeningStockFile(filePath);
       return { success: true, rows: parsed.rows };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
+  // ---- Register photo → OCR (offline tesseract.js, bundled eng data) ----
+  ipcMain.handle('import:ocrImage', async (_, filePath) => {
+    try {
+      const { app } = require('electron');
+      const { createWorker } = require('tesseract.js');
+      // In packaged builds these dirs live in app.asar.unpacked — worker
+      // threads cannot spawn from inside asar.
+      const un = (p) => (app.isPackaged ? p.replace('app.asar', 'app.asar.unpacked') : p);
+      const nm = (...p) => un(path.join(__dirname, '..', '..', 'node_modules', ...p));
+      const ext = (filePath.split('.').pop() || 'png').toLowerCase();
+      const dataUrl = `data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,${fs.readFileSync(filePath).toString('base64')}`;
+      const worker = await createWorker('eng', undefined, {
+        workerPath: nm('tesseract.js', 'src', 'worker-script', 'node', 'index.js'),
+        corePath: nm('tesseract.js-core'),
+        langPath: nm('@tesseract.js-data', 'eng', '4.0.0'),
+        gzip: true,
+        cacheMethod: 'none',
+      });
+      try {
+        const { data } = await worker.recognize(filePath);
+        return { success: true, text: data.text || '', dataUrl };
+      } finally {
+        await worker.terminate();
+      }
     } catch (e) {
       return { success: false, error: e.message };
     }
@@ -342,48 +425,6 @@ function registerImportHandlers() {
     }
   });
 
-  // ---- Opening stock file parse (preview only — no writes) ----
-  // Generic sheet reader for the stock-screen import: finds the header row
-  // by fuzzy column names, falls back to positional columns
-  // (name | qty | open_ml). Returns normalized rows; the renderer matches
-  // names against its own item list.
-  ipcMain.handle('import:previewOpeningStock', (_, filePath) => {
-    try {
-      const wb = XLSX.readFile(filePath, { cellDates: true });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, raw: true })
-        .filter(r => r && r.some(c => c != null && String(c).trim() !== ''));
-
-      const NAME_RE = /^(item|name|brand|product|particulars|material)/;
-      const QTY_RE = /qty|quantity|stock|closing|balance|bottle|full|count|units|nos/;
-      const OPEN_RE = /open|left|remain|partial|ml$/;
-      let nameIdx = 0, qtyIdx = 1, openIdx = 2, start = 0;
-      for (let i = 0; i < Math.min(rows.length, 15); i++) {
-        const cells = rows[i].map(c => String(c ?? '').trim().toLowerCase());
-        const nIdx = cells.findIndex(c => NAME_RE.test(c));
-        const qIdx = cells.findIndex(c => QTY_RE.test(c));
-        if (nIdx !== -1 && qIdx !== -1 && qIdx !== nIdx) {
-          nameIdx = nIdx; qtyIdx = qIdx;
-          openIdx = cells.findIndex((c, j) => j !== nIdx && j !== qIdx && OPEN_RE.test(c));
-          start = i + 1;
-          break;
-        }
-      }
-
-      const out = [];
-      for (let i = start; i < rows.length; i++) {
-        const r = rows[i];
-        const name = String(r[nameIdx] ?? '').trim();
-        if (!name) continue;
-        const qty = r[qtyIdx] != null && r[qtyIdx] !== '' ? Number(r[qtyIdx]) : null;
-        const openMl = openIdx >= 0 && r[openIdx] != null && r[openIdx] !== '' ? Number(r[openIdx]) : null;
-        out.push({ name, qty: Number.isFinite(qty) ? qty : null, open_ml: Number.isFinite(openMl) ? openMl : null });
-      }
-      return { success: true, rows: out, total: out.length };
-    } catch (e) {
-      return { success: false, error: e.message };
-    }
-  });
 }
 
 module.exports = { registerImportHandlers };
