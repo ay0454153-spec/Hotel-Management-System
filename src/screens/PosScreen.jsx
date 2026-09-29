@@ -680,7 +680,7 @@ const [addPegBottleId, setAddPegBottleId] = useState(null)
   // Mirror the state + handlers the keyboard listener needs (registered once below)
   useEffect(() => {
     kbRef.current = {
-      displayedItems, brandGroups, localCart, highlightedIdx, selectedTable, quickBill, showPayModal, generatedBillId,
+      displayedItems, brandGroups, flatItems, localCart, highlightedIdx, selectedTable, quickBill, showPayModal, generatedBillId,
       handleAddToCart, handleUpdateQty, handleSendToKitchenBar, handleGenerateBill, handleCompletePayment, handleHoldOrder,
       setVariationModal,
     }
@@ -717,7 +717,7 @@ const [addPegBottleId, setAddPegBottleId] = useState(null)
         case 'ArrowDown': {
           e.preventDefault()
           const cols = getMenuColumnCount()
-          const len = s.brandGroups ? s.brandGroups.length : s.displayedItems.length
+          const len = s.brandGroups ? s.brandGroups.length + s.flatItems.length : s.displayedItems.length
           setHighlightedIdx(i => Math.min((i < 0 ? 0 : i + cols), len - 1))
           break
         }
@@ -729,7 +729,7 @@ const [addPegBottleId, setAddPegBottleId] = useState(null)
         }
         case 'ArrowRight': {
           e.preventDefault()
-          const len = s.brandGroups ? s.brandGroups.length : s.displayedItems.length
+          const len = s.brandGroups ? s.brandGroups.length + s.flatItems.length : s.displayedItems.length
           setHighlightedIdx(i => Math.min(i + 1, len - 1))
           break
         }
@@ -740,11 +740,15 @@ const [addPegBottleId, setAddPegBottleId] = useState(null)
           // barcode scan is mid-buffer.
           if (s.highlightedIdx < 0 || barcodeBufferRef.current.length > 0) break
           if (s.brandGroups) {
-            const g = s.brandGroups[s.highlightedIdx]
-            if (!g) break
             e.preventDefault()
-            if (g.items.length === 1) s.handleAddToCart(g.items[0])
-            else s.setVariationModal({ brandName: g.label, items: g.items, bottles: g.bottles })
+            if (s.highlightedIdx < s.brandGroups.length) {
+              const g = s.brandGroups[s.highlightedIdx]
+              if (g.items.length === 1) s.handleAddToCart(g.items[0])
+              else s.setVariationModal({ brandName: g.label, items: g.items, bottles: g.bottles })
+            } else {
+              const item = s.flatItems[s.highlightedIdx - s.brandGroups.length]
+              if (item) s.handleAddToCart(item)
+            }
           } else {
             const item = s.displayedItems[s.highlightedIdx]
             if (item) { e.preventDefault(); s.handleAddToCart(item) }
@@ -1061,13 +1065,24 @@ const [addPegBottleId, setAddPegBottleId] = useState(null)
     return items
   }, [allMenuItems, activeCat, search, groupIds, isLiquorCategoryActive, activeLiquorFamily])
 
-  // Brand tiles — liquor browse view only (no search). One tile per brand;
-  // multi-size brands open the variation popup, single-size adds direct.
-  // null outside the liquor view so keyboard nav falls back to items.
+  // Brand tiles — liquor browse view AND the All view (no search). One
+  // tile per brand; multi-size brands open the variation popup. In 'all'
+  // only liquor/peg items group — everything else stays as flat tiles.
   const brandGroups = useMemo(() => {
-    if (!isLiquorCategoryActive || search.trim()) return null
-    return groupByBrand(displayedItems)
-  }, [isLiquorCategoryActive, search, displayedItems])
+    if (search.trim() || buyer) return null
+    if (isLiquorCategoryActive) return groupByBrand(displayedItems)
+    if (activeCat === 'all')
+      return groupByBrand(displayedItems.filter(i => i.is_liquor || i.peg_size_ml))
+    return null
+  }, [isLiquorCategoryActive, search, displayedItems, activeCat, buyer])
+
+  // Flat tiles = displayed items not consumed by the brand grid (mirrors
+  // MenuBrowser's render split — keyboard nav indexes across both).
+  const flatItems = useMemo(() => {
+    if (!brandGroups) return displayedItems
+    const grouped = new Set(brandGroups.flatMap(g => g.items.map(i => i.id)))
+    return displayedItems.filter(i => !grouped.has(i.id))
+  }, [brandGroups, displayedItems])
 
   useEffect(() => {
     if (!isLiquorCategoryActive && activeLiquorFamily !== 'all') {
@@ -1337,17 +1352,38 @@ const [addPegBottleId, setAddPegBottleId] = useState(null)
     loadMenuData()
   }
 
-  // Quick add-peg popup — pick bottle (if several), enter ml, price is
-  // auto-suggested from the bottle's cost via menu:calculatePrice.
+  // Quick add-peg popup — pick bottle (all brand SKUs, not just bottles
+  // already on the menu), enter ml, price auto-suggested from the
+  // bottle's cost via menu:calculatePrice.
   const openAddPeg = (group, x, y) => {
-    const bottles = group.bottles || []
-    // Default to the LARGEST bottle — a new peg is usually poured from the
-    // full bottle, not the 180ml quarter.
+    // Open instantly with the bottles already on the menu; hydrate the
+    // rest of the brand's SKUs async — no popup lag on right-click.
+    const bottles = (group.bottles || []).map(b => ({ id: b.id, name: b.name, sizeMl: b.sizeMl, items: b.items }))
     const largest = bottles.slice().sort((a, b) => (b.sizeMl || 0) - (a.sizeMl || 0))[0]
     setAddPegModal({ group, x, y })
     setAddPegBottleId(largest?.id ?? null)
     setAddPegMl('')
     setAddPegPrice('')
+
+    window.api.inventory.getAll('liquor').then(inv => {
+      if (!Array.isArray(inv) || !inv.length) return
+      const cleanN = s => String(s || '').toLowerCase()
+        .replace(/\(?\d+(?:\.\d+)?\s*ml\)?/g, ' ')
+        .replace(/[^a-z0-9 ]/g, ' ')
+        .replace(/\s+/g, ' ').trim()
+      const bKey = cleanN(group.label)
+      setAddPegModal(prev => {
+        if (!prev || prev.group !== group) return prev
+        const have = new Set(prev.bottles.map(b => b.id))
+        const extra = inv.filter(i => {
+          const n = cleanN(i.name)
+          return bKey && n && !have.has(i.id) &&
+            (n === bKey || n.startsWith(bKey) || bKey.startsWith(n) || n.includes(bKey))
+        }).map(i => ({ id: i.id, name: i.display_name || i.name, sizeMl: Number(i.bottle_size_ml) || 0, items: [] }))
+        if (!extra.length) return prev
+        return { ...prev, bottles: [...prev.bottles, ...extra].sort((a, b) => (b.sizeMl || 0) - (a.sizeMl || 0)) }
+      })
+    }).catch(() => {})
   }
   const suggestAddPegPrice = async (mlVal) => {
     const ml = parseInt(mlVal, 10)
@@ -2861,7 +2897,9 @@ const [addPegBottleId, setAddPegBottleId] = useState(null)
                 Esc
               </button>
             </div>
-            <div className="text-[9px] text-gray-400 mt-1.5 text-center">Apply = this bill · Set Menu Price = permanent</div>
+            <div className="text-[9px] text-gray-400 mt-1.5 text-center">
+              {canEditMenu ? 'Apply = this bill · Set Menu Price = permanent' : 'Apply = this bill only'}
+            </div>
           </div>
         </>
       )}

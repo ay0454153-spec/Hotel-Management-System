@@ -228,10 +228,11 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                   const noPrice = !item.price || Number(item.price) <= 0
                   const disabled = noPrice
 
-                  if (editMode) {
-                    const d = draftFor(item)
-                    return (
-                      <div key={item.id} className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-amber-200 bg-amber-50/50">
+                if (editMode) {
+                  const d = draftFor(item)
+                  return (
+                    <div key={item.id} className="px-2 py-1.5 rounded-lg border border-amber-200 bg-amber-50/50">
+                      <div className="flex items-center gap-1.5">
                         {item.peg_size_ml ? (
                           <>
                             <input
@@ -252,20 +253,6 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                           className="flex-1 min-w-0 px-1.5 py-1 text-xs font-bold border border-gray-300 rounded text-right focus:outline-none focus:ring-1 focus:ring-amber-400"
                           placeholder="price"
                         />
-                        {/* Bottle relink — which SKU this row drains */}
-                        {brandBottles.length > 1 && (
-                          <select
-                            value={item.inventory_item_id || ''}
-                            onChange={e => relink(item, e.target.value)}
-                            title="Source bottle — pegs drain this SKU"
-                            className="w-24 px-1 py-1 text-[10px] font-bold border border-gray-300 rounded bg-white outline-none focus:ring-1 focus:ring-amber-400"
-                          >
-                            {!item.inventory_item_id && <option value="">—</option>}
-                            {brandBottles.map(bi => (
-                              <option key={bi.id} value={bi.id}>{bi.bottle_size_ml || '?'}ml</option>
-                            ))}
-                          </select>
-                        )}
                         <button
                           onClick={() => saveRow(item)}
                           title="Save size + price"
@@ -276,18 +263,35 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                         <button
                           onClick={() => hideRow(item)}
                           title="Hide this size"
-                          className="w-7 h-7 flex-shrink-0 rounded-lg bg-gray-200 hover:bg-gray-300 text-gray-500 flex items-center justify-center"
+                          className="w-7 h-7 flex-shrink-0 rounded-lg bg-gray-100 hover:bg-red-100 text-gray-500 hover:text-red-600 flex items-center justify-center"
                         >
                           <EyeOff className="w-3.5 h-3.5" />
                         </button>
                       </div>
-                    )
-                  }
+                      {/* Pours-from relink — second line, full bottle names */}
+                      {brandBottles.length > 1 && (
+                        <div className="flex items-center gap-1.5 mt-1">
+                          <span className="text-[9px] font-extrabold text-gray-400 uppercase tracking-wide flex-shrink-0">Pours from</span>
+                          <select
+                            value={item.inventory_item_id || ''}
+                            onChange={e => relink(item, e.target.value)}
+                            className="flex-1 min-w-0 px-1.5 py-0.5 text-[10px] font-bold border border-gray-300 rounded bg-white outline-none focus:ring-1 focus:ring-amber-400"
+                          >
+                            {!item.inventory_item_id && <option value="">— pick bottle —</option>}
+                            {brandBottles.map(bi => (
+                              <option key={bi.id} value={bi.id}>{bi.name}{bi.bottle_size_ml ? ` · ${bi.bottle_size_ml}ml` : ''}</option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  )
+                }
 
-                  return (
-                    <button
-                      key={item.id}
-                      disabled={disabled}
+                return (
+                  <button
+                    key={item.id}
+                    disabled={disabled}
                       onClick={() => onAddToCart(item)}
                       className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg border transition-all ${
                         disabled
