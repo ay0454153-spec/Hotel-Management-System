@@ -6,14 +6,14 @@ export function fmtPrice(n, sym = '₹') { return `${sym}${Number(n || 0).toFixe
 export const LIQUOR_FAMILY_ORDER = ['Whisky', 'Rum', 'Beer', 'Vodka', 'Wine', 'Brandy', 'Gin', 'Other']
 
 export const LIQUOR_FAMILY_META = {
-  Whisky: { chip: 'bg-amber-100 text-amber-800 border-amber-200', accent: 'text-amber-700' },
-  Rum: { chip: 'bg-rose-100 text-rose-800 border-rose-200', accent: 'text-rose-700' },
-  Beer: { chip: 'bg-emerald-100 text-emerald-800 border-emerald-200', accent: 'text-emerald-700' },
-  Vodka: { chip: 'bg-sky-100 text-sky-800 border-sky-200', accent: 'text-sky-700' },
-  Wine: { chip: 'bg-purple-100 text-purple-800 border-purple-200', accent: 'text-purple-700' },
-  Brandy: { chip: 'bg-orange-100 text-orange-800 border-orange-200', accent: 'text-orange-700' },
-  Gin: { chip: 'bg-teal-100 text-teal-800 border-teal-200', accent: 'text-teal-700' },
-  Other: { chip: 'bg-gray-100 text-gray-700 border-gray-200', accent: 'text-gray-600' },
+  Whisky: { chip: 'bg-amber-100 text-amber-800 border-amber-200', accent: 'text-amber-700', solid: 'bg-amber-500 hover:bg-amber-600 text-white', tile: 'border-l-amber-500' },
+  Rum: { chip: 'bg-rose-100 text-rose-800 border-rose-200', accent: 'text-rose-700', solid: 'bg-rose-500 hover:bg-rose-600 text-white', tile: 'border-l-rose-500' },
+  Beer: { chip: 'bg-emerald-100 text-emerald-800 border-emerald-200', accent: 'text-emerald-700', solid: 'bg-emerald-600 hover:bg-emerald-700 text-white', tile: 'border-l-emerald-500' },
+  Vodka: { chip: 'bg-sky-100 text-sky-800 border-sky-200', accent: 'text-sky-700', solid: 'bg-sky-500 hover:bg-sky-600 text-white', tile: 'border-l-sky-500' },
+  Wine: { chip: 'bg-purple-100 text-purple-800 border-purple-200', accent: 'text-purple-700', solid: 'bg-purple-500 hover:bg-purple-600 text-white', tile: 'border-l-purple-500' },
+  Brandy: { chip: 'bg-orange-100 text-orange-800 border-orange-200', accent: 'text-orange-700', solid: 'bg-orange-500 hover:bg-orange-600 text-white', tile: 'border-l-orange-500' },
+  Gin: { chip: 'bg-teal-100 text-teal-800 border-teal-200', accent: 'text-teal-700', solid: 'bg-teal-500 hover:bg-teal-600 text-white', tile: 'border-l-teal-500' },
+  Other: { chip: 'bg-gray-100 text-gray-700 border-gray-200', accent: 'text-gray-600', solid: 'bg-gray-500 hover:bg-gray-600 text-white', tile: 'border-l-gray-400' },
 }
 
 // Units left on the counter for a variation. counter_stock is tracked in
@@ -92,12 +92,14 @@ export const groupByBrand = (items) => {
     const raw = names.sort((a, b) => a.length - b.length)[0] || g.items[0]?.name || ''
     const label = cleanName(raw) || raw.trim() || g.key
     const sizes = [...new Set(g.items.map(i => Number(i.peg_size_ml)).filter(Boolean))].sort((a, b) => a - b)
+    const first = g.items[0]
     return {
       key: g.key,
       label,
       items: g.items,
       bottles,
       sizes,
+      family: normalizeLiquorFamily(first?.liquor_family || first?.category_name || first?.name || ''),
       minPrice: prices.length ? Math.min(...prices) : 0,
       sizeCount: g.items.length,
     }
