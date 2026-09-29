@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Plus, Pencil, Check, EyeOff } from 'lucide-react'
 import { Modal } from '../Modal'
 import { fmtPrice, getVariationStockLeft } from './posUtils'
+import { useAuthStore } from '../../store/authStore'
 
 const SIZE_TOKEN = /\s*\(?\d+(?:\.\d+)?\s*ml\)?/ig
 
@@ -10,20 +11,35 @@ const SIZE_TOKEN = /\s*\(?\d+(?:\.\d+)?\s*ml\)?/ig
 // row directly. Edit mode (pencil / right-click tile) lets staff change
 // a row's ml + price, hide a size, or ADD a new peg to a bottle.
 export function LiquorVariationModal({ variationModal, onClose, localCart, onAddToCart, currency, onDataChanged }) {
+  const { user } = useAuthStore()
+  // Menu structure edits (peg ml, bottle links, add peg) are manager+
+  // territory — counter staff get view + price-override only.
+  const canEdit = ['owner', 'manager', 'admin'].includes(user?.role)
   const [editMode, setEditMode] = useState(false)
   const [drafts, setDrafts] = useState({})       // itemId -> { ml, price }
   const [addDrafts, setAddDrafts] = useState({}) // bottleId -> { ml, price }
   const [extraItems, setExtraItems] = useState([]) // pegs added this session
   const [hiddenIds, setHiddenIds] = useState(new Set())
+  const [brandInv, setBrandInv] = useState([])   // liquor SKUs — edit mode only
 
   // Fresh state every time the modal opens.
   useEffect(() => {
-    setEditMode(!!variationModal?.edit)
+    setEditMode(!!variationModal?.edit && canEdit)
     setDrafts({})
     setAddDrafts({})
     setExtraItems([])
     setHiddenIds(new Set())
-  }, [variationModal])
+    setBrandInv([])
+  }, [variationModal]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Load the liquor SKU catalog when edit mode opens — needed for the
+  // per-row bottle relink and the "peg this bottle too" picker.
+  useEffect(() => {
+    if (!editMode) return
+    window.api.inventory.getAll('liquor')
+      .then(r => setBrandInv(Array.isArray(r) ? r : []))
+      .catch(() => {})
+  }, [editMode])
 
   // Number-key shortcuts — 1..9 add the nth row (view mode only).
   useEffect(() => {
@@ -44,6 +60,18 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
     return () => window.removeEventListener('keydown', onKey)
   }, [variationModal, onAddToCart, editMode])
 
+  // Brand-matched bottles from the catalog — same name cleaning as the
+  // composer so "Royal Stag" finds "ROYAL STAG 180ML" / "750ML".
+  const cleanN = (s) => String(s || '').toLowerCase()
+    .replace(/\(?\d+(?:\.\d+)?\s*ml\)?/g, ' ')
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ').trim()
+  const brandBottles = brandInv.filter(i => {
+    const n = cleanN(i.name)
+    const b = cleanN(variationModal?.brandName)
+    return b && n && (n === b || n.startsWith(b) || b.startsWith(n) || n.includes(b))
+  })
+
   const draftFor = (item) => drafts[item.id] || { ml: item.peg_size_ml ?? '', price: item.price ?? '' }
   const setDraft = (item, patch) =>
     setDrafts(prev => ({ ...prev, [item.id]: { ...draftFor(item), ...prev[item.id], ...patch } }))
@@ -54,9 +82,18 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
   const saveRow = async (item) => {
     const d = drafts[item.id]
     if (!d) return
-    const ml = parseInt(d.ml, 10)
     const price = parseFloat(d.price)
-    if (!Number.isFinite(ml) || ml <= 0 || !Number.isFinite(price) || price < 0) return
+    if (!Number.isFinite(price) || price < 0) return
+    // Sealed-bottle rows carry no peg_size_ml — price-only save.
+    if (!item.peg_size_ml) {
+      if (price === Number(item.price)) return
+      await window.api.menu.setPrice(item.id, price)
+      item.price = price
+      onDataChanged?.()
+      return
+    }
+    const ml = parseInt(d.ml, 10)
+    if (!Number.isFinite(ml) || ml <= 0) return
     const pegChanged = ml !== Number(item.peg_size_ml)
     const priceChanged = price !== Number(item.price)
     if (!pegChanged && !priceChanged) return
@@ -94,6 +131,18 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
     }
   }
 
+  // Relink a row to a different source bottle (e.g. pour 750 not 180).
+  const relink = async (item, invId) => {
+    if (!invId || Number(invId) === Number(item.inventory_item_id)) return
+    await window.api.menu.updateItem(item.id, {
+      category_id: item.category_id, name: item.name, description: item.description,
+      price: item.price, is_available: item.is_available !== false && item.is_available !== 0,
+      inventory_item_id: Number(invId), peg_size_ml: item.peg_size_ml || null, barcode: item.barcode,
+    })
+    item.inventory_item_id = Number(invId)
+    onDataChanged?.()
+  }
+
   // Add a brand-new peg row onto this bottle.
   const addPeg = async (b) => {
     const d = addDrafts[b.id] || {}
@@ -117,9 +166,16 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
     }
   }
 
-  const sections = variationModal?.bottles?.length
+  const baseSections = variationModal?.bottles?.length
     ? variationModal.bottles
     : [{ id: 'flat', name: '', sizeMl: 0, stock: null, items: variationModal?.items || [] }]
+  // Edit mode: brand bottles that have NO menu rows yet get a section so
+  // staff can peg a 750ml even if only the 180ml is on the menu today.
+  const linkedIds = new Set(baseSections.map(b => b.id).filter(x => typeof x === 'number'))
+  const sections = editMode
+    ? [...baseSections, ...brandBottles.filter(i => !linkedIds.has(i.id))
+        .map(i => ({ id: i.id, name: i.name, sizeMl: Number(i.bottle_size_ml) || 0, stock: Number(i.current_stock) || 0, items: [] }))]
+    : baseSections
 
   let rowIdx = 0
   return (
@@ -129,14 +185,16 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
       title={
         <span className="flex items-center gap-2.5">
           <span>{editMode ? 'Edit' : 'Select Size'} — {variationModal?.brandName || ''}</span>
-          <button
-            onClick={() => setEditMode(v => !v)}
-            className={`flex items-center gap-1 text-[10px] font-extrabold px-2 py-1 rounded-lg transition-colors ${
-              editMode ? 'bg-amber-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-            }`}
-          >
-            <Pencil className="w-3 h-3" /> {editMode ? 'DONE' : 'EDIT'}
-          </button>
+          {canEdit && (
+            <button
+              onClick={() => setEditMode(v => !v)}
+              className={`flex items-center gap-1 text-[10px] font-extrabold px-2 py-1 rounded-lg transition-colors ${
+                editMode ? 'bg-amber-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+              }`}
+            >
+              <Pencil className="w-3 h-3" /> {editMode ? 'DONE' : 'EDIT'}
+            </button>
+          )}
         </span>
       }
       size="sm"
@@ -174,13 +232,19 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                     const d = draftFor(item)
                     return (
                       <div key={item.id} className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-amber-200 bg-amber-50/50">
-                        <input
-                          type="number" min="1" value={d.ml}
-                          onChange={e => setDraft(item, { ml: e.target.value })}
-                          className="w-16 px-1.5 py-1 text-xs font-bold border border-gray-300 rounded text-center focus:outline-none focus:ring-1 focus:ring-amber-400"
-                          placeholder="ml"
-                        />
-                        <span className="text-[10px] font-bold text-gray-400">ml</span>
+                        {item.peg_size_ml ? (
+                          <>
+                            <input
+                              type="number" min="1" value={d.ml}
+                              onChange={e => setDraft(item, { ml: e.target.value })}
+                              className="w-16 px-1.5 py-1 text-xs font-bold border border-gray-300 rounded text-center focus:outline-none focus:ring-1 focus:ring-amber-400"
+                              placeholder="ml"
+                            />
+                            <span className="text-[10px] font-bold text-gray-400">ml</span>
+                          </>
+                        ) : (
+                          <span className="w-16 text-center text-[10px] font-extrabold text-gray-400 uppercase">Bottle</span>
+                        )}
                         <input
                           type="number" min="0" step="0.01" value={d.price}
                           onChange={e => setDraft(item, { price: e.target.value })}
@@ -188,6 +252,20 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                           className="flex-1 min-w-0 px-1.5 py-1 text-xs font-bold border border-gray-300 rounded text-right focus:outline-none focus:ring-1 focus:ring-amber-400"
                           placeholder="price"
                         />
+                        {/* Bottle relink — which SKU this row drains */}
+                        {brandBottles.length > 1 && (
+                          <select
+                            value={item.inventory_item_id || ''}
+                            onChange={e => relink(item, e.target.value)}
+                            title="Source bottle — pegs drain this SKU"
+                            className="w-24 px-1 py-1 text-[10px] font-bold border border-gray-300 rounded bg-white outline-none focus:ring-1 focus:ring-amber-400"
+                          >
+                            {!item.inventory_item_id && <option value="">—</option>}
+                            {brandBottles.map(bi => (
+                              <option key={bi.id} value={bi.id}>{bi.bottle_size_ml || '?'}ml</option>
+                            ))}
+                          </select>
+                        )}
                         <button
                           onClick={() => saveRow(item)}
                           title="Save size + price"

@@ -1,5 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { UtensilsCrossed, Plus, Edit2, Trash2, ToggleLeft, ToggleRight, RefreshCw, Search } from 'lucide-react'
+import { BrandComposer } from '../components/menu/BrandComposer'
+import { brandKey } from '../components/pos/posUtils'
 import { TopBar } from '../components/TopBar'
 import { Button, IconButton } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -95,6 +97,8 @@ export function MenuItems() {
   const [editingPriceId, setEditingPriceId] = useState(null)
   const [editingPriceValue, setEditingPriceValue] = useState('')
   const [pricingSaving, setPricingSaving] = useState(false)
+  // Brand composer — bulk peg/sealed rows per brand from stock bottles.
+  const [showComposer, setShowComposer] = useState(false)
 
   const openPricing = async () => {
     const list = await window.api.menu.getUnpriced()
@@ -181,10 +185,46 @@ export function MenuItems() {
     ? barInv.find(i => String(i.id) === String(form.inventory_item_id))
     : null
 
+  // Bar item = liquor-linked OR sitting in a bar-type category (orphans
+  // have no inventory link, so is_liquor is NULL for them).
+  const barCatIds = useMemo(
+    () => new Set(categories.filter(c => c.item_type === 'bar').map(c => c.id)),
+    [categories]
+  )
+  const isBarItem = (i) => !!i.is_liquor || barCatIds.has(i.category_id)
+  // Orphan = bar item that deducts nothing — no bottle linked.
+  const isOrphan = (i) => isBarItem(i) && !i.inventory_item_id
+
   const filtered = items.filter(i =>
-    (typeFilter === 'all' || (typeFilter === 'bar' ? !!i.is_liquor : !i.is_liquor)) &&
+    (typeFilter === 'all' || (typeFilter === 'bar' ? isBarItem(i) : !isBarItem(i))) &&
     (!search || i.name.toLowerCase().includes(search.toLowerCase()) || (i.short_code || '').toLowerCase().includes(search.toLowerCase()))
   )
+
+  // Flat row list for the table. Bar view (no search) → brand-header
+  // marker rows interleaved; pegs sort ascending, sealed bottles last.
+  const displayRows = useMemo(() => {
+    if (typeFilter !== 'bar' || search.trim()) return filtered.map(i => ({ item: i }))
+    const map = new Map()
+    for (const i of filtered) {
+      const k = brandKey(i) || `item-${i.id}`
+      if (!map.has(k)) map.set(k, [])
+      map.get(k).push(i)
+    }
+    return [...map.entries()]
+      .map(([key, list]) => ({
+        key,
+        label: String(list.find(i => i.bottle_name)?.bottle_name || list[0].name)
+          .replace(/\(?\d+(?:\.\d+)?\s*ml\)?/gi, '').replace(/\s+/g, ' ').trim() || key,
+        items: [...list].sort((a, b) =>
+          (a.peg_size_ml ?? 99999) - (b.peg_size_ml ?? 99999) ||
+          (Number(b.bottle_size_ml) || 0) - (Number(a.bottle_size_ml) || 0)),
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label))
+      .flatMap(g => [
+        { header: true, key: g.key, label: g.label, count: g.items.length },
+        ...g.items.map(i => ({ item: i })),
+      ])
+  }, [filtered, typeFilter, search])
 
   const handleRecalculate = async () => {
     if (!form.inventory_item_id || !form.peg_size_ml) {
@@ -331,6 +371,10 @@ export function MenuItems() {
           <div className="flex items-center gap-2">
             <Button variant="secondary" size="sm" icon={RefreshCw} onClick={load}>{t('common.refresh')}</Button>
             <Button variant="secondary" size="sm" icon={UtensilsCrossed} onClick={openPricing}>Pricing Required</Button>
+            <button onClick={() => setShowComposer(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shadow-sm shadow-violet-200 transition-colors">
+              <Plus className="w-3.5 h-3.5" /> New Brand
+            </button>
             <Button size="sm" icon={Plus} onClick={openAdd}>{t('menu.addItem')}</Button>
           </div>
         }
@@ -457,15 +501,33 @@ export function MenuItems() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
-                  {filtered.map(item => (
+                  {displayRows.map(row => {
+                    if (row.header) {
+                      return (
+                        <tr key={`brand-${row.key}`} className="bg-violet-50/70 border-y border-violet-100">
+                          <td colSpan={7} className="px-5 py-2 text-[11px] font-extrabold text-violet-800 uppercase tracking-wide">
+                            {row.label}
+                            <span className="ml-2 font-semibold text-violet-400 normal-case">{row.count} item{row.count !== 1 ? 's' : ''}</span>
+                          </td>
+                        </tr>
+                      )
+                    }
+                    const item = row.item
+                    return (
                     <tr key={item.id} className="hover:bg-gray-50 transition-colors group">
                       <td className="px-5 py-3.5">
                         <div className="flex items-center gap-2">
                           <span className="text-base">{item.category_icon || '🍽️'}</span>
                           <span className="text-sm font-semibold text-gray-900">{item.name}</span>
-                          {item.is_liquor
+                          {isBarItem(item)
                             ? <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">BAR</span>
                             : <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">KITCHEN</span>}
+                          {isOrphan(item) && (
+                            <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-red-100 text-red-700"
+                              title="No bottle linked — selling this deducts zero stock">
+                              NO LINK
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="px-5 py-3.5">
@@ -524,7 +586,8 @@ export function MenuItems() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    )
+                  })}
                 </tbody>
               </table>
             )}
@@ -709,6 +772,16 @@ export function MenuItems() {
           </div>
         </div>
       </Modal>
+
+      {/* Brand composer — bulk peg/sealed rows per brand */}
+      <BrandComposer
+        isOpen={showComposer}
+        onClose={() => setShowComposer(false)}
+        categories={categories}
+        liquorInv={barInv}
+        menuItems={items}
+        onDone={load}
+      />
 
       <ConfirmDialog
         isOpen={!!deleteTarget}

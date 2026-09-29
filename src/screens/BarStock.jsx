@@ -66,6 +66,8 @@ export function BarStock() {
   const [movementsLoading, setMovementsLoading] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [pools, setPools] = useState({})
+  // Peg sizes each bottle pours (reverse of menu_items.inventory_item_id).
+  const [pours, setPours] = useState({})
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', stock_full: '', stock_open_ml: '', notes: '', supplier: '', invoice: '' })
   const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', counter_par: '', counter_auto: false }
   const [form, setForm] = useState(emptyForm)
@@ -93,17 +95,28 @@ export function BarStock() {
     if (showSpinner) setLoading(true)
 
     try {
-      const [inv, cats, counter, poolList] = await Promise.all([
+      const [inv, cats, counter, poolList, menuRows] = await Promise.all([
         window.api.inventory.getAll('liquor'),
         window.api.inventory.getCategories(),
         window.api.inventory.getCounterStatus(),
         window.api.inventory.getStockPools ? window.api.inventory.getStockPools() : Promise.resolve([]),
+        window.api.menu?.getItems ? window.api.menu.getItems() : Promise.resolve([]),
       ])
       setItems(inv)
       setCounterStatus(Array.isArray(counter) ? counter : [])
       const poolMap = {}
       ;(Array.isArray(poolList) ? poolList : []).forEach(p => { poolMap[p.inventory_item_id] = p })
       setPools(poolMap)
+      // Pour map: bottle → peg ml sizes that drain it (sorted).
+      const pourMap = {}
+      ;(Array.isArray(menuRows) ? menuRows : []).forEach(m => {
+        if (!m.inventory_item_id) return
+        (pourMap[m.inventory_item_id] = pourMap[m.inventory_item_id] || { pegs: [], sealed: 0 })
+        if (m.peg_size_ml) pourMap[m.inventory_item_id].pegs.push(Number(m.peg_size_ml))
+        else pourMap[m.inventory_item_id].sealed++
+      })
+      Object.values(pourMap).forEach(p => p.pegs.sort((a, b) => a - b))
+      setPours(pourMap)
       setCategories(['all', ...cats.filter(c => c !== 'General')])
       setLastUpdated(Date.now())
     } finally {
@@ -605,6 +618,13 @@ export function BarStock() {
                       : 'border-emerald-500'
                   }`}>
                     <div className="text-[15px] font-bold text-gray-900" title={item.display_name && item.display_name !== item.name ? `Excise: ${item.name}` : undefined}>{dn(item)}</div>
+                    {pours[item.id] && (pours[item.id].pegs.length > 0 || pours[item.id].sealed > 0) && (
+                      <div className="text-[9px] font-bold text-violet-500 mt-0.5 tracking-wide">
+                        {pours[item.id].pegs.length > 0 && `Pours: ${pours[item.id].pegs.join('·')}ml`}
+                        {pours[item.id].pegs.length > 0 && pours[item.id].sealed > 0 && ' + '}
+                        {pours[item.id].sealed > 0 && 'sealed bottle'}
+                      </div>
+                    )}
                   </td>
                   <td className="px-5 py-3.5 text-sm font-medium text-gray-700">{item.category}</td>
                   <td className="px-5 py-3.5 text-sm font-medium text-gray-700">{item.bottle_size_ml}ml</td>

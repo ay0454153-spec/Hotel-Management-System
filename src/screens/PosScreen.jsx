@@ -41,6 +41,9 @@ export function PosScreen() {
   const toast = useToast()
   const t = useT()
   const { user } = useAuthStore()
+  // Permanent menu changes (peg rows, menu price) are manager+ territory;
+  // staff keep the per-bill temp override.
+  const canEditMenu = ['owner', 'manager', 'admin'].includes(user?.role)
   const { foodGst, liquorGst, currency, settings } = useSettingsStore(s => ({
     foodGst: s.foodGst(), liquorGst: s.liquorGst(), currency: s.currency(), settings: s.settings
   }))
@@ -2667,7 +2670,7 @@ const [addPegBottleId, setAddPegBottleId] = useState(null)
             >
               ₹ Change price
             </button>
-            {tileMenu.group && (
+            {tileMenu.group && canEditMenu && (
               <button
                 onClick={() => { openAddPeg(tileMenu.group, tileMenu.x, tileMenu.y); setTileMenu(null) }}
                 className="w-full text-left px-3 py-2 text-[12.5px] font-semibold text-gray-700 hover:bg-amber-50 hover:text-amber-700 transition-colors border-t border-gray-100"
@@ -2675,7 +2678,7 @@ const [addPegBottleId, setAddPegBottleId] = useState(null)
                 ➕ Add peg ml
               </button>
             )}
-            {tileMenu.group && (
+            {tileMenu.group && canEditMenu && (
               <button
                 onClick={() => {
                   setVariationModal({ brandName: tileMenu.group.label, items: tileMenu.group.items, bottles: tileMenu.group.bottles, edit: true })
@@ -2842,13 +2845,15 @@ const [addPegBottleId, setAddPegBottleId] = useState(null)
               >
                 Apply
               </button>
-              <button
-                onClick={applyMenuPrice}
-                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-1.5 rounded-lg transition-colors"
-                title="Update menu price permanently"
-              >
-                Set Menu Price
-              </button>
+              {canEditMenu && (
+                <button
+                  onClick={applyMenuPrice}
+                  className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-1.5 rounded-lg transition-colors"
+                  title="Update menu price permanently"
+                >
+                  Set Menu Price
+                </button>
+              )}
               <button
                 onClick={() => setPriceOverride(null)}
                 className="px-3 bg-gray-100 hover:bg-gray-200 text-gray-600 text-xs font-bold py-1.5 rounded-lg transition-colors"
