@@ -48,8 +48,11 @@ export const normalizeLiquorFamily = (value) => {
 // every size token: "Royal Stag (90 Ml)" and bottle "Royal Stag 180ml"
 // both key to 'royal stag'. No schema change — derived at render.
 const STRIP_SIZE = /\s*\(?\d+(?:\.\d+)?\s*ml\)?/gi
+// Sale-mode suffixes (SEAL/PK/PARCEL) are folded into the parent brand —
+// they render as labeled chips on the brand tile, not separate tiles.
+const STRIP_SUFFIX = /\s*\b(sealed?|pk|pack|parcel)\b/gi
 const cleanName = (s) =>
-  String(s || '').replace(STRIP_SIZE, ' ').replace(/\s+/g, ' ').trim()
+  String(s || '').replace(STRIP_SIZE, ' ').replace(STRIP_SUFFIX, ' ').replace(/\s+/g, ' ').trim()
 
 export const brandKey = (item) =>
   cleanName(item.bottle_name || item.name).toLowerCase()

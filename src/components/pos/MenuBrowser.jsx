@@ -141,7 +141,7 @@ export function MenuBrowser({
         data-item-idx={idx}
         onClick={() => !disabled && onAddToCart(item)}
         onContextMenu={(e) => { e.preventDefault(); onItemRightClick?.(item, e.clientX, e.clientY) }}
-        className={`bg-white border rounded-lg p-1.5 text-left transition-all group relative h-16 flex flex-col ${
+        className={`bg-white border rounded-lg p-2 text-left transition-all group relative h-20 flex flex-col ${
           disabled
             ? 'opacity-50 cursor-not-allowed border-gray-200'
             : `cursor-pointer hover:border-amber-300 ${inOrder ? 'border-l-4 border-l-emerald-500 hover:border-l-emerald-500 border-gray-200' : item.is_liquor ? 'border-l-4 border-l-purple-300 border-gray-200' : 'border-gray-200'} ${noStock ? 'opacity-60' : ''}`
@@ -287,23 +287,6 @@ export function MenuBrowser({
         </div>
       )}
 
-      {/* Context strip — what am I looking at + how many, pinned above
-          the scrolling grid. */}
-      {displayedItems.length > 0 && (
-        <div className="px-3 py-1 border-b border-gray-100 bg-gray-50/60 flex items-center justify-between flex-shrink-0">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 truncate">
-            {search.trim()
-              ? `Search: "${search.trim()}"`
-              : categories.find(c => c.id === activeCat)?.name
-                || [...FOOD_GROUP_DEFS, ...BAR_GROUP_DEFS].find(g => `grp:${g.key}` === activeCat)?.label
-                || 'All'}
-          </span>
-          <span className="text-[10px] font-extrabold text-amber-600 tabular-nums flex-shrink-0 ml-2">
-            {brandGroups ? `${brandGroups.length} brands · ` : ''}{displayedItems.length} items
-          </span>
-        </div>
-      )}
-
       {/* Menu items grid */}
       <div className="flex-1 overflow-y-auto p-2">
         {categories.length === 0 ? (
@@ -344,7 +327,7 @@ export function MenuBrowser({
               key={`search-list-${activeCat}`}
               data-menu-grid
               className="menu-grid-fade"
-              style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '8px' }}
+              style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '6px' }}
             >
               {displayedItems.map((item, idx) => {
                 const inOrder = localCart.find(i => i.menu_item_id === item.id)
@@ -391,88 +374,121 @@ export function MenuBrowser({
               })}
             </div>
           ) : brandGroups ? (
-            // Liquor browse — one tile per brand. Multi-size brands open
-            // the variation popup; single-size adds straight to cart.
+            // Liquor browse — one tile per brand with the FULL size ladder
+            // on the tile (peg chips + bottle/pack chips). Chip tap adds
+            // directly — no popup in the happy path. Brand name opens the
+            // variation modal for the detail/edit view.
             <div
               key={`brands-${activeCat}`}
               data-menu-grid
               className="menu-grid-fade"
-              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))', gap: '8px' }}
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))', gap: '8px' }}
             >
               {brandGroups.map((g, idx) => {
-                const single = g.items.length === 1 ? g.items[0] : null
-                const qtyInCart = g.items.reduce((s, i) =>
-                  s + (localCart.find(c => c.menu_item_id === i.id)?.quantity || 0), 0)
-                const noPrice = g.minPrice <= 0
-                const noStock = g.items.every(i => preparableMap[i.id] === 0)
-                // noPrice = hard block. noStock = warning only — sale allowed.
-                const disabled = noPrice
                 const highlighted = idx === highlightedIdx
+                // Chip label: pegs = plain ml; bottles = SKU size; SEAL/PK
+                // variants get their suffix prefixed so 90peg vs 90seal
+                // never collide.
+                const chipLabel = (item) => {
+                  const n = String(item.name || '').toLowerCase()
+                  const pre = /\bsealed?\b/.test(n) ? 'S'
+                    : /\bpk\b/.test(n) ? 'PK'
+                    : /\bparcel\b/.test(n) ? 'P' : ''
+                  const ml = item.peg_size_ml
+                    || (item.bottle_size_ml && !item.peg_size_ml ? item.bottle_size_ml : null)
+                    || null
+                  return pre + (ml ? String(ml) : 'BTL')
+                }
+                // One chip per sellable row; same-label dupes (same size on
+                // two SKUs) collapse — prefer a priced/in-stock source.
+                const makeChips = (list) => {
+                  const seen = new Map()
+                  for (const item of list) {
+                    const lbl = chipLabel(item)
+                    const prev = seen.get(lbl)
+                    const better = !prev
+                      || (Number(prev.price) <= 0 && Number(item.price) > 0)
+                      || (preparableMap[prev.id] === 0 && preparableMap[item.id] !== 0)
+                    if (better) seen.set(lbl, item)
+                  }
+                  return [...seen.values()]
+                }
+                const pegChips = makeChips(
+                  g.items.filter(i => i.peg_size_ml)
+                    .sort((a, b) => a.peg_size_ml - b.peg_size_ml)
+                )
+                const bottleChips = makeChips(
+                  g.items.filter(i => !i.peg_size_ml)
+                    .sort((a, b) => (a.bottle_size_ml || 9999) - (b.bottle_size_ml || 9999))
+                )
+                const allOut = g.items.every(i => preparableMap[i.id] === 0)
+                const chip = (item) => {
+                  const noPrice = !item.price || Number(item.price) <= 0
+                  const out = preparableMap[item.id] === 0 // dim only — stock NEVER blocks a sale
+                  const qty = localCart.find(c => c.menu_item_id === item.id)?.quantity || 0
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={(e) => { e.stopPropagation(); if (!noPrice) onAddToCart(item) }}
+                      disabled={noPrice}
+                      title={`${item.name} — ${noPrice ? 'no price set' : fmtPrice(item.price, currency)}${out ? ' (0 stock — sale still allowed)' : ''}`}
+                      className={`relative flex-1 min-w-0 rounded-md border px-0.5 py-1 text-center leading-none transition-colors ${
+                        noPrice
+                          ? 'border-gray-200 bg-gray-50 text-gray-300 cursor-not-allowed'
+                          : out
+                            ? 'border-dashed border-gray-300 bg-gray-50/60 text-gray-400 hover:border-purple-300 hover:text-purple-600'
+                            : qty > 0
+                              ? 'border-emerald-400 bg-emerald-50 text-emerald-700'
+                              : 'border-purple-200 bg-purple-50/60 text-gray-800 hover:border-purple-400 hover:bg-purple-100'
+                      } ${pulsedItem === item.id ? 'btn-pulse-active' : ''}`}
+                    >
+                      <div className="text-[11px] font-extrabold truncate">{chipLabel(item)}</div>
+                      <div className={`text-[9px] font-bold mt-0.5 ${noPrice ? 'text-gray-300' : out ? 'text-gray-400' : 'text-purple-500'}`}>
+                        {noPrice ? '—' : fmtPrice(item.price, currency).replace(/^[^\d]*/, '')}
+                      </div>
+                      {qty > 0 && (
+                        <span className="absolute -top-1.5 -right-1 w-4 h-4 bg-red-500 rounded-full text-[9px] font-bold text-white flex items-center justify-center">{qty}</span>
+                      )}
+                      {out && !noPrice && (
+                        <span className="absolute -top-1.5 -left-1 text-[8px] font-black text-red-500">0</span>
+                      )}
+                    </button>
+                  )
+                }
                 return (
                   <div
                     key={g.key}
                     data-item-idx={idx}
-                    onClick={() => {
-                      if (disabled) return
-                      if (single) onAddToCart(single)
-                      else onOpenVariation?.({ brandName: g.label, items: g.items, bottles: g.bottles })
-                    }}
                     onContextMenu={(e) => {
                       e.preventDefault()
-                      // Right-click → PosScreen shows a small menu:
-                      // "Override price (this bill)" (singles) + "Edit sizes & pegs".
-                      onBrandRightClick?.(g, single, e.clientX, e.clientY)
+                      onBrandRightClick?.(g, g.items.length === 1 ? g.items[0] : null, e.clientX, e.clientY)
                     }}
-                    className={`bg-white border rounded-lg p-2 text-left transition-all group relative h-[76px] flex flex-col ${
-                      disabled
-                        ? 'opacity-45 cursor-not-allowed border-gray-200'
-                        : `cursor-pointer hover:border-amber-400 hover:shadow-sm border-gray-200 ${noStock ? 'opacity-60' : ''}`
-                    } ${highlighted ? 'ring-2 ring-amber-500 border-amber-500' : ''}`}
+                    className={`bg-white border rounded-lg p-1.5 text-left transition-all relative flex flex-col border-l-4 border-l-purple-300 border-gray-200 ${
+                      allOut ? 'opacity-70' : ''
+                    } ${highlighted ? 'ring-2 ring-amber-500 border-amber-500' : 'hover:border-purple-300'}`}
                   >
-                    {qtyInCart > 0 && (
-                      <div className="absolute top-1 right-1 w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[9px] font-bold text-white">
-                        {qtyInCart}
-                      </div>
-                    )}
-                    {(noPrice || noStock) && (
-                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                        <span className={`px-1.5 py-0.5 rounded text-[8px] font-extrabold tracking-wide text-white ${noPrice ? 'bg-gray-700' : 'bg-red-600'}`}>
-                          {noPrice ? 'NO PRICE' : 'NO STOCK'}
-                        </span>
-                      </div>
-                    )}
-                    <div className={`font-bold text-gray-900 leading-tight text-[11.5px] ${qtyInCart > 0 ? 'pr-5' : ''} line-clamp-2`} title={single ? single.name : g.label}>
-                      <span className="inline-block w-1.5 h-1.5 rounded-[2px] bg-indigo-400 mr-1 align-middle" />
+                    <div
+                      onClick={() => onOpenVariation?.({ brandName: g.label, items: g.items, bottles: g.bottles })}
+                      className="font-bold text-gray-900 leading-tight text-[12.5px] line-clamp-1 mb-1 cursor-pointer hover:text-purple-700"
+                      title={`${g.label} — all sizes & stock`}
+                    >
                       {g.label}
                     </div>
-                    {/* Peg sizes — plain dot-separated text, never clips
-                        behind the + button (chips used to overflow-hide). */}
-                    <div className="mt-auto pr-7 min-w-0">
-                      {single ? (
-                        <span className="text-[10px] font-bold text-gray-500 truncate block">
-                          {[
-                            single.peg_size_ml && !g.label.endsWith(`${single.peg_size_ml}ml`) ? `${single.peg_size_ml}ml` : null,
-                            preparableMap[single.id] != null ? `${preparableMap[single.id]} left` : null,
-                          ].filter(Boolean).join(' · ')}
-                        </span>
-                      ) : (
-                        <span className="text-[10px] font-bold text-gray-500 truncate block">
-                          {(g.sizes || []).length > 0
-                            ? `${(g.sizes || []).slice(0, 4).join('·')}${g.sizes.length > 4 ? `+${g.sizes.length - 4}` : ''} ml`
-                            : ''}
-                        </span>
-                      )}
-                    </div>
-                    {!noPrice && (
-                      <button className={`absolute bottom-1.5 right-1.5 bg-amber-500 rounded-full flex items-center justify-center text-white hover:bg-amber-600 transition-colors ${single && pulsedItem === single.id ? 'btn-pulse-active' : ''}`} style={{ width: '24px', height: '24px', minWidth: '24px', minHeight: '24px' }}>
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
+                    <div className="flex gap-1 mb-1">{pegChips.map(chip)}</div>
+                    {bottleChips.length > 0 && (
+                      <div className="flex gap-1">{bottleChips.map(chip)}</div>
                     )}
                   </div>
                 )
               })}
-              {/* Flat tail — non-liquor items continue in the same grid so
-                  arrow-nav indexes stay continuous (offset by brands). */}
+              {/* Divider + flat tail — non-liquor items continue in the
+                  same grid so arrow-nav indexes stay continuous. */}
+              {flatItems.length > 0 && (
+                <div style={{ gridColumn: '1 / -1' }} className="flex items-center gap-2 pt-2 pb-0.5">
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.15em] text-emerald-600">🍽️ Food & others</span>
+                  <div className="flex-1 border-t border-emerald-100" />
+                </div>
+              )}
               {flatItems.map((item, fi) => itemTile(item, brandGroups.length + fi))}
             </div>
           ) : (
@@ -482,7 +498,7 @@ export function MenuBrowser({
               key={`${activeCat}-${search ? 'search' : 'browse'}`}
               data-menu-grid
               className="menu-grid-fade"
-              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))', gap: '8px' }}
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: '8px' }}
             >
               {flatItems.map((item, idx) => itemTile(item, idx))}
             </div>
