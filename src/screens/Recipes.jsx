@@ -292,7 +292,7 @@ export function Recipes() {
                     <td className="px-4 py-2.5">
                       <div className="flex items-center justify-end gap-1">
                         {m.item_type === 'bar' ? (
-                          <IconButton icon={Link2} tone="violet" onClick={() => openBarEdit(m)} title="Edit bottle link" />
+                          <IconButton icon={Link2} tone="indigo" onClick={() => openBarEdit(m)} title="Edit bottle link" />
                         ) : (
                           <IconButton icon={m.kind === 'none' ? Plus : Edit2} tone="emerald" onClick={() => openEdit(m)} title={m.kind === 'none' ? 'Create recipe' : 'Edit recipe'} />
                         )}
