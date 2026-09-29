@@ -190,6 +190,115 @@ class RecipeService extends BaseService {
     return { cost: Number(cost.toFixed(2)), incomplete };
   }
 
+  // ---- List (Item Recipes screen) ----
+  // Every menu item with its recipe resolved inline. Kitchen items carry their
+  // recipes row; bar items expose their implicit recipe — the linked bottle
+  // plus peg_size_ml — as a one-ingredient equivalent. Cost / preparable math
+  // mirrors recipeCost / preparableQuantity / theoreticalConsumption exactly.
+  listAll() {
+    const items = this._all(
+      `SELECT m.id, m.name, m.price, m.is_available, m.category_id, m.description,
+              m.barcode, m.short_code, m.inventory_item_id, m.peg_size_ml,
+              c.name AS category, c.item_type,
+              r.id AS recipe_id,
+              li.name AS linked_item, li.bottle_size_ml, li.unit AS linked_unit,
+              li.store_stock AS linked_store, li.counter_stock AS linked_counter,
+              li.current_stock AS linked_current, li.cost_per_unit AS linked_cost
+       FROM menu_items m
+       LEFT JOIN categories c ON c.id = m.category_id
+       LEFT JOIN recipes r ON r.menu_item_id = m.id AND r.is_active = 1
+       LEFT JOIN inventory_items li ON li.id = m.inventory_item_id
+       ORDER BY CASE WHEN c.item_type = 'bar' THEN 1 ELSE 0 END, c.name, m.name`
+    );
+
+    const ings = this._all(
+      `SELECT ri.recipe_id, ri.id AS ingredient_id, ri.inventory_item_id, ri.quantity, ri.unit,
+              ri.source_name, ri.sort_order,
+              ii.name AS item_name, ii.store_stock, ii.consumption_unit, ii.purchase_unit,
+              ii.conversion_qty, ii.cost_per_unit
+       FROM recipe_ingredients ri
+       JOIN recipes r ON r.id = ri.recipe_id AND r.is_active = 1
+       LEFT JOIN inventory_items ii ON ri.inventory_item_id = ii.id
+       ORDER BY ri.sort_order, ri.id`
+    );
+    const byRecipe = {};
+    for (const g of ings) (byRecipe[g.recipe_id] ||= []).push(g);
+
+    return items.map((m) => {
+      const isBar = m.item_type === 'bar';
+      const out = {
+        id: m.id, name: m.name, price: m.price, is_available: m.is_available,
+        category_id: m.category_id, description: m.description,
+        barcode: m.barcode, short_code: m.short_code,
+        inventory_item_id: m.inventory_item_id, peg_size_ml: m.peg_size_ml,
+        category: m.category || '—', item_type: m.item_type || 'kitchen',
+        recipe_id: m.recipe_id || null,
+        kind: 'none', ingredients: [], ingredient_count: 0,
+        preparable: null, cost: null, cost_incomplete: false, unmatched: 0,
+      };
+
+      if (m.recipe_id) {
+        out.kind = 'recipe';
+        const list = byRecipe[m.recipe_id] || [];
+        out.ingredients = list.map((ing) => {
+          const stockUnit = ing.consumption_unit || ing.unit || 'piece';
+          const qty = Number(ing.quantity) || 0;
+          const required = (normalizeUnit(ing.unit) === normalizeUnit(ing.purchase_unit) && Number(ing.conversion_qty) > 0)
+            ? qty * Number(ing.conversion_qty)
+            : convertUnit(qty, ing.unit, stockUnit);
+          let piece = null;
+          const conv = Number(ing.conversion_qty) || 0;
+          const cpp = Number(ing.cost_per_unit) || 0;
+          if (conv > 0 && cpp > 0) {
+            const cq = convertUnit(qty, ing.unit, ing.consumption_unit || ing.unit);
+            if (cq !== null) piece = cq * cpp / conv;
+          }
+          return {
+            ingredient_id: ing.ingredient_id,
+            inventory_item_id: ing.inventory_item_id,
+            name: ing.item_name || ing.source_name || '(unmatched)',
+            qty, unit: ing.unit, stock_unit: stockUnit,
+            required, available: Number(ing.store_stock) || 0,
+            unit_mismatch: required === null, _pieceCost: piece,
+          };
+        });
+        out.ingredient_count = out.ingredients.length;
+        out.unmatched = out.ingredients.filter(i => !i.inventory_item_id).length;
+        let cost = 0, inc = false;
+        for (const i of out.ingredients) { if (i._pieceCost === null) inc = true; else cost += i._pieceCost; }
+        out.cost_incomplete = inc;
+        out.cost = out.ingredient_count ? Number(cost.toFixed(2)) : null;
+        if (out.ingredient_count) {
+          let max = Infinity, bad = false;
+          for (const i of out.ingredients) {
+            if (i.unit_mismatch || !i.required || i.required <= 0) { bad = true; break; }
+            max = Math.min(max, Math.floor(i.available / i.required));
+          }
+          out.preparable = bad ? 0 : (max === Infinity ? 0 : max);
+        }
+        out.ingredients.forEach(i => delete i._pieceCost);
+      } else if (isBar && m.inventory_item_id && m.linked_item) {
+        out.kind = 'bottle';
+        const peg = Number(m.peg_size_ml) || 0;
+        const bsz = Number(m.bottle_size_ml) || 0;
+        const availMl = Math.round((Number(m.linked_current) || 0) * bsz);
+        out.ingredients = [{
+          inventory_item_id: m.inventory_item_id,
+          name: `${m.linked_item}${bsz ? ` (${bsz}ml)` : ''}`,
+          qty: peg || 1, unit: peg ? 'ML' : (m.linked_unit || 'BTL'),
+          stock_unit: 'ML', required: peg || null,
+          available: availMl, unit_mismatch: false,
+        }];
+        out.ingredient_count = 1;
+        out.preparable = peg > 0 ? Math.max(0, Math.floor(availMl / peg)) : null;
+        const cb = Number(m.linked_cost) || 0;
+        if (peg > 0 && bsz > 0 && cb > 0) out.cost = Number((peg * cb / bsz).toFixed(2));
+        else out.cost_incomplete = true;
+      }
+      return out;
+    });
+  }
+
   // ---- Atomic consumption ----
   // Validates ALL ingredient stock first, then consumes each via
   // StockService.consumeFromStore inside one transaction. Any failure

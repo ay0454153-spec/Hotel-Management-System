@@ -22,6 +22,7 @@ import { Users } from './screens/Users'
 import { Settings } from './screens/Settings'
 import { Backup } from './screens/Backup'
 import { MenuItems } from './screens/MenuItems'
+import { Recipes } from './screens/Recipes'
 import { ExciseRegister } from './screens/ExciseRegister'
 import { Khata } from './screens/Khata'
 import { Import } from './screens/Import'
@@ -370,6 +371,7 @@ function AppLoader() {
           <Route path="purchases" element={guarded(['owner','manager'], <Purchases />)} />
           <Route path="reports" element={guarded(['owner','manager','cashier'], <Reports />)} />
           <Route path="import" element={guarded(['owner','manager'], <Import />)} />
+          <Route path="recipes" element={guarded(['owner','manager'], <Recipes />)} />
           <Route path="menu" element={guarded(['owner','manager'], <MenuItems />)} />
           <Route path="users" element={guarded(['owner','manager'], <Users />)} />
           <Route path="settings" element={guarded(['owner'], <Settings />)} />

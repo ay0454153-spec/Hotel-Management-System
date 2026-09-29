@@ -62,6 +62,15 @@ function registerRecipeHandlers() {
     }
   });
 
+  ipcMain.handle('recipes:listAll', () => {
+    const db = getDb();
+    try {
+      return { success: true, items: new RecipeService(db).listAll() };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
   ipcMain.handle('recipes:cost', (_, menuItemId) => {
     const db = getDb();
     try {

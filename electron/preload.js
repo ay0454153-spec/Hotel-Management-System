@@ -225,6 +225,7 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   recipes: {
+    listAll: () => ipcRenderer.invoke('recipes:listAll'),
     getForMenuItem: (menuItemId) => ipcRenderer.invoke('recipes:getForMenuItem', menuItemId),
     upsert: (menuItemId, data) => ipcRenderer.invoke('recipes:upsert', menuItemId, data),
     delete: (recipeId) => ipcRenderer.invoke('recipes:delete', recipeId),
