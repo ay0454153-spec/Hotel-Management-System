@@ -1084,12 +1084,12 @@ export function PosScreen() {
   // tile per brand; multi-size brands open the variation popup. In 'all'
   // only liquor/peg items group — everything else stays as flat tiles.
   const brandGroups = useMemo(() => {
-    if (search.trim() || buyer) return null
+    if (search.trim()) return null
     if (isLiquorCategoryActive) return groupByBrand(displayedItems)
     if (activeCat === 'all')
       return groupByBrand(displayedItems.filter(i => i.is_liquor || i.peg_size_ml))
     return null
-  }, [isLiquorCategoryActive, search, displayedItems, activeCat, buyer])
+  }, [isLiquorCategoryActive, search, displayedItems, activeCat])
 
   // Flat tiles = displayed items not consumed by the brand grid (mirrors
   // MenuBrowser's render split — keyboard nav indexes across both).
