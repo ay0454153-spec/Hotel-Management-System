@@ -436,21 +436,38 @@ export function BarStock() {
   }) : null
 
   // Arrow-key nav — ↑/↓ move the highlighted row, Enter opens edit.
-  // Skipped while typing in a field or when a modal is open.
+  // The window listener covers non-input focus; the search input carries its
+  // own onKeyDown so arrows work while typing too. Modals block both.
   const [highlightedIdx, setHighlightedIdx] = useState(-1)
   useEffect(() => { setHighlightedIdx(-1) }, [search, filter])
+  const modalOpen = showAdd || editItem || showAdjust || showIssueModal || showReturnModal || showMovements || deleteTarget || showZeroConfirm || showOpening
+  const navSearchKey = (e) => {
+    if (modalOpen) return
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filteredItems.length - 1)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
+    else if (e.key === 'Enter') {
+      const idx = highlightedIdx < 0 ? 0 : highlightedIdx
+      if (filteredItems[idx]) { e.preventDefault(); openEdit(filteredItems[idx]) }
+    }
+  }
   useEffect(() => {
     const onKey = (e) => {
       const tag = (e.target?.tagName || '').toLowerCase()
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
-      if (showAdd || editItem || showAdjust || showIssueModal || showReturnModal || showMovements || deleteTarget || showZeroConfirm || showOpening) return
+      if (modalOpen) return
       if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filteredItems.length - 1)) }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
       else if (e.key === 'Enter' && highlightedIdx >= 0 && filteredItems[highlightedIdx]) { e.preventDefault(); openEdit(filteredItems[highlightedIdx]) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [filteredItems, highlightedIdx, showAdd, editItem, showAdjust, showIssueModal, showReturnModal, showMovements, deleteTarget, showZeroConfirm, showOpening])
+  }, [filteredItems, highlightedIdx, modalOpen])
+
+  // Keep the highlighted row on screen
+  useEffect(() => {
+    if (highlightedIdx < 0) return
+    document.querySelector(`[data-row-idx="${highlightedIdx}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [highlightedIdx])
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-slate-100">
@@ -551,7 +568,8 @@ export function BarStock() {
               <input
                 value={search}
                 onChange={e => setSearch(e.target.value)}
-                placeholder="Search brand or category…"
+                onKeyDown={navSearchKey}
+                placeholder="Search brand or category… (↑↓ Enter)"
                 className="pl-9 pr-3 py-2 text-sm border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 w-64"
               />
             </div>
@@ -603,7 +621,7 @@ export function BarStock() {
             </thead>
             <tbody className="divide-y divide-gray-100">
               {filteredItems.map((item, idx) => (
-                <tr key={item.id} className={`transition-colors group ${
+                <tr key={item.id} data-row-idx={idx} className={`transition-colors group ${
                   idx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/60' :
                   item.store_stock < 0 || item.counter_stock < 0
                     ? 'bg-red-50/70 hover:bg-red-50'

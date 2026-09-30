@@ -186,20 +186,38 @@ export function KitchenStock() {
   })
 
   // Arrow-key nav — ↑/↓ move the highlighted row, Enter opens edit.
+  // The window listener covers non-input focus; the search input carries its
+  // own onKeyDown so arrows work while typing too. Modals block both.
   const [highlightedIdx, setHighlightedIdx] = useState(-1)
   useEffect(() => { setHighlightedIdx(-1) }, [search, filter])
+  const modalOpen = showAdd || editItem || showAdjust || deleteTarget || showZeroConfirm || showOpening
+  const navSearchKey = (e) => {
+    if (modalOpen) return
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filteredItems.length - 1)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
+    else if (e.key === 'Enter') {
+      const idx = highlightedIdx < 0 ? 0 : highlightedIdx
+      if (filteredItems[idx]) { e.preventDefault(); openEdit(filteredItems[idx]) }
+    }
+  }
   useEffect(() => {
     const onKey = (e) => {
       const tag = (e.target?.tagName || '').toLowerCase()
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
-      if (showAdd || editItem || showAdjust || deleteTarget || showZeroConfirm || showOpening) return
+      if (modalOpen) return
       if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filteredItems.length - 1)) }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
       else if (e.key === 'Enter' && highlightedIdx >= 0 && filteredItems[highlightedIdx]) { e.preventDefault(); openEdit(filteredItems[highlightedIdx]) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [filteredItems, highlightedIdx, showAdd, editItem, showAdjust, deleteTarget, showZeroConfirm, showOpening])
+  }, [filteredItems, highlightedIdx, modalOpen])
+
+  // Keep the highlighted row on screen
+  useEffect(() => {
+    if (highlightedIdx < 0) return
+    document.querySelector(`[data-row-idx="${highlightedIdx}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [highlightedIdx])
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -247,7 +265,8 @@ export function KitchenStock() {
           <input
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="Search item or category…"
+            onKeyDown={navSearchKey}
+            placeholder="Search item or category… (↑↓ Enter)"
             className="pl-8 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:border-emerald-400 w-52"
           />
         </div>
@@ -284,7 +303,7 @@ export function KitchenStock() {
             </thead>
             <tbody className="divide-y divide-gray-50">
               {filteredItems.map((item, idx) => (
-                <tr key={item.id} className={`transition-colors group ${idx === highlightedIdx ? 'ring-2 ring-inset ring-emerald-400 bg-emerald-50/60' : 'hover:bg-gray-50'}`}>
+                <tr key={item.id} data-row-idx={idx} className={`transition-colors group ${idx === highlightedIdx ? 'ring-2 ring-inset ring-emerald-400 bg-emerald-50/60' : 'hover:bg-gray-50'}`}>
                   <td className="px-5 py-3.5">
                     <div className="flex items-center gap-2">
                       <div className={`w-2 h-2 rounded-full flex-shrink-0 ${item.current_stock <= item.min_stock_level ? 'bg-red-500' : item.current_stock <= item.min_stock_level * 1.5 ? 'bg-orange-400' : 'bg-emerald-500'}`} />

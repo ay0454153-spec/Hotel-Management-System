@@ -78,6 +78,34 @@ export function Recipes() {
     })
   }, [items, side, status, search])
 
+  // Arrow-key nav — ↑/↓ highlight a row, Enter opens the recipe editor.
+  const [highlightedIdx, setHighlightedIdx] = useState(-1)
+  useEffect(() => { setHighlightedIdx(-1) }, [search, side, status])
+  const modalOpen = editItem || barEdit || deleteTarget
+  const navKey = (e) => {
+    if (modalOpen) return
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filtered.length - 1)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
+    else if (e.key === 'Enter') {
+      const idx = highlightedIdx < 0 ? 0 : highlightedIdx
+      if (filtered[idx]) { e.preventDefault(); openEdit(filtered[idx]) }
+    }
+  }
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
+      if (modalOpen) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter') navKey(e)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [filtered, highlightedIdx, modalOpen])
+  useEffect(() => {
+    if (highlightedIdx < 0) return
+    document.querySelector(`[data-row-idx="${highlightedIdx}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [highlightedIdx])
+
   // ---- Kitchen recipe editor ----
   const openEdit = (item) => {
     setEditItem(item)
@@ -200,7 +228,8 @@ export function Recipes() {
           <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             value={search} onChange={e => setSearch(e.target.value)}
-            placeholder="Search item, category or raw material…"
+            onKeyDown={navKey}
+            placeholder="Search item, category or raw material… (↑↓ Enter)"
             className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:border-amber-500 outline-none"
           />
         </div>
@@ -244,11 +273,11 @@ export function Recipes() {
                   {items.length === 0 ? 'No menu items' : 'Nothing matches the current filters'}
                 </td></tr>
               )}
-              {!loading && filtered.map(m => {
+              {!loading && filtered.map((m, nIdx) => {
                 const open = !!expanded[m.id]
                 const shown = open ? m.ingredients : m.ingredients.slice(0, 3)
                 return (
-                  <tr key={m.id} className={`hover:bg-gray-50 ${m.is_available === 0 ? 'opacity-50' : ''}`}>
+                  <tr key={m.id} data-row-idx={nIdx} className={`transition-colors ${nIdx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/60' : 'hover:bg-gray-50'} ${m.is_available === 0 ? 'opacity-50' : ''}`}>
                     <td className="px-4 py-2.5">
                       <div className="font-semibold text-gray-900">{m.name}</div>
                       {m.short_code && <div className="text-[10px] text-gray-400 font-mono">{m.short_code}</div>}

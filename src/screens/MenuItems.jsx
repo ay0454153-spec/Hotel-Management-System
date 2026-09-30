@@ -226,6 +226,44 @@ export function MenuItems() {
       ])
   }, [filtered, typeFilter, search])
 
+  // Arrow-key nav — ↑/↓ move the highlighted item row (headers skipped),
+  // Enter opens edit. Works both while typing in search (input onKeyDown)
+  // and after focus leaves it (window listener). Modals block both.
+  const [highlightedIdx, setHighlightedIdx] = useState(-1)
+  useEffect(() => { setHighlightedIdx(-1) }, [search, typeFilter, activeCat])
+  const navItems = useMemo(() => displayRows.filter(r => r.item).map(r => r.item), [displayRows])
+  const navIdxById = useMemo(() => {
+    const m = new Map()
+    navItems.forEach((it, i) => m.set(it.id, i))
+    return m
+  }, [navItems])
+  const modalOpen = showAdd || editItem || deleteTarget || showCatModal || editCat
+  const navKey = (e) => {
+    if (modalOpen) return
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, navItems.length - 1)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
+    else if (e.key === 'Enter') {
+      const idx = highlightedIdx < 0 ? 0 : highlightedIdx
+      if (navItems[idx]) { e.preventDefault(); openEdit(navItems[idx]) }
+    }
+  }
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
+      if (modalOpen) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter') navKey(e)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [navItems, highlightedIdx, modalOpen])
+
+  // Keep the highlighted row on screen
+  useEffect(() => {
+    if (highlightedIdx < 0) return
+    document.querySelector(`[data-row-idx="${highlightedIdx}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [highlightedIdx])
+
   const handleRecalculate = async () => {
     if (!form.inventory_item_id || !form.peg_size_ml) {
       toast.error('Please select an inventory item and peg size first')
@@ -448,9 +486,10 @@ export function MenuItems() {
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
               <input
                 className="w-full pl-8 pr-3 py-2 text-sm bg-gray-50 border border-gray-200 rounded-lg focus:border-amber-500 outline-none"
-                placeholder={t('menu.searchItems')}
+                placeholder={t('menu.searchItems') + ' (↑↓ Enter)'}
                 value={search}
                 onChange={e => setSearch(e.target.value)}
+                onKeyDown={navKey}
               />
             </div>
             {/* Bar / Kitchen filter — same split as the stock screens. */}
@@ -513,8 +552,9 @@ export function MenuItems() {
                       )
                     }
                     const item = row.item
+                    const nIdx = navIdxById.get(item.id)
                     return (
-                    <tr key={item.id} className="hover:bg-gray-50 transition-colors group">
+                    <tr key={item.id} data-row-idx={nIdx} className={`transition-colors group ${nIdx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/60' : 'hover:bg-gray-50'}`}>
                       <td className="px-5 py-3.5">
                         <div className="flex items-center gap-2">
                           <span className="text-base">{item.category_icon || '🍽️'}</span>

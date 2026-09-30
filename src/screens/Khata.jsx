@@ -147,6 +147,34 @@ export function Khata() {
     })
   }, [rows, selectedGroup, search])
 
+  // Arrow-key nav — ↑/↓ highlight a customer row, Enter opens the detail panel.
+  const [highlightedIdx, setHighlightedIdx] = useState(-1)
+  useEffect(() => { setHighlightedIdx(-1) }, [search, selectedGroup])
+  const modalOpen = detailCustomer || customerModal.open || groupManagerOpen || reminderCustomer
+  const navKey = (e) => {
+    if (modalOpen) return
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filteredRows.length - 1)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
+    else if (e.key === 'Enter') {
+      const idx = highlightedIdx < 0 ? 0 : highlightedIdx
+      if (filteredRows[idx]) { e.preventDefault(); openDetail(filteredRows[idx]) }
+    }
+  }
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
+      if (modalOpen) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter') navKey(e)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [filteredRows, highlightedIdx, modalOpen])
+  useEffect(() => {
+    if (highlightedIdx < 0) return
+    document.querySelector(`[data-row-idx="${highlightedIdx}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [highlightedIdx])
+
   // ---- KPIs ----
   const customersWithDue = useMemo(() => rows.filter(r => Number(r.total_amount) > 0).length, [rows])
   const selectedGroupObj = selectedGroup === 'all' ? null : groups.find(g => g.id === selectedGroup)
@@ -334,7 +362,8 @@ export function Khata() {
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               type="text" value={search} onChange={e => setSearch(e.target.value)}
-              placeholder="Search customer / phone / group..."
+              onKeyDown={navKey}
+              placeholder="Search customer / phone / group... (↑↓ Enter)"
               className="w-full pl-9 pr-8 py-2 text-sm rounded-lg border border-gray-200 bg-white outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-100"
             />
             {search && (
@@ -384,6 +413,7 @@ export function Khata() {
         ) : (
           <KhataCustomerTable
             rows={filteredRows}
+            highlightedIdx={highlightedIdx}
             currency={currency}
             canManage={canManage}
             onView={openDetail}

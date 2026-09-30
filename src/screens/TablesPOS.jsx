@@ -781,10 +781,14 @@ export function TablesPOS() {
         return
       }
 
-      // While typing in a field, only F2 (refocus search) is allowed through
+      // While typing in a field, only F2 (refocus search) is allowed through —
+      // EXCEPT in the menu search box, where arrows move the grid highlight
+      // and Enter adds the highlighted/first result.
       if (typing) {
-        if (e.key === 'F2') { e.preventDefault(); searchInputRef.current?.focus(); searchInputRef.current?.select?.() }
-        return
+        if (e.key === 'F2') { e.preventDefault(); searchInputRef.current?.focus(); searchInputRef.current?.select?.(); return }
+        const navInSearch = e.target === searchInputRef.current &&
+          (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Enter')
+        if (!navInSearch) return
       }
 
       switch (e.key) {
@@ -801,9 +805,13 @@ export function TablesPOS() {
         case 'ArrowLeft':
           e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)); break
         case 'Enter': {
-          // Add highlighted item — skip if a barcode scan is mid-buffer
-          const item = s.displayedItems[s.highlightedIdx]
-          if (s.highlightedIdx >= 0 && item && barcodeBufferRef.current.length === 0) {
+          // Add highlighted item — skip if a barcode scan is mid-buffer.
+          // Inside the search box, Enter with no highlight targets result 0.
+          const idx = s.highlightedIdx < 0
+            ? (e.target === searchInputRef.current ? 0 : -1)
+            : s.highlightedIdx
+          const item = idx >= 0 ? s.displayedItems[idx] : null
+          if (item && barcodeBufferRef.current.length === 0) {
             e.preventDefault(); s.handleAddToCart(item)
           }
           break

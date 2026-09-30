@@ -51,7 +51,7 @@ function RowMenu({ items }) {
 
 // Compact accounts-style customer table. `rows` are merged customer+khata
 // records; legacy unlinked khata entries arrive with `legacy: true`.
-export function KhataCustomerTable({ rows, currency, onView, onCollect, onEdit, onPdf, onWhatsApp, onSms, onReminder, canManage }) {
+export function KhataCustomerTable({ rows, currency, onView, onCollect, onEdit, onPdf, onWhatsApp, onSms, onReminder, canManage, highlightedIdx }) {
   const fmt = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`
 
   return (
@@ -70,14 +70,15 @@ export function KhataCustomerTable({ rows, currency, onView, onCollect, onEdit, 
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
-            {rows.map(r => {
+            {rows.map((r, rIdx) => {
               const lastActivity = safeDate(r.oldest_bill)
               const hasDue = Number(r.total_amount) > 0
               return (
                 <tr
                   key={r.legacy ? `legacy-${r.customer}` : `cust-${r.id}`}
+                  data-row-idx={rIdx}
                   onClick={() => onView(r)}
-                  className="hover:bg-amber-50/40 cursor-pointer transition-colors"
+                  className={`cursor-pointer transition-colors ${rIdx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/70' : 'hover:bg-amber-50/40'}`}
                 >
                   <td className="px-4 py-2.5">
                     <div className="flex items-center gap-2">

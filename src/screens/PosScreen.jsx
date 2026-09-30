@@ -714,10 +714,14 @@ export function PosScreen() {
         return
       }
 
-      // While typing in a field, only F2 (refocus search) is allowed through
+      // While typing in a field, only F2 (refocus search) is allowed through —
+      // EXCEPT in the menu search box, where arrows move the grid highlight
+      // and Enter adds the highlighted/first result.
       if (typing) {
-        if (e.key === 'F2') { e.preventDefault(); searchInputRef.current?.focus(); searchInputRef.current?.select?.() }
-        return
+        if (e.key === 'F2') { e.preventDefault(); searchInputRef.current?.focus(); searchInputRef.current?.select?.(); return }
+        const navInSearch = e.target === searchInputRef.current &&
+          (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Enter')
+        if (!navInSearch) return
       }
 
       switch (e.key) {
@@ -748,20 +752,24 @@ export function PosScreen() {
           e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)); break
         case 'Enter': {
           // Add highlighted item / open highlighted brand — skip if a
-          // barcode scan is mid-buffer.
-          if (s.highlightedIdx < 0 || barcodeBufferRef.current.length > 0) break
+          // barcode scan is mid-buffer. Inside the search box, Enter with
+          // no highlight targets the first result.
+          const idx = s.highlightedIdx < 0
+            ? (e.target === searchInputRef.current ? 0 : -1)
+            : s.highlightedIdx
+          if (idx < 0 || barcodeBufferRef.current.length > 0) break
           if (s.brandGroups) {
             e.preventDefault()
-            if (s.highlightedIdx < s.brandGroups.length) {
-              const g = s.brandGroups[s.highlightedIdx]
+            if (idx < s.brandGroups.length) {
+              const g = s.brandGroups[idx]
               if (g.items.length === 1) s.handleAddToCart(g.items[0])
               else s.setVariationModal({ brandName: g.label, items: g.items, bottles: g.bottles })
             } else {
-              const item = s.flatItems[s.highlightedIdx - s.brandGroups.length]
+              const item = s.flatItems[idx - s.brandGroups.length]
               if (item) s.handleAddToCart(item)
             }
           } else {
-            const item = s.displayedItems[s.highlightedIdx]
+            const item = s.displayedItems[idx]
             if (item) { e.preventDefault(); s.handleAddToCart(item) }
           }
           break

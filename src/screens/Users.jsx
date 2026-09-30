@@ -79,6 +79,40 @@ export function Users() {
 
   const openEdit = (user) => { setEditUser(user); setForm({ name: user.name, email: user.email, password: '', role: user.role }); setShowAdd(true) }
 
+  // Arrow-key nav — ↑/↓ move the highlighted card, Enter opens edit.
+  // Works while typing in search (input onKeyDown) and after (window listener).
+  const filteredUsers = users.filter(u => {
+    const q = search.trim().toLowerCase()
+    if (!q) return true
+    return `${u.name||''} ${u.email||''} ${u.role||''}`.toLowerCase().includes(q)
+  })
+  const [highlightedIdx, setHighlightedIdx] = useState(-1)
+  useEffect(() => { setHighlightedIdx(-1) }, [search])
+  const modalOpen = showAdd || editUser || showPwd || showPin
+  const navKey = (e) => {
+    if (modalOpen) return
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filteredUsers.length - 1)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
+    else if (e.key === 'Enter') {
+      const idx = highlightedIdx < 0 ? 0 : highlightedIdx
+      if (filteredUsers[idx]) { e.preventDefault(); openEdit(filteredUsers[idx]) }
+    }
+  }
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
+      if (modalOpen) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter') navKey(e)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [filteredUsers, highlightedIdx, modalOpen])
+  useEffect(() => {
+    if (highlightedIdx < 0) return
+    document.querySelector(`[data-row-idx="${highlightedIdx}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [highlightedIdx])
+
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <TopBar title={t('users.title')} subtitle={t('users.subtitle')}
@@ -90,7 +124,8 @@ export function Users() {
           <input
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="Search name, email or role…"
+            onKeyDown={navKey}
+            placeholder="Search name, email or role… (↑↓ Enter)"
             className="w-full pl-8 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400"
           />
         </div>
@@ -102,12 +137,8 @@ export function Users() {
           <EmptyState icon={UsersIcon} title={t('users.noUsers')} description={t('users.noUsersDesc')} action={() => setShowAdd(true)} actionLabel={t('users.addFirstUser')} actionIcon={Plus} />
         ) : (
           <div className="grid grid-cols-1 gap-3 max-w-3xl">
-            {users.filter(u => {
-              const q = search.trim().toLowerCase()
-              if (!q) return true
-              return `${u.name||''} ${u.email||''} ${u.role||''}`.toLowerCase().includes(q)
-            }).map(user => (
-              <div key={user.id} className={`bg-white border border-gray-200 rounded-xl p-4 flex items-center gap-4 ${!user.is_active ? 'opacity-60' : ''}`}>
+            {filteredUsers.map((user, nIdx) => (
+              <div key={user.id} data-row-idx={nIdx} className={`bg-white border rounded-xl p-4 flex items-center gap-4 ${!user.is_active ? 'opacity-60' : ''} ${nIdx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/60 border-amber-300' : 'border-gray-200'}`}>
                 <div className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white flex-shrink-0 ${
                   user.role==='owner'?'bg-purple-500':user.role==='manager'?'bg-blue-500':user.role==='cashier'?'bg-amber-500':user.role==='kitchen'?'bg-orange-500':'bg-emerald-500'
                 }`}>{user.name?.slice(0,2).toUpperCase()}</div>

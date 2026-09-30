@@ -254,6 +254,40 @@ export function ServiceBoard() {
   }, [filteredHistory])
   const multiDay = dateFrom !== dateTo
 
+  // Arrow-key nav on the History tab — ↑/↓ highlight a bill row,
+  // Enter opens its details. Only active on history; KOT/bar cards are
+  // button-driven workflows, not lists.
+  const [highlightedIdx, setHighlightedIdx] = useState(-1)
+  useEffect(() => { setHighlightedIdx(-1) }, [search, kindFilter, payFilter, dateFrom, dateTo, tab])
+  const navIdxById = useMemo(() => {
+    const m = new Map()
+    filteredHistory.forEach((b, i) => m.set(b.id, i))
+    return m
+  }, [filteredHistory])
+  const navKey = (e) => {
+    if (tab !== 'history' || viewBill) return
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filteredHistory.length - 1)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
+    else if (e.key === 'Enter') {
+      const idx = highlightedIdx < 0 ? 0 : highlightedIdx
+      const bill = filteredHistory[idx]
+      if (bill) { e.preventDefault(); openBillDetails(bill.id) }
+    }
+  }
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter') navKey(e)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [filteredHistory, highlightedIdx, viewBill, tab])
+  useEffect(() => {
+    if (highlightedIdx < 0) return
+    document.querySelector(`[data-row-idx="${highlightedIdx}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [highlightedIdx])
+
   // Unified export doc — mirrors the filtered history list exactly.
   const historyDoc = reportDoc({
     title: 'Kitchen & Bar History',
@@ -402,7 +436,8 @@ export function ServiceBoard() {
               type="text"
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder="Search bill # / table / customer"
+              onKeyDown={navKey}
+              placeholder="Search bill # / table / customer (↑↓ Enter)"
               className="px-2.5 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:border-amber-400 min-w-[180px]"
             />
           </div>
@@ -503,11 +538,13 @@ export function ServiceBoard() {
                       {bills.map(bill => {
                         const items = bill.items || []
                         const first = items[0]
+                        const nIdx = navIdxById.get(bill.id)
                         return (
                           <tr key={bill.id}
+                            data-row-idx={nIdx}
                             onClick={() => openBillDetails(bill.id)}
                             title="Click to view bill"
-                            className={`border-b border-gray-100 cursor-pointer transition-colors hover:bg-amber-50/60 ${bill.khata_status === 'pending' ? 'bg-red-50/50 hover:bg-red-50' : ''}`}
+                            className={`border-b border-gray-100 cursor-pointer transition-colors ${nIdx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/70' : bill.khata_status === 'pending' ? 'bg-red-50/50 hover:bg-red-50' : 'hover:bg-amber-50/60'}`}
                           >
                             <td className={`px-4 py-2.5 text-xs font-semibold text-gray-500 tabular-nums border-l-4 ${bill.khata_status === 'pending' ? 'border-red-400' : 'border-transparent'}`}>
                               {bill.paid_at ? String(bill.paid_at).slice(11, 16) : '—'}

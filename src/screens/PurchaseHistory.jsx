@@ -93,6 +93,34 @@ export function PurchaseHistory() {
 
   const openEdit = (p) => navigate('/purchases', { state: { editId: p.id } })
 
+  // Arrow-key nav — ↑/↓ highlight a bill row, Enter opens the view modal.
+  const [highlightedIdx, setHighlightedIdx] = useState(-1)
+  useEffect(() => { setHighlightedIdx(-1) }, [search, statusFilter, supplierFilter, dateFrom, dateTo])
+  const modalOpen = viewing || tpEdit || confirm
+  const navKey = (e) => {
+    if (modalOpen) return
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filtered.length - 1)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
+    else if (e.key === 'Enter') {
+      const idx = highlightedIdx < 0 ? 0 : highlightedIdx
+      if (filtered[idx]) { e.preventDefault(); openView(filtered[idx]) }
+    }
+  }
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
+      if (modalOpen) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter') navKey(e)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [filtered, highlightedIdx, modalOpen])
+  useEffect(() => {
+    if (highlightedIdx < 0) return
+    document.querySelector(`[data-row-idx="${highlightedIdx}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [highlightedIdx])
+
   const doStatus = async (id, status, successMsg) => {
     setActionLoading(true)
     const r = await window.api.purchases.updateStatus(id, status, user?.id)
@@ -243,8 +271,8 @@ export function PurchaseHistory() {
           <div className="rounded-xl border border-gray-200 bg-white px-4 py-3 flex flex-wrap items-center gap-2">
             <div className="relative w-56">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
-              <input value={search} onChange={e => setSearch(e.target.value)}
-                placeholder="Invoice, TP or supplier…"
+              <input value={search} onChange={e => setSearch(e.target.value)} onKeyDown={navKey}
+                placeholder="Invoice, TP or supplier… (↑↓ Enter)"
                 className="w-full pl-8 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400" />
             </div>
             <div className="flex items-center gap-1">
@@ -337,11 +365,11 @@ export function PurchaseHistory() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {filtered.map(p => {
+                  {filtered.map((p, nIdx) => {
                     const paid = Number(p.paid_amount) || 0
                     const bal = (Number(p.total_amount) || 0) - paid
                     return (
-                      <tr key={p.id} onClick={() => openView(p)} className="hover:bg-amber-50/40 cursor-pointer group">
+                      <tr key={p.id} data-row-idx={nIdx} onClick={() => openView(p)} className={`cursor-pointer group ${nIdx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/70' : 'hover:bg-amber-50/40'}`}>
                         <td className="px-3 py-2.5">
                           <div className="flex items-center gap-1.5">
                             <span className="text-[12.5px] font-bold text-gray-900 font-mono">{p.invoice_number || `PO-${String(p.id).padStart(4, '0')}`}</span>
