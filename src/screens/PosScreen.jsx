@@ -1375,7 +1375,7 @@ export function PosScreen() {
     // rest of the brand's SKUs async — no popup lag on right-click.
     const bottles = (group.bottles || []).map(b => ({ id: b.id, name: b.name, sizeMl: b.sizeMl, items: b.items }))
     const largest = bottles.slice().sort((a, b) => (b.sizeMl || 0) - (a.sizeMl || 0))[0]
-    setAddPegModal({ group, x, y })
+    setAddPegModal({ group, x, y, bottles })
     setAddPegBottleId(largest?.id ?? null)
     setAddPegMl('')
     setAddPegPrice('')
@@ -1389,14 +1389,14 @@ export function PosScreen() {
       const bKey = cleanN(group.label)
       setAddPegModal(prev => {
         if (!prev || prev.group !== group) return prev
-        const have = new Set(prev.bottles.map(b => b.id))
+        const have = new Set((prev.bottles || []).map(b => b.id))
         const extra = inv.filter(i => {
           const n = cleanN(i.name)
           return bKey && n && !have.has(i.id) &&
             (n === bKey || n.startsWith(bKey) || bKey.startsWith(n) || n.includes(bKey))
         }).map(i => ({ id: i.id, name: i.display_name || i.name, sizeMl: Number(i.bottle_size_ml) || 0, items: [] }))
         if (!extra.length) return prev
-        return { ...prev, bottles: [...prev.bottles, ...extra].sort((a, b) => (b.sizeMl || 0) - (a.sizeMl || 0)) }
+        return { ...prev, bottles: [...(prev.bottles || []), ...extra].sort((a, b) => (b.sizeMl || 0) - (a.sizeMl || 0)) }
       })
     }).catch(() => {})
   }
@@ -2812,7 +2812,7 @@ export function PosScreen() {
                 onChange={e => setAddPegBottleId(Number(e.target.value))}
                 className="w-full mb-2 px-2 py-1.5 text-xs font-semibold border border-gray-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-amber-400"
               >
-                {addPegModal.group.bottles.map(b => (
+                {(addPegModal.group.bottles || []).map(b => (
                   <option key={b.id} value={b.id}>{b.name}{b.sizeMl ? ` ${b.sizeMl}ml` : ''}</option>
                 ))}
               </select>
