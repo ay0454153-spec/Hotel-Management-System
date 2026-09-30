@@ -24,6 +24,17 @@ function registerRecipeHandlers() {
     }
   });
 
+  ipcMain.handle('recipes:setExempt', (_, menuItemId, exempt) => {
+    const db = getDb();
+    try {
+      const r = new RecipeService(db).setRecipeExempt(menuItemId, !!exempt);
+      saveDb();
+      return r;
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
   ipcMain.handle('recipes:delete', (_, recipeId) => {
     const db = getDb();
     try {

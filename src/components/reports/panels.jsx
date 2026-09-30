@@ -875,3 +875,113 @@ export function DiscountPanel({ onBack }) {
     </ReportShell>
   )
 }
+
+// ---------- Expense Register ----------
+// Money-out report: date range → category-wise totals + every entry.
+// Void rows are dropped entirely (they never moved money).
+export function ExpensesPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const [range, setRange] = useState(defaultRange())
+  const { data, loading, error } = useReport(() => window.api.expenses.getAll(), [])
+
+  const rows = useMemo(() => (Array.isArray(data) ? data : [])
+    .filter(e => e.status !== 'void')
+    .filter(e => (!range.start || e.expense_date >= range.start) && (!range.end || e.expense_date <= range.end))
+    .sort((a, b) => String(b.expense_date || '').localeCompare(String(a.expense_date || '')) || b.id - a.id),
+  [data, range])
+
+  const total = rows.reduce((s, e) => s + (Number(e.amount) || 0), 0)
+
+  const byCategory = useMemo(() => {
+    const m = new Map()
+    for (const e of rows) {
+      const k = e.category_name || 'Uncategorised'
+      m.set(k, (m.get(k) || 0) + (Number(e.amount) || 0))
+    }
+    return [...m.entries()].sort((a, b) => b[1] - a[1])
+  }, [rows])
+
+  const doc = reportDocMulti({
+    title: 'Expense Register',
+    subtitle: `Category summary + entries — ${range.start} to ${range.end}`,
+    meta: [['Period', `${range.start} to ${range.end}`], ['Entries', rows.length], ['Total', fmtC(total, currency)]],
+    landscape: true,
+    tables: [
+      {
+        head: [{ label: 'Category' }, { label: 'Total', right: true }, { label: 'Share', right: true }],
+        rows: byCategory.map(([name, amt]) => [name, fmtC(amt, currency), total ? `${(amt / total * 100).toFixed(1)}%` : '—']),
+        foot: [['Grand Total', fmtC(total, currency), '']],
+      },
+      {
+        head: [
+          { label: 'EXP #' }, { label: 'Date' }, { label: 'Category' }, { label: 'Payee' },
+          { label: 'Bill Ref' }, { label: 'Method' }, { label: 'Status' }, { label: 'Amount', right: true },
+        ],
+        rows: rows.map(e => [
+          e.expense_number, fmtDate(e.expense_date), e.category_name || '—',
+          e.payee || e.supplier_name || '—', e.bill_ref || '—',
+          (e.payment_method || '').toUpperCase(), e.status, fmtC(e.amount, currency),
+        ]),
+        foot: [['Grand Total', '', '', '', '', '', '', fmtC(total, currency)]],
+      },
+    ],
+  })
+
+  return (
+    <ReportShell title="Expense Register" description="Every rupee out — category split + per-entry list. Void entries excluded."
+      onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
+      stats={[
+        { label: 'Entries', value: rows.length },
+        { label: 'Total Spent', value: fmtC(total, currency) },
+        { label: 'Top Category', value: byCategory[0]?.[0] || '—' },
+      ]}
+      emptyText="No expenses in this period"
+      doc={doc} dateTag={`${range.start}_${range.end}`}>
+
+      {/* Category summary */}
+      <div className="mb-5">
+        <div className="text-xs font-extrabold text-gray-500 uppercase tracking-wider mb-2">Category-wise</div>
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2">
+          {byCategory.map(([name, amt]) => (
+            <div key={name} className="border border-rose-200 bg-rose-50/60 rounded-lg px-3 py-2">
+              <div className="text-[10px] font-bold text-rose-600 uppercase tracking-wide truncate">{name}</div>
+              <div className="flex items-baseline justify-between">
+                <span className="text-sm font-extrabold text-gray-900 tabular-nums">{fmtC(amt, currency)}</span>
+                <span className="text-[10px] font-bold text-gray-400">{total ? `${(amt / total * 100).toFixed(0)}%` : ''}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <ReportTable
+        head={[
+          { label: 'EXP #' }, { label: 'Date' }, { label: 'Category' }, { label: 'Payee' },
+          { label: 'Bill Ref' }, { label: 'Method' }, { label: 'Status' }, { label: 'Amount', right: true },
+        ]}
+        footer={
+          <tfoot>
+            <tr className="border-t-2 border-gray-200">
+              <Td bold>Grand Total</Td>
+              <Td /><Td /><Td /><Td /><Td /><Td />
+              <Td right bold>{fmtC(total, currency)}</Td>
+            </tr>
+          </tfoot>
+        }>
+        {rows.map(e => (
+          <tr key={e.id} className="border-b border-gray-100 last:border-0">
+            <Td><span className="font-mono text-[11px] font-bold text-rose-700">{e.expense_number}</span></Td>
+            <Td>{fmtDate(e.expense_date)}</Td>
+            <Td>{e.category_name || '—'}</Td>
+            <Td>{e.payee || e.supplier_name || '—'}</Td>
+            <Td>{e.bill_ref || '—'}</Td>
+            <Td>{(e.payment_method || '').toUpperCase()}</Td>
+            <Td>{e.status}</Td>
+            <Td right bold>{fmtC(e.amount, currency)}</Td>
+          </tr>
+        ))}
+      </ReportTable>
+    </ReportShell>
+  )
+}

@@ -382,19 +382,20 @@ export function MenuBrowser({
               key={`brands-${activeCat}`}
               data-menu-grid
               className="menu-grid-fade"
-              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(122px, 1fr))', gap: '6px', gridAutoRows: 'min-content' }}
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(152px, 1fr))', gap: '6px', gridAutoRows: 'min-content' }}
             >
               {brandGroups.map((g, idx) => {
                 const highlighted = idx === highlightedIdx
-                const meta = LIQUOR_FAMILY_META[g.family] || LIQUOR_FAMILY_META.Other
                 // Chip label: pegs = plain ml; bottles = SKU size; SEAL/PK
-                // variants get their suffix prefixed so 90peg vs 90seal
-                // never collide.
+                // and beer strength (M/ST) variants get a prefix so folded
+                // Mild vs Strong chips never collide on one tile.
                 const chipLabel = (item) => {
-                  const n = String(item.name || '').toLowerCase()
+                  const n = `${item.name || ''} ${item.bottle_name || ''}`.toLowerCase()
                   const pre = /\bsealed?\b/.test(n) ? 'S'
                     : /\bpk\b/.test(n) ? 'PK'
-                    : /\bparcel\b/.test(n) ? 'P' : ''
+                    : /\bparcel\b/.test(n) ? 'P'
+                    : /\b(strong|magnum)\b/.test(n) ? 'ST'
+                    : /\bmild\b/.test(n) ? 'M' : ''
                   const ml = item.peg_size_ml
                     || (item.bottle_size_ml && !item.peg_size_ml ? item.bottle_size_ml : null)
                     || null
@@ -416,17 +417,17 @@ export function MenuBrowser({
                 }
                 const pegChips = makeChips(
                   g.items.filter(i => i.peg_size_ml)
-                    .sort((a, b) => a.peg_size_ml - b.peg_size_ml)
+                    .sort((a, b) => chipLabel(a).localeCompare(chipLabel(b)) || (a.peg_size_ml - b.peg_size_ml))
                 )
                 const bottleChips = makeChips(
                   g.items.filter(i => !i.peg_size_ml)
                     .sort((a, b) => (a.bottle_size_ml || 9999) - (b.bottle_size_ml || 9999))
                 )
                 const allOut = g.items.every(i => preparableMap[i.id] === 0)
-                // Thick chip: pegs = solid family color, bottles = dark
-                // slate (distinct from pours). Stock never blocks — a 0
-                // chip just renders pale. Only a missing price blocks.
-                const chip = (item, kind) => {
+                // Thick chip: one dark slate for every sellable row —
+                // family color is noise at this density. Functional color
+                // only: emerald = in cart, grays = out / no price.
+                const chip = (item) => {
                   const noPrice = !item.price || Number(item.price) <= 0
                   const out = preparableMap[item.id] === 0
                   const qty = localCart.find(c => c.menu_item_id === item.id)?.quantity || 0
@@ -436,21 +437,22 @@ export function MenuBrowser({
                       ? 'bg-gray-200 text-gray-400 hover:bg-gray-300'
                       : qty > 0
                         ? 'bg-emerald-500 text-white hover:bg-emerald-600'
-                        : kind === 'peg'
-                          ? meta.solid
-                          : 'bg-slate-700 hover:bg-slate-800 text-white'
+                        : 'bg-slate-700 hover:bg-slate-800 text-white'
                   return (
                     <button
                       key={item.id}
                       onClick={(e) => { e.stopPropagation(); if (!noPrice) onAddToCart(item) }}
                       disabled={noPrice}
                       title={`${item.name} — ${noPrice ? 'no price set' : fmtPrice(item.price, currency)}${out ? ' · 0 stock (sale still allowed)' : ''}`}
-                      className={`flex-1 min-w-0 rounded px-1 py-1 text-center leading-none transition-colors ${skin} ${pulsedItem === item.id ? 'btn-pulse-active' : ''}`}
+                      className={`relative flex-1 min-w-[34px] rounded px-1 py-0.5 text-center leading-none transition-colors ${skin} ${pulsedItem === item.id ? 'btn-pulse-active' : ''}`}
                     >
-                      <div className="text-[11px] font-extrabold truncate">
-                        {chipLabel(item)}{qty > 0 ? ` ×${qty}` : ''}
+                      {qty > 0 && (
+                        <span className="absolute -top-1.5 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-white text-emerald-700 border border-emerald-500 text-[8px] font-extrabold flex items-center justify-center shadow-sm">{qty}</span>
+                      )}
+                      <div className="text-[10px] font-bold truncate">
+                        {chipLabel(item)}
                       </div>
-                      <div className={`text-[9px] font-bold mt-0.5 ${noPrice || out ? 'opacity-60' : 'opacity-90'}`}>
+                      <div className={`text-[8px] font-medium mt-px ${noPrice || out ? 'opacity-60' : 'opacity-75'}`}>
                         {noPrice ? '—' : fmtPrice(item.price, currency).replace(/^[^\d]*/, '')}
                       </div>
                     </button>
@@ -464,24 +466,24 @@ export function MenuBrowser({
                       e.preventDefault()
                       onBrandRightClick?.(g, g.items.length === 1 ? g.items[0] : null, e.clientX, e.clientY)
                     }}
-                    className={`bg-white border rounded-md p-1.5 text-left transition-colors relative flex flex-col border-l-[5px] border-gray-200 ${meta.tile} ${
+                    className={`bg-white border rounded-md p-1.5 text-left transition-colors relative flex flex-col border-gray-200 ${
                       allOut ? 'opacity-60' : ''
                     } ${highlighted ? 'ring-2 ring-amber-500 border-amber-500' : 'hover:border-gray-300'}`}
                   >
                     <div
                       onClick={() => onOpenVariation?.({ brandName: g.label, items: g.items, bottles: g.bottles })}
-                      className="font-bold text-gray-900 leading-tight text-[12px] line-clamp-1 mb-1 cursor-pointer hover:text-gray-600"
+                      className="font-bold text-gray-900 leading-tight text-[12.5px] line-clamp-1 mb-1 pr-1 cursor-pointer hover:text-gray-600"
                       title={`${g.label} — all sizes & stock`}
                     >
                       {g.label}
                     </div>
                     {pegChips.length > 0 && (
-                      <div className={`flex gap-1 ${bottleChips.length ? 'mb-1' : ''}`}>
-                        {pegChips.map(i => chip(i, 'peg'))}
+                      <div className={`flex gap-1 flex-wrap ${bottleChips.length ? 'mb-1' : ''}`}>
+                        {pegChips.map(i => chip(i))}
                       </div>
                     )}
                     {bottleChips.length > 0 && (
-                      <div className="flex gap-1 flex-wrap">{bottleChips.map(i => chip(i, 'bottle'))}</div>
+                      <div className="flex gap-1 flex-wrap">{bottleChips.map(i => chip(i))}</div>
                     )}
                   </div>
                 )

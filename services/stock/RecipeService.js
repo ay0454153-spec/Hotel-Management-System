@@ -13,12 +13,16 @@ const { StockService } = require('./StockService');
 // Weight -> gm, volume -> ml, count -> piece.
 const UNIT_BASE = {
   gm: { base: 'gm', factor: 1 }, g: { base: 'gm', factor: 1 },
-  kg: { base: 'gm', factor: 1000 },
+  gms: { base: 'gm', factor: 1 }, gr: { base: 'gm', factor: 1 },
+  kg: { base: 'gm', factor: 1000 }, kilo: { base: 'gm', factor: 1000 }, kilos: { base: 'gm', factor: 1000 },
   ml: { base: 'ml', factor: 1 },
   l: { base: 'ml', factor: 1000 }, ltr: { base: 'ml', factor: 1000 }, litre: { base: 'ml', factor: 1000 }, liter: { base: 'ml', factor: 1000 },
-  piece: { base: 'piece', factor: 1 }, pc: { base: 'piece', factor: 1 },
+  litres: { base: 'ml', factor: 1000 }, liters: { base: 'ml', factor: 1000 }, lts: { base: 'ml', factor: 1000 },
+  piece: { base: 'piece', factor: 1 }, pieces: { base: 'piece', factor: 1 },
+  pc: { base: 'piece', factor: 1 }, pcs: { base: 'piece', factor: 1 },
   nos: { base: 'piece', factor: 1 }, pic: { base: 'piece', factor: 1 },
   nag: { base: 'piece', factor: 1 }, nags: { base: 'piece', factor: 1 },
+  dozen: { base: 'piece', factor: 12 }, dz: { base: 'piece', factor: 12 },
 };
 
 function unitInfo(unit) {
@@ -79,6 +83,10 @@ class RecipeService extends BaseService {
   }
 
   upsertRecipe(menuItemId, { name = '', source = '', source_item_id = null, ingredients = [] }) {
+    // Saving a real recipe always clears the "no stock tracking" flag.
+    if (ingredients.length) {
+      this._exec('UPDATE menu_items SET recipe_exempt = 0 WHERE id = ?', [menuItemId]);
+    }
     const existing = this._one('SELECT id FROM recipes WHERE menu_item_id = ?', [menuItemId]);
     let recipeId;
     if (existing) {
@@ -108,6 +116,21 @@ class RecipeService extends BaseService {
   deleteRecipe(recipeId) {
     this._exec('DELETE FROM recipe_ingredients WHERE recipe_id = ?', [recipeId]);
     this._exec('DELETE FROM recipes WHERE id = ?', [recipeId]);
+    return { success: true };
+  }
+
+  // Toggle the "no stock tracking" flag. Turning it ON also deactivates any
+  // existing recipe so stale mappings can't silently deduct.
+  setRecipeExempt(menuItemId, exempt) {
+    this._inTransaction(() => {
+      this._exec('UPDATE menu_items SET recipe_exempt = ? WHERE id = ?', [exempt ? 1 : 0, menuItemId]);
+      if (exempt) {
+        this._exec(
+          "UPDATE recipes SET is_active = 0 WHERE menu_item_id = ?",
+          [menuItemId]
+        );
+      }
+    });
     return { success: true };
   }
 
@@ -199,6 +222,7 @@ class RecipeService extends BaseService {
     const items = this._all(
       `SELECT m.id, m.name, m.price, m.is_available, m.category_id, m.description,
               m.barcode, m.short_code, m.inventory_item_id, m.peg_size_ml,
+              m.recipe_exempt,
               c.name AS category, c.item_type,
               r.id AS recipe_id,
               li.name AS linked_item, li.bottle_size_ml, li.unit AS linked_unit,
@@ -233,6 +257,7 @@ class RecipeService extends BaseService {
         inventory_item_id: m.inventory_item_id, peg_size_ml: m.peg_size_ml,
         category: m.category || '—', item_type: m.item_type || 'kitchen',
         recipe_id: m.recipe_id || null,
+        recipe_exempt: Number(m.recipe_exempt) || 0,
         kind: 'none', ingredients: [], ingredient_count: 0,
         preparable: null, cost: null, cost_incomplete: false, unmatched: 0,
       };
@@ -277,6 +302,10 @@ class RecipeService extends BaseService {
           out.preparable = bad ? 0 : (max === Infinity ? 0 : max);
         }
         out.ingredients.forEach(i => delete i._pieceCost);
+      } else if (out.recipe_exempt) {
+        // Flagged "no stock tracking" — packaged goods, ready-serve items.
+        // Excluded from the No-Recipe gap count; still sells fine.
+        out.kind = 'exempt';
       } else if (isBar && m.inventory_item_id && m.linked_item) {
         out.kind = 'bottle';
         const peg = Number(m.peg_size_ml) || 0;

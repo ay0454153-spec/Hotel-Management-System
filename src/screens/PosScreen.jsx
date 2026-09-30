@@ -1405,7 +1405,7 @@ export function PosScreen() {
     if (!Number.isFinite(ml) || ml <= 0) return
     // Auto-pick the smallest bottle that can pour this ml (never a bottle
     // smaller than the peg).
-    const bottles = addPegModal?.group?.bottles || []
+    const bottles = addPegModal?.bottles || addPegModal?.group?.bottles || []
     const fit = bottles.filter(b => !b.sizeMl || b.sizeMl >= ml).sort((a, b) => (a.sizeMl || 0) - (b.sizeMl || 0))[0]
     const bid = fit?.id ?? addPegBottleId
     if (fit && fit.id !== addPegBottleId) setAddPegBottleId(fit.id)
@@ -1422,7 +1422,8 @@ export function PosScreen() {
       toast.error('Enter a valid ml and price')
       return
     }
-    const bottle = group.bottles?.find(b => b.id === addPegBottleId) || group.bottles?.[0]
+    const bottleList = addPegModal?.bottles || group.bottles || []
+    const bottle = bottleList.find(b => b.id === addPegBottleId) || bottleList[0]
     if (bottle?.sizeMl && ml > bottle.sizeMl) {
       toast.error(`${ml}ml can't come from a ${bottle.sizeMl}ml bottle`)
       return
@@ -2806,13 +2807,13 @@ export function PosScreen() {
             <div className="text-[10px] font-extrabold uppercase tracking-wider text-gray-400 truncate mb-2">
               Add peg — {addPegModal.group.label}
             </div>
-            {(addPegModal.group.bottles || []).length > 1 && (
+            {((addPegModal.bottles || addPegModal.group.bottles) || []).length > 1 && (
               <select
                 value={addPegBottleId ?? ''}
                 onChange={e => setAddPegBottleId(Number(e.target.value))}
                 className="w-full mb-2 px-2 py-1.5 text-xs font-semibold border border-gray-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-amber-400"
               >
-                {(addPegModal.group.bottles || []).map(b => (
+                {((addPegModal.bottles || addPegModal.group.bottles) || []).map(b => (
                   <option key={b.id} value={b.id}>{b.name}{b.sizeMl ? ` ${b.sizeMl}ml` : ''}</option>
                 ))}
               </select>

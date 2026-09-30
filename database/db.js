@@ -900,6 +900,117 @@ function runMigrations(db, preUpgradeBackupPath = null) {
           db.run('ALTER TABLE shifts ADD COLUMN cash_carried REAL DEFAULT 0')
         }
       }
+    },
+    {
+      version: 36,
+      description: 'expenses + expense_categories — money-out register with bill attachments and shift-linked cash outs',
+      up: (db) => {
+        db.run(`CREATE TABLE IF NOT EXISTS expense_categories (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL UNIQUE,
+          is_active INTEGER NOT NULL DEFAULT 1,
+          sort_order INTEGER NOT NULL DEFAULT 0
+        )`)
+        db.run(`CREATE TABLE IF NOT EXISTS expenses (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          expense_number TEXT NOT NULL,
+          expense_date TEXT NOT NULL DEFAULT (date('now','localtime')),
+          category_id INTEGER REFERENCES expense_categories(id) ON DELETE SET NULL,
+          payee TEXT DEFAULT '',
+          supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+          amount REAL NOT NULL DEFAULT 0 CHECK(amount >= 0),
+          payment_method TEXT NOT NULL DEFAULT 'cash'
+            CHECK(payment_method IN ('cash','upi','card','bank','credit')),
+          status TEXT NOT NULL DEFAULT 'recorded'
+            CHECK(status IN ('recorded','pending','paid','void')),
+          bill_ref TEXT DEFAULT '',
+          attachment_path TEXT DEFAULT '',
+          shift_id INTEGER REFERENCES shifts(id) ON DELETE SET NULL,
+          voided_at TEXT, voided_by INTEGER, void_reason TEXT DEFAULT '',
+          notes TEXT DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+          created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          updated_at TEXT
+        )`)
+        db.run(`CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(expense_date)`)
+        db.run(`CREATE INDEX IF NOT EXISTS idx_expenses_category ON expenses(category_id)`)
+        db.run(`CREATE INDEX IF NOT EXISTS idx_expenses_status ON expenses(status)`)
+        db.run(`CREATE INDEX IF NOT EXISTS idx_expenses_shift ON expenses(shift_id)`)
+
+        const seeds = [
+          'Staff Salary', 'Staff Advance', 'Rent', 'Electricity', 'Water',
+          'Gas / Fuel', 'Repairs & Maintenance', 'Cleaning & Housekeeping',
+          'Transport', 'Marketing', 'Licence & Fees', 'Crockery & Consumables',
+          'Miscellaneous', 'Petty Cash'
+        ]
+        seeds.forEach((name, i) => {
+          db.run(`INSERT OR IGNORE INTO expense_categories (name, sort_order) VALUES (?, ?)`, [name, i])
+        })
+      }
+    },
+    {
+      version: 37,
+      description: 'menu_items.recipe_exempt — items that never consume stock (packaged goods, ready-serve)',
+      up: (db) => {
+        if (!hasColumn(db, 'menu_items', 'recipe_exempt')) {
+          db.run(`ALTER TABLE menu_items ADD COLUMN recipe_exempt INTEGER NOT NULL DEFAULT 0`);
+        }
+      }
+    },
+    {
+      // Case-size backfill + bottle_size_ml repair. Case counts are
+      // excise-standard by bottle size (CSBC/Telangana landing lists):
+      // 750ml→12, 375ml→24, 180ml→48, 500ml beer→24, 650ml beer→12,
+      // 330/275ml→24 (imported 330ml like Corona/Heineken→12),
+      // 200ml→24 except Jameson→30. Sizes <150ml (nips/pour SKUs) left unset.
+      version: 38,
+      description: 'inventory case_size backfill + bottle_size_ml name-mismatch repair',
+      up: (db) => {
+        const CASE_BY_ML = {
+          2000: 6,
+          1000: 12, 900: 12,
+          750: 12, 720: 12, 700: 12,
+          500: 24, 440: 24, 400: 24, 375: 24, 360: 24, 355: 24, 350: 24, 340: 24,
+          330: 24, 325: 24, 300: 24, 280: 24, 275: 24, 250: 24, 220: 24,
+          200: 24, 187: 24,
+          180: 48, 170: 48, 150: 48, 125: 48, 120: 48,
+        }
+        if (!hasColumn(db, 'inventory_items', 'case_size')) {
+          db.run(`ALTER TABLE inventory_items ADD COLUMN case_size INTEGER DEFAULT NULL`)
+        }
+
+        const items = []
+        const stmt = db.prepare(`SELECT id, name, bottle_size_ml, case_size, origin FROM inventory_items WHERE is_liquor=1`)
+        while (stmt.step()) items.push(stmt.getAsObject())
+        stmt.free()
+
+        const sizeStmt = db.prepare(`UPDATE inventory_items SET bottle_size_ml=? WHERE id=?`)
+        const caseStmt = db.prepare(`UPDATE inventory_items SET case_size=? WHERE id=?`)
+
+        items.forEach(it => {
+          // Last "<n>ml" token in the name wins (same rule as the Sep-21 backfill).
+          let nameMl = null
+          const matches = String(it.name || '').match(/(\d+)\s*ml/gi)
+          if (matches) {
+            const last = matches[matches.length - 1]
+            const m = last.match(/(\d+)/)
+            if (m) nameMl = Number(m[1])
+          }
+          if (nameMl && nameMl !== it.bottle_size_ml) {
+            sizeStmt.run([nameMl, it.id])
+          }
+          const ml = nameMl || it.bottle_size_ml || 0
+          if (it.case_size == null && ml >= 150) {
+            const n = String(it.name || '').toLowerCase()
+            let cs = CASE_BY_ML[ml] || null
+            if (ml === 200 && n.includes('jameson')) cs = 30
+            if (ml === 330 && String(it.origin || '').toLowerCase() === 'imp') cs = 12
+            if (cs) caseStmt.run([cs, it.id])
+          }
+        })
+        sizeStmt.free()
+        caseStmt.free()
+      }
     }
   ]
 
@@ -1346,6 +1457,10 @@ async function initDb() {
     ['excise_district', 'Jalna'],
     ['excise_capacity', ''],
     ['excise_address', ''],
+    // Owner-only visibility mode — hides direct-purchase (no-TP) references
+    // from operational UI/reports. Written ONLY via settings:setNonTpHidden
+    // (PIN-gated); the generic setters refuse this key.
+    ['hide_non_tp', 'false'],
   ];
 
   for (const [key, value] of defaults) {

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Database } from 'lucide-react'
+import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Database, Lock, EyeOff } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { Input, Select, Textarea } from '../components/shared/Input'
@@ -38,6 +38,27 @@ export function Settings() {
   const [showProfileModal, setShowProfileModal] = useState(false)
   const [editProfile, setEditProfile] = useState(null)
   const [profileForm, setProfileForm] = useState({ name: '', total_percent: '', components: [] })
+
+  // Data Visibility — hide_non_tp is write-protected in the main process;
+  // toggling requires an active owner's PIN (verified server-side).
+  const nonTpHidden = settings.hide_non_tp === 'true'
+  const [ntpPinOpen, setNtpPinOpen] = useState(false)
+  const [ntpPin, setNtpPin] = useState('')
+  const [ntpBusy, setNtpBusy] = useState(false)
+
+  const submitNtpPin = async () => {
+    if (!/^\d{4}$/.test(ntpPin)) { toast.error('Enter your 4-digit owner PIN'); return }
+    setNtpBusy(true)
+    try {
+      const r = await window.api.settings.setNonTpHidden(ntpPin)
+      setNtpPin('')
+      if (!r?.success) { toast.error(r?.error || 'Incorrect PIN'); return }
+      setNtpPinOpen(false)
+      setSetting('hide_non_tp', r.hidden ? 'true' : 'false')
+      await loadSettings()
+      toast.success(r.hidden ? 'Direct-purchase references hidden' : 'Direct-purchase references visible again')
+    } catch (e) { toast.error(e.message) } finally { setNtpBusy(false) }
+  }
 
   const load = async () => {
     setLoading(true)
@@ -338,6 +359,32 @@ export function Settings() {
           <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['owner_autologin_enabled','session_timeout_hours','require_pin_on_resume','lock_screen_after_idle'])}>{t('common.save')}</Button>
         </Section>
 
+        {/* Data Visibility — owner-only, PIN-gated */}
+        <Section title="Data Visibility">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${nonTpHidden ? 'bg-slate-800' : 'bg-gray-100'}`}>
+                {nonTpHidden ? <EyeOff className="w-5 h-5 text-white" /> : <Lock className="w-5 h-5 text-gray-500" />}
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-gray-900">Hide Direct-Purchase (No TP) References</span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide ${nonTpHidden ? 'bg-slate-800 text-white' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}>
+                    {nonTpHidden ? 'Hidden' : 'Visible'}
+                  </span>
+                </div>
+                <p className="text-xs text-gray-500 mt-1 max-w-lg leading-relaxed">
+                  Hides all non-TP stock references from operational screens — TP/NTP split bars and sell-order controls in Bar Stock,
+                  DIRECT badges in purchase history, and the Direct Purchases report. Stock quantities, sales, bills and excise registers are never affected.
+                </p>
+              </div>
+            </div>
+            <Button size="sm" variant="secondary" icon={Lock} onClick={() => { setNtpPin(''); setNtpPinOpen(true) }}>
+              {nonTpHidden ? 'Show' : 'Hide'}
+            </Button>
+          </div>
+        </Section>
+
         {/* Excise & Licence Details */}
         <Section title="Excise & Licence Details">
           <div className="grid grid-cols-2 gap-4">
@@ -449,6 +496,37 @@ export function Settings() {
       <ConfirmDialog isOpen={!!deleteCat} onClose={() => setDeleteCat(null)} onConfirm={handleDeleteCat} loading={deleting}
         title={t('settings.deleteCategory')} message={t('settings.deleteCategoryConfirm').replace('{categoryName}', deleteCat?.name)}
       />
+
+      {/* Owner PIN gate for the Non-TP visibility toggle — verified in the
+          main process against active owner accounts; 5 wrong attempts lock
+          for 30 s server-side. */}
+      <Modal
+        isOpen={ntpPinOpen}
+        onClose={() => { setNtpPinOpen(false); setNtpPin('') }}
+        title={nonTpHidden ? 'Owner PIN — show references' : 'Owner PIN — hide references'}
+        size="sm"
+        onEnter={submitNtpPin}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => { setNtpPinOpen(false); setNtpPin('') }}>{t('common.cancel')}</Button>
+            <Button onClick={submitNtpPin} loading={ntpBusy}>{nonTpHidden ? 'Show' : 'Hide'}</Button>
+          </>
+        }
+      >
+        <div className="space-y-3 py-2">
+          <p className="text-xs text-gray-500">Enter the 4-digit PIN of any active <b>owner</b> account to {nonTpHidden ? 'show' : 'hide'} direct-purchase (no-TP) references.</p>
+          <Input
+            label="Owner PIN"
+            type="password"
+            inputMode="numeric"
+            maxLength={4}
+            placeholder="••••"
+            value={ntpPin}
+            onChange={e => setNtpPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+            autoFocus
+          />
+        </div>
+      </Modal>
 
       {/* Tax profile editor modal */}
       <Modal

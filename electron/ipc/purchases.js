@@ -8,6 +8,19 @@ function hasExciseExemptCol(db) {
   return !!(cols[0] && cols[0].values.some(r => r[1] === 'excise_exempt'));
 }
 
+// Owner-only visibility mode (settings.hide_non_tp). When on, direct /
+// excise-exempt purchases are invisible to operational read paths. Purely
+// presentational — no data is touched and excise reporting is unaffected.
+function nonTpHidden(db) {
+  try {
+    const stmt = db.prepare("SELECT value FROM settings WHERE key='hide_non_tp'");
+    let v = null;
+    if (stmt.step()) v = stmt.getAsObject().value;
+    stmt.free();
+    return v === 'true';
+  } catch (_) { return false; }
+}
+
 function registerPurchasesHandlers() {
   // Suppliers
   ipcMain.handle('purchases:getSuppliers', () => {
@@ -51,11 +64,13 @@ function registerPurchasesHandlers() {
   // Purchases
   ipcMain.handle('purchases:getAll', () => {
     const db = getDb();
+    const hideNtp = nonTpHidden(db) && hasExciseExemptCol(db);
     const stmt = db.prepare(`
       SELECT p.*, s.name as supplier_name,
         (SELECT COUNT(*) FROM purchase_items pi WHERE pi.purchase_id = p.id) as item_count
       FROM purchases p
       LEFT JOIN suppliers s ON p.supplier_id=s.id
+      ${hideNtp ? 'WHERE COALESCE(p.excise_exempt,0)=0' : ''}
       ORDER BY p.created_at DESC
     `);
     const purchases = [];
@@ -76,6 +91,7 @@ function registerPurchasesHandlers() {
       FROM purchase_items pi
       JOIN purchases p ON p.id = pi.purchase_id
       WHERE pi.inventory_item_id IS NOT NULL AND p.status != 'cancelled'
+      ${nonTpHidden(db) && hasExciseExemptCol(db) ? "AND COALESCE(p.excise_exempt,0)=0" : ''}
       ORDER BY p.invoice_date DESC, p.id DESC, pi.id DESC
     `);
     const rates = {};
@@ -100,6 +116,8 @@ function registerPurchasesHandlers() {
     const purchase = purchaseStmt.getAsObject();
     purchaseStmt.free();
     if (!purchase || !purchase.id) return null;
+    // Hidden mode: exempt purchases behave as not-found for read paths.
+    if (nonTpHidden(db) && Number(purchase.excise_exempt) === 1) return null;
     const itemsStmt = db.prepare(`
       SELECT pi.*,
              i.is_liquor, i.category AS inv_category, i.bottle_size_ml,

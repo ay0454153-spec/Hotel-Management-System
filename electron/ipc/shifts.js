@@ -193,7 +193,18 @@ function registerShiftHandlers() {
     }
     paymentStmt.free();
 
-    return { ...stats, opening_cash: shift.opening_cash, payment_breakdown: paymentBreakdown };
+    // Cash expenses recorded against this shift — they leave the drawer too,
+    // so day-close expected cash must subtract them.
+    const expStmt = db.prepare(`
+      SELECT COALESCE(SUM(amount), 0) AS cash_expenses
+      FROM expenses
+      WHERE shift_id = ? AND payment_method = 'cash' AND status != 'void'
+    `);
+    expStmt.bind([shiftId]);
+    const expRow = expStmt.getAsObject();
+    expStmt.free();
+
+    return { ...stats, opening_cash: shift.opening_cash, cash_expenses: expRow.cash_expenses, payment_breakdown: paymentBreakdown };
   });
 }
 

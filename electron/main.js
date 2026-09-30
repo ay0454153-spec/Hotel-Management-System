@@ -80,6 +80,7 @@ const { registerKotHandlers } = require('./ipc/kot');
 const { registerBarHandlers } = require('./ipc/bar');
 const { registerInventoryHandlers } = require('./ipc/inventory');
 const { registerPurchasesHandlers } = require('./ipc/purchases');
+const { registerExpensesHandlers } = require('./ipc/expenses');
 const { registerReportsHandlers } = require('./ipc/reports');
 const { registerUsersHandlers } = require('./ipc/users');
 const { registerSettingsHandlers } = require('./ipc/settings');
@@ -486,6 +487,7 @@ app.whenReady().then(async () => {
   registerKotHandlers();
   registerBarHandlers();
   registerInventoryHandlers();
+  registerExpensesHandlers();
   registerPurchasesHandlers();
   registerReportsHandlers();
   registerUsersHandlers();

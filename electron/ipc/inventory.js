@@ -3,6 +3,20 @@ const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { openingPourCorrection, getStockPools } = require('../../services/excise/ExciseReportService');
 
+// Owner-only visibility mode (settings.hide_non_tp). Read-only presentation
+// filter — never mutates data, never affects excise math.
+function nonTpHidden(db) {
+  try {
+    const stmt = db.prepare("SELECT value FROM settings WHERE key='hide_non_tp'");
+    let v = null;
+    if (stmt.step()) v = stmt.getAsObject().value;
+    stmt.free();
+    return v === 'true';
+  } catch (_) { return false; }
+}
+// Movement reasons that would reveal pool/TP mechanics in the history log.
+const NTP_REASON_REDACT = new Set(['pool_tp_first', 'pool_ntp_first', 'clear_tp']);
+
 function one(db, sql, params = []) {
   const stmt = db.prepare(sql);
   stmt.bind(params);
@@ -58,21 +72,24 @@ function registerInventoryHandlers() {
 
   ipcMain.handle('inventory:add', (_, data) => {
     const db = getDb();
-    const { name, category, current_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, store_stock, counter_stock, excise_class, origin, scm_item_code, counter_par, counter_auto, display_name } = data;
+    const { name, category, current_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, store_stock, counter_stock, excise_class, origin, scm_item_code, counter_par, counter_auto, display_name, case_size, purchase_unit, consumption_unit, conversion_qty } = data;
     try {
       const finalStoreStock = store_stock || current_stock || 0;
       const finalCounterStock = counter_stock || 0;
       const finalCurrentStock = finalStoreStock + finalCounterStock;
       
       const stmt = db.prepare(`
-        INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, excise_class, origin, scm_item_code, counter_par, counter_auto, display_name)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, excise_class, origin, scm_item_code, counter_par, counter_auto, display_name, case_size, purchase_unit, consumption_unit, conversion_qty)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       stmt.run([name, category || 'General', finalCurrentStock, finalStoreStock, finalCounterStock, unit || 'units', min_stock_level || 0,
              cost_per_unit || 0, is_liquor ? 1 : 0, bottle_size_ml || 750, commission_type || 'fixed', commission_value || 0,
              excise_class || null, origin || null, scm_item_code || null,
              counter_par === '' || counter_par == null ? null : Number(counter_par),
-             counter_auto ? 1 : 0, (display_name || '').trim() || null]);
+             counter_auto ? 1 : 0, (display_name || '').trim() || null,
+             case_size === '' || case_size == null ? null : Number(case_size),
+             (purchase_unit || '').trim() || null, (consumption_unit || '').trim() || null,
+             conversion_qty === '' || conversion_qty == null ? null : Number(conversion_qty)]);
       const id = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       stmt.free();
       seedOpeningPour(db, id, data.created_by);
@@ -127,11 +144,30 @@ function registerInventoryHandlers() {
       }
       displayName = (displayName === '' || displayName == null) ? null : String(displayName).trim() || null;
 
+      // Pack/conversion + case fields — preserve when caller doesn't send
+      // them; '' clears text fields, ''/null clears numbers.
+      const packKeys = ['case_size', 'purchase_unit', 'consumption_unit', 'conversion_qty'];
+      const packVals = {};
+      const missing = packKeys.filter(k => data[k] === undefined);
+      if (missing.length) {
+        const cur = one(db, `SELECT ${missing.join(', ')} FROM inventory_items WHERE id = ?`, [id]);
+        missing.forEach(k => { packVals[k] = cur ? cur[k] : null });
+      }
+      packKeys.forEach(k => {
+        if (data[k] !== undefined) {
+          if (k === 'case_size' || k === 'conversion_qty') {
+            packVals[k] = (data[k] === '' || data[k] == null) ? null : Number(data[k]);
+          } else {
+            packVals[k] = String(data[k] || '').trim() || null;
+          }
+        }
+      });
+
       const stmt = db.prepare(`
         UPDATE inventory_items SET name=?, category=?, unit=?, min_stock_level=?,
           cost_per_unit=?, is_liquor=?, bottle_size_ml=?, commission_type=?, commission_value=?,
           excise_class=?, origin=?, scm_item_code=?, counter_par=?, counter_auto=?,
-          display_name=?,
+          display_name=?, case_size=?, purchase_unit=?, consumption_unit=?, conversion_qty=?,
           store_stock=?, counter_stock=?, current_stock=?, updated_at=datetime('now','localtime')
         WHERE id=?
       `);
@@ -140,6 +176,7 @@ function registerInventoryHandlers() {
              data.commission_type || 'fixed', data.commission_value || 0,
              data.excise_class || null, data.origin || null, data.scm_item_code || null,
              counterPar, counterAuto, displayName,
+             packVals.case_size, packVals.purchase_unit, packVals.consumption_unit, packVals.conversion_qty,
              storeStock || 0, counterStock || 0, finalCurrentStock, id]);
       stmt.free();
       if (data.current_stock !== undefined) seedOpeningPour(db, id, data.created_by);
@@ -386,6 +423,14 @@ function registerInventoryHandlers() {
       movements.push(stmt.getAsObject());
     }
     stmt.free();
+    // Hidden mode: pool-priority markers read as ordinary adjustments.
+    if (nonTpHidden(db)) {
+      for (const m of movements) {
+        if (m.reason && NTP_REASON_REDACT.has(String(m.reason).toLowerCase())) {
+          m.reason = 'stock adjustment';
+        }
+      }
+    }
     return movements;
   });
 
@@ -635,6 +680,9 @@ function registerInventoryHandlers() {
   ipcMain.handle('inventory:getStockPools', () => {
     const db = getDb();
     try {
+      // Hidden mode: no TP/NTP split is exposed; the Bar Stock screen
+      // renders plain totals when this returns empty.
+      if (nonTpHidden(db)) return [];
       return getStockPools(db);
     } catch (e) {
       console.error('inventory:getStockPools error:', e.message);

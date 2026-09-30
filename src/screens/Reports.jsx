@@ -14,6 +14,7 @@ import {
   DailySalesPanel, ItemSalesPanel, PaymentSalesPanel, BillSalesPanel,
   TableSalesPanel, ShiftSalesPanel, LiquorMarginPanel, BrandSalesPanel,
   InventoryValuePanel, SupplierPurchasePanel, DiscountPanel, DirectPurchasesPanel,
+  ExpensesPanel,
 } from '../components/reports/panels'
 import { CategorySalesPanel } from '../components/reports/CategorySalesPanel'
 import { EodPanel } from '../components/reports/EodPanel'
@@ -33,6 +34,7 @@ const PANELS = {
   invval: InventoryValuePanel,
   supplier: SupplierPurchasePanel,
   discount: DiscountPanel,
+  expenses: ExpensesPanel,
   directpurchases: DirectPurchasesPanel,
 }
 
@@ -64,7 +66,7 @@ const GROUPS = [
     { to: '/purchases', icon: ShoppingCart, label: 'Purchase Register', desc: 'All supplier invoices & TP' },
     { key: 'supplier', icon: Users, label: 'Supplier-wise Purchase', desc: 'Purchases grouped by supplier' },
     { to: '/purchases', icon: FileText, label: 'Purchase / TP Details', desc: 'Invoice & transport permit details' },
-    { key: 'directpurchases', icon: ShoppingCart, label: 'Direct Purchases (No TP)', desc: 'Excise-exempt stock added without a Transport Pass' },
+    { key: 'directpurchases', nonTp: true, icon: ShoppingCart, label: 'Direct Purchases (No TP)', desc: 'Excise-exempt stock added without a Transport Pass' },
   ]},
   { title: 'Customer & Khata', items: [
     { to: '/khata', icon: BookOpen, label: 'Customer Outstanding', desc: 'Pending khata balances' },
@@ -79,6 +81,7 @@ const GROUPS = [
   ]},
   { title: 'Financial', items: [
     { key: 'eod', icon: IndianRupee, label: 'Daily Collection', desc: 'End-of-day totals & payments' },
+    { key: 'expenses', icon: Wallet, label: 'Expense Register', desc: 'Category-wise spend + bill attachments' },
     { key: 'payment', icon: Wallet, label: 'Payment-wise Summary', desc: 'Collection by payment mode' },
     { key: 'discount', icon: Percent, label: 'Discount Summary', desc: 'Discounts given per day' },
   ]},
@@ -174,9 +177,11 @@ export function Reports() {
   const t = useT()
   const navigate = useNavigate()
   const currency = useSettingsStore(s => s.currency())
+  // Owner-only visibility mode — Direct Purchases tile/panel disappear.
+  const hideNonTp = useSettingsStore(s => s.getSetting('hide_non_tp')) === 'true'
   const [activeReport, setActiveReport] = useState(null)
   const [glance, setGlance] = useState(null)
-  const Panel = activeReport ? PANELS[activeReport] : null
+  const Panel = activeReport && !(hideNonTp && activeReport === 'directpurchases') ? PANELS[activeReport] : null
 
   useEffect(() => {
     let live = true
@@ -206,7 +211,7 @@ export function Reports() {
                     <span className="text-[10px] font-semibold text-gray-400">{group.items.length}</span>
                   </div>
                   <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
-                    {group.items.map(item => (
+                    {group.items.filter(item => !(item.nonTp && hideNonTp)).map(item => (
                       <ReportCard
                         key={item.label}
                         icon={item.icon}

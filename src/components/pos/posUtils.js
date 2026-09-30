@@ -51,11 +51,15 @@ const STRIP_SIZE = /\s*\(?\d+(?:\.\d+)?\s*ml\)?/gi
 // Sale-mode suffixes (SEAL/PK/PARCEL) are folded into the parent brand —
 // they render as labeled chips on the brand tile, not separate tiles.
 const STRIP_SUFFIX = /\s*\b(sealed?|pk|pack|parcel)\b/gi
+// Beer strength variants (Mild/Strong/Magnum) fold into the parent brand —
+// one "Tuborg" tile carries M-/ST- prefixed chips instead of two tiles.
+const STRIP_BEER_VARIANT = /\s*\b(mild|strong|magnum)\b/gi
 const cleanName = (s) =>
-  String(s || '').replace(STRIP_SIZE, ' ').replace(STRIP_SUFFIX, ' ').replace(/\s+/g, ' ').trim()
+  String(s || '').replace(STRIP_SIZE, ' ').replace(STRIP_SUFFIX, ' ').replace(STRIP_BEER_VARIANT, ' ').replace(/\s+/g, ' ').trim()
 
+// Key is space-insensitive so 'Kingfisher' and 'King Fisher' still fold.
 export const brandKey = (item) =>
-  cleanName(item.bottle_name || item.name).toLowerCase()
+  cleanName(item.bottle_name || item.name).toLowerCase().replace(/\s+/g, '')
 
 // items → [{ key, label, items, bottles, minPrice, sizeCount }]
 // bottles[] groups pours by source bottle (inventory_item_id) sorted by

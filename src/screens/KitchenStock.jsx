@@ -10,6 +10,7 @@ import { useToast } from '../components/Toast'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
+import { fmtQty } from '../utils/units'
 import { OpeningStockImport } from '../components/stock/OpeningStockImport'
 import { ExportMenu } from '../components/reports/ExportMenu'
 import { reportDoc } from '../utils/reportDoc'
@@ -49,7 +50,7 @@ export function KitchenStock() {
   const [zeroing, setZeroing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', quantity: '', notes: '' })
-  const [form, setForm] = useState({ name: '', display_name: '', category: 'Vegetables', current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false })
+  const [form, setForm] = useState({ name: '', display_name: '', category: 'Vegetables', current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false, purchase_unit: '', conversion_qty: '' })
   // Operator-facing name — display_name wins, falls back to the legal name.
   const dn = (i) => (i?.display_name || '').trim() || (i?.name || '')
 
@@ -81,7 +82,13 @@ export function KitchenStock() {
       current_stock: parseFloat(form.current_stock) || 0, 
       min_stock_level: parseFloat(form.min_stock_level) || 0, 
       cost_per_unit: parseFloat(form.cost_per_unit) || 0,
-      is_liquor: false 
+      is_liquor: false,
+      // Pack bridge: stock stays in the base unit; purchase_unit +
+      // conversion_qty let recipes/purchases expressed per-pack resolve
+      // (1 Packet = 500 gm), same pattern as bottel→ML on liquor items.
+      purchase_unit: (form.purchase_unit || '').trim() || null,
+      consumption_unit: (form.purchase_unit || '').trim() && parseFloat(form.conversion_qty) > 0 ? form.unit : null,
+      conversion_qty: (form.purchase_unit || '').trim() ? (parseFloat(form.conversion_qty) || null) : null,
     }
     if (editItem) {
       const r = await window.api.inventory.update(editItem.id, data)
@@ -93,7 +100,7 @@ export function KitchenStock() {
       toast.success('Item added')
     }
     setShowAdd(false); setEditItem(null)
-    setForm({ name: '', category: 'Vegetables', current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false })
+    setForm({ name: '', category: 'Vegetables', current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false, purchase_unit: '', conversion_qty: '' })
     load()
   }
 
@@ -139,7 +146,9 @@ export function KitchenStock() {
       unit: item.unit, 
       min_stock_level: String(item.min_stock_level), 
       cost_per_unit: String(item.cost_per_unit || ''), 
-      is_liquor: false 
+      is_liquor: false,
+      purchase_unit: item.purchase_unit || '',
+      conversion_qty: item.conversion_qty ?? ''
     }); 
     setShowAdd(true) 
   }
@@ -168,11 +177,11 @@ export function KitchenStock() {
     ],
     head: [
       { label: 'Item' }, { label: 'Category' }, { label: 'Stock', right: true },
-      { label: 'Unit' }, { label: 'Min', right: true },
+      { label: 'Min', right: true },
       { label: 'Cost/Unit', right: true }, { label: 'Health' },
     ],
     rows: filteredItems.map(i => [
-      dn(i), i.category, i.current_stock, i.unit, i.min_stock_level,
+      dn(i), i.category, fmtQty(i.current_stock, i.unit), fmtQty(i.min_stock_level, i.unit),
       i.cost_per_unit > 0 ? `${currency}${Number(i.cost_per_unit).toFixed(2)}` : '—',
       healthText(i),
     ]),
@@ -296,7 +305,7 @@ export function KitchenStock() {
           <table className="w-full">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-200">
-                {['Item Name','Category','Current Stock','Unit','Min Stock Level','Cost per Unit','Health','Actions'].map(h => (
+                {['Item Name','Category','Current Stock','Min Stock Level','Cost per Unit','Health','Actions'].map(h => (
                   <th key={h} className="text-left px-5 py-3 text-[11px] font-bold text-gray-500 uppercase tracking-wider sticky top-0 bg-gray-50 z-10">{h}</th>
                 ))}
               </tr>
@@ -313,11 +322,13 @@ export function KitchenStock() {
                   <td className="px-5 py-3.5 text-sm text-gray-600">{item.category}</td>
                   <td className="px-5 py-3.5">
                     <span className={`text-sm font-bold font-mono ${item.current_stock <= item.min_stock_level ? 'text-red-600' : item.current_stock <= item.min_stock_level * 1.5 ? 'text-orange-600' : 'text-gray-900'}`}>
-                      {item.current_stock}
+                      {fmtQty(item.current_stock, item.unit)}
                     </span>
+                    {item.purchase_unit && item.conversion_qty > 0 && (
+                      <div className="text-[10px] font-bold text-gray-400 mt-0.5">1 {item.purchase_unit} = {item.conversion_qty} {item.unit}</div>
+                    )}
                   </td>
-                  <td className="px-5 py-3.5 text-sm text-gray-600">{item.unit}</td>
-                  <td className="px-5 py-3.5 text-sm text-gray-600">{item.min_stock_level}</td>
+                  <td className="px-5 py-3.5 text-sm text-gray-600">{fmtQty(item.min_stock_level, item.unit)}</td>
                   <td className="px-5 py-3.5 text-sm text-gray-600">{item.cost_per_unit > 0 ? `${currency}${Number(item.cost_per_unit).toFixed(2)}` : '—'}</td>
                   <td className="px-5 py-3.5"><HealthBadge item={item} /></td>
                   <td className="px-5 py-3.5">
@@ -345,7 +356,7 @@ export function KitchenStock() {
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Unit *</label>
             <div className="flex gap-2 mb-2 flex-wrap">
-              {['Kg','Grams','Liters','Pieces','Packets','Boxes'].map(unit => (
+              {['Kg','Grams','Liters','Pieces','gm','ml','pcs','Packets','Boxes'].map(unit => (
                 <button key={unit} onClick={() => setForm(f=>({...f,unit}))} 
                   className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${form.unit === unit ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
                   {unit}
@@ -353,6 +364,16 @@ export function KitchenStock() {
               ))}
             </div>
             <Input placeholder="Or enter custom unit" value={form.unit} onChange={e => setForm(f=>({...f,unit:e.target.value}))} />
+          </div>
+          <div className="col-span-2">
+            <label className="block text-xs font-semibold text-gray-700 mb-1.5">Comes in packs? — optional</label>
+            <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
+              <input type="text" placeholder="Pack name (Packet / Box / Crate)" value={form.purchase_unit} onChange={e => setForm(f=>({...f,purchase_unit:e.target.value}))} className="flex-1 min-w-0 bg-transparent text-sm outline-none" />
+              <span className="text-xs font-semibold text-gray-500 whitespace-nowrap">1 {form.purchase_unit || 'pack'} =</span>
+              <input type="number" min="0" step="0.01" placeholder="qty" value={form.conversion_qty} onChange={e => setForm(f=>({...f,conversion_qty:e.target.value}))} className="w-20 bg-white border border-gray-200 rounded-md px-2 py-1 text-sm outline-none" />
+              <span className="text-xs font-semibold text-gray-500 whitespace-nowrap">{form.unit}</span>
+            </div>
+            <p className="text-[10px] text-gray-400 mt-1">Recipes and purchases can then use the pack name — stock still counts in {form.unit}.</p>
           </div>
           <Input label="Opening Stock" type="number" min="0" placeholder="0" value={form.current_stock} onChange={e => setForm(f=>({...f,current_stock:e.target.value}))} />
           <Input label="Min Stock Level" type="number" min="0" placeholder="0" value={form.min_stock_level} onChange={e => setForm(f=>({...f,min_stock_level:e.target.value}))} />
@@ -373,7 +394,7 @@ export function KitchenStock() {
       >
         <div className="space-y-4">
           <div className="bg-gray-50 rounded-xl p-3 text-sm">
-            Current Stock: <span className="font-bold">{showAdjust?.current_stock || 0} {showAdjust?.unit}</span>
+            Current Stock: <span className="font-bold">{fmtQty(showAdjust?.current_stock || 0, showAdjust?.unit)}</span>
           </div>
           <Select label="Movement Type" value={adjustForm.movement_type} onChange={e => setAdjustForm(f=>({...f,movement_type:e.target.value}))}>
             <option value="in">Stock In</option>

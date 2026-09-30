@@ -68,7 +68,8 @@ export function ShiftCashModal({ isOpen, onClose, onChanged }) {
 
   const opening = Number(shift?.opening_cash || 0)
   const cashSales = Number(stats?.cash_sales || 0)
-  const expected = opening + cashSales
+  const cashExpenses = Number(stats?.cash_expenses || 0)
+  const expected = opening + cashSales - cashExpenses
   const countedN = parseFloat(counted) || 0
   const variance = countedN - expected
   const takenN = parseFloat(taken) || 0
@@ -155,6 +156,7 @@ export function ShiftCashModal({ isOpen, onClose, onChanged }) {
             <div className="border-t border-gray-200 my-1" />
             {row('Opening float', fmt(opening))}
             {row('Cash sales', fmt(cashSales))}
+            {cashExpenses > 0 && row('Cash expenses', `− ${fmt(cashExpenses)}`, 'text-rose-600')}
             {row('Expected in drawer', fmt(expected), 'text-amber-700')}
           </div>
 

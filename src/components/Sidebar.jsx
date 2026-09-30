@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Receipt, Grid3X3, Wine,
   Package, ShoppingCart, BarChart2, Users, Settings,
   Database, LogOut, UtensilsCrossed, FileText, BookOpen, LifeBuoy,
-  Activity, Box, HelpCircle, Lock, Upload
+  Activity, Box, HelpCircle, Lock, Upload, ChefHat, History, Wallet
 } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
@@ -30,6 +30,7 @@ const navItems = [
   ]},
   { group: 'nav.analyticsAdmin', items: [
     { to: '/reports', icon: BarChart2, labelKey: 'nav.reports', roles: ['owner','manager','cashier'] },
+    { to: '/expenses', icon: Wallet, labelKey: 'nav.expenses', roles: ['owner','manager','cashier'] },
     { to: '/khata', icon: BookOpen, labelKey: 'nav.khata', roles: ['owner','manager','cashier'] },
     { to: '/users', icon: Users, labelKey: 'nav.users', roles: ['owner','manager'] },
     { to: '/settings', icon: Settings, labelKey: 'nav.settings', roles: ['owner'] },

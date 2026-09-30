@@ -137,7 +137,7 @@ export function TopBar({ title, subtitle, actions }) {
   const handleCloseShift = async () => {
     if (!currentShift) return
     const actualCash = parseFloat(actualClosingCash) || 0
-    const expectedCash = (currentShift.opening_cash || 0) + (shiftStats?.cash_sales || 0)
+    const expectedCash = (currentShift.opening_cash || 0) + (shiftStats?.cash_sales || 0) - (shiftStats?.cash_expenses || 0)
     const variance = actualCash - expectedCash
 
     try {
@@ -160,7 +160,7 @@ export function TopBar({ title, subtitle, actions }) {
     }
   }
 
-  const expectedClosingCash = (currentShift?.opening_cash || 0) + (shiftStats?.cash_sales || 0)
+  const expectedClosingCash = (currentShift?.opening_cash || 0) + (shiftStats?.cash_sales || 0) - (shiftStats?.cash_expenses || 0)
   const actualCash = parseFloat(actualClosingCash) || 0
   const variance = actualCash - expectedClosingCash
   const isShortfall = variance < 0
@@ -622,6 +622,12 @@ export function TopBar({ title, subtitle, actions }) {
                       <span className="text-gray-600">Cash Sales Today:</span>
                       <span className="text-gray-900 font-medium">₹{Number(shiftStats.cash_sales).toLocaleString('en-IN')}</span>
                     </div>
+                    {Number(shiftStats.cash_expenses) > 0 && (
+                      <div className="flex justify-between text-sm">
+                        <span className="text-gray-600">Cash Expenses:</span>
+                        <span className="text-rose-600 font-medium">− ₹{Number(shiftStats.cash_expenses).toLocaleString('en-IN')}</span>
+                      </div>
+                    )}
                     <div className="border-t border-gray-200 pt-2 flex justify-between text-sm">
                       <span className="text-gray-600 font-semibold">Expected Closing Cash:</span>
                       <span className="text-gray-900 font-bold">₹{Number(expectedClosingCash).toLocaleString('en-IN')}</span>

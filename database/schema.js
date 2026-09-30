@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS menu_items (
   is_available INTEGER NOT NULL DEFAULT 1,
   inventory_item_id INTEGER REFERENCES inventory_items(id) ON DELETE SET NULL,
   peg_size_ml INTEGER DEFAULT NULL,
+  recipe_exempt INTEGER NOT NULL DEFAULT 0,
   barcode TEXT DEFAULT NULL,
   external_id TEXT DEFAULT NULL,
   import_source TEXT DEFAULT NULL,
@@ -354,6 +355,35 @@ CREATE TABLE IF NOT EXISTS recipe_ingredients (
   unit TEXT DEFAULT '',
   source_name TEXT DEFAULT '',
   sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS expense_categories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS expenses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  expense_number TEXT NOT NULL,
+  expense_date TEXT NOT NULL DEFAULT (date('now','localtime')),
+  category_id INTEGER REFERENCES expense_categories(id) ON DELETE SET NULL,
+  payee TEXT DEFAULT '',
+  supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+  amount REAL NOT NULL DEFAULT 0 CHECK(amount >= 0),
+  payment_method TEXT NOT NULL DEFAULT 'cash'
+    CHECK(payment_method IN ('cash','upi','card','bank','credit')),
+  status TEXT NOT NULL DEFAULT 'recorded'
+    CHECK(status IN ('recorded','pending','paid','void')),
+  bill_ref TEXT DEFAULT '',
+  attachment_path TEXT DEFAULT '',
+  shift_id INTEGER REFERENCES shifts(id) ON DELETE SET NULL,
+  voided_at TEXT, voided_by INTEGER, void_reason TEXT DEFAULT '',
+  notes TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_at TEXT
 );
 
 -- Indexes for performance

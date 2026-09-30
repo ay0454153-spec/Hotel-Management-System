@@ -11,6 +11,7 @@ import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
 import { ExportMenu } from '../components/reports/ExportMenu'
 import { BottleStockInput, splitBottleStock, joinBottleStock } from '../components/BottleStockInput'
+import { caseSizeFor } from '../utils/units'
 import { OpeningStockImport } from '../components/stock/OpeningStockImport'
 import { reportDoc } from '../utils/reportDoc'
 import { format } from 'date-fns'
@@ -37,6 +38,9 @@ export function BarStock() {
   const t = useT()
   const { user } = useAuthStore()
   const currency = useSettingsStore(s => s.currency())
+  // Owner-only visibility mode — when on, no TP/NTP split UI is rendered
+  // and the pools IPC is skipped entirely (it returns [] anyway).
+  const hideNonTp = useSettingsStore(s => s.getSetting('hide_non_tp')) === 'true'
   const refreshInFlightRef = useRef(false)
   const [items, setItems] = useState([])
   const [counterStatus, setCounterStatus] = useState([])
@@ -69,7 +73,7 @@ export function BarStock() {
   // Peg sizes each bottle pours (reverse of menu_items.inventory_item_id).
   const [pours, setPours] = useState({})
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', stock_full: '', stock_open_ml: '', notes: '', supplier: '', invoice: '' })
-  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', counter_par: '', counter_auto: false }
+  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', case_size: '', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', counter_par: '', counter_auto: false }
   const [form, setForm] = useState(emptyForm)
   // Operator-facing name — display_name wins, falls back to the legal name.
   const dn = (i) => (i?.display_name || '').trim() || (i?.name || '')
@@ -99,7 +103,7 @@ export function BarStock() {
         window.api.inventory.getAll('liquor'),
         window.api.inventory.getCategories(),
         window.api.inventory.getCounterStatus(),
-        window.api.inventory.getStockPools ? window.api.inventory.getStockPools() : Promise.resolve([]),
+        hideNonTp ? Promise.resolve([]) : (window.api.inventory.getStockPools ? window.api.inventory.getStockPools() : Promise.resolve([])),
         window.api.menu?.getItems ? window.api.menu.getItems() : Promise.resolve([]),
       ])
       setItems(inv)
@@ -123,7 +127,7 @@ export function BarStock() {
       if (showSpinner) setLoading(false)
       refreshInFlightRef.current = false
     }
-  }, [])
+  }, [hideNonTp])
 
   useEffect(() => { load({ showSpinner: true }) }, [load])
 
@@ -143,6 +147,7 @@ export function BarStock() {
       min_stock_level: parseFloat(form.min_stock_level) || 0, 
       cost_per_unit: parseFloat(form.cost_per_unit) || 0, 
       bottle_size_ml: parseInt(form.bottle_size_ml) || 750,
+      case_size: form.case_size === '' || form.case_size == null ? null : parseInt(form.case_size) || null,
       commission_type: form.commission_type || 'fixed',
       commission_value: parseFloat(form.commission_value) || 0,
       is_liquor: true 
@@ -214,6 +219,7 @@ export function BarStock() {
       cost_per_unit: String(item.cost_per_unit || ''),
       is_liquor: true,
       bottle_size_ml: String(item.bottle_size_ml || 750),
+      case_size: item.case_size ?? '',
       commission_type: item.commission_type || 'fixed',
       commission_value: String(item.commission_value || ''),
       excise_class: item.excise_class || '',
@@ -483,6 +489,7 @@ export function BarStock() {
               </span>
             </div>
             <ExportMenu doc={stockDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
+            {!hideNonTp && (
             <div className="flex items-center gap-2">
               <span className="text-[11px] font-extrabold text-gray-500 uppercase tracking-wide">Sell first</span>
               <div className="flex rounded-lg border border-gray-300 overflow-hidden bg-white shadow-sm">
@@ -498,6 +505,7 @@ export function BarStock() {
                 >TP first</button>
               </div>
             </div>
+            )}
             {belowParCount > 0 && (
               <Button size="sm" icon={ArrowUp} onClick={() => setShowParConfirm(true)}
                 title="Top every below-par brand up to its counter level — whole bottles from store">
@@ -592,6 +600,7 @@ export function BarStock() {
               >{c} <span className="opacity-60">· {items.filter(i => i.category === c).length}</span></button>
             ))}
           </div>
+          {!hideNonTp && (
           <div className="mt-2.5 pt-2 border-t border-gray-100 text-[11px] text-gray-500 flex items-center gap-1.5">
             <span className="font-extrabold text-indigo-700">TP</span> excise-tracked stock
             <span className="text-gray-300">·</span>
@@ -599,10 +608,11 @@ export function BarStock() {
             <span className="text-gray-300">·</span>
             <span className="font-bold text-gray-700">Sell order</span> = which pool drains first on sale
           </div>
+          )}
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-6 pb-6">
+      <div className="flex-1 overflow-auto px-6 pb-6">
         {loading && items.length === 0 ? (
           <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
         ) : items.length === 0 ? (
@@ -611,7 +621,7 @@ export function BarStock() {
           </div>
         ) : (
           <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-          <table className="w-full">
+          <table className="w-full min-w-[1100px]">
             <thead>
               <tr className="bg-slate-50 border-b border-gray-200">
                 {['Brand Name','Category','Bottle Size','Store Stock','Counter Stock','Total','Min Stock Level','Health','Actions'].map(h => (
@@ -648,7 +658,10 @@ export function BarStock() {
                     )}
                   </td>
                   <td className="px-5 py-3.5 text-sm font-medium text-gray-700">{item.category}</td>
-                  <td className="px-5 py-3.5 text-sm font-medium text-gray-700">{item.bottle_size_ml}ml</td>
+                  <td className="px-5 py-3.5 text-sm font-medium text-gray-700">
+                    {item.bottle_size_ml}ml
+                    {item.case_size ? <span className="text-[10px] font-bold text-gray-400"> · cs {item.case_size}</span> : null}
+                  </td>
                   <td className="px-5 py-3.5">
                     <div style={{
                       display: 'inline-flex', flexDirection: 'column', alignItems: 'center',
@@ -662,6 +675,7 @@ export function BarStock() {
                       <span style={{ fontSize: '10px', fontWeight: '700', color: item.store_stock < 0 ? '#dc2626' : '#4b5563', marginTop: '1px' }}>
                         {item.store_stock < 0 ? 'NEGATIVE' : 'btl'}
                       </span>
+                      {item.store_stock > 0 && (() => { const s = splitBottleStock(item.store_stock, item.bottle_size_ml); return s.openMl > 0 ? <span style={{ fontSize: '9px', fontWeight: '700', color: '#0369a1' }}>+{s.openMl}ml open</span> : null })()}
                     </div>
                   </td>
                   <td className="px-5 py-3.5">
@@ -684,6 +698,7 @@ export function BarStock() {
                             <span style={{ fontSize: '10px', fontWeight: '700', color: tone === 'neg' ? '#dc2626' : tone === 'warn' ? '#b45309' : '#4b5563', marginTop: '1px' }}>
                               {item.counter_stock < 0 ? 'NEGATIVE' : item.counter_stock === 0 ? 'EMPTY' : 'btl'}{par > 0 ? ` / par ${par}` : ''}
                             </span>
+                            {item.counter_stock > 0 && (() => { const s = splitBottleStock(item.counter_stock, item.bottle_size_ml); return s.openMl > 0 ? <span style={{ fontSize: '9px', fontWeight: '700', color: '#15803d' }}>+{s.openMl}ml open</span> : null })()}
                           </div>
                           {par > 0 && (
                             <div className="mt-1 h-1 w-16 rounded-full bg-gray-200 overflow-hidden"
@@ -707,8 +722,9 @@ export function BarStock() {
                         {item.current_stock.toFixed(2)}
                       </span>
                       <span style={{ fontSize: '10px', fontWeight: '700', color: '#4b5563', marginTop: '1px' }}>btl</span>
+                      {item.current_stock > 0 && (() => { const s = splitBottleStock(item.current_stock, item.bottle_size_ml); return s.openMl > 0 ? <span style={{ fontSize: '9px', fontWeight: '700', color: '#4b5563' }}>+{s.openMl}ml open</span> : null })()}
                     </div>
-                    {pools[item.id] && item.current_stock > 0 && (() => {
+                    {!hideNonTp && pools[item.id] && item.current_stock > 0 && (() => {
                       const tpQ = Number(pools[item.id].tp) || 0
                       const ntpQ = Number(pools[item.id].non_tp) || 0
                       const tot = tpQ + ntpQ
@@ -812,18 +828,19 @@ export function BarStock() {
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Bottle Size (ml) *</label>
             <div className="flex gap-2 mb-2 flex-wrap">
               {[60, 90, 180, 275, 330, 375, 500, 650, 750, 1000, 2000].map(size => (
-                <button key={size} onClick={() => setForm(f=>({...f,bottle_size_ml:String(size)}))} 
+                <button key={size} onClick={() => setForm(f => { const cs = caseSizeFor(size, { name: f.name, origin: f.origin }); return { ...f, bottle_size_ml: String(size), ...(f.case_size === '' || f.case_size == null ? { case_size: cs ? String(cs) : '' } : {}) } })} 
                   className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${form.bottle_size_ml === String(size) ? 'bg-indigo-500 text-white border-indigo-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
                   {size}ml
                 </button>
               ))}
             </div>
-            <Input type="number" placeholder="Or enter custom size" value={form.bottle_size_ml} onChange={e => setForm(f=>({...f,bottle_size_ml:e.target.value}))} />
+            <Input type="number" placeholder="Or enter custom size" value={form.bottle_size_ml} onChange={e => setForm(f => { const cs = caseSizeFor(e.target.value, { name: f.name, origin: f.origin }); return { ...f, bottle_size_ml: e.target.value, ...(f.case_size === '' || f.case_size == null ? { case_size: cs ? String(cs) : '' } : {}) } })} />
           </div>
+          <Input label="Case size — bottles per case" type="number" min="1" step="1" placeholder="auto from bottle size (750ml → 12)" value={form.case_size} onChange={e => setForm(f=>({...f,case_size:e.target.value}))} />
           <BottleStockInput
             label="Opening Stock"
             bottleSizeMl={form.bottle_size_ml}
-            caseSize={editItem?.case_size}
+            caseSize={Number(form.case_size) || caseSizeFor(form.bottle_size_ml, { name: form.name, origin: form.origin }) || editItem?.case_size}
             full={form.stock_full}
             openMl={form.stock_open_ml}
             onChange={v => setForm(f => ({ ...f, stock_full: v.full, stock_open_ml: v.openMl }))}
