@@ -18,17 +18,34 @@ export function Modal({ isOpen, onClose, title, children, footer, size = 'md', c
     const focusable = dialogRef.current.querySelectorAll(
       'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])'
     )
-    if (focusable.length > 0) setTimeout(() => focusable[0].focus(), 50)
+    // Prefer the first text-like field — checkboxes/radios/buttons shouldn't steal
+    // initial focus (e.g. the exempt toggle sitting above ingredient pickers).
+    const first = Array.from(focusable).find(
+      el => !['checkbox', 'radio', 'button', 'submit'].includes((el.type || '').toLowerCase())
+    ) || focusable[0]
+    if (first) setTimeout(() => first.focus(), 50)
   }, [isOpen])
 
   const handleKeyDown = (e) => {
-    // Enter in a text-like field → save (opt-in via onEnter). Skip textarea/select/
+    // Enter in a text-like field → focus the NEXT field (select/textarea/input);
+    // Enter on the LAST field → save (opt-in via onEnter). Skip textarea/select/
     // button/checkbox/radio so those keep their native Enter behavior.
-    if (e.key === 'Enter' && onEnter) {
+    if (e.key === 'Enter') {
       const tag = (e.target?.tagName || '').toLowerCase()
       const type = (e.target?.type || '').toLowerCase()
       if (tag === 'input' && !['checkbox', 'radio', 'button', 'submit', 'file'].includes(type)) {
-        e.preventDefault(); onEnter(); return
+        e.preventDefault()
+        const fields = Array.from(dialogRef.current.querySelectorAll(
+          'input:not([disabled]), select:not([disabled]), textarea:not([disabled])'
+        )).filter(el => el.type !== 'hidden')
+        const i = fields.indexOf(e.target)
+        if (i >= 0 && i < fields.length - 1) {
+          const next = fields[i + 1]
+          next.focus(); next.select?.()
+        } else {
+          onEnter?.()
+        }
+        return
       }
     }
     if (e.key !== 'Tab' || !dialogRef.current) return

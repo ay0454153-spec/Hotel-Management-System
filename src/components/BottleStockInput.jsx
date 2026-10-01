@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useRef } from 'react'
 import { Input } from './shared/Input'
 
 // Full bottles + open-bottle ml entry — the operator thinks in "9 bottles
@@ -17,17 +17,24 @@ export function BottleStockInput({ bottleSizeMl, caseSize, full, openMl, onChang
   // ml chips — the leftover in ONE opened bottle only.
   const mlChips = [30, 60, 90, 120, 150].filter(m => m < size)
   const addBottles = (n) => onChange({ full: String(fullN + n), openMl })
+  const rowRef = useRef(null)
   const lbl = 'block text-[10px] font-extrabold uppercase tracking-wide text-gray-600 mb-1'
   return (
     <div className={compact ? '' : 'col-span-2'}>
       <label className="block text-xs font-semibold text-gray-700 mb-1.5">{label}</label>
-      <div className="flex items-start gap-2">
+      <div className="flex items-start gap-2" ref={rowRef}>
         <div className="flex-1">
           <div className={lbl}>Full bottles</div>
           <Input
             type="number" min="0" step="1" placeholder="0"
             value={full}
             onChange={e => onChange({ full: e.target.value, openMl })}
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                e.preventDefault(); e.stopPropagation()
+                rowRef.current?.querySelectorAll('input')[1]?.focus()
+              }
+            }}
           />
         </div>
         <div className="text-gray-300 font-bold pt-7">+</div>

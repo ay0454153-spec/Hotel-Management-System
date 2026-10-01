@@ -388,7 +388,7 @@ export function Expenses() {
                 <thead>
                   <tr className="bg-slate-700 text-white">
                     {['EXP #', 'Date', 'Category', 'Payee', 'Bill Ref', 'Amount', 'Method', 'Status', ''].map((h, i) => (
-                      <th key={i} className={`px-3 py-2.5 text-[10px] font-extrabold uppercase tracking-wider ${h === 'Amount' ? 'text-right' : 'text-left'}`}>{h}</th>
+                      <th key={i} className={`px-3 py-2.5 text-[10px] font-extrabold uppercase tracking-wider sticky top-0 bg-slate-700 z-10 ${h === 'Amount' ? 'text-right' : 'text-left'}`}>{h}</th>
                     ))}
                   </tr>
                 </thead>

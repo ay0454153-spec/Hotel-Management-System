@@ -668,13 +668,14 @@ export function TablesPOS() {
 
   // Keep a ref in sync with latest state so the barcode listener (registered once) always reads fresh values
   useEffect(() => {
-    scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId }
+    scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId, barcodeEnabled: settings.barcode_scanner_enabled !== 'false' }
   })
 
   // Barcode scanner listener (HID keyboard emulation) — registered ONCE, reads state via refs
   useEffect(() => {
     const handleKeyDown = async (e) => {
-      const { showPayModal, selectedTable, quickBill, localCart, generatedBillId } = scannerStateRef.current
+      const { showPayModal, selectedTable, quickBill, localCart, generatedBillId, barcodeEnabled } = scannerStateRef.current
+      if (!barcodeEnabled) return
 
       // Skip if any modal is open
       if (showPayModal) return

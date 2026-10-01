@@ -163,6 +163,24 @@ function registerInventoryHandlers() {
         }
       });
 
+      // Audit trail for stock changes made through item edit — before this,
+      // editing the stock field moved bottles with zero ledger rows, so the
+      // movement history (and pool attribution) went blind. Optional
+      // data.pool='ntp' marks the set as exempt/direct stock.
+      if (data.current_stock !== undefined) {
+        const prev = one(db, 'SELECT current_stock FROM inventory_items WHERE id = ?', [id]);
+        const prevTotal = Number(prev?.current_stock) || 0;
+        if (Math.abs(finalCurrentStock - prevTotal) > 0.0001) {
+          const mv = db.prepare(`
+            INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, reason, notes, created_by, created_at)
+            VALUES (?, 'adjustment', ?, 'adjustment', ?, ?, ?, datetime('now','localtime'))
+          `);
+          mv.run([id, finalCurrentStock, data.pool === 'ntp' ? 'stock_set_ntp' : 'stock_set',
+                  `Stock set ${prevTotal} → ${finalCurrentStock} via item edit`, data.created_by || null]);
+          mv.free();
+        }
+      }
+
       const stmt = db.prepare(`
         UPDATE inventory_items SET name=?, category=?, unit=?, min_stock_level=?,
           cost_per_unit=?, is_liquor=?, bottle_size_ml=?, commission_type=?, commission_value=?,
@@ -201,10 +219,10 @@ function registerInventoryHandlers() {
     const { inventory_item_id, movement_type, quantity, notes, created_by, reason } = data;
     try {
       const moveStmt = db.prepare(`
-        INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, notes, created_by, reason)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, notes, created_by, reason)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
       `);
-      moveStmt.run([inventory_item_id, movement_type, quantity, notes || '', created_by, reason || null]);
+      moveStmt.run([inventory_item_id, movement_type, quantity, data.reference_type || null, notes || '', created_by, reason || null]);
       moveStmt.free();
 
       if (movement_type === 'in') {
@@ -295,11 +313,14 @@ function registerInventoryHandlers() {
       updateStmt.run([store, store + counter, inventory_item_id]);
       updateStmt.free();
 
+      // data.pool='ntp' marks the set as exempt/direct stock — the excise
+      // pool replay assigns the set quantity to the exempt pool (absolute).
+      const poolReason = data.pool === 'ntp' ? 'stock_set_ntp' : 'stock_set';
       const moveStmt = db.prepare(`
         INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, reason, notes, created_by, created_at)
-        VALUES (?, 'adjustment', ?, 'adjustment', 'stock_set', ?, ?, datetime('now','localtime'))
+        VALUES (?, 'adjustment', ?, 'adjustment', ?, ?, ?, datetime('now','localtime'))
       `);
-      moveStmt.run([inventory_item_id, total, notes || `Stock set to ${total}`, created_by || null]);
+      moveStmt.run([inventory_item_id, total, poolReason, notes || `Stock set to ${total}`, created_by || null]);
       moveStmt.free();
 
       seedOpeningPour(db, inventory_item_id, created_by);
@@ -334,7 +355,7 @@ function registerInventoryHandlers() {
       `);
       const moveStmt = db.prepare(`
         INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, reason, notes, created_by, created_at)
-        VALUES (?, 'adjustment', ?, 'opening', 'opening_stock', ?, ?, datetime('now','localtime'))
+        VALUES (?, 'adjustment', ?, 'opening', ?, ?, ?, datetime('now','localtime'))
       `);
       for (const row of rows) {
         const total = Number(row.total_stock);
@@ -350,7 +371,19 @@ function registerInventoryHandlers() {
         const counter = Number(item.counter_stock) || 0;
         const store = Math.max(0, total - counter);
         updateStmt.run([store, store + counter, row.inventory_item_id]);
-        moveStmt.run([row.inventory_item_id, total, `Opening stock set to ${total}`, userId || null]);
+        // Pool split — the physical set is always 'opening_stock' (pool=0 in
+        // the excise replay); when part of the row is direct/NTP stock a
+        // second marker movement assigns that portion to the exempt pool.
+        // The marker MUST come after the set — assignments are absolute, so
+        // the last write wins. ntp_qty carries the NTP portion (bottles +
+        // open-ml fraction); legacy pool:'ntp' callers map to ntp_qty=total.
+        const ntpQty = row.ntp_qty != null
+          ? Math.min(total, Math.max(0, Number(row.ntp_qty) || 0))
+          : (row.pool === 'ntp' ? total : 0);
+        moveStmt.run([row.inventory_item_id, total, 'opening_stock', `Opening stock set to ${total}`, userId || null]);
+        if (ntpQty > 0) {
+          moveStmt.run([row.inventory_item_id, ntpQty, 'opening_stock_ntp', `NTP portion ${ntpQty} of ${total}`, userId || null]);
+        }
         seedOpeningPour(db, row.inventory_item_id, userId);
         applied++;
       }

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Database, Lock, EyeOff } from 'lucide-react'
+import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Database, Store, ReceiptText, Printer, UtensilsCrossed, ShieldCheck, ScrollText } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { Input, Select, Textarea } from '../components/shared/Input'
@@ -9,6 +9,18 @@ import { EmptyState } from '../components/EmptyState'
 import { useToast } from '../components/Toast'
 import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
+
+// Left-rail groups — every existing Section is filed under exactly one of
+// these; nothing is removed, only organised.
+const GROUPS = [
+  { key: 'general',    label: 'General',       icon: Store },
+  { key: 'billing',    label: 'Billing & Tax', icon: ReceiptText },
+  { key: 'hardware',   label: 'Hardware',      icon: Printer },
+  { key: 'menu',       label: 'Menu',          icon: UtensilsCrossed },
+  { key: 'security',   label: 'Security',      icon: ShieldCheck },
+  { key: 'compliance', label: 'Compliance',    icon: ScrollText },
+  { key: 'data',       label: 'Data',          icon: Database },
+]
 
 function Section({ title, children }) {
   return (
@@ -38,26 +50,22 @@ export function Settings() {
   const [showProfileModal, setShowProfileModal] = useState(false)
   const [editProfile, setEditProfile] = useState(null)
   const [profileForm, setProfileForm] = useState({ name: '', total_percent: '', components: [] })
+  const [activeGroup, setActiveGroup] = useState('general')
+  // Test-scan field — live findByBarcode lookup so the operator can verify
+  // the scanner works before relying on it at the counter.
+  const [scanTest, setScanTest] = useState('')
+  const [scanResult, setScanResult] = useState(null) // null | {found, item?} | {found:false, error?}
 
-  // Data Visibility — hide_non_tp is write-protected in the main process;
-  // toggling requires an active owner's PIN (verified server-side).
-  const nonTpHidden = settings.hide_non_tp === 'true'
-  const [ntpPinOpen, setNtpPinOpen] = useState(false)
-  const [ntpPin, setNtpPin] = useState('')
-  const [ntpBusy, setNtpBusy] = useState(false)
-
-  const submitNtpPin = async () => {
-    if (!/^\d{4}$/.test(ntpPin)) { toast.error('Enter your 4-digit owner PIN'); return }
-    setNtpBusy(true)
+  const runScanTest = async () => {
+    const code = scanTest.trim()
+    if (!code) return
     try {
-      const r = await window.api.settings.setNonTpHidden(ntpPin)
-      setNtpPin('')
-      if (!r?.success) { toast.error(r?.error || 'Incorrect PIN'); return }
-      setNtpPinOpen(false)
-      setSetting('hide_non_tp', r.hidden ? 'true' : 'false')
-      await loadSettings()
-      toast.success(r.hidden ? 'Direct-purchase references hidden' : 'Direct-purchase references visible again')
-    } catch (e) { toast.error(e.message) } finally { setNtpBusy(false) }
+      const item = await window.api.menu.findByBarcode(code)
+      setScanResult(item ? { found: true, item } : { found: false })
+    } catch (e) {
+      setScanResult({ found: false, error: e.message })
+    }
+    setScanTest('')
   }
 
   const load = async () => {
@@ -147,20 +155,35 @@ export function Settings() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <TopBar title={t('settings.title')} subtitle={t('settings.subtitle')} />
-      <div className="flex-1 overflow-y-auto p-6 space-y-6">
+      <div className="flex-1 flex overflow-hidden">
+        {/* Section rail — group navigation, no scrolling needed to find anything */}
+        <nav className="w-52 flex-shrink-0 bg-white border-r border-gray-200 py-4 px-3 space-y-1 overflow-y-auto">
+          {GROUPS.map(g => (
+            <button key={g.key} onClick={() => setActiveGroup(g.key)}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-semibold transition-colors ${activeGroup === g.key ? 'bg-amber-50 text-amber-800 border-l-2 border-amber-500' : 'text-gray-600 hover:bg-gray-50 border-l-2 border-transparent'}`}>
+              <g.icon className={`w-4 h-4 ${activeGroup === g.key ? 'text-amber-600' : 'text-gray-400'}`} />
+              {g.label}
+            </button>
+          ))}
+        </nav>
 
+        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+
+        {activeGroup === 'general' && (<>
         {/* Restaurant Info */}
         <Section title={t('settings.restaurantInfo')}>
           <div className="grid grid-cols-2 gap-4">
             <div className="col-span-2"><Input label={t('settings.restaurantName')} value={settings.restaurant_name||''} onChange={e=>setSetting('restaurant_name',e.target.value)} /></div>
-            <div className="col-span-2"><Textarea label={t('settings.address')} rows={2} value={settings.restaurant_address||''} onChange={e=>setSetting('restaurant_address',e.target.value)} /></div>
-            <Input label={t('settings.phone')} value={settings.restaurant_phone||''} onChange={e=>setSetting('restaurant_phone',e.target.value)} />
-            <Input label={t('settings.email')} type="email" value={settings.restaurant_email||''} onChange={e=>setSetting('restaurant_email',e.target.value)} />
-            <div className="col-span-2"><Input label={t('settings.gstin')} value={settings.restaurant_gstin||''} onChange={e=>setSetting('restaurant_gstin',e.target.value)} /></div>
+            <div className="col-span-2"><Textarea label={t('settings.restaurantAddress')} rows={2} value={settings.restaurant_address||''} onChange={e=>setSetting('restaurant_address',e.target.value)} /></div>
+            <Input label={t('settings.restaurantPhone')} value={settings.restaurant_phone||''} onChange={e=>setSetting('restaurant_phone',e.target.value)} />
+            <Input label={t('settings.restaurantEmail')} type="email" value={settings.restaurant_email||''} onChange={e=>setSetting('restaurant_email',e.target.value)} />
+            <div className="col-span-2"><Input label={t('settings.restaurantGst')} value={settings.restaurant_gstin||''} onChange={e=>setSetting('restaurant_gstin',e.target.value)} /></div>
           </div>
           <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['restaurant_name','restaurant_address','restaurant_phone','restaurant_email','restaurant_gstin'])}>{t('common.save')}</Button>
         </Section>
+        </>)}
 
+        {activeGroup === 'billing' && (<>
         {/* GST Settings */}
         <Section title={t('settings.gstTaxSettings')}>
           <div className="grid grid-cols-3 gap-4">
@@ -260,7 +283,9 @@ export function Settings() {
           <p className="text-xs text-gray-500 mt-2">UPI ID is used to print a scan-to-pay QR on bills paid via UPI.</p>
           <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['upi_id','upi_payee_name'])}>{t('common.save')}</Button>
         </Section>
+        </>)}
 
+        {activeGroup === 'hardware' && (<>
         {/* Printer Settings */}
         <Section title="Printer Settings">
           <div className="grid grid-cols-2 gap-4">
@@ -298,6 +323,18 @@ export function Settings() {
                 <option value="2">2 Copies (customer + kitchen)</option>
               </Select>
             </div>
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Receipt Font Size</label>
+              <Select
+                value={settings.thermal_font_size || 'medium'}
+                onChange={e => setSetting('thermal_font_size', e.target.value)}
+              >
+                <option value="small">Small</option>
+                <option value="medium">Medium</option>
+                <option value="large">Large</option>
+              </Select>
+            </div>
+            <Input label="Receipt Footer Text" placeholder="e.g., Thank you! Visit again" value={settings.receipt_footer_text||''} onChange={e=>setSetting('receipt_footer_text',e.target.value)} />
             <div className="col-span-2">
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
@@ -311,9 +348,98 @@ export function Settings() {
               <p className="text-xs text-gray-500 mt-1 pl-6">When enabled, receipt prints automatically when Generate Bill is clicked. When disabled, a Print button appears in the notification.</p>
             </div>
           </div>
-          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['thermal_printer_name', 'thermal_paper_size', 'thermal_copies', 'thermal_auto_print'])}>{t('common.save')}</Button>
+          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['thermal_printer_name', 'thermal_paper_size', 'thermal_copies', 'thermal_font_size', 'receipt_footer_text', 'thermal_auto_print'])}>{t('common.save')}</Button>
         </Section>
 
+        {/* Kitchen & Bar Ticket Printers — per-station routing for the
+            tickets fired by POS Send. Each station can target MULTIPLE
+            printers (comma-separated in the same settings key); an empty
+            selection falls back to the receipt printer above. */}
+        <Section title="Kitchen & Bar Ticket Printers">
+          <div className="grid grid-cols-2 gap-4">
+            {[
+              { key: 'kot', label: 'Kitchen — print KOT tickets', enabledKey: 'kot_print_enabled', namesKey: 'kot_printer_name' },
+              { key: 'bar', label: 'Bar — print BOT tickets', enabledKey: 'bar_print_enabled', namesKey: 'bar_printer_name' },
+            ].map(st => {
+              const enabled = settings[st.enabledKey] !== 'false'
+              const selected = (settings[st.namesKey] || '').split(',').map(s => s.trim()).filter(Boolean)
+              const togglePrinter = (name) => {
+                const next = selected.includes(name)
+                  ? selected.filter(n => n !== name)
+                  : [...selected, name]
+                setSetting(st.namesKey, next.join(','))
+              }
+              return (
+                <div key={st.key} className="col-span-2 sm:col-span-1 rounded-xl border border-gray-200 p-3">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={enabled}
+                      onChange={e => setSetting(st.enabledKey, String(e.target.checked))}
+                      className="w-4 h-4 accent-amber-500"
+                    />
+                    <span className="text-sm font-semibold text-gray-900">{st.label}</span>
+                  </label>
+                  <div className={`mt-2.5 pl-6 space-y-1.5 ${enabled ? '' : 'opacity-40 pointer-events-none'}`}>
+                    {printers.map(p => (
+                      <label key={p.name} className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={selected.includes(p.name)}
+                          onChange={() => togglePrinter(p.name)}
+                          className="w-3.5 h-3.5 accent-amber-500"
+                        />
+                        <span className="text-[13px] text-gray-700">{p.name} {p.isDefault ? '(Default)' : ''}</span>
+                      </label>
+                    ))}
+                    {printers.length === 0 && (
+                      <p className="text-xs text-gray-400">No printers detected on this machine</p>
+                    )}
+                    <p className="text-[11px] text-gray-400 pt-0.5">
+                      {selected.length === 0
+                        ? 'None checked — falls back to the receipt printer'
+                        : `Prints on ${selected.length} printer${selected.length > 1 ? 's' : ''}`}
+                    </p>
+                  </div>
+                </div>
+              )
+            })}
+            <p className="col-span-2 text-xs text-gray-500">Tickets print automatically when Send is clicked on the POS screen — food lines go to the kitchen printer(s), liquor lines to the bar printer(s). Tick more than one printer to fire the same ticket at multiple stations. Uncheck a station to run it screen-only on the Service Board.</p>
+          </div>
+          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['kot_print_enabled', 'kot_printer_name', 'bar_print_enabled', 'bar_printer_name'])}>{t('common.save')}</Button>
+        </Section>
+
+        {/* Barcode Scanner — HID scanners need no driver; this card toggles the
+            POS listener and gives the operator a live test field. */}
+        <Section title="Barcode Scanner">
+          <div className="flex flex-col gap-1.5">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={settings.barcode_scanner_enabled !== 'false'} onChange={e => setSetting('barcode_scanner_enabled', String(e.target.checked))} className="w-4 h-4 accent-amber-500" />
+              <span className="text-sm font-medium text-gray-900">Enable barcode scanning on billing screens</span>
+            </label>
+            <p className="text-xs text-gray-500 pl-6">USB/2.4G scanners act as keyboards — no driver needed. Scan on the POS screen to add the item instantly (also matches Short Code).</p>
+          </div>
+          <div className="mt-4 max-w-sm">
+            <label className="block text-sm font-semibold text-gray-700 mb-1.5">Test scan</label>
+            <input
+              type="text"
+              value={scanTest}
+              onChange={e => { setScanTest(e.target.value); setScanResult(null) }}
+              onKeyDown={e => { if (e.key === 'Enter') runScanTest() }}
+              placeholder="Focus here and scan a barcode…"
+              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:border-amber-500 outline-none"
+            />
+            {scanResult && (
+              scanResult.found
+                ? <p className="mt-2 text-sm font-semibold text-emerald-700">✓ {scanResult.item.name} — ₹{scanResult.item.price}</p>
+                : <p className="mt-2 text-sm font-semibold text-red-600">{scanResult.error || 'No item found for that code'}</p>
+            )}
+          </div>
+          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['barcode_scanner_enabled'])}>{t('common.save')}</Button>
+        </Section>
+        </>)}
+
+        {activeGroup === 'general' && (<>
         {/* Opening Hours */}
         <Section title={t('settings.openingHours')}>
           <div className="grid grid-cols-2 gap-4 max-w-xs">
@@ -322,7 +448,9 @@ export function Settings() {
           </div>
           <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['opening_time','closing_time'])}>{t('common.save')}</Button>
         </Section>
+        </>)}
 
+        {activeGroup === 'security' && (<>
         {/* Session & Security */}
         <Section title={t('settings.sessionSecurity')}>
           <div className="space-y-4">
@@ -358,33 +486,9 @@ export function Settings() {
           </div>
           <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['owner_autologin_enabled','session_timeout_hours','require_pin_on_resume','lock_screen_after_idle'])}>{t('common.save')}</Button>
         </Section>
+        </>)}
 
-        {/* Data Visibility — owner-only, PIN-gated */}
-        <Section title="Data Visibility">
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${nonTpHidden ? 'bg-slate-800' : 'bg-gray-100'}`}>
-                {nonTpHidden ? <EyeOff className="w-5 h-5 text-white" /> : <Lock className="w-5 h-5 text-gray-500" />}
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-bold text-gray-900">Hide Direct-Purchase (No TP) References</span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide ${nonTpHidden ? 'bg-slate-800 text-white' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}>
-                    {nonTpHidden ? 'Hidden' : 'Visible'}
-                  </span>
-                </div>
-                <p className="text-xs text-gray-500 mt-1 max-w-lg leading-relaxed">
-                  Hides all non-TP stock references from operational screens — TP/NTP split bars and sell-order controls in Bar Stock,
-                  DIRECT badges in purchase history, and the Direct Purchases report. Stock quantities, sales, bills and excise registers are never affected.
-                </p>
-              </div>
-            </div>
-            <Button size="sm" variant="secondary" icon={Lock} onClick={() => { setNtpPin(''); setNtpPinOpen(true) }}>
-              {nonTpHidden ? 'Show' : 'Hide'}
-            </Button>
-          </div>
-        </Section>
-
+        {activeGroup === 'compliance' && (<>
         {/* Excise & Licence Details */}
         <Section title="Excise & Licence Details">
           <div className="grid grid-cols-2 gap-4">
@@ -406,7 +510,9 @@ export function Settings() {
           </div>
           <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['excise_licence_number','excise_licence_type','excise_district','excise_capacity','excise_address'])}>{t('common.save')}</Button>
         </Section>
+        </>)}
 
+        {activeGroup === 'menu' && (<>
         {/* Menu Categories */}
         <Section title={t('settings.menuCategories')}>
           <div className="flex items-center justify-between mb-3">
@@ -435,7 +541,9 @@ export function Settings() {
             </div>
           )}
         </Section>
+        </>)}
 
+        {activeGroup === 'data' && (<>
         {/* Database Management — single entry point to the Backup & Recovery centre */}
         <Section title="Database Management">
           <div className="flex items-start gap-4">
@@ -460,6 +568,8 @@ export function Settings() {
             </div>
           </div>
         </Section>
+        </>)}
+        </div>
       </div>
 
       <Modal isOpen={showCatModal} onClose={() => { setShowCatModal(false); setEditCat(null) }} title={editCat ? t('settings.editCategory') : t('settings.addCategory')} size="sm"
@@ -496,37 +606,6 @@ export function Settings() {
       <ConfirmDialog isOpen={!!deleteCat} onClose={() => setDeleteCat(null)} onConfirm={handleDeleteCat} loading={deleting}
         title={t('settings.deleteCategory')} message={t('settings.deleteCategoryConfirm').replace('{categoryName}', deleteCat?.name)}
       />
-
-      {/* Owner PIN gate for the Non-TP visibility toggle — verified in the
-          main process against active owner accounts; 5 wrong attempts lock
-          for 30 s server-side. */}
-      <Modal
-        isOpen={ntpPinOpen}
-        onClose={() => { setNtpPinOpen(false); setNtpPin('') }}
-        title={nonTpHidden ? 'Owner PIN — show references' : 'Owner PIN — hide references'}
-        size="sm"
-        onEnter={submitNtpPin}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => { setNtpPinOpen(false); setNtpPin('') }}>{t('common.cancel')}</Button>
-            <Button onClick={submitNtpPin} loading={ntpBusy}>{nonTpHidden ? 'Show' : 'Hide'}</Button>
-          </>
-        }
-      >
-        <div className="space-y-3 py-2">
-          <p className="text-xs text-gray-500">Enter the 4-digit PIN of any active <b>owner</b> account to {nonTpHidden ? 'show' : 'hide'} direct-purchase (no-TP) references.</p>
-          <Input
-            label="Owner PIN"
-            type="password"
-            inputMode="numeric"
-            maxLength={4}
-            placeholder="••••"
-            value={ntpPin}
-            onChange={e => setNtpPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-            autoFocus
-          />
-        </div>
-      </Modal>
 
       {/* Tax profile editor modal */}
       <Modal

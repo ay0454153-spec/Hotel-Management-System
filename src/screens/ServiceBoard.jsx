@@ -48,7 +48,7 @@ const elapsedStyle = (mins) =>
   mins >= 20 ? 'text-red-600' : mins >= 10 ? 'text-amber-600' : 'text-gray-400'
 
 // Live ticket card shared by Kitchen and Bar tabs
-function TicketCard({ ticket, kind, onAdvance }) {
+function TicketCard({ ticket, kind, onAdvance, onReprint }) {
   const flow = kind === 'kot' ? KOT_FLOW : BAR_FLOW
   const actions = kind === 'kot' ? KOT_ACTION : BAR_ACTION
   const next = flow[ticket.status]
@@ -88,14 +88,23 @@ function TicketCard({ ticket, kind, onAdvance }) {
           <Clock className="w-3 h-3" />
           {ticket.created_at ? formatDistanceToNow(parseISO(ticket.created_at), { addSuffix: true }) : '—'}
         </span>
-        {next && (
+        <span className="flex items-center gap-1.5">
           <button
-            onClick={() => onAdvance(ticket.id, next)}
-            className="px-3 py-1.5 text-xs font-bold text-white bg-indigo-500 hover:bg-indigo-600 rounded-lg transition-colors flex items-center gap-1"
+            onClick={() => onReprint(ticket.id)}
+            title="Reprint ticket"
+            className="w-7 h-7 rounded-lg flex items-center justify-center bg-slate-100 text-slate-600 hover:bg-indigo-500 hover:text-white transition-colors"
           >
-            <CheckCircle className="w-3.5 h-3.5" /> {actions[ticket.status]}
+            <Printer className="w-3.5 h-3.5" />
           </button>
-        )}
+          {next && (
+            <button
+              onClick={() => onAdvance(ticket.id, next)}
+              className="px-3 py-1.5 text-xs font-bold text-white bg-indigo-500 hover:bg-indigo-600 rounded-lg transition-colors flex items-center gap-1"
+            >
+              <CheckCircle className="w-3.5 h-3.5" /> {actions[ticket.status]}
+            </button>
+          )}
+        </span>
       </div>
     </div>
   )
@@ -215,6 +224,15 @@ export function ServiceBoard() {
     } else {
       toast.error(res?.error || 'Update failed')
     }
+  }
+
+  // Re-fire a ticket to its station printer — lost-paper recovery path.
+  const reprintTicket = async (kind, id) => {
+    const res = kind === 'kot'
+      ? await window.api.kot.reprint(id)
+      : await window.api.bar.reprint(id)
+    if (res?.success) toast.success('Ticket re-sent to printer')
+    else toast.error(res?.error || 'Reprint failed')
   }
 
   const filteredHistory = useMemo(() => {
@@ -488,7 +506,7 @@ export function ServiceBoard() {
             <EmptyState icon={ChefHat} title="No active kitchen orders" description="New food items sent from POS will appear here" />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {activeKots.map(k => <TicketCard key={k.id} ticket={k} kind="kot" onAdvance={(id, s) => advance('kot', id, s)} />)}
+              {activeKots.map(k => <TicketCard key={k.id} ticket={k} kind="kot" onAdvance={(id, s) => advance('kot', id, s)} onReprint={(id) => reprintTicket('kot', id)} />)}
             </div>
           )
         ) : tab === 'bar' ? (
@@ -496,7 +514,7 @@ export function ServiceBoard() {
             <EmptyState icon={Wine} title="No active bar orders" description="New liquor items sent from POS will appear here" />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {activeBar.map(b => <TicketCard key={b.id} ticket={b} kind="bar" onAdvance={(id, s) => advance('bar', id, s)} />)}
+              {activeBar.map(b => <TicketCard key={b.id} ticket={b} kind="bar" onAdvance={(id, s) => advance('bar', id, s)} onReprint={(id) => reprintTicket('bar', id)} />)}
             </div>
           )
         ) : (

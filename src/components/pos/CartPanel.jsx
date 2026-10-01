@@ -13,6 +13,7 @@ export function CartPanel({
   // context
   hasContext,               // selectedTable || quickBill
   selectedTable,
+  tableLabel,               // "G5 + G6" for a merged group; falls back to table_number
   quickBill,
   customerForm,
   onOpenCustomerModal,
@@ -176,7 +177,7 @@ export function CartPanel({
         <div className="min-w-0">
           <div className="text-[14px] font-extrabold text-gray-900 leading-tight truncate">
             {selectedTable
-              ? selectedTable.table_number
+              ? (tableLabel || selectedTable.table_number)
               : quickBill === 'delivery' ? 'Delivery' : 'Takeaway'}
           </div>
           <div className="text-[10px] font-semibold text-gray-500 truncate">

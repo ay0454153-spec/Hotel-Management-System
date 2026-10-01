@@ -78,8 +78,9 @@ export function TablesScreen() {
   const [confirmDeleteTable, setConfirmDeleteTable] = useState(null)
   const [confirmResetTable, setConfirmResetTable] = useState(null)
   const [transferSource, setTransferSource] = useState(null)
-  const [mergeSource, setMergeSource] = useState(null) // bill-ready table being merged into another
-  const [mergeTarget, setMergeTarget] = useState(null) // picked target awaiting confirm
+  const [mergeSource, setMergeSource] = useState(null) // anchor table — right-clicked entry point
+  const [mergeChecked, setMergeChecked] = useState({}) // {tableId:true} — every member of the merge
+  const [mergeHostId, setMergeHostId] = useState(null) // table that receives the combined bill
   const [merging, setMerging] = useState(false) // busy-lock while merge runs
   const [confirmNewBill, setConfirmNewBill] = useState(null) // table with unsent cart items
   const [deletingTable, setDeletingTable] = useState(false)
@@ -195,17 +196,30 @@ export function TablesScreen() {
       if (showAddTableModal) { setShowAddTableModal(false); return }
       if (showShiftHistory) { setShowShiftHistory(false); return }
       if (transferSource) { setTransferSource(null); return }
-      if (mergeTarget) { setMergeTarget(null); return }
-      if (mergeSource) { setMergeSource(null); return }
+      if (mergeSource) { setMergeSource(null); setMergeChecked({}); setMergeHostId(null); return }
       if (confirmNewBill) { setConfirmNewBill(null); return }
     }
     window.addEventListener('keydown', handleEscape)
     return () => window.removeEventListener('keydown', handleEscape)
-  }, [contextMenu, showEditTableModal, showAddTableModal, showShiftHistory, transferSource, mergeSource, mergeTarget, confirmNewBill])
+  }, [contextMenu, showEditTableModal, showAddTableModal, showShiftHistory, transferSource, mergeSource, confirmNewBill])
 
   // Navigation — table/quick-bill selection opens PosScreen
   const handleSelectTable = (table) => {
+    // Merged member — the combined order lives on the host.
+    if (table.merged_into) {
+      navigate(`/pos/table/${table.merged_into}`)
+      return
+    }
     navigate(`/pos/table/${table.id}`)
+  }
+
+  const handleUnmerge = async (table) => {
+    const r = await window.api.tables.unmerge(table.id)
+    if (!r?.success) { toast.error(r?.error || 'Unmerge failed'); return }
+    toast.success(table.merged_into
+      ? `${table.table_number} released from ${table.host_table_number || 'merge'}`
+      : `Merge on ${table.table_number} dissolved — bill stays on ${table.table_number}`)
+    await loadTables()
   }
 
   const handleSelectQuickBill = (type) => {
@@ -302,9 +316,13 @@ export function TablesScreen() {
     if (!src || !targetTable) return
     if (targetTable.id === src.id) { setTransferSource(null); return }
     try {
+      // Billed tables can shift too — the bill follows the order_id, so look
+      // up a billed order when no open/held one exists.
       const openOrder = await window.api.orders.getActiveByTable(src.id)
-      if (openOrder?.id) {
-        const r = await window.api.orders.transfer(openOrder.id, targetTable.id)
+      const billedOrder = openOrder?.id ? null : await window.api.billing.getBilledOrder(src.id)
+      const moveId = openOrder?.id || billedOrder?.order_id
+      if (moveId) {
+        const r = await window.api.orders.transfer(moveId, targetTable.id)
         if (!r?.success) { toast.error(r?.error || 'Transfer failed'); return }
       } else {
         // No persisted order — just a local cart. Flip table statuses manually.
@@ -337,31 +355,227 @@ export function TablesScreen() {
     }
   }
 
-  // Merge two bill-ready tables into one bill on the target table.
-  // Flow: void BOTH bills (cancelBill reverses each bill's stock OUT
-  // movements, cancels the orders and frees both tables), then generate a
-  // single fresh bill on the target table with the combined items — so
-  // stock is consumed exactly once and the audit trail keeps both voided
-  // bills. Bills with recorded payments can't be voided → merge blocked.
-  const handleMergeTable = async (targetTable) => {
-    const src = mergeSource
-    if (!src || !targetTable || merging) return
-    if (targetTable.id === src.id) { setMergeSource(null); setMergeTarget(null); return }
+  const closeMergePicker = () => {
+    setMergeSource(null)
+    setMergeChecked({})
+    setMergeHostId(null)
+  }
+
+  const toggleMergeMember = (id) => {
+    const next = { ...mergeChecked }
+    if (next[id]) delete next[id]; else next[id] = true
+    setMergeChecked(next)
+    // Host must stay a member — fall back to the anchor, else first checked.
+    if (!next[mergeHostId]) {
+      setMergeHostId(next[mergeSource?.id] ? mergeSource.id : (Number(Object.keys(next)[0]) || null))
+    }
+  }
+
+  // Merge ANY number of tables into one host — works in EVERY state:
+  //  - No bills anywhere: pure order-level merge. Sent items pour into the
+  //    host's order (orders:addItems), unsent cart items merge into the host
+  //    cart, source orders cancelled → sources freed. No stock touched.
+  //  - Any bill in the set: gather EVERYTHING (every bill's items + open-order
+  //    items + unsent carts from every member), void each bill (cancelBill
+  //    reverses its stock OUT movements + cancels the order), cancel any
+  //    leftover open orders, then generate ONE combined bill on the host —
+  //    stock consumed exactly once, audit trail keeps the voided bills.
+  // A bill with recorded payments can't be voided — the read phase snapshots
+  // every member BEFORE any write, so a paid bill aborts the whole merge with
+  // zero changes. Multi-bill tables (2nd party) are fully captured via
+  // billing:getTableBills + billing:getBillByOrder — getBilledOrder's LIMIT 1
+  // would silently drop the older bills.
+  const handleMergeTables = async () => {
+    const host = tables.find(t => t.id === mergeHostId)
+    const members = tables.filter(t => mergeChecked[t.id])
+    if (!host || !mergeChecked[host.id] || members.length < 2 || merging) return
     setMerging(true)
     try {
-      const srcBill = await window.api.billing.getBilledOrder(src.id)
-      const tgtBill = await window.api.billing.getBilledOrder(targetTable.id)
-      if (!srcBill?.id) { toast.error(`${src.table_number} has no generated bill to merge`); return }
-      if (!tgtBill?.id) { toast.error(`${targetTable.table_number} has no generated bill`); return }
+      // ---------- READ PHASE — nothing is written until every member is
+      // snapshotted and every bill confirmed voidable. ----------
+      const snaps = []
+      for (const m of members) {
+        const [bills, orderRows] = await Promise.all([
+          window.api.billing.getTableBills(m.id),
+          window.api.orders.getTableOrders(m.id),
+        ])
+        const paid = (bills || []).find(b => Number(b.paid_amount) > 0)
+        if (paid) {
+          toast.error(`${m.table_number}: bill ${paid.bill_number} already has ₹${Number(paid.paid_amount).toFixed(0)} collected — settle it first. Merge cancelled.`)
+          return
+        }
+        const billDetails = []
+        for (const b of bills || []) {
+          const d = await window.api.billing.getBillByOrder(b.order_id)
+          if (d?.id) billDetails.push(d)
+        }
+        const openOrders = []
+        const orphanOrders = []
+        for (const o of orderRows || []) {
+          if (o.order_status === 'open' || o.order_status === 'held') {
+            const full = await window.api.orders.getById(o.order_id)
+            if (full?.id) openOrders.push(full)
+          } else if (o.order_status === 'billed' && !o.bill_id) {
+            // Billed order whose only bill is voided (the join filters
+            // is_voided) — cancel so the table frees; items stay voided.
+            orphanOrders.push({ id: o.order_id })
+          }
+        }
+        snaps.push({ table: m, bills: billDetails, openOrders, orphanOrders, cart: cartsByTable.current[m.id] || [] })
+      }
 
-      const c1 = await window.api.billing.cancelBill(srcBill.id)
-      if (!c1?.success) { toast.error(c1?.error || `Could not void ${src.table_number} bill`); return }
-      const c2 = await window.api.billing.cancelBill(tgtBill.id)
-      if (!c2?.success) { toast.error(c2?.error || `Could not void ${targetTable.table_number} bill`); return }
+      const hostSnap = snaps.find(s => s.table.id === host.id)
+      const anyBills = snaps.some(s => s.bills.length > 0)
+      const memberNames = members.map(m => m.table_number).join('+')
+      // Combined order value for the confirmation toast (bill path shows its
+      // own computed grand total).
+      const mergedTotal = snaps.reduce((sum, s) => sum +
+        s.openOrders.reduce((a, o) => a + (o.items || []).reduce((x, i) => x + i.quantity * i.unit_price, 0), 0) +
+        s.cart.reduce((a, i) => a + (i.quantity || 0) * (i.unit_price || 0), 0), 0)
+
+      // ---------- WRITE PHASE ----------
+      if (!anyBills) {
+        // ---------- ORDER-LEVEL MERGE (no bills anywhere) ----------
+        let hostOrderId = hostSnap.openOrders[0]?.id || null
+        let hostOrder = hostSnap.openOrders[0] || null
+        if (!hostOrderId) {
+          // Host has no persisted order — carry a member's order over, then
+          // pour the rest into it. Falls back to cart-only merge below.
+          const donor = snaps.find(s => s.table.id !== host.id && s.openOrders.length > 0)
+          if (donor) {
+            const tr = await window.api.orders.transfer(donor.openOrders[0].id, host.id)
+            if (!tr?.success) { toast.error(tr?.error || 'Transfer failed'); return }
+            hostOrderId = donor.openOrders[0].id
+            hostOrder = donor.openOrders[0]
+            donor.openOrders = donor.openOrders.slice(1)
+          }
+        }
+        if (!hostOrderId) {
+          // Nobody has a persisted order — carts only. Occupy the host.
+          await window.api.tables.setStatus(host.id, 'occupied')
+        }
+        for (const s of snaps) {
+          for (const o of s.openOrders) {
+            if (o.id === hostOrderId) continue
+            const rows = (o.items || []).map(i => ({
+              menu_item_id: i.menu_item_id, name: i.item_name,
+              quantity: i.quantity, unit_price: i.unit_price,
+            }))
+            if (rows.length) {
+              const a = await window.api.orders.addItems(hostOrderId, rows)
+              if (!a?.success) { toast.error(a?.error || 'Merge failed'); return }
+            }
+            const c = await window.api.orders.cancel(o.id)
+            if (!c?.success) { toast.error(c?.error || `Could not close ${s.table.table_number} order`); return }
+          }
+          // Orphan billed orders (bill already voided) — close them so the
+          // table fully releases.
+          for (const o of s.orphanOrders) {
+            await window.api.orders.cancel(o.id)
+          }
+        }
+
+        // Link members to the host — they stay occupied and mirror the host's
+        // combined order/bill until it settles.
+        const memberIds = members.filter(m => m.id !== host.id).map(m => m.id)
+        const grp = await window.api.tables.mergeGroup(host.id, memberIds)
+        if (!grp?.success) { toast.error(grp?.error || 'Could not link tables'); return }
+
+        if (hostOrder) {
+          // A held host order must wake up as the live merged order.
+          if (hostOrder.status === 'held') await window.api.orders.unhold(hostOrderId)
+          // Carry over a customer name when the host order has none.
+          if (!hostOrder.customer_name) {
+            const named = snaps.map(s => s.openOrders.find(o => o.customer_name && o.id !== hostOrderId))
+              .find(Boolean)
+            if (named) {
+              await window.api.orders.updateCustomer(hostOrderId, {
+                customer_name: named.customer_name,
+                customer_phone: named.customer_phone || null,
+                delivery_address: named.delivery_address || null,
+                customer_id: named.customer_id || null,
+              })
+            }
+          }
+        }
+
+        // Merge unsent carts onto the host — same menu item sums qty.
+        const mergedCart = [...hostSnap.cart]
+        for (const s of snaps) {
+          if (s.table.id === host.id) continue
+          for (const ci of s.cart) {
+            const ex = ci.menu_item_id != null
+              ? mergedCart.findIndex(x => x.menu_item_id === ci.menu_item_id)
+              : -1
+            if (ex >= 0) mergedCart[ex] = { ...mergedCart[ex], quantity: mergedCart[ex].quantity + ci.quantity }
+            else mergedCart.push({ ...ci })
+          }
+        }
+        if (mergedCart.length) cartsByTable.current[host.id] = mergedCart
+        // Cart-only merge: persist the combined cart as the host order now, so
+        // the group has a real order to anchor on (tables:getAll derives
+        // status from it) and PosScreen hydrates from the DB like any table.
+        if (!hostOrderId && mergedCart.length) {
+          const cr = await window.api.orders.create({
+            table_id: host.id,
+            user_id: user?.id,
+            items: mergedCart.map(i => ({ menu_item_id: i.menu_item_id, name: i.item_name, quantity: i.quantity, unit_price: i.unit_price })),
+            order_type: 'dine_in',
+          })
+          if (!cr?.success) { toast.error(cr?.error || 'Could not open merged order'); return }
+        }
+        for (const s of snaps) {
+          if (s.table.id === host.id) continue
+          delete cartsByTable.current[s.table.id]
+          delete cartStartTime.current[s.table.id]
+          delete sentQtyByCart.current[s.table.id]
+        }
+        if (!cartStartTime.current[host.id]) cartStartTime.current[host.id] = new Date().toISOString()
+        updateActiveCartTables(prev => {
+          const next = new Set(prev)
+          for (const s of snaps) next.delete(s.table.id)
+          if (mergedCart.length) next.add(host.id)
+          return next
+        })
+
+        closeMergePicker()
+        toast.success(`Merged ${memberNames} → ${host.table_number}${mergedTotal ? ` · ${fmtPrice(mergedTotal, currency)}` : ''}`)
+        await loadTables()
+        navigate(`/pos/table/${host.id}`)
+        return
+      }
+
+      // ---------- BILL-LEVEL MERGE (at least one bill in the set) ----------
+      const mergedItems = []
+      for (const s of snaps) {
+        for (const b of s.bills) mergedItems.push(...(b.items || []))
+        for (const o of s.openOrders) mergedItems.push(...(o.items || []))
+        mergedItems.push(...s.cart)
+      }
+      const validItems = mergedItems.filter(i => i.item_name && i.quantity > 0 && Number.isFinite(i.unit_price))
+      if (validItems.length === 0) { toast.error('Nothing to merge'); return }
+
+      // Payments were preflighted above — every bill here is voidable.
+      for (const s of snaps) {
+        for (const b of s.bills) {
+          const c = await window.api.billing.cancelBill(b.id)
+          if (!c?.success) { toast.error(c?.error || `Could not void ${s.table.table_number} bill`); return }
+        }
+      }
+      // Items already captured — close leftover orders so the merged bill is
+      // the ONLY active thing on the host.
+      for (const s of snaps) {
+        for (const o of s.openOrders) {
+          const c = await window.api.orders.cancel(o.id)
+          if (!c?.success) { toast.error(c?.error || `Could not close ${s.table.table_number} order`); return }
+        }
+        for (const o of s.orphanOrders) {
+          await window.api.orders.cancel(o.id)
+        }
+      }
 
       const menuItems = await window.api.menu.getItems().catch(() => []) || []
-      const mergedItems = [...(tgtBill.items || []), ...(srcBill.items || [])]
-      const itemsWithInventory = mergedItems.map(item => {
+      const itemsWithInventory = validItems.map(item => {
         const menuItem = menuItems.find(m => m.id === item.menu_item_id)
         return {
           menu_item_id: item.menu_item_id,
@@ -375,12 +589,12 @@ export function TablesScreen() {
         }
       })
 
-      const mSub = mergedItems.reduce((s, i) => s + i.unit_price * i.quantity, 0)
-      const mFood = mergedItems
+      const mSub = validItems.reduce((s, i) => s + i.unit_price * i.quantity, 0)
+      const mFood = validItems
         .filter(i => { const m = menuItems.find(x => x.id === i.menu_item_id); return m && !(m.is_liquor === 1 || m.is_liquor === true) })
         .reduce((s, i) => s + i.unit_price * i.quantity, 0)
       const mLiq = mSub - mFood
-      const taxItems = mergedItems.map(i => {
+      const taxItems = validItems.map(i => {
         const mi = menuItems.find(m => m.id === i.menu_item_id)
         return { quantity: i.quantity, unit_price: i.unit_price, category_id: mi?.category_id || null, is_liquor: mi?.is_liquor === 1 || mi?.is_liquor === true }
       })
@@ -390,7 +604,7 @@ export function TablesScreen() {
       const mGrand = mSub + mFoodTax + mLiqTax
 
       const billRes = await window.api.billing.generateBill({
-        table_id: targetTable.id,
+        table_id: host.id,
         user_id: user?.id,
         items: itemsWithInventory,
         subtotal: mSub,
@@ -412,26 +626,27 @@ export function TablesScreen() {
       }, false)
       if (!billRes?.success) { toast.error(billRes?.error || 'Merged bill failed to generate'); return }
 
-      // Clear stale cart state for both tables — PosScreen restores the
-      // target from the new bill on open.
-      delete cartsByTable.current[src.id]
-      delete cartsByTable.current[targetTable.id]
-      delete cartStartTime.current[src.id]
-      delete cartStartTime.current[targetTable.id]
-      delete sentQtyByCart.current[src.id]
-      delete sentQtyByCart.current[targetTable.id]
+      // Link members to the host — they stay busy and share the merged bill.
+      const grpB = await window.api.tables.mergeGroup(host.id, members.filter(m => m.id !== host.id).map(m => m.id))
+      if (!grpB?.success) { toast.error(grpB?.error || 'Could not link tables'); return }
+
+      // Clear stale cart state for ALL members — PosScreen restores the host
+      // from the new bill on open.
+      for (const s of snaps) {
+        delete cartsByTable.current[s.table.id]
+        delete cartStartTime.current[s.table.id]
+        delete sentQtyByCart.current[s.table.id]
+      }
       updateActiveCartTables(prev => {
         const next = new Set(prev)
-        next.delete(src.id)
-        next.delete(targetTable.id)
+        for (const s of snaps) next.delete(s.table.id)
         return next
       })
 
-      setMergeSource(null)
-      setMergeTarget(null)
-      toast.success(`Merged ${src.table_number} → ${targetTable.table_number} · Bill ${billRes.billNumber}`)
+      closeMergePicker()
+      toast.success(`Merged ${memberNames} → ${host.table_number} · Bill ${billRes.billNumber} · ${fmtPrice(mGrand, currency)}`)
       await loadTables()
-      navigate(`/pos/table/${targetTable.id}`)
+      navigate(`/pos/table/${host.id}`)
     } catch (e) {
       toast.error('Merge failed: ' + e.message)
     } finally {
@@ -840,6 +1055,7 @@ export function TablesScreen() {
       {contextMenu && (
         <div
           onClick={() => setContextMenu(null)}
+          onWheel={() => setContextMenu(null)}
           className="fixed inset-0 z-[9999]"
         >
           <div
@@ -863,7 +1079,9 @@ export function TablesScreen() {
             >
               <Pencil className="w-3.5 h-3.5 text-gray-500" /> Edit Table
             </div>
-            {(contextMenu.table.status === 'occupied' || cartsByTable.current[contextMenu.table.id]?.length > 0) && (
+            {/* Shift works on any table that has anything — order, bill, or
+                even just an unsent cart. Truly empty tables have nothing to move. */}
+            {!contextMenu.table.merged_into && (contextMenu.table.order_status || contextMenu.table.status === 'occupied' || contextMenu.table.status === 'billing' || (cartsByTable.current[contextMenu.table.id] || []).length > 0) && (
               <div
                 onClick={() => {
                   setTransferSource(contextMenu.table)
@@ -871,10 +1089,10 @@ export function TablesScreen() {
                 }}
                 className="px-4 py-2.5 text-[13px] text-blue-700 cursor-pointer flex items-center gap-2 hover:bg-blue-50 transition-colors border-t border-gray-200"
               >
-                <ArrowLeftRight className="w-3.5 h-3.5" /> Transfer to Table
+                <ArrowLeftRight className="w-3.5 h-3.5" /> Shift to Table
               </div>
             )}
-            {(contextMenu.table.status === 'occupied' || contextMenu.table.status === 'billing' || contextMenu.table.order_status) && (
+            {!contextMenu.table.merged_into && (contextMenu.table.status === 'occupied' || contextMenu.table.status === 'billing' || contextMenu.table.order_status) && (
               <div
                 onClick={() => {
                   const t = contextMenu.table
@@ -893,15 +1111,35 @@ export function TablesScreen() {
                 <Plus className="w-3.5 h-3.5" /> New Bill (2nd party)
               </div>
             )}
-            {(contextMenu.table.status === 'billing' || contextMenu.table.order_status === 'billed') && (
+            {/* Merge on ANY table — a family spread over several tables
+                (some may be empty seating) gets ONE combined bill. The
+                picker lists every table; billed members void + re-bill. */}
+            {!contextMenu.table.merged_into && (
               <div
                 onClick={() => {
                   setMergeSource(contextMenu.table)
+                  setMergeChecked({ [contextMenu.table.id]: true })
+                  setMergeHostId(contextMenu.table.id)
                   setContextMenu(null)
                 }}
                 className="px-4 py-2.5 text-[13px] text-emerald-700 cursor-pointer flex items-center gap-2 hover:bg-emerald-50 transition-colors border-t border-gray-200"
               >
-                <Merge className="w-3.5 h-3.5" /> Merge Into Table
+                <Merge className="w-3.5 h-3.5" /> Merge Tables
+              </div>
+            )}
+            {(contextMenu.table.merged_into || (contextMenu.table.merged_members || []).length > 0) && (
+              <div
+                onClick={() => {
+                  const t = contextMenu.table
+                  setContextMenu(null)
+                  handleUnmerge(t)
+                }}
+                className="px-4 py-2.5 text-[13px] text-amber-700 cursor-pointer flex items-center gap-2 hover:bg-amber-50 transition-colors border-t border-gray-200"
+              >
+                <Merge className="w-3.5 h-3.5 rotate-180" />
+                {contextMenu.table.merged_into
+                  ? `Unmerge from ${contextMenu.table.host_table_number || 'host'}`
+                  : `Unmerge (${(contextMenu.table.merged_members || []).map(m => m.table_number).join(', ')})`}
               </div>
             )}
             <div
@@ -963,48 +1201,87 @@ export function TablesScreen() {
         </div>
       </Modal>
 
-      {/* Merge Bill picker — bill-ready tables only, shown as billing tiles */}
+      {/* Merge picker — ONE modal, ONE click. Check every table to combine
+          (any status — free tables can be members or the host), pick the
+          host below, hit Merge. Billed members get a live warning here. */}
       <Modal
         isOpen={!!mergeSource}
-        onClose={() => setMergeSource(null)}
-        title={`Merge ${mergeSource?.table_number || ''} into…`}
+        onClose={closeMergePicker}
+        title="Merge Tables"
         size="sm"
-        footer={<Button variant="secondary" className="w-full" onClick={() => setMergeSource(null)}>Cancel</Button>}
+        footer={
+          <>
+            <Button variant="secondary" onClick={closeMergePicker}>Cancel</Button>
+            <Button
+              onClick={handleMergeTables}
+              disabled={tables.filter(t => mergeChecked[t.id]).length < 2 || !mergeChecked[mergeHostId] || merging}
+            >
+              {(() => {
+                const mems = tables.filter(t => mergeChecked[t.id])
+                const host = tables.find(t => t.id === mergeHostId)
+                if (merging) return 'Merging…'
+                return mems.length >= 2 && host
+                  ? `Merge ${mems.map(m => m.table_number).join('+')} → ${host.table_number}`
+                  : 'Merge Tables'
+              })()}
+            </Button>
+          </>
+        }
       >
         <div className="text-xs text-gray-500 mb-3 -mt-1">
-          Both bills are voided and one merged bill is generated on the chosen table; {mergeSource?.table_number} becomes available
+          Check every table in the party — orders, bills and unsent items combine into one bill on the host table. All checked tables stay busy together until that bill is settled.
         </div>
-        <div className="grid grid-cols-3 gap-2 max-h-[300px] overflow-y-auto">
-          {tables.filter(t => t.id !== mergeSource?.id && (t.status === 'billing' || t.order_status === 'billed')).map(t => (
-            <button
-              key={t.id}
-              onClick={() => setMergeTarget(t)}
-              className="py-2.5 px-2 rounded-xl border-2 border-yellow-700 bg-yellow-500 hover:bg-yellow-400 transition-colors flex flex-col items-center gap-0.5"
-            >
-              <span className="text-sm font-extrabold text-white">{t.table_number}</span>
-              <span className="text-[11px] font-bold text-white/90">{fmtPrice(t.current_bill || 0, currency)}</span>
-              <span className="text-[8px] font-extrabold text-yellow-900 bg-white/85 rounded px-1.5 py-px">BILL</span>
-            </button>
-          ))}
-          {tables.filter(t => t.id !== mergeSource?.id && (t.status === 'billing' || t.order_status === 'billed')).length === 0 && (
+        <div className="grid grid-cols-3 gap-2 max-h-[260px] overflow-y-auto">
+          {tables.filter(t => t.status !== 'reserved' && !t.merged_into).map(t => {
+            const billed = t.status === 'billing' || t.order_status === 'billed'
+            const cartItems = cartsByTable.current[t.id] || []
+            const cartTotal = cartItems.reduce((a, i) => a + (i.quantity || 0) * (i.unit_price || 0), 0)
+            const hasOrder = billed || !!t.order_status || t.status === 'occupied'
+            const cartOnly = !hasOrder && cartItems.length > 0
+            const hasContent = hasOrder || cartItems.length > 0
+            const checked = !!mergeChecked[t.id]
+            return (
+              <button
+                key={t.id}
+                onClick={() => toggleMergeMember(t.id)}
+                className={`py-2.5 px-2 rounded-xl border-2 transition-colors flex flex-col items-center gap-0.5 relative ${checked
+                  ? billed ? 'border-emerald-600 bg-yellow-500' : 'border-emerald-600 bg-emerald-50'
+                  : billed ? 'border-yellow-700 bg-yellow-500/60 hover:bg-yellow-400'
+                  : hasContent ? 'border-gray-300 bg-gray-100 hover:bg-blue-50 hover:border-blue-400'
+                  : 'border-dashed border-gray-300 bg-gray-50 hover:bg-blue-50 hover:border-blue-300'
+                  }`}
+              >
+                <span className={`absolute top-1 left-1.5 w-3.5 h-3.5 rounded border-2 flex items-center justify-center text-[9px] font-black leading-none ${checked ? 'border-emerald-700 bg-emerald-600 text-white' : billed ? 'border-white/70 text-transparent' : 'border-gray-400 text-transparent'}`}>✓</span>
+                <span className={`text-sm font-extrabold ${billed ? 'text-white' : 'text-gray-900'}`}>{t.table_number}</span>
+                <span className={`text-[11px] font-bold ${billed ? 'text-white/90' : 'text-gray-400'}`}>{hasContent ? fmtPrice(t.current_bill || cartTotal || 0, currency) : '—'}</span>
+                <span className={`text-[8px] font-extrabold rounded px-1.5 py-px ${billed ? 'text-yellow-900 bg-white/85' : hasContent ? 'text-blue-700 bg-blue-100' : 'text-gray-500 bg-gray-200'}`}>{billed ? 'BILL' : cartOnly ? 'CART' : hasContent ? 'ORDER' : 'FREE'}</span>
+              </button>
+            )
+          })}
+          {tables.filter(t => t.status !== 'reserved').length === 0 && (
             <div className="col-span-3 text-center text-gray-400 text-[13px] py-5">
-              No other bill-ready tables
+              No tables to merge
             </div>
           )}
         </div>
+        {tables.filter(t => mergeChecked[t.id]).some(m => m.status === 'billing' || m.order_status === 'billed') && (
+          <div className="mt-3 text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-2">
+            Bills on checked tables will be voided and re-generated as ONE combined bill.
+          </div>
+        )}
+        <div className="mt-3">
+          <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-wide mb-1">Combine into table</label>
+          <select
+            value={mergeHostId || ''}
+            onChange={e => setMergeHostId(Number(e.target.value))}
+            className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-semibold text-gray-900 focus:border-emerald-500 outline-none bg-white"
+          >
+            {tables.filter(t => mergeChecked[t.id]).map(t => (
+              <option key={t.id} value={t.id}>{t.table_number}{t.floor_name ? ` · ${t.floor_name}` : ''}</option>
+            ))}
+          </select>
+        </div>
       </Modal>
-
-      {/* Confirm: Merge bills — shows combined total before committing */}
-      <ConfirmDialog
-        isOpen={!!mergeTarget}
-        onClose={() => setMergeTarget(null)}
-        onConfirm={() => handleMergeTable(mergeTarget)}
-        title={`Merge ${mergeSource?.table_number} into ${mergeTarget?.table_number}?`}
-        message={`Both bills will be voided and one merged bill of ${fmtPrice((mergeSource?.current_bill || 0) + (mergeTarget?.current_bill || 0), currency)} (+tax) will be generated on ${mergeTarget?.table_number}. ${mergeSource?.table_number} becomes available.`}
-        confirmLabel="Merge Bills"
-        confirmVariant="primary"
-        loading={merging}
-      />
 
       {/* Confirm: discard unsent cart items before starting a 2nd bill */}
       <ConfirmDialog

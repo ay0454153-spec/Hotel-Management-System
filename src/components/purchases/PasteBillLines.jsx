@@ -151,6 +151,22 @@ export function PasteBillLines({ isOpen, onClose, items = [], currency = '₹', 
   const th = `${cell} text-left font-semibold text-gray-600`
   const numIn = 'w-full px-1.5 py-1 text-right text-[11px] border border-gray-200 rounded outline-none tabular-nums focus:border-amber-500'
 
+  // Enter → same column, next row (spreadsheet-style register entry).
+  // stopPropagation so the wrapping Modal's Enter→next-field doesn't double-advance.
+  const enterDown = (e) => {
+    if (e.key !== 'Enter') return
+    e.preventDefault(); e.stopPropagation()
+    const td = e.target.closest('td'); const tr = td?.parentElement
+    if (!td || !tr) return
+    const col = Array.from(tr.children).indexOf(td)
+    let row = tr.nextElementSibling
+    while (row) {
+      const el = row.children[col]?.querySelector('input,select')
+      if (el) { el.focus(); el.select?.(); return }
+      row = row.nextElementSibling
+    }
+  }
+
   return (
     <Modal
       isOpen={isOpen}
@@ -248,22 +264,22 @@ export function PasteBillLines({ isOpen, onClose, items = [], currency = '₹', 
                       )}
                     </td>
                     <td className={`${cell} text-right`}>
-                      <input type="number" min="0" step="any" value={r.qty ?? ''}
+                      <input type="number" min="0" step="any" value={r.qty ?? ''} onKeyDown={enterDown}
                         onChange={e => setRow(r.idx, { qty: num(e.target.value), skip: false })}
                         className={`${numIn} ${!(r.qty > 0) ? 'border-red-300 bg-red-50' : ''}`} />
                     </td>
                     <td className={`${cell} text-right`}>
-                      <input type="number" min="0" step="any" value={r.rate ?? ''}
+                      <input type="number" min="0" step="any" value={r.rate ?? ''} onKeyDown={enterDown}
                         onChange={e => setRow(r.idx, { rate: num(e.target.value), skip: false })}
                         className={`${numIn} ${r.rate == null ? 'border-red-300 bg-red-50' : ''}`} />
                     </td>
                     <td className={`${cell} text-right`}>
-                      <input type="number" min="0" step="any" value={r.tax ?? 0}
+                      <input type="number" min="0" step="any" value={r.tax ?? 0} onKeyDown={enterDown}
                         onChange={e => setRow(r.idx, { tax: num(e.target.value) ?? 0 })}
                         className={numIn} />
                     </td>
                     <td className={cell}>
-                      <input type="text" value={r.tp ?? ''} placeholder="—"
+                      <input type="text" value={r.tp ?? ''} placeholder="—" onKeyDown={enterDown}
                         onChange={e => setRow(r.idx, { tp: e.target.value })}
                         className="w-full px-1.5 py-1 text-[11px] font-mono border border-gray-200 rounded outline-none focus:border-amber-500" />
                     </td>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
-import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight, ArrowLeft, ArrowUp, History, Search, Store, IndianRupee, ClipboardPaste } from 'lucide-react'
+import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight, ArrowLeft, ArrowUp, History, Search, Store, IndianRupee, ClipboardPaste, Info } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -13,6 +13,7 @@ import { ExportMenu } from '../components/reports/ExportMenu'
 import { BottleStockInput, splitBottleStock, joinBottleStock } from '../components/BottleStockInput'
 import { caseSizeFor } from '../utils/units'
 import { OpeningStockImport } from '../components/stock/OpeningStockImport'
+import { StockCellEdit } from '../components/stock/StockCellEdit'
 import { reportDoc } from '../utils/reportDoc'
 import { format } from 'date-fns'
 
@@ -22,6 +23,16 @@ function healthText(item) {
   if (item.current_stock <= item.min_stock_level) return 'Critical'
   if (item.current_stock <= item.min_stock_level * 1.5) return 'Low Stock'
   return 'In Stock'
+}
+
+// Compact relative time for the Updated indicator — calmer than a ticking clock.
+function relTime(ts, now) {
+  const s = Math.max(0, Math.floor((now - ts) / 1000))
+  if (s < 5) return 'just now'
+  if (s < 60) return `${s}s ago`
+  const m = Math.floor(s / 60)
+  if (m < 60) return `${m}m ago`
+  return `${Math.floor(m / 60)}h ago`
 }
 
 function HealthBadge({ item }) {
@@ -44,7 +55,14 @@ export function BarStock() {
   const refreshInFlightRef = useRef(false)
   const [items, setItems] = useState([])
   const [counterStatus, setCounterStatus] = useState([])
-  const [categories, setCategories] = useState([])
+  // Category pills are DERIVED from the loaded liquor items — kitchen-only
+  // categories never reach this screen's filter bar.
+  const [showAllCats, setShowAllCats] = useState(false)
+  const searchRef = useRef(null)
+  const [nowTick, setNowTick] = useState(Date.now())
+  // Display unit for stock numbers — 'btl' (default, everywhere),
+  // 'ml' (physical liquid), 'cs' (case_size / pack conversion).
+  const [unitMode, setUnitMode] = useState('btl')
   const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
@@ -68,12 +86,16 @@ export function BarStock() {
   const [showMovements, setShowMovements] = useState(null)
   const [movements, setMovements] = useState([])
   const [movementsLoading, setMovementsLoading] = useState(false)
+  // Inline cell editor — { item, field: 'store'|'counter'|'total', anchor: {left, bottom} }
+  const [cellEdit, setCellEdit] = useState(null)
+  // Fold the stat cards into a one-line strip once the table scrolls.
+  const [compactHead, setCompactHead] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [pools, setPools] = useState({})
   // Peg sizes each bottle pours (reverse of menu_items.inventory_item_id).
   const [pours, setPours] = useState({})
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', stock_full: '', stock_open_ml: '', notes: '', supplier: '', invoice: '' })
-  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', case_size: '', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', counter_par: '', counter_auto: false }
+  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', case_size: '', purchase_unit: '', conversion_qty: '', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', counter_par: '', counter_auto: false, pool_priority: 'ntp', stock_pool: 'tp' }
   const [form, setForm] = useState(emptyForm)
   // Operator-facing name — display_name wins, falls back to the legal name.
   const dn = (i) => (i?.display_name || '').trim() || (i?.name || '')
@@ -92,36 +114,38 @@ export function BarStock() {
   const onCategoryChange = (v) => setForm(f => ({ ...f, category: v, ...(EXCISE_SUGGEST[v] || {}) }))
   const [lastUpdated, setLastUpdated] = useState(Date.now())
 
-  const load = useCallback(async ({ showSpinner = false } = {}) => {
+  // light=true skips the heavy menu.getItems call — the pour map only
+  // changes when menu items change, so interval refreshes reuse it.
+  const load = useCallback(async ({ showSpinner = false, light = false } = {}) => {
     if (refreshInFlightRef.current) return
     refreshInFlightRef.current = true
 
     if (showSpinner) setLoading(true)
 
     try {
-      const [inv, cats, counter, poolList, menuRows] = await Promise.all([
+      const [inv, counter, poolList, menuRows] = await Promise.all([
         window.api.inventory.getAll('liquor'),
-        window.api.inventory.getCategories(),
         window.api.inventory.getCounterStatus(),
         hideNonTp ? Promise.resolve([]) : (window.api.inventory.getStockPools ? window.api.inventory.getStockPools() : Promise.resolve([])),
-        window.api.menu?.getItems ? window.api.menu.getItems() : Promise.resolve([]),
+        light ? Promise.resolve(null) : (window.api.menu?.getItems ? window.api.menu.getItems() : Promise.resolve([])),
       ])
       setItems(inv)
       setCounterStatus(Array.isArray(counter) ? counter : [])
       const poolMap = {}
       ;(Array.isArray(poolList) ? poolList : []).forEach(p => { poolMap[p.inventory_item_id] = p })
       setPools(poolMap)
-      // Pour map: bottle → peg ml sizes that drain it (sorted).
-      const pourMap = {}
-      ;(Array.isArray(menuRows) ? menuRows : []).forEach(m => {
-        if (!m.inventory_item_id) return
-        (pourMap[m.inventory_item_id] = pourMap[m.inventory_item_id] || { pegs: [], sealed: 0 })
-        if (m.peg_size_ml) pourMap[m.inventory_item_id].pegs.push(Number(m.peg_size_ml))
-        else pourMap[m.inventory_item_id].sealed++
-      })
-      Object.values(pourMap).forEach(p => p.pegs.sort((a, b) => a - b))
-      setPours(pourMap)
-      setCategories(['all', ...cats.filter(c => c !== 'General')])
+      if (menuRows) {
+        // Pour map: bottle → peg ml sizes that drain it (sorted, deduped).
+        const pourMap = {}
+        ;(Array.isArray(menuRows) ? menuRows : []).forEach(m => {
+          if (!m.inventory_item_id) return
+          (pourMap[m.inventory_item_id] = pourMap[m.inventory_item_id] || { pegs: [], sealed: 0 })
+          if (m.peg_size_ml) pourMap[m.inventory_item_id].pegs.push(Number(m.peg_size_ml))
+          else pourMap[m.inventory_item_id].sealed++
+        })
+        Object.values(pourMap).forEach(p => { p.pegs = [...new Set(p.pegs)].sort((a, b) => a - b) })
+        setPours(pourMap)
+      }
       setLastUpdated(Date.now())
     } finally {
       if (showSpinner) setLoading(false)
@@ -131,11 +155,14 @@ export function BarStock() {
 
   useEffect(() => { load({ showSpinner: true }) }, [load])
 
-  // Auto-refresh every 30 seconds
+  // Auto-refresh every 60s in light mode; the nowTick keeps the relative
+  // "Updated" label honest between refreshes.
   useEffect(() => {
-    const interval = setInterval(() => load(), 15000)
+    const interval = setInterval(() => load({ light: true }), 60000)
+    const tick = setInterval(() => setNowTick(Date.now()), 30000)
     return () => {
       clearInterval(interval)
+      clearInterval(tick)
     }
   }, [load])
 
@@ -150,11 +177,24 @@ export function BarStock() {
       case_size: form.case_size === '' || form.case_size == null ? null : parseInt(form.case_size) || null,
       commission_type: form.commission_type || 'fixed',
       commission_value: parseFloat(form.commission_value) || 0,
+      // Pack bridge (KitchenStock parity): stock stays in bottles; the pack
+      // name + qty lets purchases/recipes say "1 Case" instead of "12 btl".
+      purchase_unit: (form.purchase_unit || '').trim() || null,
+      consumption_unit: (form.purchase_unit || '').trim() && parseFloat(form.conversion_qty) > 0 ? 'Bottles' : null,
+      conversion_qty: (form.purchase_unit || '').trim() ? (parseFloat(form.conversion_qty) || null) : null,
+      // Pool tag for stock changes made via edit — backend only writes the
+      // movement (and uses this) when the total actually changed.
+      pool: form.stock_pool === 'ntp' ? 'ntp' : undefined,
+      created_by: user?.id,
       is_liquor: true 
     }
     if (editItem) {
       const r = await window.api.inventory.update(editItem.id, data)
       if (!r.success) { toast.error(r.error); return }
+      // Sell-order override lives in the edit form now — apply on change only.
+      if (!hideNonTp && form.pool_priority && (pools[editItem.id]?.priority || 'ntp') !== form.pool_priority) {
+        await window.api.inventory.setPoolPriority(editItem.id, form.pool_priority, user?.id)
+      }
       toast.success('Item updated')
     } else {
       const r = await window.api.inventory.add(data)
@@ -206,6 +246,61 @@ export function BarStock() {
     setAdjustForm({ movement_type: 'in', stock_full: '', stock_open_ml: '', notes: '', supplier: '', invoice: '', reason: '' }); load()
   }
 
+  // Click a stock cell → popover quick edit. Semantics per field:
+  //   total  Set → absolute set (counter preserved, store gets remainder)
+  //          Add → 'in' delta; TP = purchase receipt (excise-tracked),
+  //          NTP = exempt receipt. Pool only exists when the split is on.
+  //   store  Add → 'in' (lands in store + total, exempt receipt — same as
+  //          the Adjust modal's Stock In)
+  //   counter/total-else Set/Add → absolute 'adjustment' on that column
+  //          ('in' can't write counter directly).
+  const openCellEdit = (item, field, e) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    setCellEdit({ item, field, anchor: { left: r.left, bottom: r.bottom } })
+  }
+  const applyCellEdit = async (mode, qty, pool) => {
+    const { item, field } = cellEdit
+    const counter = Number(item.counter_stock) || 0
+    const store = Number(item.store_stock) || 0
+    const showPool = !hideNonTp
+    let payload
+    if (mode === 'set') {
+      const newStore = field === 'counter' ? store : field === 'total' ? Math.max(0, qty - counter) : qty
+      const newCounter = field === 'counter' ? qty : counter
+      const label = field === 'total' ? 'Total' : field === 'store' ? 'Store' : 'Counter'
+      payload = {
+        inventory_item_id: item.id, movement_type: 'adjustment', quantity: qty,
+        store_stock: newStore, counter_stock: newCounter,
+        reason: field === 'total' && showPool ? (pool === 'ntp' ? 'stock_set_ntp' : 'stock_set_tp') : 'manual_set',
+        notes: `${label} set to ${qty.toFixed(2)} btl`, created_by: user?.id,
+      }
+    } else {
+      if (field === 'counter') {
+        const newCounter = counter + qty
+        payload = {
+          inventory_item_id: item.id, movement_type: 'adjustment', quantity: qty,
+          store_stock: store, counter_stock: newCounter,
+          reason: 'manual_set', notes: `Counter +${qty.toFixed(2)} → ${newCounter.toFixed(2)} btl`, created_by: user?.id,
+        }
+      } else if (field === 'total' && showPool && pool === 'tp') {
+        payload = {
+          inventory_item_id: item.id, movement_type: 'in', quantity: qty,
+          reference_type: 'purchase', reason: 'manual_tp_in',
+          notes: `Quick add ${qty.toFixed(2)} btl (TP)`, created_by: user?.id,
+        }
+      } else {
+        payload = {
+          inventory_item_id: item.id, movement_type: 'in', quantity: qty,
+          reason: field === 'total' && showPool ? 'manual_ntp_in' : 'manual_in',
+          notes: `Quick add ${qty.toFixed(2)} btl`, created_by: user?.id,
+        }
+      }
+    }
+    const r = await window.api.inventory.adjust(payload)
+    if (!r.success) { toast.error(r.error); return }
+    toast.success('Stock updated'); setCellEdit(null); load()
+  }
+
   const openEdit = (item) => {
     setEditItem(item);
     const split = splitBottleStock(item.current_stock, item.bottle_size_ml)
@@ -227,7 +322,11 @@ export function BarStock() {
       scm_item_code: item.scm_item_code || '',
       display_name: item.display_name || '',
       counter_par: item.counter_par ?? '',
-      counter_auto: !!item.counter_auto
+      counter_auto: !!item.counter_auto,
+      purchase_unit: item.purchase_unit || '',
+      conversion_qty: item.conversion_qty ?? '',
+      pool_priority: pools[item.id]?.priority || 'ntp',
+      stock_pool: 'tp'
     });
     setShowAdd(true)
   }
@@ -374,19 +473,51 @@ export function BarStock() {
   }
 
   const totalBottles = items.reduce((sum, i) => sum + (i.current_stock || 0), 0)
+  const storeBottles = items.reduce((sum, i) => sum + (i.store_stock || 0), 0)
+  const counterBottles = items.reduce((sum, i) => sum + (i.counter_stock || 0), 0)
   const totalValue = items.reduce((sum, i) => sum + ((i.current_stock || 0) * (i.cost_per_unit || 0)), 0)
-  const lowStockCount = items.filter(i => i.current_stock <= i.min_stock_level).length
+  // Below minimum only counts items with a CONFIGURED minimum — otherwise
+  // every untouched item (min 0, stock 0) screams red for no reason.
+  const lowStockCount = items.filter(i => (Number(i.min_stock_level) || 0) > 0 && i.current_stock <= i.min_stock_level).length
   const counterEmptyCount = items.filter(i => i.counter_stock <= 0).length
   // Below par: items with a counter_par whose counter stock sits under it
   // — the replenish queue (replaces the old min_stock_level proxy, which
   // measured the wrong thing).
   const belowParCount = counterStatus.filter(i => (Number(i.counter_par) || 0) > 0 && Number(i.counter_stock) < Number(i.counter_par)).length
 
+  // Stock display unit — 'btl' bottles / 'ml' physical liquid / 'cs' cases.
+  // Returns { main, sub }: main is the big number, sub the alt-unit hint.
+  const fmtStock = (item, qty) => {
+    const q = Number(qty) || 0
+    if (unitMode === 'ml') {
+      const ml = Math.round(q * (Number(item.bottle_size_ml) || 750))
+      return { main: ml.toLocaleString('en-IN'), unit: 'ml', sub: `= ${q.toFixed(2)} btl` }
+    }
+    if (unitMode === 'cs') {
+      const cs = Number(item.case_size) || Number(item.conversion_qty) || 0
+      if (cs <= 0) return { main: q.toFixed(2), unit: 'btl', sub: 'no case size' }
+      const pack = (item.purchase_unit || 'cs').toLowerCase()
+      return { main: (q / cs).toFixed(1), unit: pack, sub: `= ${q.toFixed(2)} btl` }
+    }
+    return { main: q.toFixed(2), unit: 'btl', sub: null }
+  }
+
   // Filtered list — shared by the table render and arrow-key nav
+  // Category pills from the liquor items themselves (count-sorted; the old
+  // getCategories IPC leaked kitchen categories in here).
+  const catCounts = items.reduce((m, i) => { const c = i.category || 'General'; m.set(c, (m.get(c) || 0) + 1); return m }, new Map())
+  const catList = [...catCounts.keys()].sort((a, b) =>
+    (a === 'General') - (b === 'General') || catCounts.get(b) - catCounts.get(a) || a.localeCompare(b))
+  const CAT_PILL_LIMIT = 8
+  const visibleCats = showAllCats ? catList : catList.slice(0, CAT_PILL_LIMIT)
+
+  // Filtered list — shared by the table render and arrow-key nav.
+  // Search matches brand, short name, category, SCM code and bottle size
+  // ("750" or "750ml" both work).
   const filteredItems = items.filter(i => {
     const q = search.trim().toLowerCase()
-    if (q && !(`${i.name} ${i.display_name || ''} ${i.category} ${i.brand || ''}`.toLowerCase().includes(q))) return false
-    return filter === 'all' || (filter === 'low' ? i.current_stock <= i.min_stock_level : filter === 'counterLow' ? ((Number(i.counter_par) || 0) > 0 && i.counter_stock < i.counter_par) : i.category === filter)
+    if (q && !(`${i.name} ${i.display_name || ''} ${i.category} ${i.brand || ''} ${i.scm_item_code || ''} ${i.bottle_size_ml || ''} ${i.bottle_size_ml || ''}ml`.toLowerCase().includes(q))) return false
+    return filter === 'all' || (filter === 'low' ? ((Number(i.min_stock_level) || 0) > 0 && i.current_stock <= i.min_stock_level) : filter === 'counterLow' ? ((Number(i.counter_par) || 0) > 0 && i.counter_stock < i.counter_par) : i.category === filter)
   })
 
   // Unified export doc — mirrors the on-screen filtered table exactly.
@@ -446,7 +577,7 @@ export function BarStock() {
   // own onKeyDown so arrows work while typing too. Modals block both.
   const [highlightedIdx, setHighlightedIdx] = useState(-1)
   useEffect(() => { setHighlightedIdx(-1) }, [search, filter])
-  const modalOpen = showAdd || editItem || showAdjust || showIssueModal || showReturnModal || showMovements || deleteTarget || showZeroConfirm || showOpening
+  const modalOpen = showAdd || editItem || showAdjust || showIssueModal || showReturnModal || showMovements || deleteTarget || showZeroConfirm || showOpening || cellEdit
   const navSearchKey = (e) => {
     if (modalOpen) return
     if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filteredItems.length - 1)) }
@@ -461,6 +592,7 @@ export function BarStock() {
       const tag = (e.target?.tagName || '').toLowerCase()
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
       if (modalOpen) return
+      if (e.key === '/') { e.preventDefault(); searchRef.current?.focus(); return }
       if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filteredItems.length - 1)) }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
       else if (e.key === 'Enter' && highlightedIdx >= 0 && filteredItems[highlightedIdx]) { e.preventDefault(); openEdit(filteredItems[highlightedIdx]) }
@@ -482,15 +614,54 @@ export function BarStock() {
         subtitle="Liquor and drink inventory"
         actions={
           <div className="flex items-center gap-2">
-            <div className="flex items-center gap-2 mr-2">
-              <div className={`w-2 h-2 rounded-full ${Date.now() - lastUpdated < 60000 ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-              <span className="text-xs font-semibold text-gray-600">
-                Updated {format(lastUpdated, 'h:mm:ss a')}
+            <div className="flex items-center gap-1.5 mr-1" title={`Last refreshed ${format(lastUpdated, 'h:mm:ss a')}`}>
+              <div className={`w-2 h-2 rounded-full ${nowTick - lastUpdated < 90000 ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+              <span className="text-xs font-semibold text-gray-500 whitespace-nowrap">
+                Updated {relTime(lastUpdated, nowTick)}
               </span>
             </div>
-            <ExportMenu doc={stockDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
-            {!hideNonTp && (
-            <div className="flex items-center gap-2">
+            <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => load()}>Refresh</Button>
+            <Button size="sm" icon={Plus} onClick={() => { setEditItem(null); setForm(emptyForm); setShowAdd(true) }}>Add Item</Button>
+          </div>
+        }
+      />
+
+      {/* Toolbar — bulk/data actions on the left, pool sell-order on the
+          right. Everything that used to crowd (and clip) the TopBar lives
+          here now; nothing was removed. */}
+      <div className="px-6 pt-3">
+        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm px-4 py-2 flex items-center gap-2 flex-wrap">
+          <ExportMenu doc={stockDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
+          <button onClick={() => setShowOpening(true)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shadow-sm shadow-violet-200 transition-colors">
+            <ClipboardPaste className="w-3.5 h-3.5" /> Opening Stock
+          </button>
+          {belowParCount > 0 && (
+            <Button size="sm" icon={ArrowUp} onClick={() => setShowParConfirm(true)}
+              title="Top every below-par brand up to its counter level — whole bottles from store">
+              Issue to par · {belowParCount}
+            </Button>
+          )}
+          <div className="w-px h-6 bg-gray-200 mx-1" />
+          {/* Display unit — bottles / physical ml / cases. Pure view switch;
+              stored data and exports stay in bottles. */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] font-extrabold text-gray-400 uppercase tracking-wide">Show</span>
+            <div className="flex rounded-lg border border-gray-300 overflow-hidden bg-white">
+              {[['btl','Btl'],['ml','ml'],['cs','Cases']].map(([k, label]) => (
+                <button key={k} onClick={() => setUnitMode(k)}
+                  title={k === 'btl' ? 'Bottles' : k === 'ml' ? 'Physical liquid (stock × bottle size)' : 'Cases — uses case size / pack conversion'}
+                  className={`px-2.5 py-1.5 text-[11px] font-extrabold transition-colors ${unitMode === k ? 'bg-slate-700 text-white' : 'text-gray-500 hover:bg-gray-50'} ${k !== 'btl' ? 'border-l border-gray-300' : ''}`}
+                >{label}</button>
+              ))}
+            </div>
+          </div>
+          <div className="w-px h-6 bg-gray-200 mx-1" />
+          <Button variant="danger" size="sm" icon={AlertTriangle} onClick={() => setShowZeroConfirm(true)}>Zero Stock</Button>
+          {!hideNonTp && (
+            <div className="ml-auto flex items-center gap-2">
+              <Info className="w-3.5 h-3.5 text-gray-400 cursor-help"
+                aria-label="TP = excise-tracked stock · NTP = direct purchase, never in excise · Sell order = which pool drains first on sale" />
               <span className="text-[11px] font-extrabold text-gray-500 uppercase tracking-wide">Sell first</span>
               <div className="flex rounded-lg border border-gray-300 overflow-hidden bg-white shadow-sm">
                 <button
@@ -505,33 +676,39 @@ export function BarStock() {
                 >TP first</button>
               </div>
             </div>
-            )}
-            {belowParCount > 0 && (
-              <Button size="sm" icon={ArrowUp} onClick={() => setShowParConfirm(true)}
-                title="Top every below-par brand up to its counter level — whole bottles from store">
-                Issue to par · {belowParCount}
-              </Button>
-            )}
-            <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => load()}>Refresh</Button>
-            <button onClick={() => setShowOpening(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shadow-sm shadow-violet-200 transition-colors">
-              <ClipboardPaste className="w-3.5 h-3.5" /> Opening Stock
-            </button>
-            <Button variant="danger" size="sm" icon={AlertTriangle} onClick={() => setShowZeroConfirm(true)}>Zero Stock</Button>
-            <Button size="sm" icon={Plus} onClick={() => { setEditItem(null); setShowAdd(true) }}>Add Item</Button>
-          </div>
-        }
-      />
+          )}
+        </div>
+      </div>
 
-      {/* Summary stat cards */}
-      <div className="px-6 pt-4 pb-3 grid grid-cols-4 gap-4">
+      {/* Summary stat cards — numbers that mean something. Below Minimum
+          only counts items with a configured min; Below Par is the real
+          replenish queue (counter-empty count preserved as its subtext).
+          Once the table scrolls they fold into the compact strip. */}
+      {compactHead ? (
+        <div className="px-6 pt-3 pb-3">
+          <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-1.5 flex items-center gap-4 text-[11px] font-bold text-gray-600 overflow-x-auto whitespace-nowrap">
+            <span className="text-indigo-700">{items.length} items · {totalBottles.toFixed(2)} btl</span>
+            <span className="text-gray-400 font-medium">store {storeBottles.toFixed(1)} · counter {counterBottles.toFixed(1)}</span>
+            <span className={totalValue < 0 ? 'text-red-600' : 'text-amber-700'}>{currency}{totalValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
+            <button onClick={() => setFilter('low')} title="Items at or below their minimum stock level"
+              className={`${lowStockCount > 0 ? 'text-red-600' : 'text-gray-400'} hover:underline`}>{lowStockCount} below min</button>
+            <button onClick={() => setFilter('counterLow')} title="Brands whose counter stock is under par"
+              className={`${belowParCount > 0 ? 'text-amber-600' : 'text-gray-400'} hover:underline`}>{belowParCount} below par</button>
+          </div>
+        </div>
+      ) : (
+      <div className="px-6 pt-3 pb-3 grid grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 flex items-center gap-3">
           <div className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 ${totalBottles < 0 ? 'bg-red-100' : 'bg-indigo-100'}`}>
             <Wine className={`w-5 h-5 ${totalBottles < 0 ? 'text-red-600' : 'text-indigo-600'}`} />
           </div>
           <div className="min-w-0">
-            <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Total Bottles</div>
-            <div className={`text-2xl font-extrabold tabular-nums leading-tight ${totalBottles < 0 ? 'text-red-600' : 'text-gray-900'}`}>{totalBottles.toFixed(2)}</div>
+            <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Bottles · {items.length} items</div>
+            <div className={`text-2xl font-extrabold tabular-nums leading-tight ${totalBottles < 0 ? 'text-red-600' : 'text-gray-900'}`}>{totalBottles.toFixed(2)} <span className="text-sm font-bold text-gray-400">btl</span></div>
+            <div className="text-[10px] font-semibold text-gray-400">
+              store {storeBottles.toFixed(1)} · counter {counterBottles.toFixed(1)}
+              {unitMode === 'ml' && ` · ${Math.round(items.reduce((s, i) => s + (Number(i.current_stock) || 0) * (Number(i.bottle_size_ml) || 750), 0)).toLocaleString('en-IN')} ml total`}
+            </div>
           </div>
         </div>
         <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 flex items-center gap-3">
@@ -540,92 +717,112 @@ export function BarStock() {
           </div>
           <div className="min-w-0">
             <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Estimated Value</div>
-            <div className={`text-2xl font-extrabold tabular-nums leading-tight ${totalValue < 0 ? 'text-red-600' : 'text-gray-900'}`}>{currency}{totalValue.toFixed(2)}</div>
+            <div className={`text-2xl font-extrabold tabular-nums leading-tight ${totalValue < 0 ? 'text-red-600' : 'text-gray-900'}`}>{currency}{totalValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</div>
+            <div className="text-[10px] font-semibold text-gray-400">at cost price</div>
           </div>
         </div>
         <button
           onClick={() => setFilter('low')}
-          title="Show low-stock items"
+          title="Items at or below their configured minimum stock level"
           className={`bg-white rounded-2xl border shadow-sm p-4 flex items-center gap-3 text-left transition-all ${filter==='low' ? 'border-red-400 ring-2 ring-red-200' : 'border-gray-200 hover:border-red-300'}`}
         >
-          <div className="w-11 h-11 rounded-xl bg-red-100 flex items-center justify-center flex-shrink-0">
-            <AlertTriangle className="w-5 h-5 text-red-600" />
+          <div className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 ${lowStockCount > 0 ? 'bg-red-100' : 'bg-gray-100'}`}>
+            <AlertTriangle className={`w-5 h-5 ${lowStockCount > 0 ? 'text-red-600' : 'text-gray-400'}`} />
           </div>
           <div className="min-w-0">
             <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Below Minimum</div>
-            <div className="text-2xl font-extrabold text-red-600 leading-tight">{lowStockCount} <span className="text-sm font-bold text-gray-500">items</span></div>
+            <div className={`text-2xl font-extrabold leading-tight ${lowStockCount > 0 ? 'text-red-600' : 'text-gray-900'}`}>{lowStockCount} <span className="text-sm font-bold text-gray-500">items</span></div>
+            <div className="text-[10px] font-semibold text-gray-400">with a min level set</div>
           </div>
         </button>
-        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 flex items-center gap-3">
-          <div className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 ${counterEmptyCount > 0 ? 'bg-red-100' : 'bg-emerald-100'}`}>
-            <Store className={`w-5 h-5 ${counterEmptyCount > 0 ? 'text-red-600' : 'text-emerald-600'}`} />
+        <button
+          onClick={() => setFilter('counterLow')}
+          title="Brands whose counter stock is under their par level"
+          className={`bg-white rounded-2xl border shadow-sm p-4 flex items-center gap-3 text-left transition-all ${filter==='counterLow' ? 'border-amber-400 ring-2 ring-amber-200' : 'border-gray-200 hover:border-amber-300'}`}
+        >
+          <div className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 ${belowParCount > 0 ? 'bg-amber-100' : 'bg-emerald-100'}`}>
+            <Store className={`w-5 h-5 ${belowParCount > 0 ? 'text-amber-600' : 'text-emerald-600'}`} />
           </div>
           <div className="min-w-0">
-            <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Counter Empty</div>
-            <div className={`text-2xl font-extrabold leading-tight ${counterEmptyCount > 0 ? 'text-red-600' : 'text-emerald-600'}`}>{counterEmptyCount} <span className="text-sm font-bold text-gray-500">items</span></div>
+            <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Below Par</div>
+            <div className={`text-2xl font-extrabold leading-tight ${belowParCount > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>{belowParCount} <span className="text-sm font-bold text-gray-500">items</span></div>
+            <div className="text-[10px] font-semibold text-gray-400">{counterEmptyCount} counter empty</div>
           </div>
-        </div>
+        </button>
       </div>
+      )}
 
-      {/* Filters card */}
+      {/* Filters card — one search box covers brand/short name/category/
+          SCM code/bottle size; pills only list categories that actually
+          have liquor items, biggest first. */}
       <div className="px-6 pb-3">
-        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm px-4 py-3">
+        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm px-4 py-2.5">
           <div className="flex items-center gap-2 flex-wrap">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
               <input
+                ref={searchRef}
                 value={search}
                 onChange={e => setSearch(e.target.value)}
                 onKeyDown={navSearchKey}
-                placeholder="Search brand or category… (↑↓ Enter)"
-                className="pl-9 pr-3 py-2 text-sm border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 w-64"
+                placeholder="Search brand, category, code, size…  ( / )"
+                className="pl-9 pr-8 py-2 text-sm border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 w-72"
               />
+              {search && (
+                <button onClick={() => setSearch('')} title="Clear search (Esc)"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-gray-100 text-gray-400 hover:bg-gray-200 hover:text-gray-600 text-[11px] font-bold flex items-center justify-center">×</button>
+              )}
             </div>
+            {(search || filter !== 'all') && (
+              <span className="text-[11px] font-bold text-gray-400 whitespace-nowrap">{filteredItems.length} of {items.length}</span>
+            )}
             <button
               onClick={() => setFilter('all')}
               className={`px-3.5 py-1.5 text-xs font-bold rounded-full border transition-all ${filter==='all' ? 'bg-amber-500 text-white border-amber-500 shadow-sm' : 'bg-white text-gray-600 border-gray-300 hover:border-amber-300 hover:text-amber-700'}`}
-            >All Liquor <span className="opacity-60">· {items.length}</span></button>
+            >All <span className="opacity-60">· {items.length}</span></button>
             <button
               onClick={() => setFilter('low')}
+              title="Items at or below their configured minimum level"
               className={`px-3.5 py-1.5 text-xs font-bold rounded-full border transition-all ${filter==='low' ? 'bg-amber-500 text-white border-amber-500 shadow-sm' : 'bg-white text-gray-600 border-gray-300 hover:border-amber-300 hover:text-amber-700'}`}
-            >Low Stock</button>
+            >Low Stock{lowStockCount > 0 ? ` · ${lowStockCount}` : ''}</button>
             <button
               onClick={() => setFilter('counterLow')}
               title="Items below their counter par level"
               className={`px-3.5 py-1.5 text-xs font-bold rounded-full border transition-all ${filter==='counterLow' ? 'bg-amber-500 text-white border-amber-500 shadow-sm' : 'bg-white text-gray-600 border-gray-300 hover:border-amber-300 hover:text-amber-700'}`}
             >Below Par{belowParCount > 0 ? ` · ${belowParCount}` : ''}</button>
-            {categories.filter(c=>c!=='all').map(c => (
-              <button key={c} onClick={() => setFilter(c)}
+            <div className="w-px h-5 bg-gray-200" />
+            {visibleCats.map(c => (
+              <button key={c} onClick={() => setFilter(filter === c ? 'all' : c)}
                 className={`px-3.5 py-1.5 text-xs font-bold rounded-full border transition-all ${filter===c ? 'bg-amber-500 text-white border-amber-500 shadow-sm' : 'bg-white text-gray-600 border-gray-300 hover:border-amber-300 hover:text-amber-700'}`}
-              >{c} <span className="opacity-60">· {items.filter(i => i.category === c).length}</span></button>
+              >{c} <span className="opacity-60">· {catCounts.get(c)}</span></button>
             ))}
+            {catList.length > CAT_PILL_LIMIT && (
+              <button onClick={() => setShowAllCats(v => !v)}
+                className="px-3 py-1.5 text-xs font-bold rounded-full border border-dashed border-gray-300 text-gray-500 hover:border-amber-300 hover:text-amber-700 transition-all"
+              >{showAllCats ? 'less ▴' : `+${catList.length - CAT_PILL_LIMIT} more ▾`}</button>
+            )}
           </div>
-          {!hideNonTp && (
-          <div className="mt-2.5 pt-2 border-t border-gray-100 text-[11px] text-gray-500 flex items-center gap-1.5">
-            <span className="font-extrabold text-indigo-700">TP</span> excise-tracked stock
-            <span className="text-gray-300">·</span>
-            <span className="font-extrabold text-rose-700">NTP</span> direct purchase — never in excise
-            <span className="text-gray-300">·</span>
-            <span className="font-bold text-gray-700">Sell order</span> = which pool drains first on sale
-          </div>
-          )}
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto px-6 pb-6">
+      <div className="flex-1 overflow-auto px-6 pb-6" onScroll={(e) => setCompactHead(e.currentTarget.scrollTop > 80)}>
         {loading && items.length === 0 ? (
           <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
         ) : items.length === 0 ? (
           <div className="bg-white rounded-2xl border border-gray-200 shadow-sm">
             <EmptyState icon={Wine} title="No liquor items" description="Add your first liquor item to start tracking bar stock" action={() => setShowAdd(true)} actionLabel="Add Item" actionIcon={Plus} />
           </div>
+        ) : filteredItems.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm">
+            <EmptyState icon={Search} title="No items match" description="Try a different search or clear the filters" action={() => { setSearch(''); setFilter('all') }} actionLabel="Clear filters" />
+          </div>
         ) : (
           <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-          <table className="w-full min-w-[1100px]">
+          <table className="w-full">
             <thead>
               <tr className="bg-slate-50 border-b border-gray-200">
-                {['Brand Name','Category','Bottle Size','Store Stock','Counter Stock','Total','Min Stock Level','Health','Actions'].map(h => (
-                  <th key={h} className="text-left px-5 py-3 text-[11px] font-extrabold text-gray-600 uppercase tracking-wider sticky top-0 bg-slate-50 z-10">{h}</th>
+                {['Brand','Store','Counter','Total','Health','Actions'].map(h => (
+                  <th key={h} className="text-left px-4 py-2.5 text-[11px] font-extrabold text-gray-600 uppercase tracking-wider sticky top-0 bg-slate-50 z-10">{h}</th>
                 ))}
               </tr>
             </thead>
@@ -633,13 +830,11 @@ export function BarStock() {
               {filteredItems.map((item, idx) => (
                 <tr key={item.id} data-row-idx={idx} className={`transition-colors group ${
                   idx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/60' :
-                  item.store_stock < 0 || item.counter_stock < 0
-                    ? 'bg-red-50/70 hover:bg-red-50'
-                    : item.current_stock <= 0
-                    ? 'bg-slate-50/60 hover:bg-slate-50 opacity-70'
+                  item.current_stock <= 0 && !(item.store_stock < 0 || item.counter_stock < 0)
+                    ? 'opacity-70 hover:bg-slate-50'
                     : 'hover:bg-slate-50'
                 }`}>
-                  <td className={`px-5 py-3.5 border-l-4 ${
+                  <td className={`px-4 py-2.5 border-l-4 ${
                     item.store_stock < 0 || item.counter_stock < 0 || item.current_stock <= 0
                       ? 'border-red-500'
                       : item.current_stock <= item.min_stock_level
@@ -649,57 +844,54 @@ export function BarStock() {
                       : 'border-emerald-500'
                   }`}>
                     <div className="text-[15px] font-bold text-gray-900" title={item.display_name && item.display_name !== item.name ? `Excise: ${item.name}` : undefined}>{dn(item)}</div>
+                    <div className="text-[10px] font-semibold text-gray-400 mt-0.5">
+                      {item.category} · {item.bottle_size_ml}ml{item.case_size ? ` · cs ${item.case_size}` : ''}{item.scm_item_code ? ` · ${item.scm_item_code}` : ''}
+                    </div>
+                    {item.purchase_unit && Number(item.conversion_qty) > 0 && (
+                      <div className="text-[10px] font-bold text-gray-400 mt-0.5">1 {item.purchase_unit} = {item.conversion_qty} btl</div>
+                    )}
                     {pours[item.id] && (pours[item.id].pegs.length > 0 || pours[item.id].sealed > 0) && (
                       <div className="text-[9px] font-bold text-violet-500 mt-0.5 tracking-wide">
-                        {pours[item.id].pegs.length > 0 && `Pours: ${pours[item.id].pegs.join('·')}ml`}
+                        {pours[item.id].pegs.length > 0 && `Pours ${pours[item.id].pegs.join('·')}ml`}
                         {pours[item.id].pegs.length > 0 && pours[item.id].sealed > 0 && ' + '}
                         {pours[item.id].sealed > 0 && 'sealed bottle'}
                       </div>
                     )}
                   </td>
-                  <td className="px-5 py-3.5 text-sm font-medium text-gray-700">{item.category}</td>
-                  <td className="px-5 py-3.5 text-sm font-medium text-gray-700">
-                    {item.bottle_size_ml}ml
-                    {item.case_size ? <span className="text-[10px] font-bold text-gray-400"> · cs {item.case_size}</span> : null}
-                  </td>
-                  <td className="px-5 py-3.5">
-                    <div style={{
-                      display: 'inline-flex', flexDirection: 'column', alignItems: 'center',
-                      background: item.store_stock < 0 ? '#fef2f2' : item.store_stock === 0 ? '#f9fafb' : '#f0f9ff',
-                      border: `1.5px solid ${item.store_stock < 0 ? '#fecaca' : item.store_stock === 0 ? '#e5e7eb' : '#bae6fd'}`,
-                      borderRadius: '8px', padding: '4px 10px', minWidth: '64px', textAlign: 'center',
-                    }}>
-                      <span style={{ fontFamily: 'monospace', fontWeight: '800', fontSize: '16px', color: item.store_stock < 0 ? '#dc2626' : item.store_stock === 0 ? '#6b7280' : '#0369a1', lineHeight: 1.2 }}>
-                        {item.store_stock.toFixed(2)}
+                  <td className="px-4 py-2.5">
+                    <div onClick={(e) => openCellEdit(item, 'store', e)} title="Click to set or add store stock"
+                      className="cursor-pointer rounded-md -m-1 p-1 w-fit hover:bg-amber-50 hover:ring-1 hover:ring-amber-300 transition-colors">
+                    {(() => { const f = fmtStock(item, item.store_stock); return (<>
+                      <span className={`font-mono text-[17px] font-extrabold tabular-nums ${item.store_stock < 0 ? 'text-red-600' : item.store_stock === 0 ? 'text-gray-400' : 'text-sky-700'}`}>
+                        {f.main}
                       </span>
-                      <span style={{ fontSize: '10px', fontWeight: '700', color: item.store_stock < 0 ? '#dc2626' : '#4b5563', marginTop: '1px' }}>
-                        {item.store_stock < 0 ? 'NEGATIVE' : 'btl'}
-                      </span>
-                      {item.store_stock > 0 && (() => { const s = splitBottleStock(item.store_stock, item.bottle_size_ml); return s.openMl > 0 ? <span style={{ fontSize: '9px', fontWeight: '700', color: '#0369a1' }}>+{s.openMl}ml open</span> : null })()}
+                      <div className="text-[9px] font-bold text-gray-400">
+                        {item.store_stock < 0 ? <span className="text-red-500">NEGATIVE</span> : f.unit}
+                        {f.sub && ` · ${f.sub}`}
+                        {unitMode === 'btl' && item.store_stock > 0 && (() => { const s = splitBottleStock(item.store_stock, item.bottle_size_ml); return s.openMl > 0 ? ` · +${s.openMl}ml open` : null })()}
+                      </div>
+                    </>) })()}
                     </div>
                   </td>
-                  <td className="px-5 py-3.5">
+                  <td className="px-4 py-2.5">
                     {(() => {
                       const par = Number(item.counter_par) || 0
                       const belowPar = par > 0 && Number(item.counter_stock) < par
                       const warn = item.counter_stock > 0 && (par > 0 ? belowPar : item.counter_stock <= item.min_stock_level)
                       const tone = item.counter_stock < 0 ? 'neg' : item.counter_stock === 0 || warn ? 'warn' : 'ok'
                       return (
-                        <div>
-                          <div style={{
-                            display: 'inline-flex', flexDirection: 'column', alignItems: 'center',
-                            background: tone === 'neg' ? '#fef2f2' : tone === 'warn' ? '#fffbeb' : '#f0fdf4',
-                            border: `1.5px solid ${tone === 'neg' ? '#fecaca' : tone === 'warn' ? '#fde68a' : '#bbf7d0'}`,
-                            borderRadius: '8px', padding: '4px 10px', minWidth: '64px', textAlign: 'center',
-                          }}>
-                            <span style={{ fontFamily: 'monospace', fontWeight: '800', fontSize: '16px', color: tone === 'neg' ? '#dc2626' : tone === 'warn' ? '#b45309' : '#15803d', lineHeight: 1.2 }}>
-                              {item.counter_stock.toFixed(2)}
+                        <div onClick={(e) => openCellEdit(item, 'counter', e)} title="Click to set or add counter stock"
+                          className="cursor-pointer rounded-md -m-1 p-1 w-fit hover:bg-amber-50 hover:ring-1 hover:ring-amber-300 transition-colors">
+                          {(() => { const f = fmtStock(item, item.counter_stock); return (<>
+                            <span className={`font-mono text-[17px] font-extrabold tabular-nums ${tone === 'neg' ? 'text-red-600' : tone === 'warn' ? 'text-amber-600' : 'text-emerald-700'}`}>
+                              {f.main}
                             </span>
-                            <span style={{ fontSize: '10px', fontWeight: '700', color: tone === 'neg' ? '#dc2626' : tone === 'warn' ? '#b45309' : '#4b5563', marginTop: '1px' }}>
-                              {item.counter_stock < 0 ? 'NEGATIVE' : item.counter_stock === 0 ? 'EMPTY' : 'btl'}{par > 0 ? ` / par ${par}` : ''}
-                            </span>
-                            {item.counter_stock > 0 && (() => { const s = splitBottleStock(item.counter_stock, item.bottle_size_ml); return s.openMl > 0 ? <span style={{ fontSize: '9px', fontWeight: '700', color: '#15803d' }}>+{s.openMl}ml open</span> : null })()}
-                          </div>
+                            <div className="text-[9px] font-bold text-gray-400">
+                              {item.counter_stock < 0 ? <span className="text-red-500">NEGATIVE</span> : item.counter_stock === 0 ? 'empty' : f.unit}{par > 0 ? ` / par ${par} btl` : ''}
+                              {f.sub && ` · ${f.sub}`}
+                              {unitMode === 'btl' && item.counter_stock > 0 && (() => { const s = splitBottleStock(item.counter_stock, item.bottle_size_ml); return s.openMl > 0 ? ` · +${s.openMl}ml` : null })()}
+                            </div>
+                          </>) })()}
                           {par > 0 && (
                             <div className="mt-1 h-1 w-16 rounded-full bg-gray-200 overflow-hidden"
                               title={`Counter par ${par} btl${item.counter_auto ? ' · auto-replenish ON' : ''}`}>
@@ -711,18 +903,19 @@ export function BarStock() {
                       )
                     })()}
                   </td>
-                  <td className="px-5 py-3.5">
-                    <div style={{
-                      display: 'inline-flex', flexDirection: 'column', alignItems: 'center',
-                      background: item.current_stock < 0 ? '#fef2f2' : '#f9fafb',
-                      border: `1.5px solid ${item.current_stock < 0 ? '#fecaca' : '#e5e7eb'}`,
-                      borderRadius: '8px', padding: '4px 10px', minWidth: '52px', textAlign: 'center',
-                    }}>
-                      <span style={{ fontFamily: 'monospace', fontWeight: '800', fontSize: '16px', color: item.current_stock < 0 ? '#dc2626' : item.current_stock === 0 ? '#6b7280' : '#1f2937', lineHeight: 1.2 }}>
-                        {item.current_stock.toFixed(2)}
+                  <td className="px-4 py-2.5">
+                    <div onClick={(e) => openCellEdit(item, 'total', e)} title="Click to set or add total stock (TP/NTP pick)"
+                      className="cursor-pointer rounded-md -m-1 p-1 w-fit hover:bg-amber-50 hover:ring-1 hover:ring-amber-300 transition-colors">
+                    {(() => { const f = fmtStock(item, item.current_stock); return (<>
+                      <span className={`font-mono text-[17px] font-extrabold tabular-nums ${item.current_stock < 0 ? 'text-red-600' : item.current_stock === 0 ? 'text-gray-400' : 'text-gray-900'}`}>
+                        {f.main}
                       </span>
-                      <span style={{ fontSize: '10px', fontWeight: '700', color: '#4b5563', marginTop: '1px' }}>btl</span>
-                      {item.current_stock > 0 && (() => { const s = splitBottleStock(item.current_stock, item.bottle_size_ml); return s.openMl > 0 ? <span style={{ fontSize: '9px', fontWeight: '700', color: '#4b5563' }}>+{s.openMl}ml open</span> : null })()}
+                      <div className="text-[9px] font-bold text-gray-400">
+                        {item.current_stock < 0 ? <span className="text-red-500">NEGATIVE</span> : f.unit}
+                        {f.sub && ` · ${f.sub}`}
+                        {unitMode === 'btl' && item.current_stock > 0 && (() => { const s = splitBottleStock(item.current_stock, item.bottle_size_ml); return s.openMl > 0 ? ` · +${s.openMl}ml open` : null })()}
+                      </div>
+                    </>) })()}
                     </div>
                     {!hideNonTp && pools[item.id] && item.current_stock > 0 && (() => {
                       const tpQ = Number(pools[item.id].tp) || 0
@@ -731,9 +924,9 @@ export function BarStock() {
                       const tpPct = tot > 0 ? (tpQ / tot) * 100 : 100
                       const isTp = pools[item.id].priority === 'tp'
                       return (
-                        <div className="mt-2 w-36">
+                        <div className="mt-1.5 w-36">
                           {/* Proportional TP/NTP split bar */}
-                          <div className="flex h-5 rounded-md overflow-hidden border border-gray-300 text-[9px] font-extrabold" title={`TP ${tpQ.toFixed(2)} · NTP ${ntpQ.toFixed(2)}`}>
+                          <div className="flex h-4 rounded-md overflow-hidden border border-gray-300 text-[9px] font-extrabold" title={`TP ${tpQ.toFixed(2)} · NTP ${ntpQ.toFixed(2)}`}>
                             {tpQ > 0.0005 && (
                               <div className="bg-indigo-200 text-indigo-900 flex items-center justify-center px-1 truncate" style={{ width: `${tpPct}%` }}>TP {tpQ.toFixed(1)}</div>
                             )}
@@ -741,7 +934,8 @@ export function BarStock() {
                               <div className="bg-rose-200 text-rose-900 flex items-center justify-center px-1 truncate" style={{ width: `${100 - tpPct}%` }}>NTP {ntpQ.toFixed(1)}</div>
                             )}
                           </div>
-                          {/* Segmented sell-order switch */}
+                          {/* Per-brand sell-order switch — flips which pool
+                              drains first, writes a dated marker movement. */}
                           <div className="mt-1 flex rounded-md overflow-hidden border border-gray-300 text-[10px] font-extrabold">
                             <button
                               onClick={() => !isTp || togglePoolPriority(item)}
@@ -758,8 +952,12 @@ export function BarStock() {
                       )
                     })()}
                   </td>
-                  <td className="px-5 py-3.5 text-sm font-semibold text-gray-800">{item.min_stock_level}</td>
-                  <td className="px-5 py-3.5"><HealthBadge item={item} /></td>
+                  <td className="px-4 py-2.5">
+                    <HealthBadge item={item} />
+                    {Number(item.min_stock_level) > 0 && (
+                      <div className="text-[9px] font-bold text-gray-400 mt-0.5">min {item.min_stock_level}</div>
+                    )}
+                  </td>
                   <td className="px-5 py-3.5">
                     <div className="flex items-center gap-1.5">
                       {(Number(item.counter_par) || 0) > 0 && Number(item.counter_stock) < Number(item.counter_par) && (
@@ -790,20 +988,20 @@ export function BarStock() {
                       </button>
                       <div className="flex items-center gap-1">
                         <button onClick={() => openMovements(item)} title="Stock History"
-                          className="w-7 h-7 rounded-lg flex items-center justify-center bg-indigo-100 text-indigo-700 hover:bg-indigo-600 hover:text-white transition-colors">
-                          <History className="w-3.5 h-3.5" />
+                          className="w-8 h-8 rounded-lg flex items-center justify-center bg-indigo-100 text-indigo-700 hover:bg-indigo-600 hover:text-white transition-colors">
+                          <History className="w-4 h-4" />
                         </button>
                         <button onClick={() => setShowAdjust(item)} title="Adjust Stock"
-                          className="w-7 h-7 rounded-lg flex items-center justify-center bg-sky-100 text-sky-700 hover:bg-sky-600 hover:text-white transition-colors">
-                          <ArrowUpDown className="w-3.5 h-3.5" />
+                          className="w-8 h-8 rounded-lg flex items-center justify-center bg-sky-100 text-sky-700 hover:bg-sky-600 hover:text-white transition-colors">
+                          <ArrowUpDown className="w-4 h-4" />
                         </button>
                         <button onClick={() => openEdit(item)} title="Edit"
-                          className="w-7 h-7 rounded-lg flex items-center justify-center bg-amber-100 text-amber-700 hover:bg-amber-500 hover:text-white transition-colors">
-                          <Edit2 className="w-3.5 h-3.5" />
+                          className="w-8 h-8 rounded-lg flex items-center justify-center bg-amber-100 text-amber-700 hover:bg-amber-500 hover:text-white transition-colors">
+                          <Edit2 className="w-4 h-4" />
                         </button>
                         <button onClick={() => setDeleteTarget(item)} title="Delete"
-                          className="w-7 h-7 rounded-lg flex items-center justify-center bg-red-100 text-red-600 hover:bg-red-600 hover:text-white transition-colors">
-                          <Trash2 className="w-3.5 h-3.5" />
+                          className="w-8 h-8 rounded-lg flex items-center justify-center bg-red-100 text-red-600 hover:bg-red-600 hover:text-white transition-colors">
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     </div>
@@ -821,9 +1019,11 @@ export function BarStock() {
         footer={<><Button variant="secondary" onClick={() => { setShowAdd(false); setEditItem(null) }}>Cancel</Button><Button onClick={handleSave}>{editItem ? 'Save' : 'Add Item'}</Button></>}
       >
         <div className="grid grid-cols-2 gap-4">
+          <div className="col-span-2 -mb-2 text-[11px] font-extrabold text-gray-400 uppercase tracking-wider border-b border-gray-100 pb-1">Identity</div>
           <div className="col-span-2"><Input label="Brand Name (excise / SCM) *" placeholder="e.g., Johnnie Walker Black Label" value={form.name} onChange={e => setForm(f=>({...f,name:e.target.value}))} /></div>
           <div className="col-span-2"><Input label="Short Name — shown on screens" placeholder="Optional · leave blank to use the brand name" value={form.display_name || ''} onChange={e => setForm(f=>({...f,display_name:e.target.value}))} /></div>
           <Input label="Category" placeholder="e.g., Whisky" value={form.category} onChange={e => onCategoryChange(e.target.value)} />
+          <div className="col-span-2 -mb-2 mt-1 text-[11px] font-extrabold text-gray-400 uppercase tracking-wider border-b border-gray-100 pb-1">Bottle &amp; Pack</div>
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Bottle Size (ml) *</label>
             <div className="flex gap-2 mb-2 flex-wrap">
@@ -837,6 +1037,34 @@ export function BarStock() {
             <Input type="number" placeholder="Or enter custom size" value={form.bottle_size_ml} onChange={e => setForm(f => { const cs = caseSizeFor(e.target.value, { name: f.name, origin: f.origin }); return { ...f, bottle_size_ml: e.target.value, ...(f.case_size === '' || f.case_size == null ? { case_size: cs ? String(cs) : '' } : {}) } })} />
           </div>
           <Input label="Case size — bottles per case" type="number" min="1" step="1" placeholder="auto from bottle size (750ml → 12)" value={form.case_size} onChange={e => setForm(f=>({...f,case_size:e.target.value}))} />
+          {/* Pack/unit bridge — the same mechanism KitchenStock has: stock
+              stays counted in bottles, the pack name + qty lets purchases
+              and recipes say "1 Case" instead of "12 bottles". */}
+          <div className="col-span-2">
+            <label className="block text-xs font-semibold text-gray-700 mb-1.5">Comes in packs? — optional</label>
+            <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
+              <input type="text" list="bar-pack-names" placeholder="Pack name (Case / Carton / Box)" value={form.purchase_unit || ''} onChange={e => setForm(f=>({...f,purchase_unit:e.target.value}))} className="flex-1 min-w-0 bg-transparent text-sm outline-none" />
+              <datalist id="bar-pack-names">
+                <option value="Case" />
+                <option value="Carton" />
+                <option value="Box" />
+                <option value="Crate" />
+              </datalist>
+              <span className="text-xs font-semibold text-gray-500 whitespace-nowrap">1 {form.purchase_unit || 'pack'} =</span>
+              <input type="number" min="0" step="0.01" placeholder="qty" value={form.conversion_qty || ''} onChange={e => setForm(f=>({...f,conversion_qty:e.target.value}))} className="w-20 bg-white border border-gray-200 rounded-md px-2 py-1 text-sm outline-none" />
+              <span className="text-xs font-semibold text-gray-500 whitespace-nowrap">bottles</span>
+            </div>
+            <p className="text-[10px] text-gray-400 mt-1">Purchases and recipes can then use the pack name — stock still counts in bottles. Tip: match this to the case size.</p>
+          </div>
+          <div className="col-span-2 -mb-2 mt-1 text-[11px] font-extrabold text-gray-400 uppercase tracking-wider border-b border-gray-100 pb-1">Stock</div>
+          {editItem && !hideNonTp && (
+            <div className="col-span-2">
+              <Select label="If stock changed — count it as" value={form.stock_pool || 'tp'} onChange={e => setForm(f=>({...f,stock_pool:e.target.value}))}>
+                <option value="tp">TP — excise-tracked stock</option>
+                <option value="ntp">NTP — direct stock (not in excise)</option>
+              </Select>
+            </div>
+          )}
           <BottleStockInput
             label="Opening Stock"
             bottleSizeMl={form.bottle_size_ml}
@@ -845,7 +1073,7 @@ export function BarStock() {
             openMl={form.stock_open_ml}
             onChange={v => setForm(f => ({ ...f, stock_full: v.full, stock_open_ml: v.openMl }))}
           />
-          <Input label="Min Stock Level (Bottles)" type="number" min="0" step="0.01" placeholder="0.00" value={form.min_stock_level} onChange={e => setForm(f=>({...f,min_stock_level:e.target.value}))} />
+          <Input label="Min Stock Level (Bottles)" type="number" min="0" step="0.01" placeholder="0.00 — blank/0 = no alert" value={form.min_stock_level} onChange={e => setForm(f=>({...f,min_stock_level:e.target.value}))} />
           <div>
             <Input label="Counter Par — bottles kept at counter" type="number" min="0" step="1" placeholder="e.g. 2 — blank = no rule" value={form.counter_par} onChange={e => setForm(f=>({...f,counter_par:e.target.value}))} />
             <label className="flex items-center gap-2 mt-1.5 cursor-pointer">
@@ -854,6 +1082,7 @@ export function BarStock() {
               <span className="text-xs font-semibold text-gray-600">Auto-replenish counter to par on sales{!(Number(form.counter_par) > 0) ? ' — set a par first' : ''}</span>
             </label>
           </div>
+          <div className="col-span-2 -mb-2 mt-1 text-[11px] font-extrabold text-gray-400 uppercase tracking-wider border-b border-gray-100 pb-1">Pricing</div>
           <Input label="Cost Price per Bottle (₹)" type="number" min="0" step="0.01" placeholder="0.00" value={form.cost_per_unit} onChange={e => setForm(f=>({...f,cost_per_unit:e.target.value}))} />
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Commission Type</label>
@@ -904,6 +1133,7 @@ export function BarStock() {
               })}
             </div>
           )}
+          <div className="col-span-2 -mb-2 mt-1 text-[11px] font-extrabold text-gray-400 uppercase tracking-wider border-b border-gray-100 pb-1">Excise</div>
           <Select label="Excise Class (FLR-4)" value={form.excise_class || ''} onChange={e => setForm(f=>({...f,excise_class:e.target.value}))}>
             <option value="">— Select (auto-fills from category) —</option>
             <option value="spirits">Spirits</option>
@@ -918,6 +1148,23 @@ export function BarStock() {
             <option value="imp">Imported (Imp)</option>
           </Select>
           <Input label="SCM Item Code" placeholder="e.g., SCMLS0019503" value={form.scm_item_code || ''} onChange={e => setForm(f=>({...f,scm_item_code:e.target.value}))} />
+          {/* Per-brand sell order — moved here from the table row so the
+              grid stays readable; still one click to flip per brand. */}
+          {editItem && !hideNonTp && (
+            <div className="col-span-2">
+              <label className="block text-xs font-semibold text-gray-700 mb-1.5">Sell order — which pool drains first on sale</label>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setForm(f => ({ ...f, pool_priority: 'ntp' }))}
+                  className={`flex-1 px-3 py-2 text-xs font-bold rounded-lg border transition-all ${form.pool_priority !== 'tp' ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
+                  NTP first — direct stock
+                </button>
+                <button type="button" onClick={() => setForm(f => ({ ...f, pool_priority: 'tp' }))}
+                  className={`flex-1 px-3 py-2 text-xs font-bold rounded-lg border transition-all ${form.pool_priority === 'tp' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
+                  TP first — excise stock
+                </button>
+              </div>
+            </div>
+          )}
           <div className="flex flex-col gap-1.5">
             <label className="text-sm font-semibold text-gray-700">Liquor Item</label>
             <label className="flex items-center gap-2 cursor-pointer mt-1">
@@ -952,6 +1199,11 @@ export function BarStock() {
           />
           {adjustForm.movement_type === 'in' && (
             <>
+              {!hideNonTp && (
+                <div className="text-[10px] font-semibold text-rose-600 bg-rose-50 border border-rose-100 rounded-lg px-2.5 py-1.5">
+                  Stock-in via Adjust lands in direct (NTP) stock — for TP / invoice stock use the Purchases screen.
+                </div>
+              )}
               <Input label="Supplier (optional)" placeholder="Supplier name" value={adjustForm.supplier} onChange={e => setAdjustForm(f=>({...f,supplier:e.target.value}))} />
               <Input label="Invoice Number (optional)" placeholder="Invoice #" value={adjustForm.invoice} onChange={e => setAdjustForm(f=>({...f,invoice:e.target.value}))} />
             </>
@@ -1076,11 +1328,21 @@ export function BarStock() {
                   <button key={n} type="button" onClick={() => setIssueQty(String(n))}
                     style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 700, borderRadius: '999px', border: '1px solid #e5e7eb', background: issueQty === String(n) ? '#f59e0b' : '#fff', color: issueQty === String(n) ? '#fff' : '#374151' }}>{n}</button>
                 ))}
+                {(Number(showIssueModal.case_size) || Number(showIssueModal.conversion_qty)) > 0 && (
+                  <button type="button" onClick={() => setIssueQty(String(Number(showIssueModal.case_size) || Number(showIssueModal.conversion_qty)))}
+                    title={`One ${showIssueModal.purchase_unit || 'case'} = ${Number(showIssueModal.case_size) || Number(showIssueModal.conversion_qty)} bottles`}
+                    style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 700, borderRadius: '999px', border: '1px solid #ddd6fe', background: '#f5f3ff', color: '#6d28d9' }}>+case ({Number(showIssueModal.case_size) || Number(showIssueModal.conversion_qty)})</button>
+                )}
                 {toPar > 0 && (
                   <button type="button" onClick={() => setIssueQty(String(toPar))}
                     style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 800, borderRadius: '999px', border: '1px solid #f59e0b', background: '#fef3c7', color: '#b45309' }}>To par · {toPar}</button>
                 )}
               </div>
+              {parseFloat(issueQty) > 0 && (
+                <p style={{ fontSize: '10px', color: '#9ca3af', marginTop: '4px' }}>
+                  = {Math.round(parseFloat(issueQty) * (Number(showIssueModal.bottle_size_ml) || 750)).toLocaleString('en-IN')} ml
+                </p>
+              )}
             </div>
 
             <div>
@@ -1147,6 +1409,22 @@ export function BarStock() {
                   ⚠️ Cannot exceed counter stock of {showReturnModal.counter_stock.toFixed(2)} bottles
                 </p>
               )}
+              <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
+                {[1, 2, 4].map(n => (
+                  <button key={n} type="button" onClick={() => setReturnQty(String(n))}
+                    style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 700, borderRadius: '999px', border: '1px solid #e5e7eb', background: returnQty === String(n) ? '#059669' : '#fff', color: returnQty === String(n) ? '#fff' : '#374151' }}>{n}</button>
+                ))}
+                {(Number(showReturnModal.case_size) || Number(showReturnModal.conversion_qty)) > 0 && (
+                  <button type="button" onClick={() => setReturnQty(String(Number(showReturnModal.case_size) || Number(showReturnModal.conversion_qty)))}
+                    title={`One ${showReturnModal.purchase_unit || 'case'} = ${Number(showReturnModal.case_size) || Number(showReturnModal.conversion_qty)} bottles`}
+                    style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 700, borderRadius: '999px', border: '1px solid #ddd6fe', background: '#f5f3ff', color: '#6d28d9' }}>+case ({Number(showReturnModal.case_size) || Number(showReturnModal.conversion_qty)})</button>
+                )}
+              </div>
+              {parseFloat(returnQty) > 0 && (
+                <p style={{ fontSize: '10px', color: '#9ca3af', marginTop: '4px' }}>
+                  = {Math.round(parseFloat(returnQty) * (Number(showReturnModal.bottle_size_ml) || 750)).toLocaleString('en-IN')} ml
+                </p>
+              )}
             </div>
             <div>
               <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#374151', marginBottom: '6px' }}>
@@ -1184,6 +1462,25 @@ export function BarStock() {
                   <div>
                     <span className="font-bold text-gray-800 capitalize">{(m.movement_type || m.type || '').replace(/_/g, ' ')}</span>
                     {m.reference_type === 'auto' && <span className="ml-1 text-[9px] font-extrabold text-amber-700 bg-amber-100 border border-amber-200 rounded px-1 py-0.5">AUTO</span>}
+                    {(() => {
+                      const rsn = String(m.reason || '').toLowerCase()
+                      const labels = {
+                        pool_tp_first: ['Sell order → TP first', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
+                        pool_ntp_first: ['Sell order → NTP first', 'bg-rose-50 text-rose-700 border-rose-200'],
+                        opening_stock: ['Opening stock · TP', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
+                        opening_stock_ntp: ['Opening stock · NTP', 'bg-rose-50 text-rose-700 border-rose-200'],
+                        stock_set: ['Stock set', 'bg-gray-100 text-gray-600 border-gray-200'],
+                        stock_set_ntp: ['Stock set · NTP', 'bg-rose-50 text-rose-700 border-rose-200'],
+                        stock_set_tp: ['Stock set · TP', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
+                        manual_set: ['Manual set', 'bg-gray-100 text-gray-600 border-gray-200'],
+                        manual_in: ['Manual add', 'bg-emerald-50 text-emerald-700 border-emerald-200'],
+                        manual_ntp_in: ['Manual add · NTP', 'bg-rose-50 text-rose-700 border-rose-200'],
+                        manual_tp_in: ['Manual add · TP', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
+                        stock_zero_reset: ['Zeroed', 'bg-red-50 text-red-600 border-red-200'],
+                      }
+                      const lb = labels[rsn]
+                      return lb ? <span className={`ml-1 text-[9px] font-extrabold border rounded px-1 py-0.5 ${lb[1]}`}>{lb[0]}</span> : null
+                    })()}
                     {m.notes && <span className="text-gray-400 ml-2">{m.notes}</span>}
                     <div className="text-[10px] text-gray-400">{m.created_at ? String(m.created_at).slice(0, 16) : ''}{m.created_by_name ? ` · ${m.created_by_name}` : ''}</div>
                   </div>
@@ -1210,6 +1507,22 @@ export function BarStock() {
       <ConfirmDialog isOpen={showZeroConfirm} onClose={() => setShowZeroConfirm(false)} onConfirm={handleZeroAll} loading={zeroing}
         title="Zero All Bar Stock" message="Set store, counter and current stock to 0 for EVERY liquor item? Sales history is kept — only stock levels reset. This cannot be undone."
       />
+
+      {/* Inline cell editor — click any Store/Counter/Total number */}
+      {cellEdit && (
+        <StockCellEdit
+          anchor={cellEdit.anchor}
+          title={dn(cellEdit.item)}
+          fieldLabel={cellEdit.field === 'total' ? 'Total stock' : cellEdit.field === 'store' ? 'Store stock' : 'Counter stock'}
+          currentText={`${(Number(cellEdit.item[cellEdit.field === 'total' ? 'current_stock' : `${cellEdit.field}_stock`]) || 0).toFixed(2)} btl`}
+          initialQty={Number(cellEdit.item[cellEdit.field === 'total' ? 'current_stock' : `${cellEdit.field}_stock`]) || 0}
+          bottleSizeMl={cellEdit.item.bottle_size_ml}
+          caseSize={cellEdit.item.case_size || cellEdit.item.conversion_qty}
+          poolEnabled={cellEdit.field === 'total' && !hideNonTp}
+          onApply={applyCellEdit}
+          onClose={() => setCellEdit(null)}
+        />
+      )}
     </div>
   )
 }

@@ -226,7 +226,7 @@ function registerBillingHandlers() {
   ipcMain.handle('billing:getBill', (_, id) => {
     const db = getDb();
     const billStmt = db.prepare(`
-      SELECT b.*, o.notes as order_notes, t.table_number, t.floor_name,
+      SELECT b.*, o.notes as order_notes, COALESCE(b.table_label, t.table_number) as table_number, t.floor_name,
         u.name as cashier_name,
         COALESCE(b.customer_name, o.customer_name) as customer_name,
         COALESCE(b.customer_phone, o.customer_phone) as customer_phone,
@@ -294,7 +294,7 @@ function registerBillingHandlers() {
   ipcMain.handle('billing:getRecent', (_, limit) => {
     const db = getDb();
     const stmt = db.prepare(`
-      SELECT b.*, t.table_number, u.name as cashier_name
+      SELECT b.*, COALESCE(b.table_label, t.table_number) as table_number, u.name as cashier_name
       FROM bills b
       LEFT JOIN orders o ON b.order_id = o.id
       LEFT JOIN tables t ON o.table_id = t.id
@@ -314,7 +314,7 @@ function registerBillingHandlers() {
   ipcMain.handle('billing:getByDateRange', (_, startDate, endDate) => {
     const db = getDb();
     const stmt = db.prepare(`
-      SELECT b.*, t.table_number
+      SELECT b.*, COALESCE(b.table_label, t.table_number) as table_number
       FROM bills b
       LEFT JOIN orders o ON b.order_id = o.id
       LEFT JOIN tables t ON o.table_id = t.id
@@ -802,7 +802,7 @@ function registerBillingHandlers() {
     const db = getDb();
     const stmt = db.prepare(`
       SELECT b.*,
-        t.table_number,
+        COALESCE(b.table_label, t.table_number) as table_number,
         t.floor_name,
         u.name as cashier_name,
         cu.name as collected_by_name
@@ -876,7 +876,7 @@ function registerBillingHandlers() {
         b.id, b.bill_number, b.grand_total, b.paid_at,
         b.khata_customer_name, b.khata_status,
         ${hasCustId ? 'b.customer_id,' : 'NULL as customer_id,'}
-        t.table_number,
+        COALESCE(b.table_label, t.table_number) as table_number,
         ${hasCustomers ? 'c.name as cust_name, c.phone as cust_phone, c.address as cust_address,' : "NULL as cust_name, NULL as cust_phone, NULL as cust_address,"}
         ${hasGroupId ? 'c.group_id,' : 'NULL as group_id,'}
         ${hasGroups ? 'cg.name as group_name,' : 'NULL as group_name,'}
@@ -932,7 +932,7 @@ function registerBillingHandlers() {
 
     const recentlyCollectedStmt = db.prepare(`
       SELECT b.*,
-        t.table_number,
+        COALESCE(b.table_label, t.table_number) as table_number,
         u.name as collected_by_name
       FROM bills b
       LEFT JOIN orders o ON b.order_id = o.id
@@ -975,7 +975,7 @@ function registerBillingHandlers() {
           COALESCE(b.paid_at, b.billed_at) as paid_at, b.khata_status,
           b.khata_customer_name,
           o.id as order_id, o.order_type,
-          t.table_number, t.floor_name
+          COALESCE(b.table_label, t.table_number) as table_number, t.floor_name
         FROM bills b
         JOIN orders o ON b.order_id = o.id
         LEFT JOIN tables t ON o.table_id = t.id
@@ -1044,7 +1044,7 @@ function registerBillingHandlers() {
           COALESCE(b.paid_at, b.billed_at) as paid_at, b.khata_status,
           b.khata_customer_name,
           o.id as order_id, o.order_type,
-          t.table_number, t.floor_name
+          COALESCE(b.table_label, t.table_number) as table_number, t.floor_name
         FROM bills b
         JOIN orders o ON b.order_id = o.id
         LEFT JOIN tables t ON o.table_id = t.id
@@ -1181,7 +1181,7 @@ function registerBillingHandlers() {
       const stmt = db.prepare(`
         SELECT b.id as bill_id, b.bill_number, b.grand_total, b.paid_at,
           b.payment_method, b.khata_status, b.khata_customer_name,
-          b.is_voided, b.created_at,
+          b.is_voided, b.billed_at,
           o.id as order_id, o.status as order_status, o.customer_name,
           COALESCE((SELECT SUM(p.amount) FROM payments p
                     WHERE p.bill_id = b.id AND p.status = 'completed'), 0) as paid_amount
@@ -1352,7 +1352,7 @@ function getBillData(db, billId) {
       COALESCE(b.customer_name, o.customer_name) as customer_name,
       COALESCE(b.customer_phone, o.customer_phone) as customer_phone,
       b.customer_address,
-      t.table_number, t.floor_name,
+      COALESCE(b.table_label, t.table_number) as table_number, t.floor_name,
       u.name as cashier_name,
       rs.value as restaurant_name,
       ra.value as restaurant_address,

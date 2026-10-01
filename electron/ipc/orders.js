@@ -1,5 +1,6 @@
 // electron/ipc/orders.js
 const { ipcMain } = require('electron');
+const { liveTableLabelSql } = require('../utils/tableLabel');
 const { getDb, saveDb } = require('../../database/db');
 
 function registerOrdersHandlers() {
@@ -98,7 +99,7 @@ function registerOrdersHandlers() {
   ipcMain.handle('orders:getById', (_, id) => {
     const db = getDb();
     const orderStmt = db.prepare(`
-      SELECT o.*, t.table_number, t.floor_name, u.name as user_name
+      SELECT o.*, ${liveTableLabelSql('t')} as table_number, t.floor_name, u.name as user_name
       FROM orders o
       LEFT JOIN tables t ON o.table_id = t.id
       LEFT JOIN users u ON o.user_id = u.id
@@ -128,12 +129,11 @@ function registerOrdersHandlers() {
   ipcMain.handle('orders:getActiveByTable', (_, tableId) => {
     const db = getDb();
     const orderStmt = db.prepare(`
-      SELECT o.*, t.table_number
+      SELECT o.*, ${liveTableLabelSql('t')} as table_number
       FROM orders o
       LEFT JOIN tables t ON o.table_id = t.id
       WHERE o.table_id=?
         AND o.status IN ('open','held')
-        AND o.created_at >= datetime('now', '-24 hours', 'localtime')
       ORDER BY o.created_at DESC LIMIT 1
     `);
     orderStmt.bind([tableId]);
@@ -275,10 +275,23 @@ function registerOrdersHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
+  // Reverse of hold — only flips held → open. Merge uses it so a held host
+  // order wakes up live after all member items pour in.
+  ipcMain.handle('orders:unhold', (_, orderId) => {
+    const db = getDb();
+    try {
+      const stmt = db.prepare("UPDATE orders SET status='open', updated_at=datetime('now','localtime') WHERE id=? AND status='held'");
+      stmt.run([orderId]);
+      stmt.free();
+      saveDb();
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
   ipcMain.handle('orders:cancel', (_, orderId) => {
     const db = getDb();
     try {
-      const orderStmt = db.prepare('SELECT table_id FROM orders WHERE id=?');
+      const orderStmt = db.prepare('SELECT id, table_id FROM orders WHERE id=?');
       orderStmt.bind([orderId]);
       orderStmt.step();
       const order = orderStmt.getAsObject();
@@ -297,6 +310,10 @@ function registerOrdersHandlers() {
           const tableStmt = db.prepare("UPDATE tables SET status='available' WHERE id=?");
           tableStmt.run([order.table_id]);
           tableStmt.free();
+          // Host freed — merged members free with it.
+          const rel = db.prepare("UPDATE tables SET merged_into=NULL, status='available' WHERE merged_into=?");
+          rel.run([order.table_id]);
+          rel.free();
         }
       }
       saveDb();
@@ -308,14 +325,14 @@ function registerOrdersHandlers() {
   ipcMain.handle('orders:transfer', (_, orderId, newTableId) => {
     const db = getDb();
     try {
-      const orderStmt = db.prepare('SELECT table_id, status FROM orders WHERE id=?');
+      const orderStmt = db.prepare('SELECT id, table_id, status FROM orders WHERE id=?');
       orderStmt.bind([orderId]);
       orderStmt.step();
       const order = orderStmt.getAsObject();
       orderStmt.free();
       if (!order || !order.id) return { success: false, error: 'Order not found' };
 
-      const tStmt = db.prepare('SELECT status FROM tables WHERE id=?');
+      const tStmt = db.prepare('SELECT id, status FROM tables WHERE id=?');
       tStmt.bind([newTableId]);
       tStmt.step();
       const target = tStmt.getAsObject();
@@ -331,9 +348,13 @@ function registerOrdersHandlers() {
         const free = db.prepare("UPDATE tables SET status='available' WHERE id=?");
         free.run([order.table_id]);
         free.free();
+        // Source was a merge host — the group follows the order to the new table.
+        const rehome = db.prepare('UPDATE tables SET merged_into=? WHERE merged_into=?');
+        rehome.run([newTableId, order.table_id]);
+        rehome.free();
       }
-      const occ = db.prepare("UPDATE tables SET status='occupied' WHERE id=?");
-      occ.run([newTableId]);
+      const occ = db.prepare("UPDATE tables SET status=? WHERE id=?");
+      occ.run([order.status === 'billed' ? 'billing' : 'occupied', newTableId]);
       occ.free();
 
       saveDb();
@@ -350,7 +371,6 @@ function registerOrdersHandlers() {
       WHERE o.table_id IS NULL
         AND o.order_type = ?
         AND o.status IN ('open','billed')
-        AND o.created_at >= datetime('now', '-24 hours', 'localtime')
       ORDER BY o.created_at DESC LIMIT 1
     `);
     orderStmt.bind([orderType]);
@@ -443,7 +463,7 @@ function registerOrdersHandlers() {
   ipcMain.handle('orders:getHeld', () => {
     const db = getDb();
     const stmt = db.prepare(`
-      SELECT o.*, t.table_number,
+      SELECT o.*, ${liveTableLabelSql('t')} as table_number,
         (SELECT SUM(oi.quantity * oi.unit_price) FROM order_items oi WHERE oi.order_id=o.id) as total
       FROM orders o
       LEFT JOIN tables t ON o.table_id=t.id

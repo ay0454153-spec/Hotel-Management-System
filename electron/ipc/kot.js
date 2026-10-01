@@ -1,9 +1,11 @@
 // electron/ipc/kot.js
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
+const { printTicket, resolveTableLabel } = require('../utils/ticketPrint');
+const { liveTableLabelSql } = require('../utils/tableLabel');
 
 function registerKotHandlers() {
-  ipcMain.handle('kot:create', (_, data) => {
+  ipcMain.handle('kot:create', async (_, data) => {
     const db = getDb();
     const { order_id, table_id, items } = data;
     try {
@@ -63,7 +65,31 @@ function registerKotHandlers() {
       itemStmt.free();
 
       saveDb();
-      return { success: true, kotId, ticketNumber };
+
+      // Route the ticket to the kitchen printer when enabled. Print failure
+      // must NOT fail the ticket — it lives on ServiceBoard regardless.
+      const res = { success: true, kotId, ticketNumber };
+      try {
+        let orderType = null;
+        if (order_id) {
+          const oStmt = db.prepare('SELECT order_type FROM orders WHERE id=?');
+          oStmt.bind([order_id]);
+          oStmt.step();
+          orderType = oStmt.getAsObject()?.order_type || null;
+          oStmt.free();
+        }
+        const pr = await printTicket(db, {
+          station: 'kitchen',
+          ticketLabel: ticketNumber,
+          tableLabel: resolveTableLabel(db, table_id, orderType),
+          items,
+        });
+        if (!pr.printed && !pr.skipped) res.printWarning = `KOT ${ticketNumber} did not print: ${pr.error}`;
+        else if (pr.error) res.printWarning = `KOT ${ticketNumber}: ${pr.error}`;
+      } catch (pe) {
+        res.printWarning = `KOT ${ticketNumber} did not print: ${pe.message}`;
+      }
+      return res;
     } catch (e) { return { success: false, error: e.message }; }
   });
 
@@ -71,7 +97,7 @@ function registerKotHandlers() {
     const db = getDb();
     let query = `
       SELECT k.*,
-        t.table_number,
+        ${liveTableLabelSql('t')} as table_number,
         t.floor_name,
         o.order_type,
         u.name as created_by_name,
@@ -139,6 +165,33 @@ function registerKotHandlers() {
         // The V1 auto-deduct block (current_stock -= qty + 'out'/'kot' movement) was removed.
       }
       saveDb();
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('kot:reprint', async (_, kotId) => {
+    const db = getDb();
+    try {
+      const tStmt = db.prepare('SELECT k.*, o.order_type FROM kot_tickets k LEFT JOIN orders o ON k.order_id = o.id WHERE k.id=?');
+      tStmt.bind([kotId]);
+      tStmt.step();
+      const ticket = tStmt.getAsObject();
+      tStmt.free();
+      if (!ticket || !ticket.id) return { success: false, error: 'Ticket not found' };
+
+      const items = [];
+      const iStmt = db.prepare('SELECT * FROM kot_items WHERE kot_id=? ORDER BY id');
+      iStmt.bind([kotId]);
+      while (iStmt.step()) items.push(iStmt.getAsObject());
+      iStmt.free();
+
+      const pr = await printTicket(db, {
+        station: 'kitchen',
+        ticketLabel: ticket.ticket_number,
+        tableLabel: resolveTableLabel(db, ticket.table_id, ticket.order_type),
+        items,
+      });
+      if (!pr.printed) return { success: false, error: pr.skipped ? 'Kitchen ticket printing is disabled in Settings' : (pr.error || 'Print failed') };
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });

@@ -308,6 +308,14 @@ function buildExciseDataset(db) {
         pool -= take;
       } else if (m.kind === 'adjustment') {
         if (rsn === 'stock_zero_reset') pool = 0;
+        // Absolute stock sets with pool tagging — Opening Stock import and
+        // set-stock editors can declare the set quantity as exempt (NTP) or
+        // TP. NTP assigns the full set qty to the pool; TP opening stock
+        // declares zero exempt (absolute set = whole physical is TP).
+        // Plain 'stock_set' is neutral — menu-editor corrections shouldn't
+        // silently reclassify whatever exempt stock was on hand.
+        else if (rsn === 'opening_stock_ntp' || rsn === 'stock_set_ntp') pool = m.quantity;
+        else if (rsn === 'opening_stock' || rsn === 'stock_set_tp') pool = 0;
         // Priority markers — zero-qty ledger entries the operator writes to
         // switch which pool sales consume first, effective from this point
         // in the timeline (earlier movements keep their own attribution).

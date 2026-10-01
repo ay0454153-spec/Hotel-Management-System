@@ -533,9 +533,9 @@ export function MenuItems() {
             ) : (
               <table className="w-full">
                 <thead>
-                  <tr className="bg-gray-50 border-b border-gray-200 sticky top-0">
+                  <tr className="bg-gray-50 border-b border-gray-200">
                     {[t('menu.itemName'),t('menu.category'),t('menu.description'),t('menu.price'),'Size',t('menu.status'),t('common.actions')].map(h => (
-                      <th key={h} className="text-left px-5 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider">{h}</th>
+                      <th key={h} className="text-left px-5 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider sticky top-0 bg-gray-50 z-10">{h}</th>
                     ))}
                   </tr>
                 </thead>

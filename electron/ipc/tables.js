@@ -36,9 +36,15 @@ function registerTablesHandlers() {
     stmt.free();
 
     let changed = false;
+    const byId = new Map(rows.map(r => [r.id, r]));
+    const hostIds = new Set(rows.filter(r => r.merged_into).map(r => r.merged_into));
 
     // Project table status from active order state for non-manual statuses.
+    // Pass 1: hosts / standalone tables (own order drives status). A merge
+    // host with linked members is occupied even before its first order — the
+    // party is seated; the group only dissolves on explicit settle/cancel.
     for (const row of rows) {
+      if (row.merged_into) continue;
       const isManualStatus = row.status === 'reserved' || row.status === 'inactive';
       if (isManualStatus) {
         continue;
@@ -46,7 +52,7 @@ function registerTablesHandlers() {
 
       const projectedStatus = row.order_status
         ? (row.order_status === 'billed' ? 'billing' : 'occupied')
-        : 'available';
+        : hostIds.has(row.id) ? 'occupied' : 'available';
 
       if (row.status !== projectedStatus) {
         const updateStmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
@@ -55,6 +61,44 @@ function registerTablesHandlers() {
         row.status = projectedStatus;
         changed = true;
       }
+    }
+
+    // Pass 2: merged members mirror their host (order, bill, status). Only a
+    // dangling link (host row deleted) is released here — everything else
+    // dissolves via explicit events (payment, cancel, force reset, unmerge).
+    for (const row of rows) {
+      if (!row.merged_into) continue;
+      const host = byId.get(row.merged_into);
+      if (!host) {
+        const rel = db.prepare('UPDATE tables SET merged_into=NULL, status=? WHERE id=?');
+        rel.run(['available', row.id]);
+        rel.free();
+        row.merged_into = null;
+        row.status = 'available';
+        changed = true;
+        continue;
+      }
+      row.active_order_id = host.active_order_id;
+      row.order_status = host.order_status;
+      row.order_created_at = host.order_created_at;
+      row.current_bill = host.current_bill;
+      row.item_count = host.item_count;
+      row.active_order_count = host.active_order_count;
+      row.host_table_number = host.table_number;
+      if (row.status !== host.status) {
+        const updateStmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
+        updateStmt.run([host.status, row.id]);
+        updateStmt.free();
+        row.status = host.status;
+        changed = true;
+      }
+    }
+
+    // Hosts expose their member list for the tile badge.
+    for (const row of rows) {
+      row.merged_members = rows
+        .filter(r => r.merged_into === row.id)
+        .map(r => ({ id: r.id, table_number: r.table_number }));
     }
 
     // Persist only when reconciliation actually changed rows.
@@ -148,8 +192,62 @@ function registerTablesHandlers() {
       tableStmt.run(['available', id]);
       tableStmt.free();
 
+      // Dissolve any merge group this table belongs to (as host or member).
+      const rel = db.prepare("UPDATE tables SET merged_into=NULL, status='available' WHERE merged_into=? OR id=?");
+      rel.run([id, id]);
+      rel.free();
+
       saveDb();
       return { success: true, cancelledOrders: activeOrders.length };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // Table-group merge: link member tables to a host. The host keeps the single
+  // combined order/bill; members mirror its status (tables:getAll) and open
+  // the host's cart. Items are poured by the caller before linking.
+  ipcMain.handle('tables:mergeGroup', (_, hostId, memberIds) => {
+    const db = getDb();
+    try {
+      const ids = (memberIds || []).map(Number).filter(n => n && n !== Number(hostId));
+      if (!ids.length) return { success: false, error: 'No member tables' };
+      const hostStmt = db.prepare('SELECT id, merged_into FROM tables WHERE id=?');
+      hostStmt.bind([hostId]);
+      hostStmt.step();
+      const host = hostStmt.getAsObject();
+      hostStmt.free();
+      if (!host || !host.id) return { success: false, error: 'Host table not found' };
+      if (host.merged_into) return { success: false, error: 'Host is already part of another merge' };
+
+      const link = db.prepare("UPDATE tables SET merged_into=?, status='occupied' WHERE id=?");
+      // Members that were themselves hosts carry their own members along.
+      const rehome = db.prepare('UPDATE tables SET merged_into=? WHERE merged_into=?');
+      for (const mid of ids) {
+        link.run([hostId, mid]);
+        rehome.run([hostId, mid]);
+      }
+      link.free();
+      rehome.free();
+      const occ = db.prepare("UPDATE tables SET status='occupied' WHERE id=? AND status='available'");
+      occ.run([hostId]);
+      occ.free();
+      saveDb();
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // Unlink one member (or the whole group when given the host). The combined
+  // order stays on the host; released members go free.
+  ipcMain.handle('tables:unmerge', (_, tableId) => {
+    const db = getDb();
+    try {
+      const stmt = db.prepare("UPDATE tables SET merged_into=NULL, status='available' WHERE id=? AND merged_into IS NOT NULL");
+      stmt.run([tableId]);
+      stmt.free();
+      const grp = db.prepare("UPDATE tables SET merged_into=NULL, status='available' WHERE merged_into=?");
+      grp.run([tableId]);
+      grp.free();
+      saveDb();
+      return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
 

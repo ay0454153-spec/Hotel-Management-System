@@ -82,7 +82,8 @@ class RecipeService extends BaseService {
     return { ...recipe, ingredients };
   }
 
-  upsertRecipe(menuItemId, { name = '', source = '', source_item_id = null, ingredients = [] }) {
+  upsertRecipe(menuItemId, { name = '', source = '', source_item_id = null, yield_servings = 1, ingredients = [] }) {
+    const yld = Number(yield_servings) > 0 ? Number(yield_servings) : 1;
     // Saving a real recipe always clears the "no stock tracking" flag.
     if (ingredients.length) {
       this._exec('UPDATE menu_items SET recipe_exempt = 0 WHERE id = ?', [menuItemId]);
@@ -92,14 +93,14 @@ class RecipeService extends BaseService {
     if (existing) {
       recipeId = existing.id;
       this._exec(
-        "UPDATE recipes SET name=?, source=?, source_item_id=?, is_active=1, updated_at=datetime('now','localtime') WHERE id=?",
-        [name, source, source_item_id, recipeId]
+        "UPDATE recipes SET name=?, source=?, source_item_id=?, yield_servings=?, is_active=1, updated_at=datetime('now','localtime') WHERE id=?",
+        [name, source, source_item_id, yld, recipeId]
       );
       this._exec('DELETE FROM recipe_ingredients WHERE recipe_id = ?', [recipeId]);
     } else {
       this._exec(
-        'INSERT INTO recipes (menu_item_id, name, source, source_item_id) VALUES (?, ?, ?, ?)',
-        [menuItemId, name, source, source_item_id]
+        'INSERT INTO recipes (menu_item_id, name, source, source_item_id, yield_servings) VALUES (?, ?, ?, ?, ?)',
+        [menuItemId, name, source, source_item_id, yld]
       );
       recipeId = this._one('SELECT last_insert_rowid() as id').id;
     }
@@ -140,9 +141,11 @@ class RecipeService extends BaseService {
   theoreticalConsumption(menuItemId, servings = 1) {
     const recipe = this.getRecipeForMenuItem(menuItemId);
     if (!recipe) return { menu_item_id: menuItemId, servings, ingredients: [], has_recipe: false };
+    const yld = Number(recipe.yield_servings) > 0 ? Number(recipe.yield_servings) : 1;
     const ingredients = recipe.ingredients.map((ing) => {
       const stockUnit = ing.consumption_unit || ing.unit || 'piece';
-      const qty = (Number(ing.quantity) || 0) * servings;
+      // Stored qty is per BATCH — per-serving consumption divides by yield.
+      const qty = (Number(ing.quantity) || 0) * servings / yld;
       // If the recipe unit is the item's purchase unit (e.g. BOTTLE), bridge
       // to the consumption unit via conversion_qty — the source data's own
       // bottle-size, not an invented conversion. Otherwise convert directly.
@@ -199,6 +202,7 @@ class RecipeService extends BaseService {
   recipeCost(menuItemId) {
     const recipe = this.getRecipeForMenuItem(menuItemId);
     if (!recipe) return null;
+    const yld = Number(recipe.yield_servings) > 0 ? Number(recipe.yield_servings) : 1;
     let cost = 0;
     let incomplete = false;
     for (const ing of recipe.ingredients) {
@@ -206,7 +210,7 @@ class RecipeService extends BaseService {
       const costPerPurchase = Number(ing.cost_per_unit) || 0;
       if (conv <= 0 || costPerPurchase <= 0) { incomplete = true; continue; }
       const costPerConsumption = costPerPurchase / conv;
-      const qty = convertUnit(Number(ing.quantity) || 0, ing.unit, ing.consumption_unit || ing.unit);
+      const qty = convertUnit((Number(ing.quantity) || 0) / yld, ing.unit, ing.consumption_unit || ing.unit);
       if (qty === null) { incomplete = true; continue; }
       cost += qty * costPerConsumption;
     }
@@ -224,7 +228,7 @@ class RecipeService extends BaseService {
               m.barcode, m.short_code, m.inventory_item_id, m.peg_size_ml,
               m.recipe_exempt,
               c.name AS category, c.item_type,
-              r.id AS recipe_id,
+              r.id AS recipe_id, r.yield_servings,
               li.name AS linked_item, li.bottle_size_ml, li.unit AS linked_unit,
               li.store_stock AS linked_store, li.counter_stock AS linked_counter,
               li.current_stock AS linked_current, li.cost_per_unit AS linked_cost
@@ -264,18 +268,23 @@ class RecipeService extends BaseService {
 
       if (m.recipe_id) {
         out.kind = 'recipe';
+        out.yield_servings = Number(m.yield_servings) > 0 ? Number(m.yield_servings) : 1;
         const list = byRecipe[m.recipe_id] || [];
+        const yld = out.yield_servings;
         out.ingredients = list.map((ing) => {
           const stockUnit = ing.consumption_unit || ing.unit || 'piece';
+          // Stored qty is per batch — expose both batch qty and per-serving
+          // required so the screen matches deduction exactly.
           const qty = Number(ing.quantity) || 0;
+          const perServing = qty / yld;
           const required = (normalizeUnit(ing.unit) === normalizeUnit(ing.purchase_unit) && Number(ing.conversion_qty) > 0)
-            ? qty * Number(ing.conversion_qty)
-            : convertUnit(qty, ing.unit, stockUnit);
+            ? perServing * Number(ing.conversion_qty)
+            : convertUnit(perServing, ing.unit, stockUnit);
           let piece = null;
           const conv = Number(ing.conversion_qty) || 0;
           const cpp = Number(ing.cost_per_unit) || 0;
           if (conv > 0 && cpp > 0) {
-            const cq = convertUnit(qty, ing.unit, ing.consumption_unit || ing.unit);
+            const cq = convertUnit(perServing, ing.unit, ing.consumption_unit || ing.unit);
             if (cq !== null) piece = cq * cpp / conv;
           }
           return {

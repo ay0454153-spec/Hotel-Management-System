@@ -360,7 +360,7 @@ export function PurchaseHistory() {
                 <thead>
                   <tr className="bg-slate-700 text-white">
                     {['Invoice', 'TP No', 'Supplier', 'Date', 'Items', 'Total', 'Paid', 'Balance', 'Status', ''].map((h, i) => (
-                      <th key={i} className={`px-3 py-2.5 text-[10px] font-extrabold uppercase tracking-wider ${['Total','Paid','Balance'].includes(h) ? 'text-right' : h === 'Items' ? 'text-center' : 'text-left'}`}>{h}</th>
+                      <th key={i} className={`px-3 py-2.5 text-[10px] font-extrabold uppercase tracking-wider sticky top-0 bg-slate-700 z-10 ${['Total','Paid','Balance'].includes(h) ? 'text-right' : h === 'Items' ? 'text-center' : 'text-left'}`}>{h}</th>
                     ))}
                   </tr>
                 </thead>

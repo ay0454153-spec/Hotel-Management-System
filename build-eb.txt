@@ -1,0 +1,26 @@
+
+> samindra@1.0.0 build
+> cross-env NODE_ENV=production vite build && electron-builder --config.directories.output=dist-electron-deepali
+
+The CJS build of Vite's Node API is deprecated. See https://vite.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.
+[36mvite v5.4.21 [32mbuilding for production...[36m[39m
+transforming...
+(node:31644) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Projects/Hotel%20bar%20dost/hotelbardost-app/postcss.config.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Projects\Hotel bar dost\hotelbardost-app\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[32mΓ£ô[39m 2689 modules transformed.
+rendering chunks...
+computing gzip size...
+[2mdist/[22m[32mindex.html                 [39m[1m[2m  1.79 kB[22m[1m[22m[2m Γöé gzip:   0.63 kB[22m
+[2mdist/[22m[35massets/index-qY9yw02O.css  [39m[1m[2m 75.45 kB[22m[1m[22m[2m Γöé gzip:  12.33 kB[22m
+[2mdist/[22m[36massets/utils-CXaEh7QL.js   [39m[1m[2m 29.06 kB[22m[1m[22m[2m Γöé gzip:   8.95 kB[22m
+[2mdist/[22m[36massets/vendor-Cj-gUPGZ.js  [39m[1m[2m164.36 kB[22m[1m[22m[2m Γöé gzip:  53.62 kB[22m
+[2mdist/[22m[36massets/ui-CCFAsUIs.js      [39m[1m[2m430.42 kB[22m[1m[22m[2m Γöé gzip: 114.19 kB[22m
+[2mdist/[22m[36massets/index-8rcKomJn.js   [39m[1m[2m844.06 kB[22m[1m[22m[2m Γöé gzip: 204.05 kB[22m
+[32mΓ£ô built in 34.72s[39m
+  ΓÇó electron-builder  version=24.13.3 os=10.0.26200
+  ΓÇó loaded configuration  file=package.json ("build" field)
+  ΓÇó packaging       platform=win32 arch=x64 electron=28.3.3 appOutDir=dist-electron-deepali\win-unpacked
+  ΓÇó building        target=nsis file=dist-electron-deepali\HotelBarDost Setup 1.0.0.exe archs=x64 oneClick=false perMachine=false
+  ΓÇó building block map  blockMapFile=dist-electron-deepali\HotelBarDost Setup 1.0.0.exe.blockmap

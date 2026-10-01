@@ -562,19 +562,19 @@ export function ExciseRegister() {
                   <div className="px-4 py-2 bg-amber-50 border-b border-amber-100 text-xs font-bold text-amber-800 tracking-wide">
                     FL -3A REPORT OF:&nbsp;&nbsp;{sectionName(sec)}
                   </div>
-                  <div className="overflow-x-auto">
+                  <div className="overflow-auto max-h-[70vh]">
                     <table className="w-full border-collapse">
                       <thead>
                         <tr className="bg-gray-50">
-                          <th rowSpan={2} className={`${thCls} text-left min-w-[140px] sticky left-0 z-20 bg-gray-50`}>Name</th>
-                          <th rowSpan={2} className={`${thCls} min-w-[52px]`}>T.P.No.</th>
-                          <th colSpan={grid.length} className={thCls + SEP}>Opening Stock</th>
-                          <th colSpan={grid.length} className={thCls + SEP}>Receipt Stock</th>
-                          <th colSpan={grid.length} className={thCls + SEP}>Sale Stock</th>
-                          <th colSpan={grid.length} className={thCls + SEP}>Closing Stock</th>
+                          <th rowSpan={2} className={`${thCls} text-left min-w-[140px] sticky left-0 top-0 z-40 bg-gray-50`}>Name</th>
+                          <th rowSpan={2} className={`${thCls} min-w-[52px] sticky top-0 z-30`}>T.P.No.</th>
+                          <th colSpan={grid.length} className={thCls + ' sticky top-0 z-30' + SEP}>Opening Stock</th>
+                          <th colSpan={grid.length} className={thCls + ' sticky top-0 z-30' + SEP}>Receipt Stock</th>
+                          <th colSpan={grid.length} className={thCls + ' sticky top-0 z-30' + SEP}>Sale Stock</th>
+                          <th colSpan={grid.length} className={thCls + ' sticky top-0 z-30' + SEP}>Closing Stock</th>
                         </tr>
                         <tr className="bg-gray-50">
-                          {[0, 1, 2, 3].map(g => grid.map((s, i) => <th key={`${g}-${s}`} className={thCls + (i === 0 ? SEP : '')}>{sizeLabel(s)}</th>))}
+                          {[0, 1, 2, 3].map(g => grid.map((s, i) => <th key={`${g}-${s}`} className={thCls + ' sticky top-[27px] z-30' + (i === 0 ? SEP : '')}>{sizeLabel(s)}</th>))}
                         </tr>
                       </thead>
                       <tbody>
@@ -721,16 +721,16 @@ export function ExciseRegister() {
 
             {/* Month-wise table — grouped by excise classification */}
             {monthlyMode === 'monthwise' && monthlyData && (
-              <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+              <div className="bg-white border border-gray-200 rounded-xl overflow-auto max-h-[70vh]">
                 <table className="w-full">
                   <thead className="bg-gray-50">
                     <tr>
-                      <th className="px-4 py-3 text-left text-xs font-bold text-gray-600 uppercase">Brand</th>
-                      <th className="px-4 py-3 text-left text-xs font-bold text-gray-600 uppercase">Bottle Size</th>
-                      <th className="px-4 py-3 text-right text-xs font-bold text-gray-600 uppercase">Opening Stock</th>
-                      <th className="px-4 py-3 text-right text-xs font-bold text-gray-600 uppercase">Total Purchased</th>
-                      <th className="px-4 py-3 text-right text-xs font-bold text-gray-600 uppercase">Total Sold</th>
-                      <th className="px-4 py-3 text-right text-xs font-bold text-gray-600 uppercase">Closing Stock</th>
+                      <th className="px-4 py-3 text-left text-xs font-bold text-gray-600 uppercase sticky top-0 bg-gray-50 z-10">Brand</th>
+                      <th className="px-4 py-3 text-left text-xs font-bold text-gray-600 uppercase sticky top-0 bg-gray-50 z-10">Bottle Size</th>
+                      <th className="px-4 py-3 text-right text-xs font-bold text-gray-600 uppercase sticky top-0 bg-gray-50 z-10">Opening Stock</th>
+                      <th className="px-4 py-3 text-right text-xs font-bold text-gray-600 uppercase sticky top-0 bg-gray-50 z-10">Total Purchased</th>
+                      <th className="px-4 py-3 text-right text-xs font-bold text-gray-600 uppercase sticky top-0 bg-gray-50 z-10">Total Sold</th>
+                      <th className="px-4 py-3 text-right text-xs font-bold text-gray-600 uppercase sticky top-0 bg-gray-50 z-10">Closing Stock</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -785,15 +785,16 @@ export function ExciseRegister() {
                 ) : litreData.sections.map(sec => (
                   <div key={sec.key} className="bg-white border border-gray-200 rounded-xl overflow-hidden">
                     <div className="px-4 py-2 bg-amber-50 text-xs font-bold text-amber-800 uppercase tracking-wider">{sec.label}</div>
+                    <div className="overflow-auto max-h-[70vh]">
                     <table className="w-full">
                       <thead className="bg-gray-50">
                         <tr>
-                          <th className="px-4 py-2 text-left text-xs font-bold text-gray-600 uppercase">Brand</th>
-                          <th className="px-4 py-2 text-left text-xs font-bold text-gray-600 uppercase">Size</th>
-                          <th className="px-4 py-2 text-right text-xs font-bold text-gray-600 uppercase">Opening (L)</th>
-                          <th className="px-4 py-2 text-right text-xs font-bold text-gray-600 uppercase">Receipts (L)</th>
-                          <th className="px-4 py-2 text-right text-xs font-bold text-gray-600 uppercase">Sales (L)</th>
-                          <th className="px-4 py-2 text-right text-xs font-bold text-gray-600 uppercase">Closing (L)</th>
+                          <th className="px-4 py-2 text-left text-xs font-bold text-gray-600 uppercase sticky top-0 bg-gray-50 z-10">Brand</th>
+                          <th className="px-4 py-2 text-left text-xs font-bold text-gray-600 uppercase sticky top-0 bg-gray-50 z-10">Size</th>
+                          <th className="px-4 py-2 text-right text-xs font-bold text-gray-600 uppercase sticky top-0 bg-gray-50 z-10">Opening (L)</th>
+                          <th className="px-4 py-2 text-right text-xs font-bold text-gray-600 uppercase sticky top-0 bg-gray-50 z-10">Receipts (L)</th>
+                          <th className="px-4 py-2 text-right text-xs font-bold text-gray-600 uppercase sticky top-0 bg-gray-50 z-10">Sales (L)</th>
+                          <th className="px-4 py-2 text-right text-xs font-bold text-gray-600 uppercase sticky top-0 bg-gray-50 z-10">Closing (L)</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -812,10 +813,11 @@ export function ExciseRegister() {
                           <td className="px-4 py-2 text-sm text-right font-mono">{sec.totals.opening_litres.toFixed(3)}</td>
                           <td className="px-4 py-2 text-sm text-right font-mono">{sec.totals.receipt_litres.toFixed(3)}</td>
                           <td className="px-4 py-2 text-sm text-right font-mono">{sec.totals.sale_litres.toFixed(3)}</td>
-                          <td className="px-4 py-2 text-sm text-right font-mono">{sec.totals.closing_litres.toFixed(3)}</td>
+                          <td className="px-4 py-2 text-sm text-right font-mono font-bold">{sec.totals.closing_litres.toFixed(3)}</td>
                         </tr>
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -842,30 +844,30 @@ export function ExciseRegister() {
                     <div className="text-sm font-bold text-gray-900">Form F.L.R. 4 (See Rule 15[II]) — {flr4Data.month_name}</div>
                     <div className="text-[11px] text-gray-500">Monthly Return of Transactions of Foreign Liquor effected by Vendors, Hotels, Club Licensee</div>
                   </div>
-                  <div className="overflow-x-auto">
+                  <div className="overflow-auto max-h-[70vh]">
                     <table className="w-full border-collapse">
                       <thead>
                         <tr className="bg-gray-50">
-                          <th rowSpan={4} className={`${thCls} text-left min-w-[180px] sticky left-0 z-20 bg-gray-50`}>Particulars</th>
+                          <th rowSpan={4} className={`${thCls} text-left min-w-[180px] sticky left-0 top-0 z-40 bg-gray-50`}>Particulars</th>
                           {parents.map(p => p.subs.length === 1 && !p.subs[0].label && p.subs[0].sizes.length === 0
-                            ? <th key={p.label} rowSpan={4} className={thCls}>{p.label}</th>
-                            : <th key={p.label} colSpan={p.span} className={thCls}>{p.label}</th>)}
+                            ? <th key={p.label} rowSpan={4} className={thCls + ' sticky top-0 z-30'}>{p.label}</th>
+                            : <th key={p.label} colSpan={p.span} className={thCls + ' sticky top-0 z-30'}>{p.label}</th>)}
                         </tr>
                         <tr className="bg-gray-50">
                           {parents.flatMap(p => p.subs.map((s, i) => {
                             if (s.sizes.length === 0) return null
                             return s.label
-                              ? <th key={`${p.label}${i}`} colSpan={s.span} className={thCls}>{s.label}</th>
-                              : <th key={`${p.label}${i}`} colSpan={s.span} rowSpan={2} className={thCls}>No.of Bottles</th>
+                              ? <th key={`${p.label}${i}`} colSpan={s.span} className={thCls + ' sticky top-[27px] z-30'}>{s.label}</th>
+                              : <th key={`${p.label}${i}`} colSpan={s.span} rowSpan={2} className={thCls + ' sticky top-[27px] z-30'}>No.of Bottles</th>
                           }))}
                         </tr>
                         <tr className="bg-gray-50">
                           {parents.flatMap(p => p.subs.map((s, i) => s.label
-                            ? <th key={`${p.label}${i}`} colSpan={s.span} className={thCls}>No.of Bottles</th>
+                            ? <th key={`${p.label}${i}`} colSpan={s.span} className={thCls + ' sticky top-[54px] z-30'}>No.of Bottles</th>
                             : null))}
                         </tr>
                         <tr className="bg-gray-50">
-                          {parents.flatMap(p => p.subs.flatMap(s => s.sizes.map(z => <th key={`${p.label}${z}`} className={thCls}>{z} ml.</th>)))}
+                          {parents.flatMap(p => p.subs.flatMap(s => s.sizes.map(z => <th key={`${p.label}${z}`} className={thCls + ' sticky top-[81px] z-30'}>{z} ml.</th>)))}
                         </tr>
                       </thead>
                       <tbody>
@@ -920,19 +922,19 @@ export function ExciseRegister() {
                     <div className="px-4 py-2 bg-amber-50 border-b border-amber-100 text-xs font-bold text-amber-800 tracking-wide">
                       FL -3&nbsp;&nbsp;[ See Rule 15[1]] REPORT&nbsp;&nbsp;&nbsp;{sectionName(sec)}
                     </div>
-                    <div className="overflow-x-auto">
+                    <div className="overflow-auto max-h-[70vh]">
                       <table className="w-full border-collapse">
                         <thead>
                           <tr className="bg-gray-50">
-                            <th rowSpan={2} className={`${thCls} text-left min-w-[90px] sticky left-0 z-20 bg-gray-50`}>Date</th>
-                            <th rowSpan={2} className={`${thCls} min-w-[52px]`}>T.P.No.</th>
-                            <th colSpan={grid.length} className={thCls + SEP}>Opening Stock</th>
-                            <th colSpan={grid.length} className={thCls + SEP}>Receipt Stock</th>
-                            <th colSpan={grid.length} className={thCls + SEP}>Sale Stock</th>
-                            <th colSpan={grid.length} className={thCls + SEP}>Closing Stock</th>
+                            <th rowSpan={2} className={`${thCls} text-left min-w-[90px] sticky left-0 top-0 z-40 bg-gray-50`}>Date</th>
+                            <th rowSpan={2} className={`${thCls} min-w-[52px] sticky top-0 z-30`}>T.P.No.</th>
+                            <th colSpan={grid.length} className={thCls + ' sticky top-0 z-30' + SEP}>Opening Stock</th>
+                            <th colSpan={grid.length} className={thCls + ' sticky top-0 z-30' + SEP}>Receipt Stock</th>
+                            <th colSpan={grid.length} className={thCls + ' sticky top-0 z-30' + SEP}>Sale Stock</th>
+                            <th colSpan={grid.length} className={thCls + ' sticky top-0 z-30' + SEP}>Closing Stock</th>
                           </tr>
                           <tr className="bg-gray-50">
-                            {[0, 1, 2, 3].map(g => grid.map((s, i) => <th key={`${g}-${s}`} className={thCls + (i === 0 ? SEP : '')}>{sizeLabel(s)}</th>))}
+                            {[0, 1, 2, 3].map(g => grid.map((s, i) => <th key={`${g}-${s}`} className={thCls + ' sticky top-[27px] z-30' + (i === 0 ? SEP : '')}>{sizeLabel(s)}</th>))}
                           </tr>
                         </thead>
                         <tbody>

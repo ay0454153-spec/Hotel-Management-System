@@ -114,7 +114,7 @@ function registerReportsHandlers() {
 
     // Recent transactions
     const recentBillsStmt = db.prepare(`
-      SELECT b.bill_number, b.grand_total, b.payment_method, b.paid_at, t.table_number
+      SELECT b.bill_number, b.grand_total, b.payment_method, b.paid_at, COALESCE(b.table_label, t.table_number) as table_number
       FROM bills b
       LEFT JOIN orders o ON b.order_id=o.id
       LEFT JOIN tables t ON o.table_id=t.id
@@ -294,7 +294,7 @@ function registerReportsHandlers() {
     if (type === 'sales') {
       headers = ['Date', 'Bill Number', 'Table', 'Grand Total', 'Payment Method', 'GST', 'Discount'];
       const stmt = db.prepare(`
-        SELECT date(b.paid_at) as date, b.bill_number, t.table_number,
+        SELECT date(b.paid_at) as date, b.bill_number, COALESCE(b.table_label, t.table_number) as table_number,
           b.grand_total, b.payment_method, b.gst_amount, b.discount_amount
         FROM bills b
         LEFT JOIN orders o ON b.order_id=o.id
@@ -445,14 +445,14 @@ function registerReportsHandlers() {
     // Tables summary
     const tablesSummaryStmt = db.prepare(`
       SELECT
-        t.table_number,
+        COALESCE(b.table_label, t.table_number) as table_number,
         COUNT(b.id) as bill_count,
         SUM(b.grand_total) as total
       FROM bills b
       JOIN orders o ON b.order_id = o.id
       JOIN tables t ON o.table_id = t.id
       WHERE date(b.paid_at) = date(?)
-      GROUP BY t.id
+      GROUP BY COALESCE(b.table_label, t.table_number)
       ORDER BY total DESC
     `);
     tablesSummaryStmt.bind([targetDate]);

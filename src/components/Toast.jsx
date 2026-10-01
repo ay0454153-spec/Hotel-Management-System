@@ -51,9 +51,9 @@ export function ToastProvider({ children }) {
   return (
     <ToastContext.Provider value={toast}>
       {children}
-      <div className="fixed bottom-5 right-5 z-[9999] flex flex-col gap-2 max-w-sm">
+      <div className="fixed top-5 right-5 z-[9999] flex flex-col gap-2 max-w-sm pointer-events-none">
         {toasts.map(t => (
-          <div key={t.id} className={`flex items-start gap-3 px-4 py-3 rounded-xl shadow-lg ${bgColors[t.type]} toast-enter`}>
+          <div key={t.id} className={`flex items-start gap-3 px-4 py-3 rounded-xl shadow-lg pointer-events-auto ${bgColors[t.type]} toast-enter`}>
             <div className="flex-shrink-0 mt-0.5">{icons[t.type]}</div>
             <p className="text-sm font-medium text-gray-900 flex-1">{t.message}</p>
             <button onClick={() => removeToast(t.id)} className="flex-shrink-0 text-gray-400 hover:text-gray-600">

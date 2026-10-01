@@ -4,6 +4,7 @@ import { Modal } from '../Modal'
 import { Button } from '../shared/Button'
 import { useToast } from '../Toast'
 import { useAuthStore } from '../../store/authStore'
+import { useSettingsStore } from '../../store/settingsStore'
 
 // Opening Stock — four entry paths feeding one preview + one bulk commit:
 //   Grid   — a live register: brand rows × that brand's bottle-size cells,
@@ -45,6 +46,23 @@ function trailingSizeMl(name) {
   if (!m) return null
   const n = Number(m[1])
   return n >= 60 && n <= 2000 ? n : null
+}
+
+// Enter → the same column of the next row that has an input/select
+// (spreadsheet-style). stopPropagation so the parent Modal's generic
+// Enter→next-field handler doesn't double-advance past this.
+function enterDown(e) {
+  if (e.key !== 'Enter') return
+  e.preventDefault(); e.stopPropagation()
+  const td = e.target.closest('td'); const tr = td?.parentElement
+  if (!td || !tr) return
+  const col = Array.from(tr.children).indexOf(td)
+  let row = tr.nextElementSibling
+  while (row) {
+    const el = row.children[col]?.querySelector('input,select')
+    if (el) { el.focus(); el.select?.(); return }
+    row = row.nextElementSibling
+  }
 }
 
 // Brand grouping — strips sizes/parens/shorthand so "Royal Stag 750" and
@@ -140,8 +158,13 @@ function parsePaste(text, bar) {
 export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [], onApplied, allowScopeSwitch = false }) {
   const toast = useToast()
   const { user } = useAuthStore()
+  const hideNonTp = useSettingsStore(s => s.getSetting('hide_non_tp')) === 'true'
   const [scopeSel, setScopeSel] = useState(scope)
   const bar = scopeSel === 'bar'
+  // TP/NTP classification — only meaningful for bar items when the split
+  // is exposed. 'tp' = excise-tracked opening stock (default, historic
+  // behavior); 'ntp' = direct stock with no TP trail.
+  const [poolSel, setPoolSel] = useState('tp')
 
   const [step, setStep] = useState('input') // input | preview | result
   const [tab, setTab] = useState('grid')   // grid | paste | file | photo
@@ -164,6 +187,7 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
     setStep('input'); setTab('grid'); setGridVals({}); setGridQ('')
     setPasteText(''); setFileName(''); setPhoto(null); setOcrText('')
     setRows([]); setResult(null); setCommitting(false); setOcrLoading(false)
+    setPoolSel('tp')
   }, [isOpen, scope])
 
   const scopedItems = useMemo(
@@ -225,6 +249,8 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
       const showName = sizeMl && !/\bml\b/i.test(String(r.name)) ? `${r.name} · ${sizeMl}ml` : r.name
       const row = {
         idx, raw: r, name: showName, qty: r.qty, openMl: r.openMl, sizeMl,
+        // TP/NTP split — bottles default all-TP; open ml always rides NTP.
+        tp: Math.max(0, Number(r.qty) || 0), ntp: 0,
         status, item, candidates, skip: status === 'unmatched' || status === 'invalid',
       }
       seenKeys.set(t + '|' + (sizeMl || ''), idx)
@@ -248,21 +274,37 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
 
   const handleParsePaste = () => toPreview(parsePaste(pasteText, bar))
 
-  // Grid → raw rows. Cell grammar: "4" full bottles | "4+350" adds open ml.
+  // Grid → raw rows. Cell grammar: "4" full bottles | "4+350" adds open ml |
+  // "2c" = 2 cases | "2c+3" = cases + loose bottles | "2c+3+350" = + open ml.
+  // 'c' resolves via the item's case_size (fallback: pack conversion_qty).
+  const parseGridCell = (v, it) => {
+    const s = String(v || '').trim().toLowerCase()
+    const cs = Number(it.case_size) || Number(it.conversion_qty) || 0
+    const m = s.match(/^(?:(\d+(?:\.\d+)?)\s*c\s*)?(?:\+\s*(\d+(?:\.\d+)?))?(?:\s*\+\s*(\d+(?:\.\d+)?))?$|^(\d+(?:\.\d+)?)(?:\s*\+\s*(\d+(?:\.\d+)?))?$/)
+    if (!m || !s) return null
+    if (m[1] !== undefined || m[2] !== undefined || m[3] !== undefined) {
+      // case form: "2c", "2c+3", "2c+3+350", "+3" (no c → invalid here)
+      if (m[1] === undefined) return null
+      if (cs <= 0) return { err: 'no_case_size' }
+      return { qty: Number(m[1]) * cs + (m[2] ? Number(m[2]) : 0), openMl: m[3] ? Number(m[3]) : null }
+    }
+    // plain form: "4" or "4+350"
+    return { qty: Number(m[4]), openMl: m[5] ? Number(m[5]) : null }
+  }
   const handleGridPreview = () => {
     const raw = []
     for (const g of gridGroups) for (const it of g.items) {
       const v = String(gridVals[it.id] || '').trim()
       if (!v) continue
-      const m = v.match(/^(\d+(?:\.\d+)?)(?:\s*\+\s*(\d+(?:\.\d+)?))?$/)
-      if (!m) { raw.push({ name: dn(it), qty: null, openMl: null, _item: it, sizeMl: Number(it.bottle_size_ml) || null }); continue }
+      const p = parseGridCell(v, it)
+      if (!p || p.err) { raw.push({ name: dn(it), qty: null, openMl: null, _item: it, sizeMl: Number(it.bottle_size_ml) || null }); continue }
       raw.push({
-        name: dn(it), qty: Number(m[1]),
-        openMl: bar && m[2] ? Number(m[2]) : null,
+        name: dn(it), qty: p.qty,
+        openMl: bar && p.openMl ? p.openMl : null,
         _item: it, sizeMl: Number(it.bottle_size_ml) || null,
       })
     }
-    if (!raw.length) { toast.error(bar ? 'Enter counts as 4 or 4+350 (open ml)' : 'Enter at least one quantity'); return }
+    if (!raw.length) { toast.error(bar ? 'Enter counts as 4, 4+350 (open ml) or 2c+3 (cases)' : 'Enter at least one quantity'); return }
     toPreview(raw)
   }
 
@@ -309,12 +351,34 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
 
   const setRow = (idx, patch) => setRows(prev => prev.map(r => r.idx === idx ? { ...r, ...patch } : r))
 
+  // TP/NTP complement — the two boxes always sum back to the full-bottle
+  // count; open ml is extra and lands in NTP (client rule).
+  const setSplit = (idx, field, val) => setRows(prev => prev.map(r => {
+    if (r.idx !== idx) return r
+    const q = Math.max(0, Number(r.qty) || 0)
+    let v = val === '' ? 0 : Math.min(q, Math.max(0, Number(val) || 0))
+    return field === 'tp' ? { ...r, tp: v, ntp: q - v } : { ...r, ntp: v, tp: q - v }
+  }))
+
+  // Global toggle = preset that stamps the split onto every row at once.
+  const setAllPools = (mode) => {
+    setPoolSel(mode)
+    setRows(prev => prev.map(r => {
+      const q = Math.max(0, Number(r.qty) || 0)
+      return mode === 'ntp' ? { ...r, tp: 0, ntp: q } : { ...r, tp: q, ntp: 0 }
+    }))
+  }
+
   const pickItem = (idx, itemId) => {
     const item = scopedItems.find(i => i.id === Number(itemId)) || null
     setRow(idx, item
       ? { item, status: 'matched', skip: false }
       : { item: null, status: 'unmatched', skip: true })
   }
+
+  // Pool picker shows only for bar scope when the TP/NTP split is exposed.
+  // Must sit above applyRows — the memo lists it in its dependency array.
+  const showPoolPick = bar && !hideNonTp
 
   // Commit payload — last occurrence of each resolved item wins.
   const applyRows = useMemo(() => {
@@ -326,13 +390,20 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
       .map(r => {
         const sizeMl = Number(r.item.bottle_size_ml) || 750
         const open = bar ? Math.min(sizeMl, Math.max(0, Number(r.openMl) || 0)) : 0
+        const full = Math.max(0, Number(r.qty) || 0)
+        // Split pools — TP box vs NTP box, auto-complementing. The open-
+        // bottle remainder always joins the NTP portion (client rule).
+        const tpB = showPoolPick ? Math.min(full, Math.max(0, Number(r.tp) || 0)) : full
+        const ntpB = showPoolPick ? Math.max(0, full - tpB) : 0
         return {
           inventory_item_id: r.item.id,
           name: dn(r.item),
-          total_stock: Number(r.qty) + (bar ? open / sizeMl : 0),
+          total_stock: full + (bar ? open / sizeMl : 0),
+          tp_qty: showPoolPick ? tpB : undefined,
+          ntp_qty: showPoolPick ? ntpB + (bar ? open / sizeMl : 0) : undefined,
         }
       })
-  }, [rows, bar])
+  }, [rows, bar, poolSel, showPoolPick])
 
   const stats = useMemo(() => ({
     matched: rows.filter(r => r.item && !r.duplicate).length,
@@ -437,7 +508,7 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
                   />
                 </div>
                 <p className="text-[11px] text-gray-500">
-                  Type <b>4</b> for full bottles{bar ? <>, <b>4+350</b> to add open ml</> : ''}. Blank = untouched.
+                  Type <b>4</b> for full bottles{bar ? <>, <b>4+350</b> adds open ml, <b>2c</b> / <b>2c+3</b> for cases{/* eslint-disable-line */}</> : ''}. Blank = untouched.
                 </p>
               </div>
               <div className="border border-gray-200 rounded-lg overflow-hidden max-h-[420px] overflow-y-auto">
@@ -446,13 +517,14 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
                     {filteredGroups.map(g => (
                       <React.Fragment key={g.brand}>
                         <tr className="bg-violet-50/70 sticky">
-                          <td colSpan={3} className="px-3 py-1.5 text-[11px] font-extrabold text-violet-800 uppercase tracking-wide">
+                          <td colSpan={4} className="px-3 py-1.5 text-[11px] font-extrabold text-violet-800 uppercase tracking-wide">
                             {g.brand}
                           </td>
                         </tr>
                         {g.items.map(it => {
                           const v = String(gridVals[it.id] || '')
-                          const bad = v.trim() !== '' && !/^\d+(\.\d+)?(\s*\+\s*\d+(\.\d+)?)?$/.test(v.trim())
+                          const parsed = v.trim() === '' ? { qty: 0 } : parseGridCell(v, it)
+                          const bad = v.trim() !== '' && (!parsed || !!parsed.err)
                           return (
                             <tr key={it.id} className="border-t border-gray-100 hover:bg-gray-50/60">
                               <td className={`${cell} font-medium text-gray-900`}>{dn(it)}</td>
@@ -460,12 +532,21 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
                                 <span className="inline-block px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 text-[10px] font-bold">
                                   {Number(it.bottle_size_ml) ? `${it.bottle_size_ml}ml` : (it.unit || 'qty')}
                                 </span>
+                                {(Number(it.case_size) || Number(it.conversion_qty)) > 0 && (
+                                  <span className="ml-1 inline-block px-1.5 py-0.5 rounded bg-violet-50 text-violet-600 text-[10px] font-bold" title={it.purchase_unit || 'case'}>
+                                    c={Number(it.case_size) || Number(it.conversion_qty)}
+                                  </span>
+                                )}
+                              </td>
+                              <td className={`${cell} w-16 text-right text-gray-400 tabular-nums`} title="Current total stock">
+                                {Number(it.current_stock || 0).toFixed(0)}
                               </td>
                               <td className={`${cell} w-32`}>
                                 <input
                                   value={v}
                                   inputMode="decimal"
                                   placeholder={bar ? '4+350' : '0'}
+                                  onKeyDown={enterDown}
                                   onChange={e => setGridVals(prev => ({ ...prev, [it.id]: e.target.value }))}
                                   className={`w-full px-2 py-1 text-right text-[11px] border rounded outline-none tabular-nums ${
                                     bad ? 'border-red-300 bg-red-50' : 'border-gray-200 focus:border-violet-500'
@@ -478,7 +559,7 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
                       </React.Fragment>
                     ))}
                     {!filteredGroups.length && (
-                      <tr><td colSpan={3} className="px-3 py-6 text-center text-xs text-gray-400">No items match.</td></tr>
+                      <tr><td colSpan={4} className="px-3 py-6 text-center text-xs text-gray-400">No items match.</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -587,6 +668,29 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
             </div>
           )}
 
+          {/* Pool split — TP (excise-tracked, needs a TP trail) vs NTP
+              (direct stock, never in excise). The buttons stamp all rows at
+              once; the per-row TP/NTP boxes auto-balance to the row total
+              and open ml always lands in NTP. */}
+          {showPoolPick && (
+            <div className="flex items-center gap-3 px-3 py-2 bg-indigo-50/60 border border-indigo-100 rounded-lg">
+              <span className="text-[11px] font-extrabold text-indigo-800 uppercase tracking-wide">Set all rows</span>
+              <div className="flex rounded-lg border border-gray-300 overflow-hidden bg-white">
+                <button onClick={() => setAllPools('tp')}
+                  title="Excise-tracked opening stock — shows in FLR registers"
+                  className={`px-3 py-1.5 text-[11px] font-extrabold transition-colors ${poolSel === 'tp' ? 'bg-indigo-600 text-white' : 'text-indigo-700 hover:bg-indigo-50'}`}>
+                  All TP — excise
+                </button>
+                <button onClick={() => setAllPools('ntp')}
+                  title="Direct stock with no TP — invisible to excise, consumed first on sale"
+                  className={`px-3 py-1.5 text-[11px] font-extrabold border-l border-gray-300 transition-colors ${poolSel === 'ntp' ? 'bg-rose-600 text-white' : 'text-rose-700 hover:bg-rose-50'}`}>
+                  All NTP — direct
+                </button>
+              </div>
+              <span className="text-[10px] text-gray-500">TP + NTP boxes always add back to the row total · open ml → NTP</span>
+            </div>
+          )}
+
           <div className="border border-gray-200 rounded-lg overflow-hidden max-h-[420px] overflow-y-auto">
             <table className="w-full">
               <thead className="bg-gray-50 sticky top-0">
@@ -596,6 +700,7 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
                   <th className={`${th} text-right`}>Now</th>
                   <th className={`${th} text-right`}>{bar ? 'Full btl' : 'Qty'}</th>
                   {bar && <th className={`${th} text-right`}>Open ml</th>}
+                  {showPoolPick && <th className={`${th} w-28 text-center`} title="Excise-tracked bottles / direct (non-TP) bottles — auto-balanced to the row total">TP · NTP</th>}
                   <th className={th}></th>
                 </tr>
               </thead>
@@ -610,7 +715,7 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
                       <React.Fragment key={r.idx}>
                         {showHeader && (
                           <tr className="bg-violet-50/70">
-                            <td colSpan={bar ? 6 : 5} className="px-3 py-1.5 text-[11px] font-extrabold text-violet-800 uppercase tracking-wide">
+                            <td colSpan={(bar ? 6 : 5) + (showPoolPick ? 1 : 0)} className="px-3 py-1.5 text-[11px] font-extrabold text-violet-800 uppercase tracking-wide">
                               {grp || 'items'}
                             </td>
                           </tr>
@@ -644,11 +749,19 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
                             <input
                               type="number" min="0" step="1"
                               value={r.qty ?? ''}
-                              onChange={e => setRow(r.idx, {
-                                qty: e.target.value === '' ? null : Number(e.target.value),
-                                status: e.target.value === '' ? 'invalid' : r.status === 'invalid' ? (r.item ? 'matched' : 'unmatched') : r.status,
-                                skip: e.target.value === '' ? true : (r.item ? false : r.skip),
-                              })}
+                              onKeyDown={enterDown}
+                              onChange={e => {
+                                const q = e.target.value === '' ? null : Number(e.target.value)
+                                // Re-balance the split on qty change — NTP is
+                                // preserved, TP takes whatever is left.
+                                const ntp = q == null ? r.ntp : Math.min(Math.max(0, Number(r.ntp) || 0), q)
+                                setRow(r.idx, {
+                                  qty: q,
+                                  ...(q != null ? { ntp, tp: q - ntp } : {}),
+                                  status: q == null ? 'invalid' : r.status === 'invalid' ? (r.item ? 'matched' : 'unmatched') : r.status,
+                                  skip: q == null ? true : (r.item ? false : r.skip),
+                                })
+                              }}
                               className={`w-16 px-1.5 py-1 text-right text-[11px] border rounded outline-none tabular-nums ${
                                 r.qty == null ? 'border-red-300 bg-red-50' : 'border-gray-200 focus:border-violet-500'
                               }`}
@@ -660,12 +773,41 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
                                 type="number" min="0" step="1"
                                 value={r.openMl ?? ''}
                                 placeholder="0"
+                                onKeyDown={enterDown}
                                 onChange={e => setRow(r.idx, { openMl: e.target.value === '' ? null : Number(e.target.value) })}
                                 className={`w-16 px-1.5 py-1 text-right text-[11px] border rounded outline-none tabular-nums ${
                                   r.item && Number(r.openMl) >= (Number(r.item.bottle_size_ml) || 750)
                                     ? 'border-red-300 bg-red-50' : 'border-gray-200 focus:border-violet-500'
                                 }`}
                               />
+                            </td>
+                          )}
+                          {showPoolPick && (
+                            <td className={`${cell} text-center`}>
+                              <div className="flex items-center justify-center gap-1">
+                                <input
+                                  type="number" min="0" step="1"
+                                  value={r.tp ?? ''}
+                                  title="TP — excise-tracked bottles"
+                                  disabled={!r.item || r.duplicate}
+                                  onKeyDown={enterDown}
+                                  onChange={e => setSplit(r.idx, 'tp', e.target.value)}
+                                  className="w-12 px-1 py-1 text-right text-[11px] font-bold border rounded outline-none tabular-nums bg-indigo-50 text-indigo-700 border-indigo-200 focus:border-indigo-500"
+                                />
+                                <span className="text-gray-300 text-[10px]">/</span>
+                                <input
+                                  type="number" min="0" step="1"
+                                  value={r.ntp ?? ''}
+                                  title="NTP — direct stock bottles"
+                                  disabled={!r.item || r.duplicate}
+                                  onKeyDown={enterDown}
+                                  onChange={e => setSplit(r.idx, 'ntp', e.target.value)}
+                                  className="w-12 px-1 py-1 text-right text-[11px] font-bold border rounded outline-none tabular-nums bg-rose-50 text-rose-700 border-rose-200 focus:border-rose-500"
+                                />
+                              </div>
+                              {bar && Number(r.openMl) > 0 && (
+                                <div className="text-[9px] font-bold text-rose-500 mt-0.5">+{r.openMl}ml → NTP</div>
+                              )}
                             </td>
                           )}
                           <td className={`${cell} text-center`}>

@@ -146,6 +146,24 @@ export function TableGrid({
               ×{table.active_order_count} BILLS
             </span>
           )}
+          {(table.merged_into || (table.merged_members || []).length > 0) && (
+            <span style={{
+              display: 'inline-block',
+              background: '#0f766e',
+              color: '#fff',
+              fontSize: '9px',
+              fontWeight: '800',
+              padding: '2px 6px',
+              borderRadius: '4px',
+              marginTop: '3px',
+              marginLeft: '4px',
+              letterSpacing: '0.05em',
+            }}>
+              {table.merged_into
+                ? `→ ${table.host_table_number || 'MERGED'}`
+                : `+ ${table.merged_members.map(m => m.table_number).join(' + ')}`}
+            </span>
+          )}
         </div>
         {/* Visible options button — same menu as right-click, discoverable */}
         <button
@@ -186,6 +204,13 @@ export function TableGrid({
           )}
           {Number(table.active_order_count) > 1 && (
             <span className="text-[9px] font-extrabold text-white bg-violet-600 rounded px-1">×{table.active_order_count}</span>
+          )}
+          {(table.merged_into || (table.merged_members || []).length > 0) && (
+            <span className="text-[9px] font-extrabold text-white bg-teal-700 rounded px-1">
+              {table.merged_into
+                ? `→ ${table.host_table_number || 'MERGED'}`
+                : `+ ${table.merged_members.map(m => m.table_number).join(' + ')}`}
+            </span>
           )}
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">

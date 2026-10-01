@@ -1,0 +1,165 @@
+// electron/ipc/maintenance.js
+// Selective data reset — owner-PIN-gated, backup-first, scope-whitelisted.
+// NEVER touches: inventory_items, stock_movements, purchases, purchase_items,
+// suppliers, menu_*, categories, recipes, tax_*, settings, scm_code_map,
+// owner users, schema_version. (Excise register replays stock_movements —
+// wiping purchases/movements would silently rewrite statutory history.)
+
+const { ipcMain } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const { getDb, saveDb, getDbFilePath } = require('../../database/db');
+
+// Server-side PIN attempt throttle — renderer lockout is cosmetic only.
+const pinAttempts = new Map();
+function pinThrottleCheck(scope) {
+  const rec = pinAttempts.get(scope);
+  if (rec && rec.lockedUntil && Date.now() < rec.lockedUntil) {
+    return Math.ceil((rec.lockedUntil - Date.now()) / 1000);
+  }
+  return 0;
+}
+function pinThrottleFail(scope) {
+  const rec = pinAttempts.get(scope) || { fails: 0, lockedUntil: 0 };
+  rec.fails += 1;
+  if (rec.fails >= 5) { rec.fails = 0; rec.lockedUntil = Date.now() + 30000; }
+  pinAttempts.set(scope, rec);
+}
+function pinThrottleReset(scope) { pinAttempts.delete(scope); }
+
+// Pin is the auth — role/userId claims from the renderer are never trusted.
+function verifyOwnerPin(db, pin) {
+  if (!/^\d{4}$/.test(String(pin || ''))) return false;
+  const stmt = db.prepare("SELECT pin FROM users WHERE role='owner' AND is_active=1");
+  const owners = [];
+  while (stmt.step()) owners.push(stmt.getAsObject());
+  stmt.free();
+  return owners.length > 0 && owners.some(o => o.pin && String(o.pin) === String(pin));
+}
+
+// Scope → delete list in FK-safe child-first order. Explicit deletes — we do
+// not rely on ON DELETE CASCADE firing in sql.js.
+const SCOPES = {
+  bills:     ['legacy_payment_reviews', 'legacy_anomalies', 'payments', 'bill_items', 'bills'],
+  orders:    ['bar_order_items', 'bar_orders', 'kot_items', 'kot_tickets', 'order_items', 'orders'],
+  customers: ['customers', 'customer_groups'],
+  expenses:  ['expenses'],
+  shifts:    ['shifts'],
+  staff:     [],   // special-cased: DELETE FROM users WHERE role<>'owner'
+  layout:    ['tables'],
+};
+const SCOPE_ORDER = ['bills', 'orders', 'expenses', 'shifts', 'customers', 'staff', 'layout'];
+
+function tableExists(db, name) {
+  const s = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?");
+  s.bind([name]);
+  const exists = s.step();
+  s.free();
+  return exists;
+}
+function count(db, table) {
+  const s = db.prepare(`SELECT COUNT(*) c FROM ${table}`);
+  s.bind([]);
+  const c = s.step() ? s.getAsObject().c : 0;
+  s.free();
+  return c;
+}
+function one(db, sql, params = []) {
+  const s = db.prepare(sql);
+  s.bind(params);
+  const r = s.step() ? s.getAsObject() : null;
+  s.free();
+  return r;
+}
+
+function registerMaintenanceHandlers() {
+  // Live counts per scope + warnings. No auth — row counts aren't sensitive.
+  ipcMain.handle('admin:resetPreview', () => {
+    const db = getDb();
+    const scopes = {};
+    for (const [key, tables] of Object.entries(SCOPES)) {
+      if (key === 'staff') {
+        scopes.staff = { count: count(db, 'users'), detail: `users (non-owner: ${one(db, "SELECT COUNT(*) c FROM users WHERE role<>'owner'")?.c ?? 0})` };
+        continue;
+      }
+      let n = 0;
+      const parts = [];
+      for (const t of tables) {
+        if (!tableExists(db, t)) continue;
+        const c = count(db, t);
+        n += c;
+        parts.push(`${t}: ${c}`);
+      }
+      scopes[key] = { count: n, detail: parts.join(' · ') };
+    }
+    return {
+      scopes,
+      warnings: {
+        openOrders: one(db, "SELECT COUNT(*) c FROM orders WHERE status='open'")?.c ?? 0,
+        unpaidBills: one(db, 'SELECT COUNT(*) c FROM bills WHERE paid_at IS NULL AND is_voided=0')?.c ?? 0,
+        openShifts: one(db, 'SELECT COUNT(*) c FROM shifts WHERE closing_time IS NULL')?.c ?? 0,
+      },
+    };
+  });
+
+  ipcMain.handle('admin:resetData', (_, { pin, scopes, restartNumbering } = {}) => {
+    const db = getDb();
+    const scope = 'reset_data';
+    try {
+      const lockedFor = pinThrottleCheck(scope);
+      if (lockedFor > 0) {
+        return { success: false, error: `Too many attempts. Try again in ${lockedFor}s` };
+      }
+      if (!verifyOwnerPin(db, pin)) {
+        pinThrottleFail(scope);
+        return { success: false, error: 'Incorrect PIN' };
+      }
+      pinThrottleReset(scope);
+
+      const picked = SCOPE_ORDER.filter(k => Array.isArray(scopes) && scopes.includes(k));
+      if (picked.length === 0) return { success: false, error: 'No data selected' };
+
+      // Mandatory backup BEFORE any delete — flush in-memory DB to disk
+      // first so the copied file reflects current state.
+      saveDb();
+      const dbPath = getDbFilePath();
+      const backupDir = path.join(path.dirname(dbPath), 'backups');
+      if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
+      const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const backupPath = path.join(backupDir, `samindra-pre-reset-${ts}.db`);
+      fs.copyFileSync(dbPath, backupPath);
+
+      const deleted = {};
+      db.exec('BEGIN');
+      try {
+        for (const key of picked) {
+          if (key === 'staff') {
+            db.exec("DELETE FROM users WHERE role <> 'owner'");
+            deleted.users = one(db, 'SELECT changes() c')?.c ?? 0;
+            continue;
+          }
+          for (const t of SCOPES[key]) {
+            if (!tableExists(db, t)) continue;
+            db.exec(`DELETE FROM ${t}`);
+            deleted[t] = one(db, 'SELECT changes() c')?.c ?? 0;
+          }
+        }
+        if (restartNumbering && picked.includes('bills')) {
+          if (tableExists(db, 'bill_sequences')) db.exec('DELETE FROM bill_sequences');
+          db.exec("DELETE FROM sqlite_sequence WHERE name IN ('bills','orders')");
+          deleted.bill_sequences = one(db, 'SELECT changes() c')?.c ?? 0;
+        }
+        db.exec('COMMIT');
+      } catch (e) {
+        db.exec('ROLLBACK');
+        throw e;
+      }
+      saveDb();
+      return { success: true, deleted, backup: backupPath };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+}
+
+module.exports = { registerMaintenanceHandlers };

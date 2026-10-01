@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
-import { Search, RefreshCw, Edit2, Trash2, Plus, Wine, UtensilsCrossed, ChevronDown, ChevronRight, Link2, Check, Package, AlertTriangle, X } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { Search, RefreshCw, Edit2, Trash2, Plus, Wine, UtensilsCrossed, ChevronDown, ChevronRight, Link2, Check, Package, AlertTriangle, X, Upload, Copy } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button, IconButton } from '../components/shared/Button'
 import { Modal, ConfirmDialog } from '../components/Modal'
@@ -27,6 +28,19 @@ const UNIT_BASE = {
   dozen: { base: 'piece', f: 12 }, dz: { base: 'piece', f: 12 },
 }
 const UNIT_CANON = { bottel: 'BOTTLE', bottal: 'BOTTLE', bottle: 'BOTTLE', btl: 'BOTTLE' }
+// Units that always convert cleanly within their family — safe to offer on any
+// ingredient even when the material's own unit list is thin. Anything outside
+// this set is a custom unit: allowed, but flagged (won't auto-deduct).
+const SAFE_UNITS = ['GM', 'KG', 'ML', 'LTR', 'PIECE', 'DOZEN']
+// Accepts fractions the operator naturally types — "1/2" -> 0.5, "1 1/2" -> 1.5.
+const parseQty = (v) => {
+  const s = String(v || '').trim()
+  const m = s.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/)
+  if (m && Number(m[2]) !== 0) return Number(m[1]) / Number(m[2])
+  const w = s.match(/^(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/)
+  if (w && Number(w[3]) !== 0) return Number(w[1]) + Number(w[2]) / Number(w[3])
+  return v
+}
 const canonU = (u) => UNIT_CANON[String(u || '').trim().toLowerCase()] || String(u || '').trim()
 const convU = (qty, from, to) => {
   const q = Number(qty)
@@ -66,19 +80,51 @@ function StatusChip({ item }) {
 // grouped by category with stock context on the right. ↑↓ move, Enter picks
 // the highlighted (or first) match, Esc closes the list only, Tab moves on,
 // ✕ clears the pick. Click-outside safe.
-function SearchSelect({ options, value, onChange, placeholder = 'Search…', autoFocus = false }) {
+function SearchSelect({ options, value, onChange, placeholder = 'Search…', autoFocus = false, onPicked, onCreate, createLabel }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const [hi, setHi] = useState(-1)
+  const [pos, setPos] = useState(null)          // {left,width,top,bottom,maxH,up}
   const boxRef = useRef(null)
+  const listRef = useRef(null)                  // portal dropdown — outside boxRef
   const inputRef = useRef(null)
+
+  // The dropdown is PORTALED to document.body and fixed-positioned — modal
+  // bodies and the ingredient scroll region all clip absolutely-positioned
+  // children, which made the list invisible. Compute geometry from the input
+  // rect: flip up when space below is tight, size to the viewport dynamically.
+  const updatePos = useCallback(() => {
+    const el = inputRef.current
+    if (!el) return
+    const r = el.getBoundingClientRect()
+    const vw = window.innerWidth, vh = window.innerHeight
+    const width = Math.min(Math.max(r.width, 380), vw - 24)
+    let left = r.left
+    if (left + width > vw - 12) left = Math.max(12, vw - 12 - width)
+    const below = vh - r.bottom - 8
+    const above = r.top - 8
+    const up = below < 220 && above > below
+    const maxH = Math.max(140, Math.min(up ? above : below, 380))
+    setPos({ left, width, top: up ? undefined : r.bottom + 4, bottom: up ? vh - r.top + 4 : undefined, maxH, up })
+  }, [])
 
   useEffect(() => {
     if (!open) return
-    const onDown = (e) => { if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false) }
+    updatePos()
+    const onDown = (e) => {
+      if (boxRef.current?.contains(e.target)) return
+      if (listRef.current?.contains(e.target)) return
+      setOpen(false)
+    }
     document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
-  }, [open])
+    window.addEventListener('scroll', updatePos, true)   // any ancestor scroll → re-anchor
+    window.addEventListener('resize', updatePos)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      window.removeEventListener('scroll', updatePos, true)
+      window.removeEventListener('resize', updatePos)
+    }
+  }, [open, updatePos])
 
   const selected = options.find(o => String(o.id) === String(value)) || null
 
@@ -102,6 +148,7 @@ function SearchSelect({ options, value, onChange, placeholder = 'Search…', aut
     onChange(o.id)
     setOpen(false); setQ(''); setHi(-1)
     inputRef.current?.blur()
+    onPicked?.()
   }
 
   const onKey = (e) => {
@@ -117,7 +164,7 @@ function SearchSelect({ options, value, onChange, placeholder = 'Search…', aut
 
   useEffect(() => {
     if (hi < 0) return
-    boxRef.current?.querySelector(`[data-opt="${hi}"]`)?.scrollIntoView({ block: 'nearest' })
+    listRef.current?.querySelector(`[data-opt="${hi}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [hi])
 
   // While the list is open the input shows the typed query; closed it shows
@@ -152,11 +199,17 @@ function SearchSelect({ options, value, onChange, placeholder = 'Search…', aut
         )}
       </div>
 
-      {open && (
-        <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-white border border-gray-200 rounded-lg shadow-xl overflow-hidden">
-          <div className="max-h-56 overflow-y-auto">
+      {open && pos && createPortal(
+        <div ref={listRef}
+          style={{ position: 'fixed', left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom, zIndex: 9999 }}
+          className="bg-white border border-gray-200 rounded-lg shadow-2xl overflow-hidden flex flex-col">
+          <div className="overflow-y-auto" style={{ maxHeight: pos.maxH }}>
             {rows.length === 0 && (
-              <div className="px-3 py-4 text-xs text-gray-400 text-center">No matches — check the name or add it in Kitchen Stock first</div>
+              <div className="px-3 py-4 text-xs text-gray-400 text-center">
+                {options.length === 0
+                  ? (onCreate ? 'No materials in stock yet — type a name and use + Add below' : 'No materials yet — add them in Kitchen Stock first')
+                  : (onCreate ? 'No matches — use + Add below to create it' : 'No matches — check the name or add it in Kitchen Stock first')}
+              </div>
             )}
             {rows.map((r, i) => r.head ? (
               <div key={`h-${r.head}-${i}`} className="px-3 pt-2 pb-0.5 text-[10px] font-bold uppercase tracking-wide text-gray-400 sticky top-0 bg-white">{r.head}</div>
@@ -180,7 +233,15 @@ function SearchSelect({ options, value, onChange, placeholder = 'Search…', aut
               </button>
             ))}
           </div>
-        </div>
+          {onCreate && q.trim() && !filtered.some(o => String(o.label).trim().toLowerCase() === q.trim().toLowerCase()) && (
+            <button type="button"
+              onMouseDown={e => { e.preventDefault(); const name = q.trim(); setOpen(false); setQ(''); setHi(-1); onCreate(name) }}
+              className="w-full px-3 py-2.5 text-left text-xs font-bold text-amber-700 bg-amber-50 border-t border-amber-100 hover:bg-amber-100 flex items-center gap-1.5 shrink-0">
+              <Plus className="w-3.5 h-3.5" /> {createLabel || 'Add'} "{q.trim()}"
+            </button>
+          )}
+        </div>,
+        document.body
       )}
     </div>
   )
@@ -194,13 +255,30 @@ export function Recipes() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [side, setSide] = useState('all')       // all | kitchen | bar
-  const [status, setStatus] = useState('all')   // all | none | review | ready
+  const [status, setStatus] = useState('all')   // all | ready | review | none | exempt
+  const [cat, setCat] = useState('')            // '' = all categories
+  const [availOnly, setAvailOnly] = useState(true) // dead items hidden by default
+  const [sort, setSort] = useState('name')      // name | price | canmake
   const [expanded, setExpanded] = useState({})
+  const searchRef = useRef(null)
+  const pendingHi = useRef(null)                 // item id to re-highlight after reload
+  const [bulkOpen, setBulkOpen] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const [cap, setCap] = useState(200)          // P7 — render cap on huge menus
+  // Inline "add new raw material" — opened from any SearchSelect's onCreate.
+  const [matModal, setMatModal] = useState(null)   // {rowIdx:number|'bar', name, liquor:bool}
+  const [matForm, setMatForm] = useState({ name: '', category: '', unit: 'GM', store_stock: '', cost_per_unit: '' })
+  const [matBusy, setMatBusy] = useState(false)
+  const [copyFrom, setCopyFrom] = useState(null)   // pending copy-recipe source id (confirm strip)
+  const [yieldSv, setYieldSv] = useState(1)        // batch yield — P6
+  const [impData, setImpData] = useState(null)     // recipe xlsx preview result
+  const [impBusy, setImpBusy] = useState(false)
 
   // Kitchen recipe editor
   const [editItem, setEditItem] = useState(null)
   const [ingredients, setIngredients] = useState([])
   const [rowErrs, setRowErrs] = useState({})   // {rowIndex: message}
+  const [customUnit, setCustomUnit] = useState({}) // {rowIndex: true} → free-text unit
   const [exempt, setExempt] = useState(false)
   const [saving, setSaving] = useState(false)
   // Bar bottle-link editor
@@ -259,16 +337,34 @@ export function Recipes() {
 
   const stats = useMemo(() => ({
     total: items.length,
-    covered: items.filter(i => i.kind === 'recipe' || i.kind === 'bottle').length,
+    kitchen: items.filter(i => i.item_type !== 'bar').length,
+    bar: items.filter(i => i.item_type === 'bar').length,
+    ready: items.filter(i => i.kind !== 'none' && i.kind !== 'exempt' && !isReview(i)).length,
     uncovered: items.filter(i => i.kind === 'none').length,
     exempt: items.filter(i => i.kind === 'exempt').length,
     review: items.filter(i => isReview(i)).length,
   }), [items])
 
+  // Category list follows the active side so Kitchen never offers liquor cats.
+  const catOpts = useMemo(() => {
+    const set = new Set()
+    for (const m of items) {
+      if (side !== 'all' && m.item_type !== side) continue
+      if (m.category) set.add(m.category)
+    }
+    return [...set].sort()
+  }, [items, side])
+
+  // (price − cost)/price — the number a manager actually watches. null when
+  // cost is unknown so 'margin' sort can sink those rows to the bottom.
+  const marginOf = (m) => (m.price > 0 && m.cost != null) ? (m.price - m.cost) / m.price * 100 : null
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return items.filter(m => {
+    const list = items.filter(m => {
       if (side !== 'all' && m.item_type !== side) return false
+      if (availOnly && m.is_available === 0) return false
+      if (cat && m.category !== cat) return false
       if (status === 'none' && m.kind !== 'none') return false
       if (status === 'exempt' && m.kind !== 'exempt') return false
       if (status === 'ready' && !(m.kind !== 'none' && m.kind !== 'exempt' && !isReview(m))) return false
@@ -277,35 +373,73 @@ export function Recipes() {
       if (m.name.toLowerCase().includes(q) || (m.category || '').toLowerCase().includes(q)) return true
       return m.ingredients.some(i => (i.name || '').toLowerCase().includes(q))
     })
-  }, [items, side, status, search])
+    list.sort((a, b) => {
+      if (sort === 'price') return (b.price || 0) - (a.price || 0)
+      if (sort === 'canmake') return (a.preparable ?? 1e9) - (b.preparable ?? 1e9)
+      if (sort === 'margin') return (marginOf(a) ?? 1e9) - (marginOf(b) ?? 1e9)
+      return a.name.localeCompare(b.name)
+    })
+    return list
+  }, [items, side, status, cat, availOnly, sort, search])
+
+  const hasFilters = search.trim() !== '' || side !== 'all' || status !== 'all' || cat !== '' || !availOnly
+  const clearFilters = () => { setSearch(''); setSide('all'); setStatus('all'); setCat(''); setAvailOnly(true); setSort('name') }
 
   // Arrow-key nav — ↑/↓ highlight a row, Enter opens the recipe editor.
   const [highlightedIdx, setHighlightedIdx] = useState(-1)
-  useEffect(() => { setHighlightedIdx(-1) }, [search, side, status])
-  const modalOpen = editItem || barEdit || deleteTarget || newOpen
+  useEffect(() => { setHighlightedIdx(-1); setCap(200) }, [search, side, status, cat, availOnly, sort])
+
+  // After save → load() reorders/reshapes the list; bring the highlight back to
+  // the item that was just saved instead of dumping the operator at the top.
+  useEffect(() => {
+    if (pendingHi.current == null) return
+    const idx = filtered.findIndex(m => m.id === pendingHi.current)
+    if (idx >= 0) setHighlightedIdx(idx)
+    pendingHi.current = null
+  }, [filtered])
+
+  const modalOpen = editItem || barEdit || deleteTarget || newOpen || bulkOpen || matModal || impData
   const navKey = (e) => {
     if (modalOpen) return
     if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filtered.length - 1)) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
     else if (e.key === 'Enter') {
-      const idx = highlightedIdx < 0 ? 0 : highlightedIdx
-      if (filtered[idx]) { e.preventDefault(); openEdit(filtered[idx]) }
+      if (highlightedIdx < 0) return
+      if (filtered[highlightedIdx]) { e.preventDefault(); openRow(filtered[highlightedIdx]) }
     }
   }
   useEffect(() => {
     const onKey = (e) => {
-      const tag = (e.target?.tagName || '').toLowerCase()
-      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
       if (modalOpen) return
+      const tag = (e.target?.tagName || '').toLowerCase()
+      const inField = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable
+      // '/' focuses search from anywhere (matches BarStock). Escape clears
+      // search while typing, otherwise resets all filters.
+      if (e.key === '/' && !inField) { e.preventDefault(); searchRef.current?.focus(); return }
+      if (e.key === 'Escape') {
+        if (inField) { if (e.target === searchRef.current && search) setSearch('') }
+        else if (hasFilters) clearFilters()
+        return
+      }
+      if (inField) return
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter') navKey(e)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [filtered, highlightedIdx, modalOpen])
+  }, [filtered, highlightedIdx, modalOpen, search, hasFilters])
   useEffect(() => {
     if (highlightedIdx < 0) return
     document.querySelector(`[data-row-idx="${highlightedIdx}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [highlightedIdx])
+
+  // Row → correct editor for its side. Single source so click AND Enter agree.
+  const openRow = (m) => { if (m.item_type === 'bar') openBarEdit(m); else openEdit(m) }
+
+  // Item right after `id` in the CURRENT filtered list — Save & Next target.
+  const nextAfter = (id) => {
+    const idx = filtered.findIndex(m => m.id === id)
+    return idx >= 0 ? filtered[idx + 1] || null : null
+  }
 
   // ---- Quick create menu item (so any food item can get ingredients here) ----
   const openNew = async () => {
@@ -342,11 +476,14 @@ export function Recipes() {
   const openEdit = (item) => {
     setEditItem(item)
     setRowErrs({})
+    setCustomUnit({})
     setExempt(!!item.recipe_exempt && item.kind !== 'recipe')
     setIngredients(item.ingredients.map(g => ({
       inventory_item_id: g.inventory_item_id || '', quantity: g.qty, unit: g.unit || '',
       source_name: g.inventory_item_id ? '' : g.name,
     })))
+    setYieldSv(Number(item.yield_servings) > 0 ? Number(item.yield_servings) : 1)
+    setCopyFrom(null)
   }
 
   // Units an ingredient row is allowed to use — the item's own
@@ -358,11 +495,13 @@ export function Recipes() {
   }
 
   // Live per-row math for the modal — mirrors RecipeService exactly.
+  // Batch yield: stored qty is per BATCH, consumption divides by yieldSv.
+  const yieldN = Number(yieldSv) > 0 ? Number(yieldSv) : 1
   const rowCalc = (ing) => {
     const inv = ing.inventory_item_id ? invById.get(Number(ing.inventory_item_id)) : null
     if (!inv) return { inv: null, required: null, mismatch: false, lineCost: null, canMake: null }
     const stockUnit = inv.consumption_unit || inv.unit || 'piece'
-    const qty = Number(ing.quantity) || 0
+    const qty = (Number(ing.quantity) || 0) / yieldN
     const required = (canonU(ing.unit) === canonU(inv.purchase_unit) && Number(inv.conversion_qty) > 0)
       ? qty * Number(inv.conversion_qty)
       : convU(qty, ing.unit, stockUnit)
@@ -377,18 +516,32 @@ export function Recipes() {
     return { inv, required, mismatch: required === null, lineCost, canMake, stockUnit }
   }
 
-  const saveRecipe = async () => {
+  // After any successful save: Save&Next opens the next filtered row in the
+  // editor; plain Save just closes and re-highlights the saved row.
+  const finishSave = (savedId, saveNext, kind) => {
+    const nxt = saveNext ? nextAfter(savedId) : null
+    if (nxt) {
+      if (kind === 'bar') openBarEdit(nxt); else openEdit(nxt)
+    } else {
+      if (kind === 'bar') setBarEdit(null); else setEditItem(null)
+      if (saveNext) toast.success('End of the filtered list — all done')
+      else pendingHi.current = savedId
+    }
+    load()
+  }
+
+  const saveRecipe = async (saveNext = false) => {
     if (!editItem) return
+    const savedId = editItem.id
 
     // Exempt path — "no stock tracking" toggle.
     if (exempt) {
       setSaving(true)
       try {
-        const r = await window.api.recipes.setExempt(editItem.id, true)
+        const r = await window.api.recipes.setExempt(savedId, true)
         if (!r?.success) { toast.error(r?.error || 'Save failed'); return }
         toast.success(`${editItem.name} — stock tracking off`)
-        setEditItem(null)
-        load()
+        finishSave(savedId, saveNext, 'kitchen')
       } catch (e) { toast.error(e.message) } finally { setSaving(false) }
       return
     }
@@ -398,11 +551,10 @@ export function Recipes() {
     if (filled.length === 0) {
       setSaving(true)
       try {
-        if (editItem.recipe_exempt) await window.api.recipes.setExempt(editItem.id, false)
+        if (editItem.recipe_exempt) await window.api.recipes.setExempt(savedId, false)
         if (editItem.recipe_id) await window.api.recipes.delete(editItem.recipe_id)
         toast.success(editItem.recipe_id ? 'Recipe cleared — item now untracked' : 'Tracking enabled')
-        setEditItem(null)
-        load()
+        finishSave(savedId, saveNext, 'kitchen')
       } catch (e) { toast.error(e.message) } finally { setSaving(false) }
       return
     }
@@ -418,7 +570,8 @@ export function Recipes() {
       const q = Number(ing.quantity)
       if (!(q > 0)) errs[i] = 'qty must be > 0'
       if (!String(ing.unit || '').trim()) errs[i] = 'pick a unit'
-      if (rowCalc(ing).mismatch) errs[i] = 'unit doesn\'t match the material'
+      // Unconvertible units are ALLOWED to save — the row shows an amber
+      // warning and the item lands in "Needs review" for later fix-up.
     })
     if (Object.keys(errs).length) {
       setRowErrs(errs)
@@ -428,14 +581,14 @@ export function Recipes() {
     setRowErrs({})
     setSaving(true)
     try {
-      const r = await window.api.recipes.upsert(editItem.id, {
+      const r = await window.api.recipes.upsert(savedId, {
         name: editItem.name,
+        yield_servings: yieldN,
         ingredients: ingredients.filter(i => i.inventory_item_id || i.source_name),
       })
       if (!r?.success) { toast.error(r?.error || 'Save failed'); return }
       toast.success('Recipe saved')
-      setEditItem(null)
-      load()
+      finishSave(savedId, saveNext, 'kitchen')
     } catch (e) { toast.error(e.message) } finally { setSaving(false) }
   }
 
@@ -449,8 +602,9 @@ export function Recipes() {
     })
   }
 
-  const saveBarLink = async () => {
+  const saveBarLink = async (saveNext = false) => {
     if (!barEdit) return
+    const savedId = barEdit.id
     // Guard: a peg pour can never exceed the bottle it's drawn from.
     const bottle = barForm.inventory_item_id ? invById.get(Number(barForm.inventory_item_id)) : null
     const peg = Number(barForm.peg_size_ml) || 0
@@ -461,8 +615,8 @@ export function Recipes() {
     setBarSaving(true)
     try {
       // Was flagged exempt → saving a real link turns tracking back on.
-      if (barEdit.recipe_exempt) await window.api.recipes.setExempt(barEdit.id, false)
-      const r = await window.api.menu.updateItem(barEdit.id, {
+      if (barEdit.recipe_exempt) await window.api.recipes.setExempt(savedId, false)
+      const r = await window.api.menu.updateItem(savedId, {
         category_id: barEdit.category_id, name: barEdit.name, description: barEdit.description || '',
         price: barEdit.price, is_available: barEdit.is_available,
         inventory_item_id: barForm.inventory_item_id || null,
@@ -471,9 +625,110 @@ export function Recipes() {
       })
       if (!r?.success) { toast.error(r?.error || 'Save failed'); return }
       toast.success('Bottle link saved')
-      setBarEdit(null)
-      load()
+      finishSave(savedId, saveNext, 'bar')
     } catch (e) { toast.error(e.message) } finally { setBarSaving(false) }
+  }
+
+  // Bulk "no tracking" — for whole categories of packaged/ready-serve items
+  // that will never have a recipe (cigarettes, bottled water, snacks…).
+  const bulkTargets = filtered.filter(m => m.kind === 'none')
+  const runBulkExempt = async () => {
+    setBulkBusy(true)
+    try {
+      let done = 0, failed = 0
+      for (const m of bulkTargets) {
+        const r = await window.api.recipes.setExempt(m.id, true)
+        if (r?.success) done++; else failed++
+      }
+      toast.success(failed ? `${done} marked, ${failed} failed` : `${done} items marked no-tracking`)
+      setBulkOpen(false)
+      load()
+    } catch (e) { toast.error(e.message) } finally { setBulkBusy(false) }
+  }
+
+  // ---- Inline "add new raw material" (fired from a SearchSelect's + Add row) ----
+  const openMatModal = (rowIdx, name, liquor) => {
+    setMatModal({ rowIdx, liquor })
+    setMatForm({
+      name, category: '', unit: liquor ? 'BOTTLE' : 'GM',
+      store_stock: '', cost_per_unit: '',
+    })
+  }
+  const createMaterial = async () => {
+    const name = matForm.name.trim()
+    if (!name) { toast.error('Name is required'); return }
+    if (!matForm.unit) { toast.error('Pick a unit'); return }
+    setMatBusy(true)
+    try {
+      // purchase_unit = unit + conversion_qty = 1 so the material costs and
+      // deducts immediately without needing pack fields.
+      const r = await window.api.inventory.add({
+        name,
+        category: matForm.category || (matModal.liquor ? 'Liquor' : 'Raw Material'),
+        unit: matForm.unit, consumption_unit: matForm.unit,
+        purchase_unit: matForm.unit, conversion_qty: 1,
+        store_stock: Number(matForm.store_stock) || 0,
+        cost_per_unit: Number(matForm.cost_per_unit) || 0,
+        is_liquor: matModal.liquor ? 1 : 0,
+      })
+      if (!r?.success) { toast.error(r?.error || 'Create failed'); return }
+      await load()                                   // refresh inventory + items
+      if (matModal.rowIdx === 'bar') {
+        setBarForm(f => ({ ...f, inventory_item_id: r.id }))
+      } else {
+        setIngredients(list => {
+          const l = [...list]
+          l[matModal.rowIdx] = { ...l[matModal.rowIdx], inventory_item_id: r.id, unit: matForm.unit, source_name: '' }
+          return l
+        })
+        setTimeout(() => document.querySelector(`[data-qty="${matModal.rowIdx}"]`)?.focus(), 60)
+      }
+      toast.success(`"${name}" added to stock`)
+      setMatModal(null)
+    } catch (e) { toast.error(e.message) } finally { setMatBusy(false) }
+  }
+
+  // ---- Copy recipe from another item ----
+  const copyOpts = useMemo(() =>
+    items.filter(m => m.id !== editItem?.id && m.ingredient_count > 0)
+      .map(m => ({ id: m.id, label: m.name, group: m.category, sub: `${m.ingredient_count} ingredients` })),
+    [items, editItem])
+  const applyCopy = (srcId, mode) => {
+    const src = items.find(m => m.id === Number(srcId))
+    if (!src) { setCopyFrom(null); return }
+    const rows = src.ingredients.map(g => ({
+      inventory_item_id: g.inventory_item_id || '',
+      quantity: g.qty, unit: g.unit || '',
+      source_name: g.inventory_item_id ? '' : (g.name || ''),
+    }))
+    setIngredients(list => mode === 'merge' ? [...list, ...rows] : rows)
+    setRowErrs({}); setCustomUnit({})
+    setCopyFrom(null)
+    toast.success(`Copied ${rows.length} ingredient${rows.length === 1 ? '' : 's'} from "${src.name}"`)
+  }
+
+  // ---- Recipe xlsx import (backend pipeline already exists) ----
+  const openImport = async () => {
+    setImpBusy(true)
+    try {
+      const p = await window.api.importData.pickFile('spreadsheet')
+      if (!p?.success || !p.filePath) return
+      const r = await window.api.importData.previewRecipes(p.filePath)
+      if (!r?.success) { toast.error(r?.error || 'Could not read that file'); return }
+      setImpData(r)
+    } catch (e) { toast.error(e.message) } finally { setImpBusy(false) }
+  }
+  const commitImport = async () => {
+    setImpBusy(true)
+    try {
+      const r = await window.api.importData.commitRecipes({ items: impData.items })
+      if (!r?.success) { toast.error(r?.error || 'Import failed'); return }
+      setImpData(null)
+      await load()
+      toast.success(`Imported ${r.recipesUpserted} recipes · ${r.ingredientsWritten} ingredients` +
+        (r.menuCreated ? ` · ${r.menuCreated} new items` : '') +
+        (r.unmatchedIngredients ? ` · ${r.unmatchedIngredients} unmatched to match` : ''))
+    } catch (e) { toast.error(e.message) } finally { setImpBusy(false) }
   }
 
   const handleDelete = async () => {
@@ -498,12 +753,14 @@ export function Recipes() {
     meta: [['Filter', `${side} · ${status}`], ['Rows', String(filtered.length)]],
     head: [
       { label: 'Item' }, { label: 'Category' }, { label: 'Side' }, { label: 'Price' },
-      { label: 'Ingredients' }, { label: 'Cost' }, { label: 'Can Make' }, { label: 'Status' },
+      { label: 'Ingredients' }, { label: 'Cost' }, { label: 'Margin %' }, { label: 'Can Make' }, { label: 'Status' },
     ],
     rows: filtered.map(m => [
       m.name, m.category, m.item_type, m.price ?? '',
       m.ingredients.map(g => `${g.name} ${fmtQty(g.qty)} ${g.unit}`).join('; ') || '—',
-      m.cost != null ? m.cost.toFixed(2) : '', m.preparable ?? '',
+      m.cost != null ? m.cost.toFixed(2) : '',
+      marginOf(m) != null ? `${Math.round(marginOf(m))}%` : '',
+      m.preparable ?? '',
       m.kind === 'exempt' ? 'No tracking' : m.kind === 'none' ? 'No recipe' : isReview(m) ? 'Needs review' : 'Ready',
     ]),
   })
@@ -516,30 +773,29 @@ export function Recipes() {
         actions={
           <div className="flex items-center gap-2">
             <ExportMenu doc={recipeDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
+            <Button variant="secondary" size="sm" icon={Upload} onClick={openImport} disabled={impBusy}>{impBusy ? 'Reading…' : 'Import'}</Button>
             <Button variant="secondary" size="sm" icon={RefreshCw} onClick={load}>Refresh</Button>
             <Button size="sm" icon={Plus} onClick={openNew}>New Item</Button>
           </div>
         }
       />
 
-      {/* Stat cards */}
-      <div className="px-6 py-3 bg-white border-b border-gray-200 grid grid-cols-4 gap-4">
-        <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3">
-          <div className="text-xs text-indigo-600 font-medium">Menu Items</div>
-          <div className="text-2xl font-bold text-indigo-800">{stats.total}</div>
-        </div>
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
-          <div className="text-xs text-emerald-600 font-medium">Mapped</div>
-          <div className="text-2xl font-bold text-emerald-800">{stats.covered}</div>
-        </div>
-        <div className="bg-gray-50 border border-gray-200 rounded-xl p-3">
-          <div className="text-xs text-gray-500 font-medium">No Recipe</div>
-          <div className="text-2xl font-bold text-gray-700">{stats.uncovered}</div>
-        </div>
-        <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
-          <div className="text-xs text-amber-600 font-medium">Needs Review</div>
-          <div className="text-2xl font-bold text-amber-800">{stats.review}</div>
-        </div>
+      {/* Stat cards — each one IS the status filter. Click to drill in, click
+          again (or Esc) to come back. The gap list is one click from anywhere. */}
+      <div className="px-6 py-3 bg-white border-b border-gray-200 grid grid-cols-5 gap-4">
+        {[
+          { k: 'all', label: 'Menu Items', n: stats.total, cls: 'bg-indigo-50 border-indigo-200 text-indigo-800', lbl: 'text-indigo-600' },
+          { k: 'ready', label: 'Ready', n: stats.ready, cls: 'bg-emerald-50 border-emerald-200 text-emerald-800', lbl: 'text-emerald-600' },
+          { k: 'review', label: 'Needs Review', n: stats.review, cls: 'bg-amber-50 border-amber-200 text-amber-800', lbl: 'text-amber-600' },
+          { k: 'none', label: 'No Recipe', n: stats.uncovered, cls: 'bg-gray-50 border-gray-200 text-gray-700', lbl: 'text-gray-500' },
+          { k: 'exempt', label: 'No Tracking', n: stats.exempt, cls: 'bg-slate-50 border-slate-200 text-slate-700', lbl: 'text-slate-500' },
+        ].map(c => (
+          <button key={c.k} type="button" onClick={() => setStatus(s => s === c.k ? 'all' : c.k)}
+            className={`rounded-xl border p-3 text-left transition-all ${c.cls} ${status === c.k ? 'ring-2 ring-amber-400 shadow-sm' : 'hover:shadow-sm'}`}>
+            <div className={`text-xs font-medium ${c.lbl}`}>{c.label}</div>
+            <div className="text-2xl font-bold">{c.n}</div>
+          </button>
+        ))}
       </div>
 
       {/* Filters */}
@@ -547,25 +803,48 @@ export function Recipes() {
         <div className="relative flex-1 min-w-56 max-w-md">
           <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
+            ref={searchRef}
             value={search} onChange={e => setSearch(e.target.value)}
             onKeyDown={navKey}
-            placeholder="Search item, category or raw material… (↑↓ Enter)"
+            placeholder="Search item, category or raw material…  ( / focus · ↑↓ pick · Enter open · Esc reset )"
             className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:border-amber-500 outline-none"
           />
         </div>
         <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1">
-          {[['all', 'All'], ['kitchen', 'Kitchen'], ['bar', 'Bar']].map(([k, l]) => (
-            <button key={k} onClick={() => setSide(k)}
+          {[['all', `All ${stats.total}`], ['kitchen', `Kitchen ${stats.kitchen}`], ['bar', `Bar ${stats.bar}`]].map(([k, l]) => (
+            <button key={k} onClick={() => { setSide(k); setCat('') }}
               className={`px-3 py-1.5 text-xs font-bold rounded-md transition-all ${side === k ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>{l}</button>
           ))}
         </div>
-        <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1">
-          {[['all', 'Any'], ['ready', 'Ready'], ['review', 'Needs review'], ['none', 'No recipe'], ['exempt', 'No tracking']].map(([k, l]) => (
-            <button key={k} onClick={() => setStatus(k)}
-              className={`px-3 py-1.5 text-xs font-bold rounded-md transition-all ${status === k ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>{l}</button>
-          ))}
-        </div>
-        <span className="text-xs text-gray-400 font-medium ml-auto">{filtered.length} of {items.length}</span>
+        <select value={cat} onChange={e => setCat(e.target.value)}
+          className="text-xs border border-gray-200 rounded-lg px-2 py-2 bg-white focus:border-amber-500 outline-none max-w-[180px] font-semibold text-gray-700">
+          <option value="">All categories</option>
+          {catOpts.map(c => <option key={c} value={c}>{c}</option>)}
+        </select>
+        <select value={sort} onChange={e => setSort(e.target.value)}
+          className="text-xs border border-gray-200 rounded-lg px-2 py-2 bg-white focus:border-amber-500 outline-none font-semibold text-gray-700">
+          <option value="name">Sort: Name</option>
+          <option value="price">Sort: Price</option>
+          <option value="canmake">Sort: Can make (low first)</option>
+          <option value="margin">Sort: Margin (low first)</option>
+        </select>
+        <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-600 cursor-pointer select-none">
+          <input type="checkbox" checked={availOnly} onChange={e => setAvailOnly(e.target.checked)} className="w-3.5 h-3.5 accent-amber-500" />
+          Sellable only
+        </label>
+        {hasFilters && (
+          <button onClick={clearFilters} className="text-[11px] font-bold text-amber-600 hover:text-amber-700">Clear</button>
+        )}
+        <span className="flex-1" />
+        {/* Bulk no-tracking — only when a category + 'No recipe' is filtered so
+            the blast radius is exactly what the operator is looking at. */}
+        {status === 'none' && cat && bulkTargets.length > 0 && (
+          <button onClick={() => setBulkOpen(true)}
+            className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-slate-700 text-white hover:bg-slate-800 transition-colors">
+            Mark {bulkTargets.length} as no-tracking
+          </button>
+        )}
+        <span className="text-xs text-gray-400 font-medium">{filtered.length} of {items.length}</span>
       </div>
 
       {/* Table */}
@@ -579,6 +858,7 @@ export function Recipes() {
                 <th className="text-right px-4 py-2.5 text-xs font-bold text-gray-500 uppercase tracking-wide">Price</th>
                 <th className="text-left px-4 py-2.5 text-xs font-bold text-gray-500 uppercase tracking-wide w-[36%]">Ingredients</th>
                 <th className="text-right px-4 py-2.5 text-xs font-bold text-gray-500 uppercase tracking-wide">Cost</th>
+                <th className="text-right px-4 py-2.5 text-xs font-bold text-gray-500 uppercase tracking-wide">Margin</th>
                 <th className="text-right px-4 py-2.5 text-xs font-bold text-gray-500 uppercase tracking-wide">Can Make</th>
                 <th className="text-left px-4 py-2.5 text-xs font-bold text-gray-500 uppercase tracking-wide">Status</th>
                 <th className="px-4 py-2.5"></th>
@@ -586,18 +866,23 @@ export function Recipes() {
             </thead>
             <tbody className="divide-y divide-gray-100">
               {loading && (
-                <tr><td colSpan={8} className="px-4 py-10 text-center text-sm text-gray-400">Loading…</td></tr>
+                <tr><td colSpan={9} className="px-4 py-10 text-center text-sm text-gray-400">Loading…</td></tr>
               )}
               {!loading && filtered.length === 0 && (
-                <tr><td colSpan={8} className="px-4 py-10 text-center text-sm text-gray-400">
-                  {items.length === 0 ? 'No menu items' : 'Nothing matches the current filters'}
+                <tr><td colSpan={9} className="px-4 py-10 text-center text-sm text-gray-400">
+                  {items.length === 0 ? 'No menu items' : (
+                    <>Nothing matches the current filters.{' '}
+                      {hasFilters && <button onClick={clearFilters} className="font-bold text-amber-600 hover:text-amber-700">Clear all filters</button>}
+                    </>
+                  )}
                 </td></tr>
               )}
-              {!loading && filtered.map((m, nIdx) => {
+              {!loading && filtered.slice(0, cap).map((m, nIdx) => {
                 const open = !!expanded[m.id]
                 const shown = open ? m.ingredients : m.ingredients.slice(0, 3)
                 return (
-                  <tr key={m.id} data-row-idx={nIdx} className={`transition-colors ${nIdx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/60' : 'hover:bg-gray-50'} ${m.is_available === 0 ? 'opacity-50' : ''}`}>
+                  <tr key={m.id} data-row-idx={nIdx} onClick={() => openRow(m)} title="Click to edit"
+                    className={`cursor-pointer transition-colors ${nIdx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/60' : 'hover:bg-gray-50'} ${m.is_available === 0 ? 'opacity-50' : ''}`}>
                     <td className="px-4 py-2.5">
                       <div className="font-semibold text-gray-900">{m.name}</div>
                       {m.short_code && <div className="text-[10px] text-gray-400 font-mono">{m.short_code}</div>}
@@ -623,9 +908,12 @@ export function Recipes() {
                               {open && <span className="text-gray-400">· have {fmtQty(g.available)} {g.stock_unit}</span>}
                             </div>
                           ))}
+                          {Number(m.yield_servings) > 1 && (
+                            <div className="text-[10px] text-indigo-600 font-semibold mt-0.5">batch recipe — makes {fmtQty(m.yield_servings)} servings</div>
+                          )}
                           {m.ingredient_count > 3 && (
-                            <button onClick={() => setExpanded(x => ({ ...x, [m.id]: !open }))}
-                              className="flex items-center gap-0.5 text-[11px] font-bold text-amber-600 hover:text-amber-700 mt-0.5">
+                            <button onClick={(e) => { e.stopPropagation(); setExpanded(x => ({ ...x, [m.id]: !open })) }}
+                              className="flex items-center gap-0.5 text-[11px] font-bold text-amber-600 hover:text-amber-700 mt-0.5 px-1 py-0.5 -ml-1 rounded hover:bg-amber-50">
                               {open ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
                               {open ? 'Show less' : `+${m.ingredient_count - 3} more`}
                             </button>
@@ -637,6 +925,13 @@ export function Recipes() {
                       {m.cost != null ? fmt(m.cost) : '—'}{m.cost_incomplete && <span className="text-amber-500">~</span>}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono font-semibold">
+                      {(() => {
+                        const mg = marginOf(m)
+                        if (mg == null) return <span className="text-gray-300">—</span>
+                        return <span className={mg < 0 ? 'text-red-600' : mg < 30 ? 'text-amber-600' : 'text-emerald-700'}>{Math.round(mg)}%</span>
+                      })()}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono font-semibold">
                       {m.preparable == null ? '—' : m.preparable <= 0 ? (
                         <span className="inline-flex items-center gap-1 text-red-600"><AlertTriangle className="w-3.5 h-3.5" />Out</span>
                       ) : (
@@ -645,7 +940,7 @@ export function Recipes() {
                     </td>
                     <td className="px-4 py-2.5"><StatusChip item={m} /></td>
                     <td className="px-4 py-2.5">
-                      <div className="flex items-center justify-end gap-1">
+                      <div className="flex items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
                         {m.item_type === 'bar' ? (
                           <IconButton icon={Link2} tone="indigo" onClick={() => openBarEdit(m)} title="Edit bottle link" />
                         ) : (
@@ -659,6 +954,14 @@ export function Recipes() {
                   </tr>
                 )
               })}
+              {!loading && filtered.length > cap && (
+                <tr><td colSpan={9} className="px-4 py-3 text-center bg-gray-50">
+                  <button onClick={() => setCap(filtered.length)}
+                    className="text-xs font-bold text-amber-600 hover:text-amber-700">
+                    Show all {filtered.length} rows ({filtered.length - cap} more)
+                  </button>
+                </td></tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -668,8 +971,8 @@ export function Recipes() {
       <Modal
         isOpen={!!editItem}
         onClose={() => setEditItem(null)}
-        title={editItem ? `${editItem.kind === 'none' ? 'Create' : 'Edit'} Recipe — ${editItem.name}` : 'Recipe'}
-        size="lg"
+        title={editItem ? `${editItem.kind === 'none' ? 'Create' : 'Edit'} Recipe — ${editItem.name}${(() => { const i = filtered.findIndex(m => m.id === editItem.id); return i >= 0 && filtered.length > 1 ? `  ·  ${i + 1} of ${filtered.length}` : '' })()}` : 'Recipe'}
+        size="2xl"
         footer={
           <>
             <div className="flex-1 text-left text-xs text-gray-500">
@@ -688,7 +991,8 @@ export function Recipes() {
               })()}
             </div>
             <Button variant="secondary" onClick={() => setEditItem(null)}>{t('common.cancel')}</Button>
-            <Button onClick={saveRecipe} disabled={saving}>{saving ? 'Saving…' : exempt ? 'Turn Off Tracking' : 'Save Recipe'}</Button>
+            <Button variant="secondary" onClick={() => saveRecipe(true)} disabled={saving}>Save & Next →</Button>
+            <Button onClick={() => saveRecipe(false)} disabled={saving}>{saving ? 'Saving…' : exempt ? 'Turn Off Tracking' : 'Save Recipe'}</Button>
           </>
         }
       >
@@ -707,20 +1011,68 @@ export function Recipes() {
             </span>
           </label>
 
+          {/* Batch yield + copy-recipe — the two biggest entry speedups. */}
+          {!exempt && (
+            <div className="flex items-end gap-3 flex-wrap">
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-0.5">Batch — makes</label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number" min="1" step="1" value={yieldSv}
+                    onChange={e => setYieldSv(e.target.value)}
+                    className="w-20 px-2 py-1.5 text-sm border border-gray-200 rounded-lg"
+                    title="How many servings one batch of these ingredients produces. 1 = per-serving recipe."
+                  />
+                  <span className="text-xs text-gray-500">serving{yieldN === 1 ? '' : 's'}/batch</span>
+                </div>
+              </div>
+              <div className="flex-1 min-w-[220px] max-w-xs">
+                <label className="block text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-0.5">Copy recipe from</label>
+                <SearchSelect
+                  options={copyOpts}
+                  value=""
+                  onChange={v => { if (!v) return; ingredients.length === 0 ? applyCopy(v, 'replace') : setCopyFrom(v) }}
+                  placeholder="— clone another item's recipe —"
+                />
+              </div>
+            </div>
+          )}
+          {!exempt && copyFrom && (() => {
+            const src = items.find(m => m.id === Number(copyFrom))
+            return src ? (
+              <div className="flex items-center gap-3 text-xs bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2">
+                <Copy className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                <span className="text-indigo-800">Copy <b>{src.ingredient_count}</b> ingredients from <b>"{src.name}"</b>?</span>
+                <button onClick={() => applyCopy(copyFrom, 'replace')} className="font-bold text-indigo-700 hover:text-indigo-900 underline">Replace {ingredients.filter(i => i.inventory_item_id || i.source_name).length} rows</button>
+                <button onClick={() => applyCopy(copyFrom, 'merge')} className="font-bold text-indigo-700 hover:text-indigo-900 underline">Append</button>
+                <button onClick={() => setCopyFrom(null)} className="ml-auto text-gray-400 hover:text-gray-600"><X className="w-3.5 h-3.5" /></button>
+              </div>
+            ) : null
+          })()}
+
           {!exempt && (
             <>
-              <p className="text-xs text-gray-500">Ingredients consumed per serving. Quantities are in each raw material's consumption unit (GM/ML/Piece) — unit picks itself, adjust if needed.</p>
+              <p className="text-xs text-gray-500">Ingredients consumed {yieldN > 1 ? 'per batch (qtys below are for the whole batch)' : 'per serving'}. Type qty freely — "1/2" becomes 0.5. Unit auto-fills from the material; pick another from the list or "+ Other" for a custom unit (custom units won't auto-deduct — flagged for review).</p>
               {kitchenOpts.length === 0 && (
                 <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
                   No kitchen raw materials yet — add them in Purchases / Kitchen Stock first.
                 </div>
               )}
+              {ingredients.length > 0 && (
+                <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wide text-gray-400">
+                  <span className="flex-1">Raw material</span>
+                  <span className="w-24">{yieldN > 1 ? 'Qty / batch' : 'Qty / serving'}</span>
+                  <span className="w-28">Unit</span>
+                  <span className="w-7" />
+                </div>
+              )}
+              <div className="max-h-[46vh] overflow-y-auto pr-1 space-y-3">
               {ingredients.map((ing, i) => {
                 const calc = rowCalc(ing)
                 const err = rowErrs[i]
                 const uOpts = unitOptsFor(ing.inventory_item_id)
                 return (
-                  <div key={i} className="space-y-1">
+                  <div key={i} className="space-y-1" data-ingrow={i}>
                     <div className={`flex items-center gap-2 ${err ? 'has-error' : ''}`}>
                       {ing.source_name && !ing.inventory_item_id ? (
                         <div className="flex-1 px-3 py-2 text-sm border border-amber-300 bg-amber-50 rounded-lg text-amber-800 flex items-center justify-between gap-2">
@@ -730,6 +1082,8 @@ export function Recipes() {
                             value=""
                             onChange={v => setIngredients(list => { const l = [...list]; const inv = invById.get(Number(v)); l[i] = { inventory_item_id: Number(v), quantity: ing.quantity, unit: (inv?.consumption_unit || inv?.unit || ''), source_name: '' }; return l })}
                             placeholder="match…"
+                            onCreate={name => openMatModal(i, name, false)}
+                            createLabel="Add as new raw material"
                           />
                         </div>
                       ) : (
@@ -739,26 +1093,70 @@ export function Recipes() {
                           onChange={v => setIngredients(list => { const l = [...list]; const inv = invById.get(Number(v)); l[i] = { ...l[i], inventory_item_id: Number(v), unit: inv?.consumption_unit || inv?.unit || l[i].unit }; return l })}
                           placeholder="— search raw material —"
                           autoFocus={i === ingredients.length - 1 && !ing.inventory_item_id}
+                          onPicked={() => document.querySelector(`[data-qty="${i}"]`)?.focus()}
+                          onCreate={name => openMatModal(i, name, false)}
+                          createLabel="Add as new raw material"
                         />
                       )}
                       <input
-                        type="number" min="0" step="0.01" placeholder="Qty"
+                        type="text" inputMode="decimal" placeholder="Qty" data-qty={i}
                         className={`w-24 px-3 py-2 text-sm border rounded-lg ${err ? 'border-red-300 bg-red-50' : 'border-gray-200'}`}
                         value={ing.quantity}
                         onChange={e => setIngredients(list => { const l = [...list]; l[i] = { ...l[i], quantity: e.target.value }; return l })}
+                        onBlur={e => {
+                          const p = parseQty(e.target.value)
+                          if (p !== e.target.value) setIngredients(list => { const l = [...list]; l[i] = { ...l[i], quantity: p }; return l })
+                        }}
+                        onKeyDown={e => {
+                          if (e.key !== 'Enter') return
+                          e.preventDefault(); e.stopPropagation()
+                          if (i === ingredients.length - 1) {
+                            // Enter on the last row = "next ingredient": append
+                            // an empty row — its picker autofocuses.
+                            setIngredients(list => [...list, { inventory_item_id: '', quantity: '', unit: '', source_name: '' }])
+                          } else {
+                            document.querySelector(`[data-ingrow="${i + 1}"] input`)?.focus()
+                          }
+                        }}
                       />
-                      {uOpts.length > 1 ? (
-                        <select
-                          className="w-24 px-2 py-2 text-sm border border-gray-200 rounded-lg"
-                          value={ing.unit}
-                          onChange={e => setIngredients(list => { const l = [...list]; l[i] = { ...l[i], unit: e.target.value }; return l })}
-                        >
-                          {uOpts.map(u => <option key={u} value={u}>{u}</option>)}
-                          {ing.unit && !uOpts.includes(ing.unit) && <option value={ing.unit}>{ing.unit}</option>}
-                        </select>
-                      ) : (
-                        <span className="w-24 px-2 py-2 text-sm text-center text-gray-600 bg-gray-50 border border-gray-200 rounded-lg font-medium">{ing.unit || uOpts[0] || 'unit'}</span>
-                      )}
+                      {(() => {
+                        // Unit is ALWAYS editable: item's own units + the safe
+                        // catalog (always convertible) + "+ Other" → free text.
+                        const base = [...new Set([...uOpts, ...SAFE_UNITS])]
+                        const known = base.some(u => u.toLowerCase() === String(ing.unit || '').toLowerCase())
+                        const isCustom = customUnit[i] || (ing.unit !== '' && !known)
+                        if (isCustom) return (
+                          <span className="w-28 shrink-0 flex items-center gap-1">
+                            <input
+                              type="text" value={ing.unit} placeholder="unit…" autoFocus={!!customUnit[i]}
+                              className="w-full px-2 py-2 text-sm border border-amber-300 bg-amber-50 rounded-lg outline-none"
+                              onChange={e => setIngredients(list => { const l = [...list]; l[i] = { ...l[i], unit: e.target.value }; return l })}
+                            />
+                            <button type="button" title="Back to unit list"
+                              onClick={() => { setCustomUnit(c => ({ ...c, [i]: false })); setIngredients(list => { const l = [...list]; l[i] = { ...l[i], unit: uOpts[0] || 'GM' }; return l }) }}
+                              className="text-gray-300 hover:text-amber-600 font-bold text-xs shrink-0">↩</button>
+                          </span>
+                        )
+                        return (
+                          <select
+                            className={`w-28 shrink-0 px-2 py-2 text-sm border rounded-lg bg-white ${err ? 'border-red-300 bg-red-50' : 'border-gray-200'}`}
+                            value={ing.unit}
+                            onChange={e => {
+                              const v = e.target.value
+                              if (v === '__custom') {
+                                setCustomUnit(c => ({ ...c, [i]: true }))
+                                setIngredients(list => { const l = [...list]; l[i] = { ...l[i], unit: '' }; return l })
+                              } else {
+                                setIngredients(list => { const l = [...list]; l[i] = { ...l[i], unit: v }; return l })
+                              }
+                            }}
+                          >
+                            <option value="">unit…</option>
+                            {base.map(u => <option key={u} value={u}>{u}</option>)}
+                            <option value="__custom">+ Other (custom)…</option>
+                          </select>
+                        )
+                      })()}
                       <button onClick={() => setIngredients(list => list.filter((_, j) => j !== i))} className="p-1.5 text-gray-400 hover:text-red-600 shrink-0"><Trash2 className="w-4 h-4" /></button>
                     </div>
                     {/* Live context line — stock, consumption, line cost */}
@@ -766,7 +1164,7 @@ export function Recipes() {
                       <div className="pl-1 text-[11px] text-gray-400 flex items-center gap-3">
                         <span>in stock: <b className="text-gray-600">{fmtQty(calc.inv.store_stock)} {calc.stockUnit}</b></span>
                         {calc.required != null && <span>uses <b className="text-gray-600">{fmtQty(calc.required)} {calc.stockUnit}</b>/serving</span>}
-                        {calc.mismatch && <span className="text-amber-600 font-bold">⚠ unit can't convert — pick another unit</span>}
+                        {calc.mismatch && <span className="text-amber-600 font-bold">⚠ won't auto-deduct — use GM/ML/PIECE or set a conversion on the material</span>}
                         {calc.lineCost != null && <span>line cost <b className="text-gray-600">{fmt(calc.lineCost)}</b></span>}
                         {calc.canMake != null && <span className={calc.canMake <= 0 ? 'text-red-600 font-bold' : ''}>≈ {calc.canMake} servings in stock</span>}
                       </div>
@@ -775,6 +1173,7 @@ export function Recipes() {
                   </div>
                 )
               })}
+              </div>
               <button
                 onClick={() => setIngredients(list => [...list, { inventory_item_id: '', quantity: '', unit: '', source_name: '' }])}
                 className="flex items-center gap-1.5 text-sm font-bold text-amber-600 hover:text-amber-700"
@@ -791,11 +1190,12 @@ export function Recipes() {
       <Modal
         isOpen={!!barEdit}
         onClose={() => setBarEdit(null)}
-        title={barEdit ? `Bottle Link — ${barEdit.name}` : 'Bottle Link'}
+        title={barEdit ? `Bottle Link — ${barEdit.name}${(() => { const i = filtered.findIndex(m => m.id === barEdit.id); return i >= 0 && filtered.length > 1 ? `  ·  ${i + 1} of ${filtered.length}` : '' })()}` : 'Bottle Link'}
         footer={
           <>
             <Button variant="secondary" onClick={() => setBarEdit(null)}>{t('common.cancel')}</Button>
-            <Button onClick={saveBarLink} disabled={barSaving}>{barSaving ? 'Saving…' : exempt ? 'Turn Off Tracking' : 'Save'}</Button>
+            <Button variant="secondary" onClick={() => saveBarLink(true)} disabled={barSaving}>Save & Next →</Button>
+            <Button onClick={() => saveBarLink(false)} disabled={barSaving}>{barSaving ? 'Saving…' : exempt ? 'Turn Off Tracking' : 'Save'}</Button>
           </>
         }
       >
@@ -823,6 +1223,8 @@ export function Recipes() {
                   options={barOpts}
                   value={barForm.inventory_item_id}
                   onChange={v => setBarForm(f => ({ ...f, inventory_item_id: v ? Number(v) : '' }))}
+                  onCreate={name => openMatModal('bar', name, true)}
+                  createLabel="Add as new bar item"
                   placeholder="— search bottle —"
                 />
               </div>
@@ -874,14 +1276,12 @@ export function Recipes() {
           />
           <div>
             <label className="block text-xs font-bold text-gray-600 mb-1">Category</label>
-            <select
-              className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white focus:border-amber-500 outline-none"
+            <SearchSelect
+              options={cats.map(c => ({ id: c.id, label: c.name }))}
               value={newForm.category_id}
-              onChange={e => setNewForm(f => ({ ...f, category_id: e.target.value ? Number(e.target.value) : '' }))}
-            >
-              <option value="">— pick a category —</option>
-              {cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+              onChange={v => setNewForm(f => ({ ...f, category_id: v || '' }))}
+              placeholder="— search category —"
+            />
           </div>
           <Input
             label="Selling price (₹)" type="number" min="0" step="0.5" placeholder="e.g. 180"
@@ -891,6 +1291,107 @@ export function Recipes() {
         </div>
       </Modal>
 
+      {/* Inline new raw material / bar item — the picker dead-end is gone */}
+      <Modal
+        isOpen={!!matModal}
+        onClose={() => setMatModal(null)}
+        title={matModal?.liquor ? 'New Bar Item' : 'New Raw Material'}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setMatModal(null)}>{t('common.cancel')}</Button>
+            <Button onClick={createMaterial} disabled={matBusy}>{matBusy ? 'Adding…' : 'Add & Use'}</Button>
+          </>
+        }
+      >
+        <div className="space-y-3 py-2">
+          <p className="text-xs text-gray-500">
+            Creates a {matModal?.liquor ? 'bar item (liquor)' : 'kitchen raw material'} and selects it in the row that opened this. Pack/conversion details can be tuned later in {matModal?.liquor ? 'Bar Stock' : 'Kitchen Stock'}.
+          </p>
+          <Input
+            label="Name" autoFocus
+            value={matForm.name}
+            onChange={e => setMatForm(f => ({ ...f, name: e.target.value }))}
+          />
+          <div>
+            <label className="block text-xs font-bold text-gray-600 mb-1">Category</label>
+            <input
+              list="mat-cats" placeholder="e.g. Vegetables, Spices, Oil"
+              value={matForm.category}
+              onChange={e => setMatForm(f => ({ ...f, category: e.target.value }))}
+              className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-amber-500"
+            />
+            <datalist id="mat-cats">
+              {[...new Set((matModal?.liquor ? barInv : kitchenInv).map(v => v.category).filter(Boolean))].sort().map(c => <option key={c} value={c} />)}
+            </datalist>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-gray-600 mb-1">Stock unit</label>
+              <select
+                value={matForm.unit}
+                onChange={e => setMatForm(f => ({ ...f, unit: e.target.value }))}
+                className="w-full px-2 py-2 text-sm border border-gray-200 rounded-lg bg-white"
+              >
+                {(matModal?.liquor ? ['BOTTLE', 'ML', 'PIECE'] : SAFE_UNITS).map(u => <option key={u} value={u}>{u}</option>)}
+              </select>
+            </div>
+            <Input
+              label="Opening stock" type="number" min="0" step="any" placeholder="0"
+              value={matForm.store_stock}
+              onChange={e => setMatForm(f => ({ ...f, store_stock: e.target.value }))}
+            />
+            <Input
+              label={`Cost / ${matForm.unit || 'unit'} (₹)`} type="number" min="0" step="any" placeholder="0"
+              value={matForm.cost_per_unit}
+              onChange={e => setMatForm(f => ({ ...f, cost_per_unit: e.target.value }))}
+            />
+          </div>
+        </div>
+      </Modal>
+
+      {/* Recipe xlsx import — pick file → preview → commit */}
+      <Modal
+        isOpen={!!impData}
+        onClose={() => setImpData(null)}
+        title="Import Recipes from Spreadsheet"
+        size="2xl"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setImpData(null)}>{t('common.cancel')}</Button>
+            <Button onClick={commitImport} disabled={impBusy}>
+              {impBusy ? 'Importing…' : `Import ${impData?.items?.filter(x => !x.skip).length || 0} recipes`}
+            </Button>
+          </>
+        }
+      >
+        {impData && (
+          <div className="space-y-3 py-2">
+            <div className="flex flex-wrap gap-2 text-xs font-bold">
+              <span className="px-2 py-1 rounded bg-gray-100 text-gray-700">{impData.total} items in file</span>
+              <span className="px-2 py-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">{impData.matched_menu} matched to existing</span>
+              <span className="px-2 py-1 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">{impData.new_menu} new menu items</span>
+              {impData.unmatched_ingredients > 0 && <span className="px-2 py-1 rounded bg-amber-50 text-amber-700 border border-amber-200">{impData.unmatched_ingredients} unmatched ingredients</span>}
+              {impData.missing_qty > 0 && <span className="px-2 py-1 rounded bg-red-50 text-red-700 border border-red-200">{impData.missing_qty} missing qty</span>}
+            </div>
+            <div className="max-h-72 overflow-y-auto border border-gray-200 rounded-lg divide-y divide-gray-100">
+              {impData.items.map((it, i) => (
+                <label key={i} className={`flex items-center gap-2 px-3 py-1.5 text-xs cursor-pointer hover:bg-gray-50 ${it.skip ? 'opacity-40' : ''}`}>
+                  <input type="checkbox" checked={!!it.skip}
+                    onChange={e => setImpData(d => ({ ...d, items: d.items.map((x, j) => j === i ? { ...x, skip: e.target.checked } : x) }))}
+                    className="w-3.5 h-3.5 accent-gray-400" title="Skip this row" />
+                  <span className="flex-1 truncate font-medium text-gray-800">{it.name}</span>
+                  <span className="text-gray-400">{it.ingredients?.length || 0} ing</span>
+                  {it.unmatched_ingredients > 0 && <span className="text-amber-600 font-bold">{it.unmatched_ingredients} unmatched</span>}
+                  {it.missing_qty > 0 && <span className="text-red-600 font-bold">{it.missing_qty} no qty</span>}
+                  <span className={`font-bold ${it.status === 'new' ? 'text-indigo-600' : 'text-emerald-600'}`}>{it.status === 'new' ? 'new' : 'matched'}</span>
+                </label>
+              ))}
+            </div>
+            <p className="text-[11px] text-gray-400">Ticked rows are skipped. Existing recipes get replaced; unmatched ingredients are kept for matching here later; new menu items are created at ₹0.</p>
+          </div>
+        )}
+      </Modal>
+
       <ConfirmDialog
         isOpen={!!deleteTarget}
         onClose={() => setDeleteTarget(null)}
@@ -898,6 +1399,19 @@ export function Recipes() {
         loading={deleting}
         title="Delete Recipe"
         message={`Delete the recipe for "${deleteTarget?.name}"? The menu item stays — only its ingredient mapping is removed.`}
+      />
+
+      {/* Bulk no-tracking — marks every 'No recipe' item in the current filter
+          (only offered when a category is picked, so the blast radius is what
+          the operator is looking at). */}
+      <ConfirmDialog
+        isOpen={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        onConfirm={runBulkExempt}
+        loading={bulkBusy}
+        title="Mark items as No Tracking"
+        confirmLabel={`Mark ${bulkTargets.length} items`}
+        message={`All ${bulkTargets.length} recipe-less items in "${cat}" will be flagged No tracking — they'll sell without deducting kitchen stock and leave the gap list. You can un-flag any item later from its editor.`}
       />
     </div>
   )

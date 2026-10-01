@@ -381,14 +381,28 @@ export function PosScreen() {
     if (!tableId) return
     setQuickBill(null)
     const id = Number(tableId)
+    // Merged member — the combined order lives on the host table.
+    const row = tables.find(t => t.id === id)
+    if (row?.merged_into) {
+      navigate(`/pos/table/${row.merged_into}`, { replace: true })
+      return
+    }
     setSelectedTable(prev => {
       if (prev?.id === id) return prev
-      return tables.find(t => t.id === id) || prev
+      return row || prev
     })
   }, [tableId, quickType, tables, navigate])
 
   // Cart storage key — table id for dine-in, order type for quick bills
   const cartKey = selectedTable ? selectedTable.id : quickBill
+
+  // Live merged-group label ("G5 + G6") — read from the refreshed tables list
+  // since selectedTable keeps a stable reference across syncs.
+  const liveTableRow = selectedTable ? tables.find(t => t.id === selectedTable.id) : null
+  const mergedMembers = liveTableRow?.merged_members || []
+  const tableLabel = selectedTable
+    ? [selectedTable.table_number, ...mergedMembers.map(m => m.table_number)].join(' + ')
+    : null
 
   // Load persisted order state when table or quick-bill context selected
   useEffect(() => {
@@ -599,13 +613,14 @@ export function PosScreen() {
 
   // Keep a ref in sync with latest state so the barcode listener (registered once) always reads fresh values
   useEffect(() => {
-    scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId }
+    scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId, barcodeEnabled: settings.barcode_scanner_enabled !== 'false' }
   })
 
   // Barcode scanner listener (HID keyboard emulation) — registered ONCE, reads state via refs
   useEffect(() => {
     const handleKeyDown = async (e) => {
-      const { showPayModal, selectedTable, quickBill, localCart, generatedBillId } = scannerStateRef.current
+      const { showPayModal, selectedTable, quickBill, localCart, generatedBillId, barcodeEnabled } = scannerStateRef.current
+      if (!barcodeEnabled) return
 
       // Skip if any modal is open
       if (showPayModal) return
@@ -852,9 +867,12 @@ export function PosScreen() {
     }
   }, [cartKey])
 
-  // Save cart to cartsByTable on every localCart change
+  // Save cart to cartsByTable on every localCart change. Guarded by
+  // hydratingOrderRef: during context hydration the transient empty cart
+  // must not clobber a cart another screen just wrote (e.g. the merged
+  // cart from TablesScreen) before restoreTableState reads it.
   useEffect(() => {
-    if (cartKey) {
+    if (cartKey && !hydratingOrderRef.current) {
       cartsByTable.current[cartKey] =
         localCart
     }
@@ -866,6 +884,9 @@ export function PosScreen() {
     }
 
     const timer = setTimeout(async () => {
+      // Hydration may have started after this timer was scheduled — never
+      // cancel/create on transient empty-cart states during a restore.
+      if (hydratingOrderRef.current) return
       const items = localCart.map(item => ({
         menu_item_id: item.menu_item_id,
         name: item.item_name,
@@ -1510,6 +1531,14 @@ export function PosScreen() {
 
     const parts = results.map(r => r.type === 'KOT' ? `KOT ${r.res.ticketNumber || ''}`.trim() : 'Bar order')
     toast.success(`Sent: ${parts.join(' + ')}`)
+    // Ticket printed? Warn when a station printer didn't fire — the ticket
+    // is still live on the Service Board, just not on paper.
+    for (const r of results) {
+      if (r.res?.printWarning) toast.error(r.res.printWarning)
+    }
+    // Back to the table layout immediately — the dispatched order lives in
+    // posCartRegistry and the table tile reflects the active order there.
+    navigate('/tables')
   }
 
   // Items in cart not yet sent to kitchen/bar
@@ -2227,11 +2256,16 @@ export function PosScreen() {
           <div>
             <div className="text-[15px] font-bold text-gray-900 leading-none flex items-center gap-1.5">
               {selectedTable
-                ? selectedTable.table_number
+                ? tableLabel
                 : quickBill === 'delivery' ? 'Delivery' : quickBill === 'takeaway' ? 'Takeaway' : 'POS'}
               {secondBill && (
                 <span className="text-[9px] font-extrabold text-white bg-violet-600 rounded px-1.5 py-0.5 tracking-wide">
                   2ND BILL — SEPARATE
+                </span>
+              )}
+              {mergedMembers.length > 0 && (
+                <span className="text-[9px] font-extrabold text-white bg-teal-700 rounded px-1.5 py-0.5 tracking-wide">
+                  MERGED · ONE BILL
                 </span>
               )}
             </div>
@@ -2342,6 +2376,7 @@ export function PosScreen() {
               <CartPanel
                 hasContext={hasContext}
                 selectedTable={selectedTable}
+                tableLabel={tableLabel}
                 quickBill={quickBill}
                 customerForm={customerForm}
                 onOpenCustomerModal={() => setShowCustomerModal(true)}
@@ -2706,7 +2741,7 @@ export function PosScreen() {
       {/* Right-click tile → options menu: price override per size + edit pegs (bar) */}
       {tileMenu && (
         <>
-          <div className="fixed inset-0 z-40" onClick={() => setTileMenu(null)} onContextMenu={(e) => { e.preventDefault(); setTileMenu(null) }} />
+          <div className="fixed inset-0 z-40" onClick={() => setTileMenu(null)} onWheel={() => setTileMenu(null)} onContextMenu={(e) => { e.preventDefault(); setTileMenu(null) }} />
           <div
             className="fixed z-50 bg-white border border-gray-200 rounded-xl shadow-2xl py-1.5 w-60 max-h-72 overflow-y-auto"
             style={{
@@ -2767,7 +2802,7 @@ export function PosScreen() {
           the cart line flows to order_items → bill → tax → reports). */}
       {cartLineMenu && (
         <>
-          <div className="fixed inset-0 z-40" onClick={() => setCartLineMenu(null)} onContextMenu={(e) => { e.preventDefault(); setCartLineMenu(null) }} />
+          <div className="fixed inset-0 z-40" onClick={() => setCartLineMenu(null)} onWheel={() => setCartLineMenu(null)} onContextMenu={(e) => { e.preventDefault(); setCartLineMenu(null) }} />
           <div
             className="fixed z-50 bg-white border border-gray-200 rounded-xl shadow-2xl py-1.5 w-56"
             style={{
@@ -2796,7 +2831,7 @@ export function PosScreen() {
       {/* Right-click → Add peg ml popup (bottle picker + auto price) */}
       {addPegModal && (
         <>
-          <div className="fixed inset-0 z-40" onClick={() => setAddPegModal(null)} onContextMenu={(e) => { e.preventDefault(); setAddPegModal(null) }} />
+          <div className="fixed inset-0 z-40" onClick={() => setAddPegModal(null)} onWheel={() => setAddPegModal(null)} onContextMenu={(e) => { e.preventDefault(); setAddPegModal(null) }} />
           <div
             className="fixed z-50 bg-white border border-gray-200 rounded-xl shadow-2xl p-3 w-64"
             style={{
@@ -2851,7 +2886,7 @@ export function PosScreen() {
       {/* Right-click → temporary price override popup */}
       {priceOverride && (
         <>
-          <div className="fixed inset-0 z-40" onClick={() => setPriceOverride(null)} onContextMenu={(e) => { e.preventDefault(); setPriceOverride(null) }} />
+          <div className="fixed inset-0 z-40" onClick={() => setPriceOverride(null)} onWheel={() => setPriceOverride(null)} onContextMenu={(e) => { e.preventDefault(); setPriceOverride(null) }} />
           <div
             className="fixed z-50 bg-white border border-gray-200 rounded-xl shadow-2xl p-3 w-64"
             style={{

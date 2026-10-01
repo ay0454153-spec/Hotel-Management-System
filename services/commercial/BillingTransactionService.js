@@ -12,6 +12,7 @@ const { ReversalService } = require('./ReversalService');
 const { PaymentService } = require('./PaymentService');
 const { IdempotencyService } = require('./IdempotencyService');
 const { TaxService } = require('./TaxService');
+const { resolveLiveTableLabel } = require('../../electron/utils/tableLabel');
 const {
   CommercialDomainError,
   invalidStateTransition,
@@ -71,6 +72,20 @@ class BillingTransactionService extends BaseService {
   _getBillPrefix() {
     const row = this._one("SELECT value FROM settings WHERE key='bill_prefix'");
     return row?.value || 'BILL';
+  }
+
+  // Merged member tables mirror the host. When the host frees, the group
+  // dissolves so members free with it. No-op when merged_into is absent.
+  _syncMergedMembers(hostTableId, hostStatus) {
+    try {
+      if (hostStatus === 'available') {
+        this._exec("UPDATE tables SET merged_into = NULL, status = 'available' WHERE merged_into = ?", [hostTableId]);
+      } else {
+        this._exec('UPDATE tables SET status = ? WHERE merged_into = ?', [hostStatus, hostTableId]);
+      }
+    } catch (e) {
+      // Pre-v40 schema — nothing to sync.
+    }
   }
 
   _findOrCreateOrder({ orderId, tableId, userId }) {
@@ -225,6 +240,20 @@ class BillingTransactionService extends BaseService {
         createdBy
       });
 
+      // Merged-table group: snapshot "G5 + G6" so history keeps it after the
+      // group dissolves on payment. Single tables leave table_label NULL.
+      try {
+        if (tableId) {
+          const hasMembers = this._one('SELECT 1 AS x FROM tables WHERE merged_into = ? LIMIT 1', [tableId]);
+          if (hasMembers) {
+            const label = resolveLiveTableLabel(this.db, tableId);
+            if (label) this._exec('UPDATE bills SET table_label = ? WHERE id = ?', [label, bill.billId]);
+          }
+        }
+      } catch (e) {
+        // Pre-v41 schema — label column absent; bill still valid.
+      }
+
       // Record the dominant tax profile used (null when only flat rates applied).
       try {
         if (tax.profileId != null) {
@@ -261,6 +290,7 @@ class BillingTransactionService extends BaseService {
       this.orderService.transition(finalOrderId, 'billed');
       if (tableId) {
         this._exec('UPDATE tables SET status = ? WHERE id = ?', ['billing', tableId]);
+        this._syncMergedMembers(tableId, 'billing');
       }
 
       return {
@@ -435,6 +465,7 @@ class BillingTransactionService extends BaseService {
           ? 'available'
           : next.status === 'billed' ? 'billing' : 'occupied';
         this._exec('UPDATE tables SET status = ? WHERE id = ?', [tableStatus, order.table_id]);
+        this._syncMergedMembers(order.table_id, tableStatus);
       }
 
       return {
@@ -584,6 +615,7 @@ class BillingTransactionService extends BaseService {
           ? 'available'
           : next.status === 'billed' ? 'billing' : 'occupied';
         this._exec('UPDATE tables SET status = ? WHERE id = ?', [tableStatus, order.table_id]);
+        this._syncMergedMembers(order.table_id, tableStatus);
       }
 
       return {

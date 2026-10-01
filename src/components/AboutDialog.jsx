@@ -1,9 +1,57 @@
-import React, { useState, useEffect } from 'react';
-import { X, Info, Phone, Clock, Shield, Database } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { X, Info, Phone, Clock, Shield, Database, EyeOff } from 'lucide-react';
+import { useSettingsStore } from '../store/settingsStore';
+
+// Hidden owner control: tapping the version number 7 times (within 3s of the
+// first tap) opens a PIN gate. Nothing on screen hints the gesture exists.
+const TAP_TARGET = 7;
+const TAP_WINDOW_MS = 3000;
 
 export default function AboutDialog({ onClose }) {
   const [aboutInfo, setAboutInfo] = useState(null);
   const [loading, setLoading] = useState(true);
+  const { loadSettings } = useSettingsStore();
+
+  // --- hidden trigger state ---
+  const tapCount = useRef(0);
+  const tapTimer = useRef(null);
+  const [pinOpen, setPinOpen] = useState(false);
+  const [pin, setPin] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [pinErr, setPinErr] = useState('');
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [modeHidden, setModeHidden] = useState(false);
+
+  const onVersionTap = () => {
+    tapCount.current += 1;
+    if (tapTimer.current) clearTimeout(tapTimer.current);
+    tapTimer.current = setTimeout(() => { tapCount.current = 0 }, TAP_WINDOW_MS);
+    if (tapCount.current >= TAP_TARGET) {
+      tapCount.current = 0;
+      if (tapTimer.current) clearTimeout(tapTimer.current);
+      setPin(''); setPinErr(''); setPinOpen(true);
+    }
+  };
+
+  const submitPin = async () => {
+    if (!/^\d{4}$/.test(pin)) { setPinErr('Enter 4-digit PIN'); return }
+    setBusy(true); setPinErr('');
+    try {
+      const r = await window.api.settings.setNonTpHidden(pin);
+      setPin('');
+      if (!r?.success) { setPinErr(r?.error || 'Incorrect PIN'); return }
+      setModeHidden(!!r.hidden);
+      await loadSettings();
+      setPinOpen(false); setAdvancedOpen(true);
+    } catch (e) { setPinErr(e.message) } finally { setBusy(false) }
+  };
+
+  useEffect(() => {
+    // Load current state only when the hidden panel is open — never before.
+    if (advancedOpen) {
+      window.api.settings.get('hide_non_tp').then(v => setModeHidden(v === 'true')).catch(() => {});
+    }
+  }, [advancedOpen]);
 
   useEffect(() => {
     const fetchAboutInfo = async () => {
@@ -65,7 +113,7 @@ export default function AboutDialog({ onClose }) {
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
                 <span className="text-gray-600">Version:</span>
-                <span className="font-medium">{aboutInfo?.version}</span>
+                <span className="font-medium select-none cursor-default" onClick={onVersionTap}>{aboutInfo?.version}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-gray-600">Electron:</span>
@@ -117,6 +165,57 @@ export default function AboutDialog({ onClose }) {
           </div>
         </div>
       </div>
+
+      {/* PIN gate — appears only after the hidden version-tap gesture */}
+      {pinOpen && (
+        <div className="absolute inset-0 bg-black/40 flex items-center justify-center rounded-lg z-10">
+          <div className="bg-white rounded-lg shadow-xl p-5 w-64" onClick={e => e.stopPropagation()}>
+            <div className="text-sm font-bold text-gray-800 mb-3">Owner PIN</div>
+            <input
+              type="password" inputMode="numeric" maxLength={4} autoFocus
+              value={pin}
+              onChange={e => { setPin(e.target.value.replace(/\D/g, '').slice(0, 4)); setPinErr('') }}
+              onKeyDown={e => { if (e.key === 'Enter') submitPin() }}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-center text-lg tracking-[0.5em] font-mono focus:outline-none focus:ring-2 focus:ring-amber-400"
+              placeholder="••••"
+            />
+            {pinErr && <div className="text-xs text-red-600 mt-2 text-center">{pinErr}</div>}
+            <div className="flex gap-2 mt-3">
+              <button onClick={() => setPinOpen(false)} className="flex-1 px-3 py-2 text-sm font-semibold text-gray-600 bg-gray-100 rounded-lg hover:bg-gray-200">Cancel</button>
+              <button onClick={submitPin} disabled={busy} className="flex-1 px-3 py-2 text-sm font-semibold text-white bg-amber-500 rounded-lg hover:bg-amber-600 disabled:opacity-50">
+                {busy ? '…' : 'OK'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Post-PIN panel — deliberately minimal, no labels that explain what it does */}
+      {advancedOpen && (
+        <div className="absolute inset-0 bg-black/40 flex items-center justify-center rounded-lg z-10">
+          <div className="bg-white rounded-lg shadow-xl p-5 w-72" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <div className="text-sm font-bold text-gray-800">Advanced</div>
+              <button onClick={() => setAdvancedOpen(false)} className="p-1 hover:bg-gray-100 rounded"><X className="w-4 h-4 text-gray-500" /></button>
+            </div>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <EyeOff className={`w-4 h-4 ${modeHidden ? 'text-slate-700' : 'text-gray-400'}`} />
+                <span className="text-sm font-semibold text-gray-700">Purchase history mode</span>
+              </div>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${modeHidden ? 'bg-slate-800 text-white' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}>
+                {modeHidden ? 'On' : 'Off'}
+              </span>
+            </div>
+            <button
+              onClick={() => { setAdvancedOpen(false); setPin(''); setPinErr(''); setPinOpen(true) }}
+              className="w-full mt-4 px-3 py-2 text-sm font-semibold text-white bg-slate-700 rounded-lg hover:bg-slate-800"
+            >
+              {modeHidden ? 'Turn off' : 'Turn on'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

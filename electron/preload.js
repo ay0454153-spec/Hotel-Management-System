@@ -36,6 +36,8 @@ contextBridge.exposeInMainWorld('api', {
     delete: (id) => ipcRenderer.invoke('tables:delete', id),
     setStatus: (id, status) => ipcRenderer.invoke('tables:setStatus', id, status),
     forceReset: (id) => ipcRenderer.invoke('tables:forceReset', id),
+    mergeGroup: (hostId, memberIds) => ipcRenderer.invoke('tables:mergeGroup', hostId, memberIds),
+    unmerge: (id) => ipcRenderer.invoke('tables:unmerge', id),
     getFloors: () => ipcRenderer.invoke('tables:getFloors'),
     renameFloor: (oldName, newName) => ipcRenderer.invoke('tables:renameFloor', oldName, newName),
   },
@@ -51,6 +53,7 @@ contextBridge.exposeInMainWorld('api', {
     updateItem: (itemId, data) => ipcRenderer.invoke('orders:updateItem', itemId, data),
     removeItem: (itemId) => ipcRenderer.invoke('orders:removeItem', itemId),
     hold: (orderId) => ipcRenderer.invoke('orders:hold', orderId),
+    unhold: (orderId) => ipcRenderer.invoke('orders:unhold', orderId),
     cancel: (orderId) => ipcRenderer.invoke('orders:cancel', orderId),
     transfer: (orderId, newTableId) => ipcRenderer.invoke('orders:transfer', orderId, newTableId),
     getHeld: () => ipcRenderer.invoke('orders:getHeld'),
@@ -86,6 +89,7 @@ contextBridge.exposeInMainWorld('api', {
     getAll: (status, dateFilter) => ipcRenderer.invoke('kot:getAll', status, dateFilter),
     updateStatus: (id, status) => ipcRenderer.invoke('kot:updateStatus', id, status),
     getPendingCount: () => ipcRenderer.invoke('kot:getPendingCount'),
+    reprint: (id) => ipcRenderer.invoke('kot:reprint', id),
   },
 
   bar: {
@@ -94,6 +98,7 @@ contextBridge.exposeInMainWorld('api', {
     updateStatus: (id, status) => ipcRenderer.invoke('bar:updateStatus', id, status),
     getPendingCount: () => ipcRenderer.invoke('bar:getPendingCount'),
     getBartenders: () => ipcRenderer.invoke('bar:getBartenders'),
+    reprint: (id) => ipcRenderer.invoke('bar:reprint', id),
   },
 
   inventory: {
@@ -169,6 +174,11 @@ contextBridge.exposeInMainWorld('api', {
     restore: () => ipcRenderer.invoke('backup:restore'),
     list: () => ipcRenderer.invoke('backup:list'),
     deleteBackup: (path) => ipcRenderer.invoke('backup:deleteBackup', path),
+  },
+
+  admin: {
+    resetPreview: () => ipcRenderer.invoke('admin:resetPreview'),
+    resetData: (payload) => ipcRenderer.invoke('admin:resetData', payload),
   },
 
   shifts: {

@@ -12,6 +12,7 @@ import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
 import { fmtQty } from '../utils/units'
 import { OpeningStockImport } from '../components/stock/OpeningStockImport'
+import { StockCellEdit } from '../components/stock/StockCellEdit'
 import { ExportMenu } from '../components/reports/ExportMenu'
 import { reportDoc } from '../utils/reportDoc'
 import { format } from 'date-fns'
@@ -61,12 +62,14 @@ export function KitchenStock() {
     if (showSpinner) setLoading(true)
 
     try {
-      const [inv, cats] = await Promise.all([
+      const [inv] = await Promise.all([
         window.api.inventory.getAll('kitchen'),
-        window.api.inventory.getCategories(),
       ])
       setItems(inv)
-      setCategories(['all', ...cats.filter(c => c !== 'General')])
+      // Pills derived from the kitchen items themselves — the shared
+      // getCategories IPC has no scope filter and leaks liquor categories in.
+      const cats = [...new Set(inv.map(i => i.category || 'General'))].filter(c => c !== 'General').sort()
+      setCategories(['all', ...cats])
     } finally {
       if (showSpinner) setLoading(false)
       refreshInFlightRef.current = false
@@ -136,6 +139,35 @@ export function KitchenStock() {
     setAdjustForm({ movement_type: 'in', quantity: '', notes: '' }); load()
   }
 
+  // Click the stock number → quick set/add popover (no modal). Kitchen items
+  // aren't excise-tracked so there's no pool pick — Set writes an absolute
+  // adjustment (counter column preserved), Add writes an 'in' delta.
+  const [cellEdit, setCellEdit] = useState(null)
+  // Fold the stat cards into a one-line strip once the table scrolls.
+  const [compactHead, setCompactHead] = useState(false)
+  const openCellEdit = (item, e) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    setCellEdit({ item, anchor: { left: r.left, bottom: r.bottom } })
+  }
+  const applyCellEdit = async (mode, qty) => {
+    const item = cellEdit.item
+    const payload = mode === 'set'
+      ? {
+          inventory_item_id: item.id, movement_type: 'adjustment', quantity: qty,
+          store_stock: qty, counter_stock: Number(item.counter_stock) || 0,
+          reason: 'manual_set', notes: `Stock set to ${qty} ${item.unit || ''}`.trim(),
+          created_by: user?.id,
+        }
+      : {
+          inventory_item_id: item.id, movement_type: 'in', quantity: qty,
+          reason: 'manual_in', notes: `Quick add ${qty} ${item.unit || ''}`.trim(),
+          created_by: user?.id,
+        }
+    const r = await window.api.inventory.adjust(payload)
+    if (!r.success) { toast.error(r.error); return }
+    toast.success('Stock updated'); setCellEdit(null); load()
+  }
+
   const openEdit = (item) => { 
     setEditItem(item); 
     setForm({ 
@@ -199,7 +231,7 @@ export function KitchenStock() {
   // own onKeyDown so arrows work while typing too. Modals block both.
   const [highlightedIdx, setHighlightedIdx] = useState(-1)
   useEffect(() => { setHighlightedIdx(-1) }, [search, filter])
-  const modalOpen = showAdd || editItem || showAdjust || deleteTarget || showZeroConfirm || showOpening
+  const modalOpen = showAdd || editItem || showAdjust || deleteTarget || showZeroConfirm || showOpening || cellEdit
   const navSearchKey = (e) => {
     if (modalOpen) return
     if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filteredItems.length - 1)) }
@@ -247,7 +279,15 @@ export function KitchenStock() {
         }
       />
 
-      {/* Summary Cards */}
+      {/* Summary Cards — fold into a one-line strip once the table scrolls */}
+      {compactHead ? (
+        <div className="px-6 py-1.5 bg-white border-b border-gray-200 flex items-center gap-4 text-[11px] font-bold text-gray-600 overflow-x-auto whitespace-nowrap">
+          <span className="text-emerald-700">{totalItems} items</span>
+          <span className="text-amber-700">{currency}{totalValue.toFixed(2)}</span>
+          <button onClick={() => setFilter('low')} title="Show low-stock items"
+            className={`${lowStockCount > 0 ? 'text-red-600' : 'text-gray-400'} hover:underline`}>{lowStockCount} low stock</button>
+        </div>
+      ) : (
       <div className="px-6 py-3 bg-white border-b border-gray-200 grid grid-cols-3 gap-4">
         <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
           <div className="text-xs text-emerald-600 font-medium">Total Items</div>
@@ -266,6 +306,7 @@ export function KitchenStock() {
           <div className="text-lg font-bold text-red-900">{lowStockCount} items</div>
         </button>
       </div>
+      )}
 
       {/* Filters */}
       <div className="px-6 py-3 bg-white border-b border-gray-200 flex items-center gap-2 flex-wrap">
@@ -294,7 +335,7 @@ export function KitchenStock() {
         ))}
       </div>
 
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto" onScroll={(e) => setCompactHead(e.currentTarget.scrollTop > 80)}>
         {loading && items.length === 0 ? (
           <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
         ) : items.length === 0 ? (
@@ -321,12 +362,15 @@ export function KitchenStock() {
                   </td>
                   <td className="px-5 py-3.5 text-sm text-gray-600">{item.category}</td>
                   <td className="px-5 py-3.5">
+                    <div onClick={(e) => openCellEdit(item, e)} title="Click to set or add stock"
+                      className="cursor-pointer rounded-md -m-1 p-1 w-fit hover:bg-amber-50 hover:ring-1 hover:ring-amber-300 transition-colors">
                     <span className={`text-sm font-bold font-mono ${item.current_stock <= item.min_stock_level ? 'text-red-600' : item.current_stock <= item.min_stock_level * 1.5 ? 'text-orange-600' : 'text-gray-900'}`}>
                       {fmtQty(item.current_stock, item.unit)}
                     </span>
                     {item.purchase_unit && item.conversion_qty > 0 && (
                       <div className="text-[10px] font-bold text-gray-400 mt-0.5">1 {item.purchase_unit} = {item.conversion_qty} {item.unit}</div>
                     )}
+                    </div>
                   </td>
                   <td className="px-5 py-3.5 text-sm text-gray-600">{fmtQty(item.min_stock_level, item.unit)}</td>
                   <td className="px-5 py-3.5 text-sm text-gray-600">{item.cost_per_unit > 0 ? `${currency}${Number(item.cost_per_unit).toFixed(2)}` : '—'}</td>
@@ -417,6 +461,21 @@ export function KitchenStock() {
       <ConfirmDialog isOpen={showZeroConfirm} onClose={() => setShowZeroConfirm(false)} onConfirm={handleZeroAll} loading={zeroing}
         title="Zero All Kitchen Stock" message="Set stock to 0 for EVERY kitchen item? Sales history is kept — only stock levels reset. This cannot be undone."
       />
+
+      {/* Inline cell editor — click the Stock number */}
+      {cellEdit && (
+        <StockCellEdit
+          anchor={cellEdit.anchor}
+          title={dn(cellEdit.item)}
+          fieldLabel="Stock"
+          currentText={fmtQty(cellEdit.item.current_stock || 0, cellEdit.item.unit)}
+          initialQty={Number(cellEdit.item.current_stock) || 0}
+          unit={cellEdit.item.unit}
+          poolEnabled={false}
+          onApply={applyCellEdit}
+          onClose={() => setCellEdit(null)}
+        />
+      )}
     </div>
   )
 }

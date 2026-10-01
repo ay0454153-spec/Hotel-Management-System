@@ -44,6 +44,30 @@ function reconcileOrderAndTableState() {
         AND status = 'billed'
     )
   `);
+
+  // Merged member tables mirror their host. A host with linked members is
+  // occupied even before its first order (party seated, not yet ordered) —
+  // groups only dissolve via explicit settle/cancel/reset/unmerge. Only a
+  // dangling link (host row gone) is released here.
+  try {
+    db.run(`
+      UPDATE tables SET merged_into = NULL
+      WHERE merged_into IS NOT NULL
+        AND merged_into NOT IN (SELECT id FROM tables)
+    `);
+    db.run(`
+      UPDATE tables SET status = 'occupied'
+      WHERE status = 'available'
+        AND id IN (SELECT DISTINCT merged_into FROM tables WHERE merged_into IS NOT NULL)
+    `);
+    db.run(`
+      UPDATE tables
+      SET status = (SELECT h.status FROM tables h WHERE h.id = tables.merged_into)
+      WHERE merged_into IS NOT NULL
+    `);
+  } catch (e) {
+    // Column arrives with migration v40 — pre-migration runs skip this step.
+  }
 }
 
 function getDbPath() {
@@ -1011,6 +1035,33 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         sizeStmt.free()
         caseStmt.free()
       }
+    },
+    {
+      version: 39,
+      description: 'recipes.yield_servings — ingredient qtys are per batch; consumption = qty/yield per serving',
+      up: (db) => {
+        if (!hasColumn(db, 'recipes', 'yield_servings')) {
+          db.run(`ALTER TABLE recipes ADD COLUMN yield_servings REAL NOT NULL DEFAULT 1`)
+        }
+      }
+    },
+    {
+      version: 40,
+      description: 'tables.merged_into — table-group merge: member tables link to a host table, share its order/bill and status',
+      up: (db) => {
+        if (!hasColumn(db, 'tables', 'merged_into')) {
+          db.run(`ALTER TABLE tables ADD COLUMN merged_into INTEGER NULL`)
+        }
+      }
+    },
+    {
+      version: 41,
+      description: 'bills.table_label — snapshot of merged-table group ("G5 + G6") at bill time; NULL for single tables',
+      up: (db) => {
+        if (!hasColumn(db, 'bills', 'table_label')) {
+          db.run(`ALTER TABLE bills ADD COLUMN table_label TEXT NULL`)
+        }
+      }
     }
   ]
 
@@ -1442,7 +1493,18 @@ async function initDb() {
     ['thermal_printer_name', ''],
     ['thermal_paper_size', '80mm'],
     ['thermal_copies', '1'],
+    ['thermal_font_size', 'medium'],
+    ['receipt_footer_text', ''],
     ['thermal_auto_print', 'false'],
+    // HID barcode scanners act as keyboards — the POS listener is opt-out,
+    // this flag only gates whether scans add items on billing screens.
+    ['barcode_scanner_enabled', 'true'],
+    // Kitchen/bar ticket printers — each station independently toggleable;
+    // empty name falls back to thermal_printer_name at print time.
+    ['kot_print_enabled', 'true'],
+    ['kot_printer_name', ''],
+    ['bar_print_enabled', 'true'],
+    ['bar_printer_name', ''],
     ['opening_time', '10:00'],
     ['closing_time', '23:00'],
     ['last_restaurant_name', ''],

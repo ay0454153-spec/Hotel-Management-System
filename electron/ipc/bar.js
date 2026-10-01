@@ -1,9 +1,11 @@
 // electron/ipc/bar.js
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
+const { printTicket, resolveTableLabel } = require('../utils/ticketPrint');
+const { liveTableLabelSql } = require('../utils/tableLabel');
 
 function registerBarHandlers() {
-  ipcMain.handle('bar:create', (_, data) => {
+  ipcMain.handle('bar:create', async (_, data) => {
     const db = getDb();
     const { order_id, table_id, bartender_id, items } = data;
     try {
@@ -61,7 +63,33 @@ function registerBarHandlers() {
       stmt.free();
 
       saveDb();
-      return { success: true, barOrderId: barId };
+
+      // Route the ticket to the bar printer when enabled. bar_orders has no
+      // ticket-number column — BOT-<id> is derived, zero schema change.
+      // Print failure must NOT fail the ticket.
+      const res = { success: true, barOrderId: barId };
+      const ticketLabel = `BOT-${String(barId).padStart(4, '0')}`;
+      try {
+        let orderType = null;
+        if (order_id) {
+          const oStmt = db.prepare('SELECT order_type FROM orders WHERE id=?');
+          oStmt.bind([order_id]);
+          oStmt.step();
+          orderType = oStmt.getAsObject()?.order_type || null;
+          oStmt.free();
+        }
+        const pr = await printTicket(db, {
+          station: 'bar',
+          ticketLabel,
+          tableLabel: resolveTableLabel(db, table_id, orderType),
+          items,
+        });
+        if (!pr.printed && !pr.skipped) res.printWarning = `${ticketLabel} did not print: ${pr.error}`;
+        else if (pr.error) res.printWarning = `${ticketLabel}: ${pr.error}`;
+      } catch (pe) {
+        res.printWarning = `${ticketLabel} did not print: ${pe.message}`;
+      }
+      return res;
     } catch (e) { return { success: false, error: e.message }; }
   });
 
@@ -69,7 +97,7 @@ function registerBarHandlers() {
     const db = getDb();
     let query = `
       SELECT bo.*,
-        t.table_number,
+        ${liveTableLabelSql('t')} as table_number,
         t.floor_name,
         o.order_type,
         u.name as bartender_name
@@ -141,6 +169,33 @@ function registerBarHandlers() {
         lowCounterWarning: false,
         lowCounterItems: [],
       };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('bar:reprint', async (_, barId) => {
+    const db = getDb();
+    try {
+      const tStmt = db.prepare('SELECT bo.*, o.order_type FROM bar_orders bo LEFT JOIN orders o ON bo.order_id = o.id WHERE bo.id=?');
+      tStmt.bind([barId]);
+      tStmt.step();
+      const ticket = tStmt.getAsObject();
+      tStmt.free();
+      if (!ticket || !ticket.id) return { success: false, error: 'Bar order not found' };
+
+      const items = [];
+      const iStmt = db.prepare('SELECT * FROM bar_order_items WHERE bar_order_id=? ORDER BY id');
+      iStmt.bind([barId]);
+      while (iStmt.step()) items.push(iStmt.getAsObject());
+      iStmt.free();
+
+      const pr = await printTicket(db, {
+        station: 'bar',
+        ticketLabel: `BOT-${String(ticket.id).padStart(4, '0')}`,
+        tableLabel: resolveTableLabel(db, ticket.table_id, ticket.order_type),
+        items,
+      });
+      if (!pr.printed) return { success: false, error: pr.skipped ? 'Bar ticket printing is disabled in Settings' : (pr.error || 'Print failed') };
+      return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
