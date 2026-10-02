@@ -5,15 +5,83 @@ export function fmtPrice(n, sym = '₹') { return `${sym}${Number(n || 0).toFixe
 
 export const LIQUOR_FAMILY_ORDER = ['Whisky', 'Rum', 'Beer', 'Vodka', 'Wine', 'Brandy', 'Gin', 'Other']
 
+// `board` = Price Board palette. ladder[i] = chip skin for the i-th peg
+// column (small→big = light→dark, so intensity reads as pour size);
+// bottle = solid skin for full-bottle chips; header = family band.
+// Beer is gold (not emerald) — emerald is reserved for "in cart".
 export const LIQUOR_FAMILY_META = {
-  Whisky: { chip: 'bg-amber-100 text-amber-800 border-amber-200', accent: 'text-amber-700', solid: 'bg-amber-500 hover:bg-amber-600 text-white', tile: 'border-l-amber-500' },
-  Rum: { chip: 'bg-rose-100 text-rose-800 border-rose-200', accent: 'text-rose-700', solid: 'bg-rose-500 hover:bg-rose-600 text-white', tile: 'border-l-rose-500' },
-  Beer: { chip: 'bg-emerald-100 text-emerald-800 border-emerald-200', accent: 'text-emerald-700', solid: 'bg-emerald-600 hover:bg-emerald-700 text-white', tile: 'border-l-emerald-500' },
-  Vodka: { chip: 'bg-sky-100 text-sky-800 border-sky-200', accent: 'text-sky-700', solid: 'bg-sky-500 hover:bg-sky-600 text-white', tile: 'border-l-sky-500' },
-  Wine: { chip: 'bg-purple-100 text-purple-800 border-purple-200', accent: 'text-purple-700', solid: 'bg-purple-500 hover:bg-purple-600 text-white', tile: 'border-l-purple-500' },
-  Brandy: { chip: 'bg-orange-100 text-orange-800 border-orange-200', accent: 'text-orange-700', solid: 'bg-orange-500 hover:bg-orange-600 text-white', tile: 'border-l-orange-500' },
-  Gin: { chip: 'bg-teal-100 text-teal-800 border-teal-200', accent: 'text-teal-700', solid: 'bg-teal-500 hover:bg-teal-600 text-white', tile: 'border-l-teal-500' },
-  Other: { chip: 'bg-gray-100 text-gray-700 border-gray-200', accent: 'text-gray-600', solid: 'bg-gray-500 hover:bg-gray-600 text-white', tile: 'border-l-gray-400' },
+  Whisky: {
+    chip: 'bg-amber-100 text-amber-800 border-amber-200', accent: 'text-amber-700', solid: 'bg-amber-500 hover:bg-amber-600 text-white', tile: 'border-l-amber-500',
+    board: {
+      ladder: ['bg-amber-50 border-amber-200 text-amber-900', 'bg-amber-100 border-amber-300 text-amber-900', 'bg-amber-200 border-amber-400 text-amber-950', 'bg-amber-400 border-amber-600 text-amber-950'],
+      hover: 'hover:bg-amber-700 hover:border-amber-800 hover:text-white',
+      bottle: 'bg-amber-700 border-amber-800 text-white hover:bg-amber-900 hover:border-amber-900',
+      header: 'bg-gradient-to-r from-amber-600 to-amber-700', rowHover: 'hover:bg-amber-50/80', badge: 'bg-amber-100 text-amber-800',
+    },
+  },
+  Rum: {
+    chip: 'bg-rose-100 text-rose-800 border-rose-200', accent: 'text-rose-700', solid: 'bg-rose-500 hover:bg-rose-600 text-white', tile: 'border-l-rose-500',
+    board: {
+      ladder: ['bg-rose-50 border-rose-200 text-rose-900', 'bg-rose-100 border-rose-300 text-rose-900', 'bg-rose-200 border-rose-400 text-rose-950', 'bg-rose-400 border-rose-600 text-rose-950'],
+      hover: 'hover:bg-rose-700 hover:border-rose-800 hover:text-white',
+      bottle: 'bg-rose-700 border-rose-800 text-white hover:bg-rose-900 hover:border-rose-900',
+      header: 'bg-gradient-to-r from-rose-600 to-rose-700', rowHover: 'hover:bg-rose-50/80', badge: 'bg-rose-100 text-rose-800',
+    },
+  },
+  Beer: {
+    chip: 'bg-lime-100 text-lime-800 border-lime-300', accent: 'text-lime-700', solid: 'bg-lime-600 hover:bg-lime-700 text-white', tile: 'border-l-lime-500',
+    board: {
+      ladder: ['bg-lime-50 border-lime-200 text-lime-900', 'bg-lime-100 border-lime-300 text-lime-900', 'bg-lime-200 border-lime-400 text-lime-950', 'bg-lime-400 border-lime-600 text-lime-950'],
+      hover: 'hover:bg-lime-700 hover:border-lime-800 hover:text-white',
+      bottle: 'bg-lime-700 border-lime-800 text-white hover:bg-lime-900 hover:border-lime-900',
+      header: 'bg-gradient-to-r from-lime-600 to-lime-700', rowHover: 'hover:bg-lime-50/80', badge: 'bg-lime-100 text-lime-800',
+    },
+  },
+  Vodka: {
+    chip: 'bg-sky-100 text-sky-800 border-sky-200', accent: 'text-sky-700', solid: 'bg-sky-500 hover:bg-sky-600 text-white', tile: 'border-l-sky-500',
+    board: {
+      ladder: ['bg-sky-50 border-sky-200 text-sky-900', 'bg-sky-100 border-sky-300 text-sky-900', 'bg-sky-200 border-sky-400 text-sky-950', 'bg-sky-400 border-sky-600 text-sky-950'],
+      hover: 'hover:bg-sky-700 hover:border-sky-800 hover:text-white',
+      bottle: 'bg-sky-700 border-sky-800 text-white hover:bg-sky-900 hover:border-sky-900',
+      header: 'bg-gradient-to-r from-sky-600 to-sky-700', rowHover: 'hover:bg-sky-50/80', badge: 'bg-sky-100 text-sky-800',
+    },
+  },
+  Wine: {
+    chip: 'bg-purple-100 text-purple-800 border-purple-200', accent: 'text-purple-700', solid: 'bg-purple-500 hover:bg-purple-600 text-white', tile: 'border-l-purple-500',
+    board: {
+      ladder: ['bg-purple-50 border-purple-200 text-purple-900', 'bg-purple-100 border-purple-300 text-purple-900', 'bg-purple-200 border-purple-400 text-purple-950', 'bg-purple-400 border-purple-600 text-purple-950'],
+      hover: 'hover:bg-purple-700 hover:border-purple-800 hover:text-white',
+      bottle: 'bg-purple-700 border-purple-800 text-white hover:bg-purple-900 hover:border-purple-900',
+      header: 'bg-gradient-to-r from-purple-600 to-purple-700', rowHover: 'hover:bg-purple-50/80', badge: 'bg-purple-100 text-purple-800',
+    },
+  },
+  Brandy: {
+    chip: 'bg-orange-100 text-orange-800 border-orange-200', accent: 'text-orange-700', solid: 'bg-orange-500 hover:bg-orange-600 text-white', tile: 'border-l-orange-500',
+    board: {
+      ladder: ['bg-orange-50 border-orange-200 text-orange-900', 'bg-orange-100 border-orange-300 text-orange-900', 'bg-orange-200 border-orange-400 text-orange-950', 'bg-orange-400 border-orange-600 text-orange-950'],
+      hover: 'hover:bg-orange-700 hover:border-orange-800 hover:text-white',
+      bottle: 'bg-orange-700 border-orange-800 text-white hover:bg-orange-900 hover:border-orange-900',
+      header: 'bg-gradient-to-r from-orange-600 to-orange-700', rowHover: 'hover:bg-orange-50/80', badge: 'bg-orange-100 text-orange-800',
+    },
+  },
+  Gin: {
+    chip: 'bg-teal-100 text-teal-800 border-teal-200', accent: 'text-teal-700', solid: 'bg-teal-500 hover:bg-teal-600 text-white', tile: 'border-l-teal-500',
+    board: {
+      ladder: ['bg-teal-50 border-teal-200 text-teal-900', 'bg-teal-100 border-teal-300 text-teal-900', 'bg-teal-200 border-teal-400 text-teal-950', 'bg-teal-400 border-teal-600 text-teal-950'],
+      hover: 'hover:bg-teal-700 hover:border-teal-800 hover:text-white',
+      bottle: 'bg-teal-700 border-teal-800 text-white hover:bg-teal-900 hover:border-teal-900',
+      header: 'bg-gradient-to-r from-teal-600 to-teal-700', rowHover: 'hover:bg-teal-50/80', badge: 'bg-teal-100 text-teal-800',
+    },
+  },
+  Other: {
+    chip: 'bg-gray-100 text-gray-700 border-gray-200', accent: 'text-gray-600', solid: 'bg-gray-500 hover:bg-gray-600 text-white', tile: 'border-l-gray-400',
+    board: {
+      ladder: ['bg-slate-50 border-slate-200 text-slate-900', 'bg-slate-100 border-slate-300 text-slate-900', 'bg-slate-200 border-slate-400 text-slate-950', 'bg-slate-400 border-slate-600 text-slate-950'],
+      hover: 'hover:bg-slate-700 hover:border-slate-800 hover:text-white',
+      bottle: 'bg-slate-700 border-slate-800 text-white hover:bg-slate-900 hover:border-slate-900',
+      header: 'bg-gradient-to-r from-slate-600 to-slate-700', rowHover: 'hover:bg-slate-50/80', badge: 'bg-slate-100 text-slate-800',
+    },
+  },
 }
 
 // Units left on the counter for a variation. counter_stock is tracked in
@@ -107,7 +175,10 @@ export const groupByBrand = (items) => {
       minPrice: prices.length ? Math.min(...prices) : 0,
       sizeCount: g.items.length,
     }
-  }).sort((a, b) => a.label.localeCompare(b.label))
+  }).sort((a, b) =>
+    (LIQUOR_FAMILY_ORDER.indexOf(a.family) - LIQUOR_FAMILY_ORDER.indexOf(b.family))
+    || a.label.localeCompare(b.label)
+  )
 }
 
 // Food rail groups — VIRTUAL categories. The rail shows one button per

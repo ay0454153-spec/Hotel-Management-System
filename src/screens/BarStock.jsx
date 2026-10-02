@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react'
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight, ArrowLeft, ArrowUp, History, Search, Store, IndianRupee, ClipboardPaste, Info } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
@@ -94,8 +94,9 @@ export function BarStock() {
   const [pools, setPools] = useState({})
   // Peg sizes each bottle pours (reverse of menu_items.inventory_item_id).
   const [pours, setPours] = useState({})
+  const [menuRows, setMenuRows] = useState([])
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', stock_full: '', stock_open_ml: '', notes: '', supplier: '', invoice: '' })
-  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', case_size: '', purchase_unit: '', conversion_qty: '', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', counter_par: '', counter_auto: false, pool_priority: 'ntp', stock_pool: 'tp' }
+  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', case_size: '', purchase_unit: '', conversion_qty: '', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', sale_price: '', mrp: '', counter_par: '', counter_auto: false, pool_priority: 'ntp', stock_pool: 'tp', pegs: {}, pegCustom: '', bottle_on: true, bottle_was_on: true }
   const [form, setForm] = useState(emptyForm)
   // Operator-facing name — display_name wins, falls back to the legal name.
   const dn = (i) => (i?.display_name || '').trim() || (i?.name || '')
@@ -135,17 +136,22 @@ export function BarStock() {
       ;(Array.isArray(poolList) ? poolList : []).forEach(p => { poolMap[p.inventory_item_id] = p })
       setPools(poolMap)
       if (menuRows) {
-        // Pour map: bottle → peg ml sizes that drain it (sorted, deduped).
+        // Pour map: bottle → peg {ml, price} rows that drain it (sorted, deduped).
         const pourMap = {}
         ;(Array.isArray(menuRows) ? menuRows : []).forEach(m => {
           if (!m.inventory_item_id) return
           (pourMap[m.inventory_item_id] = pourMap[m.inventory_item_id] || { pegs: [], sealed: 0 })
-          if (m.peg_size_ml) pourMap[m.inventory_item_id].pegs.push(Number(m.peg_size_ml))
-          else pourMap[m.inventory_item_id].sealed++
+          if (m.peg_size_ml) {
+            const ml = Number(m.peg_size_ml)
+            if (!pourMap[m.inventory_item_id].pegs.some(p => p.ml === ml)) {
+              pourMap[m.inventory_item_id].pegs.push({ ml, price: Number(m.price) || 0 })
+            }
+          } else pourMap[m.inventory_item_id].sealed++
         })
-        Object.values(pourMap).forEach(p => { p.pegs = [...new Set(p.pegs)].sort((a, b) => a - b) })
+        Object.values(pourMap).forEach(p => p.pegs.sort((a, b) => a.ml - b.ml))
         setPours(pourMap)
       }
+      setMenuRows(Array.isArray(menuRows) ? menuRows : [])
       setLastUpdated(Date.now())
     } finally {
       if (showSpinner) setLoading(false)
@@ -166,6 +172,108 @@ export function BarStock() {
     }
   }, [load])
 
+  // Peg price suggestion — same model as the backend's menu:calculatePrice:
+  // proportional to the bottle's counter rate (sale_price/ml × peg), floored
+  // at cost/ml. Falls back to the item's stored commission margin only when
+  // no bottle rate exists. '' when neither applies.
+  const calcPegPrice = (f, peg) => {
+    const bml = parseInt(f.bottle_size_ml)
+    if (!(bml > 0) || !(peg > 0)) return ''
+    const cost = parseFloat(f.cost_per_unit)
+    const sp = parseFloat(f.sale_price)
+    const costFloor = cost > 0 ? (cost / bml) * peg : 0
+    if (sp > 0) return String(Math.max(Math.ceil(costFloor), Math.round((sp / bml) * peg)))
+    const comm = parseFloat(f.commission_value)
+    if (!(cost > 0) || !(comm > 0)) return ''
+    const pegCost = (cost / bml) * peg
+    return String(Math.round(f.commission_type === 'percent' ? pegCost * (1 + comm / 100) : pegCost + (comm / bml) * peg))
+  }
+  // Peg entries: { on, price, dirty, id?, wasOn?, wasPrice? }. dirty =
+  // operator typed a price → live suggestions stop overwriting that row.
+  const togglePeg = (peg) => {
+    setForm(f => {
+      const pegs = { ...(f.pegs || {}) }
+      const cur = pegs[peg]
+      if (cur === undefined) pegs[peg] = { on: true, price: calcPegPrice(f, peg), dirty: false }
+      else pegs[peg] = { ...cur, on: !cur.on }
+      return { ...f, pegs }
+    })
+  }
+  // Menu-row base name drops the size token — "Royal Stag 750ml" names its
+  // pours "Royal Stag 60ml" and the bottle row just "Royal Stag".
+  const baseNameOf = (n) => String(n || '').replace(/\(?\d+(?:\.\d+)?\s*ml\)?/gi, ' ').replace(/\s+/g, ' ').trim()
+  const ladderSizes = useMemo(() => {
+    const keys = Object.keys(form.pegs || {}).map(Number).filter(n => n > 0)
+    return [...new Set([30, 60, 90, 180, ...keys])].sort((a, b) => a - b)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.pegs])
+  // Board parity: ≤180ml renders as a peg column, >180ml as a bottle column.
+  // Same menu_rows either way — this split is display-only so the ladder
+  // reads the same left→right as the POS price board.
+  const pourSizes = useMemo(() => ladderSizes.filter(ml => ml <= 180), [ladderSizes])
+  const btlSizes = useMemo(() => ladderSizes.filter(ml => ml > 180), [ladderSizes])
+  // Re-suggest prices for sizes the operator hasn't manually priced.
+  useEffect(() => {
+    setForm(f => {
+      const pegs = { ...(f.pegs || {}) }
+      let changed = false
+      for (const [ml, e] of Object.entries(pegs)) {
+        if (!e || e.dirty) continue
+        const s = calcPegPrice(f, Number(ml))
+        if (s && e.price !== s) { pegs[ml] = { ...e, price: s }; changed = true }
+      }
+      return changed ? { ...f, pegs } : f
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.cost_per_unit, form.bottle_size_ml, form.sale_price, form.commission_type, form.commission_value])
+  // Operator typed the 60ml rate they charge → offer to fill every untyped
+  // size at the same ₹/ml. Bottle row and manually-priced sizes stay put.
+  const rate60 = parseFloat(form.pegs?.[60]?.price)
+  const canScaleFrom60 = !!(form.pegs?.[60]?.dirty && rate60 > 0)
+  const scaleLadderFrom60 = () => {
+    setForm(f => {
+      const rate = rate60 / 60 // ₹/ml implied by the operator's 60ml price
+      const pegs = { ...(f.pegs || {}) }
+      for (const [ml, e] of Object.entries(pegs)) {
+        if (Number(ml) === 60 || e.dirty) continue
+        pegs[ml] = { ...e, price: String(Math.round(rate * Number(ml))), dirty: false }
+      }
+      return { ...f, pegs }
+    })
+  }
+  // Existing menu rows for a SKU → ladder state for the edit modal.
+  const sealedRowFor = (item) => menuRows.find(m => m.inventory_item_id === item.id && !m.peg_size_ml)
+  const pegsForItem = (item) => {
+    const pegs = {}
+    menuRows.forEach(m => {
+      if (m.inventory_item_id === item.id && m.peg_size_ml) {
+        const wasOn = m.is_available !== 0
+        pegs[Number(m.peg_size_ml)] = { on: wasOn, price: String(m.price ?? ''), dirty: true, id: m.id, wasOn, wasPrice: m.price }
+      }
+    })
+    return pegs
+  }
+
+  // One sell-as ladder row — shared by the pours and bottle-serve groups.
+  const ladderRow = (ml) => {
+    const e = (form.pegs || {})[ml]
+    const on = !!e && e.on !== false
+    const sugg = calcPegPrice(form, ml)
+    const btl = ml > 180
+    return (
+      <div key={ml} className={`grid grid-cols-[28px_64px_72px_1fr_110px] items-center gap-2 px-3 py-1.5 border-b border-gray-100 ${on ? 'bg-white' : 'bg-gray-50/50'}`}>
+        <input type="checkbox" checked={on} onChange={() => togglePeg(ml)} className={`w-4 h-4 ${btl ? 'accent-amber-500' : 'accent-violet-600'}`} />
+        <span className={`text-xs font-bold ${on ? (btl ? 'text-amber-700' : 'text-violet-700') : 'text-gray-400'}`}>{ml}ml</span>
+        <span className="text-xs text-gray-400 tabular-nums">{sugg || '—'}</span>
+        <span className="text-[11px] text-gray-500 truncate">{baseNameOf(form.name) || '…'} {ml}ml{e?.id ? (e.wasOn ? '' : ' · hidden') : ' · new'}</span>
+        <input type="number" min="0" step="0.01" placeholder={sugg || '0'} disabled={!on}
+          value={e?.price ?? ''}
+          onChange={ev => setForm(f => ({ ...f, pegs: { ...(f.pegs || {}), [ml]: { ...(f.pegs?.[ml] || {}), on: true, price: ev.target.value, dirty: true } } }))}
+          className={`w-full px-2 py-1 text-xs border rounded-md outline-none disabled:bg-gray-100 disabled:text-gray-300 ${btl ? 'border-amber-200 focus:border-amber-400' : 'border-gray-200 focus:border-violet-400'}`} />
+      </div>
+    )
+  }
+
   const handleSave = async () => {
     if (!form.name.trim()) { toast.error('Brand name is required'); return }
     const data = {
@@ -177,6 +285,7 @@ export function BarStock() {
       case_size: form.case_size === '' || form.case_size == null ? null : parseInt(form.case_size) || null,
       commission_type: form.commission_type || 'fixed',
       commission_value: parseFloat(form.commission_value) || 0,
+      mrp: form.mrp,
       // Pack bridge (KitchenStock parity): stock stays in bottles; the pack
       // name + qty lets purchases/recipes say "1 Case" instead of "12 btl".
       purchase_unit: (form.purchase_unit || '').trim() || null,
@@ -188,19 +297,117 @@ export function BarStock() {
       created_by: user?.id,
       is_liquor: true 
     }
+    // Resolve the bar menu category once — both add and edit may create rows.
+    const cats = await window.api.menu.getCategories().catch(() => [])
+    const barCats = (Array.isArray(cats) ? cats : []).filter(c => c.item_type === 'bar')
+    const catName = String(form.category || '').toLowerCase()
+    const catId = (barCats.find(c => String(c.name || '').toLowerCase() === catName) || barCats[0])?.id || null
+    const baseName = baseNameOf(form.name) || form.name.trim()
+    const pegEntries = Object.entries(form.pegs || {})
+      .filter(([ml, e]) => parseInt(ml) > 0 && e && e.on !== false)
     if (editItem) {
       const r = await window.api.inventory.update(editItem.id, data)
       if (!r.success) { toast.error(r.error); return }
+      const sealedId = editItem.menu_item_id || null
+      if (sealedId) {
+        // Bottle row follows the ladder tick; price/MRP write through.
+        if (form.bottle_on !== form.bottle_was_on) {
+          await window.api.menu.toggleAvailable(sealedId)
+        }
+        if (form.bottle_on) {
+          if (form.sale_price !== '' && Number(form.sale_price) !== Number(editItem.sale_price)) {
+            await window.api.menu.setPrice(sealedId, parseFloat(form.sale_price))
+          }
+          const curMrp = editItem.mrp_price ?? editItem.mrp ?? ''
+          if (String(form.mrp) !== String(curMrp)) {
+            await window.api.menu.setTier(sealedId, 'mrp', form.mrp === '' ? null : parseFloat(form.mrp))
+          }
+        }
+      } else if (form.bottle_on) {
+        // No sealed menu row exists — create it so the bottle sells.
+        const mr = await window.api.menu.addItem({
+          category_id: catId, name: baseName,
+          price: parseFloat(form.sale_price) || 0,
+          is_available: true, inventory_item_id: editItem.id,
+        })
+        if (mr?.success && form.mrp !== '' && Number(form.mrp) > 0) {
+          await window.api.menu.setTier(mr.id, 'mrp', parseFloat(form.mrp))
+        }
+      }
+      // Peg ladder diff: new ticks create rows; existing rows follow the
+      // tick (hide instead of delete — bills reference the row) + price.
+      let pegFail = 0
+      for (const [ml, e] of Object.entries(form.pegs || {})) {
+        if (!(parseInt(ml) > 0) || !e) continue
+        // Fallback lookup — if the row exists but wasn't in form state
+        // (stale menuRows), update it instead of inserting a duplicate.
+        const existing = e.id
+          ? menuRows.find(m => m.id === e.id)
+          : menuRows.find(m => m.inventory_item_id === editItem.id && m.peg_size_ml === parseInt(ml))
+        const exId = e.id || existing?.id
+        const exOn = e.id ? e.wasOn : (existing ? existing.is_available !== 0 : false)
+        if (!exId) {
+          if (!e.on) continue
+          const pr = await window.api.menu.addItem({
+            category_id: catId, name: `${baseName} ${ml}ml`,
+            price: parseFloat(e.price) || 0,
+            is_available: true, inventory_item_id: editItem.id, peg_size_ml: parseInt(ml),
+          })
+          if (!pr?.success) pegFail++
+          continue
+        }
+        if (e.on !== exOn) await window.api.menu.toggleAvailable(exId)
+        if (e.on && e.price !== '' && Number(e.price) !== Number(existing?.price ?? e.wasPrice)) {
+          await window.api.menu.setPrice(exId, parseFloat(e.price))
+        }
+      }
       // Sell-order override lives in the edit form now — apply on change only.
       if (!hideNonTp && form.pool_priority && (pools[editItem.id]?.priority || 'ntp') !== form.pool_priority) {
         await window.api.inventory.setPoolPriority(editItem.id, form.pool_priority, user?.id)
       }
-      toast.success('Item updated')
+      toast.success(`Item updated${pegFail ? ` — ${pegFail} peg row${pegFail !== 1 ? 's' : ''} failed` : ''}`)
     } else {
       const r = await window.api.inventory.add(data)
       if (!r.success) { toast.error(r.error); return }
-      toast.success('Item added')
+      // Menu ladder: sealed bottle row (unless unticked) + one row per
+      // ticked peg — all land in Menu/POS automatically via brand grouping.
+      try {
+        let sealedOk = false, pegFail = 0
+        if (form.bottle_on !== false) {
+          const mr = await window.api.menu.addItem({
+            category_id: catId, name: baseName,
+            price: parseFloat(form.sale_price) || 0,
+            is_available: true, inventory_item_id: r.id,
+          })
+          sealedOk = !!mr?.success
+          if (sealedOk) {
+            if (form.mrp !== '' && Number(form.mrp) > 0) {
+              await window.api.menu.setTier(mr.id, 'mrp', parseFloat(form.mrp))
+            }
+          } else {
+            toast.warning(`Item added — menu link failed: ${mr?.error || 'unknown'}`)
+          }
+        }
+        for (const [ml, e] of pegEntries) {
+          const pr = await window.api.menu.addItem({
+            category_id: catId, name: `${baseName} ${ml}ml`,
+            price: parseFloat(e?.price) || 0,
+            is_available: true, inventory_item_id: r.id, peg_size_ml: parseInt(ml),
+          })
+          if (!pr?.success) pegFail++
+        }
+        const pegOk = pegEntries.length - pegFail
+        if (sealedOk || pegOk) {
+          toast.success(`Item added${sealedOk ? ' + bottle on menu' : ''}${pegOk ? ` +${pegOk} peg${pegOk !== 1 ? 's' : ''}` : ''}${sealedOk && !(parseFloat(form.sale_price) > 0) ? ' — set a price in Menu' : ''}`)
+        } else {
+          toast.success('Item added — not on menu')
+        }
+        if (pegFail) toast.warning(`${pegFail} peg row${pegFail !== 1 ? 's' : ''} failed — add in Menu`)
+      } catch (e) {
+        toast.warning(`Item added — menu link failed: ${e.message}`)
+      }
     }
+    window.dispatchEvent(new Event('menu-changed'))
     setShowAdd(false); setEditItem(null)
     setForm(emptyForm)
     load()
@@ -325,8 +532,14 @@ export function BarStock() {
       counter_auto: !!item.counter_auto,
       purchase_unit: item.purchase_unit || '',
       conversion_qty: item.conversion_qty ?? '',
+      sale_price: item.sale_price != null ? String(item.sale_price) : '',
+      mrp: (item.mrp_price ?? item.mrp) != null ? String(item.mrp_price ?? item.mrp) : '',
       pool_priority: pools[item.id]?.priority || 'ntp',
-      stock_pool: 'tp'
+      stock_pool: 'tp',
+      pegs: pegsForItem(item),
+      pegCustom: '',
+      bottle_on: sealedRowFor(item) ? sealedRowFor(item).is_available !== 0 : false,
+      bottle_was_on: sealedRowFor(item) ? sealedRowFor(item).is_available !== 0 : false,
     });
     setShowAdd(true)
   }
@@ -845,16 +1058,33 @@ export function BarStock() {
                   }`}>
                     <div className="text-[15px] font-bold text-gray-900" title={item.display_name && item.display_name !== item.name ? `Excise: ${item.name}` : undefined}>{dn(item)}</div>
                     <div className="text-[10px] font-semibold text-gray-400 mt-0.5">
-                      {item.category} · {item.bottle_size_ml}ml{item.case_size ? ` · cs ${item.case_size}` : ''}{item.scm_item_code ? ` · ${item.scm_item_code}` : ''}
+                      {item.category} · {item.bottle_size_ml}ml{item.case_size ? ` · cs ${item.case_size}` : ''}{item.scm_item_code ? ` · ${item.scm_item_code}` : ''}{(item.mrp_price ?? item.mrp) != null ? ` · MRP ₹${Number(item.mrp_price ?? item.mrp).toLocaleString('en-IN')}` : ''}
                     </div>
                     {item.purchase_unit && Number(item.conversion_qty) > 0 && (
                       <div className="text-[10px] font-bold text-gray-400 mt-0.5">1 {item.purchase_unit} = {item.conversion_qty} btl</div>
                     )}
                     {pours[item.id] && (pours[item.id].pegs.length > 0 || pours[item.id].sealed > 0) && (
                       <div className="text-[9px] font-bold text-violet-500 mt-0.5 tracking-wide">
-                        {pours[item.id].pegs.length > 0 && `Pours ${pours[item.id].pegs.join('·')}ml`}
+                        {pours[item.id].pegs.map(p => {
+                          // Real menu price wins; unpriced rows derive from the
+                          // bottle's counter rate (same ₹/ml, cost floor).
+                          let price = p.price
+                          if (!(price > 0)) {
+                            const bml = Number(item.bottle_size_ml) || 0
+                            const rate = Number(item.sale_price) || 0
+                            if (bml > 0 && rate > 0) {
+                              const costFloor = Number(item.cost_per_unit) > 0 ? (item.cost_per_unit / bml) * p.ml : 0
+                              price = Math.max(Math.ceil(costFloor), Math.round((rate / bml) * p.ml))
+                            }
+                          }
+                          return (
+                            <span key={p.ml} className="mr-1.5" title={p.price > 0 ? 'menu price' : 'derived from bottle rate — unpriced on menu'}>
+                              {p.ml}ml{price > 0 ? ` ₹${price}` : ''}{p.price > 0 ? '' : (price > 0 ? '~' : '')}
+                            </span>
+                          )
+                        })}
                         {pours[item.id].pegs.length > 0 && pours[item.id].sealed > 0 && ' + '}
-                        {pours[item.id].sealed > 0 && 'sealed bottle'}
+                        {pours[item.id].sealed > 0 && `sealed bottle${item.sale_price > 0 ? ` ₹${Number(item.sale_price).toLocaleString('en-IN')}` : ''}`}
                       </div>
                     )}
                   </td>
@@ -1082,57 +1312,81 @@ export function BarStock() {
               <span className="text-xs font-semibold text-gray-600">Auto-replenish counter to par on sales{!(Number(form.counter_par) > 0) ? ' — set a par first' : ''}</span>
             </label>
           </div>
-          <div className="col-span-2 -mb-2 mt-1 text-[11px] font-extrabold text-gray-400 uppercase tracking-wider border-b border-gray-100 pb-1">Pricing</div>
-          <Input label="Cost Price per Bottle (₹)" type="number" min="0" step="0.01" placeholder="0.00" value={form.cost_per_unit} onChange={e => setForm(f=>({...f,cost_per_unit:e.target.value}))} />
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1.5">Commission Type</label>
-            <div className="flex gap-2">
-              <button 
-                onClick={() => setForm(f=>({...f,commission_type:'fixed'}))} 
-                className={`flex-1 px-3 py-2 text-xs font-semibold rounded-lg border transition-all ${form.commission_type === 'fixed' ? 'bg-indigo-500 text-white border-indigo-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
-              >
-                Fixed ₹
-              </button>
-              <button 
-                onClick={() => setForm(f=>({...f,commission_type:'percent'}))} 
-                className={`flex-1 px-3 py-2 text-xs font-semibold rounded-lg border transition-all ${form.commission_type === 'percent' ? 'bg-indigo-500 text-white border-indigo-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
-              >
-                Percentage %
+          <div className="col-span-2 -mb-2 mt-1 text-[11px] font-extrabold text-gray-400 uppercase tracking-wider border-b border-gray-100 pb-1">Pricing — what you pay vs what you charge</div>
+          <Input label="Purchase Cost / Bottle (₹) — what you pay" type="number" min="0" step="0.01" placeholder="0.00" value={form.cost_per_unit} onChange={e => setForm(f=>({...f,cost_per_unit:e.target.value}))} />
+          <Input label="Wholesale / MRP Rate (₹) — permit-holder bills" type="number" min="0" step="0.01" placeholder="0.00" value={form.mrp} onChange={e => setForm(f=>({...f,mrp:e.target.value}))} />
+          <div className="col-span-2 flex items-center gap-3 -my-1 px-1">
+            {parseFloat(form.cost_per_unit) > 0 && parseInt(form.bottle_size_ml) > 0 && (
+              <span className="text-[11px] font-bold text-gray-500">
+                ₹{(parseFloat(form.cost_per_unit) / parseInt(form.bottle_size_ml)).toFixed(2)}/ml
+                {parseFloat(form.sale_price) > 0 && ` · bottle margin ₹${Math.round(parseFloat(form.sale_price) - parseFloat(form.cost_per_unit))} (${Math.round((parseFloat(form.sale_price) - parseFloat(form.cost_per_unit)) / parseFloat(form.sale_price) * 100)}%)`}
+              </span>
+            )}
+            <span className="text-[10px] text-gray-400 ml-auto">Ticked sizes become POS chips — ≤180 pour, &gt;180 bottle</span>
+          </div>
+          {/* Commission type/value stay on the item silently — they feed the
+              legacy price-suggestion fallback when no bottle rate is set and
+              the liquor margin report — but are no longer editable here.
+              One price model: bottle rate → pours at the same ₹/ml. */}
+          {/* Sell-as ladder — one row per sellable size. Ticked = a menu row
+              exists/created; price editable, suggested col recomputes from
+              the bottle rate (same ₹/ml) until the operator types their own. */}
+          <div className="col-span-2">
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-semibold text-gray-700">Sell as — menu rows for this bottle</label>
+              {canScaleFrom60 && (
+                <button type="button" onClick={scaleLadderFrom60}
+                  className="text-[10px] font-bold text-violet-600 hover:text-violet-800 underline underline-offset-2">
+                  Scale other sizes like 60ml (₹{Math.round(rate60)})
+                </button>
+              )}
+            </div>
+            <div className="rounded-xl border border-gray-200 overflow-hidden">
+              <div className="grid grid-cols-[28px_64px_72px_1fr_110px] items-center gap-2 px-3 py-1.5 bg-gray-50 border-b border-gray-200 text-[9px] font-black uppercase tracking-wider text-gray-400">
+                <span>Sell</span><span>Size</span><span>Sugg ₹</span><span>Menu row</span><span>Price ₹</span>
+              </div>
+              {/* Same split the POS board uses: ≤180 = pour column, >180 = bottle column */}
+              <div className="px-3 py-1 bg-violet-50/70 border-b border-gray-100 text-[9px] font-black uppercase tracking-wider text-violet-500">Pours — peg columns</div>
+              {pourSizes.map(ladderRow)}
+              <div className="px-3 py-1 bg-amber-50/70 border-b border-gray-100 text-[9px] font-black uppercase tracking-wider text-amber-600">Bottles — bottle columns</div>
+              {/* Bottle serve rows + the sealed row at its ascending ml spot */}
+              {(() => {
+                const bml = parseInt(form.bottle_size_ml) || 0
+                const before = bml ? btlSizes.filter(s => s < bml) : btlSizes
+                const after = bml ? btlSizes.filter(s => s >= bml) : []
+                return (<>
+                  {before.map(ladderRow)}
+                  {/* Full-bottle row — the sealed menu item, bound to sale_price */}
+                  <div className={`grid grid-cols-[28px_64px_72px_1fr_110px] items-center gap-2 px-3 py-1.5 ${form.bottle_on ? 'bg-white' : 'bg-gray-50/50'}`}>
+                    <input type="checkbox" checked={form.bottle_on !== false} onChange={e => setForm(f => ({ ...f, bottle_on: e.target.checked }))}
+                      className="w-4 h-4 accent-amber-500" title={editItem ? 'Untick = hide bottle from menu' : 'Untick = stock only, no bottle on menu'} />
+                    <span className={`text-xs font-bold ${form.bottle_on ? 'text-amber-700' : 'text-gray-400'}`}>{parseInt(form.bottle_size_ml) || '—'}ml</span>
+                    <span className="text-xs text-gray-400">btl</span>
+                    <span className="text-[11px] text-gray-500 truncate">{baseNameOf(form.name) || '…'} {editItem && !editItem.menu_item_id ? '· new' : ''}</span>
+                    <input type="number" min="0" step="0.01" placeholder="0" disabled={form.bottle_on === false}
+                      value={form.sale_price}
+                      onChange={ev => setForm(f => ({ ...f, sale_price: ev.target.value }))}
+                      className="w-full px-2 py-1 text-xs border border-amber-200 rounded-md outline-none focus:border-amber-400 disabled:bg-gray-100 disabled:text-gray-300" />
+                  </div>
+                  {after.map(ladderRow)}
+                </>)
+              })()}
+            </div>
+            <div className="flex items-center gap-2 mt-1.5">
+              <input type="number" min="1" step="1" placeholder="+ ml"
+                value={form.pegCustom || ''}
+                onChange={e => setForm(f => ({ ...f, pegCustom: e.target.value }))}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') { e.preventDefault(); togglePeg(Number(form.pegCustom)); setForm(f => ({ ...f, pegCustom: '' })) }
+                }}
+                className="w-20 px-2 py-1 text-xs border border-gray-200 rounded-md outline-none focus:border-violet-400" />
+              <button type="button"
+                onClick={() => { if (Number(form.pegCustom) > 0) { togglePeg(Number(form.pegCustom)); setForm(f => ({ ...f, pegCustom: '' })) } }}
+                className="text-[10px] font-bold text-violet-600 hover:text-violet-800 underline underline-offset-2">
+                Add size
               </button>
             </div>
           </div>
-          <Input 
-            label={form.commission_type === 'fixed' ? 'Commission per Bottle (₹)' : 'Commission (%)'} 
-            type="number" 
-            min="0" 
-            step="0.01" 
-            placeholder="0.00" 
-            value={form.commission_value} 
-            onChange={e => setForm(f=>({...f,commission_value:e.target.value}))} 
-          />
-          {form.cost_per_unit && form.bottle_size_ml && form.commission_value && (
-            <div className="bg-purple-50 border border-purple-200 rounded-xl p-3">
-              <div className="text-xs font-semibold text-purple-700 mb-2">Preview selling prices:</div>
-              {[30, 60, 90, 180].map(peg => {
-                const costPerMl = parseFloat(form.cost_per_unit) / parseInt(form.bottle_size_ml)
-                const pegCost = costPerMl * peg
-                let sellingPrice
-                if (form.commission_type === 'percent') {
-                  sellingPrice = pegCost * (1 + parseFloat(form.commission_value) / 100)
-                } else {
-                  const commissionPerMl = parseFloat(form.commission_value) / parseInt(form.bottle_size_ml)
-                  const pegCommission = commissionPerMl * peg
-                  sellingPrice = pegCost + pegCommission
-                }
-                return (
-                  <div key={peg} className="flex justify-between text-xs py-1">
-                    <span className="text-purple-600">{peg}ml:</span>
-                    <span className="font-bold text-purple-900">₹{Math.round(sellingPrice)}</span>
-                  </div>
-                )
-              })}
-            </div>
-          )}
           <div className="col-span-2 -mb-2 mt-1 text-[11px] font-extrabold text-gray-400 uppercase tracking-wider border-b border-gray-100 pb-1">Excise</div>
           <Select label="Excise Class (FLR-4)" value={form.excise_class || ''} onChange={e => setForm(f=>({...f,excise_class:e.target.value}))}>
             <option value="">— Select (auto-fills from category) —</option>

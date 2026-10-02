@@ -176,6 +176,14 @@ export function MenuItems() {
 
   useEffect(() => { load() }, [load])
 
+  // Bar Stock add/edit dispatches 'menu-changed' — new peg/bottle rows
+  // created there appear here without a remount.
+  useEffect(() => {
+    const onMenuChanged = () => load()
+    window.addEventListener('menu-changed', onMenuChanged)
+    return () => window.removeEventListener('menu-changed', onMenuChanged)
+  }, [load])
+
   // Stock lists for the link dropdown — split exactly like the Bar Stock
   // and Kitchen Stock screens split inventory.
   const barInv = inventoryItems.filter(i => i.is_liquor)

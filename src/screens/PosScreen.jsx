@@ -590,6 +590,14 @@ export function PosScreen() {
     return () => window.removeEventListener('focus', handleFocus)
   }, [loadMenuData])
 
+  // Instant refresh when any screen writes menu data (Bar Stock sell-as
+  // ladder, Menu Items editor) — dispatched as 'menu-changed'.
+  useEffect(() => {
+    const refresh = () => loadMenuData()
+    window.addEventListener('menu-changed', refresh)
+    return () => window.removeEventListener('menu-changed', refresh)
+  }, [loadMenuData])
+
   // Real-time sync every 15 seconds
   useEffect(() => {
     const sync = async () => {
