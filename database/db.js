@@ -70,16 +70,91 @@ function reconcileOrderAndTableState() {
   }
 }
 
-function getDbPath() {
-  const fs = require('fs')
-  const userDataPath = path.join(
-    app.getPath('appData'),
-    'samindra'
-  )
-  if (!fs.existsSync(userDataPath)) {
-    fs.mkdirSync(userDataPath, { recursive: true })
+// ---- Multi-client database layout --------------------------------------
+// Each client owns a folder: <userData>/clients/<key>/samindra.db. The marker
+// file <userData>/client.json {"active":"<key>"} picks which client this
+// install runs. Client DBs are NEVER swapped into a shared file — the old
+// single samindra.db could silently load the wrong client's data. Backups,
+// being relative to the db dir, automatically stay per-client.
+function getUserDataDir() {
+  const p = path.join(app.getPath('appData'), 'samindra')
+  if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true })
+  return p
+}
+function getClientsRoot() {
+  const p = path.join(getUserDataDir(), 'clients')
+  if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true })
+  return p
+}
+function getClientFile() {
+  return path.join(getUserDataDir(), 'client.json')
+}
+function getActiveClientKey() {
+  try {
+    const j = JSON.parse(fs.readFileSync(getClientFile(), 'utf8'))
+    if (j && typeof j.active === 'string' && j.active) return j.active
+  } catch (_) {}
+  return null
+}
+function setActiveClientKey(key) {
+  fs.writeFileSync(getClientFile(), JSON.stringify({ active: key }), 'utf8')
+}
+// [{key, name, dbPath}] — name = settings.restaurant_name read cheaply out of
+// each client DB (SQL is initialized by initDb before any IPC can call this).
+function listClients() {
+  const root = getClientsRoot()
+  const out = []
+  for (const ent of fs.readdirSync(root, { withFileTypes: true })) {
+    if (!ent.isDirectory()) continue
+    const dbPath = path.join(root, ent.name, 'samindra.db')
+    if (!fs.existsSync(dbPath)) continue
+    let name = null
+    try {
+      if (SQL) {
+        const tmp = new SQL.Database(fs.readFileSync(dbPath))
+        const st = tmp.prepare("SELECT value FROM settings WHERE key='restaurant_name'")
+        if (st.step()) name = st.getAsObject().value
+        st.free(); tmp.close()
+      }
+    } catch (_) {}
+    out.push({ key: ent.name, name: name || ent.name, dbPath })
   }
-  return path.join(userDataPath, 'samindra.db')
+  return out
+}
+// One-time move for pre-client installs: the single <userData>/samindra.db
+// becomes clients/<restaurant-slug>/samindra.db, its backups follow, and it
+// stays the active client. Skipped once client.json exists.
+function migrateLegacyDbIfNeeded() {
+  const legacy = path.join(getUserDataDir(), 'samindra.db')
+  if (!fs.existsSync(legacy)) return
+  if (fs.existsSync(getClientFile())) return
+  let slug = 'default'
+  try {
+    const tmp = new SQL.Database(fs.readFileSync(legacy))
+    const st = tmp.prepare("SELECT value FROM settings WHERE key='restaurant_name'")
+    if (st.step()) {
+      slug = String(st.getAsObject().value || '')
+        .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'default'
+    }
+    st.free(); tmp.close()
+  } catch (_) {}
+  const dir = path.join(getClientsRoot(), slug)
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
+  fs.renameSync(legacy, path.join(dir, 'samindra.db'))
+  const bak = path.join(getUserDataDir(), 'backups')
+  const bakTarget = path.join(dir, 'backups')
+  if (fs.existsSync(bak) && !fs.existsSync(bakTarget)) {
+    try { fs.renameSync(bak, bakTarget) } catch (_) {}
+  }
+  setActiveClientKey(slug)
+  console.log('DB: migrated legacy samindra.db into client folder:', slug)
+}
+
+function getDbPath() {
+  const key = getActiveClientKey() || 'default'
+  const dir = path.join(getClientsRoot(), key)
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
+  return path.join(dir, 'samindra.db')
 }
 
 function getDatabasePath() {
@@ -1062,6 +1137,35 @@ function runMigrations(db, preUpgradeBackupPath = null) {
           db.run(`ALTER TABLE bills ADD COLUMN table_label TEXT NULL`)
         }
       }
+    },
+    {
+      version: 42,
+      description: 'menu_item_prices — per-menu-item price tiers (mrp etc.); idempotent — client DBs may already carry the table from the prince-bar lineage',
+      up: (db) => {
+        db.run(`
+          CREATE TABLE IF NOT EXISTS menu_item_prices (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            menu_item_id INTEGER NOT NULL REFERENCES menu_items(id) ON DELETE CASCADE,
+            tier TEXT NOT NULL,
+            price REAL NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+            UNIQUE(menu_item_id, tier)
+          )
+        `)
+        db.run('CREATE INDEX IF NOT EXISTS idx_menu_item_prices_item ON menu_item_prices(menu_item_id)')
+      }
+    },
+    {
+      version: 43,
+      description: 'reconcile order_items/bill_items.price_overridden — version stamps cannot be trusted across client lineages; re-check the actual columns',
+      up: (db) => {
+        if (!hasColumn(db, 'order_items', 'price_overridden')) {
+          db.run('ALTER TABLE order_items ADD COLUMN price_overridden INTEGER NOT NULL DEFAULT 0')
+        }
+        if (!hasColumn(db, 'bill_items', 'price_overridden')) {
+          db.run('ALTER TABLE bill_items ADD COLUMN price_overridden INTEGER NOT NULL DEFAULT 0')
+        }
+      }
     }
   ]
 
@@ -1229,7 +1333,6 @@ function runAutoSeed() {
 }
 
 async function initDb() {
-  const dbPath = getDbPath();
   const os = require('os');
   const logPath = path.join(os.homedir(), 'samindra-debug.log');
   const log = (msg) => {
@@ -1242,9 +1345,9 @@ async function initDb() {
     }
     console.log(msg);
   };
-  
-  console.log('DB: initDb started, dbPath: ' + dbPath);
-  
+
+  console.log('DB: initDb started');
+
   // Initialize sql.js with WASM file location
   const sqlJsWasmPath = app.isPackaged
     ? path.join(
@@ -1262,7 +1365,13 @@ async function initDb() {
     locateFile: file => path.join(sqlJsWasmPath, file)
   });
   console.log('DB: initSqlJs completed successfully');
-  
+
+  // Legacy single-file install? Move it into clients/<restaurant>/ first,
+  // then resolve the active client's db path.
+  migrateLegacyDbIfNeeded();
+  const dbPath = getDbPath();
+  console.log('DB: active client dbPath: ' + dbPath);
+
   // Load existing database or create new one
   let dbBuffer;
   let validationFailed = false;
@@ -1997,4 +2106,5 @@ module.exports = { initDb, getDb, closeDb,
 reloadDb, getDbFilePath, saveDb, getDbPath, isValidSQLiteDatabase,      
 preserveCorruptedDatabase, getFreeDiskSpace, rotateBackups,
 cleanupTempFiles, cleanupOldRestoreBackups, discoverBackups,
-restoreFromBackup, resetDatabase, runMigrations, createBackupMetadata };
+restoreFromBackup, resetDatabase, runMigrations, createBackupMetadata,
+listClients, getActiveClientKey, setActiveClientKey };

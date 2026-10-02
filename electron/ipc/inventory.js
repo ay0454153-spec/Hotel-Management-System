@@ -47,19 +47,27 @@ function seedOpeningPour(db, itemId, createdBy) {
 function registerInventoryHandlers() {
   ipcMain.handle('inventory:getAll', (_, filter) => {
     const db = getDb();
-    let query = 'SELECT * FROM inventory_items';
+    // sale_price = price of the linked whole-unit menu item (peg_size_ml IS NULL);
+    // mrp_price = its 'mrp' tier in menu_item_prices (source of truth for
+    // wholesale pricing; inventory_items.mrp is the mirrored copy).
+    let query = `SELECT ii.*,
+      (SELECT m.id FROM menu_items m WHERE m.inventory_item_id = ii.id AND m.peg_size_ml IS NULL LIMIT 1) as menu_item_id,
+      (SELECT m.price FROM menu_items m WHERE m.inventory_item_id = ii.id AND m.peg_size_ml IS NULL LIMIT 1) as sale_price,
+      (SELECT p.price FROM menu_item_prices p JOIN menu_items m ON p.menu_item_id = m.id
+        WHERE m.inventory_item_id = ii.id AND m.peg_size_ml IS NULL AND p.tier = 'mrp' LIMIT 1) as mrp_price
+      FROM inventory_items ii`;
     const params = [];
     if (filter === 'low') {
-      query += ' WHERE current_stock <= min_stock_level';
+      query += ' WHERE ii.current_stock <= ii.min_stock_level';
     } else if (filter === 'liquor') {
-      query += ' WHERE is_liquor=1';
+      query += ' WHERE ii.is_liquor=1';
     } else if (filter === 'kitchen') {
-      query += ' WHERE is_liquor=0';
+      query += ' WHERE ii.is_liquor=0';
     } else if (filter) {
-      query += ' WHERE category=?';
+      query += ' WHERE ii.category=?';
       params.push(filter);
     }
-    query += ' ORDER BY name';
+    query += ' ORDER BY ii.name';
     const stmt = db.prepare(query);
     stmt.bind(params);
     const items = [];
@@ -72,19 +80,20 @@ function registerInventoryHandlers() {
 
   ipcMain.handle('inventory:add', (_, data) => {
     const db = getDb();
-    const { name, category, current_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, store_stock, counter_stock, excise_class, origin, scm_item_code, counter_par, counter_auto, display_name, case_size, purchase_unit, consumption_unit, conversion_qty } = data;
+    const { name, category, current_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, store_stock, counter_stock, excise_class, origin, scm_item_code, mrp, counter_par, counter_auto, display_name, case_size, purchase_unit, consumption_unit, conversion_qty } = data;
     try {
       const finalStoreStock = store_stock || current_stock || 0;
       const finalCounterStock = counter_stock || 0;
       const finalCurrentStock = finalStoreStock + finalCounterStock;
       
       const stmt = db.prepare(`
-        INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, excise_class, origin, scm_item_code, counter_par, counter_auto, display_name, case_size, purchase_unit, consumption_unit, conversion_qty)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, excise_class, origin, scm_item_code, mrp, counter_par, counter_auto, display_name, case_size, purchase_unit, consumption_unit, conversion_qty)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       stmt.run([name, category || 'General', finalCurrentStock, finalStoreStock, finalCounterStock, unit || 'units', min_stock_level || 0,
              cost_per_unit || 0, is_liquor ? 1 : 0, bottle_size_ml || 750, commission_type || 'fixed', commission_value || 0,
              excise_class || null, origin || null, scm_item_code || null,
+             (mrp !== undefined && mrp !== '' && mrp !== null) ? Number(mrp) : null,
              counter_par === '' || counter_par == null ? null : Number(counter_par),
              counter_auto ? 1 : 0, (display_name || '').trim() || null,
              case_size === '' || case_size == null ? null : Number(case_size),
@@ -184,7 +193,7 @@ function registerInventoryHandlers() {
       const stmt = db.prepare(`
         UPDATE inventory_items SET name=?, category=?, unit=?, min_stock_level=?,
           cost_per_unit=?, is_liquor=?, bottle_size_ml=?, commission_type=?, commission_value=?,
-          excise_class=?, origin=?, scm_item_code=?, counter_par=?, counter_auto=?,
+          excise_class=?, origin=?, scm_item_code=?, mrp=?, counter_par=?, counter_auto=?,
           display_name=?, case_size=?, purchase_unit=?, consumption_unit=?, conversion_qty=?,
           store_stock=?, counter_stock=?, current_stock=?, updated_at=datetime('now','localtime')
         WHERE id=?
@@ -193,6 +202,7 @@ function registerInventoryHandlers() {
              data.cost_per_unit || 0, data.is_liquor ? 1 : 0, data.bottle_size_ml || 750,
              data.commission_type || 'fixed', data.commission_value || 0,
              data.excise_class || null, data.origin || null, data.scm_item_code || null,
+             (data.mrp !== undefined && data.mrp !== '' && data.mrp !== null) ? Number(data.mrp) : null,
              counterPar, counterAuto, displayName,
              packVals.case_size, packVals.purchase_unit, packVals.consumption_unit, packVals.conversion_qty,
              storeStock || 0, counterStock || 0, finalCurrentStock, id]);
