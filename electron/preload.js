@@ -166,7 +166,9 @@ contextBridge.exposeInMainWorld('api', {
     get: (key) => ipcRenderer.invoke('settings:get', key),
     set: (key, value) => ipcRenderer.invoke('settings:set', key, value),
     setMany: (pairs) => ipcRenderer.invoke('settings:setMany', pairs),
+    verifyPin: (pin) => ipcRenderer.invoke('settings:verifyPin', { pin }),
     setNonTpHidden: (pin) => ipcRenderer.invoke('settings:setNonTpHidden', { pin }),
+    setAltLedgerVisible: (pin) => ipcRenderer.invoke('settings:setAltLedgerVisible', { pin }),
     exportDatabase: () => ipcRenderer.invoke('backup:exportToFolder'),
     importDatabase: () => ipcRenderer.invoke('backup:restore'),
   },
@@ -297,6 +299,10 @@ contextBridge.exposeInMainWorld('api', {
     getStatus: () => ipcRenderer.invoke('license:getStatus'),
     activate: (key) => ipcRenderer.invoke('license:activate', key),
     getMachineId: () => ipcRenderer.invoke('license:getMachineId'),
+  },
+
+  ledger: {
+    altSummary: () => ipcRenderer.invoke('ledger:altSummary'),
   },
 
   registry: {

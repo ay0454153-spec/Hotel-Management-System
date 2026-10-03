@@ -9,6 +9,7 @@ const { ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { getDb, saveDb, getDbFilePath } = require('../../database/db');
+const { visClause } = require('../utils/ledger');
 
 // Server-side PIN attempt throttle — renderer lockout is cosmetic only.
 const pinAttempts = new Map();
@@ -95,8 +96,8 @@ function registerMaintenanceHandlers() {
     return {
       scopes,
       warnings: {
-        openOrders: one(db, "SELECT COUNT(*) c FROM orders WHERE status='open'")?.c ?? 0,
-        unpaidBills: one(db, 'SELECT COUNT(*) c FROM bills WHERE paid_at IS NULL AND is_voided=0')?.c ?? 0,
+        openOrders: one(db, `SELECT COUNT(*) c FROM orders WHERE status='open' ${visClause(db, 'orders')}`)?.c ?? 0,
+        unpaidBills: one(db, `SELECT COUNT(*) c FROM bills WHERE paid_at IS NULL AND is_voided=0 ${visClause(db, 'bills')}`)?.c ?? 0,
         openShifts: one(db, 'SELECT COUNT(*) c FROM shifts WHERE closing_time IS NULL')?.c ?? 0,
       },
     };

@@ -3,6 +3,7 @@ const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { printTicket, resolveTableLabel } = require('../utils/ticketPrint');
 const { liveTableLabelSql } = require('../utils/tableLabel');
+const { visCond } = require('../utils/ledger');
 
 function registerBarHandlers() {
   ipcMain.handle('bar:create', async (_, data) => {
@@ -109,6 +110,10 @@ function registerBarHandlers() {
     const params = [];
     const conditions = [];
 
+    // Alt-register tickets never surface while the register is hidden.
+    const barCond = visCond(db, 'orders', 'o');
+    if (barCond !== '1=1') conditions.push(barCond);
+
     const isHistoryDate = dateFilter &&
       dateFilter !== 'today' &&
       dateFilter !== 'all';
@@ -175,7 +180,8 @@ function registerBarHandlers() {
   ipcMain.handle('bar:reprint', async (_, barId) => {
     const db = getDb();
     try {
-      const tStmt = db.prepare('SELECT bo.*, o.order_type FROM bar_orders bo LEFT JOIN orders o ON bo.order_id = o.id WHERE bo.id=?');
+      const barReprintCond = visCond(db, 'orders', 'o');
+      const tStmt = db.prepare(`SELECT bo.*, o.order_type FROM bar_orders bo LEFT JOIN orders o ON bo.order_id = o.id WHERE bo.id=? ${barReprintCond === '1=1' ? '' : 'AND ' + barReprintCond}`);
       tStmt.bind([barId]);
       tStmt.step();
       const ticket = tStmt.getAsObject();
@@ -201,7 +207,8 @@ function registerBarHandlers() {
 
   ipcMain.handle('bar:getPendingCount', () => {
     const db = getDb();
-    const stmt = db.prepare("SELECT COUNT(*) as count FROM bar_orders WHERE status IN ('new','preparing')");
+    const barCountCond = visCond(db, 'orders', 'o');
+    const stmt = db.prepare(`SELECT COUNT(*) as count FROM bar_orders bo LEFT JOIN orders o ON bo.order_id = o.id WHERE bo.status IN ('new','preparing') ${barCountCond === '1=1' ? '' : 'AND ' + barCountCond}`);
     stmt.step();
     const r = stmt.getAsObject();
     stmt.free();

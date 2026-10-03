@@ -74,6 +74,13 @@ class BillingTransactionService extends BaseService {
     return row?.value || 'BILL';
   }
 
+  // Parallel series for the alt ledger — own bill_sequences row, so the
+  // main series never shows gaps.
+  _getAltPrefix() {
+    const row = this._one("SELECT value FROM settings WHERE key='ledger_alt_prefix'");
+    return row?.value || 'C';
+  }
+
   // Merged member tables mirror the host. When the host frees, the group
   // dissolves so members free with it. No-op when merged_into is absent.
   _syncMergedMembers(hostTableId, hostStatus) {
@@ -176,12 +183,24 @@ class BillingTransactionService extends BaseService {
       this.idempotency.ensureTable();
       this.idempotency.assertUnique(key, 'bill');
 
+      // Alt ledger — table-driven: bills on ledger=1 tables go to the
+      // segregated register (own bill series, hidden reads, exempt-pool
+      // stock attribution). Guarded for pre-48 schemas.
+      let tableLedger = 0;
       if (tableId) {
         const table = this._one('SELECT id FROM tables WHERE id = ?', [tableId]);
         if (!table) throw entityNotFound('Table', tableId);
+        try {
+          if (this._hasColumn('tables', 'ledger')) {
+            tableLedger = Number(this._one('SELECT ledger FROM tables WHERE id = ?', [tableId])?.ledger) || 0;
+          }
+        } catch (_) { /* ledger column absent */ }
       }
 
       const finalOrderId = this._findOrCreateOrder({ orderId, tableId, userId });
+      if (tableLedger === 1) {
+        try { this._exec('UPDATE orders SET ledger = 1 WHERE id = ?', [finalOrderId]); } catch (_) {}
+      }
       const orderItemIds = this._replaceOrderItems(finalOrderId, items);
 
       const order = this.orderService.getOrder(finalOrderId);
@@ -196,6 +215,11 @@ class BillingTransactionService extends BaseService {
       // all agree. Liquor is charged the configured liquor rate — it is NOT
       // treated as food GST.
       const enriched = this._enrichBillItems(items);
+      // Alt tables are liquor-only — the menu filter is the first line;
+      // this is the authoritative one.
+      if (tableLedger === 1 && enriched.some(i => !i.is_liquor)) {
+        throw new CommercialDomainError('ALT_LIQUOR_ONLY', 'This table serves liquor items only');
+      }
       const lineSum = (list) => list.reduce((s, i) => s + (Number(i.unit_price) || 0) * (Number(i.quantity) || 0), 0);
       const subtotal = lineSum(enriched);
       const foodSubtotal = lineSum(enriched.filter(i => !i.is_liquor));
@@ -217,7 +241,9 @@ class BillingTransactionService extends BaseService {
       // charge is stored separately in liquor_excise_amount.
       const grandTotal = (subtotal - discountAmount) + tax.total;
 
-      const billNumber = this.billService.allocateNextBillNumber(this._getBillPrefix());
+      const billNumber = this.billService.allocateNextBillNumber(
+        tableLedger === 1 ? this._getAltPrefix() : this._getBillPrefix()
+      );
       const bill = this.billService.createBill({
         orderId: finalOrderId,
         billNumber,
@@ -239,6 +265,10 @@ class BillingTransactionService extends BaseService {
         khataStatus: paymentMethod === 'khata' ? 'pending' : null,
         createdBy
       });
+
+      if (tableLedger === 1) {
+        try { this._exec('UPDATE bills SET ledger = 1 WHERE id = ?', [bill.billId]); } catch (_) {}
+      }
 
       // Merged-table group: snapshot "G5 + G6" so history keeps it after the
       // group dissolves on payment. Single tables leave table_label NULL.
@@ -320,7 +350,11 @@ class BillingTransactionService extends BaseService {
         throw invalidStateTransition(order.status, 'billed');
       }
 
-      const billNumber = this.billService.allocateNextBillNumber(this._getBillPrefix());
+      let orderLedger = 0;
+      try { orderLedger = Number(order.ledger) || 0; } catch (_) {}
+      const billNumber = this.billService.allocateNextBillNumber(
+        orderLedger === 1 ? this._getAltPrefix() : this._getBillPrefix()
+      );
       const grandTotal = billItems.reduce((sum, i) => sum + (Number(i.lineTotal) || 0), 0);
 
       const bill = this.billService.createBill({
@@ -328,6 +362,9 @@ class BillingTransactionService extends BaseService {
         billNumber,
         grandTotal
       });
+      if (orderLedger === 1) {
+        try { this._exec('UPDATE bills SET ledger = 1 WHERE id = ?', [bill.billId]); } catch (_) {}
+      }
 
       for (const item of billItems) {
         if (!Number.isFinite(item.quantity) || item.quantity <= 0) {

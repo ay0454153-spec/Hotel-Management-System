@@ -2,6 +2,7 @@
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { openingPourCorrection, getStockPools } = require('../../services/excise/ExciseReportService');
+const { altVisible, ALT_REASON } = require('../utils/ledger');
 
 // Owner-only visibility mode (settings.hide_non_tp). Read-only presentation
 // filter — never mutates data, never affects excise math.
@@ -15,7 +16,7 @@ function nonTpHidden(db) {
   } catch (_) { return false; }
 }
 // Movement reasons that would reveal pool/TP mechanics in the history log.
-const NTP_REASON_REDACT = new Set(['pool_tp_first', 'pool_ntp_first', 'clear_tp']);
+const NTP_REASON_REDACT = new Set(['pool_tp_first', 'pool_ntp_first', 'clear_tp', ALT_REASON]);
 
 function one(db, sql, params = []) {
   const stmt = db.prepare(sql);
@@ -245,6 +246,31 @@ function registerInventoryHandlers() {
         `);
         updateStmt.run([quantity, quantity, inventory_item_id]);
         updateStmt.free();
+
+        // Quick TP add carries an optional TP number — give it a minimal
+        // confirmed purchase record so it appears in Purchase History and
+        // the TP reference is on file. Stock was already posted above; the
+        // purchase row is a receipt record only, never re-posted.
+        if (data.tp_no && reason === 'manual_tp_in') {
+          try {
+            const it = db.prepare('SELECT name, unit FROM inventory_items WHERE id = ?');
+            it.bind([inventory_item_id]); it.step();
+            const itRow = it.getAsObject(); it.free();
+            const p = db.prepare(`
+              INSERT INTO purchases (supplier_id, invoice_number, tp_number, invoice_date, status, notes, created_by)
+              VALUES (NULL, '', ?, date('now','localtime'), 'confirmed', 'Quick stock add — Bar Stock', ?)
+            `);
+            p.run([String(data.tp_no).trim(), created_by]); p.free();
+            const lid = db.prepare('SELECT last_insert_rowid() AS id'); lid.step();
+            const pid = lid.getAsObject().id; lid.free();
+            const pi = db.prepare(`
+              INSERT INTO purchase_items (purchase_id, inventory_item_id, item_name, quantity, unit, rate, total_amount, tp_no)
+              VALUES (?, ?, ?, ?, ?, 0, 0, ?)
+            `);
+            pi.run([pid, inventory_item_id, itRow.name || '', quantity, itRow.unit || 'btl', String(data.tp_no).trim()]);
+            pi.free();
+          } catch (pe) { console.error('quick-add purchase record failed:', pe.message); }
+        }
       } else if (movement_type === 'out') {
         const itemStmt = db.prepare(
           'SELECT counter_stock, store_stock FROM inventory_items WHERE id = ?'
@@ -461,11 +487,16 @@ function registerInventoryHandlers() {
       LIMIT ?
     `);
     stmt.bind([itemId, limit || 50]);
-    const movements = [];
+    let movements = [];
     while (stmt.step()) {
       movements.push(stmt.getAsObject());
     }
     stmt.free();
+    // Alt register hidden: its sale movements vanish from the log entirely.
+    // (Filtered post-query — a subquery join on bills keeps it simple.)
+    if (!altVisible(db)) {
+      movements = movements.filter(m => String(m.reason || '').toLowerCase() !== ALT_REASON);
+    }
     // Hidden mode: pool-priority markers read as ordinary adjustments.
     if (nonTpHidden(db)) {
       for (const m of movements) {
@@ -723,9 +754,9 @@ function registerInventoryHandlers() {
   ipcMain.handle('inventory:getStockPools', () => {
     const db = getDb();
     try {
-      // Hidden mode: no TP/NTP split is exposed; the Bar Stock screen
-      // renders plain totals when this returns empty.
-      if (nonTpHidden(db)) return [];
+      // Pools are returned even in hidden mode — BarStock needs the NTP
+      // quantity to subtract it from displayed totals. The hide flag stays
+      // a renderer-side presentation gate, not a data boundary.
       return getStockPools(db);
     } catch (e) {
       console.error('inventory:getStockPools error:', e.message);

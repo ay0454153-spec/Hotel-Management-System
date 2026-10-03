@@ -1,6 +1,7 @@
 // electron/ipc/customers.js — customer records for the POS picker.
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
+const { visClause } = require('../utils/ledger');
 
 function allRows(db, sql, params = []) {
   const stmt = db.prepare(sql);
@@ -157,7 +158,7 @@ function registerCustomerHandlers() {
                 b.khata_status, b.is_voided, b.customer_id,
                 COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id AND p.status = 'completed'), 0) as collected
          FROM bills b
-         WHERE b.customer_id = ?
+         WHERE b.customer_id = ? ${visClause(db, 'bills', 'b')}
          ORDER BY b.paid_at DESC`,
         [id]
       );

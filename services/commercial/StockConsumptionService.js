@@ -2,6 +2,7 @@
 // Translates a commercial bill item into a StockService counter consumption.
 
 const { BaseService } = require('./BaseService');
+const { ALT_REASON } = require('../../electron/utils/ledger');
 const { StockService } = require('../stock/StockService');
 const { RecipeService } = require('../stock/RecipeService');
 const {
@@ -28,7 +29,7 @@ class StockConsumptionService extends BaseService {
   }
 
   _getBillItem(billItemId) {
-    return this._one(
+    const bi = this._one(
       `SELECT bi.id, bi.bill_id, bi.order_item_id, bi.inventory_item_id,
               bi.quantity, bi.peg_size_ml, bi.bottle_size_ml,
               bi.menu_item_id, bi.consumption_movement_id,
@@ -38,6 +39,13 @@ class StockConsumptionService extends BaseService {
        WHERE bi.id = ?`,
       [billItemId]
     );
+    if (bi) {
+      // bills.ledger flags the alt register — alt sales must draw only from
+      // the exempt/NTP stock pool, never excise-tracked stock.
+      try { bi.bill_ledger = Number(this._one('SELECT ledger FROM bills WHERE id = ?', [bi.bill_id])?.ledger) || 0; }
+      catch (_) { bi.bill_ledger = 0; }
+    }
+    return bi;
   }
 
   _calculateConsumedQuantity(bi) {
@@ -150,6 +158,7 @@ class StockConsumptionService extends BaseService {
         referenceId: bi.bill_id,
         orderItemId: bi.order_item_id,
         billItemId: bi.id,
+        reason: bi.bill_ledger === 1 ? ALT_REASON : null,
         allowNegative: true
       });
       this._exec(

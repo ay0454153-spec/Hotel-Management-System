@@ -2,6 +2,7 @@
 const { ipcMain } = require('electron');
 const { liveTableLabelSql } = require('../utils/tableLabel');
 const { getDb, saveDb } = require('../../database/db');
+const { visClause, hasLedger } = require('../utils/ledger');
 
 function registerOrdersHandlers() {
   ipcMain.handle('orders:create', (_, data) => {
@@ -9,9 +10,13 @@ function registerOrdersHandlers() {
     const { table_id, user_id, items, notes, order_type, customer_name, customer_phone, delivery_address } = data;
     const orderType = ['dine_in', 'takeaway', 'delivery'].includes(order_type) ? order_type : 'dine_in';
     try {
-      // Validate foreign keys
+      // Validate foreign keys + carry the table's ledger onto the order.
+      // pre-48 schemas have no ledger column — skip silently.
+      const tableHasLedger = hasLedger(db, 'tables');
+      const orderHasLedger = hasLedger(db, 'orders');
+      let orderLedger = 0;
       if (table_id) {
-        const tableStmt = db.prepare('SELECT id FROM tables WHERE id=?');
+        const tableStmt = db.prepare(tableHasLedger ? 'SELECT id, ledger FROM tables WHERE id=?' : 'SELECT id FROM tables WHERE id=?');
         tableStmt.bind([table_id]);
         tableStmt.step();
         const table = tableStmt.getAsObject();
@@ -19,6 +24,7 @@ function registerOrdersHandlers() {
         if (!table || !table.id) {
           return { success: false, error: 'Invalid table ID' };
         }
+        orderLedger = Number(table.ledger) || 0;
       }
 
       if (user_id) {
@@ -70,9 +76,15 @@ function registerOrdersHandlers() {
       }
 
       const orderStmt = db.prepare(
-        'INSERT INTO orders (table_id, user_id, status, order_type, customer_name, customer_phone, delivery_address, customer_id, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        orderHasLedger
+          ? 'INSERT INTO orders (table_id, user_id, status, order_type, customer_name, customer_phone, delivery_address, customer_id, notes, ledger) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          : 'INSERT INTO orders (table_id, user_id, status, order_type, customer_name, customer_phone, delivery_address, customer_id, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
       );
-      orderStmt.run([table_id || null, user_id, 'open', orderType, customer_name || null, customer_phone || null, delivery_address || null, data?.customer_id || null, notes || '']);
+      if (orderHasLedger) {
+        orderStmt.run([table_id || null, user_id, 'open', orderType, customer_name || null, customer_phone || null, delivery_address || null, data?.customer_id || null, notes || '', orderLedger]);
+      } else {
+        orderStmt.run([table_id || null, user_id, 'open', orderType, customer_name || null, customer_phone || null, delivery_address || null, data?.customer_id || null, notes || '']);
+      }
       const orderId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       orderStmt.free();
 
@@ -103,7 +115,7 @@ function registerOrdersHandlers() {
       FROM orders o
       LEFT JOIN tables t ON o.table_id = t.id
       LEFT JOIN users u ON o.user_id = u.id
-      WHERE o.id=?
+      WHERE o.id=? ${visClause(db, 'orders', 'o')}
     `);
     orderStmt.bind([id]);
     orderStmt.step();
@@ -133,7 +145,7 @@ function registerOrdersHandlers() {
       FROM orders o
       LEFT JOIN tables t ON o.table_id = t.id
       WHERE o.table_id=?
-        AND o.status IN ('open','held')
+        AND o.status IN ('open','held') ${visClause(db, 'orders', 'o')}
       ORDER BY o.created_at DESC LIMIT 1
     `);
     orderStmt.bind([tableId]);
@@ -325,20 +337,31 @@ function registerOrdersHandlers() {
   ipcMain.handle('orders:transfer', (_, orderId, newTableId) => {
     const db = getDb();
     try {
-      const orderStmt = db.prepare('SELECT id, table_id, status FROM orders WHERE id=?');
+      const orderLedgerCol = hasLedger(db, 'orders');
+      const orderStmt = db.prepare(`SELECT id, table_id, status ${orderLedgerCol ? ', ledger' : ''} FROM orders WHERE id=?`);
       orderStmt.bind([orderId]);
       orderStmt.step();
       const order = orderStmt.getAsObject();
       orderStmt.free();
       if (!order || !order.id) return { success: false, error: 'Order not found' };
 
-      const tStmt = db.prepare('SELECT id, status FROM tables WHERE id=?');
+      const tHasLedger = hasLedger(db, 'tables');
+      const tStmt = db.prepare(`SELECT id, status ${tHasLedger ? ', ledger' : ''} FROM tables WHERE id=?`);
       tStmt.bind([newTableId]);
       tStmt.step();
       const target = tStmt.getAsObject();
       tStmt.free();
       if (!target || !target.id) return { success: false, error: 'Target table not found' };
       if (target.status !== 'available') return { success: false, error: 'Target table is not available' };
+
+      // Cross-ledger transfer refused — the order's register was stamped at
+      // creation; moving it would corrupt which ledger the bill lands in.
+      if (orderLedgerCol && tHasLedger) {
+        const orderLedger = Number(order.ledger) || 0;
+        if ((Number(target.ledger) || 0) !== orderLedger) {
+          return { success: false, error: 'Cannot transfer across registers' };
+        }
+      }
 
       const upd = db.prepare("UPDATE orders SET table_id=?, updated_at=datetime('now','localtime') WHERE id=?");
       upd.run([newTableId, orderId]);
@@ -435,7 +458,7 @@ function registerOrdersHandlers() {
         FROM orders o
         LEFT JOIN bills b ON b.order_id = o.id AND b.is_voided = 0
         WHERE o.table_id = ?
-          AND o.status IN ('open','held','billed')
+          AND o.status IN ('open','held','billed') ${visClause(db, 'orders', 'o')}
         ORDER BY o.created_at DESC
       `);
       stmt.bind([tableId]);
@@ -467,7 +490,7 @@ function registerOrdersHandlers() {
         (SELECT SUM(oi.quantity * oi.unit_price) FROM order_items oi WHERE oi.order_id=o.id) as total
       FROM orders o
       LEFT JOIN tables t ON o.table_id=t.id
-      WHERE o.status='held'
+      WHERE o.status='held' ${visClause(db, 'orders', 'o')}
       ORDER BY o.updated_at DESC
     `);
     const orders = [];

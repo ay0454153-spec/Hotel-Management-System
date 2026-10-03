@@ -88,6 +88,7 @@ const { registerBackupHandlers } = require('./ipc/backup');
 const { registerShiftHandlers } = require('./ipc/shifts');
 const { registerDocsHandlers } = require('./ipc/docs');
 const { registerMaintenanceHandlers } = require('./ipc/maintenance');
+const { registerLedgerHandlers } = require('./ipc/ledger');
 
 const isDev = !app.isPackaged;
 
@@ -504,6 +505,7 @@ app.whenReady().then(async () => {
   registerCustomerGroupHandlers();
   registerHelpHandlers();
   registerMaintenanceHandlers();
+  registerLedgerHandlers();
 
   // Open external URLs (e.g. WhatsApp eBill links) in the system browser
   const { shell } = require('electron');

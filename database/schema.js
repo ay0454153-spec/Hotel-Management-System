@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS tables (
   capacity INTEGER NOT NULL DEFAULT 4,
   status TEXT NOT NULL DEFAULT 'available' CHECK(status IN ('available','occupied','billing','reserved')),
   floor_name TEXT DEFAULT 'Ground Floor',
+  ledger INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
@@ -86,6 +87,7 @@ CREATE TABLE IF NOT EXISTS orders (
   user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
   status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','held','billed','paid','cancelled')),
   order_type TEXT NOT NULL DEFAULT 'dine_in' CHECK(order_type IN ('dine_in','takeaway','delivery')),
+  ledger INTEGER NOT NULL DEFAULT 0,
   customer_id INTEGER DEFAULT NULL REFERENCES customers(id) ON DELETE SET NULL,
   customer_name TEXT DEFAULT NULL,
   customer_phone TEXT DEFAULT NULL,
@@ -135,6 +137,7 @@ CREATE TABLE IF NOT EXISTS bills (
   collected_by INTEGER REFERENCES users(id) ON DELETE SET NULL DEFAULT NULL,
   collection_method TEXT DEFAULT NULL,
   is_voided INTEGER NOT NULL DEFAULT 0,
+  ledger INTEGER NOT NULL DEFAULT 0,
   tax_profile_id INTEGER DEFAULT NULL REFERENCES tax_profiles(id) ON DELETE SET NULL,
   tax_breakdown TEXT DEFAULT NULL
 );

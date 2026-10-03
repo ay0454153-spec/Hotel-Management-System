@@ -176,6 +176,13 @@ export function TablesScreen() {
     return () => window.removeEventListener('focus', handleFocus)
   }, [loadTables, loadQuickOrders])
 
+  // Private-register toggle — Cabin tables appear/disappear instantly.
+  useEffect(() => {
+    const refresh = () => loadTables()
+    window.addEventListener('ledger-changed', refresh)
+    return () => window.removeEventListener('ledger-changed', refresh)
+  }, [loadTables])
+
   // Flash animation target passed back from PosScreen after payment
   useEffect(() => {
     if (location.state?.flashTable) {

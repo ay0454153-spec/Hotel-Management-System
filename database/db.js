@@ -1166,6 +1166,46 @@ function runMigrations(db, preUpgradeBackupPath = null) {
           db.run('ALTER TABLE bill_items ADD COLUMN price_overridden INTEGER NOT NULL DEFAULT 0')
         }
       }
+    },
+    {
+      // Numbered 48, not 44: deployed client DBs (e.g. hotel-deepali) already sit
+      // at schema_version 47 from a different lineage — anything <= their current
+      // version is skipped by runMigrations and the feature silently never lands.
+      version: 48,
+      description: 'alt ledger — segregated billing register: ledger flag on tables/orders/bills, parallel bill prefix, visibility+prefix settings, seeded Cabin tables',
+      up: (db) => {
+        if (!hasColumn(db, 'tables', 'ledger')) {
+          db.run('ALTER TABLE tables ADD COLUMN ledger INTEGER NOT NULL DEFAULT 0')
+        }
+        if (!hasColumn(db, 'orders', 'ledger')) {
+          db.run('ALTER TABLE orders ADD COLUMN ledger INTEGER NOT NULL DEFAULT 0')
+        }
+        if (!hasColumn(db, 'bills', 'ledger')) {
+          db.run('ALTER TABLE bills ADD COLUMN ledger INTEGER NOT NULL DEFAULT 0')
+        }
+        db.run('CREATE INDEX IF NOT EXISTS idx_bills_ledger ON bills(ledger)')
+        db.run('CREATE INDEX IF NOT EXISTS idx_orders_ledger ON orders(ledger)')
+        db.run(`CREATE TABLE IF NOT EXISTS bill_sequences (
+          prefix TEXT PRIMARY KEY,
+          next_number INTEGER NOT NULL DEFAULT 1,
+          updated_at TEXT
+        )`)
+        db.run(`INSERT INTO bill_sequences (prefix, next_number, updated_at)
+                SELECT 'C-', 1, datetime('now','localtime')
+                WHERE NOT EXISTS (SELECT 1 FROM bill_sequences WHERE prefix = 'C-')`)
+        db.run(`INSERT OR IGNORE INTO settings (key, value, updated_at)
+                VALUES ('ledger_alt_visible', 'false', datetime('now','localtime'))`)
+        db.run(`INSERT OR IGNORE INTO settings (key, value, updated_at)
+                VALUES ('ledger_alt_prefix', 'C', datetime('now','localtime'))`)
+        // Cabin floor — the four alt-ledger tables. Names chosen to look like
+        // ordinary seating on the POS grid; WHERE NOT EXISTS keeps this
+        // idempotent and safe if a client already has C-numbers.
+        for (const n of ['C1', 'C2', 'C3', 'C4']) {
+          db.run(`INSERT INTO tables (table_number, capacity, status, floor_name, ledger, created_at)
+                  SELECT ?, 4, 'available', 'Cabin', 1, datetime('now','localtime')
+                  WHERE NOT EXISTS (SELECT 1 FROM tables WHERE table_number = ?)`, [n, n])
+        }
+      }
     }
   ]
 

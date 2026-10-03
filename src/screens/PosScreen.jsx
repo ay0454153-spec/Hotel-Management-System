@@ -598,6 +598,14 @@ export function PosScreen() {
     return () => window.removeEventListener('menu-changed', refresh)
   }, [loadMenuData])
 
+  // Private-register toggle — the table list must re-load immediately so the
+  // Cabin tables appear/disappear without waiting for the 15s poll.
+  useEffect(() => {
+    const refresh = () => loadTables()
+    window.addEventListener('ledger-changed', refresh)
+    return () => window.removeEventListener('ledger-changed', refresh)
+  }, [loadTables])
+
   // Real-time sync every 15 seconds
   useEffect(() => {
     const sync = async () => {
@@ -1106,8 +1114,13 @@ export function PosScreen() {
         normalizeLiquorFamily(i.liquor_family || i.category_name || i.name) === activeLiquorFamily
       )
     }
+    // Alt-register tables are liquor-only (peg pours OR bottle SKUs).
+    // Mirrors the server's ALT_LIQUOR_ONLY check in generateBill.
+    if (Number(liveTableRow?.ledger) === 1) {
+      items = items.filter(i => i.is_liquor || i.peg_size_ml)
+    }
     return items
-  }, [allMenuItems, activeCat, search, groupIds, isLiquorCategoryActive, activeLiquorFamily])
+  }, [allMenuItems, activeCat, search, groupIds, isLiquorCategoryActive, activeLiquorFamily, liveTableRow])
 
   // Brand tiles — liquor browse view AND the All view (no search). One
   // tile per brand; multi-size brands open the variation popup. In 'all'
@@ -2266,6 +2279,9 @@ export function PosScreen() {
               {selectedTable
                 ? tableLabel
                 : quickBill === 'delivery' ? 'Delivery' : quickBill === 'takeaway' ? 'Takeaway' : 'POS'}
+              {Number(liveTableRow?.ledger) === 1 && (
+                <span className="w-2 h-2 rounded-full bg-violet-500 inline-block" title="" />
+              )}
               {secondBill && (
                 <span className="text-[9px] font-extrabold text-white bg-violet-600 rounded px-1.5 py-0.5 tracking-wide">
                   2ND BILL — SEPARATE

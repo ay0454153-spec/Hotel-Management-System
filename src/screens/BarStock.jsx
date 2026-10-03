@@ -49,8 +49,9 @@ export function BarStock() {
   const t = useT()
   const { user } = useAuthStore()
   const currency = useSettingsStore(s => s.currency())
-  // Owner-only visibility mode — when on, no TP/NTP split UI is rendered
-  // and the pools IPC is skipped entirely (it returns [] anyway).
+  // Owner-only visibility mode — when on, every displayed figure is TP-only
+  // (NTP pool subtracted) and no TP/NTP split UI is rendered. Pools still
+  // load — they're the source of the subtraction.
   const hideNonTp = useSettingsStore(s => s.getSetting('hide_non_tp')) === 'true'
   const refreshInFlightRef = useRef(false)
   const [items, setItems] = useState([])
@@ -113,6 +114,9 @@ export function BarStock() {
     'Mild Beer': { excise_class: 'mild', origin: 'im' },
   }
   const onCategoryChange = (v) => setForm(f => ({ ...f, category: v, ...(EXCISE_SUGGEST[v] || {}) }))
+  // Category field: dropdown of existing categories; '+ New category' flips
+  // back to free text for a genuinely new one.
+  const [catNewMode, setCatNewMode] = useState(false)
   const [lastUpdated, setLastUpdated] = useState(Date.now())
 
   // light=true skips the heavy menu.getItems call — the pour map only
@@ -127,7 +131,7 @@ export function BarStock() {
       const [inv, counter, poolList, menuRows] = await Promise.all([
         window.api.inventory.getAll('liquor'),
         window.api.inventory.getCounterStatus(),
-        hideNonTp ? Promise.resolve([]) : (window.api.inventory.getStockPools ? window.api.inventory.getStockPools() : Promise.resolve([])),
+        window.api.inventory.getStockPools ? window.api.inventory.getStockPools() : Promise.resolve([]),
         light ? Promise.resolve(null) : (window.api.menu?.getItems ? window.api.menu.getItems() : Promise.resolve([])),
       ])
       setItems(inv)
@@ -180,7 +184,9 @@ export function BarStock() {
     const bml = parseInt(f.bottle_size_ml)
     if (!(bml > 0) || !(peg > 0)) return ''
     const cost = parseFloat(f.cost_per_unit)
-    const sp = parseFloat(f.sale_price)
+    // Counter rate first; the MRP/wholesale rate is the next-best basis for
+    // the same ₹/ml model — pegs suggest off MRP until a sale price exists.
+    const sp = parseFloat(f.sale_price) || parseFloat(f.mrp)
     const costFloor = cost > 0 ? (cost / bml) * peg : 0
     if (sp > 0) return String(Math.max(Math.ceil(costFloor), Math.round((sp / bml) * peg)))
     const comm = parseFloat(f.commission_value)
@@ -225,7 +231,7 @@ export function BarStock() {
       return changed ? { ...f, pegs } : f
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.cost_per_unit, form.bottle_size_ml, form.sale_price, form.commission_type, form.commission_value])
+  }, [form.cost_per_unit, form.bottle_size_ml, form.sale_price, form.mrp, form.commission_type, form.commission_value])
   // Operator typed the 60ml rate they charge → offer to fill every untyped
   // size at the same ₹/ml. Bottle row and manually-priced sizes stay put.
   const rate60 = parseFloat(form.pegs?.[60]?.price)
@@ -278,7 +284,9 @@ export function BarStock() {
     if (!form.name.trim()) { toast.error('Brand name is required'); return }
     const data = {
       ...form,
-      current_stock: joinBottleStock(form.stock_full, form.stock_open_ml, form.bottle_size_ml),
+      // Hidden mode: the form prefilled the TP-only figure — add the hidden
+      // pool back so the real total (and the NTP pool) is preserved.
+      current_stock: joinBottleStock(form.stock_full, form.stock_open_ml, form.bottle_size_ml) + ntpOf(editItem),
       min_stock_level: parseFloat(form.min_stock_level) || 0, 
       cost_per_unit: parseFloat(form.cost_per_unit) || 0, 
       bottle_size_ml: parseInt(form.bottle_size_ml) || 750,
@@ -446,7 +454,9 @@ export function BarStock() {
       quantity: joinBottleStock(adjustForm.stock_full, adjustForm.stock_open_ml, showAdjust.bottle_size_ml),
       notes,
       created_by: user?.id,
-      reason: adjustForm.reason || null,
+      // Hidden mode: an unreferenced stock-in lands in the exempt (invisible)
+      // pool — tag it TP so the add is visible and excise-bookable.
+      reason: adjustForm.reason || (hideNonTp && adjustForm.movement_type === 'in' ? 'manual_tp_in' : null),
     })
     if (!r.success) { toast.error(r.error); return }
     toast.success('Stock adjusted'); setShowAdjust(null)
@@ -463,20 +473,33 @@ export function BarStock() {
   //          ('in' can't write counter directly).
   const openCellEdit = (item, field, e) => {
     const r = e.currentTarget.getBoundingClientRect()
-    setCellEdit({ item, field, anchor: { left: r.left, bottom: r.bottom } })
+    // `item` may be a displayed (TP-only) copy — recover the real row for the
+    // backend write and keep the displayed qty for the popover's prefill.
+    const real = items.find(x => x.id === item.id) || item
+    const displayQty = Number(item[field === 'total' ? 'current_stock' : `${field}_stock`]) || 0
+    setCellEdit({ item: real, field, anchorEl: e.currentTarget, anchor: { left: r.left, bottom: r.bottom }, displayQty })
   }
-  const applyCellEdit = async (mode, qty, pool) => {
+  const applyCellEdit = async (mode, qty, pool, tpNo) => {
     const { item, field } = cellEdit
     const counter = Number(item.counter_stock) || 0
     const store = Number(item.store_stock) || 0
     const showPool = !hideNonTp
+    // Hidden-mode translation — the operator typed a TP-only figure; add the
+    // hidden pool back so the write preserves it.
+    const ntp = ntpOf(item)
+    const ntpStore = Math.min(store, ntp)
+    const ntpCounter = Math.max(0, ntp - store)
+    const tpTag = tpNo ? ` · TP ${tpNo}` : ''
     let payload
     if (mode === 'set') {
-      const newStore = field === 'counter' ? store : field === 'total' ? Math.max(0, qty - counter) : qty
-      const newCounter = field === 'counter' ? qty : counter
+      const realQty = hideNonTp
+        ? qty + (field === 'store' ? ntpStore : field === 'counter' ? ntpCounter : ntp)
+        : qty
+      const newStore = field === 'counter' ? store : field === 'total' ? Math.max(0, realQty - counter) : realQty
+      const newCounter = field === 'counter' ? realQty : counter
       const label = field === 'total' ? 'Total' : field === 'store' ? 'Store' : 'Counter'
       payload = {
-        inventory_item_id: item.id, movement_type: 'adjustment', quantity: qty,
+        inventory_item_id: item.id, movement_type: 'adjustment', quantity: realQty,
         store_stock: newStore, counter_stock: newCounter,
         reason: field === 'total' && showPool ? (pool === 'ntp' ? 'stock_set_ntp' : 'stock_set_tp') : 'manual_set',
         notes: `${label} set to ${qty.toFixed(2)} btl`, created_by: user?.id,
@@ -489,11 +512,13 @@ export function BarStock() {
           store_stock: store, counter_stock: newCounter,
           reason: 'manual_set', notes: `Counter +${qty.toFixed(2)} → ${newCounter.toFixed(2)} btl`, created_by: user?.id,
         }
-      } else if (field === 'total' && showPool && pool === 'tp') {
+      } else if ((field === 'total' && showPool && pool === 'tp') || (!showPool && (field === 'total' || field === 'store'))) {
+        // TP receipt — chosen in visible mode, forced in hidden mode (every
+        // displayed add is TP so the figure stays visible + bookable).
         payload = {
           inventory_item_id: item.id, movement_type: 'in', quantity: qty,
-          reference_type: 'purchase', reason: 'manual_tp_in',
-          notes: `Quick add ${qty.toFixed(2)} btl (TP)`, created_by: user?.id,
+          reference_type: 'purchase', reason: 'manual_tp_in', tp_no: tpNo,
+          notes: `Quick add ${qty.toFixed(2)} btl (TP)${tpTag}`, created_by: user?.id,
         }
       } else {
         payload = {
@@ -511,6 +536,7 @@ export function BarStock() {
   const openEdit = (item) => {
     setEditItem(item);
     const split = splitBottleStock(item.current_stock, item.bottle_size_ml)
+    setCatNewMode(false)
     setForm({
       name: item.name,
       category: item.category,
@@ -685,18 +711,33 @@ export function BarStock() {
     setMovementsLoading(false)
   }
 
-  const totalBottles = items.reduce((sum, i) => sum + (i.current_stock || 0), 0)
-  const storeBottles = items.reduce((sum, i) => sum + (i.store_stock || 0), 0)
-  const counterBottles = items.reduce((sum, i) => sum + (i.counter_stock || 0), 0)
-  const totalValue = items.reduce((sum, i) => sum + ((i.current_stock || 0) * (i.cost_per_unit || 0)), 0)
+  // --- Hidden-mode display math ------------------------------------------
+  // NTP is attributed to the STORE column first (direct purchases land in
+  // store via 'in' movements), overflow to counter — keeps displayed
+  // store + counter = total. Real numbers never change; only what renders.
+  const ntpOf = (i) => hideNonTp ? (Number(pools[i?.id]?.non_tp) || 0) : 0
+  const visItem = (i) => {
+    const ntp = ntpOf(i)
+    // Negative stock is a data-error flag — never mask it behind display math.
+    if (!ntp || (Number(i.store_stock) < 0 || Number(i.counter_stock) < 0)) return i
+    const vs = Math.max(0, (Number(i.store_stock) || 0) - ntp)
+    const vc = Math.max(0, (Number(i.counter_stock) || 0) - Math.max(0, ntp - (Number(i.store_stock) || 0)))
+    return { ...i, store_stock: vs, counter_stock: vc, current_stock: vs + vc }
+  }
+  const displayItems = hideNonTp ? items.map(visItem) : items
+
+  const totalBottles = displayItems.reduce((sum, i) => sum + (i.current_stock || 0), 0)
+  const storeBottles = displayItems.reduce((sum, i) => sum + (i.store_stock || 0), 0)
+  const counterBottles = displayItems.reduce((sum, i) => sum + (i.counter_stock || 0), 0)
+  const totalValue = displayItems.reduce((sum, i) => sum + ((i.current_stock || 0) * (i.cost_per_unit || 0)), 0)
   // Below minimum only counts items with a CONFIGURED minimum — otherwise
   // every untouched item (min 0, stock 0) screams red for no reason.
-  const lowStockCount = items.filter(i => (Number(i.min_stock_level) || 0) > 0 && i.current_stock <= i.min_stock_level).length
-  const counterEmptyCount = items.filter(i => i.counter_stock <= 0).length
+  const lowStockCount = displayItems.filter(i => (Number(i.min_stock_level) || 0) > 0 && i.current_stock <= i.min_stock_level).length
+  const counterEmptyCount = displayItems.filter(i => i.counter_stock <= 0).length
   // Below par: items with a counter_par whose counter stock sits under it
   // — the replenish queue (replaces the old min_stock_level proxy, which
   // measured the wrong thing).
-  const belowParCount = counterStatus.filter(i => (Number(i.counter_par) || 0) > 0 && Number(i.counter_stock) < Number(i.counter_par)).length
+  const belowParCount = displayItems.filter(i => (Number(i.counter_par) || 0) > 0 && Number(i.counter_stock) < Number(i.counter_par)).length
 
   // Stock display unit — 'btl' bottles / 'ml' physical liquid / 'cs' cases.
   // Returns { main, sub }: main is the big number, sub the alt-unit hint.
@@ -723,11 +764,15 @@ export function BarStock() {
     (a === 'General') - (b === 'General') || catCounts.get(b) - catCounts.get(a) || a.localeCompare(b))
   const CAT_PILL_LIMIT = 8
   const visibleCats = showAllCats ? catList : catList.slice(0, CAT_PILL_LIMIT)
+  // Category dropdown options — the categories already in use first
+  // (most-used order, same as the pills), then the standard excise types
+  // so a new brand can be filed correctly without re-typing.
+  const catOptions = [...new Set([...catList, ...Object.keys(EXCISE_SUGGEST).sort()])]
 
   // Filtered list — shared by the table render and arrow-key nav.
   // Search matches brand, short name, category, SCM code and bottle size
   // ("750" or "750ml" both work).
-  const filteredItems = items.filter(i => {
+  const filteredItems = displayItems.filter(i => {
     const q = search.trim().toLowerCase()
     if (q && !(`${i.name} ${i.display_name || ''} ${i.category} ${i.brand || ''} ${i.scm_item_code || ''} ${i.bottle_size_ml || ''} ${i.bottle_size_ml || ''}ml`.toLowerCase().includes(q))) return false
     return filter === 'all' || (filter === 'low' ? ((Number(i.min_stock_level) || 0) > 0 && i.current_stock <= i.min_stock_level) : filter === 'counterLow' ? ((Number(i.counter_par) || 0) > 0 && i.counter_stock < i.counter_par) : i.category === filter)
@@ -761,6 +806,7 @@ export function BarStock() {
       filteredItems.reduce((s, i) => s + (i.current_stock || 0), 0).toFixed(2),
       '', '',
     ]],
+    // filteredItems rows already carry displayed (TP-only) figures when hidden.
   })
 
   // Per-item movement audit doc — built only while the modal is open.
@@ -834,7 +880,7 @@ export function BarStock() {
               </span>
             </div>
             <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => load()}>Refresh</Button>
-            <Button size="sm" icon={Plus} onClick={() => { setEditItem(null); setForm(emptyForm); setShowAdd(true) }}>Add Item</Button>
+            <Button size="sm" icon={Plus} onClick={() => { setEditItem(null); setForm(emptyForm); setCatNewMode(false); setShowAdd(true) }}>Add Item</Button>
           </div>
         }
       />
@@ -1252,7 +1298,27 @@ export function BarStock() {
           <div className="col-span-2 -mb-2 text-[11px] font-extrabold text-gray-400 uppercase tracking-wider border-b border-gray-100 pb-1">Identity</div>
           <div className="col-span-2"><Input label="Brand Name (excise / SCM) *" placeholder="e.g., Johnnie Walker Black Label" value={form.name} onChange={e => setForm(f=>({...f,name:e.target.value}))} /></div>
           <div className="col-span-2"><Input label="Short Name — shown on screens" placeholder="Optional · leave blank to use the brand name" value={form.display_name || ''} onChange={e => setForm(f=>({...f,display_name:e.target.value}))} /></div>
-          <Input label="Category" placeholder="e.g., Whisky" value={form.category} onChange={e => onCategoryChange(e.target.value)} />
+          <div>
+            {!catNewMode ? (
+              <Select
+                label="Category"
+                value={catOptions.includes(form.category) ? form.category : ''}
+                onChange={e => {
+                  if (e.target.value === '__new__') { setCatNewMode(true); onCategoryChange(''); return }
+                  onCategoryChange(e.target.value)
+                }}>
+                <option value="">— Select category —</option>
+                {catOptions.map(c => <option key={c} value={c}>{c}</option>)}
+                <option value="__new__">+ New category…</option>
+              </Select>
+            ) : (
+              <div>
+                <Input label="Category — new" placeholder="Type the new category name" value={form.category} onChange={e => onCategoryChange(e.target.value)} />
+                <button type="button" onClick={() => setCatNewMode(false)}
+                  className="mt-1 text-[11px] font-semibold text-amber-600 hover:text-amber-700">← pick from existing</button>
+              </div>
+            )}
+          </div>
           <div className="col-span-2 -mb-2 mt-1 text-[11px] font-extrabold text-gray-400 uppercase tracking-wider border-b border-gray-100 pb-1">Bottle &amp; Pack</div>
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Bottle Size (ml) *</label>
@@ -1314,7 +1380,12 @@ export function BarStock() {
           </div>
           <div className="col-span-2 -mb-2 mt-1 text-[11px] font-extrabold text-gray-400 uppercase tracking-wider border-b border-gray-100 pb-1">Pricing — what you pay vs what you charge</div>
           <Input label="Purchase Cost / Bottle (₹) — what you pay" type="number" min="0" step="0.01" placeholder="0.00" value={form.cost_per_unit} onChange={e => setForm(f=>({...f,cost_per_unit:e.target.value}))} />
-          <Input label="Wholesale / MRP Rate (₹) — permit-holder bills" type="number" min="0" step="0.01" placeholder="0.00" value={form.mrp} onChange={e => setForm(f=>({...f,mrp:e.target.value}))} />
+          <Input label="Wholesale / MRP Rate (₹) — permit-holder bills" type="number" min="0" step="0.01" placeholder="0.00" value={form.mrp} onChange={e => setForm(f => {
+            // Sealed bottle defaults to MRP until the operator sets their
+            // own counter price — keeps the ladder's ₹/ml suggestions fed.
+            const sale = !(parseFloat(f.sale_price) > 0) ? { sale_price: e.target.value } : {}
+            return { ...f, mrp: e.target.value, ...sale }
+          })} />
           <div className="col-span-2 flex items-center gap-3 -my-1 px-1">
             {parseFloat(form.cost_per_unit) > 0 && parseInt(form.bottle_size_ml) > 0 && (
               <span className="text-[11px] font-bold text-gray-500">
@@ -1766,13 +1837,15 @@ export function BarStock() {
       {cellEdit && (
         <StockCellEdit
           anchor={cellEdit.anchor}
+          anchorEl={cellEdit.anchorEl}
           title={dn(cellEdit.item)}
           fieldLabel={cellEdit.field === 'total' ? 'Total stock' : cellEdit.field === 'store' ? 'Store stock' : 'Counter stock'}
-          currentText={`${(Number(cellEdit.item[cellEdit.field === 'total' ? 'current_stock' : `${cellEdit.field}_stock`]) || 0).toFixed(2)} btl`}
-          initialQty={Number(cellEdit.item[cellEdit.field === 'total' ? 'current_stock' : `${cellEdit.field}_stock`]) || 0}
+          currentText={`${(cellEdit.displayQty || 0).toFixed(2)} btl`}
+          initialQty={cellEdit.displayQty || 0}
           bottleSizeMl={cellEdit.item.bottle_size_ml}
           caseSize={cellEdit.item.case_size || cellEdit.item.conversion_qty}
           poolEnabled={cellEdit.field === 'total' && !hideNonTp}
+          tpNoEnabled={cellEdit.field === 'total' || (hideNonTp && cellEdit.field === 'store')}
           onApply={applyCellEdit}
           onClose={() => setCellEdit(null)}
         />

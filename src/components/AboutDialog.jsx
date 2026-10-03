@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Info, Phone, Clock, Shield, Database, EyeOff } from 'lucide-react';
+import { X, Info, Phone, Clock, Shield, Database, EyeOff, Wine } from 'lucide-react';
 import { useSettingsStore } from '../store/settingsStore';
 
 // Hidden owner control: tapping the version number 7 times (within 3s of the
@@ -21,6 +21,10 @@ export default function AboutDialog({ onClose }) {
   const [pinErr, setPinErr] = useState('');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [modeHidden, setModeHidden] = useState(false);
+  const [altVisible, setAltVisible] = useState(false);
+  const [altSummary, setAltSummary] = useState(null);
+  const verifiedPin = useRef(null); // session PIN — gate stores it, row switches reuse it (server re-verifies each call)
+  const [panelErr, setPanelErr] = useState('');
 
   const onVersionTap = () => {
     tapCount.current += 1;
@@ -29,27 +33,63 @@ export default function AboutDialog({ onClose }) {
     if (tapCount.current >= TAP_TARGET) {
       tapCount.current = 0;
       if (tapTimer.current) clearTimeout(tapTimer.current);
+      // The gesture only UNLOCKS the panel — never toggles.
       setPin(''); setPinErr(''); setPinOpen(true);
     }
+  };
+
+  const closePanel = () => {
+    setAdvancedOpen(false);
+    setPanelErr('');
+    verifiedPin.current = null; // session ends when the panel closes
   };
 
   const submitPin = async () => {
     if (!/^\d{4}$/.test(pin)) { setPinErr('Enter 4-digit PIN'); return }
     setBusy(true); setPinErr('');
     try {
-      const r = await window.api.settings.setNonTpHidden(pin);
-      setPin('');
+      const r = await window.api.settings.verifyPin(pin);
       if (!r?.success) { setPinErr(r?.error || 'Incorrect PIN'); return }
+      verifiedPin.current = pin;
+      setPin('');
+      await loadSettings();
+      setPinOpen(false); setAdvancedOpen(true); setPanelErr('');
+    } catch (e) { setPinErr(e.message) } finally { setBusy(false) }
+  };
+
+  // Row switches — reuse the gate PIN; the IPC still verifies it server-side
+  // on every call, so a tampered renderer can't flip flags with no PIN.
+  const toggleNonTp = async () => {
+    const p = verifiedPin.current;
+    if (!p || busy) return;
+    setBusy(true); setPanelErr('');
+    try {
+      const r = await window.api.settings.setNonTpHidden(p);
+      if (!r?.success) { setPanelErr(r?.error || 'Could not update'); return }
       setModeHidden(!!r.hidden);
       await loadSettings();
-      setPinOpen(false); setAdvancedOpen(true);
-    } catch (e) { setPinErr(e.message) } finally { setBusy(false) }
+    } catch (e) { setPanelErr(e.message) } finally { setBusy(false) }
+  };
+
+  const toggleAlt = async () => {
+    const p = verifiedPin.current;
+    if (!p || busy) return;
+    setBusy(true); setPanelErr('');
+    try {
+      const r = await window.api.settings.setAltLedgerVisible(p);
+      if (!r?.success) { setPanelErr(r?.error || 'Could not update'); return }
+      setAltVisible(!!r.visible);
+      window.dispatchEvent(new Event('ledger-changed'));
+      await loadSettings();
+    } catch (e) { setPanelErr(e.message) } finally { setBusy(false) }
   };
 
   useEffect(() => {
     // Load current state only when the hidden panel is open — never before.
     if (advancedOpen) {
       window.api.settings.get('hide_non_tp').then(v => setModeHidden(v === 'true')).catch(() => {});
+      window.api.settings.get('ledger_alt_visible').then(v => setAltVisible(v === 'true')).catch(() => {});
+      window.api.ledger?.altSummary?.().then(s => setAltSummary(s && Object.keys(s).length ? s : null)).catch(() => {});
     }
   }, [advancedOpen]);
 
@@ -196,23 +236,55 @@ export default function AboutDialog({ onClose }) {
           <div className="bg-white rounded-lg shadow-xl p-5 w-72" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
               <div className="text-sm font-bold text-gray-800">Advanced</div>
-              <button onClick={() => setAdvancedOpen(false)} className="p-1 hover:bg-gray-100 rounded"><X className="w-4 h-4 text-gray-500" /></button>
+              <button onClick={closePanel} className="p-1 hover:bg-gray-100 rounded"><X className="w-4 h-4 text-gray-500" /></button>
             </div>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <EyeOff className={`w-4 h-4 ${modeHidden ? 'text-slate-700' : 'text-gray-400'}`} />
-                <span className="text-sm font-semibold text-gray-700">Purchase history mode</span>
+            {/* Each row: label + status line + switch. Single PIN session —
+                the gate PIN is reused; the IPC re-verifies it every call. */}
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <EyeOff className={`w-4 h-4 shrink-0 ${modeHidden ? 'text-slate-700' : 'text-gray-400'}`} />
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-gray-700 leading-tight">Hide direct (No-TP) purchases</div>
+                  <div className={`text-[10px] font-bold ${modeHidden ? 'text-slate-700' : 'text-emerald-600'}`}>
+                    {modeHidden ? 'ON — purchases hidden' : 'OFF — purchases visible'}
+                  </div>
+                </div>
               </div>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${modeHidden ? 'bg-slate-800 text-white' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}>
-                {modeHidden ? 'On' : 'Off'}
-              </span>
+              <button
+                onClick={toggleNonTp} disabled={busy} role="switch" aria-checked={modeHidden}
+                className={`relative shrink-0 w-11 h-6 rounded-full transition-colors disabled:opacity-50 ${modeHidden ? 'bg-slate-700' : 'bg-gray-300'}`}
+              >
+                <span className={`absolute top-0.5 left-0 w-5 h-5 bg-white rounded-full shadow transition-transform ${modeHidden ? 'translate-x-[22px]' : 'translate-x-0.5'}`} />
+              </button>
             </div>
-            <button
-              onClick={() => { setAdvancedOpen(false); setPin(''); setPinErr(''); setPinOpen(true) }}
-              className="w-full mt-4 px-3 py-2 text-sm font-semibold text-white bg-slate-700 rounded-lg hover:bg-slate-800"
-            >
-              {modeHidden ? 'Turn off' : 'Turn on'}
-            </button>
+
+            {/* Private register — same session-PIN gate */}
+            <div className="mt-5 pt-4 border-t border-gray-100 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <Wine className={`w-4 h-4 shrink-0 ${altVisible ? 'text-violet-700' : 'text-gray-400'}`} />
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-gray-700 leading-tight">Private billing</div>
+                  <div className={`text-[10px] font-bold ${altVisible ? 'text-violet-700' : 'text-emerald-600'}`}>
+                    {altVisible ? 'ON — private register visible' : 'OFF — hidden'}
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={toggleAlt} disabled={busy} role="switch" aria-checked={altVisible}
+                className={`relative shrink-0 w-11 h-6 rounded-full transition-colors disabled:opacity-50 ${altVisible ? 'bg-violet-700' : 'bg-gray-300'}`}
+              >
+                <span className={`absolute top-0.5 left-0 w-5 h-5 bg-white rounded-full shadow transition-transform ${altVisible ? 'translate-x-[22px]' : 'translate-x-0.5'}`} />
+              </button>
+            </div>
+            {altSummary && (
+              <div className="mt-2 rounded-lg bg-violet-50 border border-violet-100 px-3 py-2 text-[11px] text-violet-900 space-y-0.5">
+                <div className="flex justify-between"><span>Today</span><span className="font-bold">{altSummary.bill_count} bill{altSummary.bill_count === 1 ? '' : 's'} · ₹{Number(altSummary.total).toFixed(0)}</span></div>
+                <div className="flex justify-between"><span>Cash</span><span className="font-bold">₹{Number(altSummary.cash_total).toFixed(0)}</span></div>
+                <div className="flex justify-between"><span>Khata pending</span><span className="font-bold">₹{Number(altSummary.khata_pending).toFixed(0)}</span></div>
+                <div className="flex justify-between"><span>Open orders</span><span className="font-bold">{altSummary.open_orders}</span></div>
+              </div>
+            )}
+            {panelErr && <div className="mt-3 text-xs text-red-600 text-center">{panelErr}</div>}
           </div>
         </div>
       )}

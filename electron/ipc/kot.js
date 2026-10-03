@@ -3,6 +3,7 @@ const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { printTicket, resolveTableLabel } = require('../utils/ticketPrint');
 const { liveTableLabelSql } = require('../utils/tableLabel');
+const { visCond } = require('../utils/ledger');
 
 function registerKotHandlers() {
   ipcMain.handle('kot:create', async (_, data) => {
@@ -111,6 +112,11 @@ function registerKotHandlers() {
     const params = [];
     const conditions = [];
 
+    // Alt-register tickets never surface while the register is hidden —
+    // a KOT would reveal the private sale. No-op on pre-48 schemas.
+    const kotCond = visCond(db, 'orders', 'o');
+    if (kotCond !== '1=1') conditions.push(kotCond);
+
     if (statusFilter && statusFilter !== 'all') {
       conditions.push('k.status = ?');
       params.push(statusFilter);
@@ -172,7 +178,8 @@ function registerKotHandlers() {
   ipcMain.handle('kot:reprint', async (_, kotId) => {
     const db = getDb();
     try {
-      const tStmt = db.prepare('SELECT k.*, o.order_type FROM kot_tickets k LEFT JOIN orders o ON k.order_id = o.id WHERE k.id=?');
+      const kotReprintCond = visCond(db, 'orders', 'o');
+      const tStmt = db.prepare(`SELECT k.*, o.order_type FROM kot_tickets k LEFT JOIN orders o ON k.order_id = o.id WHERE k.id=? ${kotReprintCond === '1=1' ? '' : 'AND ' + kotReprintCond}`);
       tStmt.bind([kotId]);
       tStmt.step();
       const ticket = tStmt.getAsObject();
@@ -198,7 +205,7 @@ function registerKotHandlers() {
 
   ipcMain.handle('kot:getPendingCount', () => {
     const db = getDb();
-    const stmt = db.prepare("SELECT COUNT(*) as count FROM kot_tickets WHERE status IN ('new','preparing')");
+    const stmt = db.prepare(`SELECT COUNT(*) as count FROM kot_tickets k LEFT JOIN orders o ON k.order_id = o.id WHERE k.status IN ('new','preparing') ${visCond(db, 'orders', 'o') === '1=1' ? '' : 'AND ' + visCond(db, 'orders', 'o')}`);
     stmt.step();
     const r = stmt.getAsObject();
     stmt.free();

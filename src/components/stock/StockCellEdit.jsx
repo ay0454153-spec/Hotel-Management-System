@@ -8,10 +8,11 @@ import { Input } from '../shared/Input'
 // is bar-total-cell only; the caller decides via poolEnabled and interprets
 // the returned (mode, qty, pool) into the right movement semantics.
 export function StockCellEdit({
-  anchor, title, fieldLabel, currentText,
+  anchor, anchorEl, title, fieldLabel, currentText,
   bottleSizeMl, caseSize, unit,
   initialQty,
   poolEnabled = false,
+  tpNoEnabled = false,
   onApply, onClose,
 }) {
   const isBottle = Boolean(bottleSizeMl)
@@ -19,7 +20,11 @@ export function StockCellEdit({
   const [openMl, setOpenMl] = useState('')
   const [qty, setQty] = useState('')
   const [pool, setPool] = useState('ntp')
+  const [tpNo, setTpNo] = useState('')
   const rootRef = useRef(null)
+  // Live anchor rect — starts from the click snapshot, re-read every scroll/
+  // resize while an anchor element is provided so the popover follows its cell.
+  const [rect, setRect] = useState(anchor)
 
   // Prefill the cell's current value — Set is usually a small correction.
   useEffect(() => {
@@ -37,30 +42,40 @@ export function StockCellEdit({
     : parseFloat(qty)
   const valid = Number.isFinite(value) && value >= 0
 
-  // Esc + click-away + scroll → close. NO overlay div — it swallowed wheel
-  // events and froze table scroll while the popover was open. Document
-  // mousedown in capture phase fires before target handlers and doesn't
-  // block anything. Scroll closes because the anchor rect goes stale anyway.
+  // Esc + click-away → close. Scroll does NOT close when anchorEl is given —
+  // the popover re-reads the cell's rect and follows it; it only closes once
+  // the row scrolls fully out of view or unmounts. Snapshot callers (no
+  // anchorEl) keep the old close-on-scroll behaviour.
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
     const onDown = (e) => { if (rootRef.current && !rootRef.current.contains(e.target)) onClose() }
+    const onScroll = () => {
+      if (!anchorEl) { onClose(); return }
+      if (!anchorEl.isConnected) { onClose(); return }
+      const r = anchorEl.getBoundingClientRect()
+      if (r.bottom < -40 || r.top > window.innerHeight + 40) { onClose(); return }
+      setRect({ left: r.left, bottom: r.bottom })
+    }
     window.addEventListener('keydown', onKey, true)
     document.addEventListener('mousedown', onDown, true)
-    window.addEventListener('scroll', onClose, true)
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', onScroll)
     return () => {
       window.removeEventListener('keydown', onKey, true)
       document.removeEventListener('mousedown', onDown, true)
-      window.removeEventListener('scroll', onClose, true)
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', onScroll)
     }
-  }, [onClose])
+  }, [onClose, anchorEl])
 
   // Anchor under the clicked cell, clamped inside the viewport.
   const W = 320
-  const left = Math.max(8, Math.min((anchor?.left || 40), window.innerWidth - W - 8))
-  const topGuess = (anchor?.bottom || 40) + 6
+  const left = Math.max(8, Math.min((rect?.left || 40), window.innerWidth - W - 8))
+  const topGuess = (rect?.bottom || 40) + 6
   const top = Math.min(topGuess, window.innerHeight - 360)
 
-  const apply = (mode) => { if (valid) onApply(mode, value, pool) }
+  const apply = (mode) => { if (valid) onApply(mode, value, pool, tpNo.trim() || undefined) }
+  const showTpNo = tpNoEnabled && (!poolEnabled || pool === 'tp')
 
   return (
     <>
@@ -99,6 +114,19 @@ export function StockCellEdit({
               type="number" min="0" step="any" autoFocus
               value={qty} onChange={e => setQty(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') apply('set') }}
+            />
+          </div>
+        )}
+
+        {showTpNo && (
+          <div className="mt-2.5">
+            <label className="block text-[10px] font-extrabold text-gray-500 uppercase tracking-wide mb-1">
+              TP no <span className="font-normal normal-case text-gray-400">(optional — recorded in purchase history)</span>
+            </label>
+            <Input
+              value={tpNo} onChange={e => setTpNo(e.target.value)}
+              placeholder="e.g. TP-12345"
+              onKeyDown={e => { if (e.key === 'Enter') apply('add') }}
             />
           </div>
         )}

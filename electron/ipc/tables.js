@@ -1,6 +1,7 @@
 // electron/ipc/tables.js
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
+const { visClause, hasLedger } = require('../utils/ledger');
 
 function registerTablesHandlers() {
   ipcMain.handle('tables:getAll', () => {
@@ -27,6 +28,7 @@ function registerTablesHandlers() {
         ORDER BY created_at DESC
         LIMIT 1
       )
+      WHERE 1=1 ${visClause(db, 'tables', 't')}
       ORDER BY t.floor_name, t.table_number
     `);
     const rows = [];
@@ -210,13 +212,29 @@ function registerTablesHandlers() {
     try {
       const ids = (memberIds || []).map(Number).filter(n => n && n !== Number(hostId));
       if (!ids.length) return { success: false, error: 'No member tables' };
-      const hostStmt = db.prepare('SELECT id, merged_into FROM tables WHERE id=?');
+      const tLedger = hasLedger(db, 'tables');
+      const hostStmt = db.prepare(`SELECT id, merged_into${tLedger ? ', ledger' : ''} FROM tables WHERE id=?`);
       hostStmt.bind([hostId]);
       hostStmt.step();
       const host = hostStmt.getAsObject();
       hostStmt.free();
       if (!host || !host.id) return { success: false, error: 'Host table not found' };
       if (host.merged_into) return { success: false, error: 'Host is already part of another merge' };
+
+      // Cross-ledger merge refused — one merged group settles on one bill,
+      // and a bill lives in exactly one register.
+      if (tLedger) {
+        const hostLedger = Number(host.ledger) || 0;
+        const memStmt = db.prepare('SELECT COALESCE(ledger,0) AS l FROM tables WHERE id=?');
+        for (const mid of ids) {
+          memStmt.bind([mid]);
+          if (memStmt.step() && Number(memStmt.getAsObject().l) !== hostLedger) {
+            memStmt.free();
+            return { success: false, error: 'Cannot merge tables across registers' };
+          }
+        }
+        memStmt.free();
+      }
 
       const link = db.prepare("UPDATE tables SET merged_into=?, status='occupied' WHERE id=?");
       // Members that were themselves hosts carry their own members along.
@@ -272,7 +290,7 @@ function registerTablesHandlers() {
   ipcMain.handle('tables:getFloors', () => {
     const db = getDb();
     try {
-      const stmt = db.prepare('SELECT DISTINCT floor_name FROM tables ORDER BY floor_name');
+      const stmt = db.prepare(`SELECT DISTINCT floor_name FROM tables WHERE 1=1 ${visClause(db, 'tables')} ORDER BY floor_name`);
       const rows = [];
       while (stmt.step()) {
         rows.push(stmt.getAsObject());

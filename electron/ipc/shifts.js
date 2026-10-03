@@ -1,6 +1,7 @@
 // electron/ipc/shifts.js
 const { ipcMain, app } = require('electron');
 const { getDb, saveDb, getDbFilePath, isValidSQLiteDatabase, rotateBackups } = require('../../database/db');
+const { visClause } = require('../utils/ledger');
 const fs = require('fs');
 const path = require('path');
 
@@ -170,7 +171,7 @@ function registerShiftHandlers() {
           THEN grand_total ELSE 0 END
         ), 0) as cash_sales
       FROM bills
-      WHERE paid_at >= ? AND paid_at <= ?
+      WHERE paid_at >= ? AND paid_at <= ? ${visClause(db, 'bills')}
     `);
     stmt.bind([shift.opening_time, endTime]);
     const stats = stmt.getAsObject();
@@ -183,7 +184,7 @@ function registerShiftHandlers() {
         COUNT(*) as count,
         SUM(grand_total) as total
       FROM bills
-      WHERE paid_at >= ? AND paid_at <= ?
+      WHERE paid_at >= ? AND paid_at <= ? ${visClause(db, 'bills')}
       GROUP BY payment_method
     `);
     paymentStmt.bind([shift.opening_time, endTime]);

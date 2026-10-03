@@ -14,6 +14,8 @@
 //    movements, and excluded from receipts, sales, opening and closing.
 //  - Blank client fields stay blank (Bulk Litres, Corresponding Month, Rem.).
 
+const { ALT_REASON } = require('../../electron/utils/ledger');
+
 // ---------------------------------------------------------------------------
 // Classification + size grids (client PDF format — NOT the older official
 // 325ml form; see EXCISE_FINAL_COMPLIANCE_IMPLEMENTATION_PLAN.md §13)
@@ -303,7 +305,13 @@ function buildExciseDataset(db) {
       } else if (m.kind === 'sale' || m.kind === 'breakage' || m.kind === 'other_out') {
         // 'clear_tp' and TP-first mode drain excise-tracked stock only —
         // both bypass the exempt pool. Otherwise exempt stock goes first.
-        const take = (rsn === 'clear_tp' || priority === 'tp') ? 0 : Math.min(pool, m.quantity);
+        // 'sale_ntp' (alt-register sales) is the mirror of 'clear_tp': the
+        // WHOLE quantity is exempt-sourced — TP stock never moves for an
+        // alt sale, regardless of balance or priority markers. If the NTP
+        // pool is dry the pool goes negative (register shows more excise
+        // stock than physical) — keeping NTP cover is the operator's job.
+        const take = (rsn === 'clear_tp' || priority === 'tp') ? 0
+          : (rsn === ALT_REASON ? m.quantity : Math.min(pool, m.quantity));
         m.exempt_out = take;
         pool -= take;
       } else if (m.kind === 'adjustment') {

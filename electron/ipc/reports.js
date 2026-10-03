@@ -1,6 +1,7 @@
 // electron/ipc/reports.js
 const { ipcMain } = require('electron');
 const { getDb } = require('../../database/db');
+const { visClause } = require('../utils/ledger');
 
 function registerReportsHandlers() {
   ipcMain.handle('reports:dashboard', () => {
@@ -9,7 +10,7 @@ function registerReportsHandlers() {
       const today = new Date().toISOString().split('T')[0];
 
       const todaySalesStmt = db.prepare(
-      "SELECT COALESCE(SUM(grand_total),0) as total, COUNT(*) as count FROM bills WHERE date(paid_at)=date(?)"
+            `SELECT COALESCE(SUM(grand_total),0) as total, COUNT(*) as count FROM bills WHERE date(paid_at)=date(?) ${visClause(db, 'bills')}`
     );
     todaySalesStmt.bind([today]);
     todaySalesStmt.step();
@@ -17,7 +18,7 @@ function registerReportsHandlers() {
     todaySalesStmt.free();
 
     const activeTablesStmt = db.prepare(
-      "SELECT COUNT(*) as count FROM tables WHERE status IN ('occupied','billing')"
+      `SELECT COUNT(*) as count FROM tables WHERE status IN ('occupied','billing') ${visClause(db, 'tables')}`
     );
     activeTablesStmt.step();
     const activeTables = activeTablesStmt.getAsObject();
@@ -45,14 +46,14 @@ function registerReportsHandlers() {
     kitchenLowStockStmt.free();
 
     const pendingKotStmt = db.prepare(
-      "SELECT COUNT(*) as count FROM kot_tickets WHERE status IN ('new','preparing')"
+      `SELECT COUNT(*) as count FROM kot_tickets k LEFT JOIN orders o ON k.order_id = o.id WHERE k.status IN ('new','preparing') ${visClause(db, 'orders', 'o')}`
     );
     pendingKotStmt.step();
     const pendingKot = pendingKotStmt.getAsObject();
     pendingKotStmt.free();
 
     const pendingBarStmt = db.prepare(
-      "SELECT COUNT(*) as count FROM bar_orders WHERE status IN ('new','preparing')"
+      `SELECT COUNT(*) as count FROM bar_orders bo LEFT JOIN orders o ON bo.order_id = o.id WHERE bo.status IN ('new','preparing') ${visClause(db, 'orders', 'o')}`
     );
     pendingBarStmt.step();
     const pendingBar = pendingBarStmt.getAsObject();
@@ -63,7 +64,7 @@ function registerReportsHandlers() {
         COUNT(*) as count,
         COALESCE(SUM(grand_total), 0) as amount
       FROM bills
-      WHERE khata_status = 'pending'
+      WHERE khata_status = 'pending' ${visClause(db, 'bills')}
     `);
     khataPendingStmt.step();
     const khataPending = khataPendingStmt.getAsObject();
@@ -73,7 +74,7 @@ function registerReportsHandlers() {
     const weeklyRevenueStmt = db.prepare(`
       SELECT date(paid_at) as date, SUM(grand_total) as total
       FROM bills
-      WHERE paid_at >= datetime('now','-7 days','localtime')
+      WHERE paid_at >= datetime('now','-7 days','localtime') ${visClause(db, 'bills')}
       GROUP BY date(paid_at)
       ORDER BY date ASC
     `);
@@ -88,7 +89,7 @@ function registerReportsHandlers() {
       SELECT oi.item_name, SUM(oi.quantity) as qty_sold, SUM(oi.quantity * oi.unit_price) as revenue
       FROM order_items oi
       JOIN orders o ON oi.order_id=o.id
-      WHERE o.status='paid' AND o.updated_at >= datetime('now','-30 days','localtime')
+      WHERE o.status='paid' AND o.updated_at >= datetime('now','-30 days','localtime') ${visClause(db, 'orders', 'o')}
       GROUP BY oi.item_name
       ORDER BY revenue DESC
       LIMIT 8
@@ -118,6 +119,7 @@ function registerReportsHandlers() {
       FROM bills b
       LEFT JOIN orders o ON b.order_id=o.id
       LEFT JOIN tables t ON o.table_id=t.id
+      WHERE 1=1 ${visClause(db, 'bills', 'b')}
       ORDER BY b.paid_at DESC LIMIT 8
     `);
     const recentBills = [];
@@ -173,7 +175,7 @@ function registerReportsHandlers() {
         SUM(gst_amount) as gst_total,
         SUM(discount_amount) as discount_total
       FROM bills
-      WHERE date(paid_at) BETWEEN date(?) AND date(?)
+      WHERE date(paid_at) BETWEEN date(?) AND date(?) ${visClause(db, 'bills')}
       GROUP BY date(paid_at)
       ORDER BY date ASC
     `);
@@ -196,7 +198,7 @@ function registerReportsHandlers() {
       const stmt = db.prepare(`
       SELECT payment_method, COUNT(*) as count, SUM(grand_total) as total
       FROM bills
-      WHERE date(paid_at) BETWEEN date(?) AND date(?)
+      WHERE date(paid_at) BETWEEN date(?) AND date(?) ${visClause(db, 'bills')}
       GROUP BY payment_method
     `);
     stmt.bind([startDate, endDate]);
@@ -222,7 +224,7 @@ function registerReportsHandlers() {
       FROM order_items oi
       JOIN orders o ON oi.order_id=o.id
       LEFT JOIN menu_items mi ON oi.menu_item_id=mi.id
-      WHERE o.status='paid' AND date(o.updated_at) BETWEEN date(?) AND date(?)
+      WHERE o.status='paid' AND date(o.updated_at) BETWEEN date(?) AND date(?) ${visClause(db, 'orders', 'o')}
       GROUP BY oi.item_name
       ORDER BY revenue DESC
       LIMIT ?
@@ -251,7 +253,7 @@ function registerReportsHandlers() {
       JOIN orders o ON oi.order_id=o.id
       LEFT JOIN menu_items mi ON oi.menu_item_id=mi.id
       LEFT JOIN categories c ON mi.category_id=c.id
-      WHERE o.status='paid' AND date(o.updated_at) BETWEEN date(?) AND date(?)
+      WHERE o.status='paid' AND date(o.updated_at) BETWEEN date(?) AND date(?) ${visClause(db, 'orders', 'o')}
       GROUP BY c.id
       ORDER BY revenue DESC
     `);
@@ -299,7 +301,7 @@ function registerReportsHandlers() {
         FROM bills b
         LEFT JOIN orders o ON b.order_id=o.id
         LEFT JOIN tables t ON o.table_id=t.id
-        WHERE date(b.paid_at) BETWEEN date(?) AND date(?)
+        WHERE date(b.paid_at) BETWEEN date(?) AND date(?) ${visClause(db, 'bills', 'b')}
         ORDER BY b.paid_at DESC
       `);
       stmt.bind([startDate, endDate]);
@@ -353,7 +355,7 @@ function registerReportsHandlers() {
       JOIN inventory_items ii ON mi.inventory_item_id = ii.id
       WHERE o.status = 'paid'
         AND date(o.updated_at) BETWEEN date(?) AND date(?)
-        AND ii.is_liquor = 1
+        AND ii.is_liquor = 1 ${visClause(db, 'orders', 'o')}
       GROUP BY mi.id
         ORDER BY total_margin DESC
       `).all(startDate, endDate);
@@ -378,7 +380,7 @@ function registerReportsHandlers() {
         COALESCE(SUM(liquor_subtotal), 0) as liquor_total,
         COALESCE(SUM(discount_amount), 0) as total_discount
       FROM bills
-      WHERE date(paid_at) = date(?)
+      WHERE date(paid_at) = date(?) ${visClause(db, 'bills')}
     `);
     totalSalesStmt.bind([targetDate]);
     totalSalesStmt.step();
@@ -392,7 +394,7 @@ function registerReportsHandlers() {
         COUNT(*) as count,
         SUM(grand_total) as total
       FROM bills
-      WHERE date(paid_at) = date(?)
+      WHERE date(paid_at) = date(?) ${visClause(db, 'bills')}
       GROUP BY payment_method
       ORDER BY total DESC
     `);
@@ -412,7 +414,7 @@ function registerReportsHandlers() {
       FROM order_items oi
       JOIN orders o ON oi.order_id = o.id
       WHERE o.status = 'paid'
-        AND date(o.updated_at) = date(?)
+        AND date(o.updated_at) = date(?) ${visClause(db, 'orders', 'o')}
       GROUP BY oi.item_name
       ORDER BY revenue DESC
       LIMIT 10
@@ -431,7 +433,7 @@ function registerReportsHandlers() {
         COUNT(*) as bill_count,
         SUM(grand_total) as total
       FROM bills
-      WHERE date(paid_at) = date(?)
+      WHERE date(paid_at) = date(?) ${visClause(db, 'bills')}
       GROUP BY hour
       ORDER BY hour ASC
     `);
@@ -451,7 +453,7 @@ function registerReportsHandlers() {
       FROM bills b
       JOIN orders o ON b.order_id = o.id
       JOIN tables t ON o.table_id = t.id
-      WHERE date(b.paid_at) = date(?)
+      WHERE date(b.paid_at) = date(?) ${visClause(db, 'bills', 'b')}
       GROUP BY COALESCE(b.table_label, t.table_number)
       ORDER BY total DESC
     `);
@@ -471,7 +473,7 @@ function registerReportsHandlers() {
       SELECT COALESCE(SUM(grand_total), 0) as total,
         COUNT(*) as bill_count
       FROM bills
-      WHERE date(paid_at) = date(?)
+      WHERE date(paid_at) = date(?) ${visClause(db, 'bills')}
     `);
     yesterdaySalesStmt.bind([yesterdayDate]);
     yesterdaySalesStmt.step();

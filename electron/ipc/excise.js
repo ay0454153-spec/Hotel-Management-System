@@ -5,6 +5,7 @@ const { ipcMain, BrowserWindow } = require('electron');
 const { getDb } = require('../../database/db');
 const svc = require('../../services/excise/ExciseReportService');
 const { savePdfWithDialog, saveBufferWithDialog, previewHtml } = require('../utils/docExport');
+const { hasColumn } = require('../utils/ledger');
 const XLSX = require('xlsx');
 
 // Report registry — one entry per excise document. PDF export and Print both
@@ -125,7 +126,7 @@ function registerExciseHandlers() {
         FROM stock_movements
         WHERE inventory_item_id IN (
           SELECT id FROM inventory_items WHERE is_liquor = 1
-        )
+        ) ${hasColumn(db, 'stock_movements', 'reason') ? "AND COALESCE(reason,'') != 'sale_ntp'" : ''}
         ORDER BY date DESC
         LIMIT 90
       `);

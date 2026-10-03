@@ -2,6 +2,7 @@
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { buildUpiUrl, buildUpiQrDataUrl } = require('../utils/upi');
+const { visClause } = require('../utils/ledger');
 
 function registerBillingHandlers() {
   // Debug logging handler for frontend
@@ -243,7 +244,7 @@ function registerBillingHandlers() {
       LEFT JOIN settings ra ON ra.key='restaurant_address'
       LEFT JOIN settings rp ON rp.key='restaurant_phone'
       LEFT JOIN settings rg ON rg.key='restaurant_gstin'
-      WHERE b.id=?
+      WHERE b.id=? ${visClause(db, 'bills', 'b')}
     `);
     billStmt.bind([id]);
     billStmt.step();
@@ -299,6 +300,7 @@ function registerBillingHandlers() {
       LEFT JOIN orders o ON b.order_id = o.id
       LEFT JOIN tables t ON o.table_id = t.id
       LEFT JOIN users u ON b.created_by = u.id
+      WHERE 1=1 ${visClause(db, 'bills', 'b')}
       ORDER BY b.paid_at DESC
       LIMIT ?
     `);
@@ -318,7 +320,7 @@ function registerBillingHandlers() {
       FROM bills b
       LEFT JOIN orders o ON b.order_id = o.id
       LEFT JOIN tables t ON o.table_id = t.id
-      WHERE date(b.paid_at) BETWEEN date(?) AND date(?)
+      WHERE date(b.paid_at) BETWEEN date(?) AND date(?) ${visClause(db, 'bills', 'b')}
       ORDER BY b.paid_at DESC
     `);
     stmt.bind([startDate, endDate]);
@@ -343,7 +345,7 @@ function registerBillingHandlers() {
           OR khata_status = 'collected'
           THEN grand_total ELSE 0 END), 0) as cash_amount
       FROM bills
-      WHERE date(paid_at) = date('now', 'localtime')
+      WHERE date(paid_at) = date('now', 'localtime') ${visClause(db, 'bills')}
     `);
     total.step();
     const totalResult = total.getAsObject();
@@ -367,7 +369,7 @@ function registerBillingHandlers() {
         FROM bills b
         JOIN orders o ON b.order_id = o.id
         WHERE o.table_id = ?
-          AND b.khata_status = 'pending'
+          AND b.khata_status = 'pending' ${visClause(db, 'bills', 'b')}
       `);
       resultStmt.bind([tableId]);
       resultStmt.step();
@@ -811,7 +813,7 @@ function registerBillingHandlers() {
       LEFT JOIN tables t ON o.table_id = t.id
       LEFT JOIN users u ON b.created_by = u.id
       LEFT JOIN users cu ON b.collected_by = cu.id
-      WHERE b.khata_status IS NOT NULL
+      WHERE b.khata_status IS NOT NULL ${visClause(db, 'bills', 'b')}
       ORDER BY b.paid_at DESC
     `);
     const bills = [];
@@ -886,7 +888,7 @@ function registerBillingHandlers() {
       LEFT JOIN tables t ON o.table_id = t.id
       ${hasCustomers ? 'LEFT JOIN customers c ON b.customer_id = c.id' : ''}
       ${hasGroups ? 'LEFT JOIN customer_groups cg ON c.group_id = cg.id' : ''}
-      WHERE b.khata_status = 'pending'
+      WHERE b.khata_status = 'pending' ${visClause(db, 'bills', 'b')}
       ORDER BY b.paid_at DESC
     `);
     const allBills = [];
@@ -938,7 +940,7 @@ function registerBillingHandlers() {
       LEFT JOIN orders o ON b.order_id = o.id
       LEFT JOIN tables t ON o.table_id = t.id
       LEFT JOIN users u ON b.collected_by = u.id
-      WHERE b.khata_status = 'collected'
+      WHERE b.khata_status = 'collected' ${visClause(db, 'bills', 'b')}
       ORDER BY b.collected_at DESC
       LIMIT 10
     `);
@@ -979,7 +981,7 @@ function registerBillingHandlers() {
         FROM bills b
         JOIN orders o ON b.order_id = o.id
         LEFT JOIN tables t ON o.table_id = t.id
-        WHERE date(COALESCE(b.paid_at, b.billed_at)) BETWEEN date(?) AND date(?)
+        WHERE date(COALESCE(b.paid_at, b.billed_at)) BETWEEN date(?) AND date(?) ${visClause(db, 'bills', 'b')}
         ORDER BY COALESCE(b.paid_at, b.billed_at) DESC
       `);
       billsStmt.bind([from, to]);
@@ -1048,7 +1050,7 @@ function registerBillingHandlers() {
         FROM bills b
         JOIN orders o ON b.order_id = o.id
         LEFT JOIN tables t ON o.table_id = t.id
-        WHERE date(COALESCE(b.paid_at, b.billed_at)) BETWEEN date(?) AND date(?)
+        WHERE date(COALESCE(b.paid_at, b.billed_at)) BETWEEN date(?) AND date(?) ${visClause(db, 'bills', 'b')}
         ORDER BY COALESCE(b.paid_at, b.billed_at) DESC
       `);
       billsStmt.bind([from, to]);
@@ -1104,7 +1106,7 @@ function registerBillingHandlers() {
         FROM bills b
         JOIN orders o ON b.order_id = o.id
         WHERE o.table_id = ?
-          AND o.status = 'billed'
+          AND o.status = 'billed' ${visClause(db, 'bills', 'b')}
         ORDER BY b.id DESC
         LIMIT 1
       `);
@@ -1144,7 +1146,7 @@ function registerBillingHandlers() {
         FROM bills b
         JOIN orders o ON b.order_id = o.id
         WHERE o.id = ?
-          AND o.status = 'billed'
+          AND o.status = 'billed' ${visClause(db, 'bills', 'b')}
         ORDER BY b.id DESC
         LIMIT 1
       `);
@@ -1189,7 +1191,7 @@ function registerBillingHandlers() {
         JOIN orders o ON b.order_id = o.id
         WHERE o.table_id = ?
           AND o.status = 'billed'
-          AND b.is_voided = 0
+          AND b.is_voided = 0 ${visClause(db, 'bills', 'b')}
         ORDER BY b.id DESC
       `);
       stmt.bind([tableId]);
@@ -1279,7 +1281,7 @@ function registerBillingHandlers() {
         `SELECT b.id, b.bill_number, b.grand_total, b.paid_at, b.khata_status,
                 COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id AND p.status = 'completed'), 0) as collected
          FROM bills b
-         WHERE b.customer_id = ?
+         WHERE b.customer_id = ? ${visClause(db, 'bills', 'b')}
          ORDER BY b.paid_at DESC`
       );
       billsStmt.bind([customerId]);
@@ -1374,7 +1376,7 @@ function getBillData(db, billId) {
     LEFT JOIN settings rlogo ON rlogo.key='last_restaurant_logo'
     LEFT JOIN settings rupi ON rupi.key='upi_id'
     LEFT JOIN settings rpn ON rpn.key='upi_payee_name'
-    WHERE b.id = ?
+    WHERE b.id = ? ${visClause(db, 'bills', 'b')}
   `);
   billStmt.bind([billId]);
   billStmt.step();
