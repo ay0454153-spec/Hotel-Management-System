@@ -22,7 +22,7 @@ import { SplitUpiQr } from '../components/pos/SplitUpiQr'
 import { ShiftCashModal } from '../components/pos/ShiftCashModal'
 import {
   fmtPrice, normalizeLiquorFamily,
-  foodGroupCatIds, barGroupCatIds, isBarExtraCat, groupByBrand,
+  foodGroupCatIds, barGroupCatIds, isBarExtraCat, groupByBrand, mlLadderSort,
 } from '../components/pos/posUtils'
 import {
   _cartsByTable, _cartStartTime, _sentQtyByCart,
@@ -751,7 +751,7 @@ export function PosScreen() {
       if (typing) {
         if (e.key === 'F2') { e.preventDefault(); searchInputRef.current?.focus(); searchInputRef.current?.select?.(); return }
         const navInSearch = e.target === searchInputRef.current &&
-          (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Enter')
+          (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Enter' || e.key === 'Tab')
         if (!navInSearch) return
       }
 
@@ -781,6 +781,16 @@ export function PosScreen() {
         }
         case 'ArrowLeft':
           e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)); break
+        case 'Tab': {
+          // Search → Tab jumps into the highlighted (or first) row's qty box
+          // so the operator can type a count and hit Enter — no mouse.
+          if (e.target === searchInputRef.current && !s.brandGroups) {
+            const idx = s.highlightedIdx < 0 ? 0 : s.highlightedIdx
+            const box = document.querySelector(`input[data-qty-idx="${idx}"]`)
+            if (box) { e.preventDefault(); box.focus(); box.select() }
+          }
+          break
+        }
         case 'Enter': {
           // Add highlighted item / open highlighted brand — skip if a
           // barcode scan is mid-buffer. Inside the search box, Enter with
@@ -801,7 +811,14 @@ export function PosScreen() {
             }
           } else {
             const item = s.displayedItems[idx]
-            if (item) { e.preventDefault(); s.handleAddToCart(item) }
+            if (item) {
+              e.preventDefault()
+              // Enter on a result arms its qty box first (default 1, text
+              // selected); the box's own Enter adds. No-qty-box rows (no
+              // price) fall back to the normal add path for the toast.
+              const box = document.querySelector(`input[data-qty-idx="${idx}"]`)
+              if (box) { box.focus(); box.select() } else s.handleAddToCart(item)
+            }
           }
           break
         }
@@ -1098,6 +1115,8 @@ export function PosScreen() {
           i.short_code?.toLowerCase().includes(searchTerm)
         )
       )
+      // Ladder order — same-brand pours read 30 → 60 → 90 → 180 ml.
+      items = mlLadderSort(items)
     } else if (activeCat === 'all') {
       items = allMenuItems.filter(i => i.is_available)
     } else if (typeof activeCat === 'string' && activeCat.startsWith('grp:')) {
@@ -1148,7 +1167,7 @@ export function PosScreen() {
   }, [isLiquorCategoryActive, activeLiquorFamily])
 
   // Actions
-  const handleAddToCart = useCallback((item) => {
+  const handleAddToCart = useCallback((item, qty = 1) => {
     if (!selectedTable && !quickBill) {
       toast.error(t('pos.selectTableFirst'))
       return
@@ -1157,6 +1176,7 @@ export function PosScreen() {
       toast.error(`"${item.name}" has no price — set it in Menu Items first`)
       return
     }
+    const q = Math.max(1, Math.round(Number(qty) || 1))
 
     const key = selectedTable ? selectedTable.id : quickBill
 
@@ -1179,7 +1199,7 @@ export function PosScreen() {
       if (existing) {
         return prev.map(i =>
           i.menu_item_id === item.id
-            ? { ...i, quantity: i.quantity + 1 }
+            ? { ...i, quantity: i.quantity + q }
             : i
         )
       }
@@ -1187,7 +1207,7 @@ export function PosScreen() {
         menu_item_id: item.id,
         item_name: item.name,
         unit_price: item.price,
-        quantity: 1,
+        quantity: q,
         category_name: item.category_name,
       }]
     })

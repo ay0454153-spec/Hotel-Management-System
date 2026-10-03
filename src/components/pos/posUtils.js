@@ -278,3 +278,21 @@ export const TABLE_STATUS_TEXT = {
   reserved: { color: '#ffffff', bg: 'rgba(255,255,255,0.2)' },
   inactive: { color: '#6b7280', bg: '#e5e7eb' },
 }
+
+
+// Search-result ladder: rows sharing a brandKey (size/suffix stripped) stay
+// adjacent and order small->large by pour/bottle size - pegs read
+// 30 -> 60 -> 90, then 180 ml / bottles last. Groups keep filtered order.
+export const mlLadderSort = (items) => {
+  const groupIdx = new Map()
+  items.forEach((item, n) => {
+    const k = brandKey(item)
+    if (!groupIdx.has(k)) groupIdx.set(k, n)
+  })
+  const mlOf = (i) => Number(i.peg_size_ml) || Number(i.bottle_size_ml) || Number.MAX_SAFE_INTEGER
+  return items.slice().sort((a, b) => {
+    const ka = brandKey(a), kb = brandKey(b)
+    if (ka !== kb) return groupIdx.get(ka) - groupIdx.get(kb)
+    return mlOf(a) - mlOf(b)
+  })
+}

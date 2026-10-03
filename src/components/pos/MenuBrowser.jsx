@@ -378,7 +378,13 @@ export function MenuBrowser({
                   <div
                     key={item.id}
                     data-item-idx={idx}
-                    onClick={() => !disabled && onAddToCart(item)}
+                    onClick={() => {
+                      if (disabled) return
+                      // Click = arm qty first, never instant-add — Enter in the
+                      // box commits. Rows without a qty box (no price) fall back.
+                      const box = document.querySelector(`input[data-qty-idx="${idx}"]`)
+                      if (box) { box.focus(); box.select() } else onAddToCart(item)
+                    }}
                     onContextMenu={(e) => { e.preventDefault(); onItemRightClick?.(item, e.clientX, e.clientY) }}
                     className={`flex items-center gap-3 bg-white border rounded-lg px-3 py-2 text-left transition-all ${
                       disabled
@@ -401,6 +407,28 @@ export function MenuBrowser({
                       <span className="text-[9px] font-extrabold text-red-600 bg-red-50 rounded px-1.5 py-0.5 flex-shrink-0">NO STOCK</span>
                     )}
                     <div className={`text-[14px] font-extrabold flex-shrink-0 ${noPrice ? 'text-gray-400' : 'text-amber-600'}`}>{fmtPrice(item.price, currency)}</div>
+                    {!noPrice && (
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        data-qty-idx={idx}
+                        defaultValue="1"
+                        title="Qty — type a number, Enter adds that many"
+                        onClick={(e) => e.stopPropagation()}
+                        onContextMenu={(e) => e.stopPropagation()}
+                        onChange={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/\D/g, '').slice(0, 3) }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault(); e.stopPropagation()
+                            const q = Math.max(1, Math.round(Number(e.currentTarget.value) || 1))
+                            onAddToCart(item, q)
+                          } else if (e.key === 'Escape') {
+                            e.stopPropagation(); searchInputRef?.current?.focus()
+                          }
+                        }}
+                        className="w-10 text-center text-[12px] font-bold text-gray-800 bg-gray-50 border border-gray-300 rounded-md py-0.5 flex-shrink-0 focus:border-amber-500 focus:bg-white outline-none"
+                      />
+                    )}
                     {inOrder && (
                       <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[10px] font-bold text-white flex-shrink-0">
                         {inOrder.quantity}

@@ -13,6 +13,7 @@ import { useToast } from '../components/Toast'
 import { useT } from '../hooks/useT'
 import { formatDistanceToNow, parseISO } from 'date-fns'
 import { normalizeIndianPhone, buildBillShareText, waMeUrl, smsUrl } from '../utils/billShare'
+import { mlLadderSort } from '../components/pos/posUtils'
 import {
   _cartsByTable, _cartStartTime, _sentQtyByCart,
   getActiveCartTables, setActiveCartTables as setActiveCartTablesRegistry, _billedToastShown,
@@ -1035,13 +1036,14 @@ export function TablesPOS() {
   const displayedItems = useMemo(() => {
     if (search.trim()) {
       const searchTerm = search.toLowerCase()
-      return allMenuItems.filter(i =>
+      // Ladder order — same-brand pours read 30 → 60 → 90 → 180 ml.
+      return mlLadderSort(allMenuItems.filter(i =>
         i.is_available && (
           i.name.toLowerCase().includes(searchTerm) ||
           i.category_name?.toLowerCase().includes(searchTerm) ||
           i.liquor_family?.toLowerCase().includes(searchTerm)
         )
-      )
+      ))
     }
     if (activeCat === 'all') {
       return allMenuItems.filter(i => i.is_available)
@@ -1147,7 +1149,7 @@ export function TablesPOS() {
   }, [resizing, handleResizeMove])
 
   // Actions
-  const handleAddToCart = useCallback((item) => {
+  const handleAddToCart = useCallback((item, qty = 1) => {
     if (!selectedTable && !quickBill) {
       toast.error(t('pos.selectTableFirst'))
       return
@@ -1156,6 +1158,7 @@ export function TablesPOS() {
       toast.error(`"${item.name}" has no price — set it in Menu Items first`)
       return
     }
+    const q = Math.max(1, Math.round(Number(qty) || 1))
 
     const key = selectedTable ? selectedTable.id : quickBill
 
@@ -1178,7 +1181,7 @@ export function TablesPOS() {
       if (existing) {
         return prev.map(i =>
           i.menu_item_id === item.id
-            ? { ...i, quantity: i.quantity + 1 }
+            ? { ...i, quantity: i.quantity + q }
             : i
         )
       }
@@ -1186,7 +1189,7 @@ export function TablesPOS() {
         menu_item_id: item.id,
         item_name: item.name,
         unit_price: item.price,
-        quantity: 1,
+        quantity: q,
         category_name: item.category_name,
       }]
     })
