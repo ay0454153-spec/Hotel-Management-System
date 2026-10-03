@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('api', {
     loginWithPin: (data) => ipcRenderer.invoke('auth:loginWithPin', data),
     hasPin: (data) => ipcRenderer.invoke('auth:hasPin', data),
     setPin: (data) => ipcRenderer.invoke('auth:setPin', data),
+    resetPin: (data) => ipcRenderer.invoke('auth:resetPin', data),
+    resetPassword: (data) => ipcRenderer.invoke('auth:resetPassword', data),
     getActiveUsers: () => ipcRenderer.invoke('auth:getActiveUsers'),
     checkSession: (data) => ipcRenderer.invoke('auth:checkSession', data),
   },

@@ -135,6 +135,53 @@ function registerAuthHandlers() {
     return { success: true };
   });
 
+  // Self-service recovery: forgot PIN → prove ownership with the account
+  // password, then set a new PIN. No email infra — password IS the proof.
+  ipcMain.handle('auth:resetPin', async (_, { email, password, pin }) => {
+    const db = getDb();
+    if (!pin || !/^\d{4}$/.test(pin)) {
+      return { success: false, error: 'PIN must be exactly 4 digits' };
+    }
+    const stmt = db.prepare('SELECT * FROM users WHERE email=? AND is_active=1');
+    stmt.bind([email]);
+    let user = null;
+    if (stmt.step()) user = stmt.getAsObject();
+    stmt.free();
+    if (!user || !user.id) return { success: false, error: 'Invalid email or password' };
+    if (!bcrypt.compareSync(password, user.password_hash)) {
+      return { success: false, error: 'Invalid email or password' };
+    }
+    const up = db.prepare('UPDATE users SET pin=? WHERE id=?');
+    up.run([pin, user.id]);
+    up.free();
+    saveDb();
+    return { success: true };
+  });
+
+  // Self-service recovery: forgot password → prove ownership with the account
+  // PIN, then set a new password.
+  ipcMain.handle('auth:resetPassword', async (_, { email, pin, password }) => {
+    const db = getDb();
+    if (!password || String(password).length < 4) {
+      return { success: false, error: 'Password must be at least 4 characters' };
+    }
+    const stmt = db.prepare('SELECT * FROM users WHERE email=? AND is_active=1');
+    stmt.bind([email]);
+    let user = null;
+    if (stmt.step()) user = stmt.getAsObject();
+    stmt.free();
+    if (!user || !user.id) return { success: false, error: 'Invalid email or PIN' };
+    if (!user.pin || user.pin !== pin) {
+      return { success: false, error: 'Invalid email or PIN' };
+    }
+    const hash = bcrypt.hashSync(String(password), 10);
+    const up = db.prepare('UPDATE users SET password_hash=? WHERE id=?');
+    up.run([hash, user.id]);
+    up.free();
+    saveDb();
+    return { success: true };
+  });
+
   ipcMain.handle('auth:hasPin', (_, { userId }) => {
     const db = getDb();
     const stmt = db.prepare('SELECT pin FROM users WHERE id=? AND is_active=1');

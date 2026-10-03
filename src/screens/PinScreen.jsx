@@ -37,6 +37,7 @@ export function PinScreen() {
   const [wrongAttempts, setWrongAttempts] = useState(0)
   const [lockedUntil, setLockedUntil] = useState(null)
   const [showPasswordLogin, setShowPasswordLogin] = useState(false)
+  const [forgotMode, setForgotMode] = useState(null) // 'pin' | 'password' | null
   const [shake, setShake] = useState(false)
 
   const restaurantName = settings?.restaurant_name || 'HotelBarDost POS'
@@ -163,11 +164,34 @@ export function PinScreen() {
             </button>
             <div className="text-white font-extrabold text-xl">{restaurantName}</div>
           </div>
-          <PasswordLogin onLogin={(user) => {
-            setUser(user)
-            saveSession(user, restaurantName, parseInt(settings?.session_timeout_hours || '24'))
-            navigate('/dashboard')
-          }} />
+          <PasswordLogin
+            onLogin={(user) => {
+              setUser(user)
+              saveSession(user, restaurantName, parseInt(settings?.session_timeout_hours || '24'))
+              navigate('/dashboard')
+            }}
+            onForgot={() => { setShowPasswordLogin(false); setForgotMode('password') }}
+          />
+        </div>
+      </div>
+    )
+  }
+
+  if (forgotMode) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-amber-50 flex items-center justify-center p-6">
+        <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden">
+          <div className="bg-gradient-to-r from-amber-500 to-amber-600 px-8 py-6">
+            <button onClick={() => setForgotMode(null)} className="text-white/80 hover:text-white mb-2 flex items-center gap-1 text-sm">
+              <ArrowLeft className="w-4 h-4" /> {t('pin.backToPin')}
+            </button>
+            <div className="text-white font-extrabold text-xl">
+              {forgotMode === 'pin' ? t('pin.resetPinTitle') : t('pin.resetPasswordTitle')}
+            </div>
+          </div>
+          {forgotMode === 'pin'
+            ? <ForgotPin onDone={() => setForgotMode(null)} />
+            : <ForgotPassword onDone={() => setForgotMode(null)} />}
         </div>
       </div>
     )
@@ -294,12 +318,20 @@ export function PinScreen() {
                 </button>
               </div>
 
-              <button
-                onClick={() => setSelectedUser(null)}
-                className="w-full mt-4 text-sm text-gray-500 hover:text-gray-700"
-              >
-                {t('pin.cancel')}
-              </button>
+              <div className="flex items-center justify-between mt-4">
+                <button
+                  onClick={() => setSelectedUser(null)}
+                  className="text-sm text-gray-500 hover:text-gray-700"
+                >
+                  {t('pin.cancel')}
+                </button>
+                <button
+                  onClick={() => setForgotMode('pin')}
+                  className="text-sm text-amber-600 hover:text-amber-700 font-medium"
+                >
+                  {t('pin.forgotPin')}
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -319,7 +351,7 @@ export function PinScreen() {
   )
 }
 
-function PasswordLogin({ onLogin }) {
+function PasswordLogin({ onLogin, onForgot }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPwd, setShowPwd] = useState(false)
@@ -371,6 +403,160 @@ function PasswordLogin({ onLogin }) {
         className="w-full py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-sm font-bold transition-colors disabled:opacity-50"
       >
         {loading ? t('common.loading') : t('common.signIn')}
+      </button>
+      {onForgot && (
+        <button
+          type="button" onClick={onForgot}
+          className="w-full text-center text-xs text-amber-600 hover:text-amber-700 font-medium"
+        >
+          {t('pin.forgotPassword')}
+        </button>
+      )}
+    </form>
+  )
+}
+
+// Forgot PIN — verify email + account password, then set a new PIN.
+function ForgotPin({ onDone }) {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [newPin, setNewPin] = useState('')
+  const [confirmPin, setConfirmPin] = useState('')
+  const [loading, setLoading] = useState(false)
+  const toast = useToast()
+  const t = useT()
+
+  const handleReset = async (e) => {
+    e.preventDefault()
+    if (!email || !password) { toast.error(t('users.nameEmailRequired')); return }
+    if (!/^\d{4}$/.test(newPin)) { toast.error(t('pin.pinMustBe4Digits')); return }
+    if (newPin !== confirmPin) { toast.error(t('pin.pinsDoNotMatch')); return }
+    setLoading(true)
+    try {
+      const res = await window.api.auth.resetPin({ email, password, pin: newPin })
+      if (!res.success) { toast.error(res.error); setLoading(false); return }
+      toast.success(t('pin.pinResetDone'))
+      onDone()
+    } catch (err) {
+      toast.error(err.message)
+      setLoading(false)
+    }
+  }
+
+  return (
+    <form onSubmit={handleReset} className="px-8 py-6 space-y-4">
+      <p className="text-xs text-gray-500">{t('pin.verifyWithPassword')}</p>
+      <div>
+        <label className="block text-xs font-semibold text-gray-700 mb-1.5">{t('common.email')}</label>
+        <input
+          type="email" required autoFocus
+          className="w-full px-3 py-2.5 text-sm bg-gray-50 border border-gray-200 rounded-lg focus:border-amber-500 focus:ring-2 focus:ring-amber-100 outline-none transition-all"
+          value={email} onChange={e => setEmail(e.target.value)}
+        />
+      </div>
+      <div>
+        <label className="block text-xs font-semibold text-gray-700 mb-1.5">{t('common.password')}</label>
+        <input
+          type="password" required
+          className="w-full px-3 py-2.5 text-sm bg-gray-50 border border-gray-200 rounded-lg focus:border-amber-500 focus:ring-2 focus:ring-amber-100 outline-none transition-all"
+          value={password} onChange={e => setPassword(e.target.value)}
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="block text-xs font-semibold text-gray-700 mb-1.5">{t('pin.newPin')}</label>
+          <input
+            type="password" inputMode="numeric" maxLength={4} required
+            className="w-full px-3 py-2.5 text-sm bg-gray-50 border border-gray-200 rounded-lg focus:border-amber-500 focus:ring-2 focus:ring-amber-100 outline-none transition-all text-center tracking-widest"
+            value={newPin} onChange={e => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold text-gray-700 mb-1.5">{t('pin.confirmPin')}</label>
+          <input
+            type="password" inputMode="numeric" maxLength={4} required
+            className="w-full px-3 py-2.5 text-sm bg-gray-50 border border-gray-200 rounded-lg focus:border-amber-500 focus:ring-2 focus:ring-amber-100 outline-none transition-all text-center tracking-widest"
+            value={confirmPin} onChange={e => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+          />
+        </div>
+      </div>
+      <button
+        type="submit" disabled={loading}
+        className="w-full py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-sm font-bold transition-colors disabled:opacity-50"
+      >
+        {loading ? t('common.loading') : t('pin.resetPinBtn')}
+      </button>
+    </form>
+  )
+}
+
+// Forgot password — verify email + current PIN, then set a new password.
+function ForgotPassword({ onDone }) {
+  const [email, setEmail] = useState('')
+  const [pin, setPin] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [loading, setLoading] = useState(false)
+  const toast = useToast()
+  const t = useT()
+
+  const handleReset = async (e) => {
+    e.preventDefault()
+    if (!email || !/^\d{4}$/.test(pin)) { toast.error(t('pin.pinMustBe4Digits')); return }
+    if (newPassword.length < 4) { toast.error(t('pin.passwordTooShort')); return }
+    if (newPassword !== confirmPassword) { toast.error(t('pin.pinsDoNotMatch')); return }
+    setLoading(true)
+    try {
+      const res = await window.api.auth.resetPassword({ email, pin, password: newPassword })
+      if (!res.success) { toast.error(res.error); setLoading(false); return }
+      toast.success(t('pin.passwordResetDone'))
+      onDone()
+    } catch (err) {
+      toast.error(err.message)
+      setLoading(false)
+    }
+  }
+
+  return (
+    <form onSubmit={handleReset} className="px-8 py-6 space-y-4">
+      <p className="text-xs text-gray-500">{t('pin.verifyWithPin')}</p>
+      <div>
+        <label className="block text-xs font-semibold text-gray-700 mb-1.5">{t('common.email')}</label>
+        <input
+          type="email" required autoFocus
+          className="w-full px-3 py-2.5 text-sm bg-gray-50 border border-gray-200 rounded-lg focus:border-amber-500 focus:ring-2 focus:ring-amber-100 outline-none transition-all"
+          value={email} onChange={e => setEmail(e.target.value)}
+        />
+      </div>
+      <div>
+        <label className="block text-xs font-semibold text-gray-700 mb-1.5">{t('pin.currentPin')}</label>
+        <input
+          type="password" inputMode="numeric" maxLength={4} required
+          className="w-full px-3 py-2.5 text-sm bg-gray-50 border border-gray-200 rounded-lg focus:border-amber-500 focus:ring-2 focus:ring-amber-100 outline-none transition-all text-center tracking-widest"
+          value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+        />
+      </div>
+      <div>
+        <label className="block text-xs font-semibold text-gray-700 mb-1.5">{t('pin.newPassword')}</label>
+        <input
+          type="password" required
+          className="w-full px-3 py-2.5 text-sm bg-gray-50 border border-gray-200 rounded-lg focus:border-amber-500 focus:ring-2 focus:ring-amber-100 outline-none transition-all"
+          value={newPassword} onChange={e => setNewPassword(e.target.value)}
+        />
+      </div>
+      <div>
+        <label className="block text-xs font-semibold text-gray-700 mb-1.5">{t('pin.confirmPassword')}</label>
+        <input
+          type="password" required
+          className="w-full px-3 py-2.5 text-sm bg-gray-50 border border-gray-200 rounded-lg focus:border-amber-500 focus:ring-2 focus:ring-amber-100 outline-none transition-all"
+          value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)}
+        />
+      </div>
+      <button
+        type="submit" disabled={loading}
+        className="w-full py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-sm font-bold transition-colors disabled:opacity-50"
+      >
+        {loading ? t('common.loading') : t('pin.resetPasswordBtn')}
       </button>
     </form>
   )
