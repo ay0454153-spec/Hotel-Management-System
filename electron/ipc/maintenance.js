@@ -8,7 +8,7 @@
 const { ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { getDb, saveDb, getDbFilePath } = require('../../database/db');
+const { getDb, saveDb, flushDbNow, getDbFilePath } = require('../../database/db');
 const { visClause } = require('../utils/ledger');
 
 // Server-side PIN attempt throttle — renderer lockout is cosmetic only.
@@ -122,7 +122,7 @@ function registerMaintenanceHandlers() {
 
       // Mandatory backup BEFORE any delete — flush in-memory DB to disk
       // first so the copied file reflects current state.
-      saveDb();
+      flushDbNow();
       const dbPath = getDbFilePath();
       const backupDir = path.join(path.dirname(dbPath), 'backups');
       if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });

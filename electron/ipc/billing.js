@@ -1,6 +1,6 @@
 // electron/ipc/billing.js
 const { ipcMain } = require('electron');
-const { getDb, saveDb } = require('../../database/db');
+const { getDb, saveDb, flushDbNow } = require('../../database/db');
 const { buildUpiUrl, buildUpiQrDataUrl } = require('../utils/upi');
 const { visClause } = require('../utils/ledger');
 
@@ -55,7 +55,7 @@ function registerBillingHandlers() {
         idempotencyKey: idempotency_key || null,
       })
 
-      saveDb()
+      flushDbNow() // money commit — bill must be on disk before we return
 
       // Handle printing if requested — after COMMIT so print failure cannot rollback the sale
       let printResult = null
@@ -197,7 +197,7 @@ function registerBillingHandlers() {
         amount: (amount === null || amount === undefined || amount === '') ? null : Number(amount)
       });
 
-      saveDb();
+      flushDbNow();
 
       // Preserve V1 return shape: include the updated table row when present.
       let updatedTable = null;
@@ -840,7 +840,7 @@ function registerBillingHandlers() {
         amount: partialAmount
       });
 
-      saveDb();
+      flushDbNow(); // khata collection is a money commit
       return { success: true, ...result };
     } catch (e) {
       return { success: false, error: e.message, code: e.code || null };
@@ -1222,7 +1222,7 @@ function registerBillingHandlers() {
       const billingTx = new BillingTransactionService(db);
       const result = billingTx.cancelBill(billId);
 
-      saveDb();
+      flushDbNow(); // cancellation rewrites money — persist immediately
       return { success: true, ...result };
     } catch (e) {
       return { success: false, error: e.message, code: e.code || null };

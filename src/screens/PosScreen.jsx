@@ -612,7 +612,7 @@ export function PosScreen() {
       await Promise.all([loadTables(), loadTodayStats()])
       setLastUpdated(Date.now())
     }
-    intervalRef.current = setInterval(sync, 15000)
+    intervalRef.current = setInterval(() => { if (document.visibilityState === 'visible') sync() }, 15000)
     return () => clearInterval(intervalRef.current)
   }, [loadTables, loadTodayStats])
 

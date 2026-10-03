@@ -603,7 +603,7 @@ export function TablesPOS() {
       setLastUpdated(Date.now())
     }
     sync()
-    intervalRef.current = setInterval(sync, 15000)
+    intervalRef.current = setInterval(() => { if (document.visibilityState === 'visible') sync() }, 15000)
     return () => clearInterval(intervalRef.current)
   }, [loadTables, loadTodayStats, loadLowStockCounts, loadLowCounterCount])
 

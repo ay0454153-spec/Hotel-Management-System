@@ -168,8 +168,8 @@ export function BarStock() {
   // Auto-refresh every 60s in light mode; the nowTick keeps the relative
   // "Updated" label honest between refreshes.
   useEffect(() => {
-    const interval = setInterval(() => load({ light: true }), 60000)
-    const tick = setInterval(() => setNowTick(Date.now()), 30000)
+    const interval = setInterval(() => { if (document.visibilityState === 'visible') load({ light: true }) }, 60000)
+    const tick = setInterval(() => { if (document.visibilityState === 'visible') setNowTick(Date.now()) }, 30000)
     return () => {
       clearInterval(interval)
       clearInterval(tick)

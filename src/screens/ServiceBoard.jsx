@@ -211,7 +211,7 @@ export function ServiceBoard() {
   // Live tabs poll every 15s
   useEffect(() => {
     if (tab === 'history') return
-    const id = setInterval(loadLive, 15000)
+    const id = setInterval(() => { if (document.visibilityState === 'visible') loadLive() }, 15000)
     return () => clearInterval(id)
   }, [tab, loadLive])
 

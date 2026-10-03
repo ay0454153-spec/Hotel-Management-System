@@ -1,6 +1,6 @@
 // electron/ipc/shifts.js
 const { ipcMain, app } = require('electron');
-const { getDb, saveDb, getDbFilePath, isValidSQLiteDatabase, rotateBackups } = require('../../database/db');
+const { getDb, saveDb, flushDbNow, getDbFilePath, isValidSQLiteDatabase, rotateBackups } = require('../../database/db');
 const { visClause } = require('../utils/ledger');
 const fs = require('fs');
 const path = require('path');
@@ -53,7 +53,7 @@ function registerShiftHandlers() {
       stmt.run([opened_by, shift_name || 'Day Shift', opening_cash || 0, notes || '']);
       const shiftId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       stmt.free();
-      saveDb();
+      flushDbNow(); // day boundary — shift open must land on disk
       return { success: true, shiftId };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -69,7 +69,7 @@ function registerShiftHandlers() {
       `);
       stmt.run([closed_by, closing_cash || 0, expected_closing_cash || 0, cash_variance || 0, cash_withdrawn || 0, cash_carried || 0, shift_notes || '', id]);
       stmt.free();
-      saveDb();
+      flushDbNow(); // day boundary + the copy below reads the DB file
       
       // Auto-backup on shift close
       try {

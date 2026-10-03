@@ -212,31 +212,14 @@ function getExciseMeta(db) {
 // Authoritative dataset
 // ---------------------------------------------------------------------------
 
-function buildExciseDataset(db) {
-  const items = all(db, `
-    SELECT id, name, category, excise_class, origin, bottle_size_ml, current_stock, scm_item_code
-    FROM inventory_items
-    WHERE is_liquor = 1
-    ORDER BY name
-  `);
-  items.forEach((i) => {
-    i.bottle_size_ml = Number(i.bottle_size_ml) || 750;
-    i.current_stock = Number(i.current_stock) || 0;
-    i.section = sectionFor(i);
-  });
-  const itemMap = new Map(items.map((i) => [i.id, i]));
-
-  // Reversal pairs: the reversal row has is_reversal=1 and related_movement_id
-  // pointing at the original. Exclude BOTH — a cancelled transaction must not
-  // appear as a sale, a receipt, or anything else.
-  const reversedOriginalIds = new Set(
-    all(db, `SELECT DISTINCT related_movement_id AS id FROM stock_movements
-             WHERE is_reversal = 1 AND related_movement_id IS NOT NULL`)
-      .map((r) => r.id)
-  );
-
+// One movement query serves both paths — the full-dataset WHERE covers all
+// liquor items; the per-item slice filters to a single inventory_item_id for
+// the stock-write hot path (seedOpeningPour), which otherwise replayed the
+// entire movement history on every stock edit. whereClause is an internal
+// constant — never user input.
+function loadMovements(db, whereClause, params = []) {
   const exemptCol = hasColumn(db, 'purchases', 'excise_exempt');
-  const movements = all(db, `
+  return all(db, `
     SELECT sm.id, sm.inventory_item_id, sm.movement_type, sm.quantity,
            sm.reference_type, sm.reference_id, sm.reason,
            sm.is_reversal, sm.related_movement_id,
@@ -250,10 +233,15 @@ function buildExciseDataset(db) {
     LEFT JOIN bill_items bi ON sm.bill_item_id = bi.id
     LEFT JOIN purchases p ON sm.reference_type = 'purchase' AND sm.reference_id = p.id
     LEFT JOIN suppliers s ON p.supplier_id = s.id
-    WHERE sm.inventory_item_id IN (SELECT id FROM inventory_items WHERE is_liquor = 1)
+    WHERE ${whereClause}
     ORDER BY sm.created_at, sm.id
-  `);
+  `, params);
+}
 
+// Shared movement classification — reversal-pair exclusion, kind tagging,
+// per-item grouping, and the exempt (no-TP) pool attribution pass. One code
+// path for the full dataset and the per-item slice so both replay identically.
+function annotateMovements(movements, reversedOriginalIds) {
   const effective = [];
   const excluded = [];
   for (const m of movements) {
@@ -334,6 +322,65 @@ function buildExciseDataset(db) {
     }
   }
 
+  return { effective, excluded, byItem };
+}
+
+// Per-item dataset slice — same loaders and classification as the full
+// build, filtered to one item. openingPourCorrection only needs one item's
+// itemMap entry + byItem list, so the write path no longer pays for a full
+// replay on every stock operation.
+function buildExciseItemSlice(db, itemId) {
+  const items = all(db, `
+    SELECT id, name, category, excise_class, origin, bottle_size_ml, current_stock, scm_item_code
+    FROM inventory_items
+    WHERE is_liquor = 1 AND id = ?
+    ORDER BY name
+  `, [itemId]);
+  items.forEach((i) => {
+    i.bottle_size_ml = Number(i.bottle_size_ml) || 750;
+    i.current_stock = Number(i.current_stock) || 0;
+    i.section = sectionFor(i);
+  });
+  const itemMap = new Map(items.map((i) => [i.id, i]));
+  // Reversal rows sit on the same item as the movement they cancel — the
+  // exclusion set can be item-scoped too.
+  const reversedOriginalIds = new Set(
+    all(db, `SELECT DISTINCT related_movement_id AS id FROM stock_movements
+             WHERE is_reversal = 1 AND related_movement_id IS NOT NULL
+               AND inventory_item_id = ?`, [itemId])
+      .map((r) => r.id)
+  );
+  const movements = loadMovements(db, 'sm.inventory_item_id = ?', [itemId]);
+  const { byItem } = annotateMovements(movements, reversedOriginalIds);
+  return { itemMap, byItem };
+}
+
+function buildExciseDataset(db) {
+  const items = all(db, `
+    SELECT id, name, category, excise_class, origin, bottle_size_ml, current_stock, scm_item_code
+    FROM inventory_items
+    WHERE is_liquor = 1
+    ORDER BY name
+  `);
+  items.forEach((i) => {
+    i.bottle_size_ml = Number(i.bottle_size_ml) || 750;
+    i.current_stock = Number(i.current_stock) || 0;
+    i.section = sectionFor(i);
+  });
+  const itemMap = new Map(items.map((i) => [i.id, i]));
+
+  // Reversal pairs: the reversal row has is_reversal=1 and related_movement_id
+  // pointing at the original. Exclude BOTH — a cancelled transaction must not
+  // appear as a sale, a receipt, or anything else.
+  const reversedOriginalIds = new Set(
+    all(db, `SELECT DISTINCT related_movement_id AS id FROM stock_movements
+             WHERE is_reversal = 1 AND related_movement_id IS NOT NULL`)
+      .map((r) => r.id)
+  );
+
+  const movements = loadMovements(db, 'sm.inventory_item_id IN (SELECT id FROM inventory_items WHERE is_liquor = 1)');
+  const { effective, excluded, byItem } = annotateMovements(movements, reversedOriginalIds);
+
   // Data-quality warnings (surfaced in UI + reports; never silently fixed)
   const unclassified = items.filter((i) => i.section.key === 'unclassified')
     .map((i) => ({ id: i.id, name: i.name, category: i.category }));
@@ -412,7 +459,7 @@ function cumSaleMl(dataset, item, date) {
 // (size − remaining). Returns { correction_ml, bottle_size_ml } — the IPC
 // layer writes it as an opening_pour movement when non-zero.
 function openingPourCorrection(db, itemId) {
-  const ds = buildExciseDataset(db);
+  const ds = buildExciseItemSlice(db, itemId); // per-item replay, not the full dataset
   const item = ds.itemMap.get(itemId);
   if (!item) return { correction_ml: 0, bottle_size_ml: 0 };
   const sizeMl = Number(item.bottle_size_ml) || 1;
@@ -1145,9 +1192,22 @@ function buildFlr4PdfHtml(meta, data) {
 // TP-first sales can leave the ledger pool larger than bottles on hand);
 // tp = the excise-tracked remainder. priority = which pool sales consume
 // first right now (latest marker, default 'ntp').
+//
+// Cached per db handle — BarStock re-reads this on every load + its 60s
+// tick, but the underlying build is a full movement replay. Every saveDb()
+// call invalidates (any write can touch stock state); the TTL is a fallback
+// so a missed invalidation self-heals rather than sticking forever.
+const POOLS_CACHE_TTL_MS = 30000;
+let poolsCache = { db: null, at: 0, data: null };
+function invalidateStockPools() { poolsCache = { db: null, at: 0, data: null }; }
+
 function getStockPools(db) {
+  const now = Date.now();
+  if (poolsCache.db === db && poolsCache.data && (now - poolsCache.at) < POOLS_CACHE_TTL_MS) {
+    return poolsCache.data;
+  }
   const ds = buildExciseDataset(db);
-  return ds.items.map((item) => {
+  const data = ds.items.map((item) => {
     const physical = Number(item.current_stock) || 0;
     const nonTp = Math.min(exemptOnHand(ds, item, '9999-12-31'), Math.max(0, physical));
     const tp = Math.max(0, physical - nonTp);
@@ -1166,12 +1226,14 @@ function getStockPools(db) {
       priority,
     };
   });
+  poolsCache = { db, at: now, data };
+  return data;
 }
 
 module.exports = {
   SECTION_DEFS, FLR4_GROUPS, GRID_SPIRITS, GRID_STANDARD,
   escapeHtml, fmtNum, fmtNum0, fmtDate, fmtChataiDate, sizeLabel,
-  buildExciseDataset, closingAt, bucketsForRange, openingPourCorrection, getStockPools, getScmSalesFileData,
+  buildExciseDataset, closingAt, bucketsForRange, openingPourCorrection, getStockPools, invalidateStockPools, getScmSalesFileData,
   getDailyRegisterData, getChataiData, getMonthlyStatementData,
   getLitreStatementData, getFLR4Data, getExciseMeta,
   buildDailyPdfHtml, buildChataiPdfHtml, buildMonthlyPdfHtml,

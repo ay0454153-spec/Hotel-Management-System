@@ -69,7 +69,7 @@ export function Dashboard() {
 
   useEffect(() => {
     load({ showSpinner: true })
-    const interval = setInterval(() => load(), 30000)
+    const interval = setInterval(() => { if (document.visibilityState === 'visible') load() }, 30000)
     return () => clearInterval(interval)
   }, [])
 

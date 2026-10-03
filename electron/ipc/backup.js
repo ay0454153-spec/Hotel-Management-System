@@ -2,7 +2,7 @@
 const { ipcMain, dialog, app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { getDbFilePath, reloadDb, isValidSQLiteDatabase, rotateBackups, createBackupMetadata } = require('../../database/db');
+const { getDbFilePath, reloadDb, isValidSQLiteDatabase, rotateBackups, createBackupMetadata, flushDbNow } = require('../../database/db');
 
 function registerBackupHandlers() {
   ipcMain.handle('backup:getInfo', () => {
@@ -39,6 +39,9 @@ function registerBackupHandlers() {
     const docsBackupPath = path.join(docsBackupDir, fileName);
 
     try {
+      // Flush deferred writes first — the copies below read the DB FILE,
+      // not the in-memory image.
+      flushDbNow()
       // Atomic backup write with validation for local location
       const localTempPath = localBackupPath + '.tmp'
       fs.copyFileSync(dbPath, localTempPath)
@@ -94,6 +97,7 @@ function registerBackupHandlers() {
 
     const dbPath = getDbFilePath();
     try {
+      flushDbNow()
       fs.copyFileSync(dbPath, result.filePath);
       return { success: true, path: result.filePath };
     } catch (e) {
@@ -139,7 +143,9 @@ function registerBackupHandlers() {
         return { success: false, canceled: true };
       }
 
-      // Backup current before restoring
+      // Backup current before restoring — flush so the snapshot holds
+      // pending writes AND reloadDb discards nothing unflushed.
+      flushDbNow()
       const safePath = dbPath + '.before-restore-' + Date.now();
       fs.copyFileSync(dbPath, safePath);
       fs.copyFileSync(srcPath, dbPath);

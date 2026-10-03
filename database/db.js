@@ -1206,6 +1206,17 @@ function runMigrations(db, preUpgradeBackupPath = null) {
                   WHERE NOT EXISTS (SELECT 1 FROM tables WHERE table_number = ?)`, [n, n])
         }
       }
+    },
+    {
+      // stock_movements had ZERO indexes — every excise replay / pool lookup
+      // / reversal scan was a full table scan and grew slower forever.
+      version: 49,
+      description: 'stock_movements indexes — per-item replay, date ordering, reversal joins',
+      up: (db) => {
+        db.run('CREATE INDEX IF NOT EXISTS idx_stock_mov_item ON stock_movements(inventory_item_id, created_at)')
+        db.run('CREATE INDEX IF NOT EXISTS idx_stock_mov_related ON stock_movements(related_movement_id)')
+        db.run('CREATE INDEX IF NOT EXISTS idx_stock_mov_reversal ON stock_movements(is_reversal)')
+      }
     }
   ]
 
@@ -1469,7 +1480,9 @@ async function initDb() {
       }
       const postValidationBackupPath = path.join(autoBackupDir, `samindra-post-validation-v${appVersion}-${timestamp}.db`)
       try {
-        // Atomic backup write: temp file + rename
+        // Atomic backup write: temp file + rename — flush first so the
+        // backup captures in-memory state, not a pre-flush file.
+        flushDbNow()
         const tempBackupPath = postValidationBackupPath + '.tmp'
         fs.copyFileSync(dbPath, tempBackupPath)
         // Validate the backup before committing
@@ -1756,6 +1769,7 @@ async function initDb() {
         if (!fs.existsSync(autoBackupDir)) fs.mkdirSync(autoBackupDir, { recursive: true })
 
         // Atomic backup write with validation for Documents location
+        flushDbNow()
         const docsBackupPath = path.join(docsBackupDir, fileName)
         const docsTempPath = docsBackupPath + '.tmp'
         fs.copyFileSync(dbPath, docsTempPath)
@@ -1814,22 +1828,52 @@ async function initDb() {
   return { db, autoRestored, validationFailed };
 }
 
+// Write-behind persistence — saveDb() only marks the in-memory DB dirty and
+// schedules a single flush per burst instead of serializing the whole DB to
+// disk on every write (the old behavior froze the main thread per op).
+// flushDbNow() forces the synchronous export+write — use it at commit
+// boundaries (money, quit, backup) and before any code reads the DB FILE.
+const FLUSH_DEBOUNCE_MS = 1500;
+const FLUSH_MAX_STALE_MS = 15000;
+let dbDirty = false;
+let flushTimer = null;
+let firstDirtyAt = 0;
+
+function flushDbNow() {
+  if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+  if (!db) { dbDirty = false; firstDirtyAt = 0; return; }
+  const dbPath = getDbPath();
+  const data = db.export();
+  const buffer = Buffer.from(data);
+
+  // Atomic write: write to temp file first, then rename
+  const tempPath = `${dbPath}.tmp`;
+  fs.writeFileSync(tempPath, buffer);
+  fs.renameSync(tempPath, dbPath);
+  dbDirty = false;
+  firstDirtyAt = 0;
+}
+
 function saveDb() {
-  if (db) {
-    const dbPath = getDbPath();
-    const data = db.export();
-    const buffer = Buffer.from(data);
-    
-    // Atomic write: write to temp file first, then rename
-    const tempPath = `${dbPath}.tmp`;
-    fs.writeFileSync(tempPath, buffer);
-    fs.renameSync(tempPath, dbPath);
-  }
+  if (!db) return;
+  // Any write can touch stock state — drop the cached pool replay so the
+  // next getStockPools rebuilds once instead of serving stale TP/NTP splits.
+  try { require('../services/excise/ExciseReportService').invalidateStockPools(); } catch (_) { /* module not loaded yet */ }
+  if (!dbDirty) firstDirtyAt = Date.now();
+  dbDirty = true;
+  // Continuous write bursts still flush at the staleness cap — the file is
+  // never more than FLUSH_MAX_STALE_MS behind memory.
+  if (Date.now() - firstDirtyAt >= FLUSH_MAX_STALE_MS) { flushDbNow(); return; }
+  if (flushTimer) clearTimeout(flushTimer);
+  flushTimer = setTimeout(() => {
+    try { flushDbNow(); } catch (e) { console.error('DB: deferred flush failed:', e.message); }
+  }, FLUSH_DEBOUNCE_MS);
+  if (flushTimer.unref) flushTimer.unref();
 }
 
 function closeDb() {
   if (db) {
-    saveDb();
+    flushDbNow();
     db.close();
     db = null;
   }
@@ -1837,6 +1881,7 @@ function closeDb() {
 
 function reloadDb() {
   if (db) {
+    flushDbNow(); // don't drop deferred writes on reload
     db.close();
   }
   return initDb();
@@ -2116,6 +2161,9 @@ function restoreFromBackup(backupPath, dbPath) {
     throw new Error('Selected backup is corrupted or invalid')
   }
   try {
+    // Flush pending writes so the before-restore snapshot is complete,
+    // and so reloadDb doesn't silently discard unflushed state.
+    flushDbNow()
     // Preserve current database before restoring
     const beforeRestorePath = dbPath + '.before-restore-' + Date.now()
     if (fs.existsSync(dbPath)) {
@@ -2132,6 +2180,8 @@ function restoreFromBackup(backupPath, dbPath) {
 function resetDatabase(dbPath) {
   try {
     if (fs.existsSync(dbPath)) {
+      // Flush pending writes — the .reset- backup should hold the latest data.
+      flushDbNow()
       const resetPath = dbPath + '.reset-' + Date.now()
       fs.renameSync(dbPath, resetPath)
       return { success: true, resetPath }
@@ -2143,7 +2193,7 @@ function resetDatabase(dbPath) {
 }
 
 module.exports = { initDb, getDb, closeDb, 
-reloadDb, getDbFilePath, saveDb, getDbPath, isValidSQLiteDatabase,      
+reloadDb, getDbFilePath, saveDb, flushDbNow, getDbPath, isValidSQLiteDatabase,      
 preserveCorruptedDatabase, getFreeDiskSpace, rotateBackups,
 cleanupTempFiles, cleanupOldRestoreBackups, discoverBackups,
 restoreFromBackup, resetDatabase, runMigrations, createBackupMetadata,

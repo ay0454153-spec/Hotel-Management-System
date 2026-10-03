@@ -165,7 +165,7 @@ export function TablesScreen() {
       await Promise.all([loadTables(), loadTodayStats(), loadLowCounterCount(), loadQuickOrders()])
       setActiveCartTables(new Set(getActiveCartTables()))
     }
-    intervalRef.current = setInterval(sync, 15000)
+    intervalRef.current = setInterval(() => { if (document.visibilityState === 'visible') sync() }, 15000)
     return () => clearInterval(intervalRef.current)
   }, [loadTables, loadTodayStats, loadLowCounterCount, loadQuickOrders])
 
