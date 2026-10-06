@@ -80,6 +80,14 @@ export function BarStock() {
   const [showIssueModal, setShowIssueModal] = useState(null)
   const [issueQty, setIssueQty] = useState('')
   const [issueNotes, setIssueNotes] = useState('')
+  const [showTransfer, setShowTransfer] = useState(false)
+  const [receivers, setReceivers] = useState([])
+  const [newRecvMode, setNewRecvMode] = useState(false)
+  const [newRecv, setNewRecv] = useState({ name: '', phone: '', address: '' })
+  const [transferForm, setTransferForm] = useState({ receiver_id: '', payment_method: 'cash', transfer_date: '', notes: '' })
+  const [transferRows, setTransferRows] = useState([])
+  const [transferSaving, setTransferSaving] = useState(false)
+  const [rowMenu, setRowMenu] = useState(null) // {x, y, item} — right-click context menu
   const [parDraft, setParDraft] = useState('')
   const [parAutoDraft, setParAutoDraft] = useState(false)
   const [showReturnModal, setShowReturnModal] = useState(null)
@@ -832,6 +840,68 @@ export function BarStock() {
     setMovementsLoading(false)
   }
 
+  // --- Inter-hotel transfer (internal sale order, NTP stock) ---
+  const openTransfer = async (presetItem) => {
+    setTransferForm({ receiver_id: '', payment_method: 'cash', transfer_date: format(new Date(), 'yyyy-MM-dd'), notes: '' })
+    // Right-click → Transfer Stock pre-picks the row's item; toolbar button
+    // passes the click event (no .id) so it still opens empty.
+    setTransferRows([presetItem?.id
+      ? { item_id: String(presetItem.id), qty: '', rate: String(presetItem.mrp_price || presetItem.mrp || presetItem.sale_price || presetItem.cost_per_unit || '') }
+      : { item_id: '', qty: '', rate: '' }])
+    setNewRecvMode(false)
+    setNewRecv({ name: '', phone: '', address: '' })
+    setShowTransfer(true)
+    try { setReceivers(await window.api.transfers.listReceivers() || []) } catch { setReceivers([]) }
+  }
+  const saveReceiver = async () => {
+    if (!newRecv.name.trim()) { toast.error('Hotel name is required'); return }
+    const res = await window.api.transfers.addReceiver(newRecv)
+    if (!res?.success) { toast.error(res?.error || 'Could not save receiver'); return }
+    setReceivers(await window.api.transfers.listReceivers() || [])
+    setTransferForm(f => ({ ...f, receiver_id: String(res.receiver.id) }))
+    setNewRecvMode(false)
+    toast.success(`Receiver "${res.receiver.name}" saved`)
+  }
+  const updateTrfRow = (i, patch) => setTransferRows(r => r.map((row, j) => {
+    if (j !== i) return row
+    const next = { ...row, ...patch }
+    // Auto-fill rate from MRP → sale price → cost when an item is picked and
+    // the operator hasn't typed one yet.
+    if (patch.item_id && !next.rate) {
+      const it = items.find(x => x.id === Number(patch.item_id))
+      if (it) next.rate = String(it.mrp || it.sale_price || it.cost_per_unit || '')
+    }
+    return next
+  }))
+  const trfTotalQty = transferRows.reduce((s, r) => s + (parseFloat(r.qty) || 0), 0)
+  const trfTotalAmt = transferRows.reduce((s, r) => s + (parseFloat(r.qty) || 0) * (parseFloat(r.rate) || 0), 0)
+  const saveTransfer = async () => {
+    if (!transferForm.receiver_id) { toast.error('Choose a receiver hotel'); return }
+    const lines = transferRows
+      .filter(r => r.item_id && parseFloat(r.qty) > 0)
+      .map(r => ({ inventory_item_id: Number(r.item_id), qty: parseFloat(r.qty), rate: parseFloat(r.rate) || 0 }))
+    if (!lines.length) { toast.error('Add at least one item with quantity'); return }
+    setTransferSaving(true)
+    try {
+      const res = await window.api.transfers.create({
+        receiver_id: Number(transferForm.receiver_id),
+        transfer_date: transferForm.transfer_date,
+        payment_method: transferForm.payment_method,
+        notes: transferForm.notes,
+        items: lines,
+        created_by: user?.id,
+      })
+      if (!res?.success) { toast.error(res?.error || 'Transfer failed'); return }
+      toast.success(`Transfer ${res.transfer_no} created · ₹${Math.round(res.total_amount).toLocaleString('en-IN')}`)
+      setShowTransfer(false)
+      load()
+    } catch (e) {
+      toast.error(e.message)
+    } finally {
+      setTransferSaving(false)
+    }
+  }
+
   // --- Hidden-mode display math ------------------------------------------
   // NTP is attributed to the STORE column first (direct purchases land in
   // store via 'in' movements), overflow to counter — keeps displayed
@@ -1035,6 +1105,11 @@ export function BarStock() {
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shadow-sm shadow-violet-200 transition-colors">
             <ClipboardPaste className="w-3.5 h-3.5" /> Opening Stock
           </button>
+          <button onClick={openTransfer}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm shadow-rose-200 transition-colors"
+            title="Move NTP stock to another hotel — internal sale order, priced lines">
+            <ArrowRight className="w-3.5 h-3.5" /> Transfer Out
+          </button>
           {belowParCount > 0 && (
             <Button size="sm" icon={ArrowUp} onClick={() => setShowParConfirm(true)}
               title="Top every below-par brand up to its counter level — whole bottles from store">
@@ -1227,7 +1302,9 @@ export function BarStock() {
             </thead>
             <tbody className="divide-y divide-gray-100">
               {filteredItems.map((item, idx) => (
-                <tr key={item.id} data-row-idx={idx} className={`transition-colors group ${
+                <tr key={item.id} data-row-idx={idx}
+                  onContextMenu={(e) => { e.preventDefault(); setRowMenu({ x: e.clientX, y: e.clientY, item }) }}
+                  className={`transition-colors group ${
                   idx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/60' :
                   item.current_stock <= 0 && !(item.store_stock < 0 || item.counter_stock < 0)
                     ? 'opacity-70 hover:bg-slate-50'
@@ -2116,6 +2193,8 @@ export function BarStock() {
                         manual_in: ['Manual add', 'bg-emerald-50 text-emerald-700 border-emerald-200'],
                         manual_ntp_in: ['Manual add · NTP', 'bg-rose-50 text-rose-700 border-rose-200'],
                         manual_tp_in: ['Manual add · TP', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
+                        transfer_out: ['Transfer out', 'bg-rose-50 text-rose-700 border-rose-200'],
+                        transfer_in: ['Transfer return', 'bg-emerald-50 text-emerald-700 border-emerald-200'],
                         stock_zero_reset: ['Zeroed', 'bg-red-50 text-red-600 border-red-200'],
                       }
                       const lb = labels[rsn]
@@ -2132,6 +2211,134 @@ export function BarStock() {
             </div>
             </>
           )}
+        </Modal>
+      )}
+
+      {/* Row right-click menu — Create Sub-Brand / Transfer Stock */}
+      {rowMenu && (
+        <>
+          <div className="fixed inset-0 z-[60]" onMouseDown={() => setRowMenu(null)}
+            onContextMenu={(e) => { e.preventDefault(); setRowMenu(null) }} />
+          <div className="fixed z-[61] w-56 bg-white rounded-xl border border-gray-200 shadow-xl py-1.5"
+            style={{ left: Math.min(rowMenu.x, window.innerWidth - 240), top: Math.min(rowMenu.y, window.innerHeight - 150) }}>
+            <div className="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-gray-400 truncate border-b border-gray-100 mb-1">
+              {dn(rowMenu.item)}
+            </div>
+            <button onClick={() => { const it = rowMenu.item; setRowMenu(null); it.is_parent_brand ? openAddSubBrand(it) : openEdit(it) }}
+              className="w-full text-left px-3 py-2 text-xs font-bold text-violet-700 hover:bg-violet-50 flex items-center gap-2"
+              title={rowMenu.item.is_parent_brand ? 'Add a sub-brand SKU under this brand' : 'Opens edit — tick "This is a brand" to create sub-brands (stock must be 0)'}>
+              <Layers className="w-3.5 h-3.5" /> Create Sub-Brand
+            </button>
+            <button onClick={() => { const it = rowMenu.item; setRowMenu(null); openTransfer(it) }}
+              className="w-full text-left px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-2"
+              title="Open Transfer Out with this item pre-picked">
+              <ArrowRight className="w-3.5 h-3.5" /> Transfer Stock
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* Transfer Out — internal sale order to another hotel */}
+      {showTransfer && (
+        <Modal isOpen onClose={() => setShowTransfer(false)} title="Transfer Stock to Another Hotel" size="xl" onEnter={saveTransfer}
+          footer={<>
+            <Button variant="secondary" onClick={() => setShowTransfer(false)}>Cancel</Button>
+            <Button onClick={saveTransfer} disabled={transferSaving}>{transferSaving ? 'Saving…' : `Create Transfer${trfTotalQty > 0 ? ` · ${trfTotalQty} btl` : ''}`}</Button>
+          </>}>
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-semibold text-gray-700">To Hotel *</label>
+                  <button type="button" onClick={() => setNewRecvMode(v => !v)}
+                    className="text-[11px] font-bold text-rose-600 hover:text-rose-700">
+                    {newRecvMode ? 'Select existing' : '+ New receiver'}
+                  </button>
+                </div>
+                {newRecvMode ? (
+                  <div className="space-y-2 border border-rose-200 bg-rose-50/50 rounded-lg p-2.5">
+                    <input value={newRecv.name} onChange={e => setNewRecv(r => ({ ...r, name: e.target.value }))}
+                      placeholder="Hotel name *" className="w-full px-2.5 py-1.5 text-sm border border-gray-200 rounded-lg" />
+                    <input value={newRecv.phone} onChange={e => setNewRecv(r => ({ ...r, phone: e.target.value }))}
+                      placeholder="Phone (optional)" className="w-full px-2.5 py-1.5 text-sm border border-gray-200 rounded-lg" />
+                    <input value={newRecv.address} onChange={e => setNewRecv(r => ({ ...r, address: e.target.value }))}
+                      placeholder="Address (optional)" className="w-full px-2.5 py-1.5 text-sm border border-gray-200 rounded-lg" />
+                    <button type="button" onClick={saveReceiver}
+                      className="w-full py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg">
+                      Save Receiver
+                    </button>
+                  </div>
+                ) : (
+                  <Select value={transferForm.receiver_id} onChange={e => setTransferForm(f => ({ ...f, receiver_id: e.target.value }))}>
+                    <option value="">— choose receiver —</option>
+                    {receivers.map(r => <option key={r.id} value={r.id}>{r.name}{r.phone ? ` · ${r.phone}` : ''}</option>)}
+                  </Select>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <Input label="Date" type="date" value={transferForm.transfer_date}
+                  onChange={e => setTransferForm(f => ({ ...f, transfer_date: e.target.value }))} />
+                <Select label="Payment" value={transferForm.payment_method}
+                  onChange={e => setTransferForm(f => ({ ...f, payment_method: e.target.value }))}>
+                  <option value="cash">Cash</option>
+                  <option value="upi">UPI</option>
+                  <option value="card">Card</option>
+                  <option value="bank">Bank</option>
+                  <option value="credit">Credit</option>
+                </Select>
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-semibold text-gray-700">Items (NTP stock)</label>
+                <button type="button" onClick={() => setTransferRows(r => [...r, { item_id: '', qty: '', rate: '' }])}
+                  className="text-[11px] font-bold text-rose-600 hover:text-rose-700">+ Add row</button>
+              </div>
+              <div className="space-y-1.5">
+                {transferRows.map((row, i) => {
+                  const it = items.find(x => x.id === Number(row.item_id))
+                  const amt = (parseFloat(row.qty) || 0) * (parseFloat(row.rate) || 0)
+                  return (
+                    <div key={i} className="flex items-center gap-2">
+                      <select value={row.item_id} onChange={e => updateTrfRow(i, { item_id: e.target.value })}
+                        className="flex-1 px-2.5 py-1.5 text-sm border border-gray-200 rounded-lg bg-white">
+                        <option value="">— pick item —</option>
+                        {items.filter(x => !Number(x.is_parent_brand)).map(x => (
+                          <option key={x.id} value={x.id}>
+                            {dn(x)}{x.bottle_size_ml ? ` · ${x.bottle_size_ml}ml` : ''}{x.current_stock != null ? ` · stock ${x.current_stock}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <input type="number" min="0" step="any" value={row.qty} placeholder="Qty"
+                        onChange={e => updateTrfRow(i, { qty: e.target.value })}
+                        className="w-20 px-2 py-1.5 text-sm border border-gray-200 rounded-lg text-right" />
+                      <input type="number" min="0" step="any" value={row.rate} placeholder={it ? `Rate (MRP ${it.mrp_price || it.mrp || it.sale_price || it.cost_per_unit || '—'})` : 'Rate'}
+                        onChange={e => updateTrfRow(i, { rate: e.target.value })}
+                        className="w-28 px-2 py-1.5 text-sm border border-gray-200 rounded-lg text-right" />
+                      <span className="w-20 text-right text-xs font-bold text-gray-700 tabular-nums">{amt ? `₹${amt.toFixed(0)}` : ''}</span>
+                      <button type="button" onClick={() => setTransferRows(r => r.filter((_, j) => j !== i))}
+                        className="text-gray-300 hover:text-red-500 text-lg leading-none px-1">×</button>
+                    </div>
+                  )
+                })}
+                {transferRows.length === 0 && (
+                  <div className="text-xs text-gray-400 text-center py-4 border border-dashed border-gray-200 rounded-lg">
+                    No items — click "+ Add row" to pick stock
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between bg-gray-50 rounded-lg px-3 py-2">
+              <Input label="" value={transferForm.notes} placeholder="Notes (optional)" className="!mb-0 flex-1 mr-3"
+                onChange={e => setTransferForm(f => ({ ...f, notes: e.target.value }))} />
+              <div className="text-right whitespace-nowrap">
+                <div className="text-[10px] font-bold text-gray-400 uppercase">Total</div>
+                <div className="text-sm font-extrabold text-gray-900">{trfTotalQty} btl · ₹{trfTotalAmt.toFixed(0)}</div>
+              </div>
+            </div>
+          </div>
         </Modal>
       )}
 

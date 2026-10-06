@@ -16,7 +16,7 @@ function nonTpHidden(db) {
   } catch (_) { return false; }
 }
 // Movement reasons that would reveal pool/TP mechanics in the history log.
-const NTP_REASON_REDACT = new Set(['pool_tp_first', 'pool_ntp_first', 'clear_tp', ALT_REASON]);
+const NTP_REASON_REDACT = new Set(['pool_tp_first', 'pool_ntp_first', 'clear_tp', 'transfer_out', 'transfer_in', ALT_REASON]);
 
 function one(db, sql, params = []) {
   const stmt = db.prepare(sql);

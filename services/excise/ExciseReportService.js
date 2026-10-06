@@ -298,8 +298,10 @@ function annotateMovements(movements, reversedOriginalIds) {
         // alt sale, regardless of balance or priority markers. If the NTP
         // pool is dry the pool goes negative (register shows more excise
         // stock than physical) — keeping NTP cover is the operator's job.
+        // 'transfer_out' (inter-hotel transfer) follows the same rule —
+        // NTP-only by client spec, negative allowed.
         const take = (rsn === 'clear_tp' || priority === 'tp') ? 0
-          : (rsn === ALT_REASON ? m.quantity : Math.min(pool, m.quantity));
+          : (rsn === ALT_REASON || rsn === 'transfer_out' ? m.quantity : Math.min(pool, m.quantity));
         m.exempt_out = take;
         pool -= take;
       } else if (m.kind === 'adjustment') {

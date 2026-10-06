@@ -2,6 +2,9 @@ import React, { useState, useEffect, useMemo } from 'react'
 import { ReportShell, DateRangeBar, ReportTable, Td, fmtC, defaultRange, SortBar, useReportSort } from './ReportShell'
 import { reportDoc, reportDocMulti } from '../../utils/reportDoc'
 import { useSettingsStore } from '../../store/settingsStore'
+import { useAuthStore } from '../../store/authStore'
+import { useToast } from '../Toast'
+import { ConfirmDialog } from '../Modal'
 import { format, parseISO } from 'date-fns'
 
 const fmtDate = (v) => { try { return format(parseISO(v), 'd MMM yyyy') } catch { return v || '—' } }
@@ -872,6 +875,214 @@ export function DiscountPanel({ onBack }) {
           </tr>
         ))}
       </ReportTable>
+    </ReportShell>
+  )
+}
+
+// ---------- Inter-hotel Stock Transfers ----------
+export function TransfersPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const toast = useToast()
+  const { user } = useAuthStore()
+  const [range, setRange] = useState(defaultRange())
+  const [receiverId, setReceiverId] = useState('')
+  const [receivers, setReceivers] = useState([])
+  const [open, setOpen] = useState(null)
+  const [cancelTarget, setCancelTarget] = useState(null)
+  const [cancelling, setCancelling] = useState(false)
+  const [tick, setTick] = useState(0)
+  const { data, loading, error } = useReport(
+    () => window.api.transfers.report({ start: range.start, end: range.end, receiver_id: receiverId || undefined }),
+    [range, receiverId, tick])
+
+  useEffect(() => {
+    let live = true
+    window.api.transfers.listReceivers().then(r => { if (live) setReceivers(Array.isArray(r) ? r : []) }).catch(() => {})
+    return () => { live = false }
+  }, [])
+
+  const printChallan = async (t) => {
+    const d = await window.api.transfers.detail(t.id)
+    if (!d) { toast.error('Could not load transfer'); return }
+    const qty = (d.items || []).reduce((s, i) => s + (Number(i.qty) || 0), 0)
+    window.api.docs.print(reportDoc({
+      title: `Stock Transfer Challan — ${d.transfer_no}`,
+      subtitle: `To: ${d.receiver_name}`,
+      meta: [
+        ['Transfer No', d.transfer_no], ['Date', fmtDate(d.transfer_date)],
+        ['To Hotel', `${d.receiver_name}${d.receiver_phone ? ` · ${d.receiver_phone}` : ''}`],
+        ['Address', d.receiver_address || '—'],
+        ['Payment', (d.payment_method || '').toUpperCase()], ['Status', d.status],
+        ...(d.notes ? [['Notes', d.notes]] : []),
+      ],
+      head: [{ label: 'Item' }, { label: 'SCM Code' }, { label: 'Qty', right: true },
+        { label: 'Rate', right: true }, { label: 'Amount', right: true }],
+      rows: (d.items || []).map(i => [
+        `${i.item_name}${i.bottle_size_ml ? ` (${i.bottle_size_ml}ml)` : ''}`,
+        i.scm_item_code || '—', i.qty, fmtC(i.rate, currency), fmtC(i.amount, currency)]),
+      foot: [['Total', '', qty, '', fmtC(d.total_amount, currency)]],
+    }))
+  }
+  const doCancel = async () => {
+    setCancelling(true)
+    try {
+      const res = await window.api.transfers.cancel(cancelTarget.id, user?.id)
+      if (res?.success) { toast.success(`${cancelTarget.transfer_no} cancelled — stock returned`); setCancelTarget(null); setTick(x => x + 1) }
+      else toast.error(res?.error || 'Cancel failed')
+    } catch (e) { toast.error(e.message) } finally { setCancelling(false) }
+  }
+
+  const transfers = data?.transfers || []
+  const items = data?.items || []
+  const byReceiver = data?.byReceiver || []
+  const liveTransfers = transfers.filter(t => t.status !== 'cancelled')
+  const totalQty = liveTransfers.reduce((s, t) => s + (Number(t.total_qty) || 0), 0)
+  const totalAmt = liveTransfers.reduce((s, t) => s + (Number(t.total_amount) || 0), 0)
+
+  const doc = reportDocMulti({
+    title: 'Stock Transfers — Inter-hotel',
+    subtitle: `Internal sale orders to other hotels — ${range.start} to ${range.end}`,
+    meta: [['Period', `${range.start} to ${range.end}`], ['Transfers', liveTransfers.length],
+      ['Total Qty', totalQty], ['Total Value', fmtC(totalAmt, currency)]],
+    landscape: true,
+    tables: [
+      {
+        head: [{ label: 'Receiver' }, { label: 'Transfers', right: true }, { label: 'Qty (btl)', right: true }, { label: 'Value', right: true }],
+        rows: byReceiver.map(r => [r.receiver_name, r.transfers, r.total_qty, fmtC(r.total_amount, currency)]),
+        foot: [['Grand Total', transfers.length, totalQty, fmtC(totalAmt, currency)]],
+      },
+      {
+        head: [{ label: 'TRF #' }, { label: 'Date' }, { label: 'To Hotel' }, { label: 'Lines', right: true },
+          { label: 'Qty (btl)', right: true }, { label: 'Payment' }, { label: 'Status' }, { label: 'Amount', right: true }],
+        rows: transfers.map(t => [t.transfer_no, fmtDate(t.transfer_date), t.receiver_name, t.item_count,
+          t.total_qty, (t.payment_method || '').toUpperCase(), t.status, fmtC(t.total_amount, currency)]),
+        foot: [['Grand Total', '', '', '', totalQty, '', '', fmtC(totalAmt, currency)]],
+      },
+      {
+        head: [{ label: 'TRF #' }, { label: 'Item' }, { label: 'SCM Code' }, { label: 'To Hotel' },
+          { label: 'Qty', right: true }, { label: 'Rate', right: true }, { label: 'Amount', right: true }],
+        rows: items.map(i => [i.transfer_no, i.item_name, i.scm_item_code || '—', i.receiver_name,
+          i.qty, fmtC(i.rate, currency), fmtC(i.amount, currency)]),
+      },
+    ],
+  })
+
+  return (
+    <ReportShell title="Stock Transfers" description="NTP stock moved to other hotels — internal sale orders with per-line rates."
+      onBack={onBack} loading={loading} error={error} isEmpty={transfers.length === 0}
+      filters={
+        <div className="flex items-center gap-3 flex-wrap">
+          <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          <select value={receiverId} onChange={e => setReceiverId(e.target.value)}
+            className="text-xs font-semibold border border-gray-200 rounded-lg px-2.5 py-1.5 bg-white text-gray-700">
+            <option value="">All receivers</option>
+            {receivers.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+          </select>
+        </div>}
+      stats={[
+        { label: 'Transfers', value: transfers.length },
+        { label: 'Bottles Moved', value: totalQty },
+        { label: 'Value Moved', value: fmtC(totalAmt, currency) },
+      ]}
+      emptyText="No transfers in this period"
+      doc={doc} dateTag={`${range.start}_${range.end}`}>
+
+      {/* Per-receiver summary */}
+      {byReceiver.length > 0 && (
+        <div className="mb-5">
+          <div className="text-xs font-extrabold text-gray-500 uppercase tracking-wider mb-2">By receiver hotel</div>
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2">
+            {byReceiver.map(r => (
+              <div key={r.receiver_name} className="border border-violet-200 bg-violet-50/60 rounded-lg px-3 py-2">
+                <div className="text-[10px] font-bold text-violet-600 uppercase tracking-wide truncate">{r.receiver_name}</div>
+                <div className="flex items-baseline justify-between">
+                  <span className="text-sm font-extrabold text-gray-900 tabular-nums">{fmtC(r.total_amount, currency)}</span>
+                  <span className="text-[10px] font-bold text-gray-400">{r.transfers} trf · {r.total_qty} btl</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <ReportTable
+        head={[
+          { label: 'TRF #' }, { label: 'Date' }, { label: 'To Hotel' }, { label: 'Lines', right: true },
+          { label: 'Qty (btl)', right: true }, { label: 'Payment' }, { label: 'Status' }, { label: 'Amount', right: true },
+        ]}
+        footer={
+          <tfoot>
+            <tr className="border-t-2 border-gray-200">
+              <Td bold>Grand Total</Td>
+              <Td /><Td /><Td />
+              <Td right bold>{totalQty}</Td>
+              <Td /><Td />
+              <Td right bold>{fmtC(totalAmt, currency)}</Td>
+            </tr>
+          </tfoot>
+        }>
+        {transfers.map(t => (
+          <React.Fragment key={t.id}>
+            <tr onClick={() => setOpen(open === t.id ? null : t.id)}
+              className="border-b border-gray-100 last:border-0 cursor-pointer hover:bg-violet-50/40">
+              <Td><span className="font-mono text-[11px] font-bold text-violet-700">{t.transfer_no}</span></Td>
+              <Td>{fmtDate(t.transfer_date)}</Td>
+              <Td>{t.receiver_name}</Td>
+              <Td right>{t.item_count}</Td>
+              <Td right>{t.total_qty}</Td>
+              <Td>{(t.payment_method || '').toUpperCase()}</Td>
+              <Td>
+                <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded ${t.status === 'cancelled' ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-600'}`}>
+                  {t.status}
+                </span>
+              </Td>
+              <Td right bold>{fmtC(t.total_amount, currency)}</Td>
+            </tr>
+            {open === t.id && (
+              <tr className="bg-violet-50/40 border-b border-gray-100">
+                <td colSpan={8} className="px-4 py-2">
+                  <table className="w-full text-[11px]">
+                    <thead>
+                      <tr className="text-gray-400 uppercase text-[9px] tracking-wider">
+                        <th className="text-left py-1">Item</th><th className="text-left">SCM</th>
+                        <th className="text-right">Qty</th><th className="text-right">Rate</th><th className="text-right">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {items.filter(i => i.transfer_no === t.transfer_no).map(i => (
+                        <tr key={i.id} className="border-t border-violet-100">
+                          <td className="py-1 font-semibold text-gray-800">{i.item_name}{i.bottle_size_ml ? ` · ${i.bottle_size_ml}ml` : ''}</td>
+                          <td className="font-mono text-gray-400">{i.scm_item_code || '—'}</td>
+                          <td className="text-right tabular-nums">{i.qty}</td>
+                          <td className="text-right tabular-nums">{fmtC(i.rate, currency)}</td>
+                          <td className="text-right tabular-nums font-bold">{fmtC(i.amount, currency)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button onClick={(e) => { e.stopPropagation(); printChallan(t) }}
+                      className="px-2.5 py-1 text-[11px] font-bold rounded-lg border border-violet-200 text-violet-700 hover:bg-violet-100">
+                      Print challan
+                    </button>
+                    {t.status !== 'cancelled' && (
+                      <button onClick={(e) => { e.stopPropagation(); setCancelTarget(t) }}
+                        className="px-2.5 py-1 text-[11px] font-bold rounded-lg border border-red-200 text-red-600 hover:bg-red-50">
+                        Cancel transfer
+                      </button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            )}
+          </React.Fragment>
+        ))}
+      </ReportTable>
+
+      <ConfirmDialog isOpen={!!cancelTarget} onClose={() => setCancelTarget(null)} onConfirm={doCancel} loading={cancelling}
+        title={`Cancel ${cancelTarget?.transfer_no || 'transfer'}`} confirmLabel="Cancel Transfer"
+        message="Stock moves back via reversal entries and the transfer is marked cancelled. This cannot be undone."
+      />
     </ReportShell>
   )
 }

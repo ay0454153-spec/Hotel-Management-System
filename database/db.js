@@ -1237,6 +1237,50 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         }
         db.run('CREATE INDEX IF NOT EXISTS idx_inv_parent ON inventory_items(parent_item_id)')
       }
+    },
+    {
+      // Inter-hotel stock transfer — an internal sale order: NTP-pool stock
+      // moves to the owner's other hotel(s) at a user-chosen rate. Movements
+      // are 'out' + reason='transfer_out' + reference_type='transfer' +
+      // reference_id=transfer.id (see electron/ipc/transfers.js).
+      version: 51,
+      description: 'inter-hotel stock transfer — receivers, transfers, items',
+      up: (db) => {
+        db.run(`CREATE TABLE IF NOT EXISTS transfer_receivers (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          address TEXT DEFAULT '',
+          phone TEXT DEFAULT '',
+          active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+        )`)
+        db.run(`CREATE TABLE IF NOT EXISTS stock_transfers (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          transfer_no TEXT UNIQUE NOT NULL,
+          receiver_id INTEGER NOT NULL REFERENCES transfer_receivers(id),
+          transfer_date TEXT NOT NULL,
+          payment_method TEXT NOT NULL DEFAULT 'cash',
+          status TEXT NOT NULL DEFAULT 'confirmed'
+            CHECK(status IN ('confirmed','cancelled')),
+          total_qty REAL NOT NULL DEFAULT 0,
+          total_amount REAL NOT NULL DEFAULT 0,
+          notes TEXT DEFAULT '',
+          created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+          cancelled_at TEXT
+        )`)
+        db.run(`CREATE TABLE IF NOT EXISTS stock_transfer_items (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          transfer_id INTEGER NOT NULL REFERENCES stock_transfers(id) ON DELETE CASCADE,
+          inventory_item_id INTEGER NOT NULL REFERENCES inventory_items(id),
+          qty REAL NOT NULL,
+          rate REAL NOT NULL DEFAULT 0,
+          amount REAL NOT NULL DEFAULT 0,
+          scm_item_code TEXT DEFAULT ''
+        )`)
+        db.run('CREATE INDEX IF NOT EXISTS idx_sti_transfer ON stock_transfer_items(transfer_id)')
+        db.run('CREATE INDEX IF NOT EXISTS idx_st_item ON stock_transfer_items(inventory_item_id)')
+      }
     }
   ]
 

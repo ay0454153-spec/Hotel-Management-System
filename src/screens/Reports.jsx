@@ -14,7 +14,7 @@ import {
   DailySalesPanel, ItemSalesPanel, PaymentSalesPanel, BillSalesPanel,
   TableSalesPanel, ShiftSalesPanel, LiquorMarginPanel, BrandSalesPanel,
   InventoryValuePanel, SupplierPurchasePanel, DiscountPanel, DirectPurchasesPanel,
-  ExpensesPanel,
+  ExpensesPanel, TransfersPanel,
 } from '../components/reports/panels'
 import { CategorySalesPanel } from '../components/reports/CategorySalesPanel'
 import { EodPanel } from '../components/reports/EodPanel'
@@ -60,6 +60,7 @@ const GROUPS = [
     { to: '/kitchen-stock', icon: UtensilsCrossed, label: 'Kitchen Stock', desc: 'Food & ingredient stock' },
     { to: '/bar-stock', icon: Box, label: 'Counter Stock', desc: 'Items low at the bar counter' },
     { to: '/bar-stock', icon: History, label: 'Stock Movement', desc: 'Per-item stock audit log' },
+    { key: 'transfers', icon: ArrowUpRight, label: 'Stock Transfers', desc: 'NTP stock moved to other hotels — internal sale orders' },
     { key: 'invval', icon: IndianRupee, label: 'Inventory Value', desc: 'Stock valuation + CSV export' },
   ]},
   { title: 'Purchase', items: [

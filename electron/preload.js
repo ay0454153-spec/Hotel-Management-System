@@ -129,6 +129,16 @@ contextBridge.exposeInMainWorld('api', {
     setPoolPriority: (itemId, mode, userId) => ipcRenderer.invoke('inventory:setPoolPriority', itemId, mode, userId),
   },
 
+  transfers: {
+    listReceivers: () => ipcRenderer.invoke('transfers:listReceivers'),
+    addReceiver: (data) => ipcRenderer.invoke('transfers:addReceiver', data),
+    create: (data) => ipcRenderer.invoke('transfers:create', data),
+    list: (filter) => ipcRenderer.invoke('transfers:list', filter),
+    detail: (id) => ipcRenderer.invoke('transfers:detail', id),
+    cancel: (id, userId) => ipcRenderer.invoke('transfers:cancel', id, userId),
+    report: (filter) => ipcRenderer.invoke('transfers:report', filter),
+  },
+
   purchases: {
     getSuppliers: () => ipcRenderer.invoke('purchases:getSuppliers'),
     addSupplier: (data) => ipcRenderer.invoke('purchases:addSupplier', data),

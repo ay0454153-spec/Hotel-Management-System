@@ -156,8 +156,8 @@ export function PinScreen() {
 
   if (showPasswordLogin) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-amber-50 flex items-center justify-center p-6">
-        <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden">
+      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-amber-50 flex p-6 overflow-y-auto">
+        <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden m-auto">
           <div className="bg-gradient-to-r from-amber-500 to-amber-600 px-8 py-6">
             <button onClick={() => setShowPasswordLogin(false)} className="text-white/80 hover:text-white mb-2 flex items-center gap-1 text-sm">
               <ArrowLeft className="w-4 h-4" /> {t('pin.backToPin')}
@@ -179,8 +179,8 @@ export function PinScreen() {
 
   if (forgotMode) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-amber-50 flex items-center justify-center p-6">
-        <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden">
+      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-amber-50 flex p-6 overflow-y-auto">
+        <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden m-auto">
           <div className="bg-gradient-to-r from-amber-500 to-amber-600 px-8 py-6">
             <button onClick={() => setForgotMode(null)} className="text-white/80 hover:text-white mb-2 flex items-center gap-1 text-sm">
               <ArrowLeft className="w-4 h-4" /> {t('pin.backToPin')}
@@ -222,9 +222,9 @@ export function PinScreen() {
         </div>
       </div>
 
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col items-center justify-center p-6">
-        <div className="w-full max-w-4xl">
+      {/* Main Content — scrolls internally when window is small (root is overflow:hidden) */}
+      <div className="flex-1 overflow-y-auto p-6 flex">
+        <div className="w-full max-w-4xl m-auto">
           <h2 className="text-2xl font-bold text-gray-900 text-center mb-2">{t('pin.title')}</h2>
           <p className="text-gray-500 text-center mb-8">{t('pin.subtitle')}</p>
 
