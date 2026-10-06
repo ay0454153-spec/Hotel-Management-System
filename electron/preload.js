@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('api', {
     calculatePrice: (data) => ipcRenderer.invoke('menu:calculatePrice', data),
     relinkItems: (data) => ipcRenderer.invoke('menu:relinkItems', data),
     findByBarcode: (barcode) => ipcRenderer.invoke('menu:findByBarcode', barcode),
+    topItems: (days) => ipcRenderer.invoke('menu:topItems', days),
   },
 
   tables: {
@@ -62,6 +63,7 @@ contextBridge.exposeInMainWorld('api', {
     unhold: (orderId) => ipcRenderer.invoke('orders:unhold', orderId),
     cancel: (orderId) => ipcRenderer.invoke('orders:cancel', orderId),
     transfer: (orderId, newTableId) => ipcRenderer.invoke('orders:transfer', orderId, newTableId),
+    transferAll: (fromTableId, newTableId) => ipcRenderer.invoke('orders:transferAll', fromTableId, newTableId),
     getHeld: () => ipcRenderer.invoke('orders:getHeld'),
     getTableOrders: (tableId) => ipcRenderer.invoke('orders:getTableOrders', tableId),
   },

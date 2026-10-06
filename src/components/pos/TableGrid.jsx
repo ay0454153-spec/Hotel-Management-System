@@ -1,8 +1,8 @@
 import React from 'react'
 import { ShoppingBag, Bike, Grid3X3, Plus, Circle, CircleDot, Clock, Bookmark, MoreVertical } from 'lucide-react'
 import { formatDistanceToNow, parseISO } from 'date-fns'
-import { EmptyState } from '../EmptyState'
 import { fmtPrice, TABLE_STATUS_COLORS, TABLE_STATUS_TEXT } from './posUtils'
+import { hasActiveForTable, tableCartStartTime } from '../../store/posCartRegistry'
 
 // Status icon + label — never rely on color alone.
 const STATUS_META = {
@@ -37,7 +37,7 @@ export function TableGrid({
   // Shared per-table display state used by both tile and list renderers
   const getTableDisplay = (table) => {
     const isSelected = selectedTableId === table.id
-    const hasLocalCart = activeCartTables.has(table.id)
+    const hasLocalCart = hasActiveForTable(activeCartTables, table.id)
     const derivedStatus = table.order_status
       ? table.order_status === 'billed' ? 'billing' : 'occupied'
       : table.status
@@ -59,7 +59,7 @@ export function TableGrid({
     const meta = STATUS_META[localStatus] || STATUS_META.available
     const StatusIcon = meta.Icon
     // Elapsed: prefer the real order timestamp; fall back to local-cart start.
-    const elapsedIso = table.order_created_at || cartStartTime.current[table.id] || null
+    const elapsedIso = table.order_created_at || tableCartStartTime(table.id) || null
     const showElapsed = (localStatus === 'occupied' || derivedStatus === 'billing') && elapsedIso
     return (
       <div

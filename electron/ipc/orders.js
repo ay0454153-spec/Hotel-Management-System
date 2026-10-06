@@ -368,9 +368,18 @@ function registerOrdersHandlers() {
       upd.free();
 
       if (order.table_id) {
-        const free = db.prepare("UPDATE tables SET status='available' WHERE id=?");
-        free.run([order.table_id]);
-        free.free();
+        // Free the source only when this was its last active order — a
+        // multi-bill table stays occupied by whatever still lives there.
+        const rem = db.prepare("SELECT id FROM orders WHERE table_id=? AND status IN ('open','held','billed')");
+        rem.bind([order.table_id]);
+        rem.step();
+        const remaining = rem.getAsObject();
+        rem.free();
+        if (!remaining || !remaining.id) {
+          const free = db.prepare("UPDATE tables SET status='available' WHERE id=?");
+          free.run([order.table_id]);
+          free.free();
+        }
         // Source was a merge host — the group follows the order to the new table.
         const rehome = db.prepare('UPDATE tables SET merged_into=? WHERE merged_into=?');
         rehome.run([newTableId, order.table_id]);
@@ -382,6 +391,60 @@ function registerOrdersHandlers() {
 
       saveDb();
       return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // Shift a WHOLE table — every active order (open/held/billed) moves to the
+  // target in one go, so a multi-bill party never gets split across tables.
+  ipcMain.handle('orders:transferAll', (_, fromTableId, newTableId) => {
+    const db = getDb();
+    try {
+      const tHasLedger = hasLedger(db, 'tables');
+      const orderLedgerCol = hasLedger(db, 'orders');
+      const tStmt = db.prepare(`SELECT id, status ${tHasLedger ? ', ledger' : ''} FROM tables WHERE id=?`);
+      tStmt.bind([newTableId]);
+      tStmt.step();
+      const target = tStmt.getAsObject();
+      tStmt.free();
+      if (!target || !target.id) return { success: false, error: 'Target table not found' };
+      if (target.status !== 'available') return { success: false, error: 'Target table is not available' };
+
+      const list = db.prepare(`SELECT id, status ${orderLedgerCol ? ', ledger' : ''} FROM orders WHERE table_id=? AND status IN ('open','held','billed')`);
+      list.bind([fromTableId]);
+      const orders = [];
+      while (list.step()) orders.push(list.getAsObject());
+      list.free();
+      if (!orders.length) return { success: false, error: 'No active orders on source table' };
+
+      // Same cross-ledger refusal as single-order transfer — never move a
+      // bill into a different register's table.
+      if (orderLedgerCol && tHasLedger) {
+        const targetLedger = Number(target.ledger) || 0;
+        if (orders.some(o => (Number(o.ledger) || 0) !== targetLedger)) {
+          return { success: false, error: 'Cannot transfer across registers' };
+        }
+      }
+
+      const upd = db.prepare("UPDATE orders SET table_id=?, updated_at=datetime('now','localtime') WHERE id=?");
+      for (const o of orders) upd.run([newTableId, o.id]);
+      upd.free();
+
+      const free = db.prepare("UPDATE tables SET status='available' WHERE id=?");
+      free.run([fromTableId]);
+      free.free();
+
+      // Merge host moved — linked members follow the whole party over.
+      const rehome = db.prepare('UPDATE tables SET merged_into=? WHERE merged_into=?');
+      rehome.run([newTableId, fromTableId]);
+      rehome.free();
+
+      const anyBilled = orders.some(o => o.status === 'billed');
+      const occ = db.prepare('UPDATE tables SET status=? WHERE id=?');
+      occ.run([anyBilled ? 'billing' : 'occupied', newTableId]);
+      occ.free();
+
+      saveDb();
+      return { success: true, moved: orders.length };
     } catch (e) { return { success: false, error: e.message }; }
   });
 

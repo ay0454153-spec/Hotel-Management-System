@@ -398,6 +398,31 @@ function registerMenuHandlers() {
       return { success: false, error: e.message };
     }
   });
+
+  // Sold-quantity ranking for the POS menu browser — repeat sellers bubble
+  // to the top of the brand grid. Window defaults to 30 days like the
+  // dashboard's Top Items; paid orders only so held/test orders don't skew it.
+  ipcMain.handle('menu:topItems', (_, days) => {
+    const db = getDb();
+    try {
+      const windowDays = Math.max(1, Math.min(365, parseInt(days) || 30));
+      const stmt = db.prepare(`
+        SELECT oi.menu_item_id, SUM(oi.quantity) as qty
+        FROM order_items oi
+        JOIN orders o ON oi.order_id = o.id
+        WHERE o.status = 'paid' AND oi.menu_item_id IS NOT NULL
+          AND o.updated_at >= datetime('now', ? || ' days', 'localtime')
+        GROUP BY oi.menu_item_id
+      `);
+      stmt.bind([`-${windowDays}`]);
+      const rows = [];
+      while (stmt.step()) rows.push(stmt.getAsObject());
+      stmt.free();
+      return rows;
+    } catch (e) {
+      return [];
+    }
+  });
 }
 
 module.exports = { registerMenuHandlers };

@@ -11,12 +11,18 @@ function registerTablesHandlers() {
         o.id as active_order_id,
         o.status as order_status,
         o.created_at as order_created_at,
+        -- Multi-bill: tile totals span EVERY live order on the table, not
+        -- just the joined (priority) one.
         (SELECT COALESCE(SUM(oi.quantity * oi.unit_price), 0)
          FROM order_items oi
-         WHERE oi.order_id = o.id) as current_bill,
+         JOIN orders oi_o ON oi_o.id = oi.order_id
+         WHERE oi_o.table_id = t.id
+           AND oi_o.status IN ('open','held','billed')) as current_bill,
         (SELECT COALESCE(SUM(oi.quantity), 0)
          FROM order_items oi
-         WHERE oi.order_id = o.id) as item_count,
+         JOIN orders oi_o ON oi_o.id = oi.order_id
+         WHERE oi_o.table_id = t.id
+           AND oi_o.status IN ('open','held','billed')) as item_count,
         (SELECT COUNT(*) FROM orders o2
          WHERE o2.table_id = t.id
            AND o2.status IN ('open','held','billed')) as active_order_count
@@ -25,7 +31,10 @@ function registerTablesHandlers() {
         SELECT id FROM orders
         WHERE table_id = t.id
           AND status IN ('open','held','billed')
-        ORDER BY created_at DESC
+        -- Billed wins: a ready bill surfaces 'billing' even when a newer
+        -- open order exists alongside it.
+        ORDER BY CASE status WHEN 'billed' THEN 0 WHEN 'open' THEN 1 ELSE 2 END,
+                 created_at DESC
         LIMIT 1
       )
       WHERE 1=1 ${visClause(db, 'tables', 't')}

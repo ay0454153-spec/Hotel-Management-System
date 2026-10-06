@@ -39,3 +39,98 @@ export const getCartKey = (selectedTable, quickBill) =>
 
 // Canonical sent-map line key — keep every call site on this helper
 export const getLineKey = (item) => item.line_key || item.menu_item_id
+
+// ---------------------------------------------------------------------------
+// Order-scoped dine-in keys — 'T<tableId>#<orderId>' (unsaved bill → '#new').
+// A table can run N independent bills; each gets its own cart/sent/start
+// slot so switching bills NEVER clobbers another bill's draft. Quick ('take
+// away'/'delivery') keys stay unchanged — they are single-context by design
+// and persisted flows depend on them.
+// ---------------------------------------------------------------------------
+export const orderCartKey = (tableId, orderId) =>
+  `T${tableId}#${orderId ?? 'new'}`
+
+// tableId a cartKey belongs to — dine-in only; null for quick keys.
+export const tableIdOfKey = (k) => {
+  const m = /^T(\d+)#/.exec(String(k))
+  return m ? Number(m[1]) : null
+}
+
+export const tableCartKeys = (tableId) =>
+  Object.keys(_cartsByTable).filter(k => tableIdOfKey(k) === tableId)
+
+// All draft lines across every bill-slot of a table (merge/shift totals).
+export const allTableCartLines = (tableId) =>
+  tableCartKeys(tableId).flatMap(k => _cartsByTable[k] || [])
+
+export const tableHasCart = (tableId) => allTableCartLines(tableId).length > 0
+
+// Earliest cart start across a table's bill-slots (tile "running since").
+export const tableCartStartTime = (tableId) => {
+  let best = null
+  for (const k of tableCartKeys(tableId)) {
+    const t = _cartStartTime[k]
+    if (t && (!best || t < best)) best = t
+  }
+  return best
+}
+
+// Set-membership check for table-scoped callers (running dot on tiles).
+export const hasActiveForTable = (set, tableId) =>
+  [...set].some(k => tableIdOfKey(k) === tableId)
+
+// Rename a slot — lines merge (same menu item sums qty), sent-map takes max.
+// '#new' → 'T<id>#<orderId>' once the order row exists; also used when a
+// restored slot needs to absorb a stray '#new' draft.
+export const rekeyCart = (fromKey, toKey) => {
+  if (fromKey == null || toKey == null || fromKey === toKey) return
+  const from = _cartsByTable[fromKey]
+  if (from && from.length) {
+    const to = _cartsByTable[toKey] || []
+    for (const line of from) {
+      const k = getLineKey(line)
+      const ex = to.findIndex(x => getLineKey(x) === k)
+      if (ex >= 0) to[ex] = { ...to[ex], quantity: to[ex].quantity + line.quantity }
+      else to.push({ ...line })
+    }
+    _cartsByTable[toKey] = to
+  }
+  delete _cartsByTable[fromKey]
+  const fs = _sentQtyByCart[fromKey]
+  if (fs) {
+    const ts = _sentQtyByCart[toKey] || {}
+    for (const [k, q] of Object.entries(fs)) ts[k] = Math.max(ts[k] || 0, q)
+    _sentQtyByCart[toKey] = ts
+    delete _sentQtyByCart[fromKey]
+  }
+  if (_cartStartTime[fromKey] && !_cartStartTime[toKey]) {
+    _cartStartTime[toKey] = _cartStartTime[fromKey]
+  }
+  delete _cartStartTime[fromKey]
+}
+
+// Drop EVERY bill-slot of a table (reset / post-merge cleanup). Returns the
+// keys that were removed so callers can sync the active-cart Set. Also kills
+// any legacy bare-id slot.
+export const deleteTableCarts = (tableId) => {
+  const keys = new Set(tableCartKeys(tableId))
+  keys.add(tableId) // legacy pre-multi-bill slot, if any
+  for (const k of keys) {
+    delete _cartsByTable[k]
+    delete _sentQtyByCart[k]
+    delete _cartStartTime[k]
+  }
+  return [...keys]
+}
+
+// Move ALL of a table's bill-slots to another table (shift-table flow).
+// Returns {from,to} key pairs so the active-cart Set can be re-pointed.
+export const moveTableCarts = (fromId, toId) => {
+  const pairs = []
+  for (const k of tableCartKeys(fromId)) {
+    const nk = k.replace(/^T\d+#/, `T${toId}#`)
+    rekeyCart(k, nk)
+    pairs.push({ from: k, to: nk })
+  }
+  return pairs
+}

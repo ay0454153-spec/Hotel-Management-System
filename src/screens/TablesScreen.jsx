@@ -15,6 +15,8 @@ import { fmtPrice } from '../components/pos/posUtils'
 import {
   _cartsByTable, _cartStartTime, _sentQtyByCart,
   getActiveCartTables, setActiveCartTables as setActiveCartTablesRegistry,
+  orderCartKey, tableIdOfKey, allTableCartLines, tableHasCart,
+  deleteTableCarts, moveTableCarts,
 } from '../store/posCartRegistry'
 
 // TablesScreen — table grid + quick-bill entry points. Clicking a table or
@@ -82,7 +84,6 @@ export function TablesScreen() {
   const [mergeChecked, setMergeChecked] = useState({}) // {tableId:true} — every member of the merge
   const [mergeHostId, setMergeHostId] = useState(null) // table that receives the combined bill
   const [merging, setMerging] = useState(false) // busy-lock while merge runs
-  const [confirmNewBill, setConfirmNewBill] = useState(null) // table with unsent cart items
   const [deletingTable, setDeletingTable] = useState(false)
   const [resettingTable, setResettingTable] = useState(false)
 
@@ -204,11 +205,10 @@ export function TablesScreen() {
       if (showShiftHistory) { setShowShiftHistory(false); return }
       if (transferSource) { setTransferSource(null); return }
       if (mergeSource) { setMergeSource(null); setMergeChecked({}); setMergeHostId(null); return }
-      if (confirmNewBill) { setConfirmNewBill(null); return }
     }
     window.addEventListener('keydown', handleEscape)
     return () => window.removeEventListener('keydown', handleEscape)
-  }, [contextMenu, showEditTableModal, showAddTableModal, showShiftHistory, transferSource, mergeSource, confirmNewBill])
+  }, [contextMenu, showEditTableModal, showAddTableModal, showShiftHistory, transferSource, mergeSource])
 
   // Navigation — table/quick-bill selection opens PosScreen
   const handleSelectTable = (table) => {
@@ -303,12 +303,10 @@ export function TablesScreen() {
     setConfirmResetTable(null)
     if (r.success) {
       toast.success(`Table reset. ${r.cancelledOrders} order(s) cancelled.`)
-      delete cartsByTable.current[confirmResetTable.id]
-      delete cartStartTime.current[confirmResetTable.id]
-      delete sentQtyByCart.current[confirmResetTable.id]
+      const removed = deleteTableCarts(confirmResetTable.id)
       updateActiveCartTables(prev => {
         const next = new Set(prev)
-        next.delete(confirmResetTable.id)
+        for (const k of removed) next.delete(k)
         return next
       })
       await loadTables()
@@ -323,35 +321,23 @@ export function TablesScreen() {
     if (!src || !targetTable) return
     if (targetTable.id === src.id) { setTransferSource(null); return }
     try {
-      // Billed tables can shift too — the bill follows the order_id, so look
-      // up a billed order when no open/held one exists.
-      const openOrder = await window.api.orders.getActiveByTable(src.id)
-      const billedOrder = openOrder?.id ? null : await window.api.billing.getBilledOrder(src.id)
-      const moveId = openOrder?.id || billedOrder?.order_id
-      if (moveId) {
-        const r = await window.api.orders.transfer(moveId, targetTable.id)
-        if (!r?.success) { toast.error(r?.error || 'Transfer failed'); return }
-      } else {
-        // No persisted order — just a local cart. Flip table statuses manually.
-        await window.api.tables.setStatus(src.id, 'available')
-        await window.api.tables.setStatus(targetTable.id, 'occupied')
+      // Move EVERY active order/bill — a multi-bill party stays together.
+      const r = await window.api.orders.transferAll(src.id, targetTable.id)
+      if (!r?.success) {
+        if (r?.error === 'No active orders on source table') {
+          // Cart-only table — no persisted orders, flip statuses manually.
+          await window.api.tables.setStatus(src.id, 'available')
+          await window.api.tables.setStatus(targetTable.id, 'occupied')
+        } else {
+          toast.error(r?.error || 'Transfer failed'); return
+        }
       }
-      // Move local cart state across
-      if (cartsByTable.current[src.id]) {
-        cartsByTable.current[targetTable.id] = cartsByTable.current[src.id]
-        delete cartsByTable.current[src.id]
-      }
-      if (cartStartTime.current[src.id]) {
-        cartStartTime.current[targetTable.id] = cartStartTime.current[src.id]
-        delete cartStartTime.current[src.id]
-      }
-      if (sentQtyByCart.current[src.id]) {
-        sentQtyByCart.current[targetTable.id] = sentQtyByCart.current[src.id]
-        delete sentQtyByCart.current[src.id]
-      }
+      // Move ALL of the table's bill-slots across — one order moves, every
+      // draft cart follows it.
+      const moved = moveTableCarts(src.id, targetTable.id)
       updateActiveCartTables(prev => {
         const next = new Set(prev)
-        if (next.delete(src.id)) next.add(targetTable.id)
+        for (const p of moved) { next.delete(p.from); next.add(p.to) }
         return next
       })
       setTransferSource(null)
@@ -428,7 +414,7 @@ export function TablesScreen() {
             orphanOrders.push({ id: o.order_id })
           }
         }
-        snaps.push({ table: m, bills: billDetails, openOrders, orphanOrders, cart: cartsByTable.current[m.id] || [] })
+        snaps.push({ table: m, bills: billDetails, openOrders, orphanOrders, cart: allTableCartLines(m.id) })
       }
 
       const hostSnap = snaps.find(s => s.table.id === host.id)
@@ -518,7 +504,7 @@ export function TablesScreen() {
             else mergedCart.push({ ...ci })
           }
         }
-        if (mergedCart.length) cartsByTable.current[host.id] = mergedCart
+        if (mergedCart.length) cartsByTable.current[orderCartKey(host.id, hostOrderId)] = mergedCart
         // Cart-only merge: persist the combined cart as the host order now, so
         // the group has a real order to anchor on (tables:getAll derives
         // status from it) and PosScreen hydrates from the DB like any table.
@@ -530,18 +516,20 @@ export function TablesScreen() {
             order_type: 'dine_in',
           })
           if (!cr?.success) { toast.error(cr?.error || 'Could not open merged order'); return }
+          hostOrderId = cr.orderId
         }
+        const removedKeys = []
         for (const s of snaps) {
           if (s.table.id === host.id) continue
-          delete cartsByTable.current[s.table.id]
-          delete cartStartTime.current[s.table.id]
-          delete sentQtyByCart.current[s.table.id]
+          removedKeys.push(...deleteTableCarts(s.table.id))
         }
-        if (!cartStartTime.current[host.id]) cartStartTime.current[host.id] = new Date().toISOString()
+        const hostSlot = orderCartKey(host.id, hostOrderId)
+        if (!cartStartTime.current[hostSlot]) cartStartTime.current[hostSlot] = new Date().toISOString()
         updateActiveCartTables(prev => {
           const next = new Set(prev)
-          for (const s of snaps) next.delete(s.table.id)
-          if (mergedCart.length) next.add(host.id)
+          for (const k of removedKeys) next.delete(k)
+          for (const k of [...next]) if (tableIdOfKey(k) != null && snaps.some(s => s.table.id !== host.id && s.table.id === tableIdOfKey(k))) next.delete(k)
+          if (mergedCart.length) next.add(hostSlot)
           return next
         })
 
@@ -639,14 +627,11 @@ export function TablesScreen() {
 
       // Clear stale cart state for ALL members — PosScreen restores the host
       // from the new bill on open.
-      for (const s of snaps) {
-        delete cartsByTable.current[s.table.id]
-        delete cartStartTime.current[s.table.id]
-        delete sentQtyByCart.current[s.table.id]
-      }
+      const stale = []
+      for (const s of snaps) stale.push(...deleteTableCarts(s.table.id))
       updateActiveCartTables(prev => {
         const next = new Set(prev)
-        for (const s of snaps) next.delete(s.table.id)
+        for (const k of stale) next.delete(k)
         return next
       })
 
@@ -1111,7 +1096,7 @@ export function TablesScreen() {
             </div>
             {/* Shift works on any table that has anything — order, bill, or
                 even just an unsent cart. Truly empty tables have nothing to move. */}
-            {!contextMenu.table.merged_into && (contextMenu.table.order_status || contextMenu.table.status === 'occupied' || contextMenu.table.status === 'billing' || (cartsByTable.current[contextMenu.table.id] || []).length > 0) && (
+            {!contextMenu.table.merged_into && (contextMenu.table.order_status || contextMenu.table.status === 'occupied' || contextMenu.table.status === 'billing' || tableHasCart(contextMenu.table.id)) && (
               <div
                 onClick={() => {
                   setTransferSource(contextMenu.table)
@@ -1127,12 +1112,8 @@ export function TablesScreen() {
                 onClick={() => {
                   const t = contextMenu.table
                   setContextMenu(null)
-                  // Unsent cart items would be discarded by the fresh cart —
-                  // confirm first so nothing is silently lost.
-                  if ((cartsByTable.current[t.id] || []).length > 0) {
-                    setConfirmNewBill(t)
-                    return
-                  }
+                  // Every bill owns its cart slot now — a new bill never
+                  // discards the other bills' unsent items.
                   navigate(`/pos/table/${t.id}`, { state: { newOrder: true } })
                   toast.info(`New bill on ${t.table_number} — existing bill kept separate`)
                 }}
@@ -1264,7 +1245,7 @@ export function TablesScreen() {
         <div className="grid grid-cols-3 gap-2 max-h-[260px] overflow-y-auto">
           {tables.filter(t => t.status !== 'reserved' && !t.merged_into).map(t => {
             const billed = t.status === 'billing' || t.order_status === 'billed'
-            const cartItems = cartsByTable.current[t.id] || []
+            const cartItems = allTableCartLines(t.id)
             const cartTotal = cartItems.reduce((a, i) => a + (i.quantity || 0) * (i.unit_price || 0), 0)
             const hasOrder = billed || !!t.order_status || t.status === 'occupied'
             const cartOnly = !hasOrder && cartItems.length > 0
@@ -1312,22 +1293,6 @@ export function TablesScreen() {
           </select>
         </div>
       </Modal>
-
-      {/* Confirm: discard unsent cart items before starting a 2nd bill */}
-      <ConfirmDialog
-        isOpen={!!confirmNewBill}
-        onClose={() => setConfirmNewBill(null)}
-        onConfirm={() => {
-          const t = confirmNewBill
-          setConfirmNewBill(null)
-          navigate(`/pos/table/${t.id}`, { state: { newOrder: true } })
-          toast.info(`New bill on ${t.table_number} — existing bill kept separate`)
-        }}
-        title={`Start new bill on ${confirmNewBill?.table_number}?`}
-        message={`${(cartsByTable.current[confirmNewBill?.id] || []).length} unsent item(s) in the current cart will be discarded.`}
-        confirmLabel="Discard & New Bill"
-        confirmVariant="danger"
-      />
 
       {/* Confirm: Delete Table */}
       <ConfirmDialog

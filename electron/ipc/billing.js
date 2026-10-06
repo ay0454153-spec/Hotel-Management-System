@@ -1449,12 +1449,28 @@ function buildReceiptHTML(bill, paperSize, fontSize = 'medium', footerText = '',
   const methodLabel = (bill.payments || []).filter(p => p.status === 'completed').length > 1
     ? (bill.payments || []).filter(p => p.status === 'completed').map(p => String(p.method).toUpperCase()).join('+')
     : String(bill.payment_method || '').toUpperCase();
-  const metaRows = [
-    ['Cust Name:', bill.customer_name || bill.khata_customer_name || '', `Bill No: ${bill.bill_number}`],
-    ['Table No:', bill.table_number || (bill.order_type === 'delivery' ? 'DELIVERY' : 'TAKEAWAY'), `DATE: ${fmtD(outTime)}`],
-    ['Wt Name:', bill.cashier_name || 'Staff', `IN TIME: ${fmtT(bill.order_started_at)}`],
-    ['Mode:', methodLabel, `Out TIME: ${fmtT(outTime)}`],
+  // Left/right cells are independent lists zipped by index — empty values
+  // (no cust name) collapse instead of printing a bare label.
+  const metaLefts = [
+    (bill.customer_name || bill.khata_customer_name)
+      ? `Cust Name: ${bill.customer_name || bill.khata_customer_name}` : '',
+    `Table No: ${bill.table_number || (bill.order_type === 'delivery' ? 'DELIVERY' : 'TAKEAWAY')}`,
+    `Wt Name: ${bill.cashier_name || 'Staff'}`,
+    `Mode: ${methodLabel}`,
   ];
+  // Short IN:/OUT: labels — 'I' in 'IN TIME' rasterized thin on thermal heads.
+  const metaRights = [
+    `Bill No: ${bill.bill_number}`,
+    `DATE: ${fmtD(outTime)}`,
+    `IN: ${fmtT(bill.order_started_at)}`,
+    `OUT: ${fmtT(outTime)}`,
+  ];
+  const metaRows = [];
+  {
+    const L = metaLefts.filter(Boolean);
+    const n = Math.max(L.length, metaRights.length);
+    for (let i = 0; i < n; i++) metaRows.push([L[i] || '', metaRights[i] || '']);
+  }
 
   const itemRows = (bill.items || []).map(item => `
     <tr>
@@ -1497,11 +1513,18 @@ function buildReceiptHTML(bill, paperSize, fontSize = 'medium', footerText = '',
   table { width: 100%; border-collapse: collapse; font-size: ${baseFontSize}; }
   .meta td { vertical-align: top; padding: 1px 0; }
   .meta .l { width: 52%; }
-  .meta .r { width: 48%; }
+  /* Right col hugs the paper edge and never wraps — 'Out TIME:' used to
+     wrap mid-word and clip off the cell on narrow rolls. */
+  .meta .r { width: 48%; text-align: right; white-space: nowrap; }
   .tot td { padding: 1px 0; }
   .tot .lbl { font-weight: 700; }
   .tot .amt { text-align: right; white-space: nowrap; }
-  .net { font-size: calc(${baseFontSize} + 3px); }
+  /* Grand total: boxed + capped bump — dominant but never crowds the width.
+     58mm rolls get a smaller bump so the row can't overflow. */
+  .net { font-size: calc(${baseFontSize} + ${paperSize === '58mm' ? '4px' : '6px'});
+         font-weight: 900; line-height: 1.3; letter-spacing: 0.5px; }
+  .grand-total td { border-top: 2px solid #000; border-bottom: 2px solid #000;
+                    padding: 4px 0; }
   .powered { font-weight: 400; font-size: calc(${baseFontSize} - 2px); }
 </style>
 </head>
@@ -1518,10 +1541,10 @@ ${bill.restaurant_license ? `<div class="center quiet">Lic: ${bill.restaurant_li
 <div class="line"></div>
 
 <table class="meta">
-  ${metaRows.map(([l1, l2, r]) => `
+  ${metaRows.map(([l, r]) => `
     <tr>
-      <td class="l">${l1} ${l2}</td>
-      <td class="r">${r}</td>
+      <td class="l">${escHtml(l)}</td>
+      <td class="r">${escHtml(r)}</td>
     </tr>`).join('')}
 </table>
 
@@ -1539,8 +1562,8 @@ ${bill.restaurant_license ? `<div class="center quiet">Lic: ${bill.restaurant_li
   <tbody>
     ${itemRows}
     <tr>
-      <td></td>
-      <td style="text-align:center;border-top:1px solid #000;padding-top:2px">${totalQty}</td>
+      <td style="border-top:1px solid #000;padding-top:2px;font-weight:700">TOT QTY</td>
+      <td style="text-align:center;border-top:1px solid #000;padding-top:2px;font-weight:700">${totalQty}</td>
       <td style="border-top:1px solid #000"></td>
       <td style="border-top:1px solid #000"></td>
     </tr>
@@ -1551,9 +1574,9 @@ ${bill.restaurant_license ? `<div class="center quiet">Lic: ${bill.restaurant_li
 
 <table class="tot">
   <tr><td class="lbl">Total Amount</td><td class="amt">${totalAmount.toFixed(2)}</td></tr>
-  <tr><td class="lbl">Discount</td><td class="amt">${Number(bill.discount_amount || 0).toFixed(2)}</td></tr>
-  <tr><td class="lbl">Charge</td><td class="amt">0.00</td></tr>
-  <tr><td class="lbl net">Net Amount</td><td class="amt net">₹${Number(bill.grand_total).toFixed(2)}</td></tr>
+  ${Number(bill.discount_amount) > 0
+    ? `<tr><td class="lbl">Discount</td><td class="amt">${Number(bill.discount_amount).toFixed(2)}</td></tr>` : ''}
+  <tr class="grand-total"><td class="lbl net">GRAND TOTAL</td><td class="amt net">₹${Number(bill.grand_total).toFixed(2)}</td></tr>
 </table>
 
 ${(() => {
@@ -1571,12 +1594,12 @@ ${(() => {
 <div class="line-thick"></div>
 
 <div class="center" style="margin:3px 0">
-  ${customFooter.split('\n').map(line => `<div>${line}</div>`).join('')}
+  ${customFooter.split('\n').map(line => `<div>${escHtml(line)}</div>`).join('')}
 </div>
 
 ${upiQrDataUrl
   ? `<div style="display:flex;align-items:center;gap:6mm;margin:3px 0">
-       <img src="${upiQrDataUrl}" style="width:30mm;height:30mm" />
+       <img src="${escHtml(upiQrDataUrl)}" style="width:${paperSize === '58mm' ? '22mm' : '30mm'};height:${paperSize === '58mm' ? '22mm' : '30mm'}" />
        <div>
          <div style="font-weight:700">SCAN &amp; PAY</div>
          <div class="quiet">${bill.upi_id || ''}</div>

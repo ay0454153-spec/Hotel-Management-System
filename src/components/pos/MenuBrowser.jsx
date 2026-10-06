@@ -26,6 +26,7 @@ export function MenuBrowser({
   // items
   displayedItems,
   brandGroups,            // liquor browse: [{key,label,items,bottles,minPrice,sizeCount}] | null
+  hotBrandKeys,           // Set<brandKey> — top sellers get a HOT tag on the row
   onOpenVariation,        // ({brandName, items, bottles}) => void
   onBrandRightClick,      // (group, singleItem|null, x, y) => void — right-click → options menu
   localCart,
@@ -499,13 +500,17 @@ export function MenuBrowser({
                   return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, '')
                 }
 
-                // Sections = contiguous family runs of the (family-sorted) array.
-                const sections = []
+                // Sections = one per family (Map, not contiguous runs — groups
+                // arrive popularity-sorted so same-family rows can interleave).
+                // Sections keep the fixed family order; rows inside stay ranked.
+                const secMap = new Map()
                 brandGroups.forEach((g, idx) => {
-                  const last = sections[sections.length - 1]
-                  if (last && last.family === g.family) last.rows.push({ g, idx })
-                  else sections.push({ family: g.family, rows: [{ g, idx }] })
+                  const f = g.family || 'Other'
+                  if (!secMap.has(f)) secMap.set(f, { family: f, rows: [] })
+                  secMap.get(f).rows.push({ g, idx })
                 })
+                const famIdx = (f) => { const i = LIQUOR_FAMILY_ORDER.indexOf(f); return i < 0 ? 999 : i }
+                const sections = [...secMap.values()].sort((a, b) => famIdx(a.family) - famIdx(b.family))
 
                 return sections.map((sec, si) => {
                   const meta = LIQUOR_FAMILY_META[sec.family] || LIQUOR_FAMILY_META.Other
@@ -528,10 +533,8 @@ export function MenuBrowser({
                   const lanes = lanesFor(cols.length)
                   const template = `minmax(${BOARD_NAME_MIN}px, 1.6fr) repeat(${cols.length}, minmax(${BOARD_CHIP_MIN}px, 1fr))`
                   const laneCols = `repeat(${lanes}, minmax(0, 1fr))`
-                  // A–Z index: badge shows the letter only on the first brand
-                  // of each letter; the rest get a muted dot.
-                  const firstOfLetter = new Set()
-                  { let prev = ''; sec.rows.forEach(({ g }) => { const L = (g.label[0] || '').toUpperCase(); if (L !== prev) { firstOfLetter.add(g.key); prev = L } }) }
+                  // Badge = brand initial on EVERY row — rows are popularity-sorted so
+                  // the old first-of-letter A-Z index fired almost every row and was noise.
 
                   const headerLane = (first) => (
                     <div style={{ display: 'grid', gridTemplateColumns: template, columnGap: '4px', alignItems: 'end', padding: '0 10px' }}>
@@ -544,7 +547,7 @@ export function MenuBrowser({
                         ) : null}
                       </div>
                       {cols.map((c, ci) => (
-                        <div key={c.key} className={`text-center leading-none ${ci === firstBtl && firstBtl > 0 ? 'border-l border-white/25' : ''}`}>
+                        <div key={c.key} className={`text-center leading-none ${ci === firstBtl && firstBtl > 0 ? 'border-l border-white/30' : ci > 0 ? 'border-l border-white/15' : ''}`}>
                           <div className="text-[13px] font-black text-white tabular-nums">{c.ml || 'BTL'}</div>
                           <div className="text-[8px] font-bold uppercase tracking-wider text-white/60 mt-0.5">{c.kind === 'peg' ? 'ml' : 'btl'}</div>
                         </div>
@@ -643,20 +646,36 @@ export function MenuBrowser({
                                 title={`${g.label} — all sizes & stock`}
                               >
                                 <span className={`w-6 h-6 rounded-md flex-shrink-0 flex items-center justify-center text-[11px] font-black ${
-                                  brandQty > 0 ? 'bg-emerald-600 text-white' : firstOfLetter.has(g.key) ? B.badge : 'text-slate-300'
+                                  brandQty > 0 ? 'bg-emerald-600 text-white' : B.badge
                                 }`}>
-                                  {brandQty > 0 ? brandQty : firstOfLetter.has(g.key) ? (g.label[0] || '?').toUpperCase() : '·'}
+                                  {brandQty > 0 ? brandQty : (g.label[0] || '?').toUpperCase()}
                                 </span>
-                                <span className="min-w-0">
-                                  <span className="block text-[12.5px] font-bold text-slate-900 leading-[1.15] line-clamp-2 group-hover/brand:underline decoration-2 underline-offset-2">{g.label}</span>
+                                <span className="min-w-0 flex items-center gap-1">
+                                  <span className="block text-[13px] font-bold text-slate-900 truncate group-hover/brand:underline decoration-2 underline-offset-2">{g.label}</span>
+                                  {hotBrandKeys?.has(g.key) && (
+                                    <span className="flex-shrink-0 text-[8px] font-black tracking-wider text-amber-700 bg-amber-100 border border-amber-300 rounded px-1 py-px">HOT</span>
+                                  )}
                                 </span>
                               </button>
                               {cols.map((c, ci) => {
                                 const list = chipsIn(c)
                                 return (
-                                  <div key={c.key} className={`flex gap-1 min-w-0 ${ci === firstBtl && firstBtl > 0 ? 'border-l border-slate-200 pl-1' : ''}`}>
-                                    {list.length ? list.map(i => chip(i, c)) : (
-                                      <div className="flex-1 h-[34px] rounded-md border border-dashed border-slate-200/70" />
+                                  <div key={c.key} className={`flex gap-1 min-w-0 ${ci === firstBtl && firstBtl > 0 ? 'border-l border-slate-300 pl-1' : 'border-l border-slate-100 pl-1'}`}>
+                                    {!list.length ? (
+                                      <div className="flex-1 h-[34px] flex items-center justify-center text-slate-200">·</div>
+                                    ) : (
+                                      <div className="relative flex-1 min-w-0 flex">
+                                        {chip(list[0], c)}
+                                        {/* Extra same-size variants (sealed/pack) hide behind a
+                                            +n badge so one slot never squeezes two chips. */}
+                                        {list.length > 1 && (
+                                          <button
+                                            onClick={(e) => { e.stopPropagation(); onOpenVariation?.({ brandName: g.label, items: g.items, bottles: g.bottles }) }}
+                                            title={`${list.length - 1} more variant(s) — tap for all`}
+                                            className="absolute -bottom-1 -right-1 min-w-[15px] h-[15px] px-0.5 rounded-full bg-slate-700 text-white text-[8px] font-black flex items-center justify-center shadow"
+                                          >+{list.length - 1}</button>
+                                        )}
+                                      </div>
                                     )}
                                   </div>
                                 )

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import { formatDistanceToNow, parseISO } from 'date-fns'
-import { Grid3X3, ArrowLeft } from 'lucide-react'
+import { Grid3X3, ArrowLeft, Plus } from 'lucide-react'
 import { EmptyState } from '../components/EmptyState'
 import { Modal, ConfirmDialog } from '../components/Modal'
 import { Button } from '../components/shared/Button'
@@ -28,6 +28,7 @@ import {
   _cartsByTable, _cartStartTime, _sentQtyByCart,
   getActiveCartTables, setActiveCartTables as setActiveCartTablesRegistry,
   _billedToastShown, _resumeCustomerForm,
+  orderCartKey, rekeyCart,
 } from '../store/posCartRegistry'
 
 // PosScreen — order-taking screen for a single context:
@@ -58,6 +59,18 @@ export function PosScreen() {
   const [loading, setLoading] = useState(true)
   const [categories, setCategories] = useState([])
   const [allMenuItems, setAllMenuItems] = useState([])
+  // 'Most added' ranking — 30d paid-sale qty per item + local tap counts.
+  // Taps persist in localStorage and fold into the rank on menu LOAD, so the
+  // grid learns across sessions without tiles shuffling mid-shift.
+  const [salesRank, setSalesRank] = useState({}) // menu_item_id → score
+  const tapCounts = useRef(null)
+  const bumpTap = (itemId) => {
+    if (!tapCounts.current) {
+      try { tapCounts.current = JSON.parse(localStorage.getItem('pos_item_taps') || '{}') } catch { tapCounts.current = {} }
+    }
+    tapCounts.current[itemId] = (tapCounts.current[itemId] || 0) + 1
+    localStorage.setItem('pos_item_taps', JSON.stringify(tapCounts.current))
+  }
   // Recipe availability: menuItemId -> servings makeable (null = not recipe-bound)
   const [preparableMap, setPreparableMap] = useState({})
   const [selectedTable, setSelectedTable] = useState(null)
@@ -320,6 +333,21 @@ export function PosScreen() {
     setCategories(mainCategories)
     setAllMenuItems(items)
     checkPreparable(items)
+    // Popularity rank — paid-sale history is the base; this machine's tap
+    // counts ride on top so repeat orders surface even before they settle.
+    try {
+      const top = await window.api.menu.topItems?.(30) || []
+      const rank = {}
+      for (const r of top) rank[r.menu_item_id] = Number(r.qty) || 0
+      if (!tapCounts.current) {
+        try { tapCounts.current = JSON.parse(localStorage.getItem('pos_item_taps') || '{}') } catch { tapCounts.current = {} }
+      }
+      for (const [id, n] of Object.entries(tapCounts.current)) {
+        const k = Number(id)
+        if (k) rank[k] = (rank[k] || 0) + n
+      }
+      setSalesRank(rank)
+    } catch { setSalesRank({}) }
   }, [])
 
   // Check recipe availability for food items in the background — non-blocking.
@@ -393,8 +421,10 @@ export function PosScreen() {
     })
   }, [tableId, quickType, tables, navigate])
 
-  // Cart storage key — table id for dine-in, order type for quick bills
-  const cartKey = selectedTable ? selectedTable.id : quickBill
+  // Cart storage key — order-scoped slot for dine-in (each bill gets its
+  // own cart so switching bills never clobbers a draft), order type for
+  // quick bills.
+  const cartKey = selectedTable ? orderCartKey(selectedTable.id, currentOrderId) : quickBill
 
   // Live merged-group label ("G5 + G6") — read from the refreshed tables list
   // since selectedTable keeps a stable reference across syncs.
@@ -423,7 +453,9 @@ export function PosScreen() {
       newOrderIntentRef.current = false
       setSecondBill(false)
 
-      const key = selectedTable ? selectedTable.id : quickBill
+      // '#new' is this table's unsaved-draft slot — read it first so a
+      // mid-sync draft survives; it folds into the order slot below.
+      const key = selectedTable ? orderCartKey(selectedTable.id, null) : quickBill
       let restoredCart = cartsByTable.current[key] || []
       let restoredBillId = null
       let restoredOrderId = null
@@ -536,8 +568,9 @@ export function PosScreen() {
                 quantity: item.quantity,
                 unit_price: item.unit_price,
               }))
-              if (!cartStartTime.current[key]) {
-                cartStartTime.current[key] = openOrder.created_at || new Date().toISOString()
+              const oKey = orderCartKey(selectedTable.id, openOrder.id)
+              if (!cartStartTime.current[oKey]) {
+                cartStartTime.current[oKey] = openOrder.created_at || new Date().toISOString()
               }
             }
           } catch (e) {
@@ -548,20 +581,25 @@ export function PosScreen() {
 
       if (cancelled) return
 
-      cartsByTable.current[key] = restoredCart
+      // Persisted orders own 'T<id>#<orderId>'; an orderless table stays on
+      // '#new'. rekeyCart folds any '#new' draft lines into the order slot.
+      const slotKey = (selectedTable && restoredOrderId) ? orderCartKey(selectedTable.id, restoredOrderId) : key
+      cartsByTable.current[slotKey] = restoredCart
+      rekeyCart(key, slotKey)
+      const finalCart = cartsByTable.current[slotKey] || restoredCart
       // Items restored from a persisted order were already dispatched (or are
       // being billed) — merge into the sent map so Send doesn't duplicate them.
       if (restoredOrderId) {
-        const sentMap = sentQtyByCart.current[key] || {}
+        const sentMap = sentQtyByCart.current[slotKey] || {}
         for (const i of restoredCart) {
           const k = i.line_key || i.menu_item_id
           sentMap[k] = Math.max(sentMap[k] || 0, i.quantity)
         }
-        sentQtyByCart.current[key] = sentMap
+        sentQtyByCart.current[slotKey] = sentMap
       }
       setCurrentOrderId(restoredOrderId)
       setGeneratedBillId(restoredBillId)
-      setLocalCart(restoredCart)
+      setLocalCart(finalCart)
       // Partially paid bills reopened from the table show their progress.
       if (restoredBillId) refreshBillPayments(restoredBillId)
       else setBillPayments(null)
@@ -580,6 +618,17 @@ export function PosScreen() {
       cancelled = true
     }
   }, [selectedTable, quickBill])
+
+  // Bill-switcher strip — keep the live order/bill list for this table
+  // current as orders are created (currentOrderId flips) or bills generate.
+  useEffect(() => {
+    if (!selectedTable?.id) { setTableOrdersList([]); return }
+    let dead = false
+    window.api.orders.getTableOrders(selectedTable.id)
+      .then(list => { if (!dead) setTableOrdersList(list || []) })
+      .catch(() => {})
+    return () => { dead = true }
+  }, [selectedTable?.id, currentOrderId, generatedBillId])
 
   // Reload menu data when window regains focus (e.g., after adding menu items)
   useEffect(() => {
@@ -956,6 +1005,8 @@ export function PosScreen() {
         creatingOrderRef.current = false
 
         if (createRes?.success) {
+          // '#new' draft slot → the real order id so multi-bill carts stay split.
+          if (selectedTable) rekeyCart(orderCartKey(selectedTable.id, null), orderCartKey(selectedTable.id, createRes.orderId))
           setCurrentOrderId(createRes.orderId)
           await loadTables()
         }
@@ -1144,13 +1195,27 @@ export function PosScreen() {
   // Brand tiles — liquor browse view AND the All view (no search). One
   // tile per brand; multi-size brands open the variation popup. In 'all'
   // only liquor/peg items group — everything else stays as flat tiles.
+  // Brand popularity — group score = sum of member items' 30d qty + taps.
+  // Stable sort: never-sold brands keep their existing first-seen order.
+  const brandScore = (g) => g.items.reduce((s, i) => s + (salesRank[i.id] || 0), 0)
   const brandGroups = useMemo(() => {
     if (search.trim()) return null
-    if (isLiquorCategoryActive) return groupByBrand(displayedItems)
-    if (activeCat === 'all')
-      return groupByBrand(displayedItems.filter(i => i.is_liquor || i.peg_size_ml))
-    return null
-  }, [isLiquorCategoryActive, search, displayedItems, activeCat])
+    let groups = null
+    if (isLiquorCategoryActive) groups = groupByBrand(displayedItems)
+    else if (activeCat === 'all')
+      groups = groupByBrand(displayedItems.filter(i => i.is_liquor || i.peg_size_ml))
+    if (!groups) return null
+    return groups
+      .map((g, i) => [g, i])
+      .sort((a, b) => brandScore(b[0]) - brandScore(a[0]) || a[1] - b[1])
+      .map(([g]) => g)
+  }, [isLiquorCategoryActive, search, displayedItems, activeCat, salesRank])
+
+  // Top-8 scored brands get a HOT tag so the reorder reads as intentional.
+  const hotBrandKeys = useMemo(
+    () => new Set((brandGroups || []).filter(g => brandScore(g) > 0).slice(0, 8).map(g => g.key)),
+    [brandGroups, salesRank]
+  )
 
   // Flat tiles = displayed items not consumed by the brand grid (mirrors
   // MenuBrowser's render split — keyboard nav indexes across both).
@@ -1177,8 +1242,9 @@ export function PosScreen() {
       return
     }
     const q = Math.max(1, Math.round(Number(qty) || 1))
+    bumpTap(item.id)
 
-    const key = selectedTable ? selectedTable.id : quickBill
+    const key = cartKey
 
     // Trigger pulse animation
     setPulsedItem(item.id)
@@ -1358,7 +1424,7 @@ export function PosScreen() {
       toast.error(t('pos.selectTableFirst'))
       return
     }
-    const key = selectedTable ? selectedTable.id : quickBill
+    const key = cartKey
     updateActiveCartTables(prev => new Set([...prev, key]))
     if (!cartsByTable.current[key] || cartsByTable.current[key].length === 0) {
       cartStartTime.current[key] = new Date().toISOString()
@@ -1400,7 +1466,7 @@ export function PosScreen() {
       return
     }
     // Apply to the open cart line as well — only when an order is open.
-    const key = selectedTable ? selectedTable.id : quickBill
+    const key = cartKey
     if (key) {
       updateActiveCartTables(prev => new Set([...prev, key]))
       if (!cartsByTable.current[key] || cartsByTable.current[key].length === 0) {
@@ -1769,7 +1835,7 @@ export function PosScreen() {
   const openTableOrder = async (o) => {
     setShowTableBills(false)
     newOrderIntentRef.current = false
-    const key = selectedTable?.id
+    const key = orderCartKey(selectedTable.id, o.order_id)
     if (o.order_status === 'billed' && o.bill_id) {
       try {
         const bill = await window.api.billing.getBillByOrder(o.order_id)
@@ -1815,7 +1881,9 @@ export function PosScreen() {
     setShowTableBills(false)
     newOrderIntentRef.current = true
     setSecondBill(true)
-    const key = selectedTable?.id
+    // Only the unsaved-draft slot resets — the open bill's own slot is
+    // untouched, so nothing is ever discarded when hopping bills.
+    const key = orderCartKey(selectedTable?.id, null)
     cartsByTable.current[key] = []
     delete sentQtyByCart.current[key]
     setCurrentOrderId(null)
@@ -2390,6 +2458,7 @@ export function PosScreen() {
                 liquorFamilyCounts={liquorFamilyCounts}
                 displayedItems={displayedItems}
                 brandGroups={brandGroups}
+                hotBrandKeys={hotBrandKeys}
                 onOpenVariation={setVariationModal}
                 localCart={localCart}
                 preparableMap={preparableMap}
@@ -2417,6 +2486,40 @@ export function PosScreen() {
             {/* CART COLUMN — ~50% width (clamp 520–680px), no resize.
                 Gray-50 tint separates the bill workspace from the white menu. */}
             <div style={{ width: CART_WIDTH, minWidth: CART_WIDTH, maxWidth: CART_WIDTH }} className="flex flex-col bg-gray-50 border-l-2 border-gray-300">
+              {/* Multi-bill strip — one chip per live order/bill on this table.
+                  Switching is instant: each bill keeps its own cart slot. */}
+              {selectedTable && (tableOrdersList.length > 0 || secondBill) && (
+                <div className="flex items-center gap-1.5 px-3 pt-2 pb-1 overflow-x-auto flex-shrink-0">
+                  {tableOrdersList.map((o, i) => {
+                    const isCurrent = o.order_id === currentOrderId
+                    const amount = o.bill_id ? o.grand_total : o.order_total
+                    const st = o.order_status === 'billed'
+                      ? (o.payment_state === 'paid' ? ['PAID', 'text-emerald-600'] : o.payment_state === 'partially_paid' ? ['PART', 'text-amber-600'] : ['UNPAID', 'text-red-600'])
+                      : o.order_status === 'held' ? ['HELD', 'text-indigo-600'] : ['OPEN', 'text-blue-600']
+                    return (
+                      <button
+                        key={o.order_id}
+                        onClick={() => { if (!isCurrent) openTableOrder(o) }}
+                        className={`flex items-center gap-1.5 rounded-lg border-2 px-2 py-1 text-left flex-shrink-0 transition-colors ${
+                          isCurrent ? 'border-amber-500 bg-amber-50' : 'border-gray-200 bg-white hover:border-amber-300'
+                        }`}
+                        title={o.customer_name || undefined}
+                      >
+                        <span className="text-[11px] font-extrabold text-gray-900 whitespace-nowrap">{o.bill_number || `Bill ${i + 1}`}</span>
+                        {Number(amount) > 0 && <span className="text-[10px] font-bold text-gray-500 tabular-nums">{fmtPrice(amount, currency)}</span>}
+                        <span className={`text-[8px] font-black tracking-wide ${st[1]}`}>{st[0]}</span>
+                      </button>
+                    )
+                  })}
+                  <button
+                    onClick={startNewOrder}
+                    className="flex items-center gap-1 rounded-lg border-2 border-dashed border-gray-300 px-2 py-1 text-[11px] font-extrabold text-gray-500 hover:border-amber-400 hover:text-amber-700 hover:bg-amber-50 flex-shrink-0 transition-colors"
+                    title="Start another bill on this table"
+                  >
+                    <Plus className="w-3 h-3" /> Bill
+                  </button>
+                </div>
+              )}
               <CartPanel
                 hasContext={hasContext}
                 selectedTable={selectedTable}
