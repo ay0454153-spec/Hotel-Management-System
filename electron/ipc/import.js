@@ -133,13 +133,22 @@ function matchSupplier(db, { scm_party_code, party_name }) {
   return null;
 }
 
+// Brand shells (schema v50) are display-only — never a match target.
+// The filter is conditional so pre-v50 schemas keep working.
+function noShell(db) {
+  const st = db.prepare("SELECT 1 FROM pragma_table_info('inventory_items') WHERE name='is_parent_brand'");
+  const found = st.step();
+  st.free();
+  return found ? ' AND is_parent_brand = 0' : '';
+}
+
 function matchInventoryByCodeOrName(db, { scm_item_code, item_name }) {
   if (scm_item_code) {
     const r = oneRow(db, 'SELECT id, name FROM inventory_items WHERE scm_item_code = ?', [scm_item_code]);
     if (r) return { id: r.id, name: r.name, by: 'scm_item_code' };
   }
   if (item_name) {
-    const r = oneRow(db, 'SELECT id, name FROM inventory_items WHERE lower(name) = ?', [norm(item_name)]);
+    const r = oneRow(db, `SELECT id, name FROM inventory_items WHERE lower(name) = ?${noShell(db)}`, [norm(item_name)]);
     if (r) return { id: r.id, name: r.name, by: 'name' };
   }
   return null;
@@ -147,7 +156,7 @@ function matchInventoryByCodeOrName(db, { scm_item_code, item_name }) {
 
 function matchInventoryByName(db, name) {
   if (!name) return null;
-  const r = oneRow(db, 'SELECT id, name FROM inventory_items WHERE lower(name) = ?', [norm(name)]);
+  const r = oneRow(db, `SELECT id, name FROM inventory_items WHERE lower(name) = ?${noShell(db)}`, [norm(name)]);
   return r ? { id: r.id, name: r.name, by: 'name' } : null;
 }
 
@@ -223,7 +232,7 @@ function registerImportHandlers() {
       const parsed = parseTpFile(filePath);
       const grouped = groupIntoPurchases(parsed);
       const suppliers = allRows(db, 'SELECT id, name, scm_party_code, district FROM suppliers');
-      const items = allRows(db, 'SELECT id, name, scm_item_code, bottle_size_ml, case_size, mrp, category, is_liquor, store_stock, counter_stock FROM inventory_items');
+      const items = allRows(db, `SELECT id, name, scm_item_code, bottle_size_ml, case_size, mrp, category, is_liquor, store_stock, counter_stock${noShell(db) ? ', is_parent_brand' : ', 0 AS is_parent_brand'} FROM inventory_items`);
       const existingPurchases = allRows(db,
         `SELECT p.id, p.status, p.tp_number, p.tp_date, p.supplier_id, p.total_amount, p.notes,
                 s.name AS supplier_name, s.scm_party_code AS supplier_scm

@@ -56,7 +56,10 @@ class StockConsumptionService extends BaseService {
 
     if (bi.is_liquor) {
       const peg = bi.peg_size_ml != null ? Number(bi.peg_size_ml) : null;
-      if (!peg || peg <= 0) throw invalidPeg(peg);
+      // Sealed bottle / whole-unit row (peg NULL) — sells one bottle per
+      // quantity. An explicit peg <= 0 is still invalid data, not sealed.
+      if (peg === null) return quantity;
+      if (!Number.isFinite(peg) || peg <= 0) throw invalidPeg(peg);
 
       const bottle = bi.bottle_size_ml != null
         ? Number(bi.bottle_size_ml)

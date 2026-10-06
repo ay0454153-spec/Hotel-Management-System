@@ -215,7 +215,7 @@ export function Purchases() {
         window.api.purchases.lastRates(),
         window.api.menu.getItems(),
       ])
-      setPurchases(p); setSuppliers(s); setInventoryItems(inv); setLastRates(lr || {}); setMenuItems(mi || [])
+      setPurchases(p); setSuppliers(s); setInventoryItems((Array.isArray(inv) ? inv : []).filter(i => !i.is_parent_brand)); setLastRates(lr || {}); setMenuItems(mi || [])
     } catch (e) {
       // Surface the failure — never leave the spinner stuck or present
       // stale state as a fresh load.

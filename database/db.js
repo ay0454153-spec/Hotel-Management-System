@@ -1217,6 +1217,26 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         db.run('CREATE INDEX IF NOT EXISTS idx_stock_mov_related ON stock_movements(related_movement_id)')
         db.run('CREATE INDEX IF NOT EXISTS idx_stock_mov_reversal ON stock_movements(is_reversal)')
       }
+    },
+    {
+      // Liquor sub-brand consolidation: a "brand" row (is_parent_brand=1) is
+      // a display-only shell — no SCM, no stock, never purchased or consumed.
+      // Sub-brand SKUs point at it via parent_item_id and stay fully normal
+      // inventory rows. pour_priority orders drain order at bill time.
+      version: 50,
+      description: 'sub-brand shells — is_parent_brand/parent_item_id/pour_priority on inventory_items',
+      up: (db) => {
+        if (!hasColumn(db, 'inventory_items', 'is_parent_brand')) {
+          db.run('ALTER TABLE inventory_items ADD COLUMN is_parent_brand INTEGER NOT NULL DEFAULT 0')
+        }
+        if (!hasColumn(db, 'inventory_items', 'parent_item_id')) {
+          db.run('ALTER TABLE inventory_items ADD COLUMN parent_item_id INTEGER DEFAULT NULL')
+        }
+        if (!hasColumn(db, 'inventory_items', 'pour_priority')) {
+          db.run('ALTER TABLE inventory_items ADD COLUMN pour_priority INTEGER DEFAULT NULL')
+        }
+        db.run('CREATE INDEX IF NOT EXISTS idx_inv_parent ON inventory_items(parent_item_id)')
+      }
     }
   ]
 

@@ -684,6 +684,12 @@ export function TablesScreen() {
     // from the backend would give G1, G10, G2…). Presentation-layer only.
     const result = Object.values(groups)
     result.forEach(g => g.tables.sort(naturalTableSort))
+    // Areas that exist only in floor_order (created in Manage Areas, no
+    // tables yet) still render — otherwise an "add area" would be invisible
+    // until its first table arrived.
+    for (const n of floorOrder) {
+      if (n && !groups[n]) result.push({ name: n, tables: [], running: 0, runningValue: 0 })
+    }
     // Stored floor order wins; floors not in the list append alphabetically.
     result.sort((a, b) => {
       const ia = floorOrder.indexOf(a.name)
@@ -758,6 +764,14 @@ export function TablesScreen() {
     setAreaDraft(prev => prev.map((a, i) => i === idx ? { ...a, name: val } : a))
   }
 
+  // "+ Add area" — a name-only row; persists via floor_order on save and
+  // renders as an empty group until its first table arrives. Areas holding
+  // tables can't be removed (self-heal would re-add them anyway).
+  const addAreaDraft = () =>
+    setAreaDraft(prev => [...prev, { name: '', orig: null, count: 0, isNew: true }])
+  const removeAreaDraft = (idx) =>
+    setAreaDraft(prev => prev.filter((_, i) => i !== idx))
+
   const handleSaveAreas = async () => {
     const names = areaDraft.map(a => a.name.trim())
     if (names.some(n => !n)) { toast.error('Area name cannot be empty'); return }
@@ -765,21 +779,30 @@ export function TablesScreen() {
     setSavingAreas(true)
     try {
       // Apply renames first — each draft row carries its original name so
-      // reordering doesn't misalign the rename pairs.
+      // reordering doesn't misalign the rename pairs. A failed rename degrades
+      // to keeping the old name in the order instead of aborting the save.
+      const failed = []
+      const finalNames = []
       for (const a of areaDraft) {
         const from = a.orig
         const to = a.name.trim()
+        if (from === null) { finalNames.push(to); continue } // new area — nothing to rename
         if (from !== to) {
           const r = await window.api.tables.renameFloor(from, to)
-          if (!r?.success) { toast.error(r?.error || `Rename failed: ${from}`); setSavingAreas(false); return }
+          if (!r?.success) { failed.push(`${from} (${r?.error || 'failed'})`); finalNames.push(from); continue }
         }
+        finalNames.push(to)
       }
       // Persist the new sequence
-      await window.api.settings.set('floor_order', JSON.stringify(names))
-      setFloorOrder(names)
-      setShowAreaManager(false)
-      toast.success('Areas updated')
+      await window.api.settings.set('floor_order', JSON.stringify(finalNames))
+      // Tables reload BEFORE the order state changes — otherwise the
+      // self-heal effect fires with a renamed-away name still in the groups
+      // and re-appends it to floor_order (the "reorder reverts" bug).
       await loadTables()
+      setFloorOrder(finalNames)
+      setShowAreaManager(false)
+      if (failed.length) toast.warning(`Rename skipped: ${failed.join(', ')}`)
+      toast.success('Areas updated')
     } catch (e) {
       toast.error('Save failed: ' + e.message)
     }
@@ -1343,16 +1366,23 @@ export function TablesScreen() {
           </>
         }
       >
-        <div className="text-xs text-gray-500 mb-3 -mt-1">Rename areas and set the order they appear on the tables screen.</div>
+        <div className="text-xs text-gray-500 mb-3 -mt-1">Rename, reorder, or add areas — an empty area shows on the tables screen until you remove it here.</div>
         <div className="space-y-2">
           {areaDraft.map((a, i) => (
             <div key={i} className="flex items-center gap-2">
               <input
                 value={a.name}
+                placeholder={a.isNew ? 'New area name…' : ''}
                 onChange={e => renameAreaDraft(i, e.target.value)}
-                className="flex-1 px-2.5 py-1.5 text-[13px] font-semibold border border-gray-200 rounded-lg focus:outline-none focus:border-amber-400"
+                className={`flex-1 px-2.5 py-1.5 text-[13px] font-semibold border rounded-lg focus:outline-none focus:border-amber-400 ${a.isNew ? 'border-amber-300 bg-amber-50/40' : 'border-gray-200'}`}
               />
-              <span className="text-[10px] text-gray-400 font-bold w-14 text-right flex-shrink-0">{a.count} tables</span>
+              <span className="text-[10px] text-gray-400 font-bold w-14 text-right flex-shrink-0">{a.isNew ? 'new' : `${a.count} tables`}</span>
+              <button
+                onClick={() => removeAreaDraft(i)}
+                disabled={a.count > 0}
+                title={a.count > 0 ? 'Area has tables — move them first' : 'Remove area'}
+                className="p-1.5 rounded-lg border border-gray-200 text-gray-400 hover:border-red-300 hover:text-red-600 disabled:opacity-30 transition-colors"
+              ><Trash2 className="w-3.5 h-3.5" /></button>
               <button
                 onClick={() => moveArea(i, -1)}
                 disabled={i === 0}
@@ -1366,8 +1396,13 @@ export function TablesScreen() {
             </div>
           ))}
           {areaDraft.length === 0 && (
-            <div className="text-center text-gray-400 text-[13px] py-4">No areas yet — add a table first</div>
+            <div className="text-center text-gray-400 text-[13px] py-4">No areas yet — add one below</div>
           )}
+          <button
+            type="button"
+            onClick={addAreaDraft}
+            className="w-full px-3 py-1.5 border border-dashed border-amber-300 text-amber-700 text-[11px] font-bold rounded-lg hover:bg-amber-50 transition-colors flex items-center justify-center gap-1"
+          ><Plus className="w-3.5 h-3.5" /> Add area</button>
         </div>
       </Modal>
 

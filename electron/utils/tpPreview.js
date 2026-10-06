@@ -26,12 +26,15 @@ function matchItem(items, { scm_item_code, item_name }) {
     category: r.category ?? null, is_liquor: r.is_liquor ?? null,
     scm_item_code: r.scm_item_code ?? null, by,
   });
+  // Brand shells are display-only — a TP line must land on a real
+  // sub-brand SKU, never the shell.
+  const real = (i) => !Number(i.is_parent_brand);
   if (scm_item_code) {
-    const r = items.find((i) => i.scm_item_code === scm_item_code);
+    const r = items.find((i) => real(i) && i.scm_item_code === scm_item_code);
     if (r) return pick(r, 'scm_item_code');
   }
   if (item_name) {
-    const r = items.find((i) => norm(i.name) === norm(item_name));
+    const r = items.find((i) => real(i) && norm(i.name) === norm(item_name));
     if (r) return pick(r, 'name');
   }
   return null;
@@ -39,10 +42,11 @@ function matchItem(items, { scm_item_code, item_name }) {
 
 // Every inventory row sharing the normalized item name — used to detect
 // ambiguity (same name, different sizes) instead of silently first-matching.
+// Shells are never candidates — they can't receive stock.
 function itemNameCandidates(items, item_name) {
   if (!item_name) return [];
   return items
-    .filter((i) => norm(i.name) === norm(item_name))
+    .filter((i) => !Number(i.is_parent_brand) && norm(i.name) === norm(item_name))
     .map((i) => ({ id: i.id, name: i.name, bottle_size_ml: i.bottle_size_ml }));
 }
 

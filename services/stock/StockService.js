@@ -18,9 +18,21 @@ class StockService {
     return row;
   }
 
+  _hasColumn(table, column) {
+    const stmt = this.db.prepare(
+      `SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`
+    );
+    stmt.bind([column]);
+    const found = stmt.step();
+    stmt.free();
+    return found;
+  }
+
   _getItem(inventoryItemId) {
+    // is_parent_brand lands at schema v50 — absent on older/minimal schemas.
+    const hasParent = this._hasColumn('inventory_items', 'is_parent_brand');
     return this._selectOne(
-      'SELECT id, name, store_stock, counter_stock, current_stock FROM inventory_items WHERE id = ?',
+      `SELECT id, name, store_stock, counter_stock, current_stock${hasParent ? ', is_parent_brand' : ''} FROM inventory_items WHERE id = ?`,
       [inventoryItemId]
     );
   }
@@ -107,6 +119,11 @@ class StockService {
 
   _validateItem(item, inventoryItemId) {
     if (!item) throw new Error(`Inventory item ${inventoryItemId} not found`);
+    // Brand shells are display-only — sub-brands hold every drop of stock.
+    // A shell id must never land on a stock mutation or movement.
+    if (Number(item.is_parent_brand)) {
+      throw new Error(`Item ${inventoryItemId} is a parent brand shell — it cannot hold stock`);
+    }
   }
 
   // current_stock is the displayed total (store_stock + counter_stock).
@@ -382,8 +399,9 @@ class StockService {
   // on any no-op so callers can distinguish "nothing to do" from a move.
   autoReplenishCounter(inventoryItemId, userId = null) {
     return this._inTransaction(() => {
+      const hasParent = this._hasColumn('inventory_items', 'is_parent_brand');
       const item = this._selectOne(
-        'SELECT id, name, store_stock, counter_stock, counter_par, counter_auto FROM inventory_items WHERE id = ?',
+        `SELECT id, name, store_stock, counter_stock, counter_par, counter_auto${hasParent ? ', is_parent_brand' : ''} FROM inventory_items WHERE id = ?`,
         [inventoryItemId]
       );
       this._validateItem(item, inventoryItemId);

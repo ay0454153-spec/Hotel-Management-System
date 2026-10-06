@@ -206,6 +206,13 @@ CREATE TABLE IF NOT EXISTS inventory_items (
   purchase_unit TEXT DEFAULT NULL,
   consumption_unit TEXT DEFAULT NULL,
   conversion_qty REAL DEFAULT NULL,
+  -- Liquor sub-brand consolidation: is_parent_brand=1 marks a display-only
+  -- brand shell (never holds stock/SCM, never purchased/consumed);
+  -- parent_item_id links a sub-brand SKU to its shell; pour_priority orders
+  -- which sub-brand the billing resolver drains first.
+  is_parent_brand INTEGER NOT NULL DEFAULT 0,
+  parent_item_id INTEGER DEFAULT NULL,
+  pour_priority INTEGER DEFAULT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );

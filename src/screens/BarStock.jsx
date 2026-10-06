@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
-import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight, ArrowLeft, ArrowUp, History, Search, Store, IndianRupee, ClipboardPaste, Info } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight, ArrowLeft, ArrowUp, History, Search, Store, IndianRupee, ClipboardPaste, Info, Layers } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -96,11 +97,13 @@ export function BarStock() {
   // Peg sizes each bottle pours (reverse of menu_items.inventory_item_id).
   const [pours, setPours] = useState({})
   const [menuRows, setMenuRows] = useState([])
-  const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', stock_full: '', stock_open_ml: '', notes: '', supplier: '', invoice: '' })
-  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', case_size: '', purchase_unit: '', conversion_qty: '', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', sale_price: '', mrp: '', counter_par: '', counter_auto: false, pool_priority: 'ntp', stock_pool: 'tp', pegs: {}, pegCustom: '', bottle_on: true, bottle_was_on: true }
+  const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', stock_full: '', stock_open_ml: '', notes: '', supplier: '', invoice: '', reason: '', pool: 'tp', tp_no: '' })
+  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', case_size: '', purchase_unit: '', conversion_qty: '', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', sale_price: '', mrp: '', counter_par: '', counter_auto: false, pool_priority: 'ntp', stock_pool: 'tp', pegs: {}, pegCustom: '', bottle_on: true, bottle_was_on: true, is_parent_brand: false, parent_item_id: '', pour_priority: '', sub_rows: [], opening_tp_no: '' }
   const [form, setForm] = useState(emptyForm)
   // Operator-facing name — display_name wins, falls back to the legal name.
   const dn = (i) => (i?.display_name || '').trim() || (i?.name || '')
+  const location = useLocation()
+  const navigate = useNavigate()
 
   // Category -> suggested excise classification (mirrors backfill mapping).
   // Applied on category change; user can still override via the selects.
@@ -282,11 +285,14 @@ export function BarStock() {
 
   const handleSave = async () => {
     if (!form.name.trim()) { toast.error('Brand name is required'); return }
+    const openingQty = joinBottleStock(form.stock_full, form.stock_open_ml, form.bottle_size_ml)
     const data = {
       ...form,
       // Hidden mode: the form prefilled the TP-only figure — add the hidden
       // pool back so the real total (and the NTP pool) is preserved.
-      current_stock: joinBottleStock(form.stock_full, form.stock_open_ml, form.bottle_size_ml) + ntpOf(editItem),
+      // Add mode keeps 0 here — opening stock lands via a pool-tagged
+      // movement after the insert so TP/NTP attribution is right.
+      current_stock: editItem ? openingQty + ntpOf(editItem) : 0,
       min_stock_level: parseFloat(form.min_stock_level) || 0, 
       cost_per_unit: parseFloat(form.cost_per_unit) || 0, 
       bottle_size_ml: parseInt(form.bottle_size_ml) || 750,
@@ -303,7 +309,11 @@ export function BarStock() {
       // movement (and uses this) when the total actually changed.
       pool: form.stock_pool === 'ntp' ? 'ntp' : undefined,
       created_by: user?.id,
-      is_liquor: true 
+      is_liquor: true,
+      // Sub-brand consolidation (schema v50)
+      is_parent_brand: !!form.is_parent_brand,
+      parent_item_id: form.is_parent_brand ? null : (form.parent_item_id || null),
+      pour_priority: form.pour_priority === '' || form.pour_priority == null ? null : Number(form.pour_priority)
     }
     // Resolve the bar menu category once — both add and edit may create rows.
     const cats = await window.api.menu.getCategories().catch(() => [])
@@ -313,6 +323,52 @@ export function BarStock() {
     const baseName = baseNameOf(form.name) || form.name.trim()
     const pegEntries = Object.entries(form.pegs || {})
       .filter(([ml, e]) => parseInt(ml) > 0 && e && e.on !== false)
+    // One-shot sub-brand creation — shared by Add (new shell) and Edit
+    // (conversion tick / existing shell). Each named row becomes a real SKU
+    // under parentId; TP/NTP qty land as pool-tagged opening movements, the
+    // TP no creates a purchase record, and a priced row gets its sealed menu
+    // item so the bottle is sellable immediately.
+    const createSubRows = async (parentId) => {
+      const rows = (form.sub_rows || []).filter(s => (s.name || '').trim())
+      let subOk = 0
+      for (const row of rows) {
+        const nm = row.name.trim()
+        const sr = await window.api.inventory.add({
+          name: nm, category: form.category, unit: 'Bottles', is_liquor: true,
+          bottle_size_ml: parseInt(form.bottle_size_ml) || 750,
+          case_size: data.case_size,
+          excise_class: form.excise_class || null, origin: form.origin || null,
+          scm_item_code: (row.scm || '').trim() || null,
+          purchase_unit: data.purchase_unit, consumption_unit: data.consumption_unit,
+          conversion_qty: data.conversion_qty,
+          min_stock_level: 0, cost_per_unit: 0,
+          is_parent_brand: false, parent_item_id: parentId,
+          created_by: user?.id,
+        })
+        if (!sr?.success) { toast.error(`Sub-brand "${nm}": ${sr?.error || 'failed'}`); continue }
+        subOk++
+        const tpQ = parseFloat(row.tp_qty) || 0
+        const ntpQ = hideNonTp ? 0 : (parseFloat(row.ntp_qty) || 0)
+        const tpNo = (row.tp_no || '').trim()
+        if (tpQ > 0) await window.api.inventory.adjust({
+          inventory_item_id: sr.id, movement_type: 'in', quantity: tpQ,
+          reference_type: 'purchase', reason: 'manual_tp_in', tp_no: tpNo || undefined,
+          notes: `Opening stock (TP)${tpNo ? ` · TP ${tpNo}` : ''}`, created_by: user?.id,
+        })
+        if (ntpQ > 0) await window.api.inventory.adjust({
+          inventory_item_id: sr.id, movement_type: 'in', quantity: ntpQ,
+          reason: 'manual_ntp_in', notes: 'Opening stock (direct)', created_by: user?.id,
+        })
+        if (parseFloat(row.sale_price) > 0) {
+          await window.api.menu.addItem({
+            category_id: catId, name: baseNameOf(nm) || nm,
+            price: parseFloat(row.sale_price),
+            is_available: true, inventory_item_id: sr.id,
+          })
+        }
+      }
+      if (subOk) toast.success(`${subOk} sub-brand${subOk !== 1 ? 's' : ''} created`)
+    }
     if (editItem) {
       const r = await window.api.inventory.update(editItem.id, data)
       if (!r.success) { toast.error(r.error); return }
@@ -331,8 +387,10 @@ export function BarStock() {
             await window.api.menu.setTier(sealedId, 'mrp', form.mrp === '' ? null : parseFloat(form.mrp))
           }
         }
-      } else if (form.bottle_on) {
+      } else if (form.bottle_on && !form.is_parent_brand) {
         // No sealed menu row exists — create it so the bottle sells.
+        // Shells never get a sealed row (backend rejects; sealed stays 1:1
+        // on a sub-brand).
         const mr = await window.api.menu.addItem({
           category_id: catId, name: baseName,
           price: parseFloat(form.sale_price) || 0,
@@ -370,18 +428,41 @@ export function BarStock() {
         }
       }
       // Sell-order override lives in the edit form now — apply on change only.
-      if (!hideNonTp && form.pool_priority && (pools[editItem.id]?.priority || 'ntp') !== form.pool_priority) {
+      // Shells can't carry pool markers — order lives on each sub-brand.
+      if (!hideNonTp && !form.is_parent_brand && form.pool_priority && (pools[editItem.id]?.priority || 'ntp') !== form.pool_priority) {
         await window.api.inventory.setPoolPriority(editItem.id, form.pool_priority, user?.id)
       }
+      // Inline sub-brand rows — same one-shot flow as Add mode; parent is the
+      // item being edited (shell after the update above).
+      if (form.is_parent_brand) await createSubRows(editItem.id)
       toast.success(`Item updated${pegFail ? ` — ${pegFail} peg row${pegFail !== 1 ? 's' : ''} failed` : ''}`)
     } else {
       const r = await window.api.inventory.add(data)
       if (!r.success) { toast.error(r.error); return }
+      // Opening stock via a pool-tagged movement (not a silent column write)
+      // — TP gets a receipt reason + optional TP no → purchase record; NTP
+      // lands in the direct pool. Hidden mode forces TP (all visible stock
+      // is TP there).
+      if (!form.is_parent_brand && openingQty > 0) {
+        const pool = hideNonTp ? 'tp' : (form.stock_pool || 'tp')
+        const tpNo = pool === 'tp' ? (form.opening_tp_no || '').trim() : ''
+        const ar = await window.api.inventory.adjust({
+          inventory_item_id: r.id, movement_type: 'in', quantity: openingQty,
+          reference_type: pool === 'tp' ? 'purchase' : null,
+          reason: pool === 'tp' ? 'manual_tp_in' : 'manual_ntp_in',
+          tp_no: tpNo || undefined,
+          notes: `Opening stock (${pool.toUpperCase()})${tpNo ? ` · TP ${tpNo}` : ''}`,
+          created_by: user?.id,
+        })
+        if (!ar?.success) toast.warning(`Item added — opening stock write failed: ${ar?.error || 'unknown'}`)
+      }
       // Menu ladder: sealed bottle row (unless unticked) + one row per
       // ticked peg — all land in Menu/POS automatically via brand grouping.
       try {
         let sealedOk = false, pegFail = 0
-        if (form.bottle_on !== false) {
+        // Shells never get a sealed row — sealed bottles link 1:1 to a
+        // specific sub-brand SKU, not to the brand.
+        if (form.bottle_on !== false && !form.is_parent_brand) {
           const mr = await window.api.menu.addItem({
             category_id: catId, name: baseName,
             price: parseFloat(form.sale_price) || 0,
@@ -414,6 +495,9 @@ export function BarStock() {
       } catch (e) {
         toast.warning(`Item added — menu link failed: ${e.message}`)
       }
+      // One-shot brand setup — every named sub-brand row becomes a real SKU
+      // under this shell (shared helper, same as edit-mode conversion).
+      if (form.is_parent_brand) await createSubRows(r.id)
     }
     window.dispatchEvent(new Event('menu-changed'))
     setShowAdd(false); setEditItem(null)
@@ -448,19 +532,25 @@ export function BarStock() {
       if (adjustForm.invoice) parts.push(`Invoice: ${adjustForm.invoice}`)
       if (parts.length > 0) notes = notes ? `${notes} | ${parts.join(', ')}` : parts.join(', ')
     }
+    // Pool pick (visible mode): TP → purchase receipt + optional TP no →
+    // purchase history; NTP → direct pool. Hidden mode forces TP — an
+    // unreferenced stock-in would otherwise land in the invisible pool.
+    const isTp = hideNonTp || adjustForm.pool === 'tp'
+    const tpNo = adjustForm.movement_type === 'in' && isTp ? (adjustForm.tp_no || '').trim() : ''
+    if (tpNo) notes = notes ? `${notes} · TP ${tpNo}` : `TP ${tpNo}`
     const r = await window.api.inventory.adjust({
       inventory_item_id: showAdjust.id,
       movement_type: adjustForm.movement_type,
       quantity: joinBottleStock(adjustForm.stock_full, adjustForm.stock_open_ml, showAdjust.bottle_size_ml),
       notes,
       created_by: user?.id,
-      // Hidden mode: an unreferenced stock-in lands in the exempt (invisible)
-      // pool — tag it TP so the add is visible and excise-bookable.
-      reason: adjustForm.reason || (hideNonTp && adjustForm.movement_type === 'in' ? 'manual_tp_in' : null),
+      reference_type: adjustForm.movement_type === 'in' && isTp ? 'purchase' : undefined,
+      tp_no: tpNo || undefined,
+      reason: adjustForm.reason || (adjustForm.movement_type === 'in' ? (isTp ? 'manual_tp_in' : 'manual_ntp_in') : null),
     })
     if (!r.success) { toast.error(r.error); return }
     toast.success('Stock adjusted'); setShowAdjust(null)
-    setAdjustForm({ movement_type: 'in', stock_full: '', stock_open_ml: '', notes: '', supplier: '', invoice: '', reason: '' }); load()
+    setAdjustForm({ movement_type: 'in', stock_full: '', stock_open_ml: '', notes: '', supplier: '', invoice: '', reason: '', pool: 'tp', tp_no: '' }); load()
   }
 
   // Click a stock cell → popover quick edit. Semantics per field:
@@ -566,9 +656,40 @@ export function BarStock() {
       pegCustom: '',
       bottle_on: sealedRowFor(item) ? sealedRowFor(item).is_available !== 0 : false,
       bottle_was_on: sealedRowFor(item) ? sealedRowFor(item).is_available !== 0 : false,
+      is_parent_brand: !!item.is_parent_brand,
+      parent_item_id: item.parent_item_id || '',
+      pour_priority: item.pour_priority ?? '',
     });
     setShowAdd(true)
   }
+
+  // "Add sub-brand" — same form in add mode, parent pre-set and identity
+  // fields inherited from the shell. The operator types the sub-brand's own
+  // name + SCM code; stock goes here, never on the shell.
+  const openAddSubBrand = (shell) => {
+    setEditItem(null); setCatNewMode(false)
+    setForm({
+      ...emptyForm,
+      parent_item_id: shell.id,
+      category: shell.category || 'Whisky',
+      bottle_size_ml: String(shell.bottle_size_ml || 750),
+      case_size: shell.case_size ?? '',
+      excise_class: shell.excise_class || '',
+      origin: shell.origin || '',
+    })
+    setShowAdd(true)
+  }
+
+  // POS deep-link: right-click a brand tile → "Add sub-brand" lands here
+  // with the shell id; open the form once the item list is loaded.
+  useEffect(() => {
+    const want = location.state?.addSubBrandFor
+    if (!want || !items.length) return
+    const shell = items.find(i => i.id === want && i.is_parent_brand)
+    if (shell) openAddSubBrand(shell)
+    navigate(location.pathname, { replace: true, state: {} })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state, items])
 
   const handleIssueToCounter = async () => {
     const qty = parseFloat(issueQty)
@@ -724,20 +845,39 @@ export function BarStock() {
     const vc = Math.max(0, (Number(i.counter_stock) || 0) - Math.max(0, ntp - (Number(i.store_stock) || 0)))
     return { ...i, store_stock: vs, counter_stock: vc, current_stock: vs + vc }
   }
-  const displayItems = hideNonTp ? items.map(visItem) : items
+  // Brand shells aggregate their sub-brands' stock for display; they hold
+  // none of their own and are excluded from every stat total (children
+  // already contribute the real numbers).
+  const byParent = useMemo(() => {
+    const m = {}
+    items.forEach(i => { if (i.parent_item_id) (m[i.parent_item_id] ||= []).push(i) })
+    return m
+  }, [items])
+  const childrenOf = (id) => byParent[id] || []
+  const parentNameOf = (id) => dn(items.find(i => i.id === id)) || `#${id}`
+  const baseItems = hideNonTp ? items.map(visItem) : items
+  const displayItems = baseItems.map(i => i.is_parent_brand
+    ? { ...i,
+        store_stock: childrenOf(i.id).reduce((s, c) => s + (Number(c.store_stock) || 0), 0),
+        counter_stock: childrenOf(i.id).reduce((s, c) => s + (Number(c.counter_stock) || 0), 0),
+        current_stock: childrenOf(i.id).reduce((s, c) => s + (Number(c.current_stock) || 0), 0) }
+    : i)
 
-  const totalBottles = displayItems.reduce((sum, i) => sum + (i.current_stock || 0), 0)
-  const storeBottles = displayItems.reduce((sum, i) => sum + (i.store_stock || 0), 0)
-  const counterBottles = displayItems.reduce((sum, i) => sum + (i.counter_stock || 0), 0)
-  const totalValue = displayItems.reduce((sum, i) => sum + ((i.current_stock || 0) * (i.cost_per_unit || 0)), 0)
-  // Below minimum only counts items with a CONFIGURED minimum — otherwise
-  // every untouched item (min 0, stock 0) screams red for no reason.
-  const lowStockCount = displayItems.filter(i => (Number(i.min_stock_level) || 0) > 0 && i.current_stock <= i.min_stock_level).length
-  const counterEmptyCount = displayItems.filter(i => i.counter_stock <= 0).length
-  // Below par: items with a counter_par whose counter stock sits under it
-  // — the replenish queue (replaces the old min_stock_level proxy, which
-  // measured the wrong thing).
-  const belowParCount = displayItems.filter(i => (Number(i.counter_par) || 0) > 0 && Number(i.counter_stock) < Number(i.counter_par)).length
+  // Totals for stat cards (always over the FULL stock — hidden NTP is only a
+  // display gate on the grid, not on the business numbers). Shells excluded
+  // so the aggregate doesn't double-count their sub-brands.
+  const realItems = displayItems.filter(i => !i.is_parent_brand)
+  const totalBottles = realItems.reduce((sum, i) => sum + (i.current_stock || 0), 0)
+  const storeBottles = realItems.reduce((sum, i) => sum + (i.store_stock || 0), 0)
+  const counterBottles = realItems.reduce((sum, i) => sum + (i.counter_stock || 0), 0)
+  const totalValue = realItems.reduce((sum, i) => sum + ((i.current_stock || 0) * (i.cost_per_unit || 0)), 0)
+  // Below-min only counts items with a real threshold set (>0) — the default
+  // 0 threshold flagged every empty row as "below minimum".
+  const lowStockCount = realItems.filter(i => (Number(i.min_stock_level) || 0) > 0 && i.current_stock <= i.min_stock_level).length
+  const counterEmptyCount = realItems.filter(i => i.counter_stock <= 0).length
+  // "Below par" = counter is under its declared par (items without par don't
+  // count). Clicking the card jumps to the counterLow filter.
+  const belowParCount = realItems.filter(i => (Number(i.counter_par) || 0) > 0 && Number(i.counter_stock) < Number(i.counter_par)).length
 
   // Stock display unit — 'btl' bottles / 'ml' physical liquid / 'cs' cases.
   // Returns { main, sub }: main is the big number, sub the alt-unit hint.
@@ -1102,7 +1242,7 @@ export function BarStock() {
                       ? 'border-amber-400'
                       : 'border-emerald-500'
                   }`}>
-                    <div className="text-[15px] font-bold text-gray-900" title={item.display_name && item.display_name !== item.name ? `Excise: ${item.name}` : undefined}>{dn(item)}</div>
+                    <div className="text-[15px] font-bold text-gray-900" title={item.display_name && item.display_name !== item.name ? `Excise: ${item.name}` : undefined}>{dn(item)}{item.is_parent_brand ? <span className="ml-1.5 px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 text-[9px] font-extrabold uppercase align-middle" title={`Brand — ${childrenOf(item.id).length} sub-brand${childrenOf(item.id).length !== 1 ? 's' : ''} · stock = combined`}>Brand</span> : null}{item.parent_item_id ? <span className="ml-1.5 px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[9px] font-extrabold uppercase align-middle" title={`Sub-brand of ${parentNameOf(item.parent_item_id)}`}>Sub</span> : null}</div>
                     <div className="text-[10px] font-semibold text-gray-400 mt-0.5">
                       {item.category} · {item.bottle_size_ml}ml{item.case_size ? ` · cs ${item.case_size}` : ''}{item.scm_item_code ? ` · ${item.scm_item_code}` : ''}{(item.mrp_price ?? item.mrp) != null ? ` · MRP ₹${Number(item.mrp_price ?? item.mrp).toLocaleString('en-IN')}` : ''}
                     </div>
@@ -1135,8 +1275,8 @@ export function BarStock() {
                     )}
                   </td>
                   <td className="px-4 py-2.5">
-                    <div onClick={(e) => openCellEdit(item, 'store', e)} title="Click to set or add store stock"
-                      className="cursor-pointer rounded-md -m-1 p-1 w-fit hover:bg-amber-50 hover:ring-1 hover:ring-amber-300 transition-colors">
+                    <div onClick={(e) => !item.is_parent_brand && openCellEdit(item, 'store', e)} title={item.is_parent_brand ? 'Combined sub-brand store stock' : 'Click to set or add store stock'}
+                      className={`rounded-md -m-1 p-1 w-fit transition-colors ${item.is_parent_brand ? 'cursor-default' : 'cursor-pointer hover:bg-amber-50 hover:ring-1 hover:ring-amber-300'}`}>
                     {(() => { const f = fmtStock(item, item.store_stock); return (<>
                       <span className={`font-mono text-[17px] font-extrabold tabular-nums ${item.store_stock < 0 ? 'text-red-600' : item.store_stock === 0 ? 'text-gray-400' : 'text-sky-700'}`}>
                         {f.main}
@@ -1156,8 +1296,8 @@ export function BarStock() {
                       const warn = item.counter_stock > 0 && (par > 0 ? belowPar : item.counter_stock <= item.min_stock_level)
                       const tone = item.counter_stock < 0 ? 'neg' : item.counter_stock === 0 || warn ? 'warn' : 'ok'
                       return (
-                        <div onClick={(e) => openCellEdit(item, 'counter', e)} title="Click to set or add counter stock"
-                          className="cursor-pointer rounded-md -m-1 p-1 w-fit hover:bg-amber-50 hover:ring-1 hover:ring-amber-300 transition-colors">
+                        <div onClick={(e) => !item.is_parent_brand && openCellEdit(item, 'counter', e)} title={item.is_parent_brand ? 'Combined sub-brand counter stock' : 'Click to set or add counter stock'}
+                          className={`rounded-md -m-1 p-1 w-fit transition-colors ${item.is_parent_brand ? 'cursor-default' : 'cursor-pointer hover:bg-amber-50 hover:ring-1 hover:ring-amber-300'}`}>
                           {(() => { const f = fmtStock(item, item.counter_stock); return (<>
                             <span className={`font-mono text-[17px] font-extrabold tabular-nums ${tone === 'neg' ? 'text-red-600' : tone === 'warn' ? 'text-amber-600' : 'text-emerald-700'}`}>
                               {f.main}
@@ -1180,8 +1320,8 @@ export function BarStock() {
                     })()}
                   </td>
                   <td className="px-4 py-2.5">
-                    <div onClick={(e) => openCellEdit(item, 'total', e)} title="Click to set or add total stock (TP/NTP pick)"
-                      className="cursor-pointer rounded-md -m-1 p-1 w-fit hover:bg-amber-50 hover:ring-1 hover:ring-amber-300 transition-colors">
+                    <div onClick={(e) => !item.is_parent_brand && openCellEdit(item, 'total', e)} title={item.is_parent_brand ? 'Combined sub-brand total' : 'Click to set or add total stock (TP/NTP pick)'}
+                      className={`rounded-md -m-1 p-1 w-fit transition-colors ${item.is_parent_brand ? 'cursor-default' : 'cursor-pointer hover:bg-amber-50 hover:ring-1 hover:ring-amber-300'}`}>
                     {(() => { const f = fmtStock(item, item.current_stock); return (<>
                       <span className={`font-mono text-[17px] font-extrabold tabular-nums ${item.current_stock < 0 ? 'text-red-600' : item.current_stock === 0 ? 'text-gray-400' : 'text-gray-900'}`}>
                         {f.main}
@@ -1236,7 +1376,13 @@ export function BarStock() {
                   </td>
                   <td className="px-5 py-3.5">
                     <div className="flex items-center gap-1.5">
-                      {(Number(item.counter_par) || 0) > 0 && Number(item.counter_stock) < Number(item.counter_par) && (
+                      {item.is_parent_brand && (
+                        <button onClick={() => openAddSubBrand(item)} title="Add a sub-brand SKU under this brand"
+                          className="px-3 py-1.5 rounded-lg text-[12px] font-bold flex items-center gap-1 transition-colors bg-violet-600 text-white hover:bg-violet-700 shadow-sm">
+                          <Layers className="w-3.5 h-3.5" /> + Sub
+                        </button>
+                      )}
+                      {!item.is_parent_brand && (Number(item.counter_par) || 0) > 0 && Number(item.counter_stock) < Number(item.counter_par) && (
                         <button
                           onClick={() => issueToPar(item)}
                           disabled={item.store_stock <= 0}
@@ -1246,6 +1392,7 @@ export function BarStock() {
                           <ArrowUp className="w-3.5 h-3.5" />{item.counter_par}
                         </button>
                       )}
+                      {!item.is_parent_brand && (<>
                       <button
                         onClick={() => item.store_stock > 0 && openIssueModal(item)}
                         disabled={item.store_stock <= 0}
@@ -1262,7 +1409,9 @@ export function BarStock() {
                       >
                         <ArrowLeft className="w-3.5 h-3.5" /> Return
                       </button>
+                      </>)}
                       <div className="flex items-center gap-1">
+                        {!item.is_parent_brand && (<>
                         <button onClick={() => openMovements(item)} title="Stock History"
                           className="w-8 h-8 rounded-lg flex items-center justify-center bg-indigo-100 text-indigo-700 hover:bg-indigo-600 hover:text-white transition-colors">
                           <History className="w-4 h-4" />
@@ -1271,6 +1420,7 @@ export function BarStock() {
                           className="w-8 h-8 rounded-lg flex items-center justify-center bg-sky-100 text-sky-700 hover:bg-sky-600 hover:text-white transition-colors">
                           <ArrowUpDown className="w-4 h-4" />
                         </button>
+                        </>)}
                         <button onClick={() => openEdit(item)} title="Edit"
                           className="w-8 h-8 rounded-lg flex items-center justify-center bg-amber-100 text-amber-700 hover:bg-amber-500 hover:text-white transition-colors">
                           <Edit2 className="w-4 h-4" />
@@ -1298,6 +1448,112 @@ export function BarStock() {
           <div className="col-span-2 -mb-2 text-[11px] font-extrabold text-gray-400 uppercase tracking-wider border-b border-gray-100 pb-1">Identity</div>
           <div className="col-span-2"><Input label="Brand Name (excise / SCM) *" placeholder="e.g., Johnnie Walker Black Label" value={form.name} onChange={e => setForm(f=>({...f,name:e.target.value}))} /></div>
           <div className="col-span-2"><Input label="Short Name — shown on screens" placeholder="Optional · leave blank to use the brand name" value={form.display_name || ''} onChange={e => setForm(f=>({...f,display_name:e.target.value}))} /></div>
+          {/* Brand shell — add-mode toggle, edit-mode badge with children
+              count + quick "add sub-brand". Shells are display-only: stock
+              and SCM fields are hidden below and force-zeroed server-side. */}
+          {!form.parent_item_id && !editItem?.is_parent_brand && (
+            <label className="col-span-2 flex items-center gap-2 bg-violet-50/60 border border-violet-100 rounded-lg px-3 py-2 cursor-pointer">
+              <input type="checkbox" checked={!!form.is_parent_brand} onChange={e => setForm(f => ({ ...f, is_parent_brand: e.target.checked }))} className="w-4 h-4 accent-violet-600" />
+              <span className="text-xs font-bold text-violet-700">This is a brand — display name only · stock lives on its sub-brands</span>
+            </label>
+          )}
+          {editItem && !editItem.is_parent_brand && form.is_parent_brand && (
+            <div className="col-span-2 -mt-2 px-1 text-[10px] font-semibold text-violet-600">
+              Converts to a display-only brand — its stock must be 0 first. Add its sub-brands in the rows below.
+            </div>
+          )}
+          {/* One-shot brand setup — tick the brand box (add mode) or convert
+              via edit and type each sub-brand's name / opening TP+NTP / TP
+              no / bottle price right here. One save creates/updates the
+              shell + every SKU. Bottle size follows the brand's (sub-brands
+              must match — backend enforces). Existing shells get the same
+              rows for adding more subs. */}
+          {!form.parent_item_id && form.is_parent_brand && (
+            <div className="col-span-2 rounded-xl border border-violet-200 bg-violet-50/40 p-2.5">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[10px] font-extrabold text-violet-700 uppercase tracking-wider flex items-center gap-1.5"><Layers className="w-3.5 h-3.5" /> Sub-brands — SKUs that hold the stock</span>
+                <button type="button" onClick={() => setForm(f => ({ ...f, sub_rows: [...(f.sub_rows || []), { name: '', tp_qty: '', ntp_qty: '', tp_no: '', scm: '', sale_price: '' }] }))}
+                  className="text-[11px] font-extrabold text-violet-600 hover:text-violet-800 underline underline-offset-2">+ Add row</button>
+              </div>
+              {(form.sub_rows || []).length === 0 ? (
+                <div className="text-[10px] font-semibold text-violet-500 px-1 pb-1">No sub-brands yet — add rows here or later via + Sub on the brand's row.</div>
+              ) : (
+                <div className="space-y-1.5">
+                  {/* 2-line cards — each field gets real width. Line 1 carries
+                      identity (name + SCM code → excise TP matching); line 2
+                      is the numbers row: TP / NTP bottles, TP no (only when
+                      TP is entered — it writes the purchase record), and the
+                      bottle's sale price. */}
+                  {form.sub_rows.map((row, i) => (
+                    <div key={i} className="rounded-lg border border-violet-200/70 bg-white/80 p-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <input type="text" placeholder={`e.g. ${baseNameOf(form.name) || 'Brand'} Premium`} value={row.name} autoFocus={i === form.sub_rows.length - 1}
+                          onChange={e => setForm(f => { const r = [...f.sub_rows]; r[i] = { ...r[i], name: e.target.value }; return { ...f, sub_rows: r } })}
+                          className="min-w-0 flex-1 bg-white border border-gray-200 rounded-md px-2 py-1.5 text-xs font-bold outline-none focus:border-violet-400" />
+                        <input type="text" placeholder="SCM code" value={row.scm || ''}
+                          onChange={e => setForm(f => { const r = [...f.sub_rows]; r[i] = { ...r[i], scm: e.target.value }; return { ...f, sub_rows: r } })}
+                          className="w-32 shrink-0 bg-white border border-gray-200 rounded-md px-1.5 py-1.5 text-[11px] outline-none focus:border-violet-400 uppercase" title="SCM item code — from the SCM portal / purchase TP · feeds excise reports" />
+                        <button type="button" onClick={() => setForm(f => ({ ...f, sub_rows: f.sub_rows.filter((_, j) => j !== i) }))}
+                          className="shrink-0 px-1 text-gray-300 hover:text-red-500 text-sm font-bold" title="Remove row">×</button>
+                      </div>
+                      <div className="flex items-end gap-1.5 mt-1.5">
+                        <label className="w-16">
+                          <span className="block text-[9px] font-black uppercase tracking-wider text-indigo-500">TP btl</span>
+                          <input type="number" min="0" step="0.01" placeholder="0" value={row.tp_qty}
+                            onChange={e => setForm(f => { const r = [...f.sub_rows]; r[i] = { ...r[i], tp_qty: e.target.value }; return { ...f, sub_rows: r } })}
+                            className="w-full bg-white border border-indigo-200 rounded-md px-1.5 py-1.5 text-xs text-center outline-none focus:border-indigo-400" title="TP — excise-tracked bottles" />
+                        </label>
+                        {!hideNonTp && (
+                          <label className="w-16">
+                            <span className="block text-[9px] font-black uppercase tracking-wider text-rose-500">NTP btl</span>
+                            <input type="number" min="0" step="0.01" placeholder="0" value={row.ntp_qty}
+                              onChange={e => setForm(f => { const r = [...f.sub_rows]; r[i] = { ...r[i], ntp_qty: e.target.value }; return { ...f, sub_rows: r } })}
+                              className="w-full bg-white border border-rose-200 rounded-md px-1.5 py-1.5 text-xs text-center outline-none focus:border-rose-400" title="NTP — direct bottles (not in excise)" />
+                          </label>
+                        )}
+                        {(parseFloat(row.tp_qty) > 0) && (
+                          <label className="flex-1 min-w-0">
+                            <span className="block text-[9px] font-black uppercase tracking-wider text-indigo-400">TP no · purchase record</span>
+                            <input type="text" placeholder="optional" value={row.tp_no}
+                              onChange={e => setForm(f => { const r = [...f.sub_rows]; r[i] = { ...r[i], tp_no: e.target.value }; return { ...f, sub_rows: r } })}
+                              className="w-full bg-white border border-gray-200 rounded-md px-1.5 py-1.5 text-xs outline-none focus:border-indigo-400" />
+                          </label>
+                        )}
+                        <label className="w-20 ml-auto">
+                          <span className="block text-[9px] font-black uppercase tracking-wider text-amber-600">Bottle ₹</span>
+                          <input type="number" min="0" step="0.01" placeholder="0" value={row.sale_price}
+                            onChange={e => setForm(f => { const r = [...f.sub_rows]; r[i] = { ...r[i], sale_price: e.target.value }; return { ...f, sub_rows: r } })}
+                            className="w-full bg-white border border-amber-200 rounded-md px-1.5 py-1.5 text-xs text-center outline-none focus:border-amber-400" title="Bottle sale price — blank = not on menu yet" />
+                        </label>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {!!editItem?.is_parent_brand && (
+            <div className="col-span-2 flex items-center justify-between gap-2 bg-violet-50/60 border border-violet-100 rounded-lg px-3 py-2">
+              <span className="text-xs font-bold text-violet-700 flex items-center gap-1.5"><Layers className="w-3.5 h-3.5" /> Brand — {childrenOf(editItem.id).length} sub-brand{childrenOf(editItem.id).length !== 1 ? 's' : ''} linked</span>
+              <button type="button" onClick={() => { const s = editItem; setShowAdd(false); openAddSubBrand(s) }}
+                className="text-[11px] font-extrabold text-violet-600 hover:text-violet-800 underline underline-offset-2 shrink-0">+ Add sub-brand</button>
+            </div>
+          )}
+          {!!form.parent_item_id && (
+            <div className="col-span-2 flex items-center justify-between gap-2 bg-sky-50 border border-sky-100 rounded-lg px-3 py-2">
+              <span className="text-xs font-bold text-sky-700 flex items-center gap-1.5 truncate"><Layers className="w-3.5 h-3.5" /> Sub-brand of {parentNameOf(Number(form.parent_item_id))}</span>
+              {editItem && (
+                <button type="button" onClick={() => setForm(f => ({ ...f, parent_item_id: '' }))}
+                  title="Detach from the brand — becomes a normal standalone item"
+                  className="text-[11px] font-extrabold text-sky-600 hover:text-sky-800 underline underline-offset-2 shrink-0">Unlink</button>
+              )}
+            </div>
+          )}
+          {!!form.parent_item_id && (
+            <div className="col-span-2">
+              <Input label="Pour order — smaller pours first on sale (blank = last)" type="number" min="1" step="1" placeholder="e.g. 1" value={form.pour_priority} onChange={e => setForm(f=>({...f,pour_priority:e.target.value}))} />
+            </div>
+          )}
           <div>
             {!catNewMode ? (
               <Select
@@ -1335,7 +1591,9 @@ export function BarStock() {
           <Input label="Case size — bottles per case" type="number" min="1" step="1" placeholder="auto from bottle size (750ml → 12)" value={form.case_size} onChange={e => setForm(f=>({...f,case_size:e.target.value}))} />
           {/* Pack/unit bridge — the same mechanism KitchenStock has: stock
               stays counted in bottles, the pack name + qty lets purchases
-              and recipes say "1 Case" instead of "12 bottles". */}
+              and recipes say "1 Case" instead of "12 bottles". Not shown for
+              brand shells — they are never purchased. */}
+          {!form.is_parent_brand && (
           <div className="col-span-2">
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Comes in packs? — optional</label>
             <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
@@ -1352,6 +1610,17 @@ export function BarStock() {
             </div>
             <p className="text-[10px] text-gray-400 mt-1">Purchases and recipes can then use the pack name — stock still counts in bottles. Tip: match this to the case size.</p>
           </div>
+          )}
+          {/* Stock — a brand shell holds no stock (every drop lives on the
+              sub-brand SKUs). The header + reason line stay rendered so the
+              form's shape never changes silently on the operator. */}
+          {form.is_parent_brand && (
+            <div className="col-span-2 mt-1 flex items-center gap-2 border-y border-gray-100 py-2">
+              <span className="text-[11px] font-extrabold text-gray-400 uppercase tracking-wider shrink-0">Stock</span>
+              <span className="text-[10px] font-semibold text-violet-600">— brand holds no stock; it lives on each sub-brand</span>
+            </div>
+          )}
+          {!form.is_parent_brand && (<>
           <div className="col-span-2 -mb-2 mt-1 text-[11px] font-extrabold text-gray-400 uppercase tracking-wider border-b border-gray-100 pb-1">Stock</div>
           {editItem && !hideNonTp && (
             <div className="col-span-2">
@@ -1369,6 +1638,24 @@ export function BarStock() {
             openMl={form.stock_open_ml}
             onChange={v => setForm(f => ({ ...f, stock_full: v.full, stock_open_ml: v.openMl }))}
           />
+          {/* Add-mode pool pick — the opening figure lands as a pool-tagged
+              movement on save (TP → purchase receipt, optional TP no →
+              purchase history; NTP → direct pool). Hidden mode forces TP. */}
+          {!editItem && (
+            <div>
+              {!hideNonTp ? (
+                <Select label="Opening stock counts as" value={form.stock_pool || 'tp'} onChange={e => setForm(f=>({...f,stock_pool:e.target.value}))}>
+                  <option value="tp">TP — excise-tracked stock</option>
+                  <option value="ntp">NTP — direct stock (not in excise)</option>
+                </Select>
+              ) : null}
+              {(hideNonTp || form.stock_pool === 'tp') && (
+                <div className={!hideNonTp ? 'mt-2' : ''}>
+                  <Input label="TP No. — optional · saved to purchase history" placeholder="e.g. TP-12345" value={form.opening_tp_no || ''} onChange={e => setForm(f=>({...f,opening_tp_no:e.target.value}))} />
+                </div>
+              )}
+            </div>
+          )}
           <Input label="Min Stock Level (Bottles)" type="number" min="0" step="0.01" placeholder="0.00 — blank/0 = no alert" value={form.min_stock_level} onChange={e => setForm(f=>({...f,min_stock_level:e.target.value}))} />
           <div>
             <Input label="Counter Par — bottles kept at counter" type="number" min="0" step="1" placeholder="e.g. 2 — blank = no rule" value={form.counter_par} onChange={e => setForm(f=>({...f,counter_par:e.target.value}))} />
@@ -1378,19 +1665,30 @@ export function BarStock() {
               <span className="text-xs font-semibold text-gray-600">Auto-replenish counter to par on sales{!(Number(form.counter_par) > 0) ? ' — set a par first' : ''}</span>
             </label>
           </div>
-          <div className="col-span-2 -mb-2 mt-1 text-[11px] font-extrabold text-gray-400 uppercase tracking-wider border-b border-gray-100 pb-1">Pricing — what you pay vs what you charge</div>
-          <Input label="Purchase Cost / Bottle (₹) — what you pay" type="number" min="0" step="0.01" placeholder="0.00" value={form.cost_per_unit} onChange={e => setForm(f=>({...f,cost_per_unit:e.target.value}))} />
-          <Input label="Wholesale / MRP Rate (₹) — permit-holder bills" type="number" min="0" step="0.01" placeholder="0.00" value={form.mrp} onChange={e => setForm(f => {
+          </>)}
+          {/* Pricing — three plain-named prices. Always rendered; a brand
+              shell disables them because it sells nothing itself — pegs
+              carry their own prices in the ladder below and bottle prices
+              live on each sub-brand. Sale Price writes the sealed menu row's
+              price (what the customer pays); MRP is the permit/wholesale
+              tier; Rate is only for cost/margin bookkeeping. */}
+          <div className="col-span-2 -mb-2 mt-1 text-[11px] font-extrabold text-gray-400 uppercase tracking-wider border-b border-gray-100 pb-1">Pricing</div>
+          {form.is_parent_brand && (
+            <div className="col-span-2 -mt-1 px-1 text-[10px] font-semibold text-violet-600">Brand sells nothing itself — peg prices go in the ladder below; bottle prices live on each sub-brand.</div>
+          )}
+          <Input label="Sale Price (₹) — what customers pay" type="number" min="0" step="0.01" placeholder="0.00" value={form.sale_price} disabled={!!form.is_parent_brand} onChange={e => setForm(f=>({...f,sale_price:e.target.value}))} />
+          <Input label="MRP (₹) — permit / wholesale bills" type="number" min="0" step="0.01" placeholder="0.00" value={form.mrp} disabled={!!form.is_parent_brand} onChange={e => setForm(f => {
             // Sealed bottle defaults to MRP until the operator sets their
             // own counter price — keeps the ladder's ₹/ml suggestions fed.
             const sale = !(parseFloat(f.sale_price) > 0) ? { sale_price: e.target.value } : {}
             return { ...f, mrp: e.target.value, ...sale }
           })} />
+          <Input label="Rate (₹) — what you paid per bottle · optional" type="number" min="0" step="0.01" placeholder="0.00" value={form.cost_per_unit} disabled={!!form.is_parent_brand} onChange={e => setForm(f=>({...f,cost_per_unit:e.target.value}))} />
           <div className="col-span-2 flex items-center gap-3 -my-1 px-1">
             {parseFloat(form.cost_per_unit) > 0 && parseInt(form.bottle_size_ml) > 0 && (
               <span className="text-[11px] font-bold text-gray-500">
                 ₹{(parseFloat(form.cost_per_unit) / parseInt(form.bottle_size_ml)).toFixed(2)}/ml
-                {parseFloat(form.sale_price) > 0 && ` · bottle margin ₹${Math.round(parseFloat(form.sale_price) - parseFloat(form.cost_per_unit))} (${Math.round((parseFloat(form.sale_price) - parseFloat(form.cost_per_unit)) / parseFloat(form.sale_price) * 100)}%)`}
+                {parseFloat(form.sale_price) > 0 && ` · margin ₹${Math.round(parseFloat(form.sale_price) - parseFloat(form.cost_per_unit))} (${Math.round((parseFloat(form.sale_price) - parseFloat(form.cost_per_unit)) / parseFloat(form.sale_price) * 100)}%)`}
               </span>
             )}
             <span className="text-[10px] text-gray-400 ml-auto">Ticked sizes become POS chips — ≤180 pour, &gt;180 bottle</span>
@@ -1416,33 +1714,49 @@ export function BarStock() {
               <div className="grid grid-cols-[28px_64px_72px_1fr_110px] items-center gap-2 px-3 py-1.5 bg-gray-50 border-b border-gray-200 text-[9px] font-black uppercase tracking-wider text-gray-400">
                 <span>Sell</span><span>Size</span><span>Sugg ₹</span><span>Menu row</span><span>Price ₹</span>
               </div>
-              {/* Same split the POS board uses: ≤180 = pour column, >180 = bottle column */}
-              <div className="px-3 py-1 bg-violet-50/70 border-b border-gray-100 text-[9px] font-black uppercase tracking-wider text-violet-500">Pours — peg columns</div>
-              {pourSizes.map(ladderRow)}
+              {/* Same split the POS board uses: ≤180 = pour column, >180 = bottle column.
+                  Sub-brands keep only the sealed row — their pours live on the
+                  parent brand; shells never get a sealed row (sealed stays
+                  1:1 on a sub-brand SKU). */}
+              {!form.parent_item_id ? (
+                <>
+                  <div className="px-3 py-1 bg-violet-50/70 border-b border-gray-100 text-[9px] font-black uppercase tracking-wider text-violet-500">Pours — peg columns</div>
+                  {pourSizes.map(ladderRow)}
+                </>
+              ) : (
+                <div className="px-3 py-2 text-[10px] font-semibold text-sky-600 bg-sky-50/50">Pours — ticked on the brand; this sub-brand sells the sealed bottle only</div>
+              )}
               <div className="px-3 py-1 bg-amber-50/70 border-b border-gray-100 text-[9px] font-black uppercase tracking-wider text-amber-600">Bottles — bottle columns</div>
               {/* Bottle serve rows + the sealed row at its ascending ml spot */}
               {(() => {
                 const bml = parseInt(form.bottle_size_ml) || 0
-                const before = bml ? btlSizes.filter(s => s < bml) : btlSizes
-                const after = bml ? btlSizes.filter(s => s >= bml) : []
+                const before = bml && !form.parent_item_id ? btlSizes.filter(s => s < bml) : []
+                const after = bml && !form.parent_item_id ? btlSizes.filter(s => s >= bml) : []
                 return (<>
                   {before.map(ladderRow)}
-                  {/* Full-bottle row — the sealed menu item, bound to sale_price */}
+                  {/* Full-bottle row — the sealed menu item. Price displays
+                      the Sale Price field above — one input, one source of
+                      truth, no second price box. Shells never get this row
+                      (sealed stays 1:1 on a sub-brand SKU). */}
+                  {!form.is_parent_brand ? (
                   <div className={`grid grid-cols-[28px_64px_72px_1fr_110px] items-center gap-2 px-3 py-1.5 ${form.bottle_on ? 'bg-white' : 'bg-gray-50/50'}`}>
                     <input type="checkbox" checked={form.bottle_on !== false} onChange={e => setForm(f => ({ ...f, bottle_on: e.target.checked }))}
                       className="w-4 h-4 accent-amber-500" title={editItem ? 'Untick = hide bottle from menu' : 'Untick = stock only, no bottle on menu'} />
                     <span className={`text-xs font-bold ${form.bottle_on ? 'text-amber-700' : 'text-gray-400'}`}>{parseInt(form.bottle_size_ml) || '—'}ml</span>
                     <span className="text-xs text-gray-400">btl</span>
                     <span className="text-[11px] text-gray-500 truncate">{baseNameOf(form.name) || '…'} {editItem && !editItem.menu_item_id ? '· new' : ''}</span>
-                    <input type="number" min="0" step="0.01" placeholder="0" disabled={form.bottle_on === false}
-                      value={form.sale_price}
-                      onChange={ev => setForm(f => ({ ...f, sale_price: ev.target.value }))}
-                      className="w-full px-2 py-1 text-xs border border-amber-200 rounded-md outline-none focus:border-amber-400 disabled:bg-gray-100 disabled:text-gray-300" />
+                    <span className="text-xs font-bold text-amber-700 text-right">
+                      {parseFloat(form.sale_price) > 0 ? `₹${Number(form.sale_price).toLocaleString('en-IN')}` : <span className="text-gray-400 font-semibold">set above</span>}
+                    </span>
                   </div>
+                  ) : (
+                  <div className="px-3 py-2 text-[10px] font-semibold text-violet-500">Sealed bottles sell on sub-brands — the brand itself stays display-only</div>
+                  )}
                   {after.map(ladderRow)}
                 </>)
               })()}
             </div>
+            {!form.parent_item_id && (
             <div className="flex items-center gap-2 mt-1.5">
               <input type="number" min="1" step="1" placeholder="+ ml"
                 value={form.pegCustom || ''}
@@ -1457,6 +1771,7 @@ export function BarStock() {
                 Add size
               </button>
             </div>
+            )}
           </div>
           <div className="col-span-2 -mb-2 mt-1 text-[11px] font-extrabold text-gray-400 uppercase tracking-wider border-b border-gray-100 pb-1">Excise</div>
           <Select label="Excise Class (FLR-4)" value={form.excise_class || ''} onChange={e => setForm(f=>({...f,excise_class:e.target.value}))}>
@@ -1472,10 +1787,13 @@ export function BarStock() {
             <option value="im">Indian Made (IM)</option>
             <option value="imp">Imported (Imp)</option>
           </Select>
-          <Input label="SCM Item Code" placeholder="e.g., SCMLS0019503" value={form.scm_item_code || ''} onChange={e => setForm(f=>({...f,scm_item_code:e.target.value}))} />
+          <div>
+            <Input label="SCM Item Code" placeholder={form.is_parent_brand ? 'Brand carries no SCM code' : 'e.g., SCMLS0019503'} disabled={!!form.is_parent_brand} value={form.is_parent_brand ? '' : (form.scm_item_code || '')} onChange={e => setForm(f=>({...f,scm_item_code:e.target.value}))} />
+            {form.is_parent_brand && <p className="text-[10px] text-violet-600 font-semibold mt-1 px-1">Each sub-brand carries its own SCM code.</p>}
+          </div>
           {/* Per-brand sell order — moved here from the table row so the
               grid stays readable; still one click to flip per brand. */}
-          {editItem && !hideNonTp && (
+          {editItem && !hideNonTp && !form.is_parent_brand && (
             <div className="col-span-2">
               <label className="block text-xs font-semibold text-gray-700 mb-1.5">Sell order — which pool drains first on sale</label>
               <div className="flex gap-2">
@@ -1490,13 +1808,6 @@ export function BarStock() {
               </div>
             </div>
           )}
-          <div className="flex flex-col gap-1.5">
-            <label className="text-sm font-semibold text-gray-700">Liquor Item</label>
-            <label className="flex items-center gap-2 cursor-pointer mt-1">
-              <input type="checkbox" checked={form.is_liquor} disabled className="w-4 h-4 accent-purple-500" />
-              <span className="text-sm text-gray-700">This is a liquor item (locked)</span>
-            </label>
-          </div>
         </div>
       </Modal>
 
@@ -1525,9 +1836,13 @@ export function BarStock() {
           {adjustForm.movement_type === 'in' && (
             <>
               {!hideNonTp && (
-                <div className="text-[10px] font-semibold text-rose-600 bg-rose-50 border border-rose-100 rounded-lg px-2.5 py-1.5">
-                  Stock-in via Adjust lands in direct (NTP) stock — for TP / invoice stock use the Purchases screen.
-                </div>
+                <Select label="Count as" value={adjustForm.pool || 'tp'} onChange={e => setAdjustForm(f=>({...f,pool:e.target.value}))}>
+                  <option value="tp">TP — excise-tracked stock</option>
+                  <option value="ntp">NTP — direct stock (not in excise)</option>
+                </Select>
+              )}
+              {(hideNonTp || adjustForm.pool === 'tp') && (
+                <Input label="TP No. — optional · saved to purchase history" placeholder="e.g. TP-12345" value={adjustForm.tp_no || ''} onChange={e => setAdjustForm(f=>({...f,tp_no:e.target.value}))} />
               )}
               <Input label="Supplier (optional)" placeholder="Supplier name" value={adjustForm.supplier} onChange={e => setAdjustForm(f=>({...f,supplier:e.target.value}))} />
               <Input label="Invoice Number (optional)" placeholder="Invoice #" value={adjustForm.invoice} onChange={e => setAdjustForm(f=>({...f,invoice:e.target.value}))} />

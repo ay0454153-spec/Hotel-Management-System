@@ -151,12 +151,42 @@ class BillingTransactionService extends BaseService {
 
   _getInventoryItem(inventoryItemId) {
     if (!inventoryItemId) return null;
+    // is_parent_brand lands at schema v50 — absent on older/minimal schemas,
+    // so resolve it only when the column exists (same guard as is_liquor).
+    const hasParent = this._hasColumn('inventory_items', 'is_parent_brand');
     const inv = this._one(
-      'SELECT id, is_liquor, bottle_size_ml FROM inventory_items WHERE id = ?',
+      `SELECT id, is_liquor, bottle_size_ml${hasParent ? ', is_parent_brand' : ''} FROM inventory_items WHERE id = ?`,
       [inventoryItemId]
     );
     if (!inv) throw entityNotFound('InventoryItem', inventoryItemId);
     return inv;
+  }
+
+  // Sub-brand resolution — a "parent brand" row (is_parent_brand=1) is a
+  // display-only shell. A peg sale linked to it must draw from one of its
+  // sub-brand SKUs: the first child (pour_priority, then id) whose
+  // counter_stock covers the needed quantity. Never splits, NEVER goes
+  // negative — when no child covers, the line consumes nothing (returns
+  // null) and the bill still completes, exactly like an unlinked menu item.
+  // The returned id is what lands on bill_items.inventory_item_id, so
+  // excise/stock/reversal always see the real SKU — never the shell.
+  _resolvePegSource(inv, quantity, pegSizeMl, bottleSizeMl) {
+    if (!inv || !Number(inv.is_parent_brand)) return inv ? inv.id : null;
+    const bottle = Number(bottleSizeMl || inv.bottle_size_ml) || 0;
+    const peg = Number(pegSizeMl) || 0;
+    const needed = peg > 0 && bottle > 0 ? (quantity * peg) / bottle : quantity;
+    if (!(needed > 0)) return null;
+    const children = this._all(
+      `SELECT id, counter_stock FROM inventory_items
+       WHERE parent_item_id = ?
+       ORDER BY COALESCE(pour_priority, 999999), id`,
+      [inv.id]
+    );
+    const cover = children.find(c => Number(c.counter_stock) >= needed);
+    if (!cover) {
+      console.warn(`Sub-brand resolve: no sub-brand of item ${inv.id} covers ${needed.toFixed(4)} — consuming nothing`);
+    }
+    return cover ? cover.id : null;
   }
 
   generateBill({
@@ -297,11 +327,15 @@ class BillingTransactionService extends BaseService {
           throw invalidQuantity(item.quantity);
         }
         const inv = this._getInventoryItem(item.inventory_item_id);
+        // Shell link → resolve to the sub-brand SKU that will actually pour.
+        // null = shell with no covering child — snapshot stays unlinked
+        // (never the shell id) and nothing is consumed.
+        const resolvedInvId = this._resolvePegSource(inv, item.quantity, item.peg_size_ml, item.bottle_size_ml);
         const billItemId = this.snapshotService.createSnapshot({
           billId: bill.billId,
           orderItemId: orderItemIds[i],
           menuItemId: item.menu_item_id,
-          inventoryItemId: item.inventory_item_id,
+          inventoryItemId: resolvedInvId,
           itemNameSnapshot: item.name,
           quantity: item.quantity,
           unitPrice: item.unit_price,
@@ -312,7 +346,7 @@ class BillingTransactionService extends BaseService {
           bottleSizeMl: item.bottle_size_ml || inv?.bottle_size_ml || null
         });
 
-        if (item.inventory_item_id || this.consumptionService.hasRecipeForMenuItem(item.menu_item_id)) {
+        if (resolvedInvId || this.consumptionService.hasRecipeForMenuItem(item.menu_item_id)) {
           this.consumptionService.consumeForBillItem(billItemId);
         }
       }
@@ -371,11 +405,13 @@ class BillingTransactionService extends BaseService {
           throw invalidQuantity(item.quantity);
         }
 
+        const inv = this._getInventoryItem(item.inventoryItemId);
+        const resolvedInvId = this._resolvePegSource(inv, item.quantity, item.pegSizeMl, item.bottleSizeMl);
         const billItemId = this.snapshotService.createSnapshot({
           billId: bill.billId,
           orderItemId: item.orderItemId,
           menuItemId: item.menuItemId,
-          inventoryItemId: item.inventoryItemId,
+          inventoryItemId: resolvedInvId,
           itemNameSnapshot: item.itemNameSnapshot,
           quantity: item.quantity,
           unitPrice: item.unitPrice,
@@ -386,7 +422,7 @@ class BillingTransactionService extends BaseService {
           bottleSizeMl: item.bottleSizeMl
         });
 
-        if (item.inventoryItemId || this.consumptionService.hasRecipeForMenuItem(item.menuItemId)) {
+        if (resolvedInvId || this.consumptionService.hasRecipeForMenuItem(item.menuItemId)) {
           this.consumptionService.consumeForBillItem(billItemId);
         }
       }

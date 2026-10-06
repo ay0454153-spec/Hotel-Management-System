@@ -2829,6 +2829,20 @@ export function PosScreen() {
                 ✏️ Edit sizes &amp; pegs
               </button>
             )}
+            {/* Sub-brand brands (is_parent_brand shell behind the tile) get a
+                straight shot into Bar Stock → pre-linked Add sub-brand form. */}
+            {tileMenu.group && canEditMenu && tileMenu.group.items.some(i => i.is_parent_brand) && (
+              <button
+                onClick={() => {
+                  const shellItem = tileMenu.group.items.find(i => i.is_parent_brand)
+                  setTileMenu(null)
+                  navigate('/bar-stock', { state: { addSubBrandFor: shellItem.inventory_item_id } })
+                }}
+                className="w-full text-left px-3 py-2 text-[12.5px] font-semibold text-gray-700 hover:bg-amber-50 hover:text-amber-700 transition-colors"
+              >
+                🧩 Add sub-brand
+              </button>
+            )}
             {tileMenu.food && (
               <button
                 onClick={() => { setTileMenu(null); navigate('/menu') }}

@@ -1,0 +1,376 @@
+=== SCM LINK STATUS ΓÇö 365 liquor items ===
+linked: 129 (123 verified in portal catalog, 3 with stock)
+unlinked: 236 (1 with stock)
+
+--- LINKED + IN STOCK (3) ---
+  [573] Dewar's Blended Scotch Whisky White Label Classic(OS) 180ml | SCMKS0039439 | stock 10
+  [572] Warfield no.1 Premium whisky 180ml | SCMPL0046509 | stock 24
+  [332] 100 Piper 180ml 180ml | SCMPL0027714 | stock 10.055555555555555
+
+--- LINKED, NO STOCK (126) ---
+  [308] Bryains Dr. Brandy 180ml 180ml | SCMPL0010934
+  [46] DR.brandy 750ml | SCMPL0010935
+  [301] Deejay Doctor Brandy 180ml 180ml | SCMPL0011490
+  [293] English Doctor Brandy 180ml 180ml | SCMPL0011588
+  [313] Breezer Blackberry 275ml 275ml | SCMPL0031822
+  [312] Breezer Blueberry 275ml 275ml | SCMPL0031819
+  [311] Breezer Cranberry 275ml 275ml | SCMPL0031817
+  [310] Breezer Jamaicam 275ml 275ml | SCMPL0031818
+  [285] Goa Gin 180ml 180ml | SCMPL0044932
+  [19] Goa gin 750ml | SCMPL0010678
+  [239] Ria Gin 180ml 180ml | SCMPL0011526
+  [518] BALLANTINE'S FINEST SCOTCH 200ml | SCMLS0019503
+  [519] JAMESON TRIPPLE DISTILLED IRISH WHISKY 200ml | SCMLS0024542
+  [127] Budweiser 500ml 500ml | SCMBR0018131
+  [126] Budweiser 650ml 650ml | SCMBR0018132
+  [125] Carlsberg Mild 500ml 500ml | SCMBR0018962
+  [124] Carlsberg Mild 650ml 650ml | SCMBR0018963
+  [121] Corona 330ml 330ml | SCMBR0026869
+  [116] Kingfisher Mild 650ml 650ml | SCMBR0018149
+  [115] Tuborg Mild 650ml 650ml | SCMBR0018157
+  [324] Bacardi Ginger Rum 180ml 180ml | SCMPL0034628
+  [323] Bacardi Limon Rum 180ml 180ml | SCMPL0030963
+  [23] Bacardi White 750ml | SCMPL0031837
+  [9] Black Bacardi 750ml | SCMPL0024583
+  [276] Indica Rum 180ml 180ml | SCMPL0011512
+  [242] Old Monk 180ml 180ml | SCMPL0041326
+  [272] Jim Beam 180ml 180ml | SCMPL0031738
+  [154] Amstel Strong Beer 650ml 650ml | SCMBR0039553
+  [104] Budweiser Magnum 500ml 500ml | SCMBR0027088
+  [148] Budweiser Magnum 650ml 650ml | SCMBR0027089
+  [80] Carlsberg Strong 500ml 500ml | SCMBR0018159
+  [146] Carlsberg Strong 650ml 650ml | SCMBR0018160
+  [144] Haywards 2000 650ml 650ml | SCMBR0018183
+  [142] Hunter Strong Beer 650ml 650ml | SCMKB0020442
+  [141] Indus Pride 650ml 650ml | SCMBR0036045
+  [16] KJ 650ml | SCMBR0031590
+  [139] Kangaro 10000 Strong 650ml 650ml | SCMBR0018747
+  [102] King Fisher Strong 500ml 500ml | SCMKB0027896
+  [136] King Fisher Strong 650ml 650ml | SCMBR0009846
+  [13] Kingfisher 650ml | SCMBR0009846
+  [101] Knock Out Strong 330ml 330ml | SCMBR0023052
+  [135] Knock Out Strong 650ml 650ml | SCMBR0009853
+  [132] Tuborg Ice 650ml 650ml | SCMBR0033491
+  [99] Tuborg Strong 500ml 500ml | SCMBR0018163
+  [131] Tuborg Strong 650ml 650ml | SCMBR0021298
+  [328] Absolut Vodka (200ml) 180ml 180ml | SCMLS0019493
+  [289] G.m Cranberry Vodka 90ml 90ml | SCMPL0030870
+  [287] G.m Melon Vodka 180ml 180ml | SCMPL0033614
+  [286] G.m Melon Vodka 90ml 90ml | SCMPL0033615
+  [267] M.m Chocolate 180ml 180ml | SCMPL0010655
+  [264] M.m Pink 180ml 180ml | SCMPL0037657
+  [27] Magic moments cranberry 750ml | SCMPL0028294
+  [534] Magic moments cranberry 180ml 180ml | SCMPL0045518
+  [535] Magic moments green apple 180ml 180ml | SCMPL0040015
+  [532] Magic moments jamun 180ml 180ml | SCMPL0042888
+  [232] Romanov Apple 180ml 180ml | SCMPL0040935
+  [231] Romanov Vodka 180ml 180ml | SCMPL0040931
+  [531] Romanov jamun 180ml 180ml | SCMPL0045771
+  [216] Smirn Off Apple 180ml 180ml | SCMKS0038575
+  [208] Vat 69 180ml 180ml | SCMPL0036908
+  [331] 8 Pm Whisky 180ml 180ml | SCMPL0028276
+  [523] After Dark 180ml 180ml | SCMPL0041340
+  [327] American Pride 180ml 180ml | SCMKS0038577
+  [40] Antiquity 750ml | SCMKS0039201
+  [322] Bagpiper 180ml 180ml | SCMPL0009685
+  [45] Black white 750ml | SCMPL0010621
+  [314] Blender Pride 90ml 90ml | SCMPL0010701
+  [11] Blenders Reserve 750ml | SCMPL0010120
+  [552] Derby special 180ml 180ml | SCMPL0043019
+  [563] Director Special 180ml 180ml | SCMPL0009770
+  [50] Iconiq white-1-1 750ml | SCMPL0034976
+  [2] Imperial Blue 750ml | SCMPL0010112
+  [280] Imperial Blue 180ml 180ml | SCMPL0010088
+  [51] Jim beam 750ml | SCMPL0031737
+  [268] Legacy Whisky 180ml 180ml | SCMPL0041173
+  [52] Masters delight 750ml | SCMPL0042872
+  [555] Masters delight 180ml 180ml | SCMPL0042873
+  [258] Mc No. 1 Luxury 180ml 180ml | SCMPL0040206
+  [247] Oaken Glow 180ml 180ml | SCMPL0032330
+  [245] Oaken Glow 90ml 90ml | SCMPL0039582
+  [53] Oaken glow 750ml | SCMPL0032328
+  [244] Oaksmith Gold 180ml 180ml | SCMPL0036598
+  [243] Oaksmith International 180ml 180ml | SCMPL0036599
+  [54] Oaksmith gold 750ml | SCMPL0031274
+  [556] Old bombay 180ml 180ml | SCMPL0043506
+  [241] Papa 888 180ml 180ml | SCMPL0018100
+  [238] Rockford Classic 180ml 180ml | SCMKS0018265
+  [235] Rockford Res 180ml 180ml | SCMKS0018262
+  [234] Rockford Res 60ml 60ml | SCMKS0028132
+  [230] Royal Challenge 180ml 180ml | SCMPL0042623
+  [3] Royal Green 750ml | SCMPL0033756
+  [229] Royal Green 180ml 180ml | SCMPL0033758
+  [228] Royal Green 90ml 90ml | SCMPL0033759
+  [227] Royal Ranthambore 180ml 180ml | SCMPL0042683
+  [226] Royal Silk 180ml 180ml | SCMPL0011117
+  [224] Royal Stag 180ml 180ml | SCMPL0010087
+  [223] Royal Stag 750ml 750ml | SCMPL0010108
+  [222] Royal Stag 90ml 90ml | SCMPL0010075
+  [63] Signature 750ml | SCMPL0029930
+  [213] Sterling Res Bx 180ml 180ml | SCMPL0033500
+  [211] Sterling Reserve B10 180ml 180ml | SCMPL0018321
+  [203] William Lawsons 180ml 180ml | SCMPL0031848
+  [195] Chenin Blanc 375ml 375ml | SCMWN0019538
+  [192] Ding Dong Wine 180ml 180ml | SCMWN0034268
+  [191] Dynamite Wine 180ml 180ml | SCMWN0039295
+  [188] Go Limlet 180ml 180ml | SCMWN0034276
+  [187] Hopout Wine 330ml 330ml | SCMWN0036473
+  [185] La Zulu Wine 180ml 180ml | SCMWN0028259
+  [184] Madera Red 375ml 375ml | SCMWN0019711
+  [183] Madera Red 750ml 750ml | SCMWN0019712
+  [182] Madera White 375ml 375ml | SCMWN0019708
+  [181] Madera White 750ml 750ml | SCMWN0019709
+  [180] Pomonas Chocolate 750ml 750ml | SCMWN0031287
+  [179] Pomonas Mango 750ml 750ml | SCMWN0031289
+  [178] Pomonas Strawberry 750ml 750ml | SCMWN0031293
+  [71] Red wine 750ml | SCMWN0019996
+  [175] Rio Fizzy 330ml 330ml | SCMWN0020093
+  [171] Rio Strong Wine 500ml 500ml | SCMWN0035904
+  [170] Roseate Peach 750ml 750ml | SCMWN0031295
+  [163] Sidus Wine 375ml 375ml | SCMWN0031758
+  [162] Sirak 1000 Red 375ml 375ml | SCMWN0027717
+  [161] Sirak 1000 Red 750ml 750ml | SCMWN0027718
+  [160] Sirak 1000 White 375ml 375ml | SCMWN0027720
+  [159] Sirak 1000 White 750ml 750ml | SCMWN0027721
+  [158] Vin B Red Wine 750ml 750ml | SCMWN0022694
+  [157] Vin B White Wine 750ml 750ml | SCMWN0022696
+
+--- UNLINKED + IN STOCK (1) ΓÇö need codes first ---
+  [155] 7 Rivers Beer 650ml 650ml | stock 20.054871794871794 | no candidate
+
+--- UNLINKED, NO STOCK (235) ---
+  [551] DR.brandy 180ml 180ml | 2 candidates
+  [302] Daniel Brandy 180ml 180ml | no candidate
+  [259] Master Doctor 180ml 180ml | no candidate
+  [309] Breezer Orange 275ml 275ml | no candidate
+  [18] Gin 750ml | 3 candidates
+  [527] Gin 180ml 180ml | 4 candidates
+  [277] Indian Gin 180ml 180ml | no candidate
+  [271] Just Chill Gin 180ml 180ml | no candidate
+  [253] Nova Gin 180ml 180ml | no candidate
+  [20] S. GIN 750ml | 3 candidates
+  [528] S. GIN 180ml 180ml | 4 candidates
+  [62] XCL gin 750ml | no candidate
+  [560] XCL gin 180ml 180ml | no candidate
+  [129] Bira 91 White 650ml 650ml | no candidate
+  [128] Budweiser 330ml 330ml | no candidate
+  [123] Copter 7 Mild 330ml 330ml | no candidate
+  [122] Copter 7 Mild 650ml 650ml | no candidate
+  [120] Fosters 500ml 500ml | no candidate
+  [119] Fosters 650ml 650ml | no candidate
+  [118] Hoegaarden Witbier 500ml 500ml | 2 candidates
+  [117] Kingfisher Mild 330ml 330ml | no candidate
+  [325] Bacardi Carta Blanca 180ml 180ml | 1 candidates
+  [530] Bacardi White 180ml 180ml | 1 candidates
+  [524] Black Bacardi 180ml 180ml | 1 candidates
+  [283] I.b.rum 180ml 180ml | 4 candidates
+  [256] Mc Rum 180ml 180ml | 4 candidates
+  [6] Old Monk 750ml | 2 candidates
+  [22] S. RUM 750ml | 4 candidates
+  [21] X5 750ml | no candidate
+  [529] X5 180ml 180ml | 3 candidates
+  [75] XCL rum 750ml | no candidate
+  [321] Ballantine (200ml) 180ml 180ml | no candidate
+  [320] Black & White 180ml 180ml | no candidate
+  [318] Black Dog 180ml 180ml | 1 candidates
+  [317] Black Dog Cent 180ml 180ml | 1 candidates
+  [305] Chivas Regal (200) 180ml 180ml | no candidate
+  [303] Cutty Sark 180ml 180ml | no candidate
+  [275] J W Red Label 180ml 180ml | no candidate
+  [274] J W Red Label 375ml 375ml | no candidate
+  [273] Jameson Irish (200ml) 180ml 180ml | no candidate
+  [210] Teachers 50 180ml 180ml | 1 candidates
+  [209] Teachers Highland 180ml 180ml | 1 candidates
+  [153] Baron 650ml 650ml | no candidate
+  [152] Becks Ice Strong 650ml 650ml | no candidate
+  [151] Bira 91 650ml 650ml | 1 candidates
+  [105] Bira 91 Boom 500ml 500ml | 1 candidates
+  [150] Bira 91 Boom 650ml 650ml | 1 candidates
+  [114] Bira Boom 500ml 500ml | 1 candidates
+  [149] Black Fort Beer 650ml 650ml | no candidate
+  [15] Cannon 1000 1000ml | no candidate
+  [147] Canon 10000strong 650ml 650ml | no candidate
+  [12] Casberg 650ml | no candidate
+  [145] Copter 7 Strong 650ml 650ml | no candidate
+  [103] Haywards 5000strong 500ml 500ml | no candidate
+  [143] Haywards 5000strong 650ml 650ml | no candidate
+  [140] K.j Strong 650ml 650ml | 4 candidates
+  [138] Kf Storm 650ml 650ml | no candidate
+  [137] Kf Ultra Max 650ml 650ml | no candidate
+  [100] L.p Strong 500ml 500ml | 4 candidates
+  [134] L.p Strong 650ml 650ml | 4 candidates
+  [17] S. BEER 650ml | 4 candidates
+  [14] Tuborg 500ml | 4 candidates
+  [133] Tuborg Classic 650ml 650ml | 4 candidates
+  [130] Zingaro Strong 650ml 650ml | no candidate
+  [330] Absolut Mandarin (200ml) 180ml 180ml | no candidate
+  [329] Absolut Resp (200ml) 180ml 180ml | no candidate
+  [307] Canada Vodka 180ml 180ml | no candidate
+  [306] Canada Vodka 90ml 90ml | no candidate
+  [304] Classic Vodka 180ml 180ml | 4 candidates
+  [300] Delta Mango Vodka 180ml 180ml | no candidate
+  [31] Empire green apple 750ml | no candidate
+  [538] Empire green apple 180ml 180ml | no candidate
+  [32] Empire orange 750ml | no candidate
+  [539] Empire orange 180ml 180ml | no candidate
+  [292] G.m Blue 180ml 180ml | 4 candidates
+  [291] G.m Blue 90ml 90ml | no candidate
+  [290] G.m Cranberry Vodka 180ml 180ml | 2 candidates
+  [111] G.m Cranberry Vodka 30ml 30ml | no candidate
+  [112] G.m Cranberry Vodka 60ml 60ml | no candidate
+  [288] G.m Mango Vodka 180ml 180ml | 4 candidates
+  [36] Grandmasters lemon 750ml | no candidate
+  [543] Grandmasters lemon 180ml 180ml | no candidate
+  [33] Grandmasters mango 750ml | no candidate
+  [540] Grandmasters mango 180ml 180ml | no candidate
+  [35] Grandmasters melon 750ml | no candidate
+  [542] Grandmasters melon 180ml 180ml | no candidate
+  [34] Grandmasters strawberry 750ml | no candidate
+  [541] Grandmasters strawberry 180ml 180ml | no candidate
+  [270] Kastle Vodka 180ml 180ml | no candidate
+  [269] Knight R. Vodka 180ml 180ml | no candidate
+  [266] M.m Lemon 180ml 180ml | 4 candidates
+  [265] M.m Orange 180ml 180ml | 4 candidates
+  [263] M.m2 Cranberry 180ml 180ml | 3 candidates
+  [262] M.m2 Lemon 180ml 180ml | 4 candidates
+  [261] Magic Moment 180ml 180ml | 2 candidates
+  [97] Magic Moment Green Apple 180ml | no candidate
+  [26] Magic moments choclate 750ml | no candidate
+  [533] Magic moments choclate 180ml 180ml | no candidate
+  [28] Magic moments green apple 750ml | 2 candidates
+  [25] Magic moments jamun 750ml | no candidate
+  [29] Magic moments orange 750ml | 2 candidates
+  [536] Magic moments orange 180ml 180ml | 2 candidates
+  [30] Magic moments plain 750ml | no candidate
+  [537] Magic moments plain 180ml 180ml | no candidate
+  [255] Mumbai Vodka 180ml 180ml | no candidate
+  [24] Romanov jamun 750ml | no candidate
+  [38] S. VODKA 750ml | 4 candidates
+  [37] Simrnoff jamun 750ml | no candidate
+  [544] Simrnoff jamun 180ml 180ml | no candidate
+  [217] Smirn Off 180ml 180ml | 2 candidates
+  [215] Snow White Grain Vodka 180ml 180ml | no candidate
+  [214] Snow White Vodka 180ml 180ml | no candidate
+  [207] White Mis Chief (canberry) 180ml 180ml | no candidate
+  [206] White Mis Chief (green) 180ml 180ml | no candidate
+  [205] White Mis Chief (orange) 180ml 180ml | no candidate
+  [204] White Mis Chief 180ml 180ml | no candidate
+  [65] 8PM 750ml | no candidate
+  [8] After Dark 750ml | no candidate
+  [39] Amber 750ml | no candidate
+  [545] Amber 180ml 180ml | no candidate
+  [546] Antiquity 180ml 180ml | 1 candidates
+  [326] Antiquity Blue 180ml 180ml | 1 candidates
+  [41] Ballantian 750ml | no candidate
+  [547] Ballantian 180ml 180ml | no candidate
+  [42] Barrel 750ml | 1 candidates
+  [548] Barrel 180ml 180ml | 3 candidates
+  [319] Black By Bacardi 180ml 180ml | 1 candidates
+  [68] Black Dog 750ml | 4 candidates
+  [43] Black dog centenry 750ml | no candidate
+  [549] Black dog centenry 180ml 180ml | no candidate
+  [44] Black dog gold 750ml | 2 candidates
+  [550] Black dog gold 180ml 180ml | no candidate
+  [10] Blenders Pride 750ml | 2 candidates
+  [315] Blenders Pride 180ml 180ml | 3 candidates
+  [525] Blenders Pride 180ml 180ml | 3 candidates
+  [316] Blenders Reserve 180ml 180ml | 1 candidates
+  [526] Blenders Reserve 180ml 180ml | 1 candidates
+  [299] Delta Special Whisky 180ml 180ml | no candidate
+  [47] Derby special 750ml | no candidate
+  [298] Diplomat 180ml 180ml | no candidate
+  [66] Director Special 750ml | 2 candidates
+  [48] Dsp 750ml | no candidate
+  [297] Dsp 180ml 180ml | 3 candidates
+  [296] Dsp Black 180ml 180ml | 2 candidates
+  [295] Dsp Black 375ml 375ml | no candidate
+  [294] Dsp Black 90ml 90ml | no candidate
+  [95] Green Lable 180ml 180ml | 1 candidates
+  [49] Green label 750ml | no candidate
+  [553] Green label 180ml 180ml | 1 candidates
+  [284] Haywards 180ml 180ml | no candidate
+  [282] Iconiq White 180ml 180ml | 2 candidates
+  [281] Iconiq White 750ml 750ml | no candidate
+  [554] Iconiq white-1-1 180ml 180ml | 2 candidates
+  [279] Imperial Blue 375ml 375ml | no candidate
+  [278] Imperial Blue 90ml 90ml | no candidate
+  [260] Master Blend 180ml 180ml | no candidate
+  [257] Mc No.1 Whisky 180ml 180ml | 2 candidates
+  [7] McDowells 750ml | no candidate
+  [522] McDowells 180ml 180ml | no candidate
+  [254] Night Sp. Whisky 180ml 180ml | no candidate
+  [252] O.c 180ml 180ml | 4 candidates
+  [251] O.c Blue 180ml 180ml | 4 candidates
+  [250] O.c Blue 375ml 375ml | no candidate
+  [249] O.c Blue 90ml 90ml | no candidate
+  [248] O.c Pet 180ml 180ml | 4 candidates
+  [246] Oaken Glow 750ml 750ml | no candidate
+  [55] Oaksmith silver 750ml | no candidate
+  [56] Oc blue 750ml | no candidate
+  [64] Officer Choice 750ml | no candidate
+  [562] Officer Choice 180ml 180ml | no candidate
+  [57] Old bombay 750ml | no candidate
+  [240] Pattala No.3 180ml 180ml | no candidate
+  [67] Pernod 750ml | no candidate
+  [564] Pernod 180ml 180ml | no candidate
+  [575] RS 750 ml 750ml | no candidate
+  [58] RSB 750ml | no candidate
+  [557] RSB 180ml 180ml | no candidate
+  [237] Rockford Classic 60ml 60ml | 2 candidates
+  [236] Rockford Classic 750ml 750ml | no candidate
+  [233] Rockford Res 750ml 750ml | no candidate
+  [59] Rockford classic 750ml | 2 candidates
+  [4] Royal Barrel 750ml | 1 candidates
+  [520] Royal Barrel 180ml 180ml | 1 candidates
+  [5] Royal Challenge 750ml | 4 candidates
+  [521] Royal Challengers 180ml 180ml | no candidate
+  [225] Royal Silk 750ml 750ml | no candidate
+  [1] Royal Stag 750ml | 3 candidates
+  [221] Royal Stag Barrel 180ml 180ml | 1 candidates
+  [220] Sagar Samrat 180ml 180ml | no candidate
+  [561] Signature 180ml 180ml | 1 candidates
+  [219] Signature Gold 180ml 180ml | 1 candidates
+  [218] Signature Rare 180ml 180ml | 1 candidates
+  [571] Sterling B7 180ml 180ml | 1 candidates
+  [79] Sterling B7 90ml 90ml | no candidate
+  [212] Sterling Reserve B7 180ml 180ml | 1 candidates
+  [60] Teachers 750ml | no candidate
+  [558] Teachers 180ml 180ml | 1 candidates
+  [61] XCL br 750ml | no candidate
+  [559] XCL br 180ml 180ml | no candidate
+  [202] Boca Brew 330ml 330ml | no candidate
+  [201] Boca Cranberry 330ml 330ml | no candidate
+  [200] Boca Raspberry 330ml 330ml | no candidate
+  [199] Boca Tropical 330ml 330ml | no candidate
+  [198] Bonsoir Wine 375ml 375ml | no candidate
+  [197] Bonsoir Wine 750ml 750ml | no candidate
+  [196] Cab. Franc Shiraz 375ml 375ml | no candidate
+  [194] Dia Red Wine 330ml 330ml | no candidate
+  [193] Dia White Wine 330ml 330ml | no candidate
+  [190] G-9 Wine 375ml 375ml | 4 candidates
+  [189] G-9 Wine 750ml 750ml | 4 candidates
+  [186] Ivy Brut Wine 750ml 750ml | no candidate
+  [69] Khatakhat 750ml | no candidate
+  [565] Khatakhat 180ml 180ml | no candidate
+  [70] Let's go 750ml | no candidate
+  [566] Let's go 180ml 180ml | 2 candidates
+  [89] Pamonas Wine 650ml 650ml | no candidate
+  [177] Port Wine 180ml 180ml | 1 candidates
+  [567] Red wine 180ml 180ml | no candidate
+  [176] Rio Cranberry 330ml 330ml | no candidate
+  [174] Rio Lemon 330ml 330ml | no candidate
+  [173] Rio Orange 330ml 330ml | no candidate
+  [172] Rio Strong Wine 330ml 330ml | 2 candidates
+  [72] Rose wine 750ml | no candidate
+  [568] Rose wine 180ml 180ml | no candidate
+  [169] Shiraz Rose 375ml 375ml | no candidate
+  [168] Sidus Pre Red Wine 375ml 375ml | no candidate
+  [167] Sidus Pre Red Wine 750ml 750ml | no candidate
+  [166] Sidus Pre White Wine 375ml 375ml | no candidate
+  [165] Sidus Pre White Wine 750ml 750ml | no candidate
+  [164] Sidus Wine 180ml 180ml | 1 candidates
+  [73] Stylman 750ml | no candidate
+  [569] Stylman 180ml 180ml | no candidate
+  [156] Vintura Wine 180ml 180ml | no candidate
+  [74] Zipp 750ml | no candidate
+  [570] Zipp 180ml 180ml | no candidate

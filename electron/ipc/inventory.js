@@ -45,6 +45,32 @@ function seedOpeningPour(db, itemId, createdBy) {
   } catch (_) { /* seed is best-effort */ }
 }
 
+// Parent-brand shell helpers — a shell (is_parent_brand=1) is display-only:
+// zero stock, no SCM code, never purchased or consumed. Sub-brands link to
+// it via parent_item_id and are ordinary SKUs everywhere else.
+function invHasParentCols(db) {
+  return !!one(db, "SELECT 1 FROM pragma_table_info('inventory_items') WHERE name='is_parent_brand'");
+}
+
+function isShell(db, id) {
+  if (!id || !invHasParentCols(db)) return false;
+  return !!one(db, 'SELECT 1 FROM inventory_items WHERE id = ? AND is_parent_brand = 1', [id]);
+}
+
+// Validates a proposed parent_item_id link: parent must exist, be a shell,
+// not be the item itself, and share the same bottle size.
+function validateSubBrandLink(db, parentId, bottleSizeMl, selfId) {
+  if (!parentId) return null;
+  if (selfId && Number(parentId) === Number(selfId)) return 'An item cannot be its own sub-brand';
+  const parent = one(db, 'SELECT id, name, is_parent_brand, bottle_size_ml FROM inventory_items WHERE id = ?', [parentId]);
+  if (!parent) return 'Parent brand not found';
+  if (!Number(parent.is_parent_brand)) return 'Sub-brands can only link to a brand (parent) item';
+  const ps = Number(parent.bottle_size_ml);
+  const cs = Number(bottleSizeMl);
+  if (ps && cs && ps !== cs) return `Bottle size must match the brand (${ps}ml)`;
+  return null;
+}
+
 function registerInventoryHandlers() {
   ipcMain.handle('inventory:getAll', (_, filter) => {
     const db = getDb();
@@ -81,28 +107,42 @@ function registerInventoryHandlers() {
 
   ipcMain.handle('inventory:add', (_, data) => {
     const db = getDb();
-    const { name, category, current_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, store_stock, counter_stock, excise_class, origin, scm_item_code, mrp, counter_par, counter_auto, display_name, case_size, purchase_unit, consumption_unit, conversion_qty } = data;
+    const { name, category, current_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, store_stock, counter_stock, excise_class, origin, scm_item_code, mrp, counter_par, counter_auto, display_name, case_size, purchase_unit, consumption_unit, conversion_qty, is_parent_brand, parent_item_id, pour_priority } = data;
     try {
-      const finalStoreStock = store_stock || current_stock || 0;
-      const finalCounterStock = counter_stock || 0;
+      const shell = !!is_parent_brand;
+      const parentId = shell ? null : (parent_item_id || null);
+      const linkErr = validateSubBrandLink(db, parentId, bottle_size_ml || 750, null);
+      if (linkErr) return { success: false, error: linkErr };
+      // Shells hold no stock — all stock/scm/cost fields are forced empty.
+      const finalStoreStock = shell ? 0 : (store_stock || current_stock || 0);
+      const finalCounterStock = shell ? 0 : (counter_stock || 0);
       const finalCurrentStock = finalStoreStock + finalCounterStock;
-      
+      const hasParentCols = invHasParentCols(db);
+      const parentCols = hasParentCols ? ', is_parent_brand, parent_item_id, pour_priority' : '';
+      const parentVals = hasParentCols ? ', ?, ?, ?' : '';
+
       const stmt = db.prepare(`
-        INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, excise_class, origin, scm_item_code, mrp, counter_par, counter_auto, display_name, case_size, purchase_unit, consumption_unit, conversion_qty)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, excise_class, origin, scm_item_code, mrp, counter_par, counter_auto, display_name, case_size, purchase_unit, consumption_unit, conversion_qty${parentCols})
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${parentVals})
       `);
-      stmt.run([name, category || 'General', finalCurrentStock, finalStoreStock, finalCounterStock, unit || 'units', min_stock_level || 0,
-             cost_per_unit || 0, is_liquor ? 1 : 0, bottle_size_ml || 750, commission_type || 'fixed', commission_value || 0,
+      const baseParams = [name, category || 'General', finalCurrentStock, finalStoreStock, finalCounterStock, unit || 'units', min_stock_level || 0,
+             shell ? 0 : (cost_per_unit || 0), is_liquor ? 1 : 0, bottle_size_ml || 750, commission_type || 'fixed', commission_value || 0,
+             // SCM code persists on the brand too — reference/identity only;
+             // shells never sell so excise sales reporting is unaffected.
              excise_class || null, origin || null, scm_item_code || null,
-             (mrp !== undefined && mrp !== '' && mrp !== null) ? Number(mrp) : null,
-             counter_par === '' || counter_par == null ? null : Number(counter_par),
-             counter_auto ? 1 : 0, (display_name || '').trim() || null,
+             shell ? null : ((mrp !== undefined && mrp !== '' && mrp !== null) ? Number(mrp) : null),
+             shell ? null : (counter_par === '' || counter_par == null ? null : Number(counter_par)),
+             shell ? 0 : (counter_auto ? 1 : 0), (display_name || '').trim() || null,
              case_size === '' || case_size == null ? null : Number(case_size),
              (purchase_unit || '').trim() || null, (consumption_unit || '').trim() || null,
-             conversion_qty === '' || conversion_qty == null ? null : Number(conversion_qty)]);
+             conversion_qty === '' || conversion_qty == null ? null : Number(conversion_qty)];
+      stmt.run(hasParentCols
+        ? baseParams.concat([shell ? 1 : 0, parentId,
+            pour_priority === '' || pour_priority == null ? null : Number(pour_priority)])
+        : baseParams);
       const id = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       stmt.free();
-      seedOpeningPour(db, id, data.created_by);
+      if (!shell) seedOpeningPour(db, id, data.created_by);
       saveDb();
       return { success: true, id };
     } catch (e) { return { success: false, error: e.message }; }
@@ -130,6 +170,42 @@ function registerInventoryHandlers() {
         counterStock = cur ? Number(cur.counter_stock) || 0 : 0;
       }
       
+      // Brand shells / sub-brand links (schema v50). A shell is display-only:
+      // forced zero stock, no SCM, never a movement target — its physical
+      // stock lives on the linked sub-brand SKUs.
+      const hasParentCols = invHasParentCols(db);
+      let shell = false, parentId = null, pourPriority = null;
+      if (hasParentCols) {
+        const curFlags = one(db, 'SELECT is_parent_brand, parent_item_id, pour_priority FROM inventory_items WHERE id = ?', [id]);
+        shell = data.is_parent_brand !== undefined ? !!data.is_parent_brand : !!curFlags?.is_parent_brand;
+        parentId = data.parent_item_id !== undefined ? (data.parent_item_id || null) : (curFlags ? curFlags.parent_item_id : null);
+        if (shell) parentId = null;
+        const linkErr = validateSubBrandLink(db, parentId, data.bottle_size_ml || 750, id);
+        if (linkErr) return { success: false, error: linkErr };
+        pourPriority = data.pour_priority !== undefined
+          ? (data.pour_priority === '' || data.pour_priority == null ? null : Number(data.pour_priority))
+          : (curFlags ? curFlags.pour_priority : null);
+        if (shell) {
+          // Converting a stocked SKU to a shell would orphan its stock
+          // (shells may never carry movements) — require zero first.
+          if (Number(curFlags?.is_parent_brand) !== 1) {
+            const stk = one(db, 'SELECT current_stock FROM inventory_items WHERE id = ?', [id]);
+            if (Number(stk?.current_stock) > 0) {
+              return { success: false, error: 'Zero this item\'s stock before converting it to a brand' };
+            }
+          }
+          storeStock = 0;
+          counterStock = 0;
+        }
+        // A shell can't be un-flagged while sub-brands still point at it.
+        if (!shell && Number(curFlags?.is_parent_brand) === 1) {
+          const kids = one(db, 'SELECT COUNT(*) AS c FROM inventory_items WHERE parent_item_id = ?', [id]);
+          if (kids && Number(kids.c) > 0) {
+            return { success: false, error: 'Unlink its sub-brands before converting this brand back to a normal item' };
+          }
+        }
+      }
+
       const finalCurrentStock = (storeStock || 0) + (counterStock || 0);
 
       // counter_par / counter_auto — preserve existing values when the
@@ -176,8 +252,9 @@ function registerInventoryHandlers() {
       // Audit trail for stock changes made through item edit — before this,
       // editing the stock field moved bottles with zero ledger rows, so the
       // movement history (and pool attribution) went blind. Optional
-      // data.pool='ntp' marks the set as exempt/direct stock.
-      if (data.current_stock !== undefined) {
+      // data.pool='ntp' marks the set as exempt/direct stock. Skipped for
+      // brand shells — they can never carry a stock movement.
+      if (data.current_stock !== undefined && !shell) {
         const prev = one(db, 'SELECT current_stock FROM inventory_items WHERE id = ?', [id]);
         const prevTotal = Number(prev?.current_stock) || 0;
         if (Math.abs(finalCurrentStock - prevTotal) > 0.0001) {
@@ -196,7 +273,8 @@ function registerInventoryHandlers() {
           cost_per_unit=?, is_liquor=?, bottle_size_ml=?, commission_type=?, commission_value=?,
           excise_class=?, origin=?, scm_item_code=?, mrp=?, counter_par=?, counter_auto=?,
           display_name=?, case_size=?, purchase_unit=?, consumption_unit=?, conversion_qty=?,
-          store_stock=?, counter_stock=?, current_stock=?, updated_at=datetime('now','localtime')
+          store_stock=?, counter_stock=?, current_stock=?${hasParentCols ? ', is_parent_brand=?, parent_item_id=?, pour_priority=?' : ''},
+          updated_at=datetime('now','localtime')
         WHERE id=?
       `);
       stmt.run([data.name, data.category, data.unit, data.min_stock_level,
@@ -206,9 +284,11 @@ function registerInventoryHandlers() {
              (data.mrp !== undefined && data.mrp !== '' && data.mrp !== null) ? Number(data.mrp) : null,
              counterPar, counterAuto, displayName,
              packVals.case_size, packVals.purchase_unit, packVals.consumption_unit, packVals.conversion_qty,
-             storeStock || 0, counterStock || 0, finalCurrentStock, id]);
+             storeStock || 0, counterStock || 0, finalCurrentStock]
+             .concat(hasParentCols ? [shell ? 1 : 0, parentId, pourPriority] : [])
+             .concat([id]));
       stmt.free();
-      if (data.current_stock !== undefined) seedOpeningPour(db, id, data.created_by);
+      if (data.current_stock !== undefined && !shell) seedOpeningPour(db, id, data.created_by);
       saveDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
@@ -217,6 +297,13 @@ function registerInventoryHandlers() {
   ipcMain.handle('inventory:delete', (_, id) => {
     const db = getDb();
     try {
+      // A brand shell can't be deleted while sub-brands still point at it.
+      if (invHasParentCols(db)) {
+        const kids = one(db, 'SELECT COUNT(*) AS c FROM inventory_items WHERE parent_item_id = ?', [id]);
+        if (kids && Number(kids.c) > 0) {
+          return { success: false, error: 'This brand has sub-brands — unlink or delete them first' };
+        }
+      }
       const stmt = db.prepare('DELETE FROM inventory_items WHERE id=?');
       stmt.run([id]);
       stmt.free();
@@ -229,6 +316,9 @@ function registerInventoryHandlers() {
     const db = getDb();
     const { inventory_item_id, movement_type, quantity, notes, created_by, reason } = data;
     try {
+      if (isShell(db, inventory_item_id)) {
+        return { success: false, error: 'Brand items hold no stock — adjust a sub-brand instead' };
+      }
       const moveStmt = db.prepare(`
         INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, notes, created_by, reason)
         VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -334,10 +424,14 @@ function registerInventoryHandlers() {
     }
     try {
       db.run('BEGIN');
-      const item = one(db, 'SELECT counter_stock, store_stock, name FROM inventory_items WHERE id = ?', [inventory_item_id]);
+      const item = one(db, `SELECT counter_stock, store_stock, name${invHasParentCols(db) ? ', is_parent_brand' : ''} FROM inventory_items WHERE id = ?`, [inventory_item_id]);
       if (!item) {
         db.run('ROLLBACK');
         return { success: false, error: 'Item not found' };
+      }
+      if (invHasParentCols(db) && Number(item.is_parent_brand)) {
+        db.run('ROLLBACK');
+        return { success: false, error: 'Brand items hold no stock — set stock on a sub-brand instead' };
       }
       const counter = Number(item.counter_stock) || 0;
       const store = Math.max(0, total - counter);
@@ -383,7 +477,7 @@ function registerInventoryHandlers() {
       let applied = 0;
       const errors = [];
       db.run('BEGIN');
-      const itemStmt = db.prepare('SELECT counter_stock, name FROM inventory_items WHERE id = ?');
+      const itemStmt = db.prepare(`SELECT counter_stock, name${invHasParentCols(db) ? ', is_parent_brand' : ''} FROM inventory_items WHERE id = ?`);
       const updateStmt = db.prepare(`
         UPDATE inventory_items
         SET store_stock = ?, current_stock = ?, updated_at = datetime('now','localtime')
@@ -404,6 +498,7 @@ function registerInventoryHandlers() {
         const item = itemStmt.step() ? itemStmt.getAsObject() : null;
         itemStmt.reset();
         if (!item) { errors.push({ name: label, error: 'Item not found' }); continue; }
+        if (Number(item.is_parent_brand)) { errors.push({ name: label, error: 'Brand item — set stock on a sub-brand' }); continue; }
         const counter = Number(item.counter_stock) || 0;
         const store = Math.max(0, total - counter);
         updateStmt.run([store, store + counter, row.inventory_item_id]);
@@ -510,7 +605,9 @@ function registerInventoryHandlers() {
 
   ipcMain.handle('inventory:getLowStockCount', () => {
     const db = getDb();
-    const stmt = db.prepare('SELECT COUNT(*) as count FROM inventory_items WHERE current_stock <= min_stock_level');
+    // Brand shells read 0 <= 0 — excluded so they don't inflate the badge.
+    const shellFilter = invHasParentCols(db) ? ' AND is_parent_brand = 0' : '';
+    const stmt = db.prepare(`SELECT COUNT(*) as count FROM inventory_items WHERE current_stock <= min_stock_level${shellFilter}`);
     stmt.step();
     const r = stmt.getAsObject();
     stmt.free();
@@ -540,7 +637,7 @@ function registerInventoryHandlers() {
       db.run('BEGIN');
 
       // Check store stock is sufficient
-      const itemStmt = db.prepare('SELECT store_stock, name FROM inventory_items WHERE id = ?');
+      const itemStmt = db.prepare(`SELECT store_stock, name${invHasParentCols(db) ? ', is_parent_brand' : ''} FROM inventory_items WHERE id = ?`);
       itemStmt.bind([inventory_item_id]);
       itemStmt.step();
       const item = itemStmt.getAsObject();
@@ -549,6 +646,10 @@ function registerInventoryHandlers() {
       if (!item || !item.name) {
         db.run('ROLLBACK');
         return { success: false, error: 'Item not found' };
+      }
+      if (invHasParentCols(db) && Number(item.is_parent_brand)) {
+        db.run('ROLLBACK');
+        return { success: false, error: 'Brand items hold no stock — issue to a sub-brand instead' };
       }
 
       if (item.store_stock < quantity) {
@@ -603,7 +704,7 @@ function registerInventoryHandlers() {
     try {
       db.run('BEGIN');
 
-      const itemStmt = db.prepare('SELECT counter_stock, name FROM inventory_items WHERE id = ?');
+      const itemStmt = db.prepare(`SELECT counter_stock, name${invHasParentCols(db) ? ', is_parent_brand' : ''} FROM inventory_items WHERE id = ?`);
       itemStmt.bind([inventory_item_id]);
       itemStmt.step();
       const item = itemStmt.getAsObject();
@@ -612,6 +713,10 @@ function registerInventoryHandlers() {
       if (!item || !item.name) {
         db.run('ROLLBACK');
         return { success: false, error: 'Item not found' };
+      }
+      if (invHasParentCols(db) && Number(item.is_parent_brand)) {
+        db.run('ROLLBACK');
+        return { success: false, error: 'Brand items hold no stock — return on a sub-brand instead' };
       }
 
       if (item.counter_stock < quantity) {
@@ -660,6 +765,7 @@ function registerInventoryHandlers() {
         FROM inventory_items
         WHERE is_liquor = 1
           AND counter_stock <= min_stock_level
+          ${invHasParentCols(db) ? 'AND is_parent_brand = 0' : ''}
       `);
       stmt.step();
       const r = stmt.getAsObject();
@@ -720,6 +826,9 @@ function registerInventoryHandlers() {
   ipcMain.handle('inventory:setCounterPar', (_, itemId, counterPar, counterAuto) => {
     const db = getDb();
     try {
+      if (isShell(db, itemId)) {
+        return { success: false, error: 'Par levels live on sub-brands, not the brand' };
+      }
       const par = (counterPar === '' || counterPar === null || counterPar === undefined) ? null : Number(counterPar);
       db.run(
         "UPDATE inventory_items SET counter_par = ?, counter_auto = ?, updated_at = datetime('now','localtime') WHERE id = ?",
@@ -741,6 +850,7 @@ function registerInventoryHandlers() {
           counter_par, counter_auto
         FROM inventory_items
         WHERE is_liquor = 1
+          ${invHasParentCols(db) ? 'AND is_parent_brand = 0' : ''}
         ORDER BY category, name
       `).all();
     } catch (e) {
@@ -776,6 +886,9 @@ function registerInventoryHandlers() {
     try {
       const item = one(db, 'SELECT id, name FROM inventory_items WHERE id = ?', [itemId]);
       if (!item) return { success: false, error: 'Item not found' };
+      if (isShell(db, itemId)) {
+        return { success: false, error: 'Pool order lives on each sub-brand, not the brand' };
+      }
       const reason = mode === 'tp' ? 'pool_tp_first' : 'pool_ntp_first';
       const stmt = db.prepare(`
         INSERT INTO stock_movements

@@ -2,6 +2,31 @@
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 
+// Sub-brand link rules (schema v50): peg/pour rows consolidate onto the
+// parent-brand shell so the billing resolver can fail over between
+// sub-brands; sealed/whole-bottle rows stay 1:1 on a real SKU (or a
+// sub-brand) — never on a shell, and peg rows never bypass the shell.
+function menuLinkError(inv, pegSizeMl) {
+  const isPeg = pegSizeMl != null && pegSizeMl !== '' && Number(pegSizeMl) > 0;
+  if (Number(inv.is_parent_brand)) {
+    if (!isPeg) return 'Sealed bottles link to a specific sub-brand SKU, not the brand';
+    return null;
+  }
+  if (inv.parent_item_id && isPeg) {
+    return 'Peg rows link to the parent brand, not directly to a sub-brand';
+  }
+  return null;
+}
+
+// Schema v50 columns are absent on older/minimal test schemas — append the
+// flag list (or a constant 0/NULL stand-in) so queries stay portable.
+function invSubBrandCols(db) {
+  const st = db.prepare("SELECT 1 FROM pragma_table_info('inventory_items') WHERE name='is_parent_brand'");
+  const found = st.step();
+  st.free();
+  return found ? ', is_parent_brand, parent_item_id' : ', 0 AS is_parent_brand, NULL AS parent_item_id';
+}
+
 function registerMenuHandlers() {
   // Categories
   ipcMain.handle('menu:getCategories', () => {
@@ -54,9 +79,21 @@ function registerMenuHandlers() {
   ipcMain.handle('menu:getItems', (_, categoryId) => {
     const db = getDb();
     const rows = [];
+    // Brand shells (is_parent_brand=1) display the GROUP-TOTAL counter
+    // stock of their sub-brands — the POS chip shows what the whole brand
+    // can pour, not the (always zero) shell row.
+    const pk = db.prepare("SELECT 1 FROM pragma_table_info('inventory_items') WHERE name='is_parent_brand'");
+    const hasParent = pk.step();
+    pk.free();
+    const invCols = hasParent
+      ? `CASE WHEN ii.is_parent_brand = 1
+             THEN (SELECT COALESCE(SUM(ch.counter_stock), 0) FROM inventory_items ch WHERE ch.parent_item_id = ii.id)
+             ELSE ii.counter_stock END AS counter_stock,
+         ii.is_parent_brand, ii.parent_item_id`
+      : `ii.counter_stock, 0 AS is_parent_brand, NULL AS parent_item_id`;
     if (categoryId) {
       const stmt = db.prepare(`
-        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor, ii.category as liquor_family, ii.counter_stock, ii.bottle_size_ml, ii.excise_class, ii.name as bottle_name, COALESCE(NULLIF(TRIM(ii.display_name), ''), ii.name) as bottle_display_name
+        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor, ii.category as liquor_family, ${invCols}, ii.bottle_size_ml, ii.excise_class, ii.name as bottle_name, COALESCE(NULLIF(TRIM(ii.display_name), ''), ii.name) as bottle_display_name
         FROM menu_items mi LEFT JOIN categories c ON mi.category_id = c.id
         LEFT JOIN inventory_items ii ON mi.inventory_item_id = ii.id
         WHERE mi.category_id = ? ORDER BY mi.name
@@ -68,7 +105,7 @@ function registerMenuHandlers() {
       stmt.free();
     } else {
       const stmt = db.prepare(`
-        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor, ii.category as liquor_family, ii.counter_stock, ii.bottle_size_ml, ii.excise_class, ii.name as bottle_name, COALESCE(NULLIF(TRIM(ii.display_name), ''), ii.name) as bottle_display_name
+        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor, ii.category as liquor_family, ${invCols}, ii.bottle_size_ml, ii.excise_class, ii.name as bottle_name, COALESCE(NULLIF(TRIM(ii.display_name), ''), ii.name) as bottle_display_name
         FROM menu_items mi LEFT JOIN categories c ON mi.category_id = c.id
         LEFT JOIN inventory_items ii ON mi.inventory_item_id = ii.id
         ORDER BY c.sort_order, mi.name
@@ -98,7 +135,7 @@ function registerMenuHandlers() {
       }
 
       if (inventory_item_id) {
-        const invStmt = db.prepare('SELECT id FROM inventory_items WHERE id=?');
+        const invStmt = db.prepare(`SELECT id${invSubBrandCols(db)} FROM inventory_items WHERE id=?`);
         invStmt.bind([inventory_item_id]);
         invStmt.step();
         const inv = invStmt.getAsObject();
@@ -106,6 +143,8 @@ function registerMenuHandlers() {
         if (!inv || !inv.id) {
           return { success: false, error: 'Invalid inventory item ID' };
         }
+        const linkErr = menuLinkError(inv, peg_size_ml);
+        if (linkErr) return { success: false, error: linkErr };
       }
 
       const stmt = db.prepare(
@@ -122,6 +161,16 @@ function registerMenuHandlers() {
   ipcMain.handle('menu:updateItem', (_, id, data) => {
     const db = getDb();
     try {
+      if (data.inventory_item_id) {
+        const invStmt = db.prepare(`SELECT id${invSubBrandCols(db)} FROM inventory_items WHERE id=?`);
+        invStmt.bind([data.inventory_item_id]);
+        invStmt.step();
+        const inv = invStmt.getAsObject();
+        invStmt.free();
+        if (!inv || !inv.id) return { success: false, error: 'Invalid inventory item ID' };
+        const linkErr = menuLinkError(inv, data.peg_size_ml);
+        if (linkErr) return { success: false, error: linkErr };
+      }
       const stmt = db.prepare(
         'UPDATE menu_items SET category_id=?, name=?, description=?, price=?, is_available=?, inventory_item_id=?, peg_size_ml=?, barcode=?, short_code=? WHERE id=?'
       );
@@ -261,10 +310,22 @@ function registerMenuHandlers() {
     // Single price model — the sealed bottle row's price anchors the whole
     // pour ladder (same ₹/ml, floored at cost). The stored commission fields
     // remain as a suggestion fallback only for bottles with no price yet.
+    // Brand shells carry no sealed row of their own — the anchor comes from
+    // any of their sub-brands' sealed rows (all share the shell's size).
+    const hasParent = invSubBrandCols(db).includes('is_parent_brand,') || invSubBrandCols(db).includes('is_parent_brand');
     const sealedStmt = db.prepare(
-      'SELECT price FROM menu_items WHERE inventory_item_id = ? AND peg_size_ml IS NULL LIMIT 1'
+      hasParent
+        ? `SELECT m.price FROM menu_items m
+           WHERE (m.inventory_item_id = ?
+              OR m.inventory_item_id IN (SELECT c.id FROM inventory_items c WHERE c.parent_item_id = ?))
+             AND m.peg_size_ml IS NULL AND COALESCE(m.price,0) > 0
+           ORDER BY (m.inventory_item_id = ?) DESC
+           LIMIT 1`
+        : `SELECT price FROM menu_items WHERE inventory_item_id = ? AND peg_size_ml IS NULL LIMIT 1`
     );
-    sealedStmt.bind([inventory_item_id]);
+    sealedStmt.bind(hasParent
+      ? [inventory_item_id, inventory_item_id, inventory_item_id]
+      : [inventory_item_id]);
     const sealed = sealedStmt.step() ? sealedStmt.getAsObject() : null;
     sealedStmt.free();
 
@@ -310,13 +371,16 @@ function registerMenuHandlers() {
       return { success: false, error: 'ids[] and inventory_item_id required' };
     }
     try {
-      const invStmt = db.prepare('SELECT id, is_liquor FROM inventory_items WHERE id = ?');
+      const invStmt = db.prepare(`SELECT id, is_liquor${invSubBrandCols(db)} FROM inventory_items WHERE id = ?`);
       invStmt.bind([inventory_item_id]);
       invStmt.step();
       const inv = invStmt.getAsObject();
       invStmt.free();
       if (!inv || !inv.id) return { success: false, error: 'Inventory item not found' };
       if (!inv.is_liquor) return { success: false, error: 'Target must be a liquor bottle' };
+      // Peg rows consolidate on the parent brand (or a standalone SKU) —
+      // pointing them at a sub-brand would bypass group failover.
+      if (inv.parent_item_id) return { success: false, error: 'Peg rows link to the parent brand, not a sub-brand' };
 
       db.exec('BEGIN');
       let moved = 0;

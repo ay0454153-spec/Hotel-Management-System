@@ -190,8 +190,10 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
     setPoolSel('tp')
   }, [isOpen, scope])
 
+  // Brand shells are display-only and can never hold stock — opening
+  // quantities are entered per sub-brand SKU, never on the shell.
   const scopedItems = useMemo(
-    () => items.filter(i => bar ? Number(i.is_liquor) === 1 : !Number(i.is_liquor)),
+    () => items.filter(i => !Number(i.is_parent_brand) && (bar ? Number(i.is_liquor) === 1 : !Number(i.is_liquor))),
     [items, bar]
   )
 
