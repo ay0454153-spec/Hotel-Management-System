@@ -91,6 +91,10 @@ export function TablesScreen() {
   // key 'floor_order' as a JSON array of floor names.
   const [floorOrder, setFloorOrder] = useState([])
   const [floorsReady, setFloorsReady] = useState(false) // gates group chips until floor_order resolves
+  // Per-area table sequence — settings key 'table_order' = { floorName: [ids] }.
+  // Tables absent from the list fall back to naturalTableSort (appended last).
+  const [tableOrder, setTableOrder] = useState({})
+  const [expandedAreas, setExpandedAreas] = useState({}) // Area Manager: which area's tables are open for reordering
   const [newFloorCustom, setNewFloorCustom] = useState(false) // Add-table: "+ New area…" selected
   const [editFloorCustom, setEditFloorCustom] = useState(false) // Edit-table: same
   const [showAreaManager, setShowAreaManager] = useState(false)
@@ -123,7 +127,10 @@ export function TablesScreen() {
       const raw = await window.api.settings.get('floor_order')
       const arr = raw ? JSON.parse(raw) : []
       setFloorOrder(Array.isArray(arr) ? arr : [])
-    } catch { setFloorOrder([]) }
+      const traw = await window.api.settings.get('table_order')
+      const tObj = traw ? JSON.parse(traw) : {}
+      setTableOrder(tObj && typeof tObj === 'object' && !Array.isArray(tObj) ? tObj : {})
+    } catch { setFloorOrder([]); setTableOrder({}) }
     setFloorsReady(true)
   }, [])
 
@@ -665,10 +672,22 @@ export function TablesScreen() {
         groups[area].runningValue += table.current_bill || 0
       }
     }
-    // Natural sort within each group so G2 sorts before G10 (string sort
-    // from the backend would give G1, G10, G2…). Presentation-layer only.
+    // Saved per-area sequence wins; natural sort orders unsaved tails so
+    // G2 sorts before G10 (string sort from the backend gives G1, G10, G2…).
     const result = Object.values(groups)
-    result.forEach(g => g.tables.sort(naturalTableSort))
+    result.forEach(g => {
+      const saved = tableOrder[g.name]
+      if (saved && saved.length) {
+        const pos = new Map(saved.map((id, i) => [id, i]))
+        g.tables.sort((a, b) => {
+          const ia = pos.has(a.id) ? pos.get(a.id) : Infinity
+          const ib = pos.has(b.id) ? pos.get(b.id) : Infinity
+          return ia !== ib ? ia - ib : naturalTableSort(a, b)
+        })
+      } else {
+        g.tables.sort(naturalTableSort)
+      }
+    })
     // Areas that exist only in floor_order (created in Manage Areas, no
     // tables yet) still render — otherwise an "add area" would be invisible
     // until its first table arrived.
@@ -683,7 +702,7 @@ export function TablesScreen() {
       return a.name.localeCompare(b.name)
     })
     return result
-  }, [tables, floorOrder])
+  }, [tables, floorOrder, tableOrder])
 
   // Self-heal the saved order — a floor created outside the Area Manager
   // (add/edit table) isn't in floor_order and would float to the end,
@@ -731,7 +750,8 @@ export function TablesScreen() {
 
   // --- Area manager --------------------------------------------------------
   const openAreaManager = () => {
-    setAreaDraft(areaGroups.map(g => ({ name: g.name, orig: g.name, count: g.tables.length })))
+    setAreaDraft(areaGroups.map(g => ({ name: g.name, orig: g.name, count: g.tables.length, tables: g.tables })))
+    setExpandedAreas({})
     setShowAreaManager(true)
   }
 
@@ -741,6 +761,18 @@ export function TablesScreen() {
       const j = idx + dir
       if (j < 0 || j >= next.length) return prev
       ;[next[idx], next[j]] = [next[j], next[idx]]
+      return next
+    })
+  }
+
+  const moveTableInDraft = (areaIdx, tblIdx, dir) => {
+    setAreaDraft(prev => {
+      const arr = [...(prev[areaIdx].tables || [])]
+      const j = tblIdx + dir
+      if (j < 0 || j >= arr.length) return prev
+      ;[arr[tblIdx], arr[j]] = [arr[j], arr[tblIdx]]
+      const next = [...prev]
+      next[areaIdx] = { ...next[areaIdx], tables: arr }
       return next
     })
   }
@@ -778,8 +810,16 @@ export function TablesScreen() {
         }
         finalNames.push(to)
       }
-      // Persist the new sequence
+      // Persist the new sequences — area order + per-area table order keyed
+      // by final names (index-aligned: the rename loop pushed one name per
+      // draft row, failed renames keep the old name as their key).
       await window.api.settings.set('floor_order', JSON.stringify(finalNames))
+      const orderObj = {}
+      areaDraft.forEach((a, i) => {
+        if (a.tables?.length) orderObj[finalNames[i]] = a.tables.map(t => t.id)
+      })
+      await window.api.settings.set('table_order', JSON.stringify(orderObj))
+      setTableOrder(orderObj)
       // Tables reload BEFORE the order state changes — otherwise the
       // self-heal effect fires with a renamed-away name still in the groups
       // and re-appends it to floor_order (the "reorder reverts" bug).
@@ -1331,17 +1371,26 @@ export function TablesScreen() {
           </>
         }
       >
-        <div className="text-xs text-gray-500 mb-3 -mt-1">Rename, reorder, or add areas — an empty area shows on the tables screen until you remove it here.</div>
+        <div className="text-xs text-gray-500 mb-3 -mt-1">Rename, reorder, or add areas — tap an area's table count to arrange its tables too. An empty area shows on the tables screen until you remove it here.</div>
         <div className="space-y-2">
           {areaDraft.map((a, i) => (
-            <div key={i} className="flex items-center gap-2">
+            <div key={i}>
+            <div className="flex items-center gap-2">
               <input
                 value={a.name}
                 placeholder={a.isNew ? 'New area name…' : ''}
                 onChange={e => renameAreaDraft(i, e.target.value)}
                 className={`flex-1 px-2.5 py-1.5 text-[13px] font-semibold border rounded-lg focus:outline-none focus:border-amber-400 ${a.isNew ? 'border-amber-300 bg-amber-50/40' : 'border-gray-200'}`}
               />
-              <span className="text-[10px] text-gray-400 font-bold w-14 text-right flex-shrink-0">{a.isNew ? 'new' : `${a.count} tables`}</span>
+              {a.isNew || !a.tables?.length ? (
+                <span className="text-[10px] text-gray-400 font-bold w-14 text-right flex-shrink-0">{a.isNew ? 'new' : `${a.count} tables`}</span>
+              ) : (
+                <button
+                  onClick={() => setExpandedAreas(p => ({ ...p, [i]: !p[i] }))}
+                  title="Show tables to reorder"
+                  className={`text-[10px] font-bold w-14 text-right flex-shrink-0 rounded px-1 py-0.5 transition-colors ${expandedAreas[i] ? 'bg-amber-100 text-amber-700' : 'text-gray-400 hover:text-amber-600 hover:bg-amber-50'}`}
+                >{a.count} ▾</button>
+              )}
               <button
                 onClick={() => removeAreaDraft(i)}
                 disabled={a.count > 0}
@@ -1359,6 +1408,26 @@ export function TablesScreen() {
                 className="p-1.5 rounded-lg border border-gray-200 text-gray-500 hover:border-amber-300 hover:text-amber-700 disabled:opacity-30 transition-colors"
               ><ArrowDown className="w-3.5 h-3.5" /></button>
             </div>
+            {expandedAreas[i] && a.tables?.length > 0 && (
+              <div className="ml-7 space-y-1">
+                {a.tables.map((tb, ti) => (
+                  <div key={tb.id} className="flex items-center gap-2">
+                    <span className="flex-1 px-2 py-1 text-[12px] font-semibold text-gray-700 bg-gray-50 border border-gray-200 rounded-md">{tb.table_number}</span>
+                    <button
+                      onClick={() => moveTableInDraft(i, ti, -1)}
+                      disabled={ti === 0}
+                      className="p-1 rounded-md border border-gray-200 text-gray-500 hover:border-amber-300 hover:text-amber-700 disabled:opacity-30 transition-colors"
+                    ><ArrowUp className="w-3 h-3" /></button>
+                    <button
+                      onClick={() => moveTableInDraft(i, ti, 1)}
+                      disabled={ti === a.tables.length - 1}
+                      className="p-1 rounded-md border border-gray-200 text-gray-500 hover:border-amber-300 hover:text-amber-700 disabled:opacity-30 transition-colors"
+                    ><ArrowDown className="w-3 h-3" /></button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
           ))}
           {areaDraft.length === 0 && (
             <div className="text-center text-gray-400 text-[13px] py-4">No areas yet — add one below</div>

@@ -102,18 +102,56 @@ async function printTicket(db, { station, ticketLabel, tableLabel, items }) {
   const paperSize = getSetting(db, 'thermal_paper_size') || '80mm';
   const html = buildTicketHTML({ station, ticketLabel, tableLabel, items, createdAt: new Date().toISOString(), paperSize });
 
-  const { BrowserWindow } = require('electron');
+  const { BrowserWindow, app } = require('electron');
   const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
-  const errors = [];
 
-  for (const printerName of printers) {
-    let printWin = null;
+  // Forensics: a dead/broken printer queue can fault Chromium's print pipeline
+  // BELOW the JS layer — no exception survives to any catch. Leave a breadcrumb
+  // naming the exact device so post-crash diagnosis identifies it instantly.
+  const logAttempt = (name) => {
     try {
+      const fs = require('fs');
+      const p = require('path');
+      fs.appendFileSync(
+        p.join(app.getPath('userData'), 'print-debug.log'),
+        `${new Date().toISOString()} ${ticketLabel || 'ticket'} -> "${name || '(default)'}"\n`
+      );
+    } catch (_) { /* never block printing on logging */ }
+  };
+
+  // Validate requested names against the OS printer list. Printing to a
+  // deviceName Windows can't resolve can crash the process outright; skip
+  // those and fall back to the system default if EVERY requested name is bad,
+  // so the ticket still lands on paper somewhere.
+  let installedNames = null;
+  try {
+    const wc = (win && win.webContents) || BrowserWindow.getAllWindows()[0]?.webContents;
+    if (wc) installedNames = new Set((await wc.getPrintersAsync()).map(pr => pr.name));
+  } catch (_) { installedNames = null; }
+
+  const targets = [];
+  const invalidNames = [];
+  for (const n of printers) {
+    if (n && installedNames && !installedNames.has(n)) invalidNames.push(n);
+    else targets.push(n);
+  }
+  if (targets.length === 0 && invalidNames.length > 0) targets.push('');
+
+  const errors = [];
+  let successCount = 0;
+
+  for (const printerName of targets) {
+    let printWin = null;
+    let printIssued = false;
+    let printSettled = false;
+    try {
+      logAttempt(printerName);
       printWin = new BrowserWindow({ width: 400, height: 800, show: false, webPreferences: { nodeIntegration: false, contextIsolation: true } });
       await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
 
       await Promise.race([
         new Promise((resolve, reject) => {
+          printIssued = true;
           printWin.webContents.print(
             {
               silent: true,
@@ -121,23 +159,47 @@ async function printTicket(db, { station, ticketLabel, tableLabel, items }) {
               deviceName: printerName || undefined,
               copies: 1,
               pageSize: { width: paperSize === '58mm' ? 58000 : 80000, height: 200000 },
+              margins: { marginType: 'custom', top: 0, bottom: 0, left: 0, right: 0 },
             },
-            (success, reason) => (success ? resolve() : reject(new Error(reason || 'Print failed')))
+            (success, reason) => {
+              // Close only from inside the callback — the native print job is
+              // done by now, so destroying the WebContents is safe.
+              printSettled = true;
+              try { if (printWin && !printWin.isDestroyed()) printWin.close(); } catch (_) {}
+              success ? resolve() : reject(new Error(reason || 'Print failed'));
+            }
           );
         }),
         new Promise((_, reject) => setTimeout(() => reject(new Error('Ticket print timeout')), 15000)),
       ]);
 
-      printWin.close();
+      successCount++;
       printWin = null;
     } catch (err) {
-      if (printWin) { try { printWin.close(); } catch (_) {} }
+      // NEVER destroy the window while the native print call is still
+      // in-flight — closing a WebContents with a pending print job crashes
+      // the whole process (Chromium use-after-free). If the callback already
+      // ran, or print was never issued, closing is safe; otherwise leave the
+      // hidden window for the callback (or a long-stop sweeper) to destroy.
+      if (printWin && !printWin.isDestroyed()) {
+        const w = printWin;
+        if (printSettled || !printIssued) {
+          try { w.close(); } catch (_) {}
+        } else {
+          const sweep = setTimeout(() => { try { if (!w.isDestroyed()) w.destroy(); } catch (_) {} }, 120000);
+          if (sweep.unref) sweep.unref();
+        }
+      }
       errors.push(printerName ? `"${printerName}": ${err.message}` : err.message);
     }
   }
 
+  if (invalidNames.length) {
+    errors.push(`not installed, skipped: ${invalidNames.map(n => `"${n}"`).join(', ')}`);
+  }
+
   if (win && !win.isDestroyed()) win.focus();
-  if (errors.length === printers.length) return { printed: false, error: errors.join(' · ') };
+  if (successCount === 0) return { printed: false, error: errors.join(' · ') || 'Print failed' };
   // Partial success still counts as printed — warn about the devices that failed.
   if (errors.length) return { printed: true, error: `partial: ${errors.join(' · ')}` };
   return { printed: true };

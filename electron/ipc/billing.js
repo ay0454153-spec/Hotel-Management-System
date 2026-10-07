@@ -117,6 +117,8 @@ function registerBillingHandlers() {
 
     const { BrowserWindow } = require('electron')
     let printWin = null
+    let printIssued = false
+    let printSettled = false
 
     try {
       const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0]
@@ -155,7 +157,12 @@ function registerBillingHandlers() {
 
       await Promise.race([
         new Promise((resolve, reject) => {
+          printIssued = true;
           printWin.webContents.print(printOptions, (success, reason) => {
+            // Close only from inside the callback — the native print job is
+            // done by now, so destroying the WebContents is safe.
+            printSettled = true;
+            try { if (printWin && !printWin.isDestroyed()) printWin.close(); } catch (_) {}
             if (success) resolve()
             else reject(new Error(reason || 'Print failed'))
           })
@@ -165,13 +172,20 @@ function registerBillingHandlers() {
         )
       ])
 
-      printWin.close()
       printWin = null
       if (win && !win.isDestroyed()) win.focus()
       return { success: true }
     } catch (err) {
-      if (printWin) {
-        try { printWin.close() } catch (_) {}
+      if (printWin && !printWin.isDestroyed()) {
+        // Never destroy while a native print call is still in-flight —
+        // that crashes the whole process (see ticketPrint.js).
+        const w = printWin;
+        if (printSettled || !printIssued) {
+          try { w.close() } catch (_) {}
+        } else {
+          const sweep = setTimeout(() => { try { if (!w.isDestroyed()) w.destroy(); } catch (_) {} }, 120000);
+          if (sweep.unref) sweep.unref();
+        }
       }
       const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0]
       if (win && !win.isDestroyed()) win.focus()
@@ -425,6 +439,8 @@ function registerBillingHandlers() {
     printerNameStmt.free();
 
     let printWin = null;
+    let printIssued = false;
+    let printSettled = false;
 
     try {
       const { BrowserWindow } = require('electron');
@@ -471,8 +487,13 @@ function registerBillingHandlers() {
 
       await Promise.race([
         new Promise((resolve, reject) => {
+          printIssued = true;
           printWin.webContents.print(printOptions,
             (success, reason) => {
+              // Close only from inside the callback — the native print job is
+              // done by now, so destroying the WebContents is safe.
+              printSettled = true;
+              try { if (printWin && !printWin.isDestroyed()) printWin.close(); } catch (_) {}
               if (success) resolve()
               else {
                 // Provide specific error messages based on common issues
@@ -505,15 +526,22 @@ function registerBillingHandlers() {
         )
       ])
 
-      printWin.close();
       printWin = null;
       // Restore focus to main window after print — prevents "first click ignored" bug
       if (win && !win.isDestroyed()) win.focus();
       return { success: true };
 
     } catch (err) {
-      if (printWin) {
-        try { printWin.close() } catch (_) {}
+      if (printWin && !printWin.isDestroyed()) {
+        // Never destroy while a native print call is still in-flight —
+        // that crashes the whole process (see ticketPrint.js).
+        const w = printWin;
+        if (printSettled || !printIssued) {
+          try { w.close() } catch (_) {}
+        } else {
+          const sweep = setTimeout(() => { try { if (!w.isDestroyed()) w.destroy(); } catch (_) {} }, 120000);
+          if (sweep.unref) sweep.unref();
+        }
       }
       // Always restore focus to main window even on print failure
       if (win && !win.isDestroyed()) win.focus();
@@ -630,6 +658,8 @@ function registerBillingHandlers() {
     footerTextStmt.free();
 
     let printWin = null;
+    let printIssued = false;
+    let printSettled = false;
 
     try {
       const { BrowserWindow } = require('electron');
@@ -754,8 +784,13 @@ function registerBillingHandlers() {
 
       await Promise.race([
         new Promise((resolve, reject) => {
+          printIssued = true;
           printWin.webContents.print(printOptions,
             (success, reason) => {
+              // Close only from inside the callback — the native print job is
+              // done by now, so destroying the WebContents is safe.
+              printSettled = true;
+              try { if (printWin && !printWin.isDestroyed()) printWin.close(); } catch (_) {}
               if (success) resolve()
               else {
                 // Provide specific error messages based on common issues
@@ -788,13 +823,20 @@ function registerBillingHandlers() {
         )
       ])
 
-      printWin.close();
       printWin = null;
       return { success: true };
 
     } catch (err) {
-      if (printWin) {
-        try { printWin.close() } catch (_) {}
+      if (printWin && !printWin.isDestroyed()) {
+        // Never destroy while a native print call is still in-flight —
+        // that crashes the whole process (see ticketPrint.js).
+        const w = printWin;
+        if (printSettled || !printIssued) {
+          try { w.close() } catch (_) {}
+        } else {
+          const sweep = setTimeout(() => { try { if (!w.isDestroyed()) w.destroy(); } catch (_) {} }, 120000);
+          if (sweep.unref) sweep.unref();
+        }
       }
       return { success: false, error: err.message };
     }

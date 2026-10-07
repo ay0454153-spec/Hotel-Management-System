@@ -1168,6 +1168,18 @@ export function PosScreen() {
       )
       // Ladder order — same-brand pours read 30 → 60 → 90 → 180 ml.
       items = mlLadderSort(items)
+      // Code-first ranking — an exact/prefix short_code (then name-prefix)
+      // hit outranks plain substrings, so "bp" + Enter lands Blenders
+      // Pride. Stable sort: ties keep the ladder order set above.
+      const codeOf = i => (i.short_code || '').toLowerCase()
+      const rank = i => codeOf(i) === searchTerm ? 0
+        : (codeOf(i) && codeOf(i).startsWith(searchTerm)) ? 1
+        : i.name.toLowerCase().startsWith(searchTerm) ? 2 : 3
+      items = items.slice().sort((a, b) => rank(a) - rank(b))
+      // Cap the result DOM — a vague term can match hundreds of rows each
+      // carrying a qty input; the operator is after one item and typing
+      // further narrows it anyway.
+      items = items.slice(0, 60)
     } else if (activeCat === 'all') {
       items = allMenuItems.filter(i => i.is_available)
     } else if (typeof activeCat === 'string' && activeCat.startsWith('grp:')) {

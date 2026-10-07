@@ -126,6 +126,9 @@ export function MenuBrowser({
     return !v
   })
   const scrollRef = useRef(null)
+  // Suggestion dropdown under the search input — follows input focus so any
+  // click outside (incl. the qty box a row launches) collapses it naturally.
+  const [searchFocused, setSearchFocused] = useState(false)
   const [boardWidth, setBoardWidth] = useState(0)
   useEffect(() => {
     const el = scrollRef.current
@@ -272,12 +275,60 @@ export function MenuBrowser({
             placeholder={searchPlaceholder}
             value={search}
             onChange={e => onSearchChange(e.target.value)}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
             style={{ height: '34px', fontSize: '14px' }}
           />
           {search && (
             <button onClick={() => onSearchChange('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
               <Trash2 className="w-4 h-4" />
             </button>
+          )}
+          {/* Suggestion dropdown — top 10 matches float under the input while
+              it's focused. Same data-item-idx as the results list (dropdown
+              rows come first in DOM, so the existing ↑↓ highlight +
+              scrollIntoView + Enter flow works verbatim). mousedown is
+              prevented so a row click keeps input focus until the qty box
+              (or add) it launches takes over. */}
+          {searchFocused && search.trim() && displayedItems.length > 0 && (
+            <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-gray-200 rounded-lg shadow-xl max-h-[336px] overflow-y-auto divide-y divide-gray-50">
+              {displayedItems.slice(0, 10).map((item, idx) => {
+                const inOrder = localCart.find(i => i.menu_item_id === item.id)
+                const noPrice = !item.price || Number(item.price) <= 0
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-item-idx={idx}
+                    disabled={noPrice}
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={() => {
+                      if (noPrice) return
+                      const box = document.querySelector(`input[data-qty-idx="${idx}"]`)
+                      if (box) { box.focus(); box.select() } else onAddToCart(item)
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-left ${noPrice ? 'opacity-50 cursor-not-allowed' : 'hover:bg-amber-50'} ${idx === highlightedIdx ? 'bg-amber-50 ring-1 ring-inset ring-amber-400' : ''}`}
+                  >
+                    <span className="text-base leading-none flex-shrink-0">{item.category_icon || '🍽️'}</span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-[12.5px] font-bold text-gray-900 truncate">
+                        {item.name}
+                        {item.peg_size_ml && !String(item.name).toLowerCase().includes(`${item.peg_size_ml}ml`) && <span className="ml-1 text-[9.5px] font-semibold text-gray-500">{item.peg_size_ml}ml</span>}
+                      </span>
+                      <span className="block text-[9.5px] text-gray-500 truncate">
+                        {item.short_code && <span className="font-bold text-gray-600 mr-1.5">{item.short_code}</span>}
+                        {item.category_name}
+                      </span>
+                    </span>
+                    {inOrder && <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[10px] font-bold text-white flex-shrink-0">{inOrder.quantity}</span>}
+                    <span className={`text-[13px] font-extrabold flex-shrink-0 ${noPrice ? 'text-gray-400' : 'text-amber-600'}`}>{fmtPrice(item.price, currency)}</span>
+                  </button>
+                )
+              })}
+              {displayedItems.length > 10 && (
+                <div className="px-3 py-1 text-[10px] font-semibold text-gray-400 text-center">+{displayedItems.length - 10} more — keep typing to narrow</div>
+              )}
+            </div>
           )}
         </div>
         {/* Barcode scanner indicator */}
