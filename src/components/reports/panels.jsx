@@ -88,6 +88,7 @@ export function DailySalesPanel({ onBack }) {
 const ITEM_SORTS = [
   { key: 'revenue', label: 'Revenue ↓' },
   { key: 'qty', label: 'Qty Sold ↓' },
+  { key: 'cat', label: 'Category' },
   { key: 'name', label: 'Name A–Z' },
 ]
 
@@ -103,16 +104,21 @@ export function ItemSalesPanel({ onBack }) {
     const list = (Array.isArray(data) ? data : [])
       .filter(r => !q || (r.item_name || '').toLowerCase().includes(q))
     if (sort === 'name') list.sort((a, b) => (a.item_name || '').localeCompare(b.item_name || ''))
+    else if (sort === 'cat') list.sort((a, b) => (a.category || '').localeCompare(b.category || '') || (b.revenue || 0) - (a.revenue || 0))
     else if (sort === 'qty') list.sort((a, b) => (b.qty_sold || 0) - (a.qty_sold || 0))
     else list.sort((a, b) => (b.revenue || 0) - (a.revenue || 0))
     return list
   }, [data, sort, search])
 
+  const totQty = rows.reduce((s, r) => s + (r.qty_sold || 0), 0)
+  const totRev = rows.reduce((s, r) => s + (r.revenue || 0), 0)
+
   const doc = reportDoc({
     title: 'Item-wise Sales', subtitle: 'Items ranked by revenue for the period',
     meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
-    head: [{ label: '#' }, { label: 'Item' }, { label: 'Qty Sold', right: true }, { label: 'Avg Rate', right: true }, { label: 'Revenue', right: true }],
-    rows: rows.map((r, i) => [i + 1, r.item_name, r.qty_sold, fmtC(r.qty_sold ? r.revenue / r.qty_sold : 0, currency), fmtC(r.revenue, currency)]),
+    head: [{ label: '#' }, { label: 'Item' }, { label: 'Category' }, { label: 'Qty Sold', right: true }, { label: 'Avg Rate', right: true }, { label: 'Revenue', right: true }],
+    rows: rows.map((r, i) => [i + 1, r.item_name, r.category || '—', r.qty_sold, fmtC(r.qty_sold ? r.revenue / r.qty_sold : 0, currency), fmtC(r.revenue, currency)]),
+    foot: [['', 'Grand Total', '', totQty, '', fmtC(totRev, currency)]],
   })
 
   return (
@@ -132,11 +138,26 @@ export function ItemSalesPanel({ onBack }) {
       }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
-        head={[{ label: '#' }, { label: 'Item' }, { label: 'Qty Sold', right: true }, { label: 'Avg Rate', right: true }, { label: 'Revenue', right: true }]}>
+        head={[{ label: '#' }, { label: 'Item' }, { label: 'Category' }, { label: 'Qty Sold', right: true }, { label: 'Avg Rate', right: true }, { label: 'Revenue', right: true }]}
+        footer={
+          <tfoot>
+            <tr className="border-t-2 border-gray-300 bg-gray-50">
+              <Td /><Td bold>Grand Total</Td><Td />
+              <Td right bold>{totQty}</Td>
+              <Td />
+              <Td right bold>{fmtC(totRev, currency)}</Td>
+            </tr>
+          </tfoot>
+        }>
         {rows.map((r, i) => (
           <tr key={i} className="border-b border-gray-100 last:border-0">
             <Td>{i + 1}</Td>
             <Td>{r.item_name}</Td>
+            <Td>
+              <span className="px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 text-[10px] font-bold uppercase tracking-wide whitespace-nowrap">
+                {r.category || '—'}
+              </span>
+            </Td>
             <Td right>{r.qty_sold}</Td>
             <Td right>{fmtC(r.qty_sold ? r.revenue / r.qty_sold : 0, currency)}</Td>
             <Td right bold>{fmtC(r.revenue, currency)}</Td>
@@ -678,6 +699,135 @@ export function InventoryValuePanel({ onBack }) {
             <Td right bold>{fmtC((r.current_stock || 0) * (r.cost_per_unit || 0), currency)}</Td>
           </tr>
         ))}
+      </ReportTable>
+    </ReportShell>
+  )
+}
+
+// ---------- Purchase Register (bill history) ----------
+const PREG_SORTS = [
+  { key: 'date', label: 'Latest ↓' },
+  { key: 'total', label: 'Total ↓' },
+  { key: 'supplier', label: 'Supplier A–Z' },
+]
+
+const PREG_STATUS_STYLE = {
+  draft: 'bg-gray-100 text-gray-600',
+  confirmed: 'bg-sky-100 text-sky-700',
+  paid: 'bg-emerald-100 text-emerald-700',
+  cancelled: 'bg-rose-100 text-rose-600 line-through',
+}
+
+export function PurchaseRegisterPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const [range, setRange] = useState(defaultRange())
+  const [sort, setSort] = useReportSort('purchreg', PREG_SORTS, 'date')
+  const [search, setSearch] = useState('')
+  const { data, loading, error } = useReport(() => window.api.purchases.getAll(), [])
+
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const list = (Array.isArray(data) ? data : [])
+      .filter(p => {
+        const d = String(p.invoice_date || p.tp_date || '').slice(0, 10)
+        if (d) {
+          if (range.start && d < range.start) return false
+          if (range.end && d > range.end) return false
+        }
+        return !q
+          || (p.supplier_name || '').toLowerCase().includes(q)
+          || (p.invoice_number || '').toLowerCase().includes(q)
+          || (p.tp_number || '').toLowerCase().includes(q)
+      })
+    if (sort === 'supplier') list.sort((a, b) => (a.supplier_name || '').localeCompare(b.supplier_name || ''))
+    else if (sort === 'total') list.sort((a, b) => (b.total_amount || 0) - (a.total_amount || 0))
+    else list.sort((a, b) => String(b.invoice_date || '').localeCompare(String(a.invoice_date || '')) || (b.id || 0) - (a.id || 0))
+    return list
+  }, [data, sort, search, range])
+
+  // Cancelled bills stay visible but never touch the money totals.
+  const live = rows.filter(p => p.status !== 'cancelled')
+  const totAmount = live.reduce((s, p) => s + (p.total_amount || 0), 0)
+  const totPaid = live.reduce((s, p) => s + (p.paid_amount || 0), 0)
+  const totBalance = Math.max(0, totAmount - totPaid)
+
+  const doc = reportDoc({
+    title: 'Purchase Register', subtitle: 'All supplier purchase bills for the period',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    head: [{ label: 'Date' }, { label: 'Invoice' }, { label: 'TP No' }, { label: 'Supplier' }, { label: 'Items', right: true }, { label: 'Status' }, { label: 'Total', right: true }, { label: 'Paid', right: true }, { label: 'Balance', right: true }],
+    rows: rows.map(p => [
+      fmtDate(p.invoice_date || p.tp_date),
+      p.invoice_number || '—',
+      p.tp_number || '—',
+      p.supplier_name || '—',
+      p.item_count ?? '—',
+      p.status,
+      fmtC(p.total_amount, currency),
+      fmtC(p.paid_amount, currency),
+      p.status === 'cancelled' ? '—' : fmtC(Math.max(0, (p.total_amount || 0) - (p.paid_amount || 0)), currency),
+    ]),
+    foot: [['Grand Total', '', '', '', live.reduce((s, p) => s + (p.item_count || 0), 0), '', fmtC(totAmount, currency), fmtC(totPaid, currency), fmtC(totBalance, currency)]],
+  })
+
+  return (
+    <ReportShell title="Purchase Register" description="All supplier purchase bills — invoice, TP, payment status and balance"
+      onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      stats={[
+        { label: 'Bills', value: rows.length },
+        { label: 'Purchase Total', value: fmtC(totAmount, currency) },
+        { label: 'Paid', value: fmtC(totPaid, currency), tone: 'good' },
+        { label: 'Balance Due', value: fmtC(totBalance, currency), tone: totBalance > 0 ? 'bad' : 'good' },
+      ]}
+      emptyText="No purchase bills in this period"
+      filters={
+        <div className="flex items-center gap-2 flex-wrap">
+          <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          <SortBar options={PREG_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search supplier / invoice / TP…" />
+        </div>
+      }
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
+      <ReportTable
+        head={[{ label: 'Date' }, { label: 'Invoice' }, { label: 'TP No' }, { label: 'Supplier' }, { label: 'Items', right: true }, { label: 'Status' }, { label: 'Total', right: true }, { label: 'Paid', right: true }, { label: 'Balance', right: true }]}
+        footer={
+          <tfoot>
+            <tr className="border-t-2 border-gray-300 bg-gray-50">
+              <Td bold>Grand Total</Td>
+              <Td /><Td /><Td />
+              <Td right bold>{live.reduce((s, p) => s + (p.item_count || 0), 0)}</Td>
+              <Td />
+              <Td right bold>{fmtC(totAmount, currency)}</Td>
+              <Td right bold>{fmtC(totPaid, currency)}</Td>
+              <Td right bold className={totBalance > 0 ? 'text-rose-600' : 'text-emerald-600'}>{fmtC(totBalance, currency)}</Td>
+            </tr>
+          </tfoot>
+        }>
+        {rows.map(p => {
+          const balance = Math.max(0, (p.total_amount || 0) - (p.paid_amount || 0))
+          const cancelled = p.status === 'cancelled'
+          return (
+            <tr key={p.id} className={`border-b border-gray-100 last:border-0 ${cancelled ? 'opacity-50' : ''}`}>
+              <Td>{fmtDate(p.invoice_date || p.tp_date)}</Td>
+              <Td>{p.invoice_number || '—'}</Td>
+              <Td>
+                {p.tp_number
+                  ? <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-[10px] font-bold whitespace-nowrap">{p.tp_number}</span>
+                  : '—'}
+              </Td>
+              <Td>{p.supplier_name || '—'}</Td>
+              <Td right>{p.item_count ?? '—'}</Td>
+              <Td>
+                <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide whitespace-nowrap ${PREG_STATUS_STYLE[p.status] || 'bg-gray-100 text-gray-600'}`}>
+                  {p.status}
+                </span>
+              </Td>
+              <Td right bold>{fmtC(p.total_amount, currency)}</Td>
+              <Td right>{cancelled ? '—' : fmtC(p.paid_amount, currency)}</Td>
+              <Td right className={!cancelled && balance > 0 ? 'text-rose-600 font-semibold' : ''}>
+                {cancelled ? '—' : fmtC(balance, currency)}
+              </Td>
+            </tr>
+          )
+        })}
       </ReportTable>
     </ReportShell>
   )

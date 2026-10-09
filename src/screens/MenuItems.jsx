@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
-import { UtensilsCrossed, Plus, Edit2, Trash2, ToggleLeft, ToggleRight, RefreshCw, Search } from 'lucide-react'
+import { UtensilsCrossed, Plus, Edit2, Trash2, ToggleLeft, ToggleRight, RefreshCw, Search, Zap } from 'lucide-react'
 import { BrandComposer } from '../components/menu/BrandComposer'
+import { QuickEditMenu } from '../components/menu/QuickEditMenu'
 import { brandKey } from '../components/pos/posUtils'
 import { TopBar } from '../components/TopBar'
 import { Button, IconButton } from '../components/shared/Button'
@@ -70,6 +71,9 @@ export function MenuItems() {
   const [loading, setLoading] = useState(true)
   const [showAdd, setShowAdd] = useState(false)
   const [editItem, setEditItem] = useState(null)
+  // Quick Edit — fast popup for the daily-touch fields (codes, MRP,
+  // display name, TP/NTP adds) without opening the full editor.
+  const [quickEdit, setQuickEdit] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [deleting, setDeleting] = useState(false)
   // Category management — same CRUD as Settings, surfaced here so the
@@ -245,7 +249,7 @@ export function MenuItems() {
     navItems.forEach((it, i) => m.set(it.id, i))
     return m
   }, [navItems])
-  const modalOpen = showAdd || editItem || deleteTarget || showCatModal || editCat
+  const modalOpen = showAdd || editItem || deleteTarget || showCatModal || editCat || quickEdit
   const navKey = (e) => {
     if (modalOpen) return
     if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, navItems.length - 1)) }
@@ -406,6 +410,12 @@ export function MenuItems() {
     toast.success(t('settings.categoryDeleted'))
     if (activeCat === deleteCat.id) setActiveCat('all')
     setDeleteCat(null); load()
+  }
+
+  const onQuickSaved = () => {
+    setQuickEdit(null)
+    window.dispatchEvent(new Event('menu-changed'))
+    load()
   }
 
   return (
@@ -628,6 +638,7 @@ export function MenuItems() {
                             onClick={() => handleToggle(item)}
                             title={item.is_available ? t('menu.markUnavailable') : t('menu.markAvailable')}
                           />
+                          <IconButton icon={Zap} tone="blue" onClick={() => setQuickEdit(item)} title="Quick edit" />
                           <IconButton icon={UtensilsCrossed} tone="emerald" onClick={() => openRecipe(item)} title="Recipe" />
                           <IconButton icon={Edit2} tone="amber" onClick={() => openEdit(item)} title="Edit" />
                           <IconButton icon={Trash2} tone="red" onClick={() => setDeleteTarget(item)} title="Delete" />
@@ -642,6 +653,16 @@ export function MenuItems() {
           </div>
         </div>
       </div>
+
+      {quickEdit && (
+        <QuickEditMenu
+          item={quickEdit}
+          categories={categories}
+          inventoryItems={inventoryItems}
+          onClose={() => setQuickEdit(null)}
+          onSaved={onQuickSaved}
+        />
+      )}
 
       {/* Add / Edit Modal */}
       <Modal

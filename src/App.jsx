@@ -36,7 +36,7 @@ import AboutDialog from './components/AboutDialog'
 function AppShell() {
   const location = useLocation()
   const navigate = useNavigate()
-  const { refreshSession, isSessionValid, user, refreshOwnerAutologin, updateLastActivity } = useAuthStore()
+  const { refreshSession, isSessionValid, user, updateLastActivity } = useAuthStore()
   const { settings } = useSettingsStore()
   const [showPinOverlay, setShowPinOverlay] = useState(false)
   const [showAboutDialog, setShowAboutDialog] = useState(false)
@@ -73,15 +73,9 @@ function AppShell() {
       refreshSession(timeoutHours)
     }
     
-    // Refresh owner auto-login token on navigation if owner
-    if (user?.role === 'owner') {
-      const timeoutHours = parseInt(settings?.session_timeout_hours || '24')
-      refreshOwnerAutologin(timeoutHours)
-    }
-    
     // Update last activity on navigation
     updateLastActivity()
-  }, [location.pathname, refreshSession, isSessionValid, refreshOwnerAutologin, updateLastActivity, user, settings])
+  }, [location.pathname, refreshSession, isSessionValid, updateLastActivity, user, settings])
 
   // Idle detection - track user activity
   useEffect(() => {
@@ -201,13 +195,11 @@ function guarded(roles, element) {
 }
 
 function AppLoader() {
-  const { setUser, setLoading, loadSession, saveSession, isSessionValid, loadOwnerAutologin, saveOwnerAutologin, updateLastActivity } = useAuthStore()
+  const { setLoading } = useAuthStore()
   const { loadSettings } = useSettingsStore()
   const [isSetup, setIsSetup] = useState(null)
   const [skipSetup, setSkipSetup] = useState(false)
   const [checking, setChecking] = useState(true)
-  const [showPinScreen, setShowPinScreen] = useState(false)
-  const [showWelcomeBack, setShowWelcomeBack] = useState(false)
   const [licenseChecked, setLicenseChecked] = useState(false)
   const [licenseValid, setLicenseValid] = useState(false)
 
@@ -236,51 +228,8 @@ function AppLoader() {
         // Continue with app initialization regardless of license status
         // (activation screen will be shown in render if not activated)
 
-        // FIRST: Check for owner auto-login token
-        const ownerToken = loadOwnerAutologin()
-        
-        if (ownerToken && ownerToken.role === 'owner') {
-          // Verify owner is still valid in DB
-          const checkRes = await window.api.auth.checkSession({ userId: ownerToken.userId })
-          if (checkRes.success && checkRes.valid) {
-            // Owner auto-login successful - get fresh user data
-            const usersRes = await window.api.auth.getActiveUsers()
-            if (usersRes.success) {
-              const ownerUser = usersRes.users.find(u => u.id === ownerToken.userId)
-              if (ownerUser) {
-                setUser({ id: ownerUser.id, name: ownerUser.name, email: '', role: ownerUser.role })
-                await loadSettings()
-                updateLastActivity()
-                setLoading(false)
-                setChecking(false)
-                setShowWelcomeBack(true)
-                setTimeout(() => setShowWelcomeBack(false), 2000)
-                return
-              }
-            }
-          }
-          // Owner token invalid, clear it
-          const { clearOwnerAutologin } = useAuthStore.getState()
-          clearOwnerAutologin()
-        }
-
-        // SECOND: Check for regular session in localStorage
-        const savedSession = loadSession()
-        
-        if (savedSession && isSessionValid()) {
-          // Verify session is still valid in DB
-          const checkRes = await window.api.auth.checkSession({ userId: savedSession.user.id })
-          if (checkRes.success && checkRes.valid) {
-            // Session is valid, auto-login
-            setUser(savedSession.user)
-            await loadSettings()
-            setLoading(false)
-            setChecking(false)
-            return
-          }
-        }
-
-        // No valid session, check setup status
+        // No auto-login: every fresh launch requires email + password once.
+        // PIN covers everything after — idle lock, resume, session expiry.
         const setup = await window.api.auth.isSetupComplete()
         
         // Verify setup by checking if users exist (backup check)
@@ -298,11 +247,7 @@ function AppLoader() {
         }
 
         setIsSetup(setupComplete)
-
-        if (setupComplete) {
-          await loadSettings()
-          setShowPinScreen(true)
-        }
+        if (setupComplete) await loadSettings()
       } catch (e) {
         console.error('Init error:', e)
       }
@@ -340,17 +285,6 @@ function AppLoader() {
     </div>
   )
 
-  // Welcome back toast for owner auto-login
-  if (showWelcomeBack) {
-    const { user } = useAuthStore.getState()
-    return (
-      <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-emerald-600 text-white px-6 py-3 rounded-xl shadow-lg flex items-center gap-3 animate-fade-in">
-        <span className="text-2xl">✨</span>
-        <span className="font-medium">Welcome back, {user?.name || 'Owner'}!</span>
-      </div>
-    )
-  }
-
   return (
     <HashRouter>
       <Routes>
@@ -384,11 +318,7 @@ function AppLoader() {
           <Route path="documentation" element={<ErrorBoundary><Documentation /></ErrorBoundary>} />
         </Route>
         <Route path="*" element={
-          isSetup === false
-            ? <Navigate to="/login" replace />
-            : showPinScreen
-              ? <Navigate to="/pin" replace />
-              : <RoleLanding />
+          isSetup === false ? <Navigate to="/login" replace /> : <RoleLanding />
         } />
       </Routes>
     </HashRouter>

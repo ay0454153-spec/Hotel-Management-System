@@ -1,44 +1,226 @@
-import React, { useState, useEffect } from 'react'
-import { ChevronLeft, ChevronRight, Share2 } from 'lucide-react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
+import { ChevronLeft, ChevronRight, Share2, Play, Square, Banknote, XCircle, ArrowLeftRight, AlertTriangle } from 'lucide-react'
 import { ReportShell, fmtC } from './ReportShell'
 import { reportDocMulti } from '../../utils/reportDoc'
 import { Button } from '../shared/Button'
 import { useSettingsStore } from '../../store/settingsStore'
+import { useAuthStore } from '../../store/authStore'
 import { useToast } from '../Toast'
 
 // End of Day / Daily Collection — moved verbatim from the old Reports EOD tab.
 export function EodPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
+  const restaurantName = useSettingsStore(s => s.restaurantName())
+  const { user } = useAuthStore()
   const toast = useToast()
-  const today = new Date().toISOString().split('T')[0]
+  // Local date — toISOString() is UTC and is wrong 00:00–05:30 IST.
+  const today = new Date().toLocaleDateString('en-CA')
   const [eodDate, setEodDate] = useState(today)
   const [eodData, setEodData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
+  const [shiftOpen, setShiftOpen] = useState(null)
+  const [shiftStats, setShiftStats] = useState(null)
+  // Shift lifecycle — float in / settle, all inline on the card.
+  const [floatIn, setFloatIn] = useState('')
+  const [settling, setSettling] = useState(false)
+  const [counted, setCounted] = useState('')
+  const [taken, setTaken] = useState('')
+  const [sNotes, setSNotes] = useState('')
+  const [confirmClose, setConfirmClose] = useState(false)
+  const [dayBusy, setDayBusy] = useState(false)
+  const confirmTimer = useRef(null)
+  // Quick cash-out entry — owner withdrawals / petty cash leaving the drawer.
+  // 'Owner Withdrawal' = petty cash / misc · 'Owner Transfer' = cash to owner.
+  const [showCashOut, setShowCashOut] = useState(false)
+  const [coCategory, setCoCategory] = useState('Owner Withdrawal')
+  const [coPayee, setCoPayee] = useState('')
+  const [coAmount, setCoAmount] = useState('')
+  const [coNote, setCoNote] = useState('')
+  const [coBusy, setCoBusy] = useState(false)
 
-  useEffect(() => {
-    let live = true
+  const load = useCallback(async () => {
     setLoading(true); setError(false)
-    window.api.reports.endOfDay(eodDate)
-      .then(d => { if (live) { setEodData(d); setLoading(false) } })
-      .catch(() => { if (live) { setError(true); setLoading(false) } })
-    return () => { live = false }
+    try {
+      const [d, cur] = await Promise.all([
+        window.api.reports.endOfDay(eodDate),
+        window.api.shifts.getCurrent(),
+      ])
+      setEodData(d); setShiftOpen(cur?.id ? cur : null)
+      if (cur?.id) {
+        try { setShiftStats(await window.api.shifts.getStats(cur.id)) } catch { setShiftStats(null) }
+      } else {
+        setShiftStats(null)
+        // No day running — prefill the start float from the last carried cash.
+        try {
+          const lf = await window.api.shifts.lastFloat()
+          setFloatIn(lf?.carried > 0 ? String(Math.round(lf.carried)) : '')
+        } catch { setFloatIn('') }
+      }
+    } catch { setError(true) }
+    setLoading(false)
   }, [eodDate])
 
+  useEffect(() => {
+    load()
+  }, [load])
+
+  // Records a cash withdrawal as a cash expense — expenses:create auto-links
+  // it to the open shift, so the close settlement subtracts it automatically.
+  const saveCashOut = async () => {
+    const amt = parseFloat(coAmount)
+    if (!(amt > 0)) { toast.error('Enter an amount'); return }
+    const payee = coPayee.trim() || 'Owner'
+    setCoBusy(true)
+    try {
+      // Dedicated category so withdrawals report cleanly; create if missing.
+      let cats = await window.api.expenses.getCategories()
+      let cat = (cats || []).find(c => String(c.name).toLowerCase() === coCategory.toLowerCase())
+      if (!cat) {
+        await window.api.expenses.addCategory(coCategory)
+        cats = await window.api.expenses.getCategories()
+        cat = (cats || []).find(c => String(c.name).toLowerCase() === coCategory.toLowerCase())
+      }
+      const r = await window.api.expenses.create({
+        amount: amt,
+        payment_method: 'cash',
+        category_id: cat?.id || null,
+        payee,
+        notes: coNote.trim(),
+        created_by: user?.id,
+      })
+      if (!r?.success) { toast.error(r?.error || 'Failed to save'); setCoBusy(false); return }
+      toast.success(`Cash out ${fmtC(amt, currency)} recorded`)
+      setCoAmount(''); setCoNote(''); setShowCashOut(false)
+      load()
+    } catch (e) { toast.error(e.message) }
+    setCoBusy(false)
+  }
+
+  const voidCashOut = async (id) => {
+    try {
+      const r = await window.api.expenses.updateStatus(id, 'void', user?.id, 'voided from End of Day')
+      if (r && r.success === false) { toast.error(r.error || 'Failed to void'); return }
+      toast.success('Cash out voided')
+      load()
+    } catch (e) { toast.error(e.message) }
+  }
+
+  // ── Day lifecycle ─────────────────────────────────────────────────
+  // Start day → drawer opens with a float. Close day → settlement ladder:
+  // float + cash sales − cash out = expected → count → take-home → carry.
+  const opening = Number(shiftOpen?.opening_cash || 0)
+  const cashSales = Number(shiftStats?.cash_sales || 0)
+  const cashExp = Number(shiftStats?.cash_expenses || 0)
+  const expectedDrawer = opening + cashSales - cashExp
+  // Physical count — blank means the drawer matches expectation (variance 0).
+  const countedN = counted === '' ? null : (parseFloat(counted) || 0)
+  const drawerTotal = countedN == null ? expectedDrawer : countedN
+  const varianceN = countedN == null ? 0 : countedN - expectedDrawer
+  const takenN = parseFloat(taken) || 0
+  // Take-home splits whatever the drawer actually holds.
+  const carried = drawerTotal - takenN
+  const takenTooHigh = taken !== '' && takenN > drawerTotal
+
+  // The open shift renders as the live card only on dates it actually
+  // overlaps — on earlier dates it would look like it belongs to that day.
+  const shiftOpenDate = String(shiftOpen?.opening_time || '').slice(0, 10)
+  const showLiveShift = !!shiftOpen && eodDate >= shiftOpenDate
+  const dayShifts = eodData?.dayShifts || []
+  // Settled sessions on this date other than the currently-running one —
+  // shown as "Settled earlier" rows under the live card on today's view.
+  const settledSessions = dayShifts.filter(s => s.id && s.id !== shiftOpen?.id)
+
+  // Needs-attention strip (today's view only): unsettled orders + khata due
+  // — surfaced eagerly instead of hiding inside the settle form.
+  const attnOpenOrders = Number(shiftStats?.open_orders || 0)
+  const attnKhata = eodData?.paymentBreakdown?.find(p => p.payment_method === 'khata_pending')
+  const attnKhataCount = attnKhata?.count || 0
+  const attnKhataTotal = Number(attnKhata?.total || 0)
+  const attnClear = attnOpenOrders === 0 && attnKhataCount === 0
+
+  const resetSettle = () => {
+    setSettling(false); setCounted(''); setTaken(''); setSNotes(''); setConfirmClose(false)
+    clearTimeout(confirmTimer.current)
+  }
+
+  const doStartDay = async () => {
+    setDayBusy(true)
+    try {
+      const r = await window.api.shifts.open({
+        opened_by: user?.id,
+        shift_name: 'Day Shift',
+        opening_cash: parseFloat(floatIn) || 0,
+        notes: '',
+      })
+      if (!r?.success) { toast.error(r?.error || 'Failed to start the day'); setDayBusy(false); return }
+      toast.success('Shift started')
+      load(); window.dispatchEvent(new Event('shift-changed'))
+    } catch (e) { toast.error(e.message) }
+    setDayBusy(false)
+  }
+
+  // Two-tap confirm — first tap arms for 3s, second executes.
+  const handleCloseDayTap = () => {
+    if (!confirmClose) {
+      setConfirmClose(true)
+      clearTimeout(confirmTimer.current)
+      confirmTimer.current = setTimeout(() => setConfirmClose(false), 3000)
+      return
+    }
+    setConfirmClose(false); clearTimeout(confirmTimer.current)
+    doCloseDay()
+  }
+
+  const doCloseDay = async () => {
+    if (takenTooHigh) { toast.error('Take-home is more than the expected cash'); return }
+    setDayBusy(true)
+    try {
+      const r = await window.api.shifts.close(shiftOpen.id, {
+        closed_by: user?.id,
+        closing_cash: Math.max(0, drawerTotal),
+        expected_closing_cash: expectedDrawer,
+        cash_variance: varianceN,
+        cash_withdrawn: takenN,
+        cash_carried: Math.max(0, carried),
+        shift_notes: sNotes,
+      })
+      if (!r?.success) { toast.error(r?.error || 'Failed to close the day'); setDayBusy(false); return }
+      toast.success(`Settled · ${fmtC(Math.max(0, carried), currency)} carried into the new shift`)
+      resetSettle()
+      load(); window.dispatchEvent(new Event('shift-changed'))
+    } catch (e) { toast.error(e.message) }
+    setDayBusy(false)
+  }
+
   const navigateEodDate = (days) => {
-    const date = new Date(eodDate)
+    const date = new Date(`${eodDate}T00:00:00`)
     date.setDate(date.getDate() + days)
-    setEodDate(date.toISOString().split('T')[0])
+    const next = date.toLocaleDateString('en-CA')
+    if (next > today) return // future dates have no data — cap like the input's max
+    setEodDate(next)
+  }
+
+  // 'HH:MM' on the viewed date, 'd Mon, HH:MM' on other dates — a shift can
+  // run for days, so open/close stamps need the date attached to stay honest.
+  const fmtWhen = (ts) => {
+    const s = String(ts || '')
+    if (s.length < 16) return '—'
+    const hm = s.slice(11, 16)
+    const d = s.slice(0, 10)
+    return d === eodDate
+      ? hm
+      : `${new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}, ${hm}`
   }
 
   const handleShareText = () => {
     if (!eodData) return
     const d = eodData
-    const text = `HOTELBARDOST BAR - ${new Date(d.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+    const text = `${restaurantName.toUpperCase()} - ${new Date(d.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
 Total Bills: ${d.totalSales.bill_count}
 Food: ₹${Number(d.totalSales.food_total).toLocaleString('en-IN')} | Liquor: ₹${Number(d.totalSales.liquor_total).toLocaleString('en-IN')}
 Total: ₹${Number(d.totalSales.grand_total).toLocaleString('en-IN')}
-Cash: ₹${Number(d.paymentBreakdown.find(p => p.payment_method === 'cash')?.total || 0).toLocaleString('en-IN')} | UPI: ₹${Number(d.paymentBreakdown.find(p => p.payment_method === 'upi')?.total || 0).toLocaleString('en-IN')} | Card: ₹${Number(d.paymentBreakdown.find(p => p.payment_method === 'card')?.total || 0).toLocaleString('en-IN')}
+Cash: ₹${Number(d.paymentBreakdown.find(p => p.payment_method === 'cash')?.total || 0).toLocaleString('en-IN')} | UPI: ₹${Number(d.paymentBreakdown.find(p => p.payment_method === 'upi')?.total || 0).toLocaleString('en-IN')} | Card: ₹${Number(d.paymentBreakdown.find(p => p.payment_method === 'card')?.total || 0).toLocaleString('en-IN')}${d.paymentBreakdown.find(p => p.payment_method === 'khata_pending') ? ` | Khata due: ₹${Number(d.paymentBreakdown.find(p => p.payment_method === 'khata_pending').total).toLocaleString('en-IN')}` : ''}${d.cashExpenses?.length ? `\nCash out: ₹${Number(d.cashExpenses.reduce((s, e) => s + Number(e.amount || 0), 0)).toLocaleString('en-IN')}` : ''}
 Top item: ${d.topItems[0]?.item_name || 'N/A'} (${d.topItems[0]?.qty || 0} sold)
 vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yesterdaySales.total) / d.yesterdaySales.total * 100).toFixed(0) + '%' : 'N/A'}`
     navigator.clipboard.writeText(text)
@@ -55,7 +237,7 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
           <button onClick={() => navigateEodDate(-1)} className="p-1.5 hover:bg-gray-100 rounded-lg"><ChevronLeft className="w-4 h-4" /></button>
           <input type="date" value={eodDate} max={today} onChange={e => setEodDate(e.target.value)}
             className="px-3 py-1.5 border border-gray-200 rounded-lg text-sm font-medium" />
-          <button onClick={() => navigateEodDate(1)} className="p-1.5 hover:bg-gray-100 rounded-lg"><ChevronRight className="w-4 h-4" /></button>
+          <button onClick={() => navigateEodDate(1)} disabled={eodDate >= today} className="p-1.5 hover:bg-gray-100 rounded-lg disabled:opacity-30 disabled:hover:bg-transparent"><ChevronRight className="w-4 h-4" /></button>
         </div>
       }
       actions={<Button variant="secondary" size="sm" icon={Share2} onClick={handleShareText}>Share as Text</Button>}
@@ -91,6 +273,10 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
             head: [{ label: 'Table' }, { label: 'Bills', right: true }, { label: 'Total', right: true }],
             rows: eodData.tablesSummary.map((t) => [`T-${t.table_number}`, t.bill_count, fmtC(t.total, currency)]),
           },
+          ...((eodData.cashExpenses || []).length ? [{
+            head: [{ label: 'Cash Out' }, { label: 'Payee' }, { label: 'Category' }, { label: 'Amount', right: true }],
+            rows: eodData.cashExpenses.map((e) => [e.expense_number || `#${e.id}`, e.payee || '—', e.category_name, fmtC(e.amount, currency)]),
+          }] : []),
           ...(eodData.shiftInfo?.id ? [{
             head: [{ label: 'Shift' }, { label: 'Detail', right: true }],
             rows: [
@@ -105,50 +291,348 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
 
       {eodData && (
         <div className="space-y-5">
-          {/* Summary Cards */}
-          <div className="grid grid-cols-5 gap-4">
-            {[
-              ['Total Bills', eodData.totalSales.bill_count, 'border-t-amber-500'],
-              ['Food Sales', fmtC(eodData.totalSales.food_total, currency), 'border-t-blue-500'],
-              ['Liquor Sales', fmtC(eodData.totalSales.liquor_total, currency), 'border-t-emerald-500'],
-              ['Grand Total', fmtC(eodData.totalSales.grand_total, currency), 'border-t-purple-500'],
-              ['Discount Given', fmtC(eodData.totalSales.total_discount, currency), 'border-t-red-500'],
-            ].map(([l, v, c]) => (
-              <div key={l} className={`bg-gray-50 border border-gray-200 border-t-4 ${c} rounded-xl p-4`}>
-                <div className="text-xs text-gray-500 font-medium mb-1.5">{l}</div>
-                <div className="text-xl font-extrabold text-gray-900">{v}</div>
-              </div>
-            ))}
-          </div>
-
-          {/* VS Yesterday */}
-          <div className="bg-gray-50 border border-gray-200 rounded-xl p-4">
-            <div className="text-sm font-bold text-gray-900 mb-1.5">vs Yesterday</div>
-            {eodData.yesterdaySales.total > 0 ? (
-              <div className="flex items-center gap-2 text-sm text-gray-600">
-                <span>Yesterday: {fmtC(eodData.yesterdaySales.total, currency)}</span><span>·</span>
-                <span>Today: {fmtC(eodData.totalSales.grand_total, currency)}</span><span>·</span>
-                <span className={`font-bold ${eodData.totalSales.grand_total >= eodData.yesterdaySales.total ? 'text-green-600' : 'text-red-600'}`}>
-                  {eodData.totalSales.grand_total >= eodData.yesterdaySales.total ? '📈' : '📉'} {((eodData.totalSales.grand_total - eodData.yesterdaySales.total) / eodData.yesterdaySales.total * 100).toFixed(0)}%
+          {/* Zone 1 — the cash ritual: shift lifecycle + cash out side by side */}
+          <div className="grid grid-cols-5 gap-4 items-start">
+          {/* Shift & Cash — the drawer session lives on this card:
+              float → live drawer position → settle. Settle auto-starts the
+              next shift with the carried cash; a shift may run for days. */}
+          <div className="col-span-3 bg-white border-2 border-amber-200 rounded-xl p-4">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-bold text-gray-900">Shift & Cash</h3>
+              {showLiveShift ? (
+                <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2.5 py-0.5">
+                  Running · since {fmtWhen(shiftOpen.opening_time)}
                 </span>
+              ) : (
+                <span className="text-[11px] font-bold text-gray-500 bg-gray-100 border border-gray-200 rounded-full px-2.5 py-0.5">No shift running</span>
+              )}
+            </div>
+
+            {showLiveShift ? (
+              !settling ? (
+                <>
+                  {/* Live drawer position */}
+                  <div className="space-y-1.5 text-sm">
+                    <div className="flex justify-between"><span className="text-gray-600">Opened</span><span className="text-gray-900">{shiftOpen.opened_by_name || '—'} · {fmtWhen(shiftOpen.opening_time)}</span></div>
+                    <div className="flex justify-between"><span className="text-gray-600">Opening float</span><span className="font-semibold tabular-nums text-gray-900">{fmtC(opening, currency)}</span></div>
+                    <div className="flex justify-between"><span className="text-gray-600">+ Cash sales</span><span className="font-semibold tabular-nums text-gray-900">{fmtC(cashSales, currency)}</span></div>
+                    <div className="flex justify-between"><span className="text-gray-600">− Cash out</span><span className="font-semibold tabular-nums text-rose-600">− {fmtC(cashExp, currency)}</span></div>
+                    <div className="flex justify-between pt-1.5 border-t border-gray-100">
+                      <span className="font-bold text-amber-700">Expected in drawer</span>
+                      <span className="font-extrabold tabular-nums text-amber-700">{fmtC(expectedDrawer, currency)}</span>
+                    </div>
+                  </div>
+                  {/* Settle only makes sense while looking at today — on a
+                      past date the card is a read-only position snapshot. */}
+                  {eodDate === today ? (
+                    <button onClick={() => setSettling(true)}
+                      className="mt-3 w-full py-2 text-sm font-extrabold text-white bg-red-600 hover:bg-red-700 rounded-lg flex items-center justify-center gap-2">
+                      <Square className="w-4 h-4" /> Settle Cash
+                    </button>
+                  ) : (
+                    <div className="mt-3 text-[11px] text-gray-400 text-center">Still running — settle it from today's view.</div>
+                  )}
+                  {settledSessions.length > 0 && (
+                    <div className="mt-3 pt-3 border-t border-amber-100 space-y-2">
+                      <div className="text-[10px] font-bold text-gray-500 uppercase">Settled earlier on this date</div>
+                      {settledSessions.map(s => (
+                        <div key={s.id} className="flex justify-between text-xs text-gray-600">
+                          <span>{fmtWhen(s.opening_time)} → {fmtWhen(s.closing_time)} · {s.closed_by_name || '—'}</span>
+                          <span className="tabular-nums">took {fmtC(s.cash_withdrawn || 0, currency)} · left {fmtC(s.cash_carried || 0, currency)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : (
+                /* ── Close-day settlement, inline ── */
+                <div className="space-y-3">
+                  {((shiftStats?.pending_khata_count || 0) > 0 || (shiftStats?.open_orders || 0) > 0) && (
+                    <div className="flex items-start gap-2 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                      <AlertTriangle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
+                      <span>
+                        {(shiftStats?.pending_khata_count || 0) > 0 && `${shiftStats.pending_khata_count} khata bill${shiftStats.pending_khata_count !== 1 ? 's' : ''} ${fmtC(shiftStats.pending_khata_total || 0, currency)} pending — carries to khata`}
+                        {(shiftStats?.pending_khata_count || 0) > 0 && (shiftStats?.open_orders || 0) > 0 && ' · '}
+                        {(shiftStats?.open_orders || 0) > 0 && `${shiftStats.open_orders} order${shiftStats.open_orders !== 1 ? 's' : ''} unsettled — close anyway?`}
+                      </span>
+                    </div>
+                  )}
+                  <div className="bg-gray-50 rounded-lg p-3 space-y-1.5 text-sm">
+                    <div className="flex justify-between"><span className="text-gray-600">Opening float</span><span className="font-semibold tabular-nums text-gray-900">{fmtC(opening, currency)}</span></div>
+                    <div className="flex justify-between"><span className="text-gray-600">Cash sales</span><span className="font-semibold tabular-nums text-gray-900">{fmtC(cashSales, currency)}</span></div>
+                    <div className="flex justify-between"><span className="text-gray-600">Cash out</span><span className="font-semibold tabular-nums text-rose-600">− {fmtC(cashExp, currency)}</span></div>
+                    <div className="flex justify-between pt-1.5 border-t border-gray-200"><span className="font-bold text-amber-700">Expected in drawer</span><span className="font-extrabold tabular-nums text-amber-700">{fmtC(expectedDrawer, currency)}</span></div>
+                  </div>
+                  <div className="border border-gray-200 rounded-lg p-3 space-y-2">
+                    <span className="text-xs font-extrabold uppercase tracking-wide text-gray-500">Counted in drawer</span>
+                    <input type="number" min="0" autoFocus value={counted} onChange={e => setCounted(e.target.value)}
+                      placeholder={`Physical count (₹) — blank = ${fmtC(expectedDrawer, currency)}`}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-base font-extrabold text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-400" />
+                    {countedN != null && (
+                      <div className={`flex justify-between text-sm font-bold ${varianceN < 0 ? 'text-red-600' : varianceN > 0 ? 'text-emerald-600' : 'text-gray-500'}`}>
+                        <span>{varianceN < 0 ? 'Shortfall' : varianceN > 0 ? 'Excess' : 'Matches expected'}</span>
+                        <span className="tabular-nums">{varianceN !== 0 ? `${varianceN > 0 ? '+' : '−'}${fmtC(Math.abs(varianceN), currency)}` : '—'}</span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="border border-gray-200 rounded-lg p-3 space-y-2">
+                    <span className="text-xs font-extrabold uppercase tracking-wide text-gray-500">Take home</span>
+                    <input type="number" min="0" value={taken} onChange={e => setTaken(e.target.value)}
+                      placeholder="Cash taken home (₹) — 0 = keep all"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-base font-extrabold text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-400" />
+                    {takenTooHigh && <div className="text-[11px] font-bold text-red-600">Can't take more than {fmtC(drawerTotal, currency)}.</div>}
+                    <div className="flex items-center justify-between bg-violet-50 border border-violet-200 rounded-lg px-3 py-2">
+                      <span className="text-xs font-bold text-violet-700">Left in drawer — next shift's float</span>
+                      <span className="text-sm font-extrabold text-violet-700 tabular-nums">{fmtC(Math.max(0, carried), currency)}</span>
+                    </div>
+                  </div>
+                  <textarea value={sNotes} onChange={e => setSNotes(e.target.value)} rows={2}
+                    placeholder="Notes — shortfall reason, change owed…"
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:border-amber-500 outline-none resize-none" />
+                  <div className="flex gap-2">
+                    <button onClick={resetSettle} disabled={dayBusy}
+                      className="flex-1 py-2 text-sm font-bold text-gray-600 bg-gray-100 border border-gray-200 rounded-lg hover:bg-gray-200 disabled:opacity-50">
+                      Cancel
+                    </button>
+                    <button onClick={handleCloseDayTap} disabled={dayBusy || takenTooHigh}
+                      className={`flex-1 py-2 text-sm font-extrabold text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed ${confirmClose ? 'bg-red-700 animate-pulse' : 'bg-red-600 hover:bg-red-700'}`}>
+                      {dayBusy ? 'Settling…' : confirmClose ? 'Sure? Tap again' : 'Settle'}
+                    </button>
+                  </div>
+                </div>
+              )
+            ) : (
+              <div className="space-y-3">
+                {dayShifts.length > 0 ? (
+                  dayShifts.map(s => (
+                    <div key={s.id} className={`space-y-1.5 text-sm ${dayShifts.length > 1 ? 'pb-3 border-b border-amber-100 last:border-0 last:pb-0' : ''}`}>
+                      <div className="flex justify-between">
+                        <span className="text-gray-600">Opened:</span>
+                        <span className="text-gray-900">{s.opened_by_name || '—'} · {fmtWhen(s.opening_time)}</span>
+                      </div>
+                      {s.closing_time ? (
+                        <>
+                          <div className="flex justify-between">
+                            <span className="text-gray-600">Settled:</span>
+                            <span className="text-gray-900">{s.closed_by_name || '—'} · {fmtWhen(s.closing_time)}</span>
+                          </div>
+                          <div className="pt-1.5 mt-1.5 border-t border-amber-100 space-y-1.5">
+                            <div className="flex justify-between"><span className="text-gray-600">Expected cash</span><span className="tabular-nums text-gray-900">{fmtC(s.expected_closing_cash || 0, currency)}</span></div>
+                            <div className="flex justify-between"><span className="text-gray-600">Counted cash</span><span className="tabular-nums text-gray-900">{fmtC(s.closing_cash || 0, currency)}</span></div>
+                            <div className="flex justify-between">
+                              <span className="text-gray-600">Variance</span>
+                              <span className={`tabular-nums font-semibold ${(s.cash_variance || 0) < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{fmtC(s.cash_variance || 0, currency)}</span>
+                            </div>
+                            <div className="flex justify-between"><span className="text-gray-600">Owner took home</span><span className="tabular-nums text-gray-900">{fmtC(s.cash_withdrawn || 0, currency)}</span></div>
+                            <div className="flex justify-between"><span className="text-gray-600">Carried to drawer</span><span className="tabular-nums text-gray-900">{fmtC(s.cash_carried || 0, currency)}</span></div>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="text-[11px] font-semibold text-amber-700">Still running — live drawer shown on today's view.</div>
+                      )}
+                    </div>
+                  ))
+                ) : (
+                  <div className="text-sm text-gray-400">No shift recorded on this date.</div>
+                )}
+                {/* Start a shift — only on today's view; it's the fallback for
+                    first launch / reset, settles auto-start the next shift. */}
+                {eodDate === today && (
+                  <div className="pt-3 border-t border-amber-100">
+                    <div className="text-[10px] font-bold text-gray-500 uppercase mb-2">Start a shift</div>
+                    <div className="flex items-end gap-2">
+                      <div className="flex-1">
+                        <label className="block text-[11px] text-gray-500 mb-0.5">Opening float (₹)</label>
+                        <input type="number" min="0" value={floatIn} onChange={e => setFloatIn(e.target.value)}
+                          placeholder="0"
+                          className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-sm font-bold text-right tabular-nums outline-none focus:border-amber-400" />
+                      </div>
+                      <Button size="sm" icon={Play} onClick={doStartDay} disabled={dayBusy}>
+                        {dayBusy ? 'Starting…' : 'Start Shift'}
+                      </Button>
+                    </div>
+                    <p className="text-[10px] text-gray-400 mt-1.5">Prefilled from the cash carried in the drawer — editable.</p>
+                  </div>
+                )}
               </div>
-            ) : <div className="text-sm text-gray-400">No data for yesterday</div>}
+            )}
           </div>
 
-          <div className="grid grid-cols-2 gap-5">
-            {/* Payment Breakdown */}
-            <div className="bg-gray-50 border border-gray-200 rounded-xl p-4">
-              <h3 className="text-sm font-bold text-gray-900 mb-3">Payment Breakdown</h3>
-              <div className="space-y-2">
-                {eodData.paymentBreakdown.map((p, i) => (
-                  <div key={i} className="flex items-center justify-between text-sm">
-                    <span className="capitalize text-gray-700">{p.payment_method}</span>
-                    <span className="font-bold text-gray-900">{fmtC(p.total, currency)} ({p.count} bills)</span>
+          {/* Cash Out — money that left the drawer (owner withdrawals, petty cash) */}
+          <div className="col-span-2 bg-gray-50 border border-gray-200 rounded-xl p-4">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-bold text-gray-900">Cash Out</h3>
+              {showCashOut && eodDate === today ? (
+                <button onClick={() => setShowCashOut(false)}
+                  className="text-[11px] font-bold text-gray-500 bg-gray-100 border border-gray-200 rounded-lg px-2.5 py-1 hover:bg-gray-200">
+                  Cancel
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5" title={eodDate !== today ? "Entries always post to today's drawer — switch to today to add" : undefined}>
+                  <button onClick={() => { setCoCategory('Owner Withdrawal'); setShowCashOut(true) }} disabled={eodDate !== today}
+                    className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1 hover:bg-amber-100 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-amber-50">
+                    <Banknote className="w-3.5 h-3.5" /> + Cash Out
+                  </button>
+                  <button onClick={() => { setCoCategory('Owner Transfer'); setCoPayee('Owner'); setShowCashOut(true) }} disabled={eodDate !== today}
+                    className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 hover:bg-emerald-100 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-emerald-50">
+                    <ArrowLeftRight className="w-3.5 h-3.5" /> To Owner
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {showCashOut && eodDate === today && (
+              <div className="mb-3 pb-3 border-b border-gray-200">
+                <div className="text-[10px] font-bold text-gray-500 uppercase mb-2">
+                  {coCategory === 'Owner Transfer' ? 'Transfer cash to owner' : 'Cash out from drawer'}
+                </div>
+                <div className="flex items-end gap-2">
+                <div className="flex-1">
+                  <label className="text-[10px] font-bold text-gray-500 uppercase">Payee</label>
+                  <input value={coPayee} onChange={e => setCoPayee(e.target.value)} placeholder="Owner"
+                    className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-sm focus:border-amber-400 outline-none" />
+                </div>
+                <div className="w-28">
+                  <label className="text-[10px] font-bold text-gray-500 uppercase">Amount ₹</label>
+                  <input type="number" value={coAmount} onChange={e => setCoAmount(e.target.value)} placeholder="0"
+                    className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-sm font-bold tabular-nums focus:border-amber-400 outline-none" />
+                </div>
+                <div className="flex-1">
+                  <label className="text-[10px] font-bold text-gray-500 uppercase">Note</label>
+                  <input value={coNote} onChange={e => setCoNote(e.target.value)} placeholder="Reason (optional)"
+                    className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-sm focus:border-amber-400 outline-none" />
+                </div>
+                <Button size="sm" onClick={saveCashOut} disabled={coBusy}>
+                  {coBusy ? 'Saving…' : 'Save'}
+                </Button>
+                </div>
+              </div>
+            )}
+
+            {eodData.cashExpenses?.length ? (
+              <div className="space-y-1.5">
+                {eodData.cashExpenses.map((e) => (
+                  <div key={e.id} className="flex items-center justify-between text-sm group">
+                    <span className="text-gray-700">
+                      {e.payee || '—'} <span className="text-[11px] text-gray-400">{e.category_name}{e.notes ? ` · ${e.notes}` : ''}</span>
+                    </span>
+                    <span className="flex items-center gap-2">
+                      <span className="font-bold tabular-nums text-rose-600">− {fmtC(e.amount, currency)}</span>
+                      {eodDate === today && (
+                        <button onClick={() => voidCashOut(e.id)} title="Void this entry"
+                          className="opacity-60 hover:opacity-100 p-0.5 rounded hover:bg-rose-50 transition-opacity">
+                          <XCircle className="w-3.5 h-3.5 text-rose-400" />
+                        </button>
+                      )}
+                    </span>
                   </div>
                 ))}
+                <div className="flex justify-between pt-1.5 border-t border-gray-200 text-sm">
+                  <span className="font-semibold text-gray-600">Total cash out</span>
+                  <span className="font-extrabold tabular-nums text-rose-600">− {fmtC(eodData.cashExpenses.reduce((s, e) => s + Number(e.amount || 0), 0), currency)}</span>
+                </div>
+              </div>
+            ) : (
+              <div className="text-sm text-gray-400">No cash taken out{eodDate === today ? ' yet today' : ' on this date'}.</div>
+            )}
+            {eodData.nonCashExpenses?.length > 0 && (
+              <div className="mt-2 pt-2 border-t border-gray-200 text-[11px] text-gray-400">
+                Non-cash expenses: {eodData.nonCashExpenses.map(e => `${e.payee || '—'} ${fmtC(e.amount, currency)}`).join(' · ')}
+              </div>
+            )}
+          </div>
+          </div>
+
+          {/* Needs attention — unsettled orders + khata due; eager on today's
+              view so nothing gets discovered only after pressing Settle. */}
+          {eodDate === today && (
+            <div className={`flex items-center gap-2.5 rounded-xl border px-4 py-2.5 text-sm font-semibold ${attnClear ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-amber-50 border-amber-300 text-amber-800'}`}>
+              {attnClear ? '✓ All clear — nothing pending' : (
+                <>
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                  <span>
+                    {attnOpenOrders > 0 && `${attnOpenOrders} order${attnOpenOrders !== 1 ? 's' : ''} still unsettled`}
+                    {attnOpenOrders > 0 && attnKhataCount > 0 && ' · '}
+                    {attnKhataCount > 0 && `${attnKhataCount} khata bill${attnKhataCount !== 1 ? 's' : ''} ${fmtC(attnKhataTotal, currency)} pending`}
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Zone 2 — collections: grand total hero + payment reconciliation */}
+          <div className="grid grid-cols-5 gap-4 items-stretch">
+            <div className="col-span-2 bg-white border border-gray-200 border-t-4 border-t-purple-500 rounded-xl p-4">
+              <div className="text-xs text-gray-500 font-medium">Grand Total</div>
+              <div className="text-3xl font-extrabold text-gray-900 tabular-nums mt-1">{fmtC(eodData.totalSales.grand_total, currency)}</div>
+              <div className="flex items-center gap-2 mt-1.5 text-xs font-semibold">
+                <span className="text-gray-500">{eodData.totalSales.bill_count} bill{eodData.totalSales.bill_count !== 1 ? 's' : ''}</span>
+                {eodData.yesterdaySales.total > 0 && (
+                  <span className={eodData.totalSales.grand_total >= eodData.yesterdaySales.total ? 'text-emerald-600' : 'text-red-600'}>
+                    {eodData.totalSales.grand_total >= eodData.yesterdaySales.total ? '▲' : '▼'} {Math.abs((eodData.totalSales.grand_total - eodData.yesterdaySales.total) / eodData.yesterdaySales.total * 100).toFixed(0)}% vs yesterday
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] text-gray-400 mt-2 pt-2 border-t border-gray-100">
+                Food {fmtC(eodData.totalSales.food_total, currency)} · Liquor {fmtC(eodData.totalSales.liquor_total, currency)}{eodData.totalSales.total_discount > 0 ? ` · Discount −${fmtC(eodData.totalSales.total_discount, currency)}` : ''}
               </div>
             </div>
 
+            {/* Payment Breakdown — the reconciliation surface */}
+            <div className="col-span-3 bg-gray-50 border border-gray-200 rounded-xl p-4">
+              <h3 className="text-sm font-bold text-gray-900 mb-3">Payment Breakdown</h3>
+              <div className="space-y-2">
+                {eodData.paymentBreakdown.map((p, i) => {
+                  const pending = p.payment_method === 'khata_pending'
+                  const cashOutSum = (eodData.cashExpenses || []).reduce((s, e) => s + Number(e.amount || 0), 0)
+                  const cashOutN = (eodData.cashExpenses || []).length
+                  const row = (label, val, cls = 'text-gray-700', strong = false) => (
+                    <div key={label} className="flex justify-between">
+                      <span className={strong ? 'font-bold text-gray-700' : 'text-gray-500'}>{label}</span>
+                      <span className={`tabular-nums font-semibold ${cls}`}>{val}</span>
+                    </div>
+                  )
+                  return (
+                    <React.Fragment key={i}>
+                      <div className="flex items-center justify-between text-sm">
+                        <span className={`capitalize ${pending ? 'text-rose-600 font-semibold' : 'text-gray-700'}`}>
+                          {pending ? 'Khata (pending)' : p.payment_method}
+                        </span>
+                        <span className={`font-bold ${pending ? 'text-rose-600' : 'text-gray-900'}`}>{fmtC(p.total, currency)} ({p.count} bills)</span>
+                      </div>
+                      {/* Cash position — where the day's drawer money sits. Live
+                          math while a shift is open; settlement rows after close;
+                          bare cash−out when no shift exists for the date. */}
+                      {p.payment_method === 'cash' && (
+                        <div className="ml-3 pl-3 mt-1 mb-1 border-l-2 border-amber-200 space-y-1 text-xs">
+                          {/* Live drawer math while the shift covering this date is open —
+                              opening_time is localtime so this holds across midnight. */}
+                          {showLiveShift && shiftStats && eodDate <= today ? (<>
+                            {row('Opening float', fmtC(shiftStats.opening_cash || 0, currency))}
+                            {row('+ Cash sales', fmtC(shiftStats.cash_sales || 0, currency))}
+                            {row(`− Cash out (${shiftStats.cash_expense_count || 0} ${(shiftStats.cash_expense_count || 0) === 1 ? 'entry' : 'entries'})`, `− ${fmtC(shiftStats.cash_expenses || 0, currency)}`, 'text-rose-600')}
+                            {row('= Expected in drawer', fmtC((shiftStats.opening_cash || 0) + (shiftStats.cash_sales || 0) - (shiftStats.cash_expenses || 0), currency), 'text-amber-700', true)}
+                          </>) : eodData.shiftInfo?.closing_time ? (<>
+                            {row('Expected cash', fmtC(eodData.shiftInfo.expected_closing_cash || 0, currency))}
+                            {row('Counted cash', fmtC(eodData.shiftInfo.closing_cash || 0, currency))}
+                            {row('Variance', fmtC(eodData.shiftInfo.cash_variance || 0, currency), (eodData.shiftInfo.cash_variance || 0) < 0 ? 'text-red-600' : 'text-emerald-600')}
+                            {row('Owner took home', fmtC(eodData.shiftInfo.cash_withdrawn || 0, currency))}
+                            {row('Carried to drawer', fmtC(eodData.shiftInfo.cash_carried || 0, currency), 'text-gray-700', true)}
+                          </>) : (<>
+                            {row(`− Cash out (${cashOutN} ${cashOutN === 1 ? 'entry' : 'entries'})`, `− ${fmtC(cashOutSum, currency)}`, 'text-rose-600')}
+                            {row('= Should be in drawer', fmtC(Number(p.total || 0) - cashOutSum, currency), 'text-amber-700', true)}
+                          </>)}
+                        </div>
+                      )}
+                    </React.Fragment>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Zone 3 — insights: reference data below the cash ritual */}
+          <div className="grid grid-cols-2 gap-5">
             {/* Top 10 Items */}
             <div className="bg-gray-50 border border-gray-200 rounded-xl p-4">
               <h3 className="text-sm font-bold text-gray-900 mb-3">Top 10 Items</h3>
@@ -161,9 +645,8 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                 ))}
               </div>
             </div>
-          </div>
 
-          {/* Hourly Breakdown */}
+            {/* Hourly Breakdown */}
           <div className="bg-gray-50 border border-gray-200 rounded-xl p-4">
             <h3 className="text-sm font-bold text-gray-900 mb-3">Hourly Breakdown</h3>
             <div className="space-y-2">
@@ -177,6 +660,7 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                 </div>
               ))}
             </div>
+          </div>
           </div>
 
           {/* Table Performance */}
@@ -192,30 +676,9 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
             </div>
           </div>
 
-          {/* Shift Summary */}
-          {eodData.shiftInfo && eodData.shiftInfo.id && (
-            <div className="bg-gray-50 border border-gray-200 rounded-xl p-4">
-              <h3 className="text-sm font-bold text-gray-900 mb-3">Shift Summary</h3>
-              <div className="space-y-1.5 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-gray-600">Opened:</span>
-                  <span className="text-gray-900">{eodData.shiftInfo.opened_by_name} · {new Date(eodData.shiftInfo.opening_time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
-                </div>
-                {eodData.shiftInfo.closing_time && (
-                  <div className="flex justify-between">
-                    <span className="text-gray-600">Closed:</span>
-                    <span className="text-gray-900">{new Date(eodData.shiftInfo.closing_time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
-                  </div>
-                )}
-                <div className="flex justify-between">
-                  <span className="text-gray-600">Duration:</span>
-                  <span className="text-gray-900">{Math.round((new Date(eodData.shiftInfo.closing_time || new Date()) - new Date(eodData.shiftInfo.opening_time)) / 3600000)} hours</span>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       )}
+
     </ReportShell>
   )
 }

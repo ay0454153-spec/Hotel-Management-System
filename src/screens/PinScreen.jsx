@@ -24,7 +24,7 @@ const ROLE_LABELS = {
 
 export function PinScreen() {
   const navigate = useNavigate()
-  const { setUser, saveSession, saveOwnerAutologin } = useAuthStore()
+  const { setUser, saveSession } = useAuthStore()
   const { settings } = useSettingsStore()
   const toast = useToast()
   const t = useT()
@@ -113,12 +113,6 @@ export function PinScreen() {
       if (res.success) {
         setUser(res.user)
         saveSession(res.user, restaurantName, parseInt(settings?.session_timeout_hours || '24'))
-        
-        // Save owner auto-login token if user is owner
-        if (res.user.role === 'owner') {
-          saveOwnerAutologin(res.user, parseInt(settings?.session_timeout_hours || '24'))
-        }
-        
         navigate('/dashboard')
       } else {
         setShake(true)

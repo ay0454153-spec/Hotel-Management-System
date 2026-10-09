@@ -219,11 +219,13 @@ function registerReportsHandlers() {
     try {
       const stmt = db.prepare(`
       SELECT oi.item_name, mi.price as current_price,
+        MIN(COALESCE(c.name,'Uncategorised')) as category,
         SUM(oi.quantity) as qty_sold,
         SUM(oi.quantity * oi.unit_price) as revenue
       FROM order_items oi
       JOIN orders o ON oi.order_id=o.id
       LEFT JOIN menu_items mi ON oi.menu_item_id=mi.id
+      LEFT JOIN categories c ON mi.category_id=c.id
       WHERE o.status='paid' AND date(o.updated_at) BETWEEN date(?) AND date(?) ${visClause(db, 'orders', 'o')}
       GROUP BY oi.item_name
       ORDER BY revenue DESC
@@ -368,9 +370,11 @@ function registerReportsHandlers() {
   ipcMain.handle('reports:endOfDay', (_, date) => {
     const db = getDb();
     try {
-      const targetDate = date || new Date().toISOString().split('T')[0];
+      // Local date — toISOString() is UTC and is wrong 00:00–05:30 IST.
+      const targetDate = date || new Date().toLocaleDateString('en-CA');
 
-    // Total sales
+    // Total sales — voided bills keep paid_at; exclude them or dead money
+    // inflates the day's collection.
     const totalSalesStmt = db.prepare(`
       SELECT
         COUNT(*) as bill_count,
@@ -380,22 +384,26 @@ function registerReportsHandlers() {
         COALESCE(SUM(liquor_subtotal), 0) as liquor_total,
         COALESCE(SUM(discount_amount), 0) as total_discount
       FROM bills
-      WHERE date(paid_at) = date(?) ${visClause(db, 'bills')}
+      WHERE date(paid_at) = date(?) AND COALESCE(is_voided, 0) = 0 ${visClause(db, 'bills')}
     `);
     totalSalesStmt.bind([targetDate]);
     totalSalesStmt.step();
     const totalSales = totalSalesStmt.getAsObject();
     totalSalesStmt.free();
 
-    // Payment method breakdown
+    // Payment method breakdown. Khata-pending bills are stored as
+    // payment_method='cash' + khata_status='pending' — split them out so
+    // "collections" never overstates what is actually in hand.
     const paymentBreakdownStmt = db.prepare(`
       SELECT
-        payment_method,
+        CASE WHEN khata_status = 'pending' THEN 'khata_pending'
+             ELSE payment_method END AS payment_method,
         COUNT(*) as count,
         SUM(grand_total) as total
       FROM bills
-      WHERE date(paid_at) = date(?) ${visClause(db, 'bills')}
-      GROUP BY payment_method
+      WHERE date(paid_at) = date(?) AND COALESCE(is_voided, 0) = 0 ${visClause(db, 'bills')}
+      GROUP BY CASE WHEN khata_status = 'pending' THEN 'khata_pending'
+                    ELSE payment_method END
       ORDER BY total DESC
     `);
     paymentBreakdownStmt.bind([targetDate]);
@@ -404,6 +412,28 @@ function registerReportsHandlers() {
       paymentBreakdown.push(paymentBreakdownStmt.getAsObject());
     }
     paymentBreakdownStmt.free();
+
+    // Day's expenses — cash ones left the drawer (drawer reconciliation),
+    // non-cash are informational for the EOD view.
+    const expensesStmt = db.prepare(`
+      SELECT e.id, e.expense_number, e.expense_date, e.amount,
+             e.payment_method, e.status, e.payee, e.notes, e.shift_id,
+             COALESCE(c.name, 'Uncategorised') AS category_name,
+             u.name AS created_by_name
+      FROM expenses e
+      LEFT JOIN expense_categories c ON e.category_id = c.id
+      LEFT JOIN users u ON e.created_by = u.id
+      WHERE e.expense_date = date(?) AND e.status != 'void'
+      ORDER BY e.id
+    `);
+    expensesStmt.bind([targetDate]);
+    const expenses = [];
+    while (expensesStmt.step()) {
+      expenses.push(expensesStmt.getAsObject());
+    }
+    expensesStmt.free();
+    const cashExpenses = expenses.filter(e => e.payment_method === 'cash');
+    const nonCashExpenses = expenses.filter(e => e.payment_method !== 'cash');
 
     // Top selling items today
     const topItemsStmt = db.prepare(`
@@ -433,7 +463,7 @@ function registerReportsHandlers() {
         COUNT(*) as bill_count,
         SUM(grand_total) as total
       FROM bills
-      WHERE date(paid_at) = date(?) ${visClause(db, 'bills')}
+      WHERE date(paid_at) = date(?) AND COALESCE(is_voided, 0) = 0 ${visClause(db, 'bills')}
       GROUP BY hour
       ORDER BY hour ASC
     `);
@@ -453,7 +483,7 @@ function registerReportsHandlers() {
       FROM bills b
       JOIN orders o ON b.order_id = o.id
       JOIN tables t ON o.table_id = t.id
-      WHERE date(b.paid_at) = date(?) ${visClause(db, 'bills', 'b')}
+      WHERE date(b.paid_at) = date(?) AND COALESCE(b.is_voided, 0) = 0 ${visClause(db, 'bills', 'b')}
       GROUP BY COALESCE(b.table_label, t.table_number)
       ORDER BY total DESC
     `);
@@ -473,29 +503,34 @@ function registerReportsHandlers() {
       SELECT COALESCE(SUM(grand_total), 0) as total,
         COUNT(*) as bill_count
       FROM bills
-      WHERE date(paid_at) = date(?) ${visClause(db, 'bills')}
+      WHERE date(paid_at) = date(?) AND COALESCE(is_voided, 0) = 0 ${visClause(db, 'bills')}
     `);
     yesterdaySalesStmt.bind([yesterdayDate]);
     yesterdaySalesStmt.step();
     const yesterdaySales = yesterdaySalesStmt.getAsObject();
     yesterdaySalesStmt.free();
 
-    // Shift info for the day
-    const shiftInfoStmt = db.prepare(`
+    // Shifts overlapping this date — a shift may run for days and auto-resume
+    // means several can touch one date (opened today, or opened earlier and
+    // still running into it). shiftInfo stays = latest overlapping row.
+    const dayShiftsStmt = db.prepare(`
       SELECT s.*,
         u1.name as opened_by_name,
         u2.name as closed_by_name
       FROM shifts s
       LEFT JOIN users u1 ON s.opened_by = u1.id
       LEFT JOIN users u2 ON s.closed_by = u2.id
-      WHERE date(s.opening_time) = date(?)
+      WHERE date(s.opening_time) <= date(?)
+        AND date(COALESCE(s.closing_time, '9999-12-31')) >= date(?)
       ORDER BY s.opening_time DESC
-      LIMIT 1
     `);
-    shiftInfoStmt.bind([targetDate]);
-    shiftInfoStmt.step();
-    const shiftInfo = shiftInfoStmt.getAsObject();
-    shiftInfoStmt.free();
+    dayShiftsStmt.bind([targetDate, targetDate]);
+    const dayShifts = [];
+    while (dayShiftsStmt.step()) {
+      dayShifts.push(dayShiftsStmt.getAsObject());
+    }
+    dayShiftsStmt.free();
+    const shiftInfo = dayShifts[0] || null;
 
     return {
       date: targetDate,
@@ -506,6 +541,9 @@ function registerReportsHandlers() {
       tablesSummary,
         yesterdaySales,
         shiftInfo,
+        dayShifts,
+        cashExpenses,
+        nonCashExpenses,
       };
     } catch (e) {
       console.error('reports:endOfDay error:', e.message);

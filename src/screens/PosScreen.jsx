@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import React, { useState, useEffect, useCallback, useRef, useMemo, useDeferredValue } from 'react'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import { formatDistanceToNow, parseISO } from 'date-fns'
 import { Grid3X3, ArrowLeft, Plus } from 'lucide-react'
@@ -11,6 +11,7 @@ import { useToast } from '../components/Toast'
 import { useT } from '../hooks/useT'
 import { buildBillShareText, waMeUrl, smsUrl } from '../utils/billShare'
 import { MenuBrowser } from '../components/pos/MenuBrowser'
+import { QuickEditMenu } from '../components/menu/QuickEditMenu'
 import { CartPanel } from '../components/pos/CartPanel'
 import { CustomerModal } from '../components/pos/CustomerModal'
 import { LiquorVariationModal } from '../components/pos/LiquorVariationModal'
@@ -19,7 +20,6 @@ import { PaymentSuccessModal } from '../components/pos/PaymentSuccessModal'
 import { EBillModal } from '../components/pos/EBillModal'
 import { TableBillsModal } from '../components/pos/TableBillsModal'
 import { SplitUpiQr } from '../components/pos/SplitUpiQr'
-import { ShiftCashModal } from '../components/pos/ShiftCashModal'
 import {
   fmtPrice, normalizeLiquorFamily,
   foodGroupCatIds, barGroupCatIds, isBarExtraCat, groupByBrand, mlLadderSort,
@@ -77,6 +77,9 @@ export function PosScreen() {
   const [activeCat, setActiveCat] = useState('all')
   const [activeCartTables, setActiveCartTables] = useState(new Set(getActiveCartTables()))
   const [search, setSearch] = useState('')
+  // Deferred copy drives the filter + results render — keystrokes paint
+  // instantly, the list catches up a frame later (kills typing jank).
+  const deferredSearch = useDeferredValue(search)
   const [activeLiquorFamily, setActiveLiquorFamily] = useState('all')
   const [discountType, setDiscountType] = useState('none')
   const [discountValue, setDiscountValue] = useState('')
@@ -287,20 +290,34 @@ export function PosScreen() {
   const [showHeldModal, setShowHeldModal] = useState(false)
   const [heldOrders, setHeldOrders] = useState([])
   const [showShortcuts, setShowShortcuts] = useState(false)
-  // Shift open/close + day-close cash settlement
+  // Shift status dot — open/settle happens on the End of Day panel.
   const [currentShift, setCurrentShift] = useState(null)
-  const [showShiftModal, setShowShiftModal] = useState(false)
   const loadShift = useCallback(async () => {
     try {
       const s = await window.api.shifts.getCurrent()
       setCurrentShift(s?.id ? s : null)
     } catch { setCurrentShift(null) }
   }, [])
+  useEffect(() => {
+    loadShift()
+    window.addEventListener('shift-changed', loadShift)
+    return () => window.removeEventListener('shift-changed', loadShift)
+  }, [loadShift])
   const [confirmRegenerateBill, setConfirmRegenerateBill] = useState(false)
   // Right-click → temporary price override popup: { item, x, y } | null
   const [priceOverride, setPriceOverride] = useState(null)
   const [priceOverrideValue, setPriceOverrideValue] = useState('')
   const [tileMenu, setTileMenu] = useState(null) // { group, single, x, y } — brand-tile right-click options
+  // Right-click → ⚡ Quick Edit: the daily-touch popup shared with Menu Items.
+  // Inventory list is fetched lazily on open (POS doesn't keep it loaded).
+  const [quickEdit, setQuickEdit] = useState(null)
+  const [quickInv, setQuickInv] = useState(null)
+  const openQuickEdit = (item) => {
+    if (!item) return
+    window.api.inventory.getAll()
+      .then(inv => { setQuickInv(Array.isArray(inv) ? inv : []); setQuickEdit(item) })
+      .catch(() => { setQuickInv([]); setQuickEdit(item) })
+  }
   const [cartLineMenu, setCartLineMenu] = useState(null) // { item, idx, x, y } — cart-line right-click menu
   const [addPegModal, setAddPegModal] = useState(null) // { group, x, y } — quick add-peg popup
   const [addPegMl, setAddPegMl] = useState('')
@@ -1156,14 +1173,14 @@ export function PosScreen() {
   // Displayed items based on search and category filter
   const displayedItems = useMemo(() => {
     let items
-    if (search.trim()) {
-      const searchTerm = search.toLowerCase()
+    if (deferredSearch.trim()) {
+      const searchTerm = deferredSearch.toLowerCase()
       items = allMenuItems.filter(i =>
         i.is_available && (
-          i.name.toLowerCase().includes(searchTerm) ||
-          i.category_name?.toLowerCase().includes(searchTerm) ||
-          i.liquor_family?.toLowerCase().includes(searchTerm) ||
-          i.short_code?.toLowerCase().includes(searchTerm)
+          i.name.toLowerCase().startsWith(searchTerm) ||
+          i.category_name?.toLowerCase().startsWith(searchTerm) ||
+          i.liquor_family?.toLowerCase().startsWith(searchTerm) ||
+          i.short_code?.toLowerCase().startsWith(searchTerm)
         )
       )
       // Ladder order — same-brand pours read 30 → 60 → 90 → 180 ml.
@@ -1202,7 +1219,7 @@ export function PosScreen() {
       items = items.filter(i => i.is_liquor || i.peg_size_ml)
     }
     return items
-  }, [allMenuItems, activeCat, search, groupIds, isLiquorCategoryActive, activeLiquorFamily, liveTableRow])
+  }, [allMenuItems, activeCat, deferredSearch, groupIds, isLiquorCategoryActive, activeLiquorFamily, liveTableRow])
 
   // Brand tiles — liquor browse view AND the All view (no search). One
   // tile per brand; multi-size brands open the variation popup. In 'all'
@@ -1211,7 +1228,7 @@ export function PosScreen() {
   // Stable sort: never-sold brands keep their existing first-seen order.
   const brandScore = (g) => g.items.reduce((s, i) => s + (salesRank[i.id] || 0), 0)
   const brandGroups = useMemo(() => {
-    if (search.trim()) return null
+    if (deferredSearch.trim()) return null
     let groups = null
     if (isLiquorCategoryActive) groups = groupByBrand(displayedItems)
     else if (activeCat === 'all')
@@ -1221,7 +1238,7 @@ export function PosScreen() {
       .map((g, i) => [g, i])
       .sort((a, b) => brandScore(b[0]) - brandScore(a[0]) || a[1] - b[1])
       .map(([g]) => g)
-  }, [isLiquorCategoryActive, search, displayedItems, activeCat, salesRank])
+  }, [isLiquorCategoryActive, deferredSearch, displayedItems, activeCat, salesRank])
 
   // Top-8 scored brands get a HOT tag so the reorder reads as intentional.
   const hotBrandKeys = useMemo(
@@ -2410,10 +2427,10 @@ export function PosScreen() {
               {formatDistanceToNow(parseISO(selectedTable.order_created_at), { addSuffix: true })}
             </div>
           )}
-          {/* Shift — open with float / close with cash settlement */}
+          {/* Shift — End of Day holds the whole cash ritual (float → drawer → settle) */}
           <button
-            onClick={() => setShowShiftModal(true)}
-            title={currentShift ? `Close shift — settle cash (started ${String(currentShift.opening_time || '').slice(11, 16)})` : 'Open shift — set the day float'}
+            onClick={() => navigate('/reports', { state: { report: 'eod' } })}
+            title={currentShift ? `End of Day — settle cash (shift started ${String(currentShift.opening_time || '').slice(11, 16)})` : 'End of Day — start a shift'}
             className={`flex items-center gap-1.5 text-[11px] px-2.5 py-1.5 rounded-lg font-bold whitespace-nowrap border transition-colors ${currentShift ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100' : 'bg-gray-50 border-gray-200 text-gray-500 hover:border-amber-300 hover:text-amber-700'}`}
           >
             <span className={`w-1.5 h-1.5 rounded-full ${currentShift ? 'bg-emerald-500' : 'bg-gray-400'}`} />
@@ -2925,6 +2942,18 @@ export function PosScreen() {
             >
               ₹ Change price
             </button>
+            {canEditMenu && (
+              <button
+                onClick={() => {
+                  const it = tileMenu.food || tileMenu.item || tileMenu.group?.items?.[0]
+                  setTileMenu(null)
+                  openQuickEdit(it)
+                }}
+                className="w-full text-left px-3 py-2 text-[12.5px] font-semibold text-gray-700 hover:bg-amber-50 hover:text-amber-700 transition-colors"
+              >
+                ⚡ Quick edit
+              </button>
+            )}
             {tileMenu.group && canEditMenu && (
               <button
                 onClick={() => { openAddPeg(tileMenu.group, tileMenu.x, tileMenu.y); setTileMenu(null) }}
@@ -2968,6 +2997,19 @@ export function PosScreen() {
             )}
           </div>
         </>
+      )}
+
+      {/* Quick Edit modal — same daily-touch popup as Menu Items.
+          onSaved just dispatches 'menu-changed': PosScreen already listens
+          and reloads menu data; Bar Stock/Menu Items refresh too. */}
+      {quickEdit && (
+        <QuickEditMenu
+          item={quickEdit}
+          categories={categories}
+          inventoryItems={quickInv || []}
+          onClose={() => setQuickEdit(null)}
+          onSaved={() => { setQuickEdit(null); window.dispatchEvent(new Event('menu-changed')) }}
+        />
       )}
 
       {/* Right-click a cart line → Change price opens the same inline rate
@@ -3137,12 +3179,6 @@ export function PosScreen() {
         </>
       )}
 
-      {/* Shift open/close + cash settlement */}
-      <ShiftCashModal
-        isOpen={showShiftModal}
-        onClose={() => setShowShiftModal(false)}
-        onChanged={loadShift}
-      />
 
       {/* Held Orders Modal */}
       <HeldOrdersModal

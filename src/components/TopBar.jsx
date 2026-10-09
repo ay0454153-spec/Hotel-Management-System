@@ -1,22 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { Bell, Search, Play, Square, X, AlertTriangle, CheckCircle, Calculator, ArrowLeftRight, GlassWater, TrendingUp } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Play, Square, Calculator, ArrowLeftRight, GlassWater, TrendingUp } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { useLangStore } from '../store/langStore'
-import { useToast } from '../components/Toast'
-import { Modal } from './Modal'
-import { Button } from './shared/Button'
 
 export function TopBar({ title, subtitle, actions }) {
   const { user } = useAuthStore()
   const { lang, toggleLang } = useLangStore()
-  const toast = useToast()
+  const navigate = useNavigate()
   const [time, setTime] = useState(new Date())
   const [currentShift, setCurrentShift] = useState(null)
-  const [showCloseModal, setShowCloseModal] = useState(false)
-  const [shiftStats, setShiftStats] = useState(null)
-  const [actualClosingCash, setActualClosingCash] = useState('')
-  const [shiftNotes, setShiftNotes] = useState('')
-  const [loadingStats, setLoadingStats] = useState(false)
 
   // Utility tools state
   const [activeUtil, setActiveUtil] = useState(null)
@@ -46,16 +39,19 @@ export function TopBar({ title, subtitle, actions }) {
     return () => clearInterval(interval)
   }, [])
 
-  useEffect(() => {
-    const loadCurrentShift = async () => {
-      try {
-        const shift = await window.api.shifts.getCurrent()
-        setCurrentShift(shift)
-      } catch (e) {
-        // Silent fail - shift loading is not critical
-      }
+  const loadCurrentShift = async () => {
+    try {
+      const shift = await window.api.shifts.getCurrent()
+      setCurrentShift(shift?.id ? shift : null)
+    } catch (e) {
+      // Silent fail - shift loading is not critical
     }
+  }
+
+  useEffect(() => {
     loadCurrentShift()
+    window.addEventListener('shift-changed', loadCurrentShift)
+    return () => window.removeEventListener('shift-changed', loadCurrentShift)
   }, [])
 
   // Click outside handler for utility panels
@@ -104,67 +100,6 @@ export function TopBar({ title, subtitle, actions }) {
   const fmt = time.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
   const date = time.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
 
-  const handleOpenShift = async () => {
-    try {
-      const result = await window.api.shifts.open({
-        opened_by: user?.id,
-        shift_name: 'Day Shift',
-        opening_cash: 0,
-        notes: ''
-      })
-      if (result.success) {
-        const shift = await window.api.shifts.getCurrent()
-        setCurrentShift(shift)
-      }
-    } catch (e) {
-      toast.error('Failed to open shift. Please try again.')
-    }
-  }
-
-  const handleCloseShiftClick = async () => {
-    if (!currentShift || !currentShift.id) return
-    setLoadingStats(true)
-    setShowCloseModal(true)
-    try {
-      const stats = await window.api.shifts.getStats(currentShift.id)
-      setShiftStats(stats)
-    } catch (e) {
-      toast.error('Failed to load shift stats. Please try again.')
-    }
-    setLoadingStats(false)
-  }
-
-  const handleCloseShift = async () => {
-    if (!currentShift) return
-    const actualCash = parseFloat(actualClosingCash) || 0
-    const expectedCash = (currentShift.opening_cash || 0) + (shiftStats?.cash_sales || 0) - (shiftStats?.cash_expenses || 0)
-    const variance = actualCash - expectedCash
-
-    try {
-      const result = await window.api.shifts.close(currentShift.id, {
-        closed_by: user?.id,
-        closing_cash: actualCash,
-        expected_closing_cash: expectedCash,
-        cash_variance: variance,
-        shift_notes: shiftNotes
-      })
-      if (result.success) {
-        setCurrentShift(null)
-        setShowCloseModal(false)
-        setActualClosingCash('')
-        setShiftNotes('')
-        setShiftStats(null)
-      }
-    } catch (e) {
-      toast.error('Failed to close shift. Please try again.')
-    }
-  }
-
-  const expectedClosingCash = (currentShift?.opening_cash || 0) + (shiftStats?.cash_sales || 0) - (shiftStats?.cash_expenses || 0)
-  const actualCash = parseFloat(actualClosingCash) || 0
-  const variance = actualCash - expectedClosingCash
-  const isShortfall = variance < 0
-  const isLargeShortfall = isShortfall && Math.abs(variance) > 100
 
   // Calculator logic
   const calcInput = (val) => {
@@ -252,18 +187,22 @@ export function TopBar({ title, subtitle, actions }) {
       <div className="flex items-center gap-3">
         {actions && <div className="flex items-center gap-2">{actions}</div>}
 
-        {/* Shift Management */}
+        {/* Shift Management — jumps to the End of Day screen (Daily Collection)
+            where the full cash ritual lives: float, drawer position, settle. */}
         {currentShift ? (
-          <div className="flex items-center gap-2 bg-green-50 border border-green-200 rounded-lg px-3 py-1.5">
+          <button
+            onClick={() => navigate('/reports', { state: { report: 'eod' } })}
+            title="End of Day — collections & settle cash"
+            className="flex items-center gap-2 bg-green-50 border border-green-200 rounded-lg px-3 py-1.5 hover:bg-green-100 transition-colors"
+          >
             <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
             <span className="text-xs font-semibold text-green-700">Shift Open</span>
-            <button onClick={handleCloseShiftClick} className="p-1 hover:bg-green-100 rounded" title="Close Shift">
-              <Square className="w-3.5 h-3.5 text-green-600" />
-            </button>
-          </div>
+            <Square className="w-3.5 h-3.5 text-green-600" />
+          </button>
         ) : (
           <button
-            onClick={handleOpenShift}
+            onClick={() => navigate('/reports', { state: { report: 'eod' } })}
+            title="End of Day — start a shift"
             className="flex items-center gap-1.5 text-xs font-semibold bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5 hover:bg-amber-100 transition-colors"
           >
             <Play className="w-3.5 h-3.5 text-amber-600" />
@@ -552,129 +491,6 @@ export function TopBar({ title, subtitle, actions }) {
         </div>
       </div>
 
-      {/* Close Shift Modal */}
-      <Modal
-        isOpen={showCloseModal}
-        onClose={() => setShowCloseModal(false)}
-        title="Close Shift"
-        size="lg"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setShowCloseModal(false)}>Cancel</Button>
-            <Button onClick={handleCloseShift} disabled={!actualClosingCash}>Confirm Close Shift</Button>
-          </>
-        }
-      >
-            <div className="space-y-6">
-              {loadingStats ? (
-                <div className="flex items-center justify-center py-8">
-                  <div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" />
-                </div>
-              ) : shiftStats ? (
-                <>
-                  {/* Shift Summary */}
-                  <div className="bg-gray-50 rounded-lg p-4 space-y-2">
-                    <div className="flex justify-between text-sm">
-                      <span className="text-gray-600">Shift Started:</span>
-                      <span className="text-gray-900 font-medium">{new Date(currentShift.opening_time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
-                    </div>
-                    <div className="flex justify-between text-sm">
-                      <span className="text-gray-600">Total Bills:</span>
-                      <span className="text-gray-900 font-medium">{shiftStats.bill_count}</span>
-                    </div>
-                  </div>
-
-                  {/* Sales Summary */}
-                  <div className="bg-gray-50 rounded-lg p-4 space-y-2">
-                    <div className="flex justify-between text-sm">
-                      <span className="text-gray-600">Total Sales:</span>
-                      <span className="text-gray-900 font-bold">₹{Number(shiftStats.total_sales).toLocaleString('en-IN')}</span>
-                    </div>
-                    <div className="flex justify-between text-sm">
-                      <span className="text-gray-600">Food Sales:</span>
-                      <span className="text-gray-900">₹{Number(shiftStats.food_sales).toLocaleString('en-IN')}</span>
-                    </div>
-                    <div className="flex justify-between text-sm">
-                      <span className="text-gray-600">Liquor Sales:</span>
-                      <span className="text-gray-900">₹{Number(shiftStats.liquor_sales).toLocaleString('en-IN')}</span>
-                    </div>
-                  </div>
-
-                  {/* Payment Breakdown */}
-                  <div className="bg-gray-50 rounded-lg p-4 space-y-2">
-                    <div className="text-sm font-semibold text-gray-900 mb-2">Payment Breakdown</div>
-                    {shiftStats.payment_breakdown?.map((p, i) => (
-                      <div key={i} className="flex justify-between text-sm">
-                        <span className="text-gray-600 capitalize">{p.payment_method}:</span>
-                        <span className="text-gray-900">₹{Number(p.total).toLocaleString('en-IN')} ({p.count})</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Cash Reconciliation */}
-                  <div className="border border-gray-200 rounded-lg p-4 space-y-3">
-                    <div className="text-sm font-semibold text-gray-900">Cash Reconciliation</div>
-                    <div className="flex justify-between text-sm">
-                      <span className="text-gray-600">Opening Cash:</span>
-                      <span className="text-gray-900 font-medium">₹{Number(shiftStats.opening_cash).toLocaleString('en-IN')}</span>
-                    </div>
-                    <div className="flex justify-between text-sm">
-                      <span className="text-gray-600">Cash Sales Today:</span>
-                      <span className="text-gray-900 font-medium">₹{Number(shiftStats.cash_sales).toLocaleString('en-IN')}</span>
-                    </div>
-                    {Number(shiftStats.cash_expenses) > 0 && (
-                      <div className="flex justify-between text-sm">
-                        <span className="text-gray-600">Cash Expenses:</span>
-                        <span className="text-rose-600 font-medium">− ₹{Number(shiftStats.cash_expenses).toLocaleString('en-IN')}</span>
-                      </div>
-                    )}
-                    <div className="border-t border-gray-200 pt-2 flex justify-between text-sm">
-                      <span className="text-gray-600 font-semibold">Expected Closing Cash:</span>
-                      <span className="text-gray-900 font-bold">₹{Number(expectedClosingCash).toLocaleString('en-IN')}</span>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-sm text-gray-600">Actual Closing Cash:</label>
-                      <input
-                        type="number"
-                        value={actualClosingCash}
-                        onChange={e => setActualClosingCash(e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-medium focus:border-amber-500 outline-none"
-                        placeholder="Enter actual cash amount"
-                      />
-                    </div>
-                    {actualClosingCash && (
-                      <div className={`flex items-center justify-between text-sm font-semibold ${isShortfall ? 'text-red-600' : 'text-green-600'}`}>
-                        <span>{isShortfall ? 'Shortfall:' : 'Excess:'}</span>
-                        <span className="flex items-center gap-1">
-                          {isShortfall ? <AlertTriangle className="w-4 h-4" /> : <CheckCircle className="w-4 h-4" />}
-                          ₹{Math.abs(variance).toLocaleString('en-IN')}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Notes */}
-                  <div className="space-y-1">
-                    <label className="text-sm text-gray-600">Notes (optional):</label>
-                    <textarea
-                      value={shiftNotes}
-                      onChange={e => setShiftNotes(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:border-amber-500 outline-none resize-none"
-                      rows={2}
-                      placeholder="Any notes about this shift..."
-                    />
-                  </div>
-
-                  {isLargeShortfall && (
-                    <div className="bg-red-50 border border-red-200 rounded-lg p-3 flex items-start gap-2">
-                      <AlertTriangle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
-                      <p className="text-sm text-red-700">Large shortfall detected. Please verify cash count before closing.</p>
-                    </div>
-                  )}
-                </>
-              ) : null}
-            </div>
-      </Modal>
     </header>
   )
 }

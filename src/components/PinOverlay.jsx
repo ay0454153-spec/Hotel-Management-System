@@ -108,7 +108,7 @@ export function PinOverlay({ visible, onDismiss }) {
             onClick={() => {
               onDismiss()
               // Navigate to full PIN screen as fallback
-              window.location.href = '/pin'
+              window.location.href = '#/pin'
             }}
             className="text-white/80 hover:text-white"
           >
@@ -184,7 +184,7 @@ export function PinOverlay({ visible, onDismiss }) {
           <button
             onClick={() => {
               onDismiss()
-              window.location.href = '/pin'
+              window.location.href = '#/pin'
             }}
             className="w-full mt-4 text-sm text-gray-500 hover:text-gray-700"
           >

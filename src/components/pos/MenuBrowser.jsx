@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { Plus, Search, Trash2, Grid3X3, Settings, PanelLeftClose, PanelLeftOpen, Wine } from 'lucide-react'
+import { Plus, Search, Trash2, Grid3X3, Settings, PanelLeftClose, PanelLeftOpen, Wine, Table, SlidersHorizontal } from 'lucide-react'
 import { EmptyState } from '../EmptyState'
 import { fmtPrice, LIQUOR_FAMILY_ORDER, LIQUOR_FAMILY_META, FOOD_GROUP_DEFS, BAR_GROUP_DEFS, foodGroupCatIds, barGroupCatIds, isBarExtraCat } from './posUtils'
 
@@ -125,6 +125,44 @@ export function MenuBrowser({
     localStorage.setItem('pos_board_bottles', v ? '0' : '1')
     return !v
   })
+
+  // Liquor browse layout — the operator picks (ported from prince-bar).
+  // 'tiles' = brand cards with their own size ladder; 'board' = one row
+  // per brand under a shared size-column header. Persisted per machine.
+  const [boardLayout, setBoardLayout] = useState(() => localStorage.getItem('pos_liquor_layout') === 'board')
+  const toggleLayout = () => setBoardLayout(v => {
+    localStorage.setItem('pos_liquor_layout', v ? 'tiles' : 'board')
+    return !v
+  })
+  const layoutToggle = (
+    <button
+      onClick={toggleLayout}
+      className="flex items-center gap-1.5 pl-1.5 pr-2 h-[24px] rounded-full text-[10px] font-black uppercase tracking-wider border transition-colors bg-white text-slate-500 border-slate-300 hover:border-slate-400"
+      title={boardLayout ? 'Switch to brand tiles' : 'Switch to price board'}
+    >
+      {boardLayout ? <Grid3X3 className="w-3 h-3" /> : <Table className="w-3 h-3" />}
+      {boardLayout ? 'Tiles' : 'Board'}
+    </button>
+  )
+
+  // Search view options — everything stays available; the operator picks
+  // what's on screen. Both persist per machine like the rail/board keys.
+  const [showDropdown, setShowDropdown] = useState(() => localStorage.getItem('pos_search_dropdown') !== '0')
+  const toggleDropdown = () => setShowDropdown(v => {
+    localStorage.setItem('pos_search_dropdown', v ? '0' : '1')
+    return !v
+  })
+  const [searchLayout, setSearchLayout] = useState(() => localStorage.getItem('pos_search_layout') === 'grid' ? 'grid' : 'list')
+  const pickSearchLayout = (v) => { localStorage.setItem('pos_search_layout', v); setSearchLayout(v) }
+  const [optsOpen, setOptsOpen] = useState(false)
+  const optsRef = useRef(null)
+  useEffect(() => {
+    if (!optsOpen) return
+    const close = (e) => { if (optsRef.current && !optsRef.current.contains(e.target)) setOptsOpen(false) }
+    window.addEventListener('mousedown', close)
+    return () => window.removeEventListener('mousedown', close)
+  }, [optsOpen])
+
   const scrollRef = useRef(null)
   // Suggestion dropdown under the search input — follows input focus so any
   // click outside (incl. the qty box a row launches) collapses it naturally.
@@ -267,7 +305,8 @@ export function MenuBrowser({
       <div className="flex-1 flex flex-col overflow-hidden min-w-0">
       {/* Search bar */}
       <div className="p-1.5 bg-white border-b border-gray-200">
-        <div className="relative">
+        <div className="flex items-center gap-1.5">
+        <div className="relative flex-1">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             ref={searchInputRef}
@@ -290,7 +329,7 @@ export function MenuBrowser({
               scrollIntoView + Enter flow works verbatim). mousedown is
               prevented so a row click keeps input focus until the qty box
               (or add) it launches takes over. */}
-          {searchFocused && search.trim() && displayedItems.length > 0 && (
+          {showDropdown && searchFocused && search.trim() && displayedItems.length > 0 && (
             <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-gray-200 rounded-lg shadow-xl max-h-[336px] overflow-y-auto divide-y divide-gray-50">
               {displayedItems.slice(0, 10).map((item, idx) => {
                 const inOrder = localCart.find(i => i.menu_item_id === item.id)
@@ -330,6 +369,42 @@ export function MenuBrowser({
               )}
             </div>
           )}
+        </div>
+        {/* View options — suggestions dropdown on/off + results List/Grid.
+            Everything stays available; the operator switches per machine. */}
+        <div className="relative flex-shrink-0" ref={optsRef}>
+          <button
+            onClick={() => setOptsOpen(o => !o)}
+            title="Search view options"
+            className={`h-[34px] w-[34px] flex items-center justify-center rounded-lg border transition-colors ${optsOpen ? 'bg-amber-50 border-amber-400 text-amber-700' : 'bg-white border-gray-200 text-gray-500 hover:border-amber-400'}`}
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+          </button>
+          {optsOpen && (
+            <div className="absolute right-0 top-full mt-1 z-40 bg-white border border-gray-200 rounded-lg shadow-xl w-[215px] py-1.5">
+              <div className="px-3 pb-1 text-[9px] font-extrabold uppercase tracking-[0.14em] text-gray-400">Search options</div>
+              <button
+                onClick={toggleDropdown}
+                className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+              >
+                Suggestions dropdown
+                <span className={`w-7 h-4 rounded-full relative transition-colors flex-shrink-0 ${showDropdown ? 'bg-emerald-500' : 'bg-gray-300'}`}>
+                  <span className={`absolute top-0.5 w-3 h-3 rounded-full bg-white transition-all ${showDropdown ? 'left-3.5' : 'left-0.5'}`} />
+                </span>
+              </button>
+              <div className="px-3 pt-1 pb-1 text-[9px] font-extrabold uppercase tracking-[0.14em] text-gray-400">Results layout</div>
+              <div className="flex gap-1 px-3 pb-1.5">
+                {[['list', 'List'], ['grid', 'Grid']].map(([k, l]) => (
+                  <button
+                    key={k}
+                    onClick={() => pickSearchLayout(k)}
+                    className={`flex-1 py-1.5 rounded-md text-[11px] font-bold border transition-colors ${searchLayout === k ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-500 border-gray-200 hover:border-amber-400'}`}
+                  >{l}</button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
         </div>
         {/* Barcode scanner indicator */}
         {scannerActive && (
@@ -410,6 +485,17 @@ export function MenuBrowser({
           )
         ) : (
           search.trim() ? (
+            searchLayout === 'grid' ? (
+            // Grid mode — same tiles as browse, filtered. Operator toggle.
+            <div
+              key={`search-grid-${activeCat}`}
+              data-menu-grid
+              className="menu-grid-fade"
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))', gap: '6px' }}
+            >
+              {flatItems.map((item, idx) => itemTile(item, idx))}
+            </div>
+            ) : (
             // Search results → compact list (name + price rows). Faster to
             // scan/tap than tiles. Reuses displayedItems; single column keeps
             // arrow-nav working (getMenuColumnCount returns 1).
@@ -491,8 +577,11 @@ export function MenuBrowser({
                 )
               })}
             </div>
+            )
           ) : brandGroups ? (
-            // Liquor browse — PRICE BOARD. One row per brand inside a family
+            // Liquor browse — two layouts, operator picks via the toggle.
+            boardLayout ? (
+            // PRICE BOARD. One row per brand inside a family
             // section; the section header carries the size columns (pegs
             // small→big, then bottles small→big) so chips print price only.
             // Position encodes size: a brand lacking a size leaves the slot
@@ -508,18 +597,21 @@ export function MenuBrowser({
                 <div className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.14em]">
                   Price board <span className="normal-case tracking-normal font-semibold text-slate-400/80">— tap a price to add · tap the name for stock &amp; details</span>
                 </div>
-                <button
-                  onClick={toggleBottles}
-                  className={`flex items-center gap-1.5 pl-1.5 pr-2 h-[24px] rounded-full text-[10px] font-black uppercase tracking-wider border transition-colors ${
-                    showBottles ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-500 border-slate-300 hover:border-slate-400'
-                  }`}
-                  title={showBottles ? 'Hide full-bottle columns' : 'Show full-bottle columns'}
-                >
-                  <Wine className="w-3 h-3" /> Bottles
-                  <span className={`w-6 h-3.5 rounded-full relative transition-colors ${showBottles ? 'bg-emerald-500' : 'bg-slate-300'}`}>
-                    <span className={`absolute top-0.5 w-2.5 h-2.5 rounded-full bg-white transition-all ${showBottles ? 'left-3' : 'left-0.5'}`} />
-                  </span>
-                </button>
+                <div className="flex items-center gap-2">
+                  {layoutToggle}
+                  <button
+                    onClick={toggleBottles}
+                    className={`flex items-center gap-1.5 pl-1.5 pr-2 h-[24px] rounded-full text-[10px] font-black uppercase tracking-wider border transition-colors ${
+                      showBottles ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-500 border-slate-300 hover:border-slate-400'
+                    }`}
+                    title={showBottles ? 'Hide full-bottle columns' : 'Show full-bottle columns'}
+                  >
+                    <Wine className="w-3 h-3" /> Bottles
+                    <span className={`w-6 h-3.5 rounded-full relative transition-colors ${showBottles ? 'bg-emerald-500' : 'bg-slate-300'}`}>
+                      <span className={`absolute top-0.5 w-2.5 h-2.5 rounded-full bg-white transition-all ${showBottles ? 'left-3' : 'left-0.5'}`} />
+                    </span>
+                  </button>
+                </div>
               </div>
               {(() => {
                 // Variant micro-badge (Mild/Strong, Sealed/Pack/Parcel) —
@@ -754,6 +846,155 @@ export function MenuBrowser({
                 </div>
               )}
             </div>
+            ) : (
+            // BRAND TILES — one card per brand carrying its full sellable
+            // ladder (peg chips + bottle chips). Ported from prince-bar.
+            <div
+              key={`brands-${activeCat}`}
+              className="menu-grid-fade"
+              style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '10px' }}
+            >
+              {/* Slim toolbar — mirrors the board's; layout switch lives here */}
+              <div className="sticky -top-2 z-20 -mx-2 -mt-2 px-3 pt-2 pb-1.5 bg-gray-50/95 backdrop-blur flex items-center justify-between">
+                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.14em]">
+                  Brand tiles <span className="normal-case tracking-normal font-semibold text-slate-400/80">— tap a size to add · tap the name for stock &amp; details</span>
+                </div>
+                {layoutToggle}
+              </div>
+              <div
+                data-menu-grid
+                style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: '8px', gridAutoRows: 'min-content' }}
+              >
+              {brandGroups.map((g, idx) => {
+                const highlighted = idx === highlightedIdx
+                // Single-sellable brands skip the card chrome — a lone chip
+                // inside a bordered tile is wasted space. itemTile is the
+                // same renderer the flat tail uses.
+                if (g.items.length === 1) return itemTile(g.items[0], idx)
+                // Chip label split into variant prefix + size. Mild/Strong,
+                // Sealed/Pack/Parcel SKUs fold to the same size on one tile.
+                const chipParts = (item) => {
+                  const n = `${item.name || ''} ${item.bottle_name || ''}`.toLowerCase()
+                  const pre = /\bseal(?:ed)?\b/.test(n) ? 'S'
+                    : /\bpk\b/.test(n) ? 'PK'
+                    : /\bparcel\b/.test(n) ? 'P'
+                    : /\b(strong|magnum)\b/.test(n) ? 'ST'
+                    : /\bmild\b/.test(n) ? 'M' : ''
+                  const ml = item.peg_size_ml
+                    || (item.bottle_size_ml && !item.peg_size_ml ? item.bottle_size_ml : null)
+                    || null
+                  return { pre, ml: ml ? String(ml) : 'BTL' }
+                }
+                const chipKey = (item) => { const c = chipParts(item); return c.pre + c.ml }
+                // One chip per sellable row; same-label dupes collapse —
+                // prefer a priced/in-stock source.
+                const makeChips = (list) => {
+                  const seen = new Map()
+                  for (const item of list) {
+                    const lbl = chipKey(item)
+                    const prev = seen.get(lbl)
+                    const better = !prev
+                      || (Number(prev.price) <= 0 && Number(item.price) > 0)
+                      || (preparableMap[prev.id] === 0 && preparableMap[item.id] !== 0)
+                    if (better) seen.set(lbl, item)
+                  }
+                  return [...seen.values()]
+                }
+                const pegChips = makeChips(
+                  g.items.filter(i => i.peg_size_ml)
+                    .sort((a, b) => chipKey(a).localeCompare(chipKey(b)) || (a.peg_size_ml - b.peg_size_ml))
+                )
+                const bottleChips = makeChips(
+                  g.items.filter(i => !i.peg_size_ml)
+                    .sort((a, b) => (a.bottle_size_ml || 9999) - (b.bottle_size_ml || 9999))
+                )
+                const allOut = g.items.every(i => preparableMap[i.id] === 0)
+                const PRE_STYLE = {
+                  ST: 'text-orange-600', M: 'text-teal-600',
+                  PK: 'text-violet-600', P: 'text-stone-500', S: 'text-gray-500',
+                }
+                const chip = (item) => {
+                  const noPrice = !item.price || Number(item.price) <= 0
+                  const out = preparableMap[item.id] === 0
+                  const qty = localCart.find(c => c.menu_item_id === item.id)?.quantity || 0
+                  const { pre, ml } = chipParts(item)
+                  const skin = noPrice
+                    ? 'bg-gray-50 border-gray-200 text-gray-300 cursor-not-allowed'
+                    : out
+                      ? 'bg-gray-50 border-gray-200 text-gray-400 hover:bg-gray-100'
+                      : qty > 0
+                        ? 'bg-emerald-500 border-emerald-600 text-white hover:bg-emerald-600'
+                        : 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100 hover:border-amber-500'
+                  const preCls = noPrice || out
+                    ? 'opacity-70'
+                    : qty > 0
+                      ? 'text-emerald-100'
+                      : PRE_STYLE[pre] || 'opacity-70'
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={(e) => { e.stopPropagation(); if (!noPrice) onAddToCart(item) }}
+                      disabled={noPrice}
+                      title={`${item.name} — ${noPrice ? 'no price set' : fmtPrice(item.price, currency)}${out ? ' · 0 stock (sale still allowed)' : ''}`}
+                      className={`relative flex-1 min-w-[44px] rounded-md border-2 px-1.5 py-1.5 text-center leading-none transition-colors ${skin} ${pulsedItem === item.id ? 'btn-pulse-active' : ''}`}
+                    >
+                      {qty > 0 && (
+                        <span className="absolute -top-1.5 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-white text-emerald-700 border border-emerald-500 text-[8px] font-extrabold flex items-center justify-center shadow-sm">{qty}</span>
+                      )}
+                      <div className="text-[12px] font-extrabold truncate">
+                        {pre && <span className={`mr-0.5 font-extrabold ${preCls}`}>{pre}</span>}{ml}
+                      </div>
+                      <div className={`text-[10px] font-bold mt-px ${noPrice || out ? 'opacity-60' : 'opacity-90'}`}>
+                        {noPrice ? '—' : fmtPrice(item.price, currency).replace(/^[^\d]*/, '')}
+                      </div>
+                    </button>
+                  )
+                }
+                return (
+                  <div
+                    key={g.key}
+                    data-item-idx={idx}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      onBrandRightClick?.(g, g.items.length === 1 ? g.items[0] : null, e.clientX, e.clientY)
+                    }}
+                    className={`bg-white border-2 rounded-lg p-2 text-left transition-colors relative flex flex-col border-gray-300 ${
+                      allOut ? 'opacity-60' : ''
+                    } ${highlighted ? 'ring-2 ring-amber-500 border-amber-500' : 'hover:border-amber-400'}`}
+                  >
+                    <div
+                      onClick={() => onOpenVariation?.({ brandName: g.label, items: g.items, bottles: g.bottles })}
+                      className="font-bold text-gray-900 leading-tight text-[13px] line-clamp-2 mb-1.5 pr-1 cursor-pointer hover:text-gray-600"
+                      title={`${g.label} — all sizes & stock`}
+                    >
+                      {g.label}
+                      {hotBrandKeys?.has(g.key) && (
+                        <span className="ml-1 align-middle text-[8px] font-black tracking-wider text-amber-700 bg-amber-100 border border-amber-300 rounded px-1 py-px">HOT</span>
+                      )}
+                    </div>
+                    {pegChips.length > 0 && (
+                      <div className={`flex gap-1.5 flex-wrap ${bottleChips.length ? 'mb-1.5' : ''}`}>
+                        {pegChips.map(i => chip(i))}
+                      </div>
+                    )}
+                    {bottleChips.length > 0 && (
+                      <div className="flex gap-1.5 flex-wrap">{bottleChips.map(i => chip(i))}</div>
+                    )}
+                  </div>
+                )
+              })}
+              {/* Divider + flat tail — non-liquor items continue in the
+                  same grid so arrow-nav indexes stay continuous. */}
+              {flatItems.length > 0 && (
+                <div style={{ gridColumn: '1 / -1' }} className="flex items-center gap-2 pt-2 pb-0.5">
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.15em] text-emerald-600">🍽️ Food & others</span>
+                  <div className="flex-1 border-t border-emerald-100" />
+                </div>
+              )}
+              {flatItems.map((item, fi) => itemTile(item, brandGroups.length + fi))}
+              </div>
+            </div>
+            )
           ) : (
             // Normal grid for other categories or search — responsive
             // columns; arrow-nav reads the real column count at runtime.

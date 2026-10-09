@@ -148,6 +148,116 @@ function registerInventoryHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
+  // Batch add — one transaction creates every size SKU of a brand at once.
+  // Replaces N×(add → opening adjust → menu row) sequential round-trips; a
+  // failure on any row rolls the whole brand back, so nothing half-exists.
+  // items[]: { name, bottle_size_ml, case_size?, scm_item_code?, sale_price?,
+  //            mrp?, cost_per_unit?, tp_qty?, ntp_qty?, min_stock_level? }
+  // Shared: category, excise_class, origin, display_name, unit, purchase_unit,
+  // conversion_qty, opening_tp_no (one purchase record for all TP openings),
+  // menu: { category_id } — when present each priced row also gets its sealed
+  // menu item (+ 'mrp' tier in menu_item_prices), named by its size-stripped
+  // base so POS groups all sizes under one brand tile set.
+  ipcMain.handle('inventory:addBatch', (_, data = {}) => {
+    const db = getDb();
+    const items = Array.isArray(data.items) ? data.items.filter(i => (i?.name || '').trim()) : [];
+    if (!items.length) return { success: false, error: 'No items to add' };
+    try {
+      const hasParentCols = invHasParentCols(db);
+      const catName = data.category || 'General';
+      const unit = data.unit || 'Bottles';
+      const tpNo = (data.opening_tp_no || '').trim();
+      const menuCatId = data.menu?.category_id || null;
+      const created = [];
+      db.run('BEGIN');
+      const insItem = db.prepare(`
+        INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit,
+          min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value,
+          excise_class, origin, scm_item_code, mrp, counter_par, counter_auto, display_name, case_size,
+          purchase_unit, consumption_unit, conversion_qty${hasParentCols ? ', is_parent_brand, parent_item_id, pour_priority' : ''})
+        VALUES (?, ?, 0, 0, 0, ?, ?, ?, 1, ?, 'fixed', 0, ?, ?, ?, ?, NULL, 0, ?, ?, ?, ?, ?${hasParentCols ? ', 0, NULL, NULL' : ''})
+      `);
+      const insMove = db.prepare(`
+        INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, notes, created_by, reason)
+        VALUES (?, 'in', ?, ?, ?, ?, ?)
+      `);
+      const updStock = db.prepare(`
+        UPDATE inventory_items SET current_stock = current_stock + ?, store_stock = store_stock + ?,
+          updated_at = datetime('now','localtime') WHERE id = ?
+      `);
+      const insMenu = menuCatId ? db.prepare(`
+        INSERT INTO menu_items (category_id, name, description, price, is_available, inventory_item_id, peg_size_ml, barcode, short_code)
+        VALUES (?, ?, '', ?, 1, ?, NULL, NULL, NULL)
+      `) : null;
+      const insTier = db.prepare(`INSERT INTO menu_item_prices (menu_item_id, tier, price) VALUES (?, 'mrp', ?)`);
+      const lastId = db.prepare('SELECT last_insert_rowid() AS id');
+      let purchaseId = null;
+      try {
+        for (const it of items) {
+          const bml = parseInt(it.bottle_size_ml) || 750;
+          insItem.run([
+            it.name.trim(), catName, unit, Number(it.min_stock_level) || 0,
+            Number(it.cost_per_unit) || 0, bml,
+            data.excise_class || null, data.origin || null,
+            (it.scm_item_code || '').trim() || null,
+            (it.mrp !== undefined && it.mrp !== '' && it.mrp !== null) ? Number(it.mrp) : null,
+            (data.display_name || '').trim() || null,
+            it.case_size === '' || it.case_size == null ? null : Number(it.case_size),
+            (data.purchase_unit || '').trim() || null, (data.consumption_unit || '').trim() || null,
+            data.conversion_qty === '' || data.conversion_qty == null ? null : Number(data.conversion_qty),
+          ]);
+          lastId.step(); const itemId = lastId.getAsObject().id; lastId.reset();
+          created.push({ id: itemId, name: it.name.trim() });
+          // Pool-tagged opening stock — TP rows share ONE purchase record.
+          const tpQ = Number(it.tp_qty) || 0;
+          const ntpQ = Number(it.ntp_qty) || 0;
+          if (tpQ > 0) {
+            insMove.run([itemId, tpQ, 'purchase',
+              `Opening stock (TP)${tpNo ? ` · TP ${tpNo}` : ''}`, data.created_by || null, 'manual_tp_in']);
+            updStock.run([tpQ, tpQ, itemId]);
+            if (tpNo) {
+              try {
+                if (!purchaseId) {
+                  const p = db.prepare(`INSERT INTO purchases (supplier_id, invoice_number, tp_number, invoice_date, status, notes, created_by)
+                    VALUES (NULL, '', ?, date('now','localtime'), 'confirmed', 'Batch brand add — Bar Stock', ?)`);
+                  p.run([tpNo, data.created_by || null]); p.free();
+                  lastId.step(); purchaseId = lastId.getAsObject().id; lastId.reset();
+                }
+                const pi = db.prepare(`INSERT INTO purchase_items (purchase_id, inventory_item_id, item_name, quantity, unit, rate, total_amount, tp_no)
+                  VALUES (?, ?, ?, ?, ?, 0, 0, ?)`);
+                pi.run([purchaseId, itemId, it.name.trim(), tpQ, 'btl', tpNo]); pi.free();
+              } catch (pe) { console.error('batch purchase record failed:', pe.message); }
+            }
+          }
+          if (ntpQ > 0) {
+            insMove.run([itemId, ntpQ, null, 'Opening stock (direct)', data.created_by || null, 'manual_ntp_in']);
+            updStock.run([ntpQ, ntpQ, itemId]);
+          }
+          if (tpQ > 0 || ntpQ > 0) seedOpeningPour(db, itemId, data.created_by);
+          // Sealed menu row for priced sizes — same naming as the single-add
+          // path (size stripped) so POS groups sizes under one brand.
+          const price = Number(it.sale_price) || 0;
+          if (insMenu && price > 0) {
+            const menuName = String(it.name).replace(/\(?\d+(?:\.\d+)?\s*ml\)?/gi, ' ').replace(/\s+/g, ' ').trim() || it.name.trim();
+            insMenu.run([menuCatId, menuName, price, itemId]);
+            lastId.step(); const menuId = lastId.getAsObject().id; lastId.reset();
+            const mrp = Number(it.mrp) || 0;
+            if (mrp > 0) insTier.run([menuId, mrp]);
+          }
+        }
+        db.run('COMMIT');
+      } catch (inner) {
+        db.run('ROLLBACK');
+        throw inner;
+      } finally {
+        insItem.free(); insMove.free(); updStock.free(); insTier.free(); lastId.free();
+        if (insMenu) insMenu.free();
+      }
+      saveDb();
+      return { success: true, created };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
   ipcMain.handle('inventory:update', (_, id, data) => {
     const db = getDb();
     try {

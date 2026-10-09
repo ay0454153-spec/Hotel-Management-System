@@ -112,6 +112,7 @@ contextBridge.exposeInMainWorld('api', {
   inventory: {
     getAll: (filter) => ipcRenderer.invoke('inventory:getAll', filter),
     add: (data) => ipcRenderer.invoke('inventory:add', data),
+    addBatch: (data) => ipcRenderer.invoke('inventory:addBatch', data),
     update: (id, data) => ipcRenderer.invoke('inventory:update', id, data),
     delete: (id) => ipcRenderer.invoke('inventory:delete', id),
     adjust: (data) => ipcRenderer.invoke('inventory:adjust', data),

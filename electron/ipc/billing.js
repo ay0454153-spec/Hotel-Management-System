@@ -354,22 +354,37 @@ function registerBillingHandlers() {
         COUNT(*) as bill_count,
         COALESCE(SUM(grand_total), 0) as total_amount,
         COALESCE(SUM(CASE WHEN khata_status = 'pending'
-          THEN grand_total ELSE 0 END), 0) as khata_amount,
-        COALESCE(SUM(CASE WHEN khata_status IS NULL
-          OR khata_status = 'collected'
-          THEN grand_total ELSE 0 END), 0) as cash_amount
+          THEN grand_total ELSE 0 END), 0) as khata_amount
       FROM bills
-      WHERE date(paid_at) = date('now', 'localtime') ${visClause(db, 'bills')}
+      WHERE date(paid_at) = date('now', 'localtime')
+        AND COALESCE(is_voided, 0) = 0 ${visClause(db, 'bills')}
     `);
     total.step();
     const totalResult = total.getAsObject();
     total.free();
 
+    // Cash actually in hand — payments ledger by method, not the bill-level
+    // method (splits misattribute; khata collects land on collection day;
+    // refund rows subtract). Voided bills excluded via the join.
+    const cash = db.prepare(`
+      SELECT COALESCE(SUM(
+        CASE WHEN p.status = 'refunded' THEN -p.amount ELSE p.amount END
+      ), 0) as cash_amount
+      FROM payments p
+      JOIN bills b ON p.bill_id = b.id
+      WHERE p.method = 'cash' AND p.status IN ('completed', 'refunded')
+        AND date(p.created_at) = date('now', 'localtime')
+        AND COALESCE(b.is_voided, 0) = 0 ${visClause(db, 'bills', 'b')}
+    `);
+    cash.step();
+    const cashResult = cash.getAsObject();
+    cash.free();
+
     return {
       bill_count: totalResult?.bill_count || 0,
       total_amount: totalResult?.total_amount || 0,
       khata_amount: totalResult?.khata_amount || 0,
-      cash_amount: totalResult?.cash_amount || 0,
+      cash_amount: cashResult?.cash_amount || 0,
     };
   });
 

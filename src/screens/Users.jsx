@@ -27,7 +27,7 @@ export function Users() {
   const [showPin, setShowPin] = useState(null)
   const [pwdForm, setPwdForm] = useState({ password: '', confirm: '' })
   const [pinForm, setPinForm] = useState({ pin: '', confirm: '' })
-  const [form, setForm] = useState({ name: '', email: '', password: '', role: 'cashier' })
+  const [form, setForm] = useState({ name: '', email: '', password: '', role: 'cashier', pin: '', pinConfirm: '' })
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -41,6 +41,8 @@ export function Users() {
     if (!form.name || !form.email) { toast.error(t('users.nameEmailRequired')); return }
     if (!editUser && !form.password) { toast.error(t('users.passwordRequired')); return }
     if (!editUser && form.password.length < 6) { toast.error(t('users.passwordMinLength')); return }
+    if (!editUser && form.pin !== form.pinConfirm) { toast.error(t('pin.pinsDoNotMatch')); return }
+    if (!editUser && form.pin && !/^\d{4}$/.test(form.pin)) { toast.error(t('pin.pinMustBe4Digits')); return }
 
     if (editUser) {
       const r = await window.api.users.update(editUser.id, form)
@@ -52,7 +54,7 @@ export function Users() {
       toast.success(t('users.userCreated'))
     }
     setShowAdd(false); setEditUser(null)
-    setForm({ name: '', email: '', password: '', role: 'cashier' }); load()
+    setForm({ name: '', email: '', password: '', role: 'cashier', pin: '', pinConfirm: '' }); load()
   }
 
   const handleToggle = async (user) => {
@@ -77,7 +79,7 @@ export function Users() {
     toast.success(t('pin.pinSetSuccessfully')); setShowPin(null); setPinForm({ pin: '', confirm: '' }); load()
   }
 
-  const openEdit = (user) => { setEditUser(user); setForm({ name: user.name, email: user.email, password: '', role: user.role }); setShowAdd(true) }
+  const openEdit = (user) => { setEditUser(user); setForm({ name: user.name, email: user.email, password: '', role: user.role, pin: '', pinConfirm: '' }); setShowAdd(true) }
 
   // Arrow-key nav — ↑/↓ move the highlighted card, Enter opens edit.
   // Works while typing in search (input onKeyDown) and after (window listener).
@@ -116,7 +118,7 @@ export function Users() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <TopBar title={t('users.title')} subtitle={t('users.subtitle')}
-        actions={<Button size="sm" icon={Plus} onClick={() => { setEditUser(null); setForm({ name:'',email:'',password:'',role:'cashier' }); setShowAdd(true) }}>{t('users.addUser')}</Button>}
+        actions={<Button size="sm" icon={Plus} onClick={() => { setEditUser(null); setForm({ name:'',email:'',password:'',role:'cashier',pin:'',pinConfirm:'' }); setShowAdd(true) }}>{t('users.addUser')}</Button>}
       />
       <div className="px-6 pt-4 bg-white border-b border-gray-200 pb-3">
         <div className="relative max-w-xs">
@@ -201,6 +203,10 @@ export function Users() {
           <Input label={`${t('users.fullName')} *`} placeholder={t('users.fullNamePlaceholder')} value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} />
           <Input label={`${t('users.email')} *`} type="email" placeholder={t('users.emailPlaceholder')} value={form.email} onChange={e=>setForm(f=>({...f,email:e.target.value}))} />
           {!editUser && <Input label={`${t('users.password')} *`} type="password" placeholder={t('users.min6Chars')} value={form.password} onChange={e=>setForm(f=>({...f,password:e.target.value}))} />}
+          {!editUser && <>
+            <Input label={`${t('pin.newPin')}`} type="password" inputMode="numeric" pattern="[0-9]*" maxLength={4} placeholder={t('login.pinPlaceholder')} value={form.pin} onChange={e=>setForm(f=>({...f,pin:e.target.value.replace(/\D/g,'')}))} />
+            <Input label={`${t('pin.confirmPin')}`} type="password" inputMode="numeric" pattern="[0-9]*" maxLength={4} placeholder={t('login.pinPlaceholder')} value={form.pinConfirm} onChange={e=>setForm(f=>({...f,pinConfirm:e.target.value.replace(/\D/g,'')}))} />
+          </>}
           <Select label={`${t('users.role')} *`} value={form.role} onChange={e=>setForm(f=>({...f,role:e.target.value}))}>
             {ROLES.map(r => <option key={r} value={r}>{r.charAt(0).toUpperCase()+r.slice(1)} — {ROLE_DESC[r]}</option>)}
           </Select>

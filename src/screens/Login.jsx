@@ -280,7 +280,7 @@ function SetupWizard({ onComplete, onSkip }) {
 // ─── Login Screen ─────────────────────────────────────────────────────
 export function Login({ isSetup, onSkipSetup }) {
   const navigate = useNavigate()
-  const { setUser } = useAuthStore()
+  const { setUser, saveSession } = useAuthStore()
   const { loadSettings } = useSettingsStore()
   const toast = useToast()
   const t = useT()
@@ -299,6 +299,8 @@ export function Login({ isSetup, onSkipSetup }) {
       if (!res.success) { toast.error(res.error); setLoading(false); return }
       setUser(res.user)
       await loadSettings()
+      const s = useSettingsStore.getState().settings
+      saveSession(res.user, s?.restaurant_name || 'HotelBarDost POS', parseInt(s?.session_timeout_hours || '24'))
       navigate('/dashboard')
     } catch (err) {
       toast.error(err.message)
@@ -309,6 +311,8 @@ export function Login({ isSetup, onSkipSetup }) {
   const handleSetupComplete = async (user) => {
     setUser(user)
     await loadSettings()
+    const s = useSettingsStore.getState().settings
+    saveSession(user, s?.restaurant_name || 'HotelBarDost POS', parseInt(s?.session_timeout_hours || '24'))
     navigate('/dashboard')
   }
 

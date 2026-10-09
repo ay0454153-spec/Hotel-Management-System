@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
 import {
   BarChart2, Grid3X3, UtensilsCrossed, Receipt, IndianRupee, Clock,
   Wine, Box, History, ShoppingCart, Users, BookOpen, ChefHat, FileText,
@@ -14,7 +14,7 @@ import {
   DailySalesPanel, ItemSalesPanel, PaymentSalesPanel, BillSalesPanel,
   TableSalesPanel, ShiftSalesPanel, LiquorMarginPanel, BrandSalesPanel,
   InventoryValuePanel, SupplierPurchasePanel, DiscountPanel, DirectPurchasesPanel,
-  ExpensesPanel, TransfersPanel,
+  ExpensesPanel, TransfersPanel, PurchaseRegisterPanel,
 } from '../components/reports/panels'
 import { CategorySalesPanel } from '../components/reports/CategorySalesPanel'
 import { EodPanel } from '../components/reports/EodPanel'
@@ -32,6 +32,7 @@ const PANELS = {
   margin: LiquorMarginPanel,
   brand: BrandSalesPanel,
   invval: InventoryValuePanel,
+  purchreg: PurchaseRegisterPanel,
   supplier: SupplierPurchasePanel,
   discount: DiscountPanel,
   expenses: ExpensesPanel,
@@ -64,7 +65,7 @@ const GROUPS = [
     { key: 'invval', icon: IndianRupee, label: 'Inventory Value', desc: 'Stock valuation + CSV export' },
   ]},
   { title: 'Purchase', items: [
-    { to: '/purchases', icon: ShoppingCart, label: 'Purchase Register', desc: 'All supplier invoices & TP' },
+    { key: 'purchreg', icon: ShoppingCart, label: 'Purchase Register', desc: 'All supplier invoices & TP bills' },
     { key: 'supplier', icon: Users, label: 'Supplier-wise Purchase', desc: 'Purchases grouped by supplier' },
     { to: '/purchases', icon: FileText, label: 'Purchase / TP Details', desc: 'Invoice & transport permit details' },
     { key: 'directpurchases', nonTp: true, icon: ShoppingCart, label: 'Direct Purchases (No TP)', desc: 'Excise-exempt stock added without a Transport Pass' },
@@ -177,6 +178,7 @@ function GlanceStrip({ data, currency }) {
 export function Reports() {
   const t = useT()
   const navigate = useNavigate()
+  const location = useLocation()
   const currency = useSettingsStore(s => s.currency())
   // Owner-only visibility mode — Direct Purchases tile/panel disappear.
   const hideNonTp = useSettingsStore(s => s.getSetting('hide_non_tp')) === 'true'
@@ -191,6 +193,13 @@ export function Reports() {
       .catch(() => {})
     return () => { live = false }
   }, [])
+
+  // Deep link — /reports with { report: '<panel key>' } opens that panel
+  // directly (TopBar/POS shift buttons land on End of Day this way).
+  useEffect(() => {
+    const key = location.state?.report
+    if (key && PANELS[key]) setActiveReport(key)
+  }, [location.state])
 
   return (
     <div className="flex flex-col h-full overflow-hidden">

@@ -17,8 +17,9 @@ function registerUsersHandlers() {
 
   ipcMain.handle('users:add', async (_, data) => {
     const db = getDb();
-    const { name, email, password, role } = data;
+    const { name, email, password, role, pin } = data;
     if (!name || !email || !password) return { success: false, error: 'Required fields missing' };
+    if (pin && !/^\d{4}$/.test(pin)) return { success: false, error: 'PIN must be exactly 4 digits' };
     const existingStmt = db.prepare('SELECT id FROM users WHERE email=?');
     existingStmt.bind([email]);
     const existing = existingStmt.getAsObject();
@@ -26,8 +27,8 @@ function registerUsersHandlers() {
     if (existing && existing.id) return { success: false, error: 'Email already exists' };
     try {
       const hash = bcrypt.hashSync(password, 10);
-      const stmt = db.prepare('INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)');
-      stmt.run([name, email, hash, role || 'cashier']);
+      const stmt = db.prepare('INSERT INTO users (name, email, password_hash, role, pin) VALUES (?, ?, ?, ?, ?)');
+      stmt.run([name, email, hash, role || 'cashier', pin || null]);
       const id = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       stmt.free();
       saveDb();
