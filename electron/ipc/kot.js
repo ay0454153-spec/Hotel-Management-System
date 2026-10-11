@@ -11,15 +11,20 @@ function registerKotHandlers() {
     const db = getDb();
     const { order_id, table_id, items } = data;
     try {
-      // Validate foreign keys
+      // Validate foreign keys + order liveness — a send on a billed/cancelled
+      // order can't claim its pour (billing already ran or is dead), leaving
+      // stock out with no sale to attach to. Refuse the ticket outright.
       if (order_id) {
-        const orderStmt = db.prepare('SELECT id FROM orders WHERE id=?');
+        const orderStmt = db.prepare('SELECT id, status FROM orders WHERE id=?');
         orderStmt.bind([order_id]);
         orderStmt.step();
         const order = orderStmt.getAsObject();
         orderStmt.free();
         if (!order || !order.id) {
           return { success: false, error: 'Invalid order ID' };
+        }
+        if (!['open', 'held', 'kot_sent', 'bar_sent'].includes(order.status)) {
+          return { success: false, error: `Order is ${order.status} — start a new bill to send more items` };
         }
       }
 
@@ -178,9 +183,8 @@ function registerKotHandlers() {
         const itemsStmt = db.prepare("UPDATE kot_items SET status='done' WHERE kot_id=?");
         itemsStmt.run([id]);
         itemsStmt.free();
-        // Phase 6: KOT is operational only. Stock consumption happens exclusively
-        // at billing:generateBill via StockConsumptionService -> StockService.consumeFromCounter.
-        // The V1 auto-deduct block (current_stock -= qty + 'out'/'kot' movement) was removed.
+        // Status is operational only — stock already consumed at kot:create
+        // via consumeForTicket; billing claims those movements later.
       }
       saveDb();
       return { success: true };

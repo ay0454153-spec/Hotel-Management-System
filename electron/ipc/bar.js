@@ -3,22 +3,28 @@ const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { printTicket, resolveTableLabel } = require('../utils/ticketPrint');
 const { liveTableLabelSql } = require('../utils/tableLabel');
-const { visCond } = require('../utils/ledger');
+const { visCond, hasLedger } = require('../utils/ledger');
+const { consumeForTicket } = require('../utils/pourConsume');
 
 function registerBarHandlers() {
   ipcMain.handle('bar:create', async (_, data) => {
     const db = getDb();
     const { order_id, table_id, bartender_id, items } = data;
     try {
-      // Validate foreign keys
+      // Validate foreign keys + order liveness — a send on a billed/cancelled
+      // order can't claim its pour (billing already ran or is dead), leaving
+      // stock out with no sale to attach to. Refuse the ticket outright.
       if (order_id) {
-        const orderStmt = db.prepare('SELECT id FROM orders WHERE id=?');
+        const orderStmt = db.prepare('SELECT id, status FROM orders WHERE id=?');
         orderStmt.bind([order_id]);
         orderStmt.step();
         const order = orderStmt.getAsObject();
         orderStmt.free();
         if (!order || !order.id) {
           return { success: false, error: 'Invalid order ID' };
+        }
+        if (!['open', 'held', 'kot_sent', 'bar_sent'].includes(order.status)) {
+          return { success: false, error: `Order is ${order.status} — start a new bill to send more items` };
         }
       }
 
@@ -178,10 +184,8 @@ function registerBarHandlers() {
       stmt.run([status, id]);
       stmt.free();
 
-      // Phase 6: Bar orders are operational only. Liquor peg consumption happens
-      // exclusively at billing:generateBill via StockConsumptionService ->
-      // StockService.consumeFromCounter. The V1 auto-deduct block (counter_stock/
-      // current_stock -= pegs*bottle + 'out'/'bar_order' movement) was removed.
+      // Ticket status is operational only — the pour already consumed stock
+      // at bar:create via consumeForTicket; billing claims those movements.
       saveDb();
       return {
         success: true,

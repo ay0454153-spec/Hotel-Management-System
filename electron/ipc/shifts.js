@@ -299,7 +299,7 @@ function registerShiftHandlers() {
     let carriedOrders = [];
     try {
       const cStmt = db.prepare(`
-        SELECT o.id, o.table_id, o.status, o.created_at, o.opened_shift_id,
+        SELECT o.id, o.table_id, o.status, o.order_type, o.created_at, o.opened_shift_id,
                COALESCE(t.table_number, o.order_type) AS table_label,
                (SELECT COUNT(*) FROM order_items oi WHERE oi.order_id = o.id) AS item_count,
                (SELECT COALESCE(SUM(oi.quantity * oi.unit_price), 0) FROM order_items oi WHERE oi.order_id = o.id) AS total
