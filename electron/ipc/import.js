@@ -386,6 +386,12 @@ function registerImportHandlers() {
         for (const it of payload.items || []) {
           if (it.skip) continue;
           let menuId = it.menu_item_id || it.menu_match?.id || null;
+          // Same-name reuse — re-importing a recipe against an existing item
+          // must not mint a NULL-cat ₹0 duplicate.
+          if (!menuId && it.name) {
+            const twin = oneRow(db, 'SELECT id FROM menu_items WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) LIMIT 1', [it.name]);
+            if (twin) menuId = twin.id;
+          }
           if (!menuId && it.create_menu_item !== false) {
             db.run(
               `INSERT INTO menu_items (name, price, category_id, is_available, external_id, import_source)

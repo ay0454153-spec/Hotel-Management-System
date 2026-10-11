@@ -61,6 +61,9 @@ export function TableGrid({
     // Elapsed: prefer the real order timestamp; fall back to local-cart start.
     const elapsedIso = table.order_created_at || tableCartStartTime(table.id) || null
     const showElapsed = (localStatus === 'occupied' || derivedStatus === 'billing') && elapsedIso
+    // >12h on an open order = forgotten — this is how tables 'stay green'.
+    const ageMs = elapsedIso ? Date.now() - parseISO(elapsedIso).getTime() : 0
+    const isStale = showElapsed && ageMs > 12 * 3600 * 1000
     return (
       <div
         key={table.id}
@@ -109,10 +112,11 @@ export function TableGrid({
           {showElapsed && (
             <div style={{
               fontSize: '10px',
-              color: localStatus === 'available' ? '#6b7280' : 'rgba(255,255,255,0.85)',
+              fontWeight: isStale ? 800 : 400,
+              color: isStale ? '#fde047' : (localStatus === 'available' ? '#6b7280' : 'rgba(255,255,255,0.85)'),
               marginTop: '1px',
             }}>
-              {formatDistanceToNow(parseISO(elapsedIso), { addSuffix: true })}
+              {isStale ? '⚠ ' : ''}{formatDistanceToNow(parseISO(elapsedIso), { addSuffix: true })}
             </div>
           )}
           {/* Status text badge — status is never color-only */}
@@ -186,6 +190,8 @@ export function TableGrid({
       available: '#9ca3af', occupied: '#059669', billing: '#dc2626',
       reserved: '#2563eb', inactive: '#d1d5db',
     }[localStatus] || '#9ca3af'
+    const rowAgeMs = table.order_created_at ? Date.now() - parseISO(table.order_created_at).getTime() : 0
+    const rowStale = rowAgeMs > 12 * 3600 * 1000
     return (
       <div
         key={table.id}
@@ -201,6 +207,9 @@ export function TableGrid({
           <span className="text-[10px] text-gray-500 uppercase">{localStatus}</span>
           {derivedStatus === 'billing' && (
             <span className="text-[9px] font-extrabold text-red-700 bg-red-100 border border-red-300 rounded px-1">BILL</span>
+          )}
+          {rowStale && (
+            <span className="text-[9px] font-extrabold text-amber-800 bg-amber-100 border border-amber-300 rounded px-1" title="Order open over 12h — forgotten order?">⚠ STALE</span>
           )}
           {Number(table.active_order_count) > 1 && (
             <span className="text-[9px] font-extrabold text-white bg-violet-600 rounded px-1">×{table.active_order_count}</span>

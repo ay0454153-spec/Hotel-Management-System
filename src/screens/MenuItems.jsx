@@ -68,6 +68,9 @@ export function MenuItems() {
   const [activeCat, setActiveCat] = useState('all')
   const [search, setSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState('all')
+  const [availFilter, setAvailFilter] = useState('all') // all | live | dead
+  const [dupesOnly, setDupesOnly] = useState(false)
+  const [noPriceOnly, setNoPriceOnly] = useState(false)
   const [loading, setLoading] = useState(true)
   const [showAdd, setShowAdd] = useState(false)
   const [editItem, setEditItem] = useState(null)
@@ -207,8 +210,22 @@ export function MenuItems() {
   // Orphan = bar item that deducts nothing — no bottle linked.
   const isOrphan = (i) => isBarItem(i) && !i.inventory_item_id
 
+  // Normalized-name duplicate map — same name ignoring case/punctuation
+  // counts as a double entry even across categories ('Royal Stag (90 Ml)'
+  // vs 'Royal Stag 90ml').
+  const dupKeys = useMemo(() => {
+    const norm = n => (n || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+    const counts = new Map()
+    items.forEach(i => { const k = norm(i.name); if (k) counts.set(k, (counts.get(k) || 0) + 1) })
+    return new Set([...counts.entries()].filter(([, c]) => c > 1).map(([k]) => k))
+  }, [items])
+  const normName = n => (n || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+
   const filtered = items.filter(i =>
     (typeFilter === 'all' || (typeFilter === 'bar' ? isBarItem(i) : !isBarItem(i))) &&
+    (availFilter === 'all' || (availFilter === 'live' ? !!i.is_available : !i.is_available)) &&
+    (!dupesOnly || dupKeys.has(normName(i.name))) &&
+    (!noPriceOnly || !i.price || Number(i.price) <= 0) &&
     (!search || i.name.toLowerCase().includes(search.toLowerCase()) || (i.short_code || '').toLowerCase().includes(search.toLowerCase()))
   )
 
@@ -242,7 +259,7 @@ export function MenuItems() {
   // Enter opens edit. Works both while typing in search (input onKeyDown)
   // and after focus leaves it (window listener). Modals block both.
   const [highlightedIdx, setHighlightedIdx] = useState(-1)
-  useEffect(() => { setHighlightedIdx(-1) }, [search, typeFilter, activeCat])
+  useEffect(() => { setHighlightedIdx(-1) }, [search, typeFilter, activeCat, availFilter, dupesOnly, noPriceOnly])
   const navItems = useMemo(() => displayRows.filter(r => r.item).map(r => r.item), [displayRows])
   const navIdxById = useMemo(() => {
     const m = new Map()
@@ -518,6 +535,28 @@ export function MenuItems() {
                   {l}
                 </button>
               ))}
+            </div>
+            {/* Availability tri-state — POS only shows 'live'; dead rows hide
+                behind this chip so the client can see/clean them. */}
+            <div className="flex items-center gap-1">
+              {[['all', 'All'], ['live', '✅ Live'], ['dead', '🚫 Hidden']].map(([k, l]) => (
+                <button key={k} onClick={() => setAvailFilter(k)}
+                  className={`px-2.5 py-1.5 text-xs font-bold rounded-lg border transition-colors ${availFilter === k ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-gray-500 border-gray-200 hover:border-gray-300'}`}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            {/* Data-quality chips — normalized-name double entries and rows
+                that would sit sellable at ₹0 on the POS grid. */}
+            <div className="flex items-center gap-1">
+              <button onClick={() => setDupesOnly(v => !v)}
+                className={`px-2.5 py-1.5 text-xs font-bold rounded-lg border transition-colors ${dupesOnly ? 'bg-red-600 text-white border-red-600' : 'bg-white text-gray-500 border-gray-200 hover:border-gray-300'}`}>
+                👯 Duplicates
+              </button>
+              <button onClick={() => setNoPriceOnly(v => !v)}
+                className={`px-2.5 py-1.5 text-xs font-bold rounded-lg border transition-colors ${noPriceOnly ? 'bg-red-600 text-white border-red-600' : 'bg-white text-gray-500 border-gray-200 hover:border-gray-300'}`}>
+                ₹0 No price
+              </button>
             </div>
             <div className="text-xs text-gray-500 ml-auto">
               {filtered.length} {filtered.length !== 1 ? t('menu.items') : t('menu.item')}

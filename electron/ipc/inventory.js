@@ -239,10 +239,18 @@ function registerInventoryHandlers() {
           const price = Number(it.sale_price) || 0;
           if (insMenu && price > 0) {
             const menuName = String(it.name).replace(/\(?\d+(?:\.\d+)?\s*ml\)?/gi, ' ').replace(/\s+/g, ' ').trim() || it.name.trim();
-            insMenu.run([menuCatId, menuName, price, itemId]);
-            lastId.step(); const menuId = lastId.getAsObject().id; lastId.reset();
-            const mrp = Number(it.mrp) || 0;
-            if (mrp > 0) insTier.run([menuId, mrp]);
+            // Reuse-check — a batch re-run or a size variant must not mint a
+            // second sealed row for the same name+category.
+            const dup = db.prepare('SELECT id FROM menu_items WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND category_id = ? LIMIT 1');
+            dup.bind([menuName, menuCatId]);
+            const dupHit = dup.step();
+            dup.free();
+            if (!dupHit) {
+              insMenu.run([menuCatId, menuName, price, itemId]);
+              lastId.step(); const menuId = lastId.getAsObject().id; lastId.reset();
+              const mrp = Number(it.mrp) || 0;
+              if (mrp > 0) insTier.run([menuId, mrp]);
+            }
           }
         }
         db.run('COMMIT');

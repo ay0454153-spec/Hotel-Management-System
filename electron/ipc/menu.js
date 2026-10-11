@@ -67,6 +67,13 @@ function registerMenuHandlers() {
   ipcMain.handle('menu:deleteCategory', (_, id) => {
     const db = getDb();
     try {
+      // A deleted category orphans its items — NULL-category rows render in
+      // 'All' only and vanish from every rail group. Block instead.
+      const cnt = db.prepare('SELECT COUNT(*) n FROM menu_items WHERE category_id=?');
+      cnt.bind([id]);
+      const n = cnt.step() ? (cnt.getAsObject().n || 0) : 0;
+      cnt.free();
+      if (n > 0) return { success: false, error: `Category still has ${n} item(s) — move or delete them first` };
       const stmt = db.prepare('DELETE FROM categories WHERE id=?');
       stmt.run([id]);
       stmt.free();
@@ -149,6 +156,26 @@ function registerMenuHandlers() {
         if (linkErr) return { success: false, error: linkErr };
       }
 
+      // Duplicate guards — same name in the same category is a true double
+      // entry; shared short_code/barcode makes scans ambiguous. Both block.
+      const dupName = db.prepare(
+        `SELECT id FROM menu_items WHERE LOWER(TRIM(name)) = LOWER(TRIM(?))
+         AND (category_id = ? OR (category_id IS NULL AND ? IS NULL)) LIMIT 1`
+      );
+      dupName.bind([name || '', category_id, category_id]);
+      if (dupName.step()) { dupName.free(); return { success: false, error: `A "${name}" already exists in this category` }; }
+      dupName.free();
+      const codeDup = (col, val) => {
+        if (!val || !String(val).trim()) return false;
+        const s = db.prepare(`SELECT id FROM menu_items WHERE ${col} = ? LIMIT 1`);
+        s.bind([String(val).trim()]);
+        const hit = s.step();
+        s.free();
+        return hit;
+      };
+      if (codeDup('short_code', short_code)) return { success: false, error: `Short code "${short_code}" is already used` };
+      if (codeDup('barcode', barcode)) return { success: false, error: `Barcode "${barcode}" is already used` };
+
       const stmt = db.prepare(
         'INSERT INTO menu_items (category_id, name, description, price, is_available, inventory_item_id, peg_size_ml, barcode, short_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
       );
@@ -182,6 +209,26 @@ function registerMenuHandlers() {
         const linkErr = menuLinkError(inv, data.peg_size_ml);
         if (linkErr) return { success: false, error: linkErr };
       }
+      // Same duplicate guards as addItem — self is excluded so an edit that
+      // keeps its own name/code doesn't trip them.
+      const dupName = db.prepare(
+        `SELECT id FROM menu_items WHERE LOWER(TRIM(name)) = LOWER(TRIM(?))
+         AND (category_id = ? OR (category_id IS NULL AND ? IS NULL)) AND id != ? LIMIT 1`
+      );
+      dupName.bind([data.name || '', data.category_id, data.category_id, id]);
+      if (dupName.step()) { dupName.free(); return { success: false, error: `A "${data.name}" already exists in this category` }; }
+      dupName.free();
+      const codeDup = (col, val) => {
+        if (!val || !String(val).trim()) return false;
+        const s = db.prepare(`SELECT id FROM menu_items WHERE ${col} = ? AND id != ? LIMIT 1`);
+        s.bind([String(val).trim(), id]);
+        const hit = s.step();
+        s.free();
+        return hit;
+      };
+      if (codeDup('short_code', data.short_code)) return { success: false, error: `Short code "${data.short_code}" is already used` };
+      if (codeDup('barcode', data.barcode)) return { success: false, error: `Barcode "${data.barcode}" is already used` };
+
       const stmt = db.prepare(
         'UPDATE menu_items SET category_id=?, name=?, description=?, price=?, is_available=?, inventory_item_id=?, peg_size_ml=?, barcode=?, short_code=? WHERE id=?'
       );
@@ -302,6 +349,11 @@ function registerMenuHandlers() {
   ipcMain.handle('menu:deleteItem', (_, id) => {
     const db = getDb();
     try {
+      // Tier prices are keyed by menu_item_id — drop them with the item so
+      // getAllTiers doesn't keep dead rows on a recycled id.
+      const tierStmt = db.prepare('DELETE FROM menu_item_prices WHERE menu_item_id=?');
+      tierStmt.run([id]);
+      tierStmt.free();
       const stmt = db.prepare('DELETE FROM menu_items WHERE id=?');
       stmt.run([id]);
       stmt.free();
@@ -314,10 +366,10 @@ function registerMenuHandlers() {
     const db = getDb();
     const stmt = db.prepare('SELECT is_available FROM menu_items WHERE id=?');
     stmt.bind([id]);
-    stmt.step();
+    const found = stmt.step();
     const item = stmt.getAsObject();
     stmt.free();
-    if (!item || !item.is_available === undefined) return { success: false, error: 'Not found' };
+    if (!found || !item) return { success: false, error: 'Not found' };
     const stmt2 = db.prepare('UPDATE menu_items SET is_available=? WHERE id=?');
     stmt2.run([item.is_available ? 0 : 1, id]);
     stmt2.free();

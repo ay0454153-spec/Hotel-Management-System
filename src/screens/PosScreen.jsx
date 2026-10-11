@@ -1607,6 +1607,18 @@ export function PosScreen() {
       return
     }
     const sibling = bottle?.items?.[0] || group.items[0]
+    // Don't mint a twin — a peg row with this name+size in this category may
+    // already exist (addItem would now reject it anyway).
+    const wanted = `${group.label} ${ml}ml`
+    const existing = allMenuItems.find(i =>
+      i.peg_size_ml === ml &&
+      i.category_id === (sibling?.category_id ?? null) &&
+      i.name?.trim().toLowerCase() === wanted.toLowerCase())
+    if (existing) {
+      toast.info(`${wanted} already exists`)
+      setAddPegModal(null)
+      return
+    }
     const r = await window.api.menu.addItem({
       category_id: sibling?.category_id ?? null,
       name: `${group.label} ${ml}ml`,

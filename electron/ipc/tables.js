@@ -171,6 +171,8 @@ function registerTablesHandlers() {
   ipcMain.handle('tables:setStatus', (_, id, status) => {
     const db = getDb();
     try {
+      const VALID = ['available', 'occupied', 'billing', 'reserved', 'inactive'];
+      if (!VALID.includes(status)) return { success: false, error: `Invalid status '${status}'` };
       const stmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
       stmt.run([status, id]);
       stmt.free();

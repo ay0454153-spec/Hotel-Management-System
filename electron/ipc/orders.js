@@ -96,9 +96,10 @@ function registerOrdersHandlers() {
       }
       itemStmt.free();
 
-      // Update table status
+      // Update table status — never downgrade 'billing': an extra order on a
+      // billed table must not flip the tile back to occupied-green.
       if (table_id) {
-        const tableStmt = db.prepare("UPDATE tables SET status='occupied' WHERE id=?");
+        const tableStmt = db.prepare("UPDATE tables SET status = CASE WHEN status='billing' THEN 'billing' ELSE 'occupied' END WHERE id=?");
         tableStmt.run([table_id]);
         tableStmt.free();
       }
