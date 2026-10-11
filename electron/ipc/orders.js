@@ -309,12 +309,26 @@ function registerOrdersHandlers() {
   ipcMain.handle('orders:cancel', (_, orderId) => {
     const db = getDb();
     try {
-      const orderStmt = db.prepare('SELECT id, table_id FROM orders WHERE id=?');
+      const orderStmt = db.prepare('SELECT id, table_id, status FROM orders WHERE id=?');
       orderStmt.bind([orderId]);
       orderStmt.step();
       const order = orderStmt.getAsObject();
       orderStmt.free();
       if (!order || !order.id) return { success: false, error: 'Order not found' };
+
+      // Never order-cancel a billed order — the order would exit every
+      // active-order join (table turns 'available'/green) while its unpaid,
+      // non-voided bill stays on record. Void via billing:cancelBill first.
+      if (order.status === 'billed') {
+        return { success: false, error: 'Order has a live bill — void the bill first' };
+      }
+      const liveBillStmt = db.prepare('SELECT id FROM bills WHERE order_id=? AND COALESCE(is_voided,0)=0 LIMIT 1');
+      liveBillStmt.bind([orderId]);
+      const hasLiveBill = liveBillStmt.step();
+      liveBillStmt.free();
+      if (hasLiveBill) {
+        return { success: false, error: 'Order has a live bill — void the bill first' };
+      }
       const updateStmt = db.prepare("UPDATE orders SET status='cancelled', updated_at=datetime('now','localtime') WHERE id=?");
       updateStmt.run([orderId]);
       updateStmt.free();
