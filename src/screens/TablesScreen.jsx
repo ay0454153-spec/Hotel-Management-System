@@ -309,7 +309,7 @@ export function TablesScreen() {
     setResettingTable(false)
     setConfirmResetTable(null)
     if (r.success) {
-      toast.success(`Table reset. ${r.cancelledOrders} order(s) cancelled.`)
+      toast.success(`Table reset. ${r.cancelledOrders} order(s) cancelled.${r.carried ? ' That tab was carried over from a previous shift.' : ''}`)
       const removed = deleteTableCarts(confirmResetTable.id)
       updateActiveCartTables(prev => {
         const next = new Set(prev)
@@ -1352,7 +1352,9 @@ export function TablesScreen() {
         onClose={() => setConfirmResetTable(null)}
         onConfirm={handleResetTable}
         title={`Force Reset ${confirmResetTable?.table_number}?`}
-        message="This will cancel all active orders for this table."
+        message={confirmResetTable?.order_created_at && String(confirmResetTable.order_created_at).slice(0, 10) < new Date().toLocaleDateString('en-CA')
+          ? "This will cancel all active orders — including a tab carried over from a previous day. Its items and poured stock will be released, not billed."
+          : "This will cancel all active orders for this table."}
         confirmLabel="Force Reset"
         confirmVariant="danger"
         loading={resettingTable}

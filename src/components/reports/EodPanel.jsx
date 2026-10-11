@@ -177,6 +177,9 @@ export function EodPanel({ onBack }) {
   const attnKhata = eodData?.paymentBreakdown?.find(p => p.payment_method === 'khata_pending')
   const attnKhataCount = attnKhata?.count || 0
   const attnKhataTotal = Number(attnKhata?.total || 0)
+  // Orders opened under a previous shift — the "carried in" morning handover.
+  const attnCarriedIn = Number(shiftStats?.carried_in_count || 0)
+  const attnCarriedTotal = Number(shiftStats?.carried_in_total || 0)
   const attnClear = attnOpenOrders === 0 && attnKhataCount === 0
 
   const resetSettle = () => {
@@ -635,6 +638,8 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                     {attnOpenOrders > 0 && `${attnOpenOrders} order${attnOpenOrders !== 1 ? 's' : ''} still unsettled`}
                     {attnOpenOrders > 0 && attnKhataCount > 0 && ' · '}
                     {attnKhataCount > 0 && `${attnKhataCount} khata bill${attnKhataCount !== 1 ? 's' : ''} ${fmtC(attnKhataTotal, currency)} pending`}
+                    {(attnOpenOrders > 0 || attnKhataCount > 0) && attnCarriedIn > 0 && ' · '}
+                    {attnCarriedIn > 0 && `${attnCarriedIn} tab${attnCarriedIn !== 1 ? 's' : ''} ${fmtC(attnCarriedTotal, currency)} carried in`}
                   </span>
                 </>
               )}
