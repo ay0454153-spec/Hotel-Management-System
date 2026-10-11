@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Plus, Pencil, Check, EyeOff } from 'lucide-react'
 import { Modal } from '../Modal'
+import { useToast } from '../Toast'
 import { fmtPrice, getVariationStockLeft } from './posUtils'
 import { useAuthStore } from '../../store/authStore'
 
@@ -15,6 +16,7 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
   // Menu structure edits (peg ml, bottle links, add peg) are manager+
   // territory — counter staff get view + price-override only.
   const canEdit = ['owner', 'manager', 'admin'].includes(user?.role)
+  const toast = useToast()
   const [editMode, setEditMode] = useState(false)
   const [drafts, setDrafts] = useState({})       // itemId -> { ml, price }
   const [addDrafts, setAddDrafts] = useState({}) // bottleId -> { ml, price }
@@ -150,15 +152,23 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
     const price = parseFloat(d.price)
     if (!Number.isFinite(ml) || ml <= 0 || !Number.isFinite(price) || price <= 0) return
     const sibling = b.items[0] || extraItems.find(e => e.inventory_item_id === b.id)
+    // Fresh bottle sections (edit mode, items: []) have no sibling —
+    // the peg still belongs to THIS brand, so any brand row's category
+    // is the right one. ?? null keeps undefined out of sql.js binds.
+    const categoryId = sibling?.category_id
+      ?? variationModal?.items?.[0]?.category_id
+      ?? variationModal?.bottles?.flatMap(x => x.items)[0]?.category_id
+      ?? null
+    if (categoryId == null) { toast.error('No category to attach this peg to'); return }
     const name = `${variationModal.brandName} ${ml}ml`
     const r = await window.api.menu.addItem({
-      category_id: sibling?.category_id, name, price, is_available: 1,
+      category_id: categoryId, name, price, is_available: 1,
       inventory_item_id: b.id, peg_size_ml: ml,
     })
     if (r?.success) {
       setExtraItems(prev => [...prev, {
         id: r.id, name, price, peg_size_ml: ml, inventory_item_id: b.id,
-        category_id: sibling?.category_id, is_available: 1,
+        category_id: categoryId, is_available: 1,
         bottle_name: b.name, bottle_size_ml: b.sizeMl, counter_stock: b.stock,
       }])
       setAddDrafts(prev => ({ ...prev, [b.id]: { ml: '', price: '' } }))

@@ -134,12 +134,14 @@ function registerMenuHandlers() {
         }
       }
 
+      let invMrp = null;
       if (inventory_item_id) {
-        const invStmt = db.prepare(`SELECT id${invSubBrandCols(db)} FROM inventory_items WHERE id=?`);
+        const invStmt = db.prepare(`SELECT id, mrp${invSubBrandCols(db)} FROM inventory_items WHERE id=?`);
         invStmt.bind([inventory_item_id]);
         invStmt.step();
         const inv = invStmt.getAsObject();
         invStmt.free();
+        invMrp = inv?.mrp;
         if (!inv || !inv.id) {
           return { success: false, error: 'Invalid inventory item ID' };
         }
@@ -153,6 +155,15 @@ function registerMenuHandlers() {
       stmt.run([category_id, name, description || '', price, is_available !== false ? 1 : 0, inventory_item_id || null, peg_size_ml || null, barcode || null, short_code || null]);
       const id = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       stmt.free();
+      // Sealed-bottle rows inherit the SKU's MRP as their 'mrp' tier so
+      // wholesale buyers price off it immediately. Pegs are excluded — a
+      // pour has no bottle MRP. Explicit tiers always override this mirror.
+      if (inventory_item_id && !peg_size_ml && invMrp > 0) {
+        db.run(
+          'INSERT INTO menu_item_prices (menu_item_id, tier, price) VALUES (?,?,?) ON CONFLICT(menu_item_id,tier) DO NOTHING',
+          [id, 'mrp', Number(invMrp)]
+        );
+      }
       saveDb();
       return { success: true, id };
     } catch (e) { return { success: false, error: e.message }; }
@@ -249,6 +260,27 @@ function registerMenuHandlers() {
       (out[r.menu_item_id] ||= {})[r.tier] = r.price;
     }
     stmt.free();
+    // Fallback: sealed liquor rows (no peg, linked SKU) without an explicit
+    // 'mrp' tier adopt the SKU's mrp — covers items created before addItem
+    // started writing the tier. Explicit tiers win.
+    try {
+      const fb = db.prepare(`
+        SELECT mi.id as mid, ii.mrp as m
+        FROM menu_items mi
+        JOIN inventory_items ii ON mi.inventory_item_id = ii.id
+        WHERE mi.peg_size_ml IS NULL AND ii.is_liquor = 1
+          AND ii.mrp IS NOT NULL AND ii.mrp > 0
+          AND NOT EXISTS (
+            SELECT 1 FROM menu_item_prices mp
+            WHERE mp.menu_item_id = mi.id AND mp.tier = 'mrp'
+          )
+      `);
+      while (fb.step()) {
+        const r = fb.getAsObject();
+        (out[r.mid] ||= {}).mrp = r.m;
+      }
+      fb.free();
+    } catch (e) { /* is_liquor/mrp columns absent on older schemas */ }
     return out;
   });
 

@@ -1587,11 +1587,11 @@ export function PosScreen() {
     }
     const sibling = bottle?.items?.[0] || group.items[0]
     const r = await window.api.menu.addItem({
-      category_id: sibling?.category_id,
+      category_id: sibling?.category_id ?? null,
       name: `${group.label} ${ml}ml`,
       price,
       is_available: 1,
-      inventory_item_id: bottle?.id ?? sibling?.inventory_item_id,
+      inventory_item_id: bottle?.id ?? sibling?.inventory_item_id ?? null,
       peg_size_ml: ml,
     })
     if (!r?.success) { toast.error(r?.error || 'Failed to add peg'); return }
@@ -1739,11 +1739,16 @@ export function PosScreen() {
         quantity: item.quantity,
         unit_price: item.unit_price,
         is_liquor: menuItem?.is_liquor === 1 || menuItem?.is_liquor === true,
-        category_id: menuItem?.category_id || null,
-        inventory_item_id: menuItem?.inventory_item_id,
-        peg_size_ml: menuItem?.peg_size_ml,
+        category_id: menuItem?.category_id ?? null,
+        inventory_item_id: menuItem?.inventory_item_id ?? null,
+        peg_size_ml: menuItem?.peg_size_ml ?? null,
       }
     })
+
+    if (itemsWithInventory.length === 0) {
+      toast.error(t('pos.noItems'))
+      return
+    }
 
     const billRes = await window.api.billing.generateBill({
       order_id: currentOrderId,
@@ -2226,8 +2231,8 @@ export function PosScreen() {
         quantity: item.quantity,
         unit_price: item.unit_price,
         is_liquor: menuItem?.is_liquor === 1 || menuItem?.is_liquor === true,
-        inventory_item_id: menuItem?.inventory_item_id,
-        peg_size_ml: menuItem?.peg_size_ml,
+        inventory_item_id: menuItem?.inventory_item_id ?? null,
+        peg_size_ml: menuItem?.peg_size_ml ?? null,
       }
     })
 
