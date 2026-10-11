@@ -993,8 +993,13 @@ export function PosScreen() {
     }
   }, [localCart, cartKey])
 
+  // Post-bill edits DO persist — replaceItems preserves 'billed' status
+  // (orders.js), so order_items always mirror the live cart and every
+  // billed-context reload (bill.items reads) sees the real items. Only the
+  // empty-cart auto-cancel stays gated: clearing a cart must never cancel
+  // an order that already has a bill.
   useEffect(() => {
-    if ((!selectedTable && !quickBill) || hydratingOrderRef.current || generatedBillId) {
+    if ((!selectedTable && !quickBill) || hydratingOrderRef.current) {
       return
     }
 
@@ -1010,7 +1015,7 @@ export function PosScreen() {
       }))
 
       if (localCart.length === 0) {
-        if (currentOrderId) {
+        if (currentOrderId && !generatedBillId) {
           const cancelRes = await window.api.orders.cancel(currentOrderId)
           if (cancelRes?.success) {
             setCurrentOrderId(null)
@@ -2226,8 +2231,32 @@ export function PosScreen() {
 
     billedToastShownRef.current.delete(generatedBillId)
     billIdemKeyRef.current = null // voided — the next bill is a new attempt
+
+    // Re-anchor IMMEDIATELY: create the replacement order with the live cart
+    // before clearing generatedBillId/currentOrderId. Without this the 150ms
+    // debounced sync races a fast Generate click — _findOrCreateOrder mints a
+    // second open order while the sync's create lands a third.
+    const oldKey = selectedTable ? orderCartKey(selectedTable.id, currentOrderId) : quickBill
+    const items = localCart.map(item => ({
+      menu_item_id: item.menu_item_id,
+      name: item.item_name,
+      quantity: item.quantity,
+      unit_price: item.unit_price,
+    }))
+    const createRes = items.length ? await window.api.orders.create({
+      table_id: selectedTable?.id || null,
+      user_id: user?.id,
+      items,
+      order_type: quickBill || 'dine_in',
+      customer_name: customerForm.customer_name || null,
+      customer_phone: customerForm.customer_phone || null,
+      delivery_address: customerForm.delivery_address || null,
+    }) : null
+    if (createRes?.success && selectedTable) {
+      rekeyCart(oldKey, orderCartKey(selectedTable.id, createRes.orderId))
+    }
+    setCurrentOrderId(createRes?.orderId || null)
     setGeneratedBillId(null)
-    setCurrentOrderId(null)
     await loadTables()
     toast.success('Previous bill voided. You can generate a new bill now.')
   }

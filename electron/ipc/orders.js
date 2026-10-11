@@ -223,7 +223,9 @@ function registerOrdersHandlers() {
 
       const updateStmt = db.prepare(`
         UPDATE orders
-        SET status = CASE WHEN status = 'held' THEN 'held' ELSE 'open' END,
+        SET status = CASE
+              WHEN status IN ('held','billed','cancelled','paid','completed','settled','closed') THEN status
+              ELSE 'open' END,
             updated_at = datetime('now','localtime')
         WHERE id = ?
       `);
@@ -231,7 +233,11 @@ function registerOrdersHandlers() {
       updateStmt.free();
 
       if (order.table_id) {
-        const tableStatus = items.length > 0 ? 'occupied' : 'available';
+        // A billed order keeps the table on 'billing' — post-bill cart edits
+        // must not downgrade the table back to 'occupied'.
+        const tableStatus = order.status === 'billed'
+          ? 'billing'
+          : items.length > 0 ? 'occupied' : 'available';
         const tableStmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
         tableStmt.run([tableStatus, order.table_id]);
         tableStmt.free();
