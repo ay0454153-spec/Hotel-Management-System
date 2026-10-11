@@ -13,6 +13,7 @@ export function PaymentSuccessModal({ completedBill, onClose, onPrint, onSharePd
       onClose={onClose}
       title="Bill Complete"
       size="sm"
+      onEnter={onClose}
     >
       <div className="space-y-3 py-2">
         <div className="text-center">

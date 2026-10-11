@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { Button, TileButton } from '../shared/Button'
 import { fmtPrice } from './posUtils'
+import { useListNav } from './useListNav'
 
 // Right-hand live order panel — cart lines, customer button, discount,
 // totals, payment method, khata picker, bartender selector, action buttons.
@@ -105,6 +106,17 @@ export function CartPanel({
     }
     prevCountRef.current = localCart.length
   }, [localCart.length])
+
+  // Arrow/Enter picker for the khata customer dropdown — same contract as
+  // every other list picker (useListNav).
+  const { navIdx: khataNavIdx, resetNav: resetKhataNav, onListKeyDown: onKhataKeyDown } = useListNav(
+    khataCustResults.length, i => onKhataSelect(khataCustResults[i]))
+  const khataListRef = useRef(null)
+  useEffect(() => { resetKhataNav() }, [khataCustomerName])
+  useEffect(() => {
+    if (khataNavIdx < 0 || !khataListRef.current) return
+    khataListRef.current.children[khataNavIdx]?.scrollIntoView({ block: 'nearest' })
+  }, [khataNavIdx])
 
   // Flash + scroll-to-line on every add/qty-bump — keyed by line id, so
   // re-adding an existing item (no length change) still gives feedback.
@@ -581,14 +593,15 @@ export function CartPanel({
                         placeholder="Customer name (optional)"
                         value={khataCustomerName}
                         onChange={e => onKhataSearch(e.target.value)}
+                        onKeyDown={onKhataKeyDown}
                         className="w-full px-2.5 text-[12px] bg-white border border-gray-200 rounded-lg focus:border-amber-500 outline-none"
                         style={{ height: '28px' }}
                       />
                       {khataCustResults.length > 0 && (
-                        <div className="absolute top-full left-0 right-0 mt-1 border border-gray-200 rounded-lg bg-white shadow-lg z-20" style={{ maxHeight: '140px', overflowY: 'auto' }}>
-                          {khataCustResults.map(c => (
+                        <div ref={khataListRef} className="absolute top-full left-0 right-0 mt-1 border border-gray-200 rounded-lg bg-white shadow-lg z-20" style={{ maxHeight: '140px', overflowY: 'auto' }}>
+                          {khataCustResults.map((c, i) => (
                             <button key={c.id} onClick={() => onKhataSelect(c)}
-                              className="block w-full text-left px-2.5 py-1.5 text-[12px] hover:bg-amber-50">
+                              className={`block w-full text-left px-2.5 py-1.5 text-[12px] ${i === khataNavIdx ? 'bg-amber-100' : 'hover:bg-amber-50'}`}>
                               {c.name}{c.phone ? ` · ${c.phone}` : ''}
                             </button>
                           ))}

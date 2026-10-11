@@ -1,7 +1,8 @@
-import React from 'react'
+import React, { useEffect, useRef } from 'react'
 import { Modal } from '../Modal'
 import { Button } from '../shared/Button'
 import { fmtPrice } from './posUtils'
+import { useListNav } from './useListNav'
 
 // Customer details modal — dual purpose:
 //   1. quick-bill (takeaway/delivery) customer + delivery address capture
@@ -26,6 +27,17 @@ export function CustomerModal({
   t,
 }) {
   const setF = onFormChange
+
+  // Arrow/Enter picker for the saved-customer results — same contract as
+  // every other dropdown (useListNav).
+  const { navIdx, resetNav, onListKeyDown } = useListNav(customerResults.length, i => onSelectCustomer(customerResults[i]))
+  const listRef = useRef(null)
+  useEffect(() => { resetNav() }, [customerSearch])
+  useEffect(() => {
+    if (navIdx < 0 || !listRef.current) return
+    listRef.current.children[navIdx]?.scrollIntoView({ block: 'nearest' })
+  }, [navIdx])
+
   return (
     <Modal
       isOpen={isOpen}
@@ -51,24 +63,17 @@ export function CustomerModal({
             placeholder="Search by name or phone…"
             value={customerSearch}
             onChange={e => onSearchCustomers(e.target.value)}
-            onKeyDown={e => {
-              // Enter picks the top result; with no results it bubbles up to
-              // the modal's onEnter (save).
-              if (e.key === 'Enter' && customerResults.length > 0) {
-                e.preventDefault()
-                e.stopPropagation()
-                onSelectCustomer(customerResults[0])
-              }
-            }}
+            // Empty list → Enter bubbles up to the modal's onEnter (save).
+            onKeyDown={onListKeyDown}
           />
           {customerResults.length > 0 && (
-            <div className="mt-1 border border-gray-200 rounded-lg overflow-hidden max-h-40 overflow-y-auto">
-              {customerResults.map(c => (
+            <div ref={listRef} className="mt-1 border border-gray-200 rounded-lg overflow-hidden max-h-40 overflow-y-auto">
+              {customerResults.map((c, i) => (
                 <button
                   key={c.id}
                   type="button"
                   onClick={() => onSelectCustomer(c)}
-                  className="w-full text-left px-3 py-2 text-sm hover:bg-amber-50 border-b border-gray-100 last:border-0"
+                  className={`w-full text-left px-3 py-2 text-sm border-b border-gray-100 last:border-0 ${i === navIdx ? 'bg-amber-100 ring-1 ring-inset ring-amber-400' : 'hover:bg-amber-50'}`}
                 >
                   <span className="font-semibold text-gray-900">{c.name}</span>
                   {c.phone && <span className="ml-2 text-xs text-gray-500">{c.phone}</span>}
