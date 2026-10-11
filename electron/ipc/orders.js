@@ -2,7 +2,8 @@
 const { ipcMain } = require('electron');
 const { liveTableLabelSql } = require('../utils/tableLabel');
 const { getDb, saveDb } = require('../../database/db');
-const { visClause, hasLedger } = require('../utils/ledger');
+const { visClause, hasLedger, hasColumn } = require('../utils/ledger');
+const { releaseOrderPours } = require('../utils/pourConsume');
 
 function registerOrdersHandlers() {
   ipcMain.handle('orders:create', (_, data) => {
@@ -75,16 +76,24 @@ function registerOrdersHandlers() {
         }
       }
 
+      // Shift attribution (v52) — the EOD carried block separates orders
+      // started this shift from carried-in ones.
+      let shiftId = null;
+      try {
+        const sh = db.prepare('SELECT id FROM shifts WHERE closing_time IS NULL ORDER BY opening_time DESC LIMIT 1');
+        if (sh.step()) shiftId = sh.getAsObject().id;
+        sh.free();
+      } catch (_) { /* shifts table absent on minimal schemas */ }
+
+      const hasShiftCol = hasColumn(db, 'orders', 'opened_shift_id');
+      const cols = `(table_id, user_id, status, order_type, customer_name, customer_phone, delivery_address, customer_id, notes${orderHasLedger ? ', ledger' : ''}${hasShiftCol ? ', opened_shift_id' : ''})`;
       const orderStmt = db.prepare(
-        orderHasLedger
-          ? 'INSERT INTO orders (table_id, user_id, status, order_type, customer_name, customer_phone, delivery_address, customer_id, notes, ledger) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-          : 'INSERT INTO orders (table_id, user_id, status, order_type, customer_name, customer_phone, delivery_address, customer_id, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        `INSERT INTO orders ${cols} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?${orderHasLedger ? ', ?' : ''}${hasShiftCol ? ', ?' : ''})`
       );
-      if (orderHasLedger) {
-        orderStmt.run([table_id || null, user_id, 'open', orderType, customer_name || null, customer_phone || null, delivery_address || null, data?.customer_id || null, notes || '', orderLedger]);
-      } else {
-        orderStmt.run([table_id || null, user_id, 'open', orderType, customer_name || null, customer_phone || null, delivery_address || null, data?.customer_id || null, notes || '']);
-      }
+      const binds = [table_id || null, user_id, 'open', orderType, customer_name || null, customer_phone || null, delivery_address || null, data?.customer_id || null, notes || ''];
+      if (orderHasLedger) binds.push(orderLedger);
+      if (hasShiftCol) binds.push(shiftId);
+      orderStmt.run(binds);
       const orderId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       orderStmt.free();
 
@@ -330,6 +339,12 @@ function registerOrdersHandlers() {
       if (hasLiveBill) {
         return { success: false, error: 'Order has a live bill — void the bill first' };
       }
+      // Release pours — send-time OUT movements on this order are reversed
+      // so a voided send never reads as consumption-without-sale. Movements
+      // already claimed by a bill are untouched (billed orders can't reach
+      // here anyway, guarded above).
+      releaseOrderPours(db, orderId);
+
       const updateStmt = db.prepare("UPDATE orders SET status='cancelled', updated_at=datetime('now','localtime') WHERE id=?");
       updateStmt.run([orderId]);
       updateStmt.free();

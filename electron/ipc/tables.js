@@ -193,8 +193,29 @@ function registerTablesHandlers() {
       }
       activeOrdersStmt.free();
 
-      // Cancel each active order
+      // Carried-in check — resetting an order opened under a previous shift
+      // kills yesterday's running tab silently. Flagged for the UI confirm.
+      let carried = false;
+      try {
+        const cur = db.prepare('SELECT id FROM shifts WHERE closing_time IS NULL ORDER BY opening_time DESC LIMIT 1');
+        const curId = cur.step() ? cur.getAsObject().id : null;
+        cur.free();
+        const st = db.prepare('SELECT opened_shift_id FROM orders WHERE id=?');
+        for (const orderId of activeOrders) {
+          st.bind([orderId]);
+          if (st.step()) {
+            const osh = st.getAsObject().opened_shift_id;
+            if (osh != null && curId != null && osh !== curId) carried = true;
+          }
+        }
+        st.free();
+      } catch (_) { /* opened_shift_id absent pre-v52 */ }
+
+      // Cancel each active order — send-time pours are released so a reset
+      // never reads as consumption-without-sale.
+      const { releaseOrderPours } = require('../utils/pourConsume');
       for (const orderId of activeOrders) {
+        releaseOrderPours(db, orderId);
         const cancelStmt = db.prepare("UPDATE orders SET status='cancelled' WHERE id=?");
         cancelStmt.run([orderId]);
         cancelStmt.free();
@@ -211,7 +232,7 @@ function registerTablesHandlers() {
       rel.free();
 
       saveDb();
-      return { success: true, cancelledOrders: activeOrders.length };
+      return { success: true, cancelledOrders: activeOrders.length, carried };
     } catch (e) { return { success: false, error: e.message }; }
   });
 

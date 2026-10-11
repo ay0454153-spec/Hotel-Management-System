@@ -11,6 +11,7 @@ const { StockConsumptionService } = require('./StockConsumptionService');
 const { ReversalService } = require('./ReversalService');
 const { PaymentService } = require('./PaymentService');
 const { IdempotencyService } = require('./IdempotencyService');
+const { resolvePegSource } = require('../stock/pegResolve');
 const { TaxService } = require('./TaxService');
 const { resolveLiveTableLabel } = require('../../electron/utils/tableLabel');
 const {
@@ -171,22 +172,7 @@ class BillingTransactionService extends BaseService {
   // The returned id is what lands on bill_items.inventory_item_id, so
   // excise/stock/reversal always see the real SKU — never the shell.
   _resolvePegSource(inv, quantity, pegSizeMl, bottleSizeMl) {
-    if (!inv || !Number(inv.is_parent_brand)) return inv ? inv.id : null;
-    const bottle = Number(bottleSizeMl || inv.bottle_size_ml) || 0;
-    const peg = Number(pegSizeMl) || 0;
-    const needed = peg > 0 && bottle > 0 ? (quantity * peg) / bottle : quantity;
-    if (!(needed > 0)) return null;
-    const children = this._all(
-      `SELECT id, counter_stock FROM inventory_items
-       WHERE parent_item_id = ?
-       ORDER BY COALESCE(pour_priority, 999999), id`,
-      [inv.id]
-    );
-    const cover = children.find(c => Number(c.counter_stock) >= needed);
-    if (!cover) {
-      console.warn(`Sub-brand resolve: no sub-brand of item ${inv.id} covers ${needed.toFixed(4)} — consuming nothing`);
-    }
-    return cover ? cover.id : null;
+    return resolvePegSource(this.db, inv, quantity, pegSizeMl, bottleSizeMl);
   }
 
   generateBill({
@@ -347,7 +333,12 @@ class BillingTransactionService extends BaseService {
         });
 
         if (resolvedInvId || this.consumptionService.hasRecipeForMenuItem(item.menu_item_id)) {
-          this.consumptionService.consumeForBillItem(billItemId);
+          // Pour-claim first — stock sent to bar/kitchen already deducted
+          // at send time; only the shortfall consumes fresh here.
+          const claim = resolvedInvId
+            ? this.consumptionService.claimOrderPoursForBillItem(billItemId, finalOrderId)
+            : { claimed: 0 };
+          if (!claim.claimed) this.consumptionService.consumeForBillItem(billItemId);
         }
       }
 
@@ -423,7 +414,10 @@ class BillingTransactionService extends BaseService {
         });
 
         if (resolvedInvId || this.consumptionService.hasRecipeForMenuItem(item.menuItemId)) {
-          this.consumptionService.consumeForBillItem(billItemId);
+          const claim = resolvedInvId
+            ? this.consumptionService.claimOrderPoursForBillItem(billItemId, orderId)
+            : { claimed: 0 };
+          if (!claim.claimed) this.consumptionService.consumeForBillItem(billItemId);
         }
       }
 

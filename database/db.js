@@ -1281,6 +1281,20 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         db.run('CREATE INDEX IF NOT EXISTS idx_sti_transfer ON stock_transfer_items(transfer_id)')
         db.run('CREATE INDEX IF NOT EXISTS idx_st_item ON stock_transfer_items(inventory_item_id)')
       }
+    },
+    {
+      // Shift attribution — pour-time consumption (KOT/BOT send writes OUT
+      // movements tagged reference_type='order') made order-age reporting a
+      // real need: the EOD carried block separates orders started this shift
+      // from ones carried in, keyed on the shift that was open at create.
+      // Nullable — no backfill; pre-v52 orders fall back to created_at windows.
+      version: 52,
+      description: 'orders.opened_shift_id — shift attribution for carried-order reporting',
+      up: (db) => {
+        if (!hasColumn(db, 'orders', 'opened_shift_id')) {
+          db.run('ALTER TABLE orders ADD COLUMN opened_shift_id INTEGER DEFAULT NULL')
+        }
+      }
     }
   ]
 

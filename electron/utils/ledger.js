@@ -58,4 +58,4 @@ function visCond(db, table, alias) {
   return (altVisible(db) || !hasLedger(db, table)) ? '1=1' : `COALESCE(${col}, 0) = 0`;
 }
 
-module.exports = { ALT_REASON, altVisible, altPrefix, hasLedger, visClause, visCond };
+module.exports = { ALT_REASON, altVisible, altPrefix, hasColumn, hasLedger, visClause, visCond };

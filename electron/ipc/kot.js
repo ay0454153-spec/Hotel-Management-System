@@ -3,7 +3,8 @@ const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { printTicket, resolveTableLabel } = require('../utils/ticketPrint');
 const { liveTableLabelSql } = require('../utils/tableLabel');
-const { visCond } = require('../utils/ledger');
+const { visCond, hasLedger } = require('../utils/ledger');
+const { consumeForTicket } = require('../utils/pourConsume');
 
 function registerKotHandlers() {
   ipcMain.handle('kot:create', async (_, data) => {
@@ -35,8 +36,8 @@ function registerKotHandlers() {
 
       // Multiple KOTs per order are allowed — each "Send" from POS creates a
       // new ticket containing only the newly added items (delta tracking is
-      // done client-side). Stock is NOT consumed here; consumption happens at
-      // billing via StockConsumptionService.
+      // done client-side). The send IS the physical pour: stock deducts here,
+      // tagged reference_type='order'; billing claims the movements later.
 
       // Generate ticket number
       const lastStmt = db.prepare("SELECT ticket_number FROM kot_tickets ORDER BY id DESC LIMIT 1");
@@ -64,6 +65,17 @@ function registerKotHandlers() {
         itemStmt.run([kotId, item.menu_item_id, item.name, item.quantity]);
       }
       itemStmt.free();
+
+      if (order_id) {
+        let orderLedger = 0;
+        if (hasLedger(db, 'orders')) {
+          const l = db.prepare('SELECT ledger FROM orders WHERE id=?');
+          l.bind([order_id]);
+          if (l.step()) orderLedger = Number(l.getAsObject().ledger) || 0;
+          l.free();
+        }
+        consumeForTicket(db, { orderId: order_id, items, altLedger: orderLedger === 1 });
+      }
 
       saveDb();
 

@@ -1,0 +1,105 @@
+// electron/utils/pourConsume.js
+// Pour-time stock consumption — the KOT/BOT "Send" is the moment stock
+// physically leaves the shelf, so the OUT movement stamps here, tagged
+// reference_type='order'. Billing later CLAIMS those movements onto the bill
+// (relink, not re-consume) so excise attributes pours to the send day and
+// overnight book stock matches the shelf. Items sent but never billed stay
+// as order movements — poured is poured; excise sees the honest out.
+//
+// Cancellation releases them (reversal restores counter/store) so a mis-send
+// never reads as excise consumption with no sale.
+
+const { StockService } = require('../../services/stock/StockService');
+const { ReversalService } = require('../../services/commercial/ReversalService');
+const { resolvePegSource } = require('../../services/stock/pegResolve');
+const { ALT_REASON } = require('./ledger');
+
+function _one(db, sql, params) {
+  const s = db.prepare(sql);
+  s.bind(params);
+  const row = s.step() ? s.getAsObject() : null;
+  s.free();
+  return row;
+}
+
+function _hasCol(db, table, col) {
+  try {
+    const s = db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`);
+    s.bind([col]);
+    const ok = s.step();
+    s.free();
+    return ok;
+  } catch (_) { return false; }
+}
+
+// Consume stock for one ticket's items at send time. Liquor draws from the
+// counter (peg: qty×peg/bottle), kitchen-linked items from store. Shell
+// brands resolve to the covering sub-brand SKU. Never throws on a shortfall —
+// a send must not fail over a stock number.
+function consumeForTicket(db, { orderId, items, altLedger = false }) {
+  if (!orderId || !Array.isArray(items) || !items.length) return [];
+  const hasParent = _hasCol(db, 'inventory_items', 'is_parent_brand');
+  const stock = new StockService(db);
+  const movements = [];
+
+  for (const item of items) {
+    try {
+      const qty = Number(item.quantity);
+      if (!Number.isFinite(qty) || qty <= 0 || !item.menu_item_id) continue;
+      const mi = _one(db, 'SELECT inventory_item_id, peg_size_ml FROM menu_items WHERE id = ?', [item.menu_item_id]);
+      if (!mi || !mi.inventory_item_id) continue;
+      const inv = _one(db,
+        `SELECT id, is_liquor, bottle_size_ml${hasParent ? ', is_parent_brand' : ', 0 AS is_parent_brand'} FROM inventory_items WHERE id = ?`,
+        [mi.inventory_item_id]);
+      if (!inv) continue;
+
+      const invId = resolvePegSource(db, inv, qty, mi.peg_size_ml, inv.bottle_size_ml);
+      if (!invId) continue;
+
+      const isLiquor = Number(inv.is_liquor) === 1;
+      const peg = Number(mi.peg_size_ml) || 0;
+      const bottle = Number(inv.bottle_size_ml) || 0;
+      const consumed = isLiquor && peg > 0 && bottle > 0 ? (qty * peg) / bottle : qty;
+      if (!(consumed > 0)) continue;
+
+      const fn = isLiquor ? stock.consumeFromCounter.bind(stock) : stock.consumeFromStore.bind(stock);
+      const r = fn({
+        inventoryItemId: invId,
+        quantity: consumed,
+        referenceType: 'order',
+        referenceId: orderId,
+        reason: altLedger ? ALT_REASON : 'pour',
+        allowNegative: true
+      });
+      movements.push({ movementId: r.movementId, inventoryItemId: invId, quantity: consumed });
+    } catch (e) {
+      console.warn(`Pour consume failed for menu_item ${item && item.menu_item_id}: ${e.message}`);
+    }
+  }
+  return movements;
+}
+
+// Reverse every unclaimed pour on an order — cancel/forceReset restores the
+// stock so a voided send never reads as consumption-without-sale. Movements
+// already claimed by a bill (bill_item_id set / reference_type='bill') belong
+// to the bill's own reversal path and are left alone.
+function releaseOrderPours(db, orderId) {
+  if (!orderId) return 0;
+  const rev = new ReversalService(db);
+  const s = db.prepare(
+    `SELECT id FROM stock_movements
+     WHERE reference_type = 'order' AND reference_id = ? AND movement_type = 'out' AND is_reversal = 0`
+  );
+  s.bind([orderId]);
+  const ids = [];
+  while (s.step()) ids.push(s.getAsObject().id);
+  s.free();
+  let done = 0;
+  for (const id of ids) {
+    try { rev.reverseMovement(id, { referenceType: 'order_cancel', referenceId: orderId }); done++; }
+    catch (e) { console.warn(`Pour release failed for movement ${id}: ${e.message}`); }
+  }
+  return done;
+}
+
+module.exports = { consumeForTicket, releaseOrderPours };

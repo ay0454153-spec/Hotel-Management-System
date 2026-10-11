@@ -45,8 +45,11 @@ function registerBarHandlers() {
       }
 
       // Multiple bar orders per order are allowed — each "Send" from POS
-      // creates a new ticket with only newly added items. Stock is NOT
-      // consumed here; consumption happens at billing via StockConsumptionService.
+      // creates a new ticket with only newly added items. The send IS the
+      // physical pour: stock deducts here, tagged reference_type='order'.
+      // Billing later claims those movements onto the bill (relink, not
+      // re-consume) so overnight book stock matches the shelf and excise
+      // attributes the pour to the send day.
 
       const barStmt = db.prepare(
         'INSERT INTO bar_orders (order_id, table_id, bartender_id, status) VALUES (?, ?, ?, ?)'
@@ -62,6 +65,17 @@ function registerBarHandlers() {
         stmt.run([barId, item.menu_item_id, item.name, item.quantity, item.peg_size || '', item.unit_price]);
       }
       stmt.free();
+
+      if (order_id) {
+        let orderLedger = 0;
+        if (hasLedger(db, 'orders')) {
+          const l = db.prepare('SELECT ledger FROM orders WHERE id=?');
+          l.bind([order_id]);
+          if (l.step()) orderLedger = Number(l.getAsObject().ledger) || 0;
+          l.free();
+        }
+        consumeForTicket(db, { orderId: order_id, items, altLedger: orderLedger === 1 });
+      }
 
       saveDb();
 

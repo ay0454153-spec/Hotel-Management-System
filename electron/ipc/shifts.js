@@ -293,6 +293,31 @@ function registerShiftHandlers() {
     const openOrders = openOrdStmt.getAsObject();
     openOrdStmt.free();
 
+    // Carried detail — every live order with its running tab. opened_shift_id
+    // (v52) keys the started-here vs carried-in split; pre-v52 orders fall
+    // back to the window start so old rows still classify sensibly.
+    let carriedOrders = [];
+    try {
+      const cStmt = db.prepare(`
+        SELECT o.id, o.table_id, o.status, o.created_at, o.opened_shift_id,
+               COALESCE(t.table_number, o.order_type) AS table_label,
+               (SELECT COUNT(*) FROM order_items oi WHERE oi.order_id = o.id) AS item_count,
+               (SELECT COALESCE(SUM(oi.quantity * oi.unit_price), 0) FROM order_items oi WHERE oi.order_id = o.id) AS total
+        FROM orders o LEFT JOIN tables t ON t.id = o.table_id
+        WHERE o.status IN ('open','held','billed')
+        ORDER BY o.created_at
+      `);
+      while (cStmt.step()) {
+        const r = cStmt.getAsObject();
+        r.carried_in = r.opened_shift_id != null
+          ? r.opened_shift_id !== shiftId
+          : String(r.created_at || '') < String(windowStart);
+        carriedOrders.push(r);
+      }
+      cStmt.free();
+    } catch (_) { /* opened_shift_id absent pre-v52 */ }
+    const carriedIn = carriedOrders.filter(o => o.carried_in);
+
     return {
       ...stats,
       opening_cash: shift.opening_cash,
@@ -302,6 +327,9 @@ function registerShiftHandlers() {
       pending_khata_count: khata.count,
       pending_khata_total: khata.total,
       open_orders: openOrders.count,
+      carried_orders: carriedOrders,
+      carried_in_count: carriedIn.length,
+      carried_in_total: carriedIn.reduce((s, o) => s + (Number(o.total) || 0), 0),
     };
   });
 }

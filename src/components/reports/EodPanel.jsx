@@ -131,6 +131,46 @@ export function EodPanel({ onBack }) {
   // shown as "Settled earlier" rows under the live card on today's view.
   const settledSessions = dayShifts.filter(s => s.id && s.id !== shiftOpen?.id)
 
+  // Carried open tables — orders still live at close. Each row offers
+  // Auto-bill (freeze the tab → billed, collects next shift) or Settle at
+  // POS; doing nothing carries the order open into the next shift.
+  const carriedOrders = Array.isArray(shiftStats?.carried_orders) ? shiftStats.carried_orders : []
+  const carriedTotal = carriedOrders.reduce((s, o) => s + (Number(o.total) || 0), 0)
+  const [billBusy, setBillBusy] = useState(null) // order id mid auto-bill
+
+  const autoBillOrder = async (o) => {
+    setBillBusy(o.id)
+    try {
+      const order = await window.api.orders.getById(o.id)
+      const items = (order?.items || []).map(i => ({
+        menu_item_id: i.menu_item_id,
+        name: i.item_name,
+        quantity: i.quantity,
+        unit_price: i.unit_price,
+      }))
+      if (!items.length) { toast.error('Order has no items'); return }
+      // Server-side totals are authoritative — discount zero, payment is
+      // recorded when the customer actually pays (next shift's cash ledger).
+      const mi = await window.api.menu.getItems()
+      const itemsWithInv = items.map(i => {
+        const m = (mi || []).find(x => x.id === i.menu_item_id)
+        return { ...i, inventory_item_id: m?.inventory_item_id || null, peg_size_ml: m?.peg_size_ml || null }
+      })
+      const r = await window.api.billing.generateBill({
+        order_id: o.id,
+        table_id: o.table_id || null,
+        user_id: user?.id,
+        items: itemsWithInv,
+        discount_type: 'none',
+        payment_method: 'cash',
+        idempotency_key: crypto.randomUUID(),
+      }, false)
+      if (!r?.success) { toast.error(r?.error || 'Auto-bill failed'); return }
+      toast.success(`${o.table_label || 'Order'} billed — ${r.billNumber} · collects next shift`)
+      setShiftStats(await window.api.shifts.getStats(shiftOpen.id))
+    } catch (e) { toast.error(e.message) } finally { setBillBusy(null) }
+  }
+
   // Needs-attention strip (today's view only): unsettled orders + khata due
   // — surfaced eagerly instead of hiding inside the settle form.
   const attnOpenOrders = Number(shiftStats?.open_orders || 0)
@@ -355,6 +395,47 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                         {(shiftStats?.pending_khata_count || 0) > 0 && (shiftStats?.open_orders || 0) > 0 && ' · '}
                         {(shiftStats?.open_orders || 0) > 0 && `${shiftStats.open_orders} order${shiftStats.open_orders !== 1 ? 's' : ''} unsettled — close anyway?`}
                       </span>
+                    </div>
+                  )}
+                  {carriedOrders.length > 0 && (
+                    <div className="border border-amber-200 rounded-lg overflow-hidden">
+                      <div className="flex justify-between items-center bg-amber-50 px-3 py-2">
+                        <span className="text-[11px] font-extrabold uppercase tracking-wide text-amber-800">
+                          Open tables — {fmtC(carriedTotal, currency)} on tabs
+                        </span>
+                        <span className="text-[10px] font-semibold text-amber-600">no action = carries open</span>
+                      </div>
+                      {carriedOrders.map(o => {
+                        const ageH = Math.max(0, (Date.now() - new Date(String(o.created_at).replace(' ', 'T'))) / 3600000)
+                        const carried = !!o.carried_in
+                        return (
+                          <div key={o.id} className="flex items-center justify-between gap-2 px-3 py-2 border-t border-amber-100 text-xs">
+                            <div className="min-w-0">
+                              <div className="font-bold text-gray-900 flex items-center gap-1.5">
+                                {o.table_label || `#${o.id}`}
+                                {carried && <span className="text-[9px] font-extrabold text-violet-700 bg-violet-100 px-1 rounded">CARRIED</span>}
+                                <span className={`text-[9px] font-extrabold px-1 rounded ${o.status === 'billed' ? 'text-red-700 bg-red-100' : o.status === 'held' ? 'text-amber-700 bg-amber-100' : 'text-emerald-700 bg-emerald-100'}`}>
+                                  {o.status === 'billed' ? 'BILLED' : o.status === 'held' ? 'HELD' : 'OPEN'}
+                                </span>
+                              </div>
+                              <div className="text-gray-500">
+                                {o.item_count} item{o.item_count !== 1 ? 's' : ''} · {ageH >= 1 ? `${Math.floor(ageH)}h ago` : 'just now'}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 flex-shrink-0">
+                              <span className="font-extrabold tabular-nums text-gray-900">{fmtC(o.total, currency)}</span>
+                              {o.status !== 'billed' && (
+                                <button
+                                  onClick={() => autoBillOrder(o)}
+                                  disabled={billBusy === o.id}
+                                  className="px-2 py-1 text-[10px] font-extrabold text-white bg-amber-600 rounded hover:bg-amber-700 disabled:opacity-50">
+                                  {billBusy === o.id ? '…' : 'Auto-bill'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )
+                      })}
                     </div>
                   )}
                   <div className="bg-gray-50 rounded-lg p-3 space-y-1.5 text-sm">

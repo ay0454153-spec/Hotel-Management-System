@@ -74,6 +74,79 @@ class StockConsumptionService extends BaseService {
     return quantity;
   }
 
+  // Pour-claim — send-time OUT movements (reference_type='order',
+  // reason='pour') already deducted the stock physically. Billing must not
+  // double-consume: this relinks the order's unclaimed pours onto this bill
+  // line FIFO, stamps the consumed fields, then consumes any shortfall
+  // fresh (items never sent, or qty raised after the last send).
+  // A pour that overshoots the line's need stays bill-linked — the excess
+  // is real over-pour, visible as bill-linked out > billed qty.
+  // Returns { claimed, shortfall } or { claimed: 0 } when the order has no
+  // pours for this SKU (caller then falls back to consumeForBillItem).
+  claimOrderPoursForBillItem(billItemId, orderId) {
+    const bi = this._getBillItem(billItemId);
+    if (!bi || !orderId || !bi.inventory_item_id) return { claimed: 0 };
+
+    const needed = this._calculateConsumedQuantity(bi);
+    const pours = this._all(
+      `SELECT id, quantity FROM stock_movements
+       WHERE reference_type = 'order' AND reference_id = ? AND inventory_item_id = ?
+         AND movement_type = 'out' AND is_reversal = 0 AND bill_item_id IS NULL
+       ORDER BY id`,
+      [orderId, bi.inventory_item_id]
+    );
+    if (!pours.length) return { claimed: 0 };
+
+    let claimed = 0;
+    const ids = [];
+    for (const p of pours) {
+      if (claimed >= needed) break;
+      ids.push(p.id);
+      claimed += Number(p.quantity) || 0;
+    }
+    for (const id of ids) {
+      this._exec(
+        `UPDATE stock_movements SET reference_type = 'bill', reference_id = ?, bill_item_id = ? WHERE id = ?`,
+        [bi.bill_id, billItemId, id]
+      );
+    }
+
+    const shortfall = Math.max(0, needed - claimed);
+    let stampId = ids[0];
+    if (shortfall > 0) {
+      const consume = Number(bi.is_liquor) === 1
+        ? this.stockService.consumeFromCounter.bind(this.stockService)
+        : this.stockService.consumeFromStore.bind(this.stockService);
+      const r = consume({
+        inventoryItemId: bi.inventory_item_id,
+        quantity: shortfall,
+        referenceType: 'bill',
+        referenceId: bi.bill_id,
+        orderItemId: bi.order_item_id,
+        billItemId: bi.id,
+        reason: bi.bill_ledger === 1 ? ALT_REASON : 'sale',
+        allowNegative: true
+      });
+      stampId = r.movementId;
+    }
+
+    this._exec(
+      `UPDATE bill_items
+       SET consumed_quantity = ?, consumed_at = datetime('now','localtime'), consumption_movement_id = ?
+       WHERE id = ?`,
+      [needed, stampId, billItemId]
+    );
+    if (bi.order_item_id) {
+      this._exec(
+        `UPDATE order_items
+         SET consumed_quantity = ?, consumed_at = datetime('now','localtime'), consumption_movement_id = ?
+         WHERE id = ?`,
+        [needed, stampId, bi.order_item_id]
+      );
+    }
+    return { claimed, shortfall };
+  }
+
   consumeForBillItem(billItemId) {
     return this._inTransaction(() => {
       const bi = this._getBillItem(billItemId);
