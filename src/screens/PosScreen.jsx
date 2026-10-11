@@ -13,6 +13,7 @@ import { buildBillShareText, waMeUrl, smsUrl } from '../utils/billShare'
 import { MenuBrowser } from '../components/pos/MenuBrowser'
 import { QuickEditMenu } from '../components/menu/QuickEditMenu'
 import { CartPanel } from '../components/pos/CartPanel'
+import { ContextSwitcher } from '../components/pos/ContextSwitcher'
 import { CustomerModal } from '../components/pos/CustomerModal'
 import { LiquorVariationModal } from '../components/pos/LiquorVariationModal'
 import { HeldOrdersModal } from '../components/pos/HeldOrdersModal'
@@ -255,6 +256,9 @@ export function PosScreen() {
   const newOrderNavRef = useRef(false)
   const newOrderNavSeenRef = useRef(false)
   const [secondBill, setSecondBill] = useState(false) // '2nd bill' header chip
+  // F3 context switcher — slide-down table picker over the cart column,
+  // swaps bill context without leaving POS (ported from prince-bar).
+  const [ctxSwitcherOpen, setCtxSwitcherOpen] = useState(false)
   if (location.state?.newOrder && !newOrderNavSeenRef.current) {
     newOrderNavSeenRef.current = true
     newOrderNavRef.current = true
@@ -687,11 +691,12 @@ export function PosScreen() {
     const handleEscape = (e) => {
       if (e.key !== 'Escape') return
       if (showPayModal) return
+      if (ctxSwitcherOpen) { setCtxSwitcherOpen(false); return }
       if (showHeldModal) { setShowHeldModal(false); return }
     }
     window.addEventListener('keydown', handleEscape)
     return () => window.removeEventListener('keydown', handleEscape)
-  }, [showHeldModal, showPayModal])
+  }, [showHeldModal, showPayModal, ctxSwitcherOpen])
 
   // Keep a ref in sync with latest state so the barcode listener (registered once) always reads fresh values
   useEffect(() => {
@@ -791,6 +796,7 @@ export function PosScreen() {
       displayedItems, brandGroups, flatItems, localCart, highlightedIdx, selectedTable, quickBill, showPayModal, generatedBillId,
       handleAddToCart, handleUpdateQty, handleSendToKitchenBar, handleGenerateBill, handleCompletePayment, handleHoldOrder,
       setVariationModal,
+      ctxSwitcherOpen, setCtxSwitcherOpen,
     }
   })
 
@@ -805,6 +811,11 @@ export function PosScreen() {
 
       if (e.key === 'Escape') return // handled by the existing Escape handler
 
+      // Context switcher drawer owns its keys in capture phase — anything
+      // that leaks through must not reach the menu grid handlers. F3 still
+      // toggles it closed.
+      if (s.ctxSwitcherOpen && e.key !== 'F3') return
+
       // Pay modal open → Enter confirms payment (unless typing in a field)
       if (s.showPayModal) {
         if (e.key === 'Enter' && !typing) { e.preventDefault(); s.handleCompletePayment() }
@@ -816,12 +827,17 @@ export function PosScreen() {
       // and Enter adds the highlighted/first result.
       if (typing) {
         if (e.key === 'F2') { e.preventDefault(); searchInputRef.current?.focus(); searchInputRef.current?.select?.(); return }
-        const navInSearch = e.target === searchInputRef.current &&
-          (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Enter' || e.key === 'Tab')
-        if (!navInSearch) return
+        // F3 drawer toggle works from anywhere — F-keys never type into a field.
+        if (e.key !== 'F3') {
+          const navInSearch = e.target === searchInputRef.current &&
+            (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Enter' || e.key === 'Tab')
+          if (!navInSearch) return
+        }
       }
 
       switch (e.key) {
+        case 'F3':
+          e.preventDefault(); s.setCtxSwitcherOpen(v => !v); break
         case 'F2':
           e.preventDefault(); searchInputRef.current?.focus(); searchInputRef.current?.select?.(); break
         case '/':
@@ -2427,6 +2443,17 @@ export function PosScreen() {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {/* Rush-flow table switcher — F3 swaps bill context without
+              leaving POS (ported from prince-bar). */}
+          <button
+            onClick={() => setCtxSwitcherOpen(o => !o)}
+            title="Switch table — pick any table, bill follows instantly"
+            className={`flex items-center gap-1.5 text-[11px] px-2.5 py-1.5 rounded-lg font-bold whitespace-nowrap border transition-colors ${ctxSwitcherOpen ? 'bg-amber-200 text-amber-900 border-amber-400' : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100 hover:border-amber-300'}`}
+          >
+            <Grid3X3 size={13} strokeWidth={2.5} />
+            Tables
+            <kbd className="text-[8px] font-black bg-white/70 text-amber-700 border border-amber-200 rounded px-1 leading-4">F3</kbd>
+          </button>
           {selectedTable?.order_created_at && (
             <div className="text-[11px] text-amber-800 bg-amber-100 border border-amber-200 px-2.5 py-1.5 rounded-lg font-bold whitespace-nowrap">
               {formatDistanceToNow(parseISO(selectedTable.order_created_at), { addSuffix: true })}
@@ -2519,7 +2546,7 @@ export function PosScreen() {
 
             {/* CART COLUMN — ~50% width (clamp 520–680px), no resize.
                 Gray-50 tint separates the bill workspace from the white menu. */}
-            <div style={{ width: CART_WIDTH, minWidth: CART_WIDTH, maxWidth: CART_WIDTH }} className="flex flex-col bg-gray-50 border-l-2 border-gray-300">
+            <div style={{ width: CART_WIDTH, minWidth: CART_WIDTH, maxWidth: CART_WIDTH }} className="relative flex flex-col bg-gray-50 border-l-2 border-gray-300">
               {/* Multi-bill strip — one chip per live order/bill on this table.
                   Switching is instant: each bill keeps its own cart slot. */}
               {selectedTable && (tableOrdersList.length > 0 || secondBill) && (
@@ -2554,6 +2581,16 @@ export function PosScreen() {
                   </button>
                 </div>
               )}
+              {/* Slide-down table switcher — absolute overlay inside the
+                  cart column, never reflows the bill. */}
+              <ContextSwitcher
+                open={ctxSwitcherOpen}
+                onClose={() => setCtxSwitcherOpen(false)}
+                tables={tables}
+                selectedTable={selectedTable}
+                activeCartTables={activeCartTables}
+                onSwitch={navigate}
+              />
               <CartPanel
                 hasContext={hasContext}
                 selectedTable={selectedTable}
@@ -3252,6 +3289,7 @@ export function PosScreen() {
         <div className="space-y-1.5 text-sm">
           {[
             ['F2 or /', 'Focus item search'],
+            ['F3', 'Table switcher — arrows / type number / Enter'],
             ['↑ ↓ ← →', 'Navigate menu grid'],
             ['Enter', 'Add highlighted item'],
             ['+ / −', 'Qty of last cart line'],
