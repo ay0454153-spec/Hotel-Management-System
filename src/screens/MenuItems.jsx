@@ -210,14 +210,32 @@ export function MenuItems() {
   // Orphan = bar item that deducts nothing — no bottle linked.
   const isOrphan = (i) => isBarItem(i) && !i.inventory_item_id
 
-  // Normalized-name duplicate map — same name ignoring case/punctuation
-  // counts as a double entry even across categories ('Royal Stag (90 Ml)'
-  // vs 'Royal Stag 90ml').
+  // Normalized-name duplicate map — kind-aware like the write guards.
+  // kind: peg rows by size, sealed rows by SKU, unlinked rows 'flat'.
+  // A flat row collides with ANY same-named row (legacy shadow); two
+  // sealed rows for DIFFERENT SKUs (multi-size brand) are not dupes.
+  // Digits stay in the name so 'X 90ml' vs 'X 180ml' never collide.
   const dupKeys = useMemo(() => {
     const norm = n => (n || '').toLowerCase().replace(/[^a-z0-9]/g, '')
-    const counts = new Map()
-    items.forEach(i => { const k = norm(i.name); if (k) counts.set(k, (counts.get(k) || 0) + 1) })
-    return new Set([...counts.entries()].filter(([, c]) => c > 1).map(([k]) => k))
+    const kind = i => i.peg_size_ml ? `peg:${i.peg_size_ml}`
+      : i.inventory_item_id ? `sku:${i.inventory_item_id}` : 'flat'
+    const byNorm = new Map()
+    items.forEach(i => {
+      const k = norm(i.name)
+      if (k) (byNorm.get(k) ?? byNorm.set(k, []).get(k)).push(i)
+    })
+    const flagged = new Set()
+    for (const [k, list] of byNorm) {
+      if (list.length < 2) continue
+      outer:
+      for (let a = 0; a < list.length; a++) {
+        for (let b = a + 1; b < list.length; b++) {
+          const ka = kind(list[a]), kb = kind(list[b])
+          if (ka === kb || ka === 'flat' || kb === 'flat') { flagged.add(k); break outer }
+        }
+      }
+    }
+    return flagged
   }, [items])
   const normName = n => (n || '').toLowerCase().replace(/[^a-z0-9]/g, '')
 

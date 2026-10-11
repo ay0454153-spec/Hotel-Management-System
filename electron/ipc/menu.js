@@ -27,6 +27,39 @@ function invSubBrandCols(db) {
   return found ? ', is_parent_brand, parent_item_id' : ', 0 AS is_parent_brand, NULL AS parent_item_id';
 }
 
+// Duplicate signature — matches the MenuItems 'Duplicates' chip.
+// Kind tag: peg rows keyed by peg size, sealed rows by SKU, unlinked rows
+// are 'flat'. A flat row collides with ANY same-named row (it is a shadow
+// entry); otherwise only the same kind counts — 'X 750ml' SKU-a and
+// 'X 375ml' SKU-b sealed rows coexist, and 'X 90ml' never blocks 'X 180ml'
+// because digits stay in the name key.
+const normMenuName = n => (n || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const menuKindTag = i =>
+  i.peg_size_ml ? `peg:${i.peg_size_ml}`
+    : i.inventory_item_id ? `sku:${i.inventory_item_id}`
+    : 'flat';
+
+function dupKindExists(db, { name, category_id, peg_size_ml, inventory_item_id, excludeId }) {
+  const want = normMenuName(name);
+  if (!want) return null;
+  const kind = menuKindTag({ peg_size_ml, inventory_item_id });
+  const s = db.prepare(
+    `SELECT id, name, peg_size_ml, inventory_item_id FROM menu_items
+     WHERE (category_id = ? OR (category_id IS NULL AND ? IS NULL))`
+  );
+  s.bind([category_id, category_id]);
+  let hit = null;
+  while (s.step()) {
+    const r = s.getAsObject();
+    if (excludeId != null && r.id === excludeId) continue;
+    if (normMenuName(r.name) !== want) continue;
+    const rk = menuKindTag(r);
+    if (rk === kind || rk === 'flat' || kind === 'flat') { hit = r; break; }
+  }
+  s.free();
+  return hit;
+}
+
 function registerMenuHandlers() {
   // Categories
   ipcMain.handle('menu:getCategories', () => {
@@ -44,6 +77,10 @@ function registerMenuHandlers() {
     const db = getDb();
     const { name, icon, sort_order, item_type } = data;
     try {
+      const dup = db.prepare('SELECT id, name FROM categories WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) LIMIT 1');
+      dup.bind([name || '']);
+      if (dup.step()) { const h = dup.getAsObject(); dup.free(); return { success: false, error: `Category "${h.name}" already exists` }; }
+      dup.free();
       const stmt = db.prepare('INSERT INTO categories (name, icon, sort_order, item_type) VALUES (?, ?, ?, ?)');
       stmt.run([name, icon || '🍽️', sort_order || 0, item_type === 'bar' ? 'bar' : 'kitchen']);
       const id = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
@@ -56,6 +93,10 @@ function registerMenuHandlers() {
   ipcMain.handle('menu:updateCategory', (_, id, data) => {
     const db = getDb();
     try {
+      const dup = db.prepare('SELECT id, name FROM categories WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND id != ? LIMIT 1');
+      dup.bind([data.name || '', Number(id)]);
+      if (dup.step()) { const h = dup.getAsObject(); dup.free(); return { success: false, error: `Category "${h.name}" already exists` }; }
+      dup.free();
       const stmt = db.prepare('UPDATE categories SET name=?, icon=?, sort_order=?, item_type=? WHERE id=?');
       stmt.run([data.name, data.icon, data.sort_order || 0, data.item_type === 'bar' ? 'bar' : 'kitchen', id]);
       stmt.free();
@@ -156,15 +197,11 @@ function registerMenuHandlers() {
         if (linkErr) return { success: false, error: linkErr };
       }
 
-      // Duplicate guards — same name in the same category is a true double
-      // entry; shared short_code/barcode makes scans ambiguous. Both block.
-      const dupName = db.prepare(
-        `SELECT id FROM menu_items WHERE LOWER(TRIM(name)) = LOWER(TRIM(?))
-         AND (category_id = ? OR (category_id IS NULL AND ? IS NULL)) LIMIT 1`
-      );
-      dupName.bind([name || '', category_id, category_id]);
-      if (dupName.step()) { dupName.free(); return { success: false, error: `A "${name}" already exists in this category` }; }
-      dupName.free();
+      // Duplicate guards — kind-aware (see dupKindExists): same name+kind
+      // in the same category is a double entry; shared short_code/barcode
+      // makes scans ambiguous. Both block.
+      const dup = dupKindExists(db, { name, category_id, peg_size_ml, inventory_item_id });
+      if (dup) return { success: false, error: `"${dup.name}" already exists in this category` };
       const codeDup = (col, val) => {
         if (!val || !String(val).trim()) return false;
         const s = db.prepare(`SELECT id FROM menu_items WHERE ${col} = ? LIMIT 1`);
@@ -209,15 +246,10 @@ function registerMenuHandlers() {
         const linkErr = menuLinkError(inv, data.peg_size_ml);
         if (linkErr) return { success: false, error: linkErr };
       }
-      // Same duplicate guards as addItem — self is excluded so an edit that
+      // Same kind-aware guards as addItem — self excluded so an edit that
       // keeps its own name/code doesn't trip them.
-      const dupName = db.prepare(
-        `SELECT id FROM menu_items WHERE LOWER(TRIM(name)) = LOWER(TRIM(?))
-         AND (category_id = ? OR (category_id IS NULL AND ? IS NULL)) AND id != ? LIMIT 1`
-      );
-      dupName.bind([data.name || '', data.category_id, data.category_id, id]);
-      if (dupName.step()) { dupName.free(); return { success: false, error: `A "${data.name}" already exists in this category` }; }
-      dupName.free();
+      const dup = dupKindExists(db, { name: data.name, category_id: data.category_id, peg_size_ml: data.peg_size_ml, inventory_item_id: data.inventory_item_id, excludeId: Number(id) });
+      if (dup) return { success: false, error: `"${dup.name}" already exists in this category` };
       const codeDup = (col, val) => {
         if (!val || !String(val).trim()) return false;
         const s = db.prepare(`SELECT id FROM menu_items WHERE ${col} = ? AND id != ? LIMIT 1`);

@@ -1610,10 +1610,11 @@ export function PosScreen() {
     // Don't mint a twin — a peg row with this name+size in this category may
     // already exist (addItem would now reject it anyway).
     const wanted = `${group.label} ${ml}ml`
+    const normPegName = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '')
     const existing = allMenuItems.find(i =>
       i.peg_size_ml === ml &&
       i.category_id === (sibling?.category_id ?? null) &&
-      i.name?.trim().toLowerCase() === wanted.toLowerCase())
+      normPegName(i.name) === normPegName(wanted))
     if (existing) {
       toast.info(`${wanted} already exists`)
       setAddPegModal(null)
