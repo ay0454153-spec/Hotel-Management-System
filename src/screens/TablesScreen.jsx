@@ -1352,8 +1352,8 @@ export function TablesScreen() {
         onClose={() => setConfirmResetTable(null)}
         onConfirm={handleResetTable}
         title={`Force Reset ${confirmResetTable?.table_number}?`}
-        message={confirmResetTable?.order_created_at && String(confirmResetTable.order_created_at).slice(0, 10) < new Date().toLocaleDateString('en-CA')
-          ? "This will cancel all active orders — including a tab carried over from a previous day. Its items and poured stock will be released, not billed."
+        message={confirmResetTable?.order_carried
+          ? "This will cancel all active orders — including a tab carried over from a previous shift. Its items and poured stock will be released, not billed."
           : "This will cancel all active orders for this table."}
         confirmLabel="Force Reset"
         confirmVariant="danger"

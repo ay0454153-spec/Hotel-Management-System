@@ -1636,9 +1636,10 @@ export function PosScreen() {
 
 
 
-  // Send unsent items to kitchen (food) and bar (liquor). Operational only —
-  // stock is consumed at billing, never here. Only the delta since the last
-  // send is dispatched so repeat sends don't duplicate tickets.
+  // Send unsent items to kitchen (food) and bar (liquor). The send IS the
+  // pour — stock consumes here via the order-linked movements; billing later
+  // claims them instead of re-consuming. Only the delta since the last send
+  // is dispatched so repeat sends don't duplicate tickets (or double-pour).
   const handleSendToKitchenBar = async () => {
     if (!currentOrderId) {
       toast.info('Order is syncing — try again in a moment')

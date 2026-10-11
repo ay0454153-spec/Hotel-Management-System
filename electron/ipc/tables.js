@@ -1,7 +1,7 @@
 // electron/ipc/tables.js
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
-const { visClause, hasLedger } = require('../utils/ledger');
+const { visClause, hasLedger, hasColumn } = require('../utils/ledger');
 
 function registerTablesHandlers() {
   ipcMain.handle('tables:getAll', () => {
@@ -110,6 +110,36 @@ function registerTablesHandlers() {
       row.merged_members = rows
         .filter(r => r.merged_into === row.id)
         .map(r => ({ id: r.id, table_number: r.table_number }));
+    }
+
+    // Carried-in flag — a live order opened under a different shift than the
+    // running one. forceReset's confirm warns on this; shares the shift
+    // boundary source with getStats' carried split (opened_shift_id, v52).
+    for (const row of rows) row.order_carried = false;
+    if (hasColumn(db, 'orders', 'opened_shift_id')) {
+      try {
+        const cur = db.prepare('SELECT id FROM shifts WHERE closing_time IS NULL ORDER BY opening_time DESC LIMIT 1');
+        const curId = cur.step() ? cur.getAsObject().id : null;
+        cur.free();
+        if (curId != null) {
+          const cs = db.prepare(
+            `SELECT COUNT(*) c FROM orders
+             WHERE table_id = ? AND status IN ('open','held','billed')
+               AND opened_shift_id IS NOT NULL AND opened_shift_id != ?`
+          );
+          const flagOf = new Map();
+          for (const row of rows) {
+            cs.bind([row.id, curId]);
+            flagOf.set(row.id, cs.step() ? Number(cs.getAsObject().c) > 0 : false);
+          }
+          cs.free();
+          for (const row of rows) {
+            row.order_carried = row.merged_into
+              ? (flagOf.get(row.merged_into) || false)
+              : (flagOf.get(row.id) || false);
+          }
+        }
+      } catch (_) { /* shift table absent in tests */ }
     }
 
     // Persist only when reconciliation actually changed rows.
@@ -277,6 +307,18 @@ function registerTablesHandlers() {
       }
       link.free();
       rehome.free();
+      // Member orders repoint to the host — a survivor left on the member's
+      // table_id escapes forceReset(host), the carried list's table label,
+      // and the group bill. opened_shift_id is untouched (carry attribution
+      // holds); pours key on order_id so they follow automatically.
+      const repoint = db.prepare(
+        "UPDATE orders SET table_id=? WHERE table_id=? AND status IN ('open','held','billed')"
+      );
+      for (const mid of ids) {
+        repoint.run([hostId, mid]);
+      }
+      repoint.free();
+
       const occ = db.prepare("UPDATE tables SET status='occupied' WHERE id=? AND status='available'");
       occ.run([hostId]);
       occ.free();

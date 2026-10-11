@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
-import { ChevronLeft, ChevronRight, Share2, Play, Square, Banknote, XCircle, ArrowLeftRight, AlertTriangle } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { ChevronLeft, ChevronRight, Share2, Play, Square, Banknote, XCircle, ArrowLeftRight, AlertTriangle, ExternalLink } from 'lucide-react'
 import { ReportShell, fmtC } from './ReportShell'
 import { reportDocMulti } from '../../utils/reportDoc'
 import { Button } from '../shared/Button'
@@ -9,6 +10,7 @@ import { useToast } from '../Toast'
 
 // End of Day / Daily Collection — moved verbatim from the old Reports EOD tab.
 export function EodPanel({ onBack }) {
+  const navigate = useNavigate()
   const currency = useSettingsStore(s => s.currency())
   const restaurantName = useSettingsStore(s => s.restaurantName())
   const { user } = useAuthStore()
@@ -141,6 +143,9 @@ export function EodPanel({ onBack }) {
   const autoBillOrder = async (o) => {
     setBillBusy(o.id)
     try {
+      // Held orders can't bill — the parked status guards billing. Wake it
+      // first, same pattern mergeGroup uses on a held host.
+      if (o.status === 'held') await window.api.orders.unhold(o.id)
       const order = await window.api.orders.getById(o.id)
       const items = (order?.items || []).map(i => ({
         menu_item_id: i.menu_item_id,
@@ -170,6 +175,71 @@ export function EodPanel({ onBack }) {
       setShiftStats(await window.api.shifts.getStats(shiftOpen.id))
     } catch (e) { toast.error(e.message) } finally { setBillBusy(null) }
   }
+
+  // Jump to the order's own context — table bills open the table, quick
+  // orders (takeaway/delivery) open their quick-bill lane.
+  const openAtPos = (o) => {
+    if (o.table_id) navigate(`/pos/table/${o.table_id}`)
+    else if (o.order_type === 'takeaway' || o.order_type === 'delivery') navigate(`/pos/quick/${o.order_type}`)
+    else navigate('/tables')
+  }
+
+  // Shared carried-orders block — the live card shows it as the morning
+  // handover; the settle view shows it again under "close anyway".
+  const carriedBlock = carriedOrders.length > 0 && (
+    <div className="border border-amber-200 rounded-lg overflow-hidden">
+      <div className="flex justify-between items-center bg-amber-50 px-3 py-2">
+        <span className="text-[11px] font-extrabold uppercase tracking-wide text-amber-800">
+          Open tables — {fmtC(carriedTotal, currency)} on tabs
+        </span>
+        <span className="text-[10px] font-semibold text-amber-600">no action = carries open</span>
+      </div>
+      {carriedOrders.map(o => {
+        const ageH = Math.max(0, (Date.now() - new Date(String(o.created_at).replace(' ', 'T'))) / 3600000)
+        const carried = !!o.carried_in
+        return (
+          <div key={o.id} className="flex items-center justify-between gap-2 px-3 py-2 border-t border-amber-100 text-xs">
+            <div className="min-w-0">
+              <div className="font-bold text-gray-900 flex items-center gap-1.5">
+                {o.table_label || `#${o.id}`}
+                {carried && <span className="text-[9px] font-extrabold text-violet-700 bg-violet-100 px-1 rounded">CARRIED</span>}
+                <span className={`text-[9px] font-extrabold px-1 rounded ${o.status === 'billed' ? 'text-red-700 bg-red-100' : o.status === 'held' ? 'text-amber-700 bg-amber-100' : 'text-emerald-700 bg-emerald-100'}`}>
+                  {o.status === 'billed' ? 'BILLED' : o.status === 'held' ? 'HELD' : 'OPEN'}
+                </span>
+              </div>
+              <div className="text-gray-500">
+                {o.item_count} item{o.item_count !== 1 ? 's' : ''} · {ageH >= 1 ? `${Math.floor(ageH)}h ago` : 'just now'}
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 flex-shrink-0">
+              <span className="font-extrabold tabular-nums text-gray-900">{fmtC(o.total, currency)}</span>
+              {o.status === 'billed' ? (
+                <button
+                  onClick={() => openAtPos(o)}
+                  title="Unpaid bill — collect at POS"
+                  className="px-2 py-1 text-[10px] font-extrabold text-white bg-emerald-600 rounded hover:bg-emerald-700">
+                  Collect
+                </button>
+              ) : (
+                <button
+                  onClick={() => autoBillOrder(o)}
+                  disabled={billBusy === o.id}
+                  className="px-2 py-1 text-[10px] font-extrabold text-white bg-amber-600 rounded hover:bg-amber-700 disabled:opacity-50">
+                  {billBusy === o.id ? '…' : 'Auto-bill'}
+                </button>
+              )}
+              <button
+                onClick={() => openAtPos(o)}
+                title="Settle at POS"
+                className="px-1.5 py-1 text-gray-500 hover:text-gray-800 border border-gray-200 rounded">
+                <ExternalLink className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
 
   // Needs-attention strip (today's view only): unsettled orders + khata due
   // — surfaced eagerly instead of hiding inside the settle form.
@@ -365,6 +435,10 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                       <span className="font-extrabold tabular-nums text-amber-700">{fmtC(expectedDrawer, currency)}</span>
                     </div>
                   </div>
+                  {/* Carried tabs — visible on the live card too, so the
+                      morning shift sees the handover before pressing Settle. */}
+                  {carriedBlock}
+
                   {/* Settle only makes sense while looking at today — on a
                       past date the card is a read-only position snapshot. */}
                   {eodDate === today ? (
@@ -400,47 +474,7 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                       </span>
                     </div>
                   )}
-                  {carriedOrders.length > 0 && (
-                    <div className="border border-amber-200 rounded-lg overflow-hidden">
-                      <div className="flex justify-between items-center bg-amber-50 px-3 py-2">
-                        <span className="text-[11px] font-extrabold uppercase tracking-wide text-amber-800">
-                          Open tables — {fmtC(carriedTotal, currency)} on tabs
-                        </span>
-                        <span className="text-[10px] font-semibold text-amber-600">no action = carries open</span>
-                      </div>
-                      {carriedOrders.map(o => {
-                        const ageH = Math.max(0, (Date.now() - new Date(String(o.created_at).replace(' ', 'T'))) / 3600000)
-                        const carried = !!o.carried_in
-                        return (
-                          <div key={o.id} className="flex items-center justify-between gap-2 px-3 py-2 border-t border-amber-100 text-xs">
-                            <div className="min-w-0">
-                              <div className="font-bold text-gray-900 flex items-center gap-1.5">
-                                {o.table_label || `#${o.id}`}
-                                {carried && <span className="text-[9px] font-extrabold text-violet-700 bg-violet-100 px-1 rounded">CARRIED</span>}
-                                <span className={`text-[9px] font-extrabold px-1 rounded ${o.status === 'billed' ? 'text-red-700 bg-red-100' : o.status === 'held' ? 'text-amber-700 bg-amber-100' : 'text-emerald-700 bg-emerald-100'}`}>
-                                  {o.status === 'billed' ? 'BILLED' : o.status === 'held' ? 'HELD' : 'OPEN'}
-                                </span>
-                              </div>
-                              <div className="text-gray-500">
-                                {o.item_count} item{o.item_count !== 1 ? 's' : ''} · {ageH >= 1 ? `${Math.floor(ageH)}h ago` : 'just now'}
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2 flex-shrink-0">
-                              <span className="font-extrabold tabular-nums text-gray-900">{fmtC(o.total, currency)}</span>
-                              {o.status !== 'billed' && (
-                                <button
-                                  onClick={() => autoBillOrder(o)}
-                                  disabled={billBusy === o.id}
-                                  className="px-2 py-1 text-[10px] font-extrabold text-white bg-amber-600 rounded hover:bg-amber-700 disabled:opacity-50">
-                                  {billBusy === o.id ? '…' : 'Auto-bill'}
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
+                  {carriedBlock}
                   <div className="bg-gray-50 rounded-lg p-3 space-y-1.5 text-sm">
                     <div className="flex justify-between"><span className="text-gray-600">Opening float</span><span className="font-semibold tabular-nums text-gray-900">{fmtC(opening, currency)}</span></div>
                     <div className="flex justify-between"><span className="text-gray-600">Cash sales</span><span className="font-semibold tabular-nums text-gray-900">{fmtC(cashSales, currency)}</span></div>

@@ -102,4 +102,76 @@ function releaseOrderPours(db, orderId) {
   return done;
 }
 
-module.exports = { consumeForTicket, releaseOrderPours };
+// Reconcile pours against the order's CURRENT items — the draft mirror
+// (replaceItems) and line edits (updateItem/removeItem) can shrink the order
+// below what was already poured. Per resolved SKU: if poured > desired,
+// reverse the newest unclaimed pours until they match. Releasing newest-first
+// keeps the oldest sends bill-claimed FIFO later. Never consumes — upward
+// drift is billing's shortfall claim. Bill-claimed pours (reference_type now
+// 'bill') are invisible to this query by construction.
+function reconcileOrderPours(db, orderId) {
+  if (!orderId) return 0;
+  const hasParent = _hasCol(db, 'inventory_items', 'is_parent_brand');
+
+  // Desired consumption per resolved SKU — same resolution as consumeForTicket.
+  const desired = new Map();
+  const itemStmt = db.prepare(`
+    SELECT oi.quantity, mi.peg_size_ml, mi.inventory_item_id AS menu_inv_id
+    FROM order_items oi JOIN menu_items mi ON mi.id = oi.menu_item_id
+    WHERE oi.order_id = ?
+  `);
+  itemStmt.bind([orderId]);
+  while (itemStmt.step()) {
+    const r = itemStmt.getAsObject();
+    const qty = Number(r.quantity) || 0;
+    if (qty <= 0 || !r.menu_inv_id) continue;
+    const inv = _one(db,
+      `SELECT id, is_liquor, bottle_size_ml${hasParent ? ', is_parent_brand' : ', 0 AS is_parent_brand'} FROM inventory_items WHERE id = ?`,
+      [r.menu_inv_id]);
+    if (!inv) continue;
+    const invId = resolvePegSource(db, inv, qty, r.peg_size_ml, inv.bottle_size_ml);
+    if (!invId) continue;
+    const isLiquor = Number(inv.is_liquor) === 1;
+    const peg = Number(r.peg_size_ml) || 0;
+    const bottle = Number(inv.bottle_size_ml) || 0;
+    const want = isLiquor && peg > 0 && bottle > 0 ? (qty * peg) / bottle : qty;
+    if (!(want > 0)) continue;
+    desired.set(invId, (desired.get(invId) || 0) + want);
+  }
+  itemStmt.free();
+
+  // Outstanding unclaimed pours per SKU — oldest first, so the fills that
+  // stay are FIFO and whatever overshoots `want` is always the NEWEST send
+  // (the one that turned out to be the mistake).
+  const pourStmt = db.prepare(
+    `SELECT id, inventory_item_id, quantity FROM stock_movements
+     WHERE reference_type = 'order' AND reference_id = ? AND movement_type = 'out'
+       AND is_reversal = 0 AND bill_item_id IS NULL
+     ORDER BY id ASC`
+  );
+  pourStmt.bind([orderId]);
+  const excess = [];
+  const pouredBySku = new Map();
+  while (pourStmt.step()) {
+    const p = pourStmt.getAsObject();
+    const sku = p.inventory_item_id;
+    const poured = pouredBySku.get(sku) || 0;
+    const want = desired.get(sku) || 0;
+    if (poured + p.quantity > want) {
+      excess.push(p.id); // this pour overshoots the desired remainder
+    } else {
+      pouredBySku.set(sku, poured + p.quantity);
+    }
+  }
+  pourStmt.free();
+
+  const rev = new ReversalService(db);
+  let done = 0;
+  for (const id of excess) {
+    try { rev.reverseMovement(id, { referenceType: 'order_adjust', referenceId: orderId }); done++; }
+    catch (e) { console.warn(`Pour reconcile failed for movement ${id}: ${e.message}`); }
+  }
+  return done;
+}
+
+module.exports = { consumeForTicket, releaseOrderPours, reconcileOrderPours };

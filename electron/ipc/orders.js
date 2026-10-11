@@ -3,7 +3,7 @@ const { ipcMain } = require('electron');
 const { liveTableLabelSql } = require('../utils/tableLabel');
 const { getDb, saveDb } = require('../../database/db');
 const { visClause, hasLedger, hasColumn } = require('../utils/ledger');
-const { releaseOrderPours } = require('../utils/pourConsume');
+const { releaseOrderPours, reconcileOrderPours } = require('../utils/pourConsume');
 
 function registerOrdersHandlers() {
   ipcMain.handle('orders:create', (_, data) => {
@@ -253,6 +253,12 @@ function registerOrdersHandlers() {
         tableStmt.free();
       }
 
+      // Sent-then-shrunk drafts leak poured stock — reconcile releases the
+      // newest unclaimed pours so a qty-down is never consumption-without-sale.
+      if (!['billed', 'cancelled', 'paid'].includes(order.status)) {
+        reconcileOrderPours(db, orderId);
+      }
+
       saveDb();
       return { success: true };
     } catch (e) {
@@ -270,12 +276,18 @@ function registerOrdersHandlers() {
       const stmt = hasPrice
         ? db.prepare('UPDATE order_items SET quantity=?, notes=?, unit_price=? WHERE id=?')
         : db.prepare('UPDATE order_items SET quantity=?, notes=? WHERE id=?');
+      const owner = db.prepare('SELECT order_id FROM order_items WHERE id=?');
+      owner.bind([itemId]);
+      const ownerRow = owner.step() ? owner.getAsObject() : null;
+      owner.free();
       if (hasPrice) {
         stmt.run([data.quantity, data.notes || '', Number(data.unit_price), itemId]);
       } else {
         stmt.run([data.quantity, data.notes || '', itemId]);
       }
       stmt.free();
+      // Qty lowered below the poured amount → release the overshoot.
+      if (ownerRow) reconcileOrderPours(db, ownerRow.order_id);
       saveDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
@@ -284,9 +296,15 @@ function registerOrdersHandlers() {
   ipcMain.handle('orders:removeItem', (_, itemId) => {
     const db = getDb();
     try {
+      const owner = db.prepare('SELECT order_id FROM order_items WHERE id=?');
+      owner.bind([itemId]);
+      const ownerRow = owner.step() ? owner.getAsObject() : null;
+      owner.free();
       const stmt = db.prepare('DELETE FROM order_items WHERE id=?');
       stmt.run([itemId]);
       stmt.free();
+      // Removed line's pours return to stock — never consumed-without-sale.
+      if (ownerRow) reconcileOrderPours(db, ownerRow.order_id);
       saveDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
