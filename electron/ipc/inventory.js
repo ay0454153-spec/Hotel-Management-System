@@ -225,7 +225,7 @@ function registerInventoryHandlers() {
                 }
                 const pi = db.prepare(`INSERT INTO purchase_items (purchase_id, inventory_item_id, item_name, quantity, unit, rate, total_amount, tp_no)
                   VALUES (?, ?, ?, ?, ?, 0, 0, ?)`);
-                pi.run([purchaseId, itemId, it.name.trim(), tpQ, 'btl', tpNo]); pi.free();
+                pi.run([purchaseId, itemId, it.name.trim(), tpQ, unit, tpNo]); pi.free();
               } catch (pe) { console.error('batch purchase record failed:', pe.message); }
             }
           }
@@ -476,7 +476,7 @@ function registerInventoryHandlers() {
               INSERT INTO purchase_items (purchase_id, inventory_item_id, item_name, quantity, unit, rate, total_amount, tp_no)
               VALUES (?, ?, ?, ?, ?, 0, 0, ?)
             `);
-            pi.run([pid, inventory_item_id, itRow.name || '', quantity, itRow.unit || 'btl', String(data.tp_no).trim()]);
+            pi.run([pid, inventory_item_id, itRow.name || '', quantity, itRow.unit || 'bottles', String(data.tp_no).trim()]);
             pi.free();
           } catch (pe) { console.error('quick-add purchase record failed:', pe.message); }
         }
