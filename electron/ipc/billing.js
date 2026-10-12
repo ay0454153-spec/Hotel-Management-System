@@ -4,6 +4,34 @@ const { getDb, saveDb, flushDbNow } = require('../../database/db');
 const { buildUpiUrl, buildUpiQrDataUrl } = require('../utils/upi');
 const { visClause, hasColumn } = require('../utils/ledger');
 
+// Owner-PIN gate for privileged bill actions — same throttle convention as
+// settings.js (renderer lockouts are cosmetic; DevTools can call IPC direct).
+const pinAttempts = new Map(); // scopeKey -> { fails, lockedUntil }
+function pinThrottleCheck(scope) {
+  const rec = pinAttempts.get(scope);
+  if (rec && rec.lockedUntil && Date.now() < rec.lockedUntil) {
+    return Math.ceil((rec.lockedUntil - Date.now()) / 1000);
+  }
+  return 0;
+}
+function pinThrottleFail(scope) {
+  const rec = pinAttempts.get(scope) || { fails: 0, lockedUntil: 0 };
+  rec.fails += 1;
+  if (rec.fails >= 5) { rec.fails = 0; rec.lockedUntil = Date.now() + 30000; }
+  pinAttempts.set(scope, rec);
+}
+function pinThrottleReset(scope) { pinAttempts.delete(scope); }
+
+// PIN must match an active owner account — renderer role is never trusted.
+function findOwnerByPin(db, pin) {
+  if (!/^\d{4}$/.test(String(pin || ''))) return null;
+  const stmt = db.prepare("SELECT id, name FROM users WHERE role='owner' AND is_active=1 AND pin=?");
+  stmt.bind([String(pin)]);
+  const row = stmt.step() ? stmt.getAsObject() : null;
+  stmt.free();
+  return row || null;
+}
+
 function registerBillingHandlers() {
   // Debug logging handler for frontend
   ipcMain.handle('debug:log', (_, message) => {
@@ -1032,6 +1060,7 @@ function registerBillingHandlers() {
       const billsStmt = db.prepare(`
         SELECT b.id, b.bill_number,
           b.grand_total, b.payment_method,
+          b.discount_amount, b.discount_type, b.is_voided,
           COALESCE(b.paid_at, b.billed_at) as paid_at, b.khata_status,
           b.khata_customer_name,
           o.id as order_id, o.order_type,
@@ -1050,13 +1079,15 @@ function registerBillingHandlers() {
       billsStmt.free();
 
       const result = [];
+      const oiFlags = hasColumn(db, 'order_items', 'price_overridden')
+        ? ', oi.original_price, oi.price_overridden' : '';
 
       for (const bill of bills) {
         // Get food items for this order
         const foodItemsStmt = db.prepare(`
           SELECT oi.item_name, oi.quantity,
             oi.unit_price, ii.is_liquor,
-            c.name as category_name
+            c.name as category_name${oiFlags}
           FROM order_items oi
           LEFT JOIN menu_items mi
             ON oi.menu_item_id = mi.id
@@ -1101,6 +1132,7 @@ function registerBillingHandlers() {
       const billsStmt = db.prepare(`
         SELECT b.id, b.bill_number,
           b.grand_total, b.payment_method,
+          b.discount_amount, b.discount_type, b.is_voided,
           COALESCE(b.paid_at, b.billed_at) as paid_at, b.khata_status,
           b.khata_customer_name,
           o.id as order_id, o.order_type,
@@ -1119,13 +1151,15 @@ function registerBillingHandlers() {
       billsStmt.free();
 
       const result = [];
+      const oiFlags = hasColumn(db, 'order_items', 'price_overridden')
+        ? ', oi.original_price, oi.price_overridden' : '';
 
       for (const bill of bills) {
         // Get liquor items for this order
         const liquorItemsStmt = db.prepare(`
           SELECT oi.item_name, oi.quantity,
             oi.unit_price, mi.peg_size_ml,
-            ii.is_liquor
+            ii.is_liquor${oiFlags}
           FROM order_items oi
           LEFT JOIN menu_items mi ON oi.menu_item_id = mi.id
           LEFT JOIN inventory_items ii
@@ -1283,6 +1317,53 @@ function registerBillingHandlers() {
       const result = billingTx.cancelBill(billId);
 
       flushDbNow(); // cancellation rewrites money — persist immediately
+      return { success: true, ...result };
+    } catch (e) {
+      return { success: false, error: e.message, code: e.code || null };
+    }
+  });
+
+  // OWNER-ONLY settled-bill management — the only path that can void a bill
+  // with recorded payments. PIN must match an active owner account (throttled
+  // server-side); completed payments are refunded in-place inside the void tx,
+  // voided_by/at/reason stamp the audit trail. reopen=true flips the order
+  // back to 'open' so its lines can be corrected and re-billed — the "edit a
+  // settled bill" path (in-place item mutation is deliberately unsupported).
+  ipcMain.handle('billing:voidBill', (_, { billId, pin, reason = null, reopen = false } = {}) => {
+    const db = getDb();
+    const scope = 'bill_void';
+    try {
+      const lockedFor = pinThrottleCheck(scope);
+      if (lockedFor > 0) {
+        return { success: false, error: `Too many attempts. Try again in ${lockedFor}s`, lockedFor };
+      }
+      const owner = findOwnerByPin(db, pin);
+      if (!owner) {
+        pinThrottleFail(scope);
+        return { success: false, error: 'Incorrect PIN' };
+      }
+      pinThrottleReset(scope);
+
+      const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
+      const billingTx = new BillingTransactionService(db);
+      const result = billingTx.cancelBill(billId, {
+        forceVoid: true,
+        voidedBy: owner.id,
+        voidReason: reason ? String(reason).slice(0, 200) : null
+      });
+
+      if (reopen && result.orderId) {
+        db.prepare("UPDATE orders SET status='open', updated_at=datetime('now','localtime') WHERE id=?").run([result.orderId]);
+        const tq = db.prepare('SELECT table_id FROM orders WHERE id=?');
+        tq.bind([result.orderId]);
+        const orow = tq.step() ? tq.getAsObject() : null;
+        tq.free();
+        if (orow?.table_id) {
+          db.prepare("UPDATE tables SET status='occupied' WHERE id=?").run([orow.table_id]);
+        }
+      }
+
+      flushDbNow();
       return { success: true, ...result };
     } catch (e) {
       return { success: false, error: e.message, code: e.code || null };

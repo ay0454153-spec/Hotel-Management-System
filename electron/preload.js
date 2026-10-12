@@ -72,6 +72,7 @@ contextBridge.exposeInMainWorld('api', {
     generateBill: (data, print = true) => ipcRenderer.invoke('billing:generateBill', data, print),
     completePayment: (billId, paymentMethod, khataCustomerName, khataCustomerId, amount = null) => ipcRenderer.invoke('billing:completePayment', billId, paymentMethod, khataCustomerName, khataCustomerId, amount),
     cancelBill: (billId) => ipcRenderer.invoke('billing:cancelBill', billId),
+    voidBill: (billId, pin, reason, reopen) => ipcRenderer.invoke('billing:voidBill', { billId, pin, reason, reopen }),
     getBill: (id) => ipcRenderer.invoke('billing:getBill', id),
     getRecent: (limit) => ipcRenderer.invoke('billing:getRecent', limit),
     getByDateRange: (start, end) => ipcRenderer.invoke('billing:getByDateRange', start, end),

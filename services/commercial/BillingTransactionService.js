@@ -444,7 +444,7 @@ class BillingTransactionService extends BaseService {
   // Reverses every bill-linked OUT movement (restoring counter stock via
   // ReversalService -> StockService.addToCounter), cancels the order, and
   // releases the table — all inside one transaction. Any failure rolls back.
-  cancelBill(billId) {
+  cancelBill(billId, opts = {}) {
     return this._inTransaction(() => {
       const bill = this._one('SELECT id, order_id FROM bills WHERE id = ?', [billId]);
       if (!bill) throw entityNotFound('Bill', billId);
@@ -456,13 +456,25 @@ class BillingTransactionService extends BaseService {
       }
 
       // Phase 8: a bill with recorded payments (e.g. partial Khata collections)
-      // cannot be cancelled — collected money has no refund path.
+      // cannot be cancelled — collected money has no refund path. The owner
+      // void channel (billing:voidBill) passes forceVoid: completed payments
+      // get a matching 'refunded' row IN THIS TX so the cash ledger nets to
+      // zero before the void commits. Refused for everyone else.
       const paidRows = this._one(
         "SELECT COUNT(*) as c FROM payments WHERE bill_id = ? AND status = 'completed'",
         [billId]
       );
       if (Number(paidRows.c) > 0) {
-        throw new CommercialDomainError('BILL_HAS_PAYMENTS', `Bill ${billId} has recorded payments and cannot be cancelled`);
+        if (!opts.forceVoid) {
+          throw new CommercialDomainError('BILL_HAS_PAYMENTS', `Bill ${billId} has recorded payments and cannot be cancelled`);
+        }
+        this._exec(
+          `INSERT INTO payments (bill_id, amount, method, reference, status, created_at, completed_at)
+           SELECT bill_id, amount, method, 'bill_void', 'refunded',
+                  datetime('now','localtime'), datetime('now','localtime')
+           FROM payments WHERE bill_id = ? AND status = 'completed'`,
+          [billId]
+        );
       }
 
       // Expected consumption movements: one per bill item that consumed stock.
@@ -517,14 +529,26 @@ class BillingTransactionService extends BaseService {
 
       // Phase 8: bill-level cancellation marker + Khata cleanup.
       // is_voided is now live (PaymentService.getBillState reads it).
-      // A pending Khata bill must stop counting as outstanding.
-      this._exec(
-        `UPDATE bills
-         SET is_voided = 1,
-             khata_status = CASE WHEN khata_status = 'pending' THEN 'cancelled' ELSE khata_status END
-         WHERE id = ?`,
-        [billId]
-      );
+      // A pending Khata bill must stop counting as outstanding. v54 adds
+      // the actor/reason audit cols — NULL for legacy/staff voids.
+      if (this._hasColumn('bills', 'voided_at')) {
+        this._exec(
+          `UPDATE bills
+           SET is_voided = 1,
+               khata_status = CASE WHEN khata_status = 'pending' THEN 'cancelled' ELSE khata_status END,
+               voided_by = ?, voided_at = datetime('now','localtime'), void_reason = ?
+           WHERE id = ?`,
+          [opts.voidedBy ?? null, opts.voidReason ?? null, billId]
+        );
+      } else {
+        this._exec(
+          `UPDATE bills
+           SET is_voided = 1,
+               khata_status = CASE WHEN khata_status = 'pending' THEN 'cancelled' ELSE khata_status END
+           WHERE id = ?`,
+          [billId]
+        );
+      }
 
       // Release the table if no other active order remains (existing IPC logic).
       let tableStatus = null;

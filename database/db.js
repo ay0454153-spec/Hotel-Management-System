@@ -1320,6 +1320,23 @@ function runMigrations(db, preUpgradeBackupPath = null) {
           db.run('ALTER TABLE bar_order_items ADD COLUMN price_overridden INTEGER NOT NULL DEFAULT 0')
         }
       }
+    },
+    {
+      // Owner bill-void audit — who voided a settled bill, when, and why.
+      // Stamped by billing:voidBill (PIN-gated); NULL for legacy voids.
+      version: 54,
+      description: 'bills voided_by + voided_at + void_reason audit cols',
+      up: (db) => {
+        if (!hasColumn(db, 'bills', 'voided_by')) {
+          db.run('ALTER TABLE bills ADD COLUMN voided_by INTEGER DEFAULT NULL')
+        }
+        if (!hasColumn(db, 'bills', 'voided_at')) {
+          db.run('ALTER TABLE bills ADD COLUMN voided_at TEXT DEFAULT NULL')
+        }
+        if (!hasColumn(db, 'bills', 'void_reason')) {
+          db.run('ALTER TABLE bills ADD COLUMN void_reason TEXT DEFAULT NULL')
+        }
+      }
     }
   ]
 

@@ -363,6 +363,24 @@ export function ServiceBoard() {
     setViewBillLoading(false)
   }
 
+  // Owner bill void — PIN goes to the main process; renderer role is never
+  // trusted server-side. reopen=true puts the order back to 'open' for
+  // correction + rebill (the supported "edit a settled bill" path).
+  const confirmVoid = async () => {
+    if (!voidAsk || voidBusy) return
+    if (!/^\d{4}$/.test(voidPin)) { toast.error('Enter the 4-digit owner PIN'); return }
+    setVoidBusy(true)
+    try {
+      const r = await window.api.billing.voidBill(voidAsk.billId, voidPin, voidReason, voidAsk.reopen)
+      if (!r?.success) { toast.error(r?.error || 'Void failed'); return }
+      toast.success(voidAsk.reopen ? 'Bill voided — order reopened for editing' : 'Bill voided')
+      setVoidAsk(null); setVoidPin(''); setVoidReason(''); setViewBill(null)
+      load()
+    } catch (e) {
+      toast.error(e?.message || 'Void failed')
+    } finally { setVoidBusy(false) }
+  }
+
   const reprint = async (billId) => {
     try {
       const res = await window.api.billing.printBill(billId)
@@ -570,17 +588,30 @@ export function ServiceBoard() {
                         const items = bill.items || []
                         const first = items[0]
                         const nIdx = navIdxById.get(bill.id)
+                        const rcCount = items.filter(i => i.price_overridden).length
+                        const disc = Number(bill.discount_amount || 0)
                         return (
                           <tr key={bill.id}
                             data-row-idx={nIdx}
                             onClick={() => openBillDetails(bill.id)}
                             title="Click to view bill"
-                            className={`border-b border-gray-100 cursor-pointer transition-colors ${nIdx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/70' : bill.khata_status === 'pending' ? 'bg-red-50/50 hover:bg-red-50' : 'hover:bg-amber-50/60'}`}
+                            className={`border-b border-gray-100 cursor-pointer transition-colors ${Number(bill.is_voided) ? 'opacity-60' : ''} ${nIdx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/70' : bill.khata_status === 'pending' ? 'bg-red-50/50 hover:bg-red-50' : 'hover:bg-amber-50/60'}`}
                           >
                             <td className={`px-4 py-2.5 text-xs font-semibold text-gray-500 tabular-nums border-l-4 ${bill.khata_status === 'pending' ? 'border-red-400' : 'border-transparent'}`}>
                               {bill.paid_at ? String(bill.paid_at).slice(11, 16) : '—'}
                             </td>
-                            <td className="px-4 py-2.5 text-[13px] font-extrabold text-gray-900">{bill.bill_number}</td>
+                            <td className="px-4 py-2.5 text-[13px] font-extrabold text-gray-900">
+                              {bill.bill_number}
+                              {Number(bill.is_voided) ? (
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-gray-200 text-gray-500 text-[9px] font-extrabold align-middle" title="Bill voided">VOID</span>
+                              ) : null}
+                              {isOwner && rcCount > 0 && (
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[9px] font-extrabold align-middle" title={`${rcCount} hand-priced line${rcCount !== 1 ? 's' : ''}`}>RC×{rcCount}</span>
+                              )}
+                              {isOwner && disc > 0 && (
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-extrabold align-middle" title={`Discount −${fmtPrice(disc)}${bill.discount_type && bill.discount_type !== 'none' ? ` (${bill.discount_type})` : ''}`}>D</span>
+                              )}
+                            </td>
                             <td className="px-4 py-2.5 text-xs text-gray-600 whitespace-nowrap">
                               <span className="inline-flex items-center gap-1.5">
                                 {orderLabel(bill)}
@@ -599,7 +630,7 @@ export function ServiceBoard() {
                             <td className="px-4 py-2.5 text-xs text-gray-600 max-w-[240px]">
                               <div className="truncate">
                                 <span className="font-bold text-gray-700">{items.length} item{items.length !== 1 ? 's' : ''}</span>
-                                {first && <span className="text-gray-400"> · {first.item_name} ×{first.quantity}{items.length > 1 ? `, +${items.length - 1}` : ''}</span>}
+                                {first && <span className="text-gray-400"> · {isOwner && first.price_overridden ? '*' : ''}{first.item_name} ×{first.quantity}{items.length > 1 ? `, +${items.length - 1}` : ''}</span>}
                               </div>
                             </td>
                             <td className="px-4 py-2.5"><PaymentBadge method={bill.payment_method} khataStatus={bill.khata_status} customerName={bill.khata_customer_name} /></td>
@@ -658,14 +689,21 @@ export function ServiceBoard() {
                 <div className="text-xs text-gray-400">{viewBill.paid_at ? String(viewBill.paid_at).slice(0, 16) : ''}</div>
               </div>
 
-              {/* Items */}
+              {/* Items — owner sees the hand-priced marker + was→now rate */}
               <div className="border-t border-gray-100 pt-2 divide-y divide-gray-50">
-                {(viewBill.items || []).map((item, i) => (
-                  <div key={i} className="flex justify-between py-1.5">
-                    <span className="text-gray-700">{item.item_name} <span className="text-gray-400">×{item.quantity}</span></span>
-                    <span className="font-semibold text-gray-800">{fmtPrice(item.line_total ?? (item.quantity * item.unit_price))}</span>
-                  </div>
-                ))}
+                {(viewBill.items || []).map((item, i) => {
+                  const ovr = isOwner && item.price_overridden && item.original_price != null
+                  return (
+                    <div key={i} className="flex justify-between py-1.5">
+                      <span className="text-gray-700">
+                        {ovr && <span className="text-rose-500 font-extrabold" title={`Rate changed — was ${fmtPrice(item.original_price)}, charged ${fmtPrice(item.unit_price)}`}>* </span>}
+                        {item.item_name} <span className="text-gray-400">×{item.quantity}</span>
+                        {ovr && <span className="ml-1.5 text-[10px] font-bold text-rose-500"><s className="opacity-60">{fmtPrice(item.original_price)}</s>→{fmtPrice(item.unit_price)}</span>}
+                      </span>
+                      <span className="font-semibold text-gray-800">{fmtPrice(item.line_total ?? (item.quantity * item.unit_price))}</span>
+                    </div>
+                  )
+                })}
               </div>
 
               {/* Totals */}
@@ -682,8 +720,70 @@ export function ServiceBoard() {
                 <div className="flex justify-between font-bold text-gray-900 pt-1 border-t border-gray-100"><span>Total</span><span>{fmtPrice(viewBill.grand_total)}</span></div>
                 <div className="flex justify-between text-xs text-gray-500"><span>Payment</span><span className="capitalize">{viewBill.payment_method || '—'}{viewBill.khata_status === 'pending' ? ' (khata pending)' : ''}</span></div>
               </div>
+
+              {Number(viewBill.is_voided) ? (
+                <div className="rounded-lg bg-gray-100 border border-gray-200 px-3 py-2 text-xs font-bold text-gray-500">
+                  VOIDED{viewBill.voided_at ? ` — ${String(viewBill.voided_at).slice(0, 16)}` : ''}{viewBill.void_reason ? ` · ${viewBill.void_reason}` : ''}
+                </div>
+              ) : isOwner ? (
+                <div className="flex gap-2 pt-1">
+                  <button
+                    onClick={() => setVoidAsk({ billId: viewBill.id, billNumber: viewBill.bill_number, reopen: false })}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-rose-300 bg-rose-50 text-rose-700 text-xs font-extrabold hover:bg-rose-100 transition-colors"
+                  ><Ban className="w-3.5 h-3.5" />Void Bill</button>
+                  <button
+                    onClick={() => setVoidAsk({ billId: viewBill.id, billNumber: viewBill.bill_number, reopen: true })}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 text-xs font-extrabold hover:bg-amber-100 transition-colors"
+                    title="Void this bill and reopen its order for correction + re-billing"
+                  ><Undo2 className="w-3.5 h-3.5" />Void & Reopen</button>
+                </div>
+              ) : null}
             </div>
           )}
+        </Modal>
+      )}
+
+      {/* Owner PIN gate for bill void — PIN verified in main process */}
+      {voidAsk && (
+        <Modal
+          isOpen={!!voidAsk}
+          onClose={() => { setVoidAsk(null); setVoidPin(''); setVoidReason('') }}
+          title={voidAsk.reopen ? `Void & reopen ${voidAsk.billNumber || 'bill'}?` : `Void ${voidAsk.billNumber || 'bill'}?`}
+          size="sm"
+        >
+          <div className="space-y-3">
+            <p className="text-xs text-gray-500">
+              {voidAsk.reopen
+                ? 'Bill voids and its order returns to the floor for correction + re-billing. Paid amounts are auto-refunded.'
+                : 'Bill voids permanently — it stays in history marked VOID. Paid amounts are auto-refunded.'}
+            </p>
+            <input
+              type="password" inputMode="numeric" maxLength={4} autoFocus
+              value={voidPin}
+              onChange={e => setVoidPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              onKeyDown={e => { if (e.key === 'Enter') confirmVoid() }}
+              placeholder="Owner PIN"
+              className="w-full px-3 py-2.5 rounded-lg border border-gray-300 text-center text-lg font-extrabold tracking-[0.4em] focus:outline-none focus:ring-2 focus:ring-rose-400"
+            />
+            <input
+              type="text" maxLength={200}
+              value={voidReason}
+              onChange={e => setVoidReason(e.target.value)}
+              placeholder="Reason (optional — saved to audit)"
+              className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-rose-400"
+            />
+            <div className="flex gap-2">
+              <button
+                onClick={() => { setVoidAsk(null); setVoidPin(''); setVoidReason('') }}
+                className="flex-1 px-3 py-2.5 rounded-lg border border-gray-300 text-sm font-bold text-gray-600 hover:bg-gray-50 transition-colors"
+              >Cancel</button>
+              <button
+                onClick={confirmVoid}
+                disabled={voidBusy || voidPin.length !== 4}
+                className="flex-1 px-3 py-2.5 rounded-lg bg-rose-600 text-white text-sm font-extrabold hover:bg-rose-700 disabled:opacity-50 transition-colors"
+              >{voidBusy ? 'Voiding…' : voidAsk.reopen ? 'Void & Reopen' : 'Void Bill'}</button>
+            </div>
+          </div>
         </Modal>
       )}
     </div>
