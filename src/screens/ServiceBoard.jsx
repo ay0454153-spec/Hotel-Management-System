@@ -70,18 +70,31 @@ function TicketCard({ ticket, kind, onAdvance, onReprint }) {
         </span>
       </div>
       <div className="border-t border-gray-100 pt-2 space-y-1">
-        {(ticket.items || []).map((item, i) => (
-          <div key={i} className="flex justify-between text-[13px] text-gray-700">
-            <span className="flex items-center gap-1.5">
-              {kind === 'kot'
-                ? <UtensilsCrossed className="w-3.5 h-3.5 text-gray-400" />
-                : <Wine className="w-3.5 h-3.5 text-gray-400" />}
-              {item.item_name}
-              {item.peg_size && <span className="ml-1 text-[10px] text-gray-500 bg-gray-100 rounded px-1">{item.peg_size}</span>}
-            </span>
-            <span className="font-bold text-gray-500 text-xs">×{item.quantity}</span>
-          </div>
-        ))}
+        {(ticket.items || []).map((item, i) => {
+          const overridden = !!item.price_overridden && item.original_price != null && item.unit_price != null
+          const diff = overridden ? (item.unit_price - item.original_price) : 0
+          return (
+            <div key={i} className={`flex justify-between text-[13px] text-gray-700 ${overridden ? 'bg-rose-50 border border-rose-200 rounded-md px-1.5 py-0.5 -mx-1.5' : ''}`}>
+              <span className="flex items-center gap-1.5 min-w-0">
+                {kind === 'kot'
+                  ? <UtensilsCrossed className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
+                  : <Wine className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />}
+                <span className="truncate">{item.item_name}</span>
+                {item.peg_size && <span className="ml-1 text-[10px] text-gray-500 bg-gray-100 rounded px-1 flex-shrink-0">{item.peg_size}</span>}
+                {overridden && (
+                  <span
+                    className="ml-1 flex-shrink-0 text-[10px] font-extrabold text-rose-700 bg-rose-100 border border-rose-200 rounded px-1"
+                    title={`Rate overridden: ${fmtPrice(item.original_price)} → ${fmtPrice(item.unit_price)} each`}
+                  >
+                    {fmtPrice(item.original_price)}→{fmtPrice(item.unit_price)}
+                    {` (${diff >= 0 ? '+' : '−'}₹${Math.abs(diff * item.quantity).toFixed(0)})`}
+                  </span>
+                )}
+              </span>
+              <span className="font-bold text-gray-500 text-xs flex-shrink-0">×{item.quantity}</span>
+            </div>
+          )
+        })}
       </div>
       <div className="flex items-center justify-between mt-3">
         <span className={`flex items-center gap-1 text-[11px] font-bold ${elapsedStyle(mins)}`}>

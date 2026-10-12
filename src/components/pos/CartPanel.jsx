@@ -342,12 +342,15 @@ export function CartPanel({
                         />
                       ) : (
                         <button
-                          className="text-[12px] font-bold text-gray-500 hover:text-amber-600 tabular-nums leading-tight"
-                          title="Tap to edit rate"
+                          className={`text-[12px] font-bold tabular-nums leading-tight hover:text-rose-600 ${item.price_overridden ? 'text-rose-600' : 'text-gray-500 hover:text-amber-600'}`}
+                          title={item.price_overridden ? `Rate overridden — was ${fmtPrice(item.original_price ?? item.unit_price, currency)}` : 'Tap to edit rate'}
                           onClick={() => onRateEditStart(idx, String(item.unit_price))}
                         >
+                          {item.price_overridden && item.original_price != null && (
+                            <span className="line-through opacity-60 mr-1">{fmtPrice(item.original_price, currency)}</span>
+                          )}
                           {item.unit_price > 0
-                            ? `@ ${fmtPrice(item.unit_price, currency)}`
+                            ? `${item.price_overridden ? '→ ' : '@ '}${fmtPrice(item.unit_price, currency)}`
                             : 'Set price'}
                         </button>
                       )}

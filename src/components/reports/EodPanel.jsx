@@ -250,7 +250,11 @@ export function EodPanel({ onBack }) {
   // Orders opened under a previous shift — the "carried in" morning handover.
   const attnCarriedIn = Number(shiftStats?.carried_in_count || 0)
   const attnCarriedTotal = Number(shiftStats?.carried_in_total || 0)
-  const attnClear = attnOpenOrders === 0 && attnKhataCount === 0
+  // Hand-priced bill lines this shift — audit flag, keeps the strip alive
+  // even when nothing is pending.
+  const attnOvr = Number(shiftStats?.overridden_lines || 0)
+  const attnOvrDiff = Number(shiftStats?.overridden_diff || 0)
+  const attnClear = attnOpenOrders === 0 && attnKhataCount === 0 && attnOvr === 0
 
   const resetSettle = () => {
     setSettling(false); setCounted(''); setTaken(''); setSNotes(''); setConfirmClose(false)
@@ -674,6 +678,8 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                     {attnKhataCount > 0 && `${attnKhataCount} khata bill${attnKhataCount !== 1 ? 's' : ''} ${fmtC(attnKhataTotal, currency)} pending`}
                     {(attnOpenOrders > 0 || attnKhataCount > 0) && attnCarriedIn > 0 && ' · '}
                     {attnCarriedIn > 0 && `${attnCarriedIn} tab${attnCarriedIn !== 1 ? 's' : ''} ${fmtC(attnCarriedTotal, currency)} carried in`}
+                    {(attnOpenOrders > 0 || attnKhataCount > 0 || attnCarriedIn > 0) && attnOvr > 0 && ' · '}
+                    {attnOvr > 0 && `${attnOvr} hand-priced line${attnOvr !== 1 ? 's' : ''} (${attnOvrDiff >= 0 ? '+' : '−'}${fmtC(Math.abs(attnOvrDiff), currency)} vs list)`}
                   </span>
                 </>
               )}

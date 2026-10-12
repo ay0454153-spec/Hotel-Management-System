@@ -14,6 +14,7 @@ const { IdempotencyService } = require('./IdempotencyService');
 const { resolvePegSource } = require('../stock/pegResolve');
 const { TaxService } = require('./TaxService');
 const { resolveLiveTableLabel } = require('../../electron/utils/tableLabel');
+const { rateFlags } = require('../../electron/utils/rateFlags');
 const {
   CommercialDomainError,
   invalidStateTransition,
@@ -139,11 +140,17 @@ class BillingTransactionService extends BaseService {
   _replaceOrderItems(orderId, items) {
     this._exec('DELETE FROM order_items WHERE order_id = ?', [orderId]);
     const orderItemIds = [];
+    const oiFlags = this._hasColumn('order_items', 'price_overridden');
     for (const item of items) {
+      const binds = [orderId, item.menu_item_id || null, item.name, item.quantity, item.unit_price];
+      if (oiFlags) {
+        const rf = rateFlags(this.db, item);
+        binds.push(rf.original, rf.flag);
+      }
       this._exec(
-        `INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price)
-         VALUES (?, ?, ?, ?, ?)`,
-        [orderId, item.menu_item_id || null, item.name, item.quantity, item.unit_price]
+        `INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price${oiFlags ? ', original_price, price_overridden' : ''})
+         VALUES (?, ?, ?, ?, ?${oiFlags ? ', ?, ?' : ''})`,
+        binds
       );
       orderItemIds.push(this._lastId());
     }

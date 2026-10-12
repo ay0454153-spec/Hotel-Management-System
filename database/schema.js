@@ -104,7 +104,9 @@ CREATE TABLE IF NOT EXISTS order_items (
   item_name TEXT NOT NULL,
   quantity INTEGER NOT NULL DEFAULT 1,
   unit_price REAL NOT NULL,
-  notes TEXT DEFAULT ''
+  notes TEXT DEFAULT '',
+  original_price REAL DEFAULT NULL,
+  price_overridden INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS bills (
@@ -158,7 +160,10 @@ CREATE TABLE IF NOT EXISTS kot_items (
   menu_item_id INTEGER REFERENCES menu_items(id) ON DELETE SET NULL,
   item_name TEXT NOT NULL,
   quantity INTEGER NOT NULL DEFAULT 1,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','done'))
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','done')),
+  unit_price REAL DEFAULT NULL,
+  original_price REAL DEFAULT NULL,
+  price_overridden INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS bar_orders (
@@ -178,7 +183,9 @@ CREATE TABLE IF NOT EXISTS bar_order_items (
   item_name TEXT NOT NULL,
   quantity INTEGER NOT NULL DEFAULT 1,
   peg_size TEXT DEFAULT '',
-  unit_price REAL NOT NULL DEFAULT 0
+  unit_price REAL NOT NULL DEFAULT 0,
+  original_price REAL DEFAULT NULL,
+  price_overridden INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS inventory_items (

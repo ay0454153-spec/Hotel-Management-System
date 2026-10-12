@@ -2,7 +2,7 @@
 const { ipcMain } = require('electron');
 const { getDb, saveDb, flushDbNow } = require('../../database/db');
 const { buildUpiUrl, buildUpiQrDataUrl } = require('../utils/upi');
-const { visClause } = require('../utils/ledger');
+const { visClause, hasColumn } = require('../utils/ledger');
 
 function registerBillingHandlers() {
   // Debug logging handler for frontend
@@ -268,7 +268,8 @@ function registerBillingHandlers() {
     if (!bill || !bill.id) return null;
 
     const itemsStmt = db.prepare(`
-      SELECT oi.item_name, oi.quantity, oi.unit_price, (oi.quantity * oi.unit_price) as total
+      SELECT oi.item_name, oi.quantity, oi.unit_price, (oi.quantity * oi.unit_price) as total,
+        oi.original_price, oi.price_overridden
       FROM order_items oi WHERE oi.order_id=?
     `);
     itemsStmt.bind([bill.order_id]);
@@ -1175,6 +1176,7 @@ function registerBillingHandlers() {
 
       const itemsStmt = db.prepare(`
         SELECT oi.menu_item_id, oi.item_name, oi.quantity, oi.unit_price
+          ${hasColumn(db, 'order_items', 'price_overridden') ? ', oi.original_price, oi.price_overridden' : ''}
         FROM order_items oi
         WHERE oi.order_id = ?
       `);
@@ -1215,6 +1217,7 @@ function registerBillingHandlers() {
 
       const itemsStmt = db.prepare(`
         SELECT oi.menu_item_id, oi.item_name, oi.quantity, oi.unit_price
+          ${hasColumn(db, 'order_items', 'price_overridden') ? ', oi.original_price, oi.price_overridden' : ''}
         FROM order_items oi
         WHERE oi.order_id = ?
       `);
@@ -1446,6 +1449,7 @@ function getBillData(db, billId) {
     SELECT oi.item_name, oi.quantity,
       oi.unit_price,
       (oi.quantity * oi.unit_price) as total
+      ${hasColumn(db, 'order_items', 'price_overridden') ? ', oi.original_price, oi.price_overridden' : ''}
     FROM order_items oi
     WHERE oi.order_id = ?
     ORDER BY oi.id
@@ -1529,14 +1533,22 @@ function buildReceiptHTML(bill, paperSize, fontSize = 'medium', footerText = '',
     for (let i = 0; i < n; i++) metaRows.push([L[i] || '', metaRights[i] || '']);
   }
 
-  const itemRows = (bill.items || []).map(item => `
+  // Hand-priced lines print a * marker + struck original rate — the paper
+  // audit trail for a rate someone typed over the list price.
+  const itemRows = (bill.items || []).map(item => {
+    const ovr = !!item.price_overridden && item.original_price != null;
+    const rateCell = ovr
+      ? `<span style="text-decoration:line-through;opacity:.65">${Number(item.original_price).toFixed(0)}</span>&#8202;&rarr;&#8202;${Number(item.unit_price).toFixed(0)}`
+      : Number(item.unit_price).toFixed(0);
+    return `
     <tr>
-      <td style="text-align:left;padding:2px 2px 0 0;vertical-align:top;word-break:break-word">${item.item_name}</td>
+      <td style="text-align:left;padding:2px 2px 0 0;vertical-align:top;word-break:break-word">${ovr ? '*' : ''}${item.item_name}</td>
       <td style="text-align:center;padding:2px 2px;vertical-align:top;width:12%">${item.quantity}</td>
-      <td style="text-align:right;padding:2px 2px;vertical-align:top;width:20%">${Number(item.unit_price).toFixed(0)}</td>
+      <td style="text-align:right;padding:2px 2px;vertical-align:top;width:20%;white-space:nowrap">${rateCell}</td>
       <td style="text-align:right;padding:2px 0;vertical-align:top;width:24%">${Number(item.total).toFixed(0)}</td>
-    </tr>
-  `).join('');
+    </tr>`;
+  }).join('');
+  const hasOverriddenLine = (bill.items || []).some(i => !!i.price_overridden);
   const totalQty = (bill.items || []).reduce((s, i) => s + Number(i.quantity || 0), 0);
   // "Total Amount" = gross before discount; Charge is a fixed placeholder row
   // (0.00) so the block shape never changes.
@@ -1624,6 +1636,7 @@ ${bill.restaurant_license ? `<div class="center quiet">Lic: ${bill.restaurant_li
       <td style="border-top:1px solid #000"></td>
       <td style="border-top:1px solid #000"></td>
     </tr>
+    ${hasOverriddenLine ? `<tr><td colspan="4" style="font-size:9px;padding-top:1px">* rate changed from list price</td></tr>` : ''}
   </tbody>
 </table>
 

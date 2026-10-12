@@ -3,8 +3,9 @@ const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { printTicket, resolveTableLabel } = require('../utils/ticketPrint');
 const { liveTableLabelSql } = require('../utils/tableLabel');
-const { visCond, hasLedger } = require('../utils/ledger');
+const { visCond, hasLedger, hasColumn } = require('../utils/ledger');
 const { consumeForTicket } = require('../utils/pourConsume');
+const { rateFlags } = require('../utils/rateFlags');
 
 function registerBarHandlers() {
   ipcMain.handle('bar:create', async (_, data) => {
@@ -64,11 +65,14 @@ function registerBarHandlers() {
       const barId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       barStmt.free();
 
+      const biFlags = hasColumn(db, 'bar_order_items', 'price_overridden');
       const stmt = db.prepare(
-        'INSERT INTO bar_order_items (bar_order_id, menu_item_id, item_name, quantity, peg_size, unit_price) VALUES (?, ?, ?, ?, ?, ?)'
+        `INSERT INTO bar_order_items (bar_order_id, menu_item_id, item_name, quantity, peg_size, unit_price${biFlags ? ', original_price, price_overridden' : ''}) VALUES (?, ?, ?, ?, ?, ?${biFlags ? ', ?, ?' : ''})`
       );
       for (const item of items) {
-        stmt.run([barId, item.menu_item_id, item.name, item.quantity, item.peg_size || '', item.unit_price]);
+        const binds = [barId, item.menu_item_id, item.name, item.quantity, item.peg_size || '', item.unit_price ?? null];
+        if (biFlags) { const rf = rateFlags(db, item); binds.push(rf.original, rf.flag); }
+        stmt.run(binds);
       }
       stmt.free();
 

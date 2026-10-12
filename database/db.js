@@ -1295,6 +1295,31 @@ function runMigrations(db, preUpgradeBackupPath = null) {
           db.run('ALTER TABLE orders ADD COLUMN opened_shift_id INTEGER DEFAULT NULL')
         }
       }
+    },
+    {
+      // Rate-override visibility on tickets: KOT lines had NO price columns at
+      // all, bar lines had unit_price but no flag. Add the charged rate +
+      // original/menu rate + override marker so kitchen/bar screens can show
+      // the exact amount difference on hand-priced lines.
+      version: 53,
+      description: 'kot_items unit_price + rate-override cols; bar_order_items rate-override cols',
+      up: (db) => {
+        if (!hasColumn(db, 'kot_items', 'unit_price')) {
+          db.run('ALTER TABLE kot_items ADD COLUMN unit_price REAL DEFAULT NULL')
+        }
+        if (!hasColumn(db, 'kot_items', 'original_price')) {
+          db.run('ALTER TABLE kot_items ADD COLUMN original_price REAL DEFAULT NULL')
+        }
+        if (!hasColumn(db, 'kot_items', 'price_overridden')) {
+          db.run('ALTER TABLE kot_items ADD COLUMN price_overridden INTEGER NOT NULL DEFAULT 0')
+        }
+        if (!hasColumn(db, 'bar_order_items', 'original_price')) {
+          db.run('ALTER TABLE bar_order_items ADD COLUMN original_price REAL DEFAULT NULL')
+        }
+        if (!hasColumn(db, 'bar_order_items', 'price_overridden')) {
+          db.run('ALTER TABLE bar_order_items ADD COLUMN price_overridden INTEGER NOT NULL DEFAULT 0')
+        }
+      }
     }
   ]
 

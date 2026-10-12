@@ -501,9 +501,11 @@ export function TablesPOS() {
               restoredOrderId = quickOrder.id
               restoredCart = (quickOrder.items || []).map(item => ({
                 menu_item_id: item.menu_item_id,
-                item_name: item.item_name,
+                name: item.item_name,
                 quantity: item.quantity,
                 unit_price: item.unit_price,
+                original_price: item.original_price ?? null,
+                price_overridden: item.price_overridden ?? 0,
               }))
               if (!cartStartTime.current[key]) {
                 cartStartTime.current[key] = quickOrder.created_at || new Date().toISOString()
@@ -545,6 +547,8 @@ export function TablesPOS() {
                 item_name: item.item_name,
                 quantity: item.quantity,
                 unit_price: item.unit_price,
+                original_price: item.original_price ?? null,
+                price_overridden: item.price_overridden ?? 0,
               }))
               if (!cartStartTime.current[key]) {
                 cartStartTime.current[key] = openOrder.created_at || new Date().toISOString()
@@ -904,6 +908,8 @@ export function TablesPOS() {
         name: item.item_name,
         quantity: item.quantity,
         unit_price: item.unit_price,
+        original_price: item.original_price ?? null,
+        price_overridden: item.price_overridden ?? 0,
       }))
 
       if (localCart.length === 0) {
@@ -1259,10 +1265,16 @@ export function TablesPOS() {
   }
 
   // Commit an inline rate edit on a cart line (tap price → type → Enter/blur).
+  // Stamps the override marker: original = the list rate the line was added
+  // at (first edit only), flag set whenever the charged rate diverges.
   const commitRateEdit = (idx) => {
     const val = parseFloat(editingRateValue)
     if (Number.isFinite(val) && val >= 0) {
-      setLocalCart(prev => prev.map((i, n) => n === idx ? { ...i, unit_price: val } : i))
+      setLocalCart(prev => prev.map((i, n) => {
+        if (n !== idx) return i
+        const orig = i.original_price ?? i.unit_price
+        return { ...i, unit_price: val, original_price: orig, price_overridden: val !== orig ? 1 : 0 }
+      }))
     }
     setEditingRateIdx(null)
     setEditingRateValue('')
@@ -1315,6 +1327,7 @@ export function TablesPOS() {
             quantity: i.sendQty,
             peg_size: mi?.peg_size_ml ? `${mi.peg_size_ml}ml` : '',
             unit_price: i.unit_price,
+            original_price: i.original_price ?? null,
           }
         }),
       })
@@ -1717,6 +1730,8 @@ export function TablesPOS() {
       item_name: item.item_name,
       quantity: item.quantity,
       unit_price: item.unit_price,
+      original_price: item.original_price ?? null,
+      price_overridden: item.price_overridden ?? 0,
     }))
     setLocalCart(cartItems)
 
@@ -2157,6 +2172,8 @@ export function TablesPOS() {
             item_name: item.item_name,
             quantity: item.quantity,
             unit_price: item.unit_price,
+            original_price: item.original_price ?? null,
+            price_overridden: item.price_overridden ?? 0,
           }))
           cartsByTable.current[key] = cart
           const sentMap = sentQtyByCart.current[key] || {}
@@ -3443,11 +3460,14 @@ export function TablesPOS() {
                             />
                           ) : (
                             <div
-                              className="text-[13px] text-gray-500 cursor-pointer hover:text-amber-600"
-                              title="Tap to edit rate"
+                              className={`text-[13px] cursor-pointer tabular-nums ${item.price_overridden ? 'text-rose-600 font-bold hover:text-rose-700' : 'text-gray-500 hover:text-amber-600'}`}
+                              title={item.price_overridden ? `Rate overridden — was ${fmtPrice(item.original_price ?? item.unit_price, currency)}` : 'Tap to edit rate'}
                               onClick={() => { setEditingRateIdx(idx); setEditingRateValue(String(item.unit_price)) }}
                             >
-                              {fmtPrice(item.unit_price, currency)}
+                              {item.price_overridden && item.original_price != null && (
+                                <span className="line-through opacity-60 mr-1 text-[11px]">{fmtPrice(item.original_price, currency)}</span>
+                              )}
+                              {item.price_overridden ? '→ ' : ''}{fmtPrice(item.unit_price, currency)}
                             </div>
                           )}
                         </div>

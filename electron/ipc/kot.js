@@ -3,8 +3,9 @@ const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { printTicket, resolveTableLabel } = require('../utils/ticketPrint');
 const { liveTableLabelSql } = require('../utils/tableLabel');
-const { visCond, hasLedger } = require('../utils/ledger');
+const { visCond, hasLedger, hasColumn } = require('../utils/ledger');
 const { consumeForTicket } = require('../utils/pourConsume');
+const { rateFlags } = require('../utils/rateFlags');
 
 function registerKotHandlers() {
   ipcMain.handle('kot:create', async (_, data) => {
@@ -64,10 +65,11 @@ function registerKotHandlers() {
       kotStmt.free();
 
       const itemStmt = db.prepare(
-        'INSERT INTO kot_items (kot_id, menu_item_id, item_name, quantity) VALUES (?, ?, ?, ?)'
+        'INSERT INTO kot_items (kot_id, menu_item_id, item_name, quantity, unit_price, original_price, price_overridden) VALUES (?, ?, ?, ?, ?, ?, ?)'
       );
       for (const item of items) {
-        itemStmt.run([kotId, item.menu_item_id, item.name, item.quantity]);
+        const rf = rateFlags(db, item);
+        itemStmt.run([kotId, item.menu_item_id, item.name, item.quantity, item.unit_price ?? null, rf.original, rf.flag]);
       }
       itemStmt.free();
 

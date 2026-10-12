@@ -1499,6 +1499,18 @@ export function BarStock() {
                     <div className="text-[15px] font-bold text-gray-900" title={item.display_name && item.display_name !== item.name ? `Excise: ${item.name}` : undefined}>{dn(item)}{item.is_parent_brand ? <span className="ml-1.5 px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 text-[9px] font-extrabold uppercase align-middle" title={`Brand — ${childrenOf(item.id).length} sub-brand${childrenOf(item.id).length !== 1 ? 's' : ''} · stock = combined`}>Brand</span> : null}{item.parent_item_id ? <span className="ml-1.5 px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[9px] font-extrabold uppercase align-middle" title={`Sub-brand of ${parentNameOf(item.parent_item_id)}`}>Sub</span> : null}</div>
                     <div className="text-[10px] font-semibold text-gray-400 mt-0.5">
                       {item.category} · {item.bottle_size_ml}ml{item.excise_class ? ` · ${item.excise_class}` : ''}{item.origin ? ` · ${String(item.origin).toUpperCase()}` : ''}{item.case_size ? ` · cs ${item.case_size}` : ''}{item.scm_item_code ? ` · ${item.scm_item_code}` : ''}{(item.mrp_price ?? item.mrp) != null ? ` · MRP ₹${Number(item.mrp_price ?? item.mrp).toLocaleString('en-IN')}` : ''}
+                      {(() => {
+                        const mrp = Number(item.mrp_price ?? item.mrp) || 0
+                        const sale = Number(item.sale_price) || 0
+                        if (!(mrp > 0 && sale > 0) || Math.abs(sale - mrp) < 0.005) return null
+                        const d = sale - mrp
+                        return (
+                          <span className="ml-1 px-1 py-px rounded bg-rose-100 text-rose-700 text-[8px] font-extrabold align-middle"
+                            title={`Counter sells at ₹${sale.toLocaleString('en-IN')} — ${d > 0 ? '+' : '−'}₹${Math.abs(d).toLocaleString('en-IN')} vs MRP tier`}>
+                            ≠ ₹{sale.toLocaleString('en-IN')}
+                          </span>
+                        )
+                      })()}
                       {!item.is_parent_brand && !(item.scm_item_code || '').trim() && <span className="ml-1 px-1 py-px rounded bg-red-100 text-red-600 text-[8px] font-extrabold uppercase">NO SCM</span>}
                     </div>
                     {item.purchase_unit && Number(item.conversion_qty) > 0 && (

@@ -4,6 +4,7 @@ const { liveTableLabelSql } = require('../utils/tableLabel');
 const { getDb, saveDb } = require('../../database/db');
 const { visClause, hasLedger, hasColumn } = require('../utils/ledger');
 const { releaseOrderPours, reconcileOrderPours } = require('../utils/pourConsume');
+const { rateFlags } = require('../utils/rateFlags');
 
 function registerOrdersHandlers() {
   ipcMain.handle('orders:create', (_, data) => {
@@ -97,11 +98,14 @@ function registerOrdersHandlers() {
       const orderId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       orderStmt.free();
 
+      const oiFlags = hasColumn(db, 'order_items', 'price_overridden');
       const itemStmt = db.prepare(
-        'INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price, notes) VALUES (?, ?, ?, ?, ?, ?)'
+        `INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price, notes${oiFlags ? ', original_price, price_overridden' : ''}) VALUES (?, ?, ?, ?, ?, ?${oiFlags ? ', ?, ?' : ''})`
       );
       for (const item of items) {
-        itemStmt.run([orderId, item.menu_item_id, item.name, item.quantity, item.unit_price, item.notes || '']);
+        const binds = [orderId, item.menu_item_id, item.name, item.quantity, item.unit_price, item.notes || ''];
+        if (oiFlags) { const rf = rateFlags(db, item); binds.push(rf.original, rf.flag); }
+        itemStmt.run(binds);
       }
       itemStmt.free();
 
@@ -182,11 +186,14 @@ function registerOrdersHandlers() {
   ipcMain.handle('orders:addItems', (_, orderId, items) => {
     const db = getDb();
     try {
+      const oiFlags = hasColumn(db, 'order_items', 'price_overridden');
       const stmt = db.prepare(
-        'INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price, notes) VALUES (?, ?, ?, ?, ?, ?)'
+        `INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price, notes${oiFlags ? ', original_price, price_overridden' : ''}) VALUES (?, ?, ?, ?, ?, ?${oiFlags ? ', ?, ?' : ''})`
       );
       for (const item of items) {
-        stmt.run([orderId, item.menu_item_id, item.name, item.quantity, item.unit_price, item.notes || '']);
+        const binds = [orderId, item.menu_item_id, item.name, item.quantity, item.unit_price, item.notes || ''];
+        if (oiFlags) { const rf = rateFlags(db, item); binds.push(rf.original, rf.flag); }
+        stmt.run(binds);
       }
       stmt.free();
       const updateStmt = db.prepare("UPDATE orders SET updated_at=datetime('now','localtime') WHERE id=?");
@@ -215,18 +222,21 @@ function registerOrdersHandlers() {
       deleteStmt.free();
 
       if (items.length > 0) {
+        const oiFlags = hasColumn(db, 'order_items', 'price_overridden');
         const insertStmt = db.prepare(
-          'INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price, notes) VALUES (?, ?, ?, ?, ?, ?)'
+          `INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price, notes${oiFlags ? ', original_price, price_overridden' : ''}) VALUES (?, ?, ?, ?, ?, ?${oiFlags ? ', ?, ?' : ''})`
         );
         for (const item of items) {
-          insertStmt.run([
+          const binds = [
             orderId,
             item.menu_item_id,
             item.name,
             item.quantity,
             item.unit_price,
             item.notes || ''
-          ]);
+          ];
+          if (oiFlags) { const rf = rateFlags(db, item); binds.push(rf.original, rf.flag); }
+          insertStmt.run(binds);
         }
         insertStmt.free();
       }
@@ -273,15 +283,23 @@ function registerOrdersHandlers() {
       // so existing callers (quantity/notes edits) are unaffected.
       const hasPrice = data.unit_price !== undefined && data.unit_price !== null
         && Number.isFinite(Number(data.unit_price)) && Number(data.unit_price) >= 0;
+      const oiFlags = hasColumn(db, 'order_items', 'price_overridden');
       const stmt = hasPrice
-        ? db.prepare('UPDATE order_items SET quantity=?, notes=?, unit_price=? WHERE id=?')
+        ? db.prepare(`UPDATE order_items SET quantity=?, notes=?, unit_price=?${oiFlags ? ', original_price=?, price_overridden=?' : ''} WHERE id=?`)
         : db.prepare('UPDATE order_items SET quantity=?, notes=? WHERE id=?');
-      const owner = db.prepare('SELECT order_id FROM order_items WHERE id=?');
+      const owner = db.prepare('SELECT order_id, menu_item_id FROM order_items WHERE id=?');
       owner.bind([itemId]);
       const ownerRow = owner.step() ? owner.getAsObject() : null;
       owner.free();
       if (hasPrice) {
-        stmt.run([data.quantity, data.notes || '', Number(data.unit_price), itemId]);
+        // Price write → restamp the override flag from the live menu/tier list.
+        const binds = [data.quantity, data.notes || '', Number(data.unit_price)];
+        if (oiFlags) {
+          const rf = rateFlags(db, { menu_item_id: ownerRow?.menu_item_id, unit_price: data.unit_price, original_price: data.original_price });
+          binds.push(rf.original, rf.flag);
+        }
+        binds.push(itemId);
+        stmt.run(binds);
       } else {
         stmt.run([data.quantity, data.notes || '', itemId]);
       }

@@ -1020,6 +1020,8 @@ export function PosScreen() {
         name: item.item_name,
         quantity: item.quantity,
         unit_price: item.unit_price,
+        original_price: item.original_price ?? null,
+        price_overridden: item.price_overridden ?? 0,
       }))
 
       if (localCart.length === 0) {
@@ -1673,7 +1675,7 @@ export function PosScreen() {
       const res = await window.api.kot.create({
         order_id: currentOrderId,
         table_id: selectedTable?.id || null,
-        items: foodDelta.map(i => ({ menu_item_id: i.menu_item_id, name: i.item_name, quantity: i.sendQty })),
+        items: foodDelta.map(i => ({ menu_item_id: i.menu_item_id, name: i.item_name, quantity: i.sendQty, unit_price: i.unit_price, original_price: i.original_price ?? null })),
       })
       results.push({ type: 'KOT', res })
     }
@@ -1937,6 +1939,8 @@ export function PosScreen() {
             item_name: item.item_name,
             quantity: item.quantity,
             unit_price: item.unit_price,
+            original_price: item.original_price ?? null,
+            price_overridden: item.price_overridden ?? 0,
           }))
           cartsByTable.current[key] = cart
           const sentMap = sentQtyByCart.current[key] || {}

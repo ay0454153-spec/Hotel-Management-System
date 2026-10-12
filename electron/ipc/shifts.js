@@ -293,6 +293,26 @@ function registerShiftHandlers() {
     const openOrders = openOrdStmt.getAsObject();
     openOrdStmt.free();
 
+    // Rate-override audit — how many bill lines ran at a hand-typed rate
+    // this shift, and the net ₹ swing vs the list price. bill_items gains
+    // the cols at v43; pre-upgrade DBs just report zeroes.
+    let ovr = { count: 0, diff: 0 };
+    try {
+      const ovrStmt = db.prepare(`
+        SELECT COUNT(*) as count,
+          COALESCE(SUM((bi.unit_price - bi.original_price) * bi.quantity), 0) as diff
+        FROM bill_items bi
+        JOIN bills b ON bi.bill_id = b.id
+        WHERE bi.price_overridden = 1
+          AND b.paid_at >= ? AND b.paid_at <= ?
+          AND COALESCE(b.is_voided, 0) = 0 ${visClause(db, 'bills', 'b')}
+      `);
+      ovrStmt.bind([windowStart, endTime]);
+      const ovrRow = ovrStmt.step() ? ovrStmt.getAsObject() : null;
+      ovrStmt.free();
+      if (ovrRow) ovr = { count: ovrRow.count || 0, diff: ovrRow.diff || 0 };
+    } catch (_) { /* flag cols absent on pre-v43 schemas */ }
+
     // Carried detail — every live order with its running tab. opened_shift_id
     // (v52) keys the started-here vs carried-in split; pre-v52 orders fall
     // back to the window start so old rows still classify sensibly.
@@ -330,6 +350,8 @@ function registerShiftHandlers() {
       carried_orders: carriedOrders,
       carried_in_count: carriedIn.length,
       carried_in_total: carriedIn.reduce((s, o) => s + (Number(o.total) || 0), 0),
+      overridden_lines: ovr.count,
+      overridden_diff: ovr.diff,
     };
   });
 }

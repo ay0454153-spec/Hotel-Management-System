@@ -92,27 +92,38 @@ const Receipt = ({ bill, paperWidth = '80mm' }) => {
       <div style={{borderTop:'1px solid #000',
         margin:'2px 0'}} />
 
-      {/* ITEMS */}
-      {(bill.items || []).map((item, i) => (
-        <div key={i} style={{display:'flex',
-          fontSize:'10px', marginBottom:'1px'}}>
-          <span style={{flex:'1', wordBreak:'break-word'}}>
-            {item.item_name}
-          </span>
-          <span style={{width:'25px', textAlign:'center',
-            flexShrink:0}}>
-            {item.quantity}
-          </span>
-          <span style={{width:'35px', textAlign:'right',
-            flexShrink:0}}>
-            {Number(item.unit_price).toFixed(0)}
-          </span>
-          <span style={{width:'40px', textAlign:'right',
-            flexShrink:0}}>
-            {Number(item.total).toFixed(0)}
-          </span>
-        </div>
-      ))}
+      {/* ITEMS — a * marks a hand-priced line; rate cell shows was→now */}
+      {(bill.items || []).map((item, i) => {
+        const ovr = !!item.price_overridden && item.original_price != null
+        return (
+          <div key={i} style={{display:'flex',
+            fontSize:'10px', marginBottom:'1px'}}>
+            <span style={{flex:'1', wordBreak:'break-word'}}>
+              {ovr ? '*' : ''}{item.item_name}
+            </span>
+            <span style={{width:'25px', textAlign:'center',
+              flexShrink:0}}>
+              {item.quantity}
+            </span>
+            <span style={{width:'35px', textAlign:'right',
+              flexShrink:0}}>
+              {ovr ? (
+                <span>
+                  <span style={{textDecoration:'line-through', opacity:.6}}>{Number(item.original_price).toFixed(0)}</span>
+                  →{Number(item.unit_price).toFixed(0)}
+                </span>
+              ) : Number(item.unit_price).toFixed(0)}
+            </span>
+            <span style={{width:'40px', textAlign:'right',
+              flexShrink:0}}>
+              {Number(item.total).toFixed(0)}
+            </span>
+          </div>
+        )
+      })}
+      {(bill.items || []).some(i => !!i.price_overridden) && (
+        <div style={{fontSize:'9px', marginTop:'2px'}}>* rate changed from list price</div>
+      )}
 
       {/* DIVIDER */}
       <div style={{borderTop:'1px solid #000',
