@@ -846,7 +846,12 @@ export function PosScreen() {
           e.preventDefault()
           const cols = getMenuColumnCount()
           const len = s.brandGroups ? s.brandGroups.length + s.flatItems.length : s.displayedItems.length
-          setHighlightedIdx(i => Math.min((i < 0 ? 0 : i + cols), len - 1))
+          // Inside the search box, row 0 is already the armed Enter target —
+          // first Down advances past it. Elsewhere, first Down selects row 0.
+          setHighlightedIdx(i => {
+            const cur = i < 0 ? (e.target === searchInputRef.current ? 0 : -1) : i
+            return cur < 0 ? 0 : Math.min(cur + cols, len - 1)
+          })
           break
         }
         case 'ArrowUp': {
@@ -858,7 +863,10 @@ export function PosScreen() {
         case 'ArrowRight': {
           e.preventDefault()
           const len = s.brandGroups ? s.brandGroups.length + s.flatItems.length : s.displayedItems.length
-          setHighlightedIdx(i => Math.min(i + 1, len - 1))
+          setHighlightedIdx(i => {
+            const cur = i < 0 ? (e.target === searchInputRef.current ? 0 : -1) : i
+            return cur < 0 ? 0 : Math.min(cur + 1, len - 1)
+          })
           break
         }
         case 'ArrowLeft':

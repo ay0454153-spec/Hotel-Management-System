@@ -165,8 +165,20 @@ export function MenuBrowser({
 
   const scrollRef = useRef(null)
   // Suggestion dropdown under the search input — follows input focus so any
-  // click outside (incl. the qty box a row launches) collapses it naturally.
+  // click outside collapses it naturally. Esc dismisses it for the current
+  // query (list surface takes over); typing restarts it.
   const [searchFocused, setSearchFocused] = useState(false)
+  const [ddDismissed, setDdDismissed] = useState(false)
+  useEffect(() => setDdDismissed(false), [search])
+  const ddVisible = showDropdown && searchFocused && search.trim() && displayedItems.length > 0 && !ddDismissed
+
+  // Bolds the typed substring inside a result name — eyes land on the match.
+  const Hi = ({ text }) => {
+    const q = search.trim().toLowerCase()
+    const i = q ? String(text).toLowerCase().indexOf(q) : -1
+    if (i < 0) return <>{text}</>
+    return <>{String(text).slice(0, i)}<span className="bg-amber-200 rounded-sm">{String(text).slice(i, i + q.length)}</span>{String(text).slice(i + q.length)}</>
+  }
   const [boardWidth, setBoardWidth] = useState(0)
   useEffect(() => {
     const el = scrollRef.current
@@ -208,7 +220,9 @@ export function MenuBrowser({
     // noPrice = hard block (can't bill ₹0). noStock = warning only —
     // stock records may be stale; sale allowed, consumption goes negative.
     const disabled = noPrice
-    const highlighted = idx === highlightedIdx
+    // During focused search, row 0 is the armed Enter target even before the
+    // user touches arrows — browse grids skip this (search is empty there).
+    const highlighted = highlightedIdx < 0 ? (searchFocused && search.trim() && idx === 0) : idx === highlightedIdx
     return (
       <div
         key={item.id}
@@ -323,17 +337,20 @@ export function MenuBrowser({
               <Trash2 className="w-4 h-4" />
             </button>
           )}
-          {/* Suggestion dropdown — top 10 matches float under the input while
-              it's focused. Same data-item-idx as the results list (dropdown
-              rows come first in DOM, so the existing ↑↓ highlight +
-              scrollIntoView + Enter flow works verbatim). mousedown is
-              prevented so a row click keeps input focus until the qty box
-              (or add) it launches takes over. */}
-          {showDropdown && searchFocused && search.trim() && displayedItems.length > 0 && (
-            <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-gray-200 rounded-lg shadow-xl max-h-[336px] overflow-y-auto divide-y divide-gray-50">
-              {displayedItems.slice(0, 10).map((item, idx) => {
+          {/* The dropdown IS the search surface while the input is focused —
+              every match, click/Enter adds qty 1, no results list underneath
+              (it renders only when the dropdown is hidden). data-menu-grid on
+              the container keeps arrow-nav math + scrollIntoView working.
+              mousedown is prevented so a row click keeps input focus. */}
+          {ddVisible && (
+            <div
+              data-menu-grid
+              className="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-gray-200 rounded-lg shadow-xl max-h-[336px] overflow-y-auto divide-y divide-gray-50"
+            >
+              {displayedItems.map((item, idx) => {
                 const inOrder = localCart.find(i => i.menu_item_id === item.id)
                 const noPrice = !item.price || Number(item.price) <= 0
+                const armed = highlightedIdx < 0 ? idx === 0 : idx === highlightedIdx
                 return (
                   <button
                     key={item.id}
@@ -341,17 +358,13 @@ export function MenuBrowser({
                     data-item-idx={idx}
                     disabled={noPrice}
                     onMouseDown={e => e.preventDefault()}
-                    onClick={() => {
-                      if (noPrice) return
-                      const box = document.querySelector(`input[data-qty-idx="${idx}"]`)
-                      if (box) { box.focus(); box.select() } else onAddToCart(item)
-                    }}
-                    className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-left ${noPrice ? 'opacity-50 cursor-not-allowed' : 'hover:bg-amber-50'} ${idx === highlightedIdx ? 'bg-amber-50 ring-1 ring-inset ring-amber-400' : ''}`}
+                    onClick={() => !noPrice && onAddToCart(item)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-left ${noPrice ? 'opacity-50 cursor-not-allowed' : 'hover:bg-amber-50'} ${armed ? 'bg-amber-50 ring-1 ring-inset ring-amber-400' : ''}`}
                   >
                     <span className="text-base leading-none flex-shrink-0">{item.category_icon || '🍽️'}</span>
                     <span className="flex-1 min-w-0">
                       <span className="block text-[12.5px] font-bold text-gray-900 truncate">
-                        {item.name}
+                        <Hi text={item.name} />
                         {item.peg_size_ml && !String(item.name).toLowerCase().includes(`${item.peg_size_ml}ml`) && <span className="ml-1 text-[9.5px] font-semibold text-gray-500">{item.peg_size_ml}ml</span>}
                       </span>
                       <span className="block text-[9.5px] text-gray-500 truncate">
@@ -364,9 +377,9 @@ export function MenuBrowser({
                   </button>
                 )
               })}
-              {displayedItems.length > 10 && (
-                <div className="px-3 py-1 text-[10px] font-semibold text-gray-400 text-center">+{displayedItems.length - 10} more — keep typing to narrow</div>
-              )}
+              <div className="sticky bottom-0 px-3 py-1 text-[10px] font-semibold text-gray-400 text-center bg-gray-50 border-t border-gray-100">
+                {displayedItems.length} item{displayedItems.length !== 1 ? 's' : ''} · Enter adds · ↑↓ pick · Esc list
+              </div>
             </div>
           )}
         </div>
@@ -485,6 +498,7 @@ export function MenuBrowser({
           )
         ) : (
           search.trim() ? (
+            ddVisible ? null : // dropdown owns the focused-search surface
             searchLayout === 'grid' ? (
             // Grid mode — same tiles as browse, filtered. Operator toggle.
             <div
@@ -511,7 +525,7 @@ export function MenuBrowser({
                 const noStock = preparableMap[item.id] === 0
                 // noPrice = hard block. noStock = warning only — sale allowed.
                 const disabled = noPrice
-                const highlighted = idx === highlightedIdx
+                const highlighted = highlightedIdx < 0 ? (searchFocused && idx === 0) : idx === highlightedIdx
                 return (
                   <div
                     key={item.id}
