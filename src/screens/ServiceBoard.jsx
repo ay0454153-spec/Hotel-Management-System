@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { useLocation } from 'react-router-dom'
-import { ChefHat, Wine, RefreshCw, Clock, History, CheckCircle, Armchair, Bike, ShoppingBag, UtensilsCrossed, User, Printer, X, Eye } from 'lucide-react'
+import { ChefHat, Wine, RefreshCw, Clock, History, CheckCircle, Armchair, Bike, ShoppingBag, UtensilsCrossed, User, Printer, X, Eye, Ban, Undo2 } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { Modal } from '../components/Modal'
@@ -131,6 +131,7 @@ export function ServiceBoard() {
   // Role-aware default: kitchen staff land on Kitchen, bar staff on Bar.
   // Other roles keep the route-driven default. No tabs are hidden.
   const role = user?.role
+  const isOwner = role === 'owner'
   // /history is a dedicated history screen — no live-ops tabs
   const isHistoryRoute = location.pathname === '/history'
   const initialTab =
@@ -147,6 +148,11 @@ export function ServiceBoard() {
   const [loading, setLoading] = useState(true)
   const [viewBill, setViewBill] = useState(null)
   const [viewBillLoading, setViewBillLoading] = useState(false)
+  // Owner bill void — PIN-gated; confirmVoid sends it to the main process
+  const [voidAsk, setVoidAsk] = useState(null) // {billId, billNumber, reopen}
+  const [voidPin, setVoidPin] = useState('')
+  const [voidReason, setVoidReason] = useState('')
+  const [voidBusy, setVoidBusy] = useState(false)
 
   const today = new Date().toISOString().split('T')[0]
   // Sticky filters — restore last selection so a returning user sees the same view

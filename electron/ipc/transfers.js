@@ -93,6 +93,7 @@ function registerTransferHandlers() {
     const totalAmt = lines.reduce((s, l) => s + l.qty * l.rate, 0);
     const no = nextTransferNo(db);
 
+    let trId = null; // hoisted — success return references it outside the tx
     try {
       db.run('BEGIN TRANSACTION');
       run(db,
@@ -102,7 +103,7 @@ function registerTransferHandlers() {
          VALUES (?, ?, ?, ?, 'confirmed', ?, ?, ?, ?)`,
         [no, receiverId, date, payment, totalQty, totalAmt,
          String(data?.notes || '').trim(), createdBy]);
-      const { id: trId } = one(db, 'SELECT last_insert_rowid() AS id');
+      trId = one(db, 'SELECT last_insert_rowid() AS id')?.id;
 
       lines.forEach((l, i) => {
         const it = itemRows[i];

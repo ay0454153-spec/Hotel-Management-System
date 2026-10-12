@@ -2,6 +2,7 @@ import React from 'react'
 import { ShoppingBag, Bike, Grid3X3, Plus, Circle, CircleDot, Clock, Bookmark, MoreVertical } from 'lucide-react'
 import { formatDistanceToNow, parseISO } from 'date-fns'
 import { fmtPrice, TABLE_STATUS_COLORS, TABLE_STATUS_TEXT } from './posUtils'
+import { EmptyState } from '../EmptyState'
 import { hasActiveForTable, tableCartStartTime } from '../../store/posCartRegistry'
 
 // Status icon + label — never rely on color alone.

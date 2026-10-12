@@ -461,10 +461,11 @@ function registerBillingHandlers() {
     let printWin = null;
     let printIssued = false;
     let printSettled = false;
+    let win = null; // hoisted — catch block restores focus on it
 
     try {
       const { BrowserWindow } = require('electron');
-      const win = BrowserWindow.fromWebContents(event.sender);
+      win = BrowserWindow.fromWebContents(event.sender);
 
       // Create a hidden window to render and print the receipt
       printWin = new BrowserWindow({

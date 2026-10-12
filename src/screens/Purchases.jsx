@@ -489,7 +489,7 @@ export function Purchases() {
         batch_no: it.batch_no || '',
         mfg_month: it.mfg_month || '',
         mrp: it.mrp ?? '',
-        menu_price: inv ? (menuPriceMap[inv.id]?.price ?? inv.mrp ?? '') : '',
+        menu_price: inv ? (menuPriceFor(inv) ?? inv.mrp ?? '') : '',
         stock_type: isLiquor ? 'bar' : 'kitchen',
         category: it.inv_category || inv?.category || 'General',
         size_label: isLiquor && sizeMl ? `${sizeMl} ml` : '',
