@@ -299,6 +299,9 @@ export function Purchases() {
       // operator doesn't retype it on every liquor line. Still editable.
       tp_no: entry.tp_no || form.tp_number || '',
       item_name: item ? ((item.display_name || '').trim() || item.name) : entry.item_name.trim(),
+      // Linked lines always carry the item's stock unit — quantity posts
+      // raw into store_stock, so the label must match the stored qty basis.
+      unit: item ? (item.unit || 'units') : (lineEntry.unit || 'units'),
       stock_type: entryType,
       category: item ? (item.category || 'General') : '—',
       size_label: item?.is_liquor && item?.bottle_size_ml ? `${item.bottle_size_ml} ml` : '',
@@ -358,6 +361,7 @@ export function Purchases() {
         total_price: (q * r).toFixed(2),
         tax_percent: String(tx),
         tp_no: p.tp_no || form.tp_number || '',
+        case_size: item?.case_size || item?.conversion_qty || '',
         mrp: p.mrp != null ? String(p.mrp) : '',
         stock_type: item?.is_liquor ? 'bar' : 'kitchen',
         category: item ? (item.category || 'General') : '—',
@@ -485,7 +489,9 @@ export function Purchases() {
         tax_percent: String(it.tax_percent || 0),
         tp_no: it.tp_no || '',
         qty_cases: it.qty_cases ?? '',
-        case_size: it.item_case_size ?? inv?.case_size ?? '',
+        // Stored line factor wins; else the item's bridge — case_size
+        // (bar) or conversion_qty (kitchen pack).
+        case_size: it.case_size ?? it.item_case_size ?? inv?.case_size ?? it.item_conversion_qty ?? inv?.conversion_qty ?? '',
         batch_no: it.batch_no || '',
         mfg_month: it.mfg_month || '',
         mrp: it.mrp ?? '',
@@ -641,6 +647,7 @@ export function Purchases() {
           total_amount: l.total_amount,
           tp_no: l.tp_no || '',
           qty_cases: l.qty_cases === '' || l.qty_cases == null ? null : parseFloat(l.qty_cases),
+          case_size: l.case_size === '' || l.case_size == null ? null : parseFloat(l.case_size),
           batch_no: l.batch_no || '',
           mfg_month: l.mfg_month || '',
           mrp: l.mrp === '' || l.mrp == null ? null : parseFloat(l.mrp),

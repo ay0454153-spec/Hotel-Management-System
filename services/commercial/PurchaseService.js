@@ -235,14 +235,27 @@ class PurchaseService extends BaseService {
       // no reversal bookkeeping is needed.
       this._exec('DELETE FROM purchase_items WHERE purchase_id = ?', [purchaseId]);
       const iStmt = this.db.prepare(`
-        INSERT INTO purchase_items (purchase_id, inventory_item_id, item_name, quantity, unit, rate, tax_percent, total_amount, tp_no, qty_cases, batch_no, mfg_month, mrp)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO purchase_items (purchase_id, inventory_item_id, item_name, quantity, unit, rate, tax_percent, total_amount, tp_no, qty_cases, case_size, batch_no, mfg_month, mrp)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
+      // unit sync: a linked line's unit is the inventory item's stock
+      // unit — quantity posts raw into store_stock on confirm.
+      const uStmt = this.db.prepare('SELECT unit FROM inventory_items WHERE id=?');
       for (const item of items) {
-        iStmt.run([purchaseId, item.inventory_item_id || null, item.item_name, item.quantity, item.unit || 'units', item.rate, item.tax_percent || 0, item.total_amount,
-          item.tp_no || null, item.qty_cases ?? null, item.batch_no || null, item.mfg_month || null, item.mrp ?? null]);
+        let unit = item.unit || 'units';
+        if (item.inventory_item_id) {
+          uStmt.bind([item.inventory_item_id]);
+          if (uStmt.step()) {
+            const invUnit = uStmt.getAsObject().unit;
+            if (invUnit) unit = invUnit;
+          }
+          uStmt.reset();
+        }
+        iStmt.run([purchaseId, item.inventory_item_id || null, item.item_name, item.quantity, unit, item.rate, item.tax_percent || 0, item.total_amount,
+          item.tp_no || null, item.qty_cases ?? null, item.case_size ?? null, item.batch_no || null, item.mfg_month || null, item.mrp ?? null]);
       }
       iStmt.free();
+      uStmt.free();
       return { purchaseId, updated: true, itemCount: items.length };
     });
   }

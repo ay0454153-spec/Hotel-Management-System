@@ -345,6 +345,7 @@ CREATE TABLE IF NOT EXISTS purchase_items (
   total_amount REAL DEFAULT 0,
   tp_no TEXT DEFAULT NULL,
   qty_cases REAL DEFAULT NULL,
+  case_size REAL DEFAULT NULL,
   batch_no TEXT DEFAULT NULL,
   mfg_month TEXT DEFAULT NULL,
   mrp REAL DEFAULT NULL

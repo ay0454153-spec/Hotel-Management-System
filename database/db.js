@@ -1379,6 +1379,18 @@ function runMigrations(db, preUpgradeBackupPath = null) {
                     AND (SELECT price FROM menu_items WHERE id = ${t}.menu_item_id) > 0`)
         }
       }
+    },
+    {
+      // The purchase composer converts pack counts (cases / purchase_unit)
+      // to stock units at entry time; keep the per-pack factor on the line
+      // so the conversion is auditable and drafts round-trip it.
+      version: 57,
+      description: 'purchase_items.case_size — per-pack factor used at entry (bar case_size / kitchen conversion_qty)',
+      up: (db) => {
+        if (!hasColumn(db, 'purchase_items', 'case_size')) {
+          db.run('ALTER TABLE purchase_items ADD COLUMN case_size REAL DEFAULT NULL')
+        }
+      }
     }
   ]
 

@@ -52,6 +52,11 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
     onChange('inventory_item_id', String(item.id))
     onChange('item_name', dn(item))
     onChange('unit', item.unit)
+    // Pack bridge: seed Per-Case from the item's own factor — bar items
+    // carry case_size (btl/case), kitchen items carry conversion_qty
+    // (1 purchase_unit = N stock units). Cases × this fills Qty in stock units.
+    const perPack = Number(item.case_size) > 0 ? item.case_size : (Number(item.conversion_qty) > 0 ? item.conversion_qty : '')
+    onChange('case_size', perPack === '' ? '' : String(perPack))
     // Pre-fill the unit rate from cost_per_unit; total derives from it.
     const r = item.cost_per_unit != null ? String(item.cost_per_unit) : ''
     onChange('rate', r)
@@ -308,11 +313,11 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
           auto-fills Qty; batch/mfg/MRP/unit persist to purchase_items. */}
       <div className="flex items-end gap-2.5 pt-2 border-t border-gray-200/70">
           <div className="w-16">
-            <label className={metaLabelCls}>Cases</label>
+            <label className={metaLabelCls}>{selectedItem?.purchase_unit || 'Cases'}</label>
             <input type="number" min="0" step="any" className={metaInputCls} value={entry.qty_cases} onChange={onCases} onKeyDown={enterAdd} />
           </div>
-          <div className="w-16" title="Units per case — Cases × this fills Qty automatically">
-            <label className={metaLabelCls}>Per Case</label>
+          <div className="w-16" title="Stock units per pack — packs × this fills Qty automatically">
+            <label className={metaLabelCls}>Per {selectedItem?.purchase_unit || 'Case'}</label>
             <input type="number" min="0" step="any" className={metaInputCls} placeholder="×" value={entry.case_size} onChange={onCaseSize} onKeyDown={enterAdd} />
           </div>
           <div className="w-28">
@@ -329,7 +334,14 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
           </div>
           <div className="w-20">
             <label className={metaLabelCls}>{t('purchases.unit')}</label>
-            <input className={metaInputCls} value={entry.unit} onChange={set('unit')} onKeyDown={enterAdd} />
+            <input
+              className={`${metaInputCls} ${selectedItem ? 'bg-gray-100 text-gray-500 cursor-not-allowed' : ''}`}
+              value={entry.unit}
+              onChange={set('unit')}
+              onKeyDown={enterAdd}
+              readOnly={!!selectedItem}
+              title={selectedItem ? 'Locked to the stock unit — quantity posts in this unit' : 'Unit label for a custom (unlinked) item'}
+            />
           </div>
         </div>
 
