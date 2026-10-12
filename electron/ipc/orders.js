@@ -5,6 +5,7 @@ const { getDb, saveDb } = require('../../database/db');
 const { visClause, hasLedger, hasColumn } = require('../utils/ledger');
 const { releaseOrderPours, reconcileOrderPours } = require('../utils/pourConsume');
 const { rateFlags } = require('../utils/rateFlags');
+const { emitChanged } = require('../utils/events');
 
 function registerOrdersHandlers() {
   ipcMain.handle('orders:create', (_, data) => {
@@ -118,6 +119,7 @@ function registerOrdersHandlers() {
       }
 
       saveDb();
+      emitChanged('tables-changed');
       return { success: true, orderId };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -200,6 +202,7 @@ function registerOrdersHandlers() {
       updateStmt.run([orderId]);
       updateStmt.free();
       saveDb();
+      emitChanged('tables-changed'); // tile current_bill/item_count moved
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -270,6 +273,7 @@ function registerOrdersHandlers() {
       }
 
       saveDb();
+      emitChanged('tables-changed');
       return { success: true };
     } catch (e) {
       return { success: false, error: e.message };
@@ -307,6 +311,7 @@ function registerOrdersHandlers() {
       // Qty lowered below the poured amount → release the overshoot.
       if (ownerRow) reconcileOrderPours(db, ownerRow.order_id);
       saveDb();
+      emitChanged('tables-changed');
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -324,6 +329,7 @@ function registerOrdersHandlers() {
       // Removed line's pours return to stock — never consumed-without-sale.
       if (ownerRow) reconcileOrderPours(db, ownerRow.order_id);
       saveDb();
+      emitChanged('tables-changed');
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -335,6 +341,7 @@ function registerOrdersHandlers() {
       stmt.run([orderId]);
       stmt.free();
       saveDb();
+      emitChanged('tables-changed');
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -348,6 +355,7 @@ function registerOrdersHandlers() {
       stmt.run([orderId]);
       stmt.free();
       saveDb();
+      emitChanged('tables-changed');
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -401,6 +409,7 @@ function registerOrdersHandlers() {
         }
       }
       saveDb();
+      emitChanged('tables-changed');
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -462,6 +471,7 @@ function registerOrdersHandlers() {
       occ.free();
 
       saveDb();
+      emitChanged('tables-changed');
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -516,6 +526,7 @@ function registerOrdersHandlers() {
       occ.free();
 
       saveDb();
+      emitChanged('tables-changed');
       return { success: true, moved: orders.length };
     } catch (e) { return { success: false, error: e.message }; }
   });

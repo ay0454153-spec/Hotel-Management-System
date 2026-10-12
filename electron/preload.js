@@ -42,7 +42,12 @@ contextBridge.exposeInMainWorld('api', {
     update: (id, data) => ipcRenderer.invoke('tables:update', id, data),
     delete: (id) => ipcRenderer.invoke('tables:delete', id),
     setStatus: (id, status) => ipcRenderer.invoke('tables:setStatus', id, status),
-    forceReset: (id) => ipcRenderer.invoke('tables:forceReset', id),
+    forceReset: (id, pin = null) => ipcRenderer.invoke('tables:forceReset', id, pin),
+    onChanged: (callback) => {
+      const listener = () => callback();
+      ipcRenderer.on('tables-changed', listener);
+      return () => ipcRenderer.removeListener('tables-changed', listener);
+    },
     mergeGroup: (hostId, memberIds) => ipcRenderer.invoke('tables:mergeGroup', hostId, memberIds),
     unmerge: (id) => ipcRenderer.invoke('tables:unmerge', id),
     getFloors: () => ipcRenderer.invoke('tables:getFloors'),

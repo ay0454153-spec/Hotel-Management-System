@@ -79,6 +79,9 @@ export function TablesScreen() {
   const [contextMenu, setContextMenu] = useState(null)
   const [confirmDeleteTable, setConfirmDeleteTable] = useState(null)
   const [confirmResetTable, setConfirmResetTable] = useState(null)
+  const [resetPinTable, setResetPinTable] = useState(null) // paid bills → owner-PIN retry
+  const [resetPin, setResetPin] = useState('')
+  const [resetPinErr, setResetPinErr] = useState('')
   const [transferSource, setTransferSource] = useState(null)
   const [mergeSource, setMergeSource] = useState(null) // anchor table — right-clicked entry point
   const [mergeChecked, setMergeChecked] = useState({}) // {tableId:true} — every member of the merge
@@ -189,6 +192,13 @@ export function TablesScreen() {
     const refresh = () => loadTables()
     window.addEventListener('ledger-changed', refresh)
     return () => window.removeEventListener('ledger-changed', refresh)
+  }, [loadTables])
+
+  // Instant refresh on ANY order/bill/table mutation — the 15s poll is just
+  // the fallback now (it was why settled tiles looked stuck green).
+  useEffect(() => {
+    const off = window.api.tables?.onChanged?.(loadTables)
+    return () => { if (typeof off === 'function') off() }
   }, [loadTables])
 
   // Flash animation target passed back from PosScreen after payment
@@ -302,24 +312,34 @@ export function TablesScreen() {
     }
   }
 
-  const handleResetTable = async () => {
-    if (!confirmResetTable) return
+  const handleResetTable = async (table = confirmResetTable, pin = null) => {
+    if (!table) return
     setResettingTable(true)
-    const r = await window.api.tables.forceReset(confirmResetTable.id)
+    const r = await window.api.tables.forceReset(table.id, pin)
     setResettingTable(false)
-    setConfirmResetTable(null)
-    if (r.success) {
-      toast.success(`Table reset. ${r.cancelledOrders} order(s) cancelled.${r.carried ? ' That tab was carried over from a previous shift.' : ''}`)
-      const removed = deleteTableCarts(confirmResetTable.id)
+    if (r?.success) {
+      setConfirmResetTable(null)
+      setResetPinTable(null); setResetPin(''); setResetPinErr('')
+      toast.success(`Table reset. ${r.cancelledOrders} order(s) cancelled${r.voidedBills ? `, ${r.voidedBills} bill(s) voided` : ''}.${r.carried ? ' That tab was carried over from a previous shift.' : ''}`)
+      const removed = deleteTableCarts(table.id)
       updateActiveCartTables(prev => {
         const next = new Set(prev)
         for (const k of removed) next.delete(k)
         return next
       })
       await loadTables()
-    } else {
-      toast.error(r.error || 'Reset failed')
+      return
     }
+    if (r?.code === 'OWNER_PIN_REQUIRED') {
+      // Paid bill on the table — reset needs owner PIN to refund+void it.
+      // Server made no changes yet; swap confirm → PIN modal.
+      setConfirmResetTable(null)
+      setResetPinTable(table)
+      setResetPinErr(r.error || '')
+      return
+    }
+    setConfirmResetTable(null)
+    toast.error(r?.error || 'Reset failed')
   }
 
   // Move an occupied table's order + cart to a different (available) table
@@ -332,9 +352,8 @@ export function TablesScreen() {
       const r = await window.api.orders.transferAll(src.id, targetTable.id)
       if (!r?.success) {
         if (r?.error === 'No active orders on source table') {
-          // Cart-only table — no persisted orders, flip statuses manually.
-          await window.api.tables.setStatus(src.id, 'available')
-          await window.api.tables.setStatus(targetTable.id, 'occupied')
+          // Cart-only table — no persisted orders; the moved carts below
+          // drive the tile (occupied/billing are order-derived, not settable).
         } else {
           toast.error(r?.error || 'Transfer failed'); return
         }
@@ -1354,11 +1373,44 @@ export function TablesScreen() {
         title={`Force Reset ${confirmResetTable?.table_number}?`}
         message={confirmResetTable?.order_carried
           ? "This will cancel all active orders — including a tab carried over from a previous shift. Its items and poured stock will be released, not billed."
-          : "This will cancel all active orders for this table."}
+          : "This will cancel all active orders for this table. Unpaid bills are voided; paid bills need the owner PIN."}
         confirmLabel="Force Reset"
         confirmVariant="danger"
         loading={resettingTable}
       />
+
+      {/* Owner PIN — only when the table's bill has recorded payments */}
+      <Modal
+        isOpen={!!resetPinTable}
+        onClose={() => { setResetPinTable(null); setResetPin(''); setResetPinErr('') }}
+        title={`Owner PIN — ${resetPinTable?.table_number}`}
+        size="sm"
+      >
+        <p className="text-sm text-gray-600 mb-3">
+          This table has a <span className="font-semibold">paid bill</span>. Resetting
+          refunds the payment and voids the bill in the audit trail — owner PIN required.
+        </p>
+        {resetPinErr && <p className="text-xs text-rose-600 font-medium mb-2">{resetPinErr}</p>}
+        <input
+          autoFocus
+          type="password"
+          inputMode="numeric"
+          maxLength={4}
+          value={resetPin}
+          onChange={(e) => setResetPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+          onKeyDown={(e) => { if (e.key === 'Enter' && resetPin.length === 4) handleResetTable(resetPinTable, resetPin) }}
+          className="w-full text-center text-2xl tracking-[0.5em] border-2 border-gray-300 rounded-lg py-2 mb-4 focus:border-rose-400 focus:outline-none"
+          placeholder="••••"
+        />
+        <Button
+          variant="danger"
+          className="w-full"
+          disabled={resetPin.length !== 4 || resettingTable}
+          onClick={() => handleResetTable(resetPinTable, resetPin)}
+        >
+          {resettingTable ? 'Resetting…' : 'Refund Bill & Reset Table'}
+        </Button>
+      </Modal>
 
       {/* Manage Areas modal — rename floors + set display sequence */}
       <Modal

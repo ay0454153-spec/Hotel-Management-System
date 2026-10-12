@@ -3,34 +3,8 @@ const { ipcMain } = require('electron');
 const { getDb, saveDb, flushDbNow } = require('../../database/db');
 const { buildUpiUrl, buildUpiQrDataUrl } = require('../utils/upi');
 const { visClause, hasColumn } = require('../utils/ledger');
-
-// Owner-PIN gate for privileged bill actions — same throttle convention as
-// settings.js (renderer lockouts are cosmetic; DevTools can call IPC direct).
-const pinAttempts = new Map(); // scopeKey -> { fails, lockedUntil }
-function pinThrottleCheck(scope) {
-  const rec = pinAttempts.get(scope);
-  if (rec && rec.lockedUntil && Date.now() < rec.lockedUntil) {
-    return Math.ceil((rec.lockedUntil - Date.now()) / 1000);
-  }
-  return 0;
-}
-function pinThrottleFail(scope) {
-  const rec = pinAttempts.get(scope) || { fails: 0, lockedUntil: 0 };
-  rec.fails += 1;
-  if (rec.fails >= 5) { rec.fails = 0; rec.lockedUntil = Date.now() + 30000; }
-  pinAttempts.set(scope, rec);
-}
-function pinThrottleReset(scope) { pinAttempts.delete(scope); }
-
-// PIN must match an active owner account — renderer role is never trusted.
-function findOwnerByPin(db, pin) {
-  if (!/^\d{4}$/.test(String(pin || ''))) return null;
-  const stmt = db.prepare("SELECT id, name FROM users WHERE role='owner' AND is_active=1 AND pin=?");
-  stmt.bind([String(pin)]);
-  const row = stmt.step() ? stmt.getAsObject() : null;
-  stmt.free();
-  return row || null;
-}
+const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin } = require('../utils/pinGuard');
+const { emitChanged } = require('../utils/events');
 
 function registerBillingHandlers() {
   // Debug logging handler for frontend
@@ -84,6 +58,7 @@ function registerBillingHandlers() {
       })
 
       flushDbNow() // money commit — bill must be on disk before we return
+      emitChanged('tables-changed') // order -> billed; floor tiles refresh
 
       // Handle printing if requested — after COMMIT so print failure cannot rollback the sale
       let printResult = null
@@ -240,6 +215,7 @@ function registerBillingHandlers() {
       });
 
       flushDbNow();
+      emitChanged('tables-changed') // settle released (or re-latched) the table
 
       // Preserve V1 return shape: include the updated table row when present.
       let updatedTable = null;
@@ -1317,6 +1293,7 @@ function registerBillingHandlers() {
       const result = billingTx.cancelBill(billId);
 
       flushDbNow(); // cancellation rewrites money — persist immediately
+      emitChanged('tables-changed');
       return { success: true, ...result };
     } catch (e) {
       return { success: false, error: e.message, code: e.code || null };
@@ -1364,6 +1341,7 @@ function registerBillingHandlers() {
       }
 
       flushDbNow();
+      emitChanged('tables-changed');
       return { success: true, ...result };
     } catch (e) {
       return { success: false, error: e.message, code: e.code || null };

@@ -2,6 +2,8 @@
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { visClause, hasLedger, hasColumn } = require('../utils/ledger');
+const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin } = require('../utils/pinGuard');
+const { emitChanged } = require('../utils/events');
 
 function registerTablesHandlers() {
   ipcMain.handle('tables:getAll', () => {
@@ -201,27 +203,80 @@ function registerTablesHandlers() {
   ipcMain.handle('tables:setStatus', (_, id, status) => {
     const db = getDb();
     try {
-      const VALID = ['available', 'occupied', 'billing', 'reserved', 'inactive'];
-      if (!VALID.includes(status)) return { success: false, error: `Invalid status '${status}'` };
+      // occupied/billing are DERIVED from live orders (getAll pass 1 rewrites
+      // them every poll) — only manual statuses may be set by hand.
+      const VALID = ['available', 'reserved', 'inactive'];
+      if (!VALID.includes(status)) {
+        return { success: false, error: `Cannot set '${status}' manually — it follows live orders` };
+      }
       const stmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
       stmt.run([status, id]);
       stmt.free();
       saveDb();
+      emitChanged('tables-changed');
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
-  ipcMain.handle('tables:forceReset', async (_, id) => {
+  ipcMain.handle('tables:forceReset', async (_, id, pin = null) => {
     const db = getDb();
     try {
-      // Cancel any active orders for this table
-      const activeOrdersStmt = db.prepare("SELECT id FROM orders WHERE table_id=? AND status IN ('open','held')");
-      activeOrdersStmt.bind([id]);
+      // Open/held orders cancel directly. BILLED orders need their live bill
+      // voided first — skipping them was what made reset look broken: getAll's
+      // order-projection re-marked the table 'billing' on the next poll.
+      const openHeldStmt = db.prepare("SELECT id FROM orders WHERE table_id=? AND status IN ('open','held')");
+      openHeldStmt.bind([id]);
       const activeOrders = [];
-      while (activeOrdersStmt.step()) {
-        activeOrders.push(activeOrdersStmt.getAsObject().id);
+      while (openHeldStmt.step()) {
+        activeOrders.push(openHeldStmt.getAsObject().id);
       }
-      activeOrdersStmt.free();
+      openHeldStmt.free();
+
+      const billedStmt = db.prepare("SELECT id FROM orders WHERE table_id=? AND status='billed'");
+      billedStmt.bind([id]);
+      const billedOrders = [];
+      while (billedStmt.step()) {
+        billedOrders.push(billedStmt.getAsObject().id);
+      }
+      billedStmt.free();
+
+      // Live (non-voided) bills behind those billed orders + payment state.
+      const billRows = [];
+      if (billedOrders.length) {
+        const bs = db.prepare("SELECT id FROM bills WHERE order_id=? AND COALESCE(is_voided,0)=0");
+        const ps = db.prepare("SELECT COUNT(*) c FROM payments WHERE bill_id=? AND status='completed'");
+        for (const orderId of billedOrders) {
+          bs.bind([orderId]);
+          while (bs.step()) {
+            const billId = bs.getAsObject().id;
+            ps.bind([billId]);
+            const paid = ps.step() ? Number(ps.getAsObject().c) > 0 : false;
+            ps.reset();
+            billRows.push({ billId, orderId, paid });
+          }
+        }
+        bs.free();
+        ps.free();
+      }
+
+      // Paid bills can only be voided through the owner path (refunds in-tx
+      // + audit stamp). Preflight the PIN before ANY state changes so a
+      // refused reset leaves nothing half-done.
+      const paidRows = billRows.filter(r => r.paid);
+      let owner = null;
+      if (paidRows.length) {
+        const scope = 'table_reset';
+        const lockedFor = pinThrottleCheck(scope);
+        if (lockedFor > 0) {
+          return { success: false, error: `Paid bill(s) need owner PIN. Try again in ${lockedFor}s`, code: 'OWNER_PIN_REQUIRED', lockedFor, paidBills: paidRows.length };
+        }
+        owner = findOwnerByPin(db, pin);
+        if (!owner) {
+          pinThrottleFail(scope);
+          return { success: false, error: 'Unpaid reset OK, but paid bill(s) need the owner PIN', code: 'OWNER_PIN_REQUIRED', paidBills: paidRows.length };
+        }
+        pinThrottleReset(scope);
+      }
 
       // Carried-in check — resetting an order opened under a previous shift
       // kills yesterday's running tab silently. Flagged for the UI confirm.
@@ -241,12 +296,25 @@ function registerTablesHandlers() {
         st.free();
       } catch (_) { /* opened_shift_id absent pre-v52 */ }
 
-      // Cancel each active order — send-time pours are released so a reset
-      // never reads as consumption-without-sale.
+      // Void the live bills — each cancelBill reverses stock OUT, cancels its
+      // order, recomputes the table, and (forceVoid) refunds payments in-tx.
+      const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
+      const billingTx = new BillingTransactionService(db);
+      let voidedBills = 0;
+      for (const { billId, paid } of billRows) {
+        billingTx.cancelBill(billId, paid
+          ? { forceVoid: true, voidedBy: owner.id, voidReason: 'table force reset' }
+          : {});
+        voidedBills += 1;
+      }
+
+      // Stranded billed orders (bill already voided long ago) still block the
+      // tile — cancel them alongside open/held, releasing send-time pours so a
+      // reset never reads as consumption-without-sale.
       const { releaseOrderPours } = require('../utils/pourConsume');
-      for (const orderId of activeOrders) {
+      for (const orderId of [...activeOrders, ...billedOrders]) {
         releaseOrderPours(db, orderId);
-        const cancelStmt = db.prepare("UPDATE orders SET status='cancelled' WHERE id=?");
+        const cancelStmt = db.prepare("UPDATE orders SET status='cancelled', updated_at=datetime('now','localtime') WHERE id=? AND status != 'cancelled'");
         cancelStmt.run([orderId]);
         cancelStmt.free();
       }
@@ -262,7 +330,8 @@ function registerTablesHandlers() {
       rel.free();
 
       saveDb();
-      return { success: true, cancelledOrders: activeOrders.length, carried };
+      emitChanged('tables-changed');
+      return { success: true, cancelledOrders: activeOrders.length + billedOrders.length, voidedBills, carried };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
@@ -323,6 +392,7 @@ function registerTablesHandlers() {
       occ.run([hostId]);
       occ.free();
       saveDb();
+      emitChanged('tables-changed');
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -339,6 +409,7 @@ function registerTablesHandlers() {
       grp.run([tableId]);
       grp.free();
       saveDb();
+      emitChanged('tables-changed');
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
