@@ -152,9 +152,9 @@ function AppShell() {
   )
 }
 
-function AuthGuard({ children }) {
+function AuthGuard({ children, loginPath = '/login' }) {
   const { user, isSessionValid } = useAuthStore()
-  if (!user) return <Navigate to="/login" replace />
+  if (!user) return <Navigate to={loginPath} replace />
   if (!isSessionValid()) return <Navigate to="/pin" replace />
   return children
 }
@@ -200,6 +200,11 @@ function AppLoader() {
   const [isSetup, setIsSetup] = useState(null)
   const [skipSetup, setSkipSetup] = useState(false)
   const [checking, setChecking] = useState(true)
+  // Cold-launch landing for an unauthenticated boot. PIN pad when any
+  // active user has a PIN set (password stays reachable via PinScreen's
+  // "Login with password" link); otherwise the password form — covers
+  // fresh installs and owners who skipped PIN in the setup wizard.
+  const [loginPath, setLoginPath] = useState('/login')
   const [licenseChecked, setLicenseChecked] = useState(false)
   const [licenseValid, setLicenseValid] = useState(false)
 
@@ -247,7 +252,13 @@ function AppLoader() {
         }
 
         setIsSetup(setupComplete)
-        if (setupComplete) await loadSettings()
+        if (setupComplete) {
+          await loadSettings()
+          const usersRes = await window.api.auth.getActiveUsers()
+          if (usersRes.success && usersRes.users.some(u => u.has_pin)) {
+            setLoginPath('/pin')
+          }
+        }
       } catch (e) {
         console.error('Init error:', e)
       }
@@ -290,7 +301,7 @@ function AppLoader() {
       <Routes>
         <Route path="/login" element={<Login isSetup={isSetup || skipSetup} onSkipSetup={() => setSkipSetup(true)} />} />
         <Route path="/pin" element={<PinScreen />} />
-        <Route path="/" element={<AuthGuard><AppShell /></AuthGuard>}>
+        <Route path="/" element={<AuthGuard loginPath={loginPath}><AppShell /></AuthGuard>}>
           <Route index element={<RoleLanding />} />
           <Route path="dashboard" element={guarded(['owner','manager','cashier'], <Dashboard />)} />
           <Route path="tables" element={guarded(['owner','manager','cashier'], <TablesScreen />)} />
