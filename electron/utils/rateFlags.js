@@ -48,7 +48,12 @@ function rateFlags(db, item) {
   // Off-list rate. original = client's remembered menu price when present,
   // else the live menu price; custom lines (no menu item) keep whatever
   // original the client supplied (usually null).
-  const clientOriginal = Number.isFinite(Number(item.original_price)) ? Number(item.original_price) : null;
+  // Guard: Number(null)/Number('') are 0 — finite — so a plain isFinite check
+  // would turn an absent field into a stored 0, and `0 ?? menu` never falls
+  // through. Only a positive finite number counts as a real client original.
+  const n = item.original_price == null || item.original_price === ''
+    ? null : Number(item.original_price);
+  const clientOriginal = Number.isFinite(n) && n > 0 ? n : null;
   return { flag: 1, original: clientOriginal ?? menu };
 }
 

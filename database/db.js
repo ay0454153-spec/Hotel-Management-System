@@ -1358,6 +1358,27 @@ function runMigrations(db, preUpgradeBackupPath = null) {
           }
         }
       }
+    },
+    {
+      // Data heal for the rateFlags null-poison: Number(null)===0 passed the
+      // old isFinite check, so re-persisted lines carrying original_price:null
+      // stored a literal 0 (visible as "₹0 → ₹180" strike-through). Restamp
+      // from the live menu price — the same source rateFlags falls back to.
+      // Only overridden rows with a resolvable menu item are touched; custom
+      // lines and genuine 0-menu-priced items keep their value.
+      version: 56,
+      description: 'backfill original_price 0/NULL on overridden rows from menu_items.price — heals rateFlags null-poison',
+      up: (db) => {
+        for (const t of ['order_items', 'bill_items', 'kot_items', 'bar_order_items']) {
+          if (!hasColumn(db, t, 'original_price') || !hasColumn(db, t, 'price_overridden')) continue
+          db.run(`UPDATE ${t}
+                  SET original_price = (SELECT price FROM menu_items WHERE id = ${t}.menu_item_id)
+                  WHERE price_overridden = 1
+                    AND (original_price IS NULL OR original_price = 0)
+                    AND menu_item_id IS NOT NULL
+                    AND (SELECT price FROM menu_items WHERE id = ${t}.menu_item_id) > 0`)
+        }
+      }
     }
   ]
 
