@@ -1337,6 +1337,27 @@ function runMigrations(db, preUpgradeBackupPath = null) {
           db.run('ALTER TABLE bills ADD COLUMN void_reason TEXT DEFAULT NULL')
         }
       }
+    },
+    {
+      // original_price was added to SCHEMA for fresh DBs but NEVER migrated —
+      // client DBs created before that schema change have price_overridden
+      // (added by v43/v53 reconcile) WITHOUT original_price. Every writer
+      // guards on price_overridden then writes BOTH columns, so on those DBs
+      // every order insert/update throws "no column named original_price".
+      // Client-confirmed on order_items; bill_items has the same latent gap;
+      // kot/bar are covered by v53 but re-checked harmlessly here.
+      version: 55,
+      description: 'reconcile original_price on order_items/bill_items (+kot/bar belt-and-suspenders) — col was schema-only, never migrated',
+      up: (db) => {
+        for (const t of ['order_items', 'bill_items', 'kot_items', 'bar_order_items']) {
+          if (!hasColumn(db, t, 'original_price')) {
+            db.run(`ALTER TABLE ${t} ADD COLUMN original_price REAL DEFAULT NULL`)
+          }
+          if (!hasColumn(db, t, 'price_overridden')) {
+            db.run(`ALTER TABLE ${t} ADD COLUMN price_overridden INTEGER NOT NULL DEFAULT 0`)
+          }
+        }
+      }
     }
   ]
 
