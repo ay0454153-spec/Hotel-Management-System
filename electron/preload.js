@@ -262,6 +262,7 @@ contextBridge.exposeInMainWorld('api', {
     createProfile: (data) => ipcRenderer.invoke('tax:createProfile', data),
     updateProfile: (id, data) => ipcRenderer.invoke('tax:updateProfile', id, data),
     deleteProfile: (id) => ipcRenderer.invoke('tax:deleteProfile', id),
+    setCategoryProfile: (categoryId, profileId) => ipcRenderer.invoke('tax:setCategoryProfile', categoryId, profileId),
     resolveRate: (categoryId, isLiquor) => ipcRenderer.invoke('tax:resolveRate', categoryId, isLiquor),
     compute: (items, opts) => ipcRenderer.invoke('tax:compute', items, opts),
   },
