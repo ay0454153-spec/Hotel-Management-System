@@ -68,7 +68,7 @@ export function MenuItems() {
   const [activeCat, setActiveCat] = useState('all')
   const [search, setSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState('all')
-  const [availFilter, setAvailFilter] = useState('all') // all | live | dead
+  const [availFilter, setAvailFilter] = useState('all') // all | available | unavailable
   const [dupesOnly, setDupesOnly] = useState(false)
   const [noPriceOnly, setNoPriceOnly] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -241,7 +241,7 @@ export function MenuItems() {
 
   const filtered = items.filter(i =>
     (typeFilter === 'all' || (typeFilter === 'bar' ? isBarItem(i) : !isBarItem(i))) &&
-    (availFilter === 'all' || (availFilter === 'live' ? !!i.is_available : !i.is_available)) &&
+    (availFilter === 'all' || (availFilter === 'available' ? !!i.is_available : !i.is_available)) &&
     (!dupesOnly || dupKeys.has(normName(i.name))) &&
     (!noPriceOnly || !i.price || Number(i.price) <= 0) &&
     (!search || i.name.toLowerCase().includes(search.toLowerCase()) || (i.short_code || '').toLowerCase().includes(search.toLowerCase()))
@@ -554,10 +554,10 @@ export function MenuItems() {
                 </button>
               ))}
             </div>
-            {/* Availability tri-state — POS only shows 'live'; dead rows hide
-                behind this chip so the client can see/clean them. */}
+            {/* Availability tri-state — POS only shows available rows;
+                unavailable rows sit behind this chip for audit/cleanup. */}
             <div className="flex items-center gap-1">
-              {[['all', 'All'], ['live', '✅ Live'], ['dead', '🚫 Hidden']].map(([k, l]) => (
+              {[['all', 'All'], ['available', '✅ Available'], ['unavailable', '🚫 Unavailable']].map(([k, l]) => (
                 <button key={k} onClick={() => setAvailFilter(k)}
                   className={`px-2.5 py-1.5 text-xs font-bold rounded-lg border transition-colors ${availFilter === k ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-gray-500 border-gray-200 hover:border-gray-300'}`}>
                   {l}
