@@ -162,14 +162,16 @@ export function ServiceBoard() {
   const [quickRange, setQuickRange] = useState(saved.quickRange || 'today')
   const [kindFilter, setKindFilter] = useState(saved.kindFilter || 'all')
   const [payFilter, setPayFilter] = useState(saved.payFilter || 'all')
+  // Bill flags — rate-changed lines (price_overridden) or discounted bills.
+  const [flagsFilter, setFlagsFilter] = useState(saved.flagsFilter || 'all')
   const [search, setSearch] = useState('')
   // Single-day by default; range mode reveals the 'to' picker
   const [rangeOn, setRangeOn] = useState((saved.dateFrom || today) !== (saved.dateTo || today))
 
   // Persist filter selection across the session
   useEffect(() => {
-    try { localStorage.setItem('sbHistoryFilters', JSON.stringify({ dateFrom, dateTo, quickRange, kindFilter, payFilter })) } catch {}
-  }, [dateFrom, dateTo, quickRange, kindFilter, payFilter])
+    try { localStorage.setItem('sbHistoryFilters', JSON.stringify({ dateFrom, dateTo, quickRange, kindFilter, payFilter, flagsFilter })) } catch {}
+  }, [dateFrom, dateTo, quickRange, kindFilter, payFilter, flagsFilter])
 
   // Quick-range chips set both dates; 'custom' leaves them for the pickers
   const applyQuickRange = (key) => {
@@ -270,6 +272,11 @@ export function ServiceBoard() {
           // filters so 'cash' means actual cash received, not credit sales.
           return false
         }
+        // Flags — rate-changed any line or a discounted bill. Both flags
+        // already ride the payload (price_overridden on items, discount_amount
+        // on the bill), so this filter is purely client-side.
+        if (flagsFilter === 'ratechanged' && !(bill.items || []).some(i => i.price_overridden)) return false
+        if (flagsFilter === 'discounted' && !(Number(bill.discount_amount) > 0)) return false
         if (search.trim()) {
           const q = search.trim().toLowerCase()
           const hay = `${bill.bill_number} ${bill.table_number || ''} ${bill.khata_customer_name || ''}`.toLowerCase()
@@ -277,7 +284,7 @@ export function ServiceBoard() {
         }
         return true
       })
-  }, [history, kindFilter, payFilter, search])
+  }, [history, kindFilter, payFilter, flagsFilter, search])
 
   // Group bills by paid date for multi-day ranges
   const groupedHistory = useMemo(() => {
@@ -295,7 +302,7 @@ export function ServiceBoard() {
   // Enter opens its details. Only active on history; KOT/bar cards are
   // button-driven workflows, not lists.
   const [highlightedIdx, setHighlightedIdx] = useState(-1)
-  useEffect(() => { setHighlightedIdx(-1) }, [search, kindFilter, payFilter, dateFrom, dateTo, tab])
+  useEffect(() => { setHighlightedIdx(-1) }, [search, kindFilter, payFilter, flagsFilter, dateFrom, dateTo, tab])
   const navIdxById = useMemo(() => {
     const m = new Map()
     filteredHistory.forEach((b, i) => m.set(b.id, i))
@@ -512,6 +519,16 @@ export function ServiceBoard() {
               options={['all', 'cash', 'upi', 'card', 'khata']}
               value={payFilter}
               onChange={setPayFilter}
+            />
+            <span className="w-px h-[18px] bg-gray-200 mx-1" />
+            <FilterChips
+              options={[
+                { value: 'all', label: 'All bills' },
+                { value: 'ratechanged', label: '* Rate changed' },
+                { value: 'discounted', label: 'Discounted' },
+              ]}
+              value={flagsFilter}
+              onChange={setFlagsFilter}
             />
           </div>
         </div>

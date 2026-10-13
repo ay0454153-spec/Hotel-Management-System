@@ -127,7 +127,7 @@ const PREVIEW_BAR = `
   <button type="button" onclick="window.pv.close()">Close</button>
 </div>`;
 
-const previewCss = (landscape) => `
+const previewCss = (landscape, pageWidth) => `
 @media screen {
   body { background: #525659 !important; margin: 0; }
   .pv-bar { position: fixed; top: 0; left: 0; right: 0; height: 44px; z-index: 9999;
@@ -139,7 +139,7 @@ const previewCss = (landscape) => `
   .pv-bar button:hover { background: #5c6063; }
   .pv-bar .pv-print { background: #f59e0b; color: #1a1a1a; font-weight: 700; }
   .pv-bar .pv-print:hover { background: #fbbf24; }
-  .pv-pages { width: ${landscape ? '283mm' : '196mm'}; margin: 60px auto 24px; }
+  .pv-pages { width: ${pageWidth || (landscape ? '283mm' : '196mm')}; margin: 60px auto 24px; }
   .pv-pages > .sheet { background: #fff; padding: 7mm; margin-bottom: 16px;
     box-shadow: 0 2px 8px rgba(0,0,0,.5); box-sizing: border-box; }
   .pv-pages:not(:has(> .sheet)) { background: #fff; padding: 10mm;
@@ -169,7 +169,7 @@ function ensurePreviewIpc() {
 
 // Open the report HTML in a visible preview window. Resolves once the window
 // is up — the window self-manages (reprint, zoom, close) from there.
-async function previewHtml(html, { landscape = false, title = 'Print Preview' } = {}) {
+async function previewHtml(html, { landscape = false, title = 'Print Preview', pageWidth = '' } = {}) {
   ensurePreviewIpc();
   const previewWindow = new BrowserWindow({
     width: 1180,
@@ -186,8 +186,8 @@ async function previewHtml(html, { landscape = false, title = 'Print Preview' } 
   });
   previewWindow.__pvLandscape = landscape;
   const withPreview = String(html)
-    .replace(/<\/head>/i, `<style>${previewCss(landscape)}</style></head>`)
-    .replace(/<body([^>]*)>/i, `<body$1>${PREVIEW_BAR}<div class="pv-pages">`)
+    .replace(/<\/head>/i, `<style>${previewCss(landscape, pageWidth)}</style></head>`)
+    .replace(/<body([^>]*)>/i, `<body$1>${PREVIEW_BAR}<div class="pv-pages" style="zoom:${/^(58|80)mm$/.test(pageWidth) ? '1.35' : '1'}">`)
     .replace(/<\/body>/i, `</div></body>`);
   await previewWindow.loadURL(`data:text/html;charset=UTF-8,${encodeURIComponent(withPreview)}`);
   previewWindow.show();

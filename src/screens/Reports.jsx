@@ -14,7 +14,8 @@ import {
   DailySalesPanel, ItemSalesPanel, PaymentSalesPanel, BillSalesPanel,
   TableSalesPanel, ShiftSalesPanel, LiquorMarginPanel, BrandSalesPanel,
   InventoryValuePanel, SupplierPurchasePanel, DiscountPanel, DirectPurchasesPanel,
-  ExpensesPanel, TransfersPanel, PurchaseRegisterPanel,
+  ExpensesPanel, TransfersPanel, PurchaseRegisterPanel, RateChangesPanel,
+  AreaSalesPanel,
 } from '../components/reports/panels'
 import { CategorySalesPanel } from '../components/reports/CategorySalesPanel'
 import { EodPanel } from '../components/reports/EodPanel'
@@ -26,6 +27,7 @@ const PANELS = {
   items: ItemSalesPanel,
   bills: BillSalesPanel,
   tables: TableSalesPanel,
+  area: AreaSalesPanel,
   payment: PaymentSalesPanel,
   shift: ShiftSalesPanel,
   eod: EodPanel,
@@ -35,6 +37,7 @@ const PANELS = {
   purchreg: PurchaseRegisterPanel,
   supplier: SupplierPurchasePanel,
   discount: DiscountPanel,
+  ratechanges: RateChangesPanel,
   expenses: ExpensesPanel,
   directpurchases: DirectPurchasesPanel,
 }
@@ -48,9 +51,12 @@ const GROUPS = [
     { key: 'items', icon: UtensilsCrossed, label: 'Item-wise Sales', desc: 'Items ranked by qty & revenue' },
     { key: 'bills', icon: Receipt, label: 'Bill-wise Sales', desc: 'Every bill in the period + CSV' },
     { key: 'tables', icon: Grid3X3, label: 'Table-wise Sales', desc: 'Sales grouped by table' },
+    { key: 'area', icon: Grid3X3, label: 'Area-wise Sales', desc: 'Sales grouped by floor/area' },
     { key: 'payment', icon: Wallet, label: 'Payment-wise Sales', desc: 'Cash / UPI / Card / Khata split' },
     { key: 'shift', icon: Clock, label: 'Shift-wise Sales', desc: 'Sales & payments per shift' },
     { key: 'eod', icon: CalendarDays, label: 'End of Day', desc: 'Daily collection summary' },
+    { key: 'discount', icon: Percent, label: 'Discount Summary', desc: 'Discounts given per day' },
+    { key: 'ratechanges', icon: IndianRupee, label: 'Rate Changes', desc: 'Bill lines charged above/below list price' },
   ]},
   { title: 'Liquor', items: [
     { key: 'margin', icon: Wine, label: 'Liquor Margin', desc: 'Revenue, cost & margin per item' },
@@ -83,9 +89,8 @@ const GROUPS = [
   ]},
   { title: 'Financial', items: [
     { key: 'eod', icon: IndianRupee, label: 'Daily Collection', desc: 'End-of-day totals & payments' },
-    { key: 'expenses', icon: Wallet, label: 'Expense Register', desc: 'Category-wise spend + bill attachments' },
-    { key: 'payment', icon: Wallet, label: 'Payment-wise Summary', desc: 'Collection by payment mode' },
     { key: 'discount', icon: Percent, label: 'Discount Summary', desc: 'Discounts given per day' },
+    { key: 'ratechanges', icon: IndianRupee, label: 'Rate Changes', desc: 'Bill lines charged above/below list price' },
   ]},
   { title: 'Excise / Regulatory', items: [
     { to: '/excise', state: { tab: 'daily' }, icon: FileText, label: 'Excise Daily Register', desc: 'FLR-1/A daily liquor register', badge: 'FL-3A' },

@@ -550,6 +550,42 @@ function registerReportsHandlers() {
       return null;
     }
   });
+
+  // Line-level rate overrides — every bill item whose charged price differs
+  // from list, with the diff and who/when. Old DBs lack the columns → empty.
+  ipcMain.handle('reports:rateChanges', (_, startDate, endDate) => {
+    const db = getDb();
+    try {
+      const { hasColumn } = require('../utils/ledger');
+      if (!hasColumn(db, 'bill_items', 'price_overridden')
+          || !hasColumn(db, 'bill_items', 'original_price')) return [];
+      const stmt = db.prepare(`
+        SELECT bi.id, bi.item_name, bi.quantity,
+          bi.original_price, bi.unit_price,
+          (bi.unit_price - bi.original_price) * bi.quantity as line_diff,
+          b.bill_number, COALESCE(b.paid_at, b.billed_at) as paid_at,
+          COALESCE(b.table_label, t.table_number) as table_number,
+          u.name as billed_by
+        FROM bill_items bi
+        JOIN bills b ON bi.bill_id = b.id
+        JOIN orders o ON b.order_id = o.id
+        LEFT JOIN tables t ON o.table_id = t.id
+        LEFT JOIN users u ON b.created_by = u.id
+        WHERE bi.price_overridden = 1
+          AND date(COALESCE(b.paid_at, b.billed_at)) BETWEEN date(?) AND date(?)
+          AND COALESCE(b.is_voided, 0) = 0 ${visClause(db, 'bills', 'b')}
+        ORDER BY COALESCE(b.paid_at, b.billed_at) DESC
+      `);
+      stmt.bind([startDate, endDate]);
+      const rows = [];
+      while (stmt.step()) rows.push(stmt.getAsObject());
+      stmt.free();
+      return rows;
+    } catch (e) {
+      console.error('reports:rateChanges error:', e.message);
+      return [];
+    }
+  });
 }
 
 module.exports = { registerReportsHandlers };

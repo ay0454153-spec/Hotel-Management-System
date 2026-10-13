@@ -158,6 +158,12 @@ export const groupByBrand = (items) => {
     bottles.forEach(b =>
       b.items.sort((x, y) => (x.peg_size_ml || x.bottle_size_ml || 0) - (y.peg_size_ml || y.bottle_size_ml || 0))
     )
+    // Tile chips iterate g.items directly — order small→big here too, else
+    // SQL name order puts '180ML' before '90ML'. Unknown sizes go last.
+    g.items.sort((x, y) =>
+      (x.peg_size_ml || x.bottle_size_ml || Number.MAX_SAFE_INTEGER) -
+      (y.peg_size_ml || y.bottle_size_ml || Number.MAX_SAFE_INTEGER)
+    )
     const prices = g.items.map(i => Number(i.price)).filter(p => p > 0)
     // Label = shortest bottle name stripped of size; falls back to item name.
     const names = bottles.map(b => b.name).filter(Boolean)
@@ -295,4 +301,28 @@ export const mlLadderSort = (items) => {
     if (ka !== kb) return groupIdx.get(ka) - groupIdx.get(kb)
     return mlOf(a) - mlOf(b)
   })
+}
+
+export const mlFromName = (s) => {
+  const m = /(\d+)\s*ml/i.exec(String(s || ''))
+  return m ? Number(m[1]) : Number.MAX_SAFE_INTEGER
+}
+
+// Report-side ladder: report rows carry item_name strings only, so ml is
+// parsed from the name. Same-brand rows stay adjacent (small→big ml inside)
+// like the POS tile ladder; each brand group ranks by its BEST member under
+// the caller's comparator (e.g. revenue DESC → the group lands where its
+// top-selling size would have landed).
+export const brandRowsSort = (rows, { name = r => r.item_name, ml = r => mlFromName(name(r)), cmp = () => 0 } = {}) => {
+  const groups = new Map()
+  const order = []
+  rows.forEach(r => {
+    const k = brandKey({ name: name(r) }) || `row-${order.length}`
+    if (!groups.has(k)) { groups.set(k, []); order.push(k) }
+    groups.get(k).push(r)
+  })
+  const best = new Map()
+  for (const [k, items] of groups) best.set(k, items.slice().sort(cmp)[0])
+  order.sort((ka, kb) => cmp(best.get(ka), best.get(kb)))
+  return order.flatMap(k => groups.get(k).slice().sort((a, b) => ml(a) - ml(b)))
 }

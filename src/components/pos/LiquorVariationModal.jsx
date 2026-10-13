@@ -8,10 +8,12 @@ import { useAuthStore } from '../../store/authStore'
 const SIZE_TOKEN = /\s*\(?\d+(?:\.\d+)?\s*ml\)?/ig
 
 // Brand variation modal — pours grouped by SOURCE BOTTLE (each section
-// header shows that bottle's counter stock). Number keys 1-9 add the
-// row directly. Edit mode (pencil / right-click tile) lets staff change
-// a row's ml + price, hide a size, or ADD a new peg to a bottle.
-export function LiquorVariationModal({ variationModal, onClose, localCart, onAddToCart, currency, onDataChanged }) {
+// header shows that bottle's counter stock). Row click adds 1, the per-row
+// qty box adds N on Enter, right-click opens the standard item menu
+// (change price / quick edit), number keys 1-9 add the row directly.
+// Edit mode (pencil / right-click tile) lets staff change a row's ml +
+// price, hide a size, or ADD a new peg to a bottle.
+export function LiquorVariationModal({ variationModal, onClose, localCart, onAddToCart, onItemRightClick, currency, onDataChanged }) {
   const { user } = useAuthStore()
   // Menu structure edits (peg ml, bottle links, add peg) are manager+
   // territory — counter staff get view + price-override only.
@@ -23,6 +25,15 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
   const [extraItems, setExtraItems] = useState([]) // pegs added this session
   const [hiddenIds, setHiddenIds] = useState(new Set())
   const [brandInv, setBrandInv] = useState([])   // liquor SKUs — edit mode only
+  const [justAdded, setJustAdded] = useState(null) // row pulse on add
+
+  // Add to cart + flash the row — the pulse is the cashier's confirmation
+  // that the pour landed (modal stays open for repeat pours).
+  const addRow = (item, q = 1) => {
+    onAddToCart(item, q)
+    setJustAdded(item.id)
+    setTimeout(() => setJustAdded(v => (v === item.id ? null : v)), 300)
+  }
 
   // Fresh state every time the modal opens.
   useEffect(() => {
@@ -32,6 +43,7 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
     setExtraItems([])
     setHiddenIds(new Set())
     setBrandInv([])
+    setJustAdded(null)
   }, [variationModal]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load the liquor SKU catalog when edit mode opens — needed for the
@@ -187,6 +199,15 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
         .map(i => ({ id: i.id, name: i.name, sizeMl: Number(i.bottle_size_ml) || 0, stock: Number(i.current_stock) || 0, items: [] }))]
     : baseSections
 
+  // Same ml poured from two source bottles (Old Monk 90ml under the 180ml
+  // bottle AND the 750ml) gets a source tag on the row — the section header
+  // alone isn't enough when a cashier is scanning fast.
+  const mlSeen = {}
+  baseSections.flatMap(b => b.items).forEach(i => {
+    if (i.peg_size_ml) mlSeen[i.peg_size_ml] = (mlSeen[i.peg_size_ml] || 0) + 1
+  })
+  const dupMl = new Set(Object.keys(mlSeen).filter(k => mlSeen[k] > 1).map(Number))
+
   let rowIdx = 0
   return (
     <Modal
@@ -299,18 +320,19 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                 }
 
                 return (
-                  <button
+                  <div
                     key={item.id}
-                    disabled={disabled}
-                      onClick={() => onAddToCart(item)}
-                      className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg border transition-all ${
-                        disabled
-                          ? 'bg-gray-50 border-gray-200 opacity-60 cursor-not-allowed'
-                          : inOrder
-                            ? 'bg-emerald-50 border-emerald-400 hover:bg-emerald-100'
-                            : `bg-white border-gray-200 hover:border-amber-300 hover:bg-amber-50 ${outOfStock ? 'opacity-60' : ''}`
-                      }`}
-                    >
+                    onClick={() => { if (!disabled) addRow(item, 1) }}
+                    onContextMenu={(e) => { e.preventDefault(); onItemRightClick?.(item, e.clientX, e.clientY) }}
+                    title={disabled ? 'No price set' : 'Click: add 1 · right-click: options · qty box: Enter adds N'}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg border transition-all select-none ${
+                      disabled
+                        ? 'bg-gray-50 border-gray-200 opacity-60 cursor-not-allowed'
+                        : inOrder
+                          ? 'bg-emerald-50 border-emerald-400 hover:bg-emerald-100 cursor-pointer'
+                          : `bg-white border-gray-200 hover:border-amber-300 hover:bg-amber-50 cursor-pointer`
+                    } ${outOfStock && !disabled ? 'border-l-4 border-l-red-400' : ''} ${justAdded === item.id ? 'btn-pulse-active' : ''}`}
+                  >
                       <div className="flex items-center gap-2 text-left">
                         {shortcut && (
                           <span className="w-4 h-4 flex-shrink-0 rounded bg-gray-100 text-gray-500 text-[9px] font-extrabold flex items-center justify-center">
@@ -320,12 +342,15 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                         <div>
                           <div className="text-sm font-bold text-gray-900">
                             {item.peg_size_ml ? `${item.peg_size_ml}ml` : 'Bottle'}
+                            {dupMl.has(item.peg_size_ml) && (b.sizeMl || b.name) && (
+                              <span className="ml-1.5 text-[9px] font-semibold text-gray-400">· from {b.sizeMl ? `${b.sizeMl}ml` : b.name}</span>
+                            )}
                           </div>
                           {noPrice ? (
                             <div className="text-[10px] font-bold mt-0.5 text-gray-500">NO PRICE</div>
                           ) : left !== null && (
                             <div className={`text-[10px] font-bold mt-0.5 ${outOfStock ? 'text-red-600' : left <= 5 ? 'text-amber-600' : 'text-emerald-600'}`}>
-                              {outOfStock ? 'OUT OF STOCK' : `${left} LEFT`}
+                              {outOfStock ? `NEG ${left} — sells anyway` : `${left} LEFT`}
                             </div>
                           )}
                         </div>
@@ -337,9 +362,30 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                             {inOrder.quantity}
                           </span>
                         )}
+                        {!noPrice && (
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            defaultValue="1"
+                            title="Qty — type a number, Enter adds that many"
+                            onClick={(e) => { e.stopPropagation(); e.currentTarget.select() }}
+                            onContextMenu={(e) => e.stopPropagation()}
+                            onChange={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/\D/g, '').slice(0, 3) }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault(); e.stopPropagation()
+                                const q = Math.max(1, Math.round(Number(e.currentTarget.value) || 1))
+                                addRow(item, q)
+                              } else if (e.key === 'Escape') {
+                                e.stopPropagation(); e.currentTarget.blur()
+                              }
+                            }}
+                            className="w-9 text-center text-[12px] font-bold text-gray-800 bg-gray-50 border border-gray-300 rounded-md py-0.5 flex-shrink-0 focus:border-amber-500 focus:bg-white outline-none"
+                          />
+                        )}
                         <Plus className="w-4 h-4 text-gray-400" />
                       </div>
-                    </button>
+                    </div>
                   )
                 })}
 

@@ -8,7 +8,7 @@ import { docToCsv, docFileName } from '../../utils/reportDoc'
 // OS print dialog, or save-dialog CSV — all from the same doc descriptor.
 export function ExportMenu({ doc, dateTag, disabled }) {
   const [open, setOpen] = useState(false)
-  const [busy, setBusy] = useState(null) // 'pdf' | 'print' | 'csv'
+  const [busy, setBusy] = useState(null) // 'pdf' | 'print' | 'thermal' | 'csv'
   const toast = useToast()
   const ref = useRef(null)
 
@@ -28,8 +28,10 @@ export function ExportMenu({ doc, dateTag, disabled }) {
       let r
       if (kind === 'pdf') r = await window.api.docs.pdf(doc, name)
       else if (kind === 'print') r = await window.api.docs.print(doc)
+      else if (kind === 'thermal') r = await window.api.docs.printThermal(doc)
       else r = await window.api.docs.saveCsv(docToCsv(doc), name)
-      if (r?.success && kind !== 'print') toast.success(`Saved: ${r.path}`)
+      if (r?.success && kind === 'thermal') toast.success('Opened 80mm preview')
+      else if (r?.success && kind !== 'print') toast.success(`Saved: ${r.path}`)
       else if (!r?.success && !r?.canceled) toast.error(r?.error || 'Export failed')
     } catch (e) {
       toast.error(e.message)
@@ -49,6 +51,7 @@ export function ExportMenu({ doc, dateTag, disabled }) {
           {[
             ['pdf', FileText, 'PDF (A4)'],
             ['print', Printer, 'Print'],
+            ['thermal', Printer, 'Print 80mm'],
             ['csv', FileSpreadsheet, 'CSV'],
           ].map(([k, Icon, label]) => (
             <button key={k} onClick={() => run(k)}

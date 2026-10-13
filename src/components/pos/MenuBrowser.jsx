@@ -27,7 +27,8 @@ export function MenuBrowser({
   displayedItems,
   brandGroups,            // liquor browse: [{key,label,items,bottles,minPrice,sizeCount}] | null
   hotBrandKeys,           // Set<brandKey> — top sellers get a HOT tag on the row
-  onOpenVariation,        // ({brandName, items, bottles}) => void
+  canEditMenu,            // owner/manager — brand-name click opens edit mode
+  onOpenVariation,        // ({brandName, items, bottles, edit?}) => void
   onBrandRightClick,      // (group, singleItem|null, x, y) => void — right-click → options menu
   localCart,
   preparableMap,
@@ -329,7 +330,9 @@ export function MenuBrowser({
             value={search}
             onChange={e => onSearchChange(e.target.value)}
             onFocus={() => setSearchFocused(true)}
-            onBlur={() => setSearchFocused(false)}
+            // Focus sliding into a row's qty box keeps the dropdown open —
+            // blurring the search input for the box must not unmount the box.
+            onBlur={(e) => { if (e.relatedTarget?.dataset?.qtyIdx !== undefined) return; setSearchFocused(false) }}
             style={{ height: '34px', fontSize: '14px' }}
           />
           {search && (
@@ -359,6 +362,7 @@ export function MenuBrowser({
                     disabled={noPrice}
                     onMouseDown={e => e.preventDefault()}
                     onClick={() => !noPrice && onAddToCart(item)}
+                    onContextMenu={(e) => { e.preventDefault(); onItemRightClick?.(item, e.clientX, e.clientY) }}
                     className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-left ${noPrice ? 'opacity-50 cursor-not-allowed' : 'hover:bg-amber-50'} ${armed ? 'bg-amber-50 ring-1 ring-inset ring-amber-400' : ''}`}
                   >
                     <span className="text-base leading-none flex-shrink-0">{item.category_icon || '🍽️'}</span>
@@ -374,11 +378,37 @@ export function MenuBrowser({
                     </span>
                     {inOrder && <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[10px] font-bold text-white flex-shrink-0">{inOrder.quantity}</span>}
                     <span className={`text-[13px] font-extrabold flex-shrink-0 ${noPrice ? 'text-gray-400' : 'text-amber-600'}`}>{fmtPrice(item.price, currency)}</span>
+                    {!noPrice && (
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        data-qty-idx={idx}
+                        defaultValue="1"
+                        title="Qty — type a number, Enter adds that many"
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => e.stopPropagation()}
+                        onContextMenu={(e) => e.stopPropagation()}
+                        onChange={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/\D/g, '').slice(0, 3) }}
+                        // Leaving the box anywhere but back to the search input
+                        // collapses the dropdown — mirrors the search blur rule.
+                        onBlur={(e) => { if (e.relatedTarget !== searchInputRef?.current) setSearchFocused(false) }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault(); e.stopPropagation()
+                            const q = Math.max(1, Math.round(Number(e.currentTarget.value) || 1))
+                            onAddToCart(item, q)
+                          } else if (e.key === 'Escape') {
+                            e.stopPropagation(); searchInputRef?.current?.focus()
+                          }
+                        }}
+                        className="w-9 text-center text-[12px] font-bold text-gray-800 bg-gray-50 border border-gray-300 rounded-md py-0.5 flex-shrink-0 focus:border-amber-500 focus:bg-white outline-none"
+                      />
+                    )}
                   </button>
                 )
               })}
               <div className="sticky bottom-0 px-3 py-1 text-[10px] font-semibold text-gray-400 text-center bg-gray-50 border-t border-gray-100">
-                {displayedItems.length} item{displayedItems.length !== 1 ? 's' : ''} · Enter adds · ↑↓ pick · Esc list
+                {displayedItems.length} item{displayedItems.length !== 1 ? 's' : ''} · Enter arms qty → Enter adds · ↑↓ pick · Esc list
               </div>
             </div>
           )}
@@ -798,9 +828,9 @@ export function MenuBrowser({
                               style={{ display: 'grid', gridTemplateColumns: template, columnGap: '4px', padding: '4px 10px', minHeight: '42px', borderBottom: lastRow ? 'none' : '1px solid #f1f5f9' }}
                             >
                               <button
-                                onClick={() => onOpenVariation?.({ brandName: g.label, items: g.items, bottles: g.bottles })}
-                                className="flex items-center gap-2 text-left min-w-0 pr-1 group/brand"
-                                title={`${g.label} — all sizes & stock`}
+                                onClick={() => { if (canEditMenu) onOpenVariation?.({ brandName: g.label, items: g.items, bottles: g.bottles, edit: true }) }}
+                                className={`flex items-center gap-2 text-left min-w-0 pr-1 ${canEditMenu ? 'group/brand' : 'cursor-default'}`}
+                                title={canEditMenu ? `${g.label} — edit sizes & stock` : undefined}
                               >
                                 <span className={`w-6 h-6 rounded-md flex-shrink-0 flex items-center justify-center text-[11px] font-black ${
                                   brandQty > 0 ? 'bg-emerald-600 text-white' : B.badge
@@ -808,7 +838,7 @@ export function MenuBrowser({
                                   {brandQty > 0 ? brandQty : (g.label[0] || '?').toUpperCase()}
                                 </span>
                                 <span className="min-w-0 flex items-center gap-1">
-                                  <span className="block text-[13px] font-bold text-slate-900 truncate group-hover/brand:underline decoration-2 underline-offset-2">{g.label}</span>
+                                  <span className={`block text-[13px] font-bold text-slate-900 truncate ${canEditMenu ? 'group-hover/brand:underline decoration-2 underline-offset-2' : ''}`}>{g.label}</span>
                                   {hotBrandKeys?.has(g.key) && (
                                     <span className="flex-shrink-0 text-[8px] font-black tracking-wider text-amber-700 bg-amber-100 border border-amber-300 rounded px-1 py-px">HOT</span>
                                   )}
@@ -977,9 +1007,9 @@ export function MenuBrowser({
                     } ${highlighted ? 'ring-2 ring-amber-500 border-amber-500' : 'hover:border-amber-400'}`}
                   >
                     <div
-                      onClick={() => onOpenVariation?.({ brandName: g.label, items: g.items, bottles: g.bottles })}
-                      className="font-bold text-gray-900 leading-tight text-[13px] line-clamp-2 mb-1.5 pr-1 cursor-pointer hover:text-gray-600"
-                      title={`${g.label} — all sizes & stock`}
+                      onClick={() => { if (canEditMenu) onOpenVariation?.({ brandName: g.label, items: g.items, bottles: g.bottles, edit: true }) }}
+                      className={`font-bold text-gray-900 leading-tight text-[13px] line-clamp-2 mb-1.5 pr-1 ${canEditMenu ? 'cursor-pointer hover:text-gray-600' : 'cursor-default'}`}
+                      title={canEditMenu ? `${g.label} — edit sizes & stock` : undefined}
                     >
                       {g.label}
                       {hotBrandKeys?.has(g.key) && (

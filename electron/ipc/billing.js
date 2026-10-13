@@ -335,7 +335,7 @@ function registerBillingHandlers() {
   ipcMain.handle('billing:getByDateRange', (_, startDate, endDate) => {
     const db = getDb();
     const stmt = db.prepare(`
-      SELECT b.*, COALESCE(b.table_label, t.table_number) as table_number
+      SELECT b.*, COALESCE(b.table_label, t.table_number) as table_number, t.floor_name
       FROM bills b
       LEFT JOIN orders o ON b.order_id = o.id
       LEFT JOIN tables t ON o.table_id = t.id

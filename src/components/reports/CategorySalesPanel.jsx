@@ -3,6 +3,17 @@ import { ReportShell, DateRangeBar, ReportTable, Td, fmtC, defaultRange, SortBar
 import { reportDoc, reportDocMulti } from '../../utils/reportDoc'
 import { useSettingsStore } from '../../store/settingsStore'
 import { format, parseISO } from 'date-fns'
+import { foodGroupCatIds, barGroupCatIds, FOOD_GROUP_DEFS, BAR_GROUP_DEFS, brandRowsSort } from '../pos/posUtils'
+
+// POS rail buckets — the report groups by the same virtual categories the
+// POS screen's rail shows, not raw DB categories. Built once per load from
+// the same classify* helpers posUtils exposes.
+const GROUP_META = {
+  ...Object.fromEntries([...FOOD_GROUP_DEFS, ...BAR_GROUP_DEFS].map(g => [g.key, g])),
+  uncategorised: { key: 'uncategorised', label: 'Uncategorised', icon: '❓' },
+}
+const groupOfCat = (catToGrp, catName) =>
+  catToGrp?.get(catName) || (catName === 'Uncategorised' ? 'uncategorised' : 'other')
 
 const fmtDate = (v) => { try { return format(parseISO(v), 'd MMM yyyy') } catch { return v || '—' } }
 
@@ -39,9 +50,22 @@ export function CategorySalesPanel({ onBack }) {
       // item_name → category_name map for details mode
       const catOf = new Map()
       for (const m of menuItems || []) catOf.set(m.name, m.category_name || 'Uncategorised')
+      // Category id → POS group key, same helpers the POS rail uses.
+      const catList = Array.isArray(allCats) ? allCats : []
+      const itemList = Array.isArray(menuItems) ? menuItems : []
+      const liquorCatIds = new Set()
+      catList.forEach(c => { if (c.item_type === 'bar' || c.name === 'Liquor') liquorCatIds.add(c.id) })
+      const groupSets = {
+        ...foodGroupCatIds(catList.filter(c => !liquorCatIds.has(c.id))),
+        ...barGroupCatIds(catList, liquorCatIds, itemList),
+      }
+      const idToKey = new Map()
+      for (const [key, ids] of Object.entries(groupSets)) for (const id of ids) idToKey.set(id, key)
+      const catToGrp = new Map() // category name → POS group key
+      for (const c of catList) catToGrp.set(c.name, idToKey.get(c.id) || 'other')
       setData({
         summary: Array.isArray(cats) ? cats : [],
-        allCats: (Array.isArray(allCats) ? allCats : []).map(c => c.name),
+        catToGrp,
         items: Array.isArray(items) ? items : [],
         catOf,
       })
@@ -50,29 +74,39 @@ export function CategorySalesPanel({ onBack }) {
     return () => { live = false }
   }, [range])
 
-  // Categories offered in the picker: every real category plus any
-  // category that appears in sales data (covers 'Uncategorised').
-  const pickerCats = useMemo(() => {
+  // Picker = POS groups that appear in this range's sales, in rail order.
+  const pickerGroups = useMemo(() => {
     if (!data) return []
-    const names = new Set(data.allCats)
-    for (const r of data.summary) names.add(r.category)
-    return [...names]
+    const seen = new Set(data.summary.map(r => groupOfCat(data.catToGrp, r.category)))
+    const defs = [...FOOD_GROUP_DEFS, ...BAR_GROUP_DEFS].map(g => g.key)
+    const keys = defs.filter(k => seen.has(k))
+    for (const k of seen) if (!defs.includes(k)) keys.push(k) // 'other'/'uncategorised' stragglers
+    return keys
   }, [data])
 
-  const isSel = (name) => selected === null || selected.has(name)
-  const toggle = (name) => {
+  const isSel = (key) => selected === null || selected.has(key)
+  const toggle = (key) => {
     setSelected(prev => {
-      const next = new Set(prev === null ? pickerCats : prev)
-      if (next.has(name)) next.delete(name); else next.add(name)
+      const next = new Set(prev === null ? pickerGroups : prev)
+      if (next.has(key)) next.delete(key); else next.add(key)
       return next
     })
   }
-  const allChecked = selected === null || selected.size === pickerCats.length
+  const allChecked = selected === null || selected.size === pickerGroups.length
 
-  // Summary rows filtered by selection, then sorted
+  // Summary rows folded into POS groups, filtered by selection, then sorted
   const summaryRows = useMemo(() => {
-    const list = (data?.summary || []).filter(r => isSel(r.category))
-    if (sort === 'name') list.sort((a, b) => (a.category || '').localeCompare(b.category || ''))
+    const byGrp = new Map()
+    for (const r of (data?.summary || [])) {
+      const key = groupOfCat(data?.catToGrp, r.category)
+      if (!isSel(key)) continue
+      const g = byGrp.get(key) || { key, qty: 0, revenue: 0 }
+      g.qty += r.qty || 0
+      g.revenue += r.revenue || 0
+      byGrp.set(key, g)
+    }
+    const list = [...byGrp.values()].map(g => ({ ...g, icon: GROUP_META[g.key]?.icon || '', label: GROUP_META[g.key]?.label || g.key }))
+    if (sort === 'name') list.sort((a, b) => a.label.localeCompare(b.label))
     else list.sort((a, b) => (b.revenue || 0) - (a.revenue || 0))
     return list
   }, [data, selected, sort]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -82,22 +116,23 @@ export function CategorySalesPanel({ onBack }) {
     if (!data) return []
     const map = new Map()
     for (const it of data.items) {
-      const cat = data.catOf.get(it.item_name) || 'Other'
-      if (!isSel(cat)) continue
-      const g = map.get(cat) || { category: cat, items: [], qty: 0, amount: 0 }
+      const key = groupOfCat(data.catToGrp, data.catOf.get(it.item_name) || 'Other')
+      if (!isSel(key)) continue
+      const g = map.get(key) || { category: GROUP_META[key]?.label || key, items: [], qty: 0, amount: 0 }
       g.items.push(it)
       g.qty += it.qty_sold || 0
       g.amount += it.revenue || 0
-      map.set(cat, g)
+      map.set(key, g)
     }
     const list = [...map.values()]
-    if (sort === 'name') {
-      list.sort((a, b) => a.category.localeCompare(b.category))
-      list.forEach(g => g.items.sort((a, b) => (a.item_name || '').localeCompare(b.item_name || '')))
-    } else {
-      list.sort((a, b) => b.amount - a.amount)
-      list.forEach(g => g.items.sort((a, b) => (b.revenue || 0) - (a.revenue || 0)))
-    }
+    // Group order by chosen sort; items inside fold brand-adjacent ml-asc —
+    // same-brand 30/60/90/180 rows stay together like the POS ladder.
+    const cmp = sort === 'name'
+      ? (a, b) => (a.item_name || '').localeCompare(b.item_name || '')
+      : (a, b) => (b.revenue || 0) - (a.revenue || 0)
+    if (sort === 'name') list.sort((a, b) => a.category.localeCompare(b.category))
+    else list.sort((a, b) => b.amount - a.amount)
+    list.forEach(g => { g.items = brandRowsSort(g.items, { cmp }) })
     return list
   }, [data, selected, sort]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -111,14 +146,14 @@ export function CategorySalesPanel({ onBack }) {
   const meta = [['From', fmtDate(range.start)], ['To', fmtDate(range.end)], ['Mode', mode === 'summary' ? 'Summary' : 'Details']]
   const doc = mode === 'summary'
     ? reportDoc({
-        title: 'Category-wise Sales', subtitle: 'Sales grouped by menu category',
+        title: 'Category-wise Sales', subtitle: 'Sales grouped by POS category group',
         meta,
         head: [{ label: 'Category' }, { label: 'Qty', right: true }, { label: 'Amount', right: true }],
-        rows: summaryRows.map((r) => [`${r.icon || ''} ${r.category}`.trim(), r.qty, fmtC(r.revenue, currency)]),
+        rows: summaryRows.map((r) => [`${r.icon || ''} ${r.label}`.trim(), r.qty, fmtC(r.revenue, currency)]),
         foot: [['Grand Total', grandQty, fmtC(grandAmt, currency)]],
       })
     : reportDocMulti({
-        title: 'Category-wise Sales — Details', subtitle: 'Item-level sales grouped by category',
+        title: 'Category-wise Sales — Details', subtitle: 'Item-level sales grouped by POS category group',
         meta,
         tables: detailGroups.map((g) => ({
           head: [{ label: g.category }, { label: 'Qty', right: true }, { label: 'Rate', right: true }, { label: 'Amount', right: true }],
@@ -151,13 +186,16 @@ export function CategorySalesPanel({ onBack }) {
             className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors ${allChecked ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
             ✓ Select All
           </button>
-          {pickerCats.map(name => (
-            <button key={name}
-              onClick={() => toggle(name)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${isSel(name) && !allChecked ? 'bg-amber-100 text-amber-800 border-amber-300' : isSel(name) ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-white text-gray-400 border-gray-200 hover:border-gray-300'}`}>
-              {name}
-            </button>
-          ))}
+          {pickerGroups.map(key => {
+            const g = GROUP_META[key] || { icon: '', label: key }
+            return (
+              <button key={key}
+                onClick={() => toggle(key)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${isSel(key) && !allChecked ? 'bg-amber-100 text-amber-800 border-amber-300' : isSel(key) ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-white text-gray-400 border-gray-200 hover:border-gray-300'}`}>
+                {g.icon} {g.label}
+              </button>
+            )
+          })}
         </div>
       </div>
 
@@ -185,7 +223,7 @@ export function CategorySalesPanel({ onBack }) {
           }>
           {summaryRows.map((r, i) => (
             <tr key={i} className="border-b border-gray-100 last:border-0">
-              <Td>{r.icon} {r.category}</Td>
+              <Td>{r.icon} {r.label}</Td>
               <Td right>{r.qty}</Td>
               <Td right bold>{fmtC(r.revenue, currency)}</Td>
             </tr>

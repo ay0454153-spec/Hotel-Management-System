@@ -172,6 +172,7 @@ contextBridge.exposeInMainWorld('api', {
     exportCSV: (type, start, end) => ipcRenderer.invoke('reports:exportCSV', type, start, end),
     liquorMargin: (start, end) => ipcRenderer.invoke('reports:liquorMargin', start, end),
     endOfDay: (date) => ipcRenderer.invoke('reports:endOfDay', date),
+    rateChanges: (start, end) => ipcRenderer.invoke('reports:rateChanges', start, end),
   },
 
   users: {
@@ -239,6 +240,7 @@ contextBridge.exposeInMainWorld('api', {
   docs: {
     pdf: (doc, fileName) => ipcRenderer.invoke('docs:pdf', doc, fileName),
     print: (doc) => ipcRenderer.invoke('docs:print', doc),
+    printThermal: (doc) => ipcRenderer.invoke('docs:printThermal', doc),
     saveCsv: (csvText, fileName) => ipcRenderer.invoke('docs:saveCsv', csvText, fileName),
   },
 

@@ -322,6 +322,17 @@ export function PosScreen() {
       .then(inv => { setQuickInv(Array.isArray(inv) ? inv : []); setQuickEdit(item) })
       .catch(() => { setQuickInv([]); setQuickEdit(item) })
   }
+  // Right-click ANY item surface (tile, search row, dropdown, variation row)
+  // → item context menu. Liquor rows build their brand group on the fly so
+  // they get the bar menu too; `item` stays the exact thing clicked.
+  const handleItemRightClick = (item, x, y) => {
+    if (item.is_liquor || item.peg_size_ml) {
+      const g = groupByBrand(displayedItems.filter(i => i.is_liquor || i.peg_size_ml))
+        .find(gr => gr.items.some(i => i.id === item.id))
+      if (g) { setTileMenu({ item, group: g, x, y }); return }
+    }
+    setTileMenu({ food: item, x, y })
+  }
   const [cartLineMenu, setCartLineMenu] = useState(null) // { item, idx, x, y } — cart-line right-click menu
   const [addPegModal, setAddPegModal] = useState(null) // { group, x, y } — quick add-peg popup
   const [addPegMl, setAddPegMl] = useState('')
@@ -2575,23 +2586,14 @@ export function PosScreen() {
                 displayedItems={displayedItems}
                 brandGroups={brandGroups}
                 hotBrandKeys={hotBrandKeys}
+                canEditMenu={canEditMenu}
                 onOpenVariation={setVariationModal}
                 localCart={localCart}
                 preparableMap={preparableMap}
                 highlightedIdx={highlightedIdx}
                 pulsedItem={pulsedItem}
                 onAddToCart={handleAddToCart}
-                onItemRightClick={(item, x, y) => {
-                  // Liquor item outside the brand view (All / search) — build
-                  // its brand group on the fly so it gets the bar menu too.
-                  // `item` stays the exact clicked tile → Change price hits it.
-                  if (item.is_liquor || item.peg_size_ml) {
-                    const g = groupByBrand(displayedItems.filter(i => i.is_liquor || i.peg_size_ml))
-                      .find(gr => gr.items.some(i => i.id === item.id))
-                    if (g) { setTileMenu({ item, group: g, x, y }); return }
-                  }
-                  setTileMenu({ food: item, x, y })
-                }}
+                onItemRightClick={handleItemRightClick}
                 onBrandRightClick={(g, single, x, y) => setTileMenu({ item: single, group: g, x, y })}
                 currency={currency}
                 navigate={navigate}
@@ -3005,6 +3007,7 @@ export function PosScreen() {
       <LiquorVariationModal
         variationModal={variationModal}
         onClose={() => setVariationModal(null)}
+        onItemRightClick={handleItemRightClick}
         localCart={localCart}
         onAddToCart={handleAddToCart}
         onDataChanged={loadMenuData}
@@ -3023,16 +3026,17 @@ export function PosScreen() {
             }}
           >
             <div className="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-gray-400 truncate">
-              {tileMenu.food ? tileMenu.food.name : tileMenu.group.label}
+              {tileMenu.food ? tileMenu.food.name : tileMenu.item ? tileMenu.item.name : tileMenu.group.label}
             </div>
-            {/* Change price — always the immediate temp/permanent popup on
-                the exact item clicked; multi-size brands get a size picker
-                inside the popup. */}
+            {/* Change price — the popup locks to the exact row/chip clicked;
+                only a tile-level right-click (no specific item) gets the
+                size picker inside the popup. */}
             <button
               onClick={() => {
                 const g = tileMenu.group
-                const it = tileMenu.food || tileMenu.item || g?.items?.[0]
-                if (it) openPriceOverride(it, tileMenu.x, tileMenu.y, g)
+                const specific = tileMenu.food || tileMenu.item
+                const it = specific || g?.items?.[0]
+                if (it) openPriceOverride(it, tileMenu.x, tileMenu.y, specific ? undefined : g)
                 setTileMenu(null)
               }}
               className="w-full text-left px-3 py-2 text-[12.5px] font-semibold text-gray-700 hover:bg-amber-50 hover:text-amber-700 transition-colors"

@@ -7,6 +7,8 @@ const { ipcMain, BrowserWindow } = require('electron');
 const { getDb } = require('../../database/db');
 const { getBizMeta, buildGenericDocHtml } = require('../../services/docs/genericDoc');
 const { savePdfWithDialog, saveTextWithDialog, previewHtml } = require('../utils/docExport');
+const { buildThermalDocHtml } = require('../../services/docs/thermalDoc');
+const { thermalPrintSettings } = require('../utils/silentPrint');
 
 function senderWindow(event) {
   return BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getAllWindows()[0];
@@ -46,6 +48,26 @@ function registerDocsHandlers() {
       return await previewHtml(html, { landscape: !!doc?.landscape, title: `${doc?.title || 'Report'} — Print Preview` });
     } catch (e) {
       console.error('docs:print error:', e.message);
+      return { success: false, error: e.message };
+    }
+  });
+
+  // docs:printThermal — descriptor → 58/80mm receipt-roll layout → preview
+  // window (same pv-bar as A4 print). Print inside the preview opens the OS
+  // dialog — user picks the thermal printer; paper size rides
+  // thermal_paper_size.
+  ipcMain.handle('docs:printThermal', async (event, doc) => {
+    try {
+      const db = getDb();
+      const biz = getBizMeta(db);
+      const opts = thermalPrintSettings(db);
+      const html = buildThermalDocHtml(biz, doc || {}, opts.paperSize);
+      return await previewHtml(html, {
+        pageWidth: opts.paperSize === '58mm' ? '58mm' : '80mm',
+        title: `${doc?.title || 'Report'} — ${opts.paperSize} Print Preview`,
+      });
+    } catch (e) {
+      console.error('docs:printThermal error:', e.message);
       return { success: false, error: e.message };
     }
   });

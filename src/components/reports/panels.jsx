@@ -5,6 +5,7 @@ import { useSettingsStore } from '../../store/settingsStore'
 import { useAuthStore } from '../../store/authStore'
 import { useToast } from '../Toast'
 import { ConfirmDialog } from '../Modal'
+import { brandRowsSort, mlFromName } from '../pos/posUtils'
 import { format, parseISO } from 'date-fns'
 
 const fmtDate = (v) => { try { return format(parseISO(v), 'd MMM yyyy') } catch { return v || '—' } }
@@ -103,11 +104,15 @@ export function ItemSalesPanel({ onBack }) {
     const q = search.trim().toLowerCase()
     const list = (Array.isArray(data) ? data : [])
       .filter(r => !q || (r.item_name || '').toLowerCase().includes(q))
-    if (sort === 'name') list.sort((a, b) => (a.item_name || '').localeCompare(b.item_name || ''))
-    else if (sort === 'cat') list.sort((a, b) => (a.category || '').localeCompare(b.category || '') || (b.revenue || 0) - (a.revenue || 0))
-    else if (sort === 'qty') list.sort((a, b) => (b.qty_sold || 0) - (a.qty_sold || 0))
-    else list.sort((a, b) => (b.revenue || 0) - (a.revenue || 0))
-    return list
+    // Chosen sort ranks each brand group by its best member; rows inside a
+    // group stay adjacent in ml order (30 → 60 → 90 → 180).
+    const CMP = {
+      name: (a, b) => (a.item_name || '').localeCompare(b.item_name || ''),
+      cat: (a, b) => (a.category || '').localeCompare(b.category || '') || (b.revenue || 0) - (a.revenue || 0),
+      qty: (a, b) => (b.qty_sold || 0) - (a.qty_sold || 0),
+      revenue: (a, b) => (b.revenue || 0) - (a.revenue || 0),
+    }
+    return brandRowsSort(list, { cmp: CMP[sort] || CMP.revenue })
   }, [data, sort, search])
 
   const totQty = rows.reduce((s, r) => s + (r.qty_sold || 0), 0)
@@ -374,6 +379,85 @@ export function TableSalesPanel({ onBack }) {
   )
 }
 
+// ---------- Area-wise Sales (floor segment) ----------
+const AREA_SORTS = [
+  { key: 'total', label: 'Total ↓' },
+  { key: 'name', label: 'Area A–Z' },
+]
+
+export function AreaSalesPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const [range, setRange] = useState(defaultRange())
+  const [sort, setSort] = useReportSort('area', AREA_SORTS, 'total')
+  const [search, setSearch] = useState('')
+  const { data, loading, error } = useReport(
+    () => window.api.billing.getByDateRange(range.start, range.end), [range])
+
+  const groups = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const map = new Map()
+    for (const b of data || []) {
+      // Bills on a table take its floor; counter/quick bills (no table)
+      // collect under one bucket — same split as the table report.
+      const key = b.floor_name || 'Counter / Quick'
+      if (q && !key.toLowerCase().includes(q)) continue
+      const g = map.get(key) || { area: key, bills: 0, total: 0 }
+      g.bills += 1; g.total += b.grand_total || 0
+      map.set(key, g)
+    }
+    const list = [...map.values()]
+    if (sort === 'name') list.sort((a, b) => a.area.localeCompare(b.area, undefined, { numeric: true }))
+    else list.sort((a, b) => b.total - a.total)
+    return list
+  }, [data, sort, search])
+
+  const doc = reportDoc({
+    title: 'Area-wise Sales', subtitle: 'Sales grouped by floor/area; counter bills kept separate',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    head: [{ label: 'Area' }, { label: 'Bills', right: true }, { label: 'Total', right: true }],
+    rows: groups.map((g) => [g.area, g.bills, fmtC(g.total, currency)]),
+    foot: [['Grand Total', groups.reduce((s, g) => s + g.bills, 0), fmtC(groups.reduce((s, g) => s + g.total, 0), currency)]],
+  })
+
+  return (
+    <ReportShell title="Area-wise Sales" description="Sales grouped by floor/area; counter bills kept separate"
+      onBack={onBack} loading={loading} error={error} isEmpty={groups.length === 0}
+      stats={[
+        { label: 'Areas', value: groups.length },
+        { label: 'Bills', value: groups.reduce((s, g) => s + g.bills, 0) },
+        { label: 'Total', value: fmtC(groups.reduce((s, g) => s + g.total, 0), currency) },
+      ]}
+      emptyText="No bills in this range"
+      filters={
+        <div className="flex items-center gap-2 flex-wrap">
+          <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          <SortBar options={AREA_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search area…" />
+        </div>
+      }
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
+      <ReportTable
+        head={[{ label: 'Area' }, { label: 'Bills', right: true }, { label: 'Total', right: true }]}
+        footer={
+          <tfoot>
+            <tr className="border-t-2 border-gray-200">
+              <Td bold>Grand Total</Td>
+              <Td right bold>{groups.reduce((s, g) => s + g.bills, 0)}</Td>
+              <Td right bold>{fmtC(groups.reduce((s, g) => s + g.total, 0), currency)}</Td>
+            </tr>
+          </tfoot>
+        }>
+        {groups.map((g, i) => (
+          <tr key={i} className="border-b border-gray-100 last:border-0">
+            <Td>{g.area}</Td>
+            <Td right>{g.bills}</Td>
+            <Td right bold>{fmtC(g.total, currency)}</Td>
+          </tr>
+        ))}
+      </ReportTable>
+    </ReportShell>
+  )
+}
+
 // ---------- Shift-wise Sales ----------
 export function ShiftSalesPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
@@ -491,12 +575,20 @@ export function LiquorMarginPanel({ onBack }) {
     const q = search.trim().toLowerCase()
     const list = (Array.isArray(data) ? data : [])
       .filter(r => !q || (r.item_name || '').toLowerCase().includes(q) || (r.brand_name || '').toLowerCase().includes(q))
-    if (sort === 'brand') list.sort((a, b) => (a.brand_name || '').localeCompare(b.brand_name || '') || (a.item_name || '').localeCompare(b.item_name || ''))
-    else if (sort === 'size') list.sort((a, b) => (a.bottle_size_ml || 0) - (b.bottle_size_ml || 0) || (a.brand_name || '').localeCompare(b.brand_name || ''))
-    else if (sort === 'revenue') list.sort((a, b) => (b.revenue || 0) - (a.revenue || 0))
-    else if (sort === 'units') list.sort((a, b) => (b.units_sold || 0) - (a.units_sold || 0))
-    else list.sort((a, b) => (b.total_margin || 0) - (a.total_margin || 0))
-    return list
+    // Same-brand rows stay adjacent; group ranks by its best member under the
+    // chosen sort; inside a group sizes run small→big (bottle ml, name ml fallback).
+    const CMP = {
+      brand: (a, b) => (a.brand_name || '').localeCompare(b.brand_name || '') || (a.item_name || '').localeCompare(b.item_name || ''),
+      size: (a, b) => (a.bottle_size_ml || 0) - (b.bottle_size_ml || 0) || (a.brand_name || '').localeCompare(b.brand_name || ''),
+      revenue: (a, b) => (b.revenue || 0) - (a.revenue || 0),
+      units: (a, b) => (b.units_sold || 0) - (a.units_sold || 0),
+      margin: (a, b) => (b.total_margin || 0) - (a.total_margin || 0),
+    }
+    return brandRowsSort(list, {
+      name: r => r.item_name,
+      ml: r => Number(r.bottle_size_ml) || mlFromName(r.item_name),
+      cmp: CMP[sort] || CMP.margin,
+    })
   }, [data, sort, search])
 
   const doc = reportDoc({
@@ -1022,6 +1114,76 @@ export function DiscountPanel({ onBack }) {
             <Td right>{fmtC(r.total, currency)}</Td>
             <Td right bold>{fmtC(r.discount_total, currency)}</Td>
             <Td right>{r.total ? `${(r.discount_total / r.total * 100).toFixed(1)}%` : '—'}</Td>
+          </tr>
+        ))}
+      </ReportTable>
+    </ReportShell>
+  )
+}
+
+// ---------- Rate Changes (price overrides) ----------
+export function RateChangesPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const [range, setRange] = useState(defaultRange())
+  const { data, loading, error } = useReport(
+    () => window.api.reports.rateChanges(range.start, range.end), [range])
+  const rows = Array.isArray(data) ? data : []
+  // diff > 0 = charged above list, < 0 = charged below list (hand discount)
+  const totalDiff = rows.reduce((s, r) => s + (Number(r.line_diff) || 0), 0)
+  const below = rows.filter(r => Number(r.line_diff) < 0)
+  const belowDiff = below.reduce((s, r) => s + Math.abs(Number(r.line_diff) || 0), 0)
+
+  const doc = reportDoc({
+    title: 'Rate Changes', subtitle: 'Lines charged at a rate different from list price',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    head: [{ label: 'Date' }, { label: 'Bill' }, { label: 'Table' }, { label: 'Item' },
+      { label: 'Qty', right: true }, { label: 'List ₹', right: true }, { label: 'Charged ₹', right: true },
+      { label: 'Diff ₹', right: true }, { label: 'By' }],
+    rows: rows.map((r) => [
+      fmtDate(r.paid_at), r.bill_number, r.table_number || '—', r.item_name, r.quantity,
+      fmtC(r.original_price, currency), fmtC(r.unit_price, currency),
+      `${Number(r.line_diff) >= 0 ? '+' : ''}${fmtC(r.line_diff, currency)}`,
+      r.billed_by || '—',
+    ]),
+    foot: [['Total', '', '', '', '', '', '', `${totalDiff >= 0 ? '+' : ''}${fmtC(totalDiff, currency)}`, '']],
+  })
+
+  return (
+    <ReportShell title="Rate Changes" description="Lines charged at a rate different from list price"
+      onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      stats={[
+        { label: 'Changed lines', value: rows.length },
+        { label: 'Net diff', value: `${totalDiff >= 0 ? '+' : ''}${fmtC(totalDiff, currency)}`, tone: totalDiff < 0 ? 'bad' : 'good' },
+        { label: 'Below-list total', value: `-${fmtC(belowDiff, currency)}`, tone: 'bad' },
+      ]}
+      emptyText="No rate changes in this range"
+      filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
+      <ReportTable
+        head={[{ label: 'Date' }, { label: 'Bill' }, { label: 'Table' }, { label: 'Item' },
+          { label: 'Qty', right: true }, { label: 'List', right: true }, { label: 'Charged', right: true },
+          { label: 'Diff', right: true }, { label: 'By' }]}
+        footer={
+          <tfoot>
+            <tr className="border-t-2 border-gray-200">
+              <Td bold>Total</Td><Td /><Td /><Td /><Td /><Td /><Td />
+              <Td right bold>{`${totalDiff >= 0 ? '+' : ''}${fmtC(totalDiff, currency)}`}</Td><Td />
+            </tr>
+          </tfoot>
+        }>
+        {rows.map((r, i) => (
+          <tr key={i} className="border-b border-gray-100 last:border-0">
+            <Td>{fmtDate(r.paid_at)}</Td>
+            <Td>{r.bill_number}</Td>
+            <Td>{r.table_number || '—'}</Td>
+            <Td>{r.item_name}</Td>
+            <Td right>{r.quantity}</Td>
+            <Td right>{fmtC(r.original_price, currency)}</Td>
+            <Td right bold>{fmtC(r.unit_price, currency)}</Td>
+            <Td right><span className={Number(r.line_diff) < 0 ? 'text-red-600 font-bold' : 'text-green-600 font-bold'}>
+              {`${Number(r.line_diff) >= 0 ? '+' : ''}${fmtC(r.line_diff, currency)}`}
+            </span></Td>
+            <Td>{r.billed_by || '—'}</Td>
           </tr>
         ))}
       </ReportTable>
