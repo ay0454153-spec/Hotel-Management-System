@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
 import { ChefHat, Wine, RefreshCw, Clock, History, CheckCircle, Armchair, Bike, ShoppingBag, UtensilsCrossed, User, Printer, X, Eye, Ban, Undo2 } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
@@ -200,9 +200,11 @@ export function ServiceBoard() {
   const loadHistory = useCallback(async () => {
     try {
       const range = { from: dateFrom, to: dateTo }
-      const [food, liquor] = await Promise.all([
+      const [food, liquor, kotHist, barHist] = await Promise.all([
         window.api.billing.getKitchenHistory(range),
         window.api.billing.getBarHistory(range),
+        window.api.kot.getHistory(range),
+        window.api.bar.getHistory(range),
       ])
       // Merge by bill id — a bill can carry both food and liquor items
       const byBill = new Map()
@@ -215,7 +217,40 @@ export function ServiceBoard() {
         if (existing) existing.items = [...existing.items, ...liquorItems]
         else byBill.set(b.id, { ...b, items: liquorItems })
       }
-      setHistory([...byBill.values()])
+      // Kitchen + bar tickets ride the same list as bill-shaped rows — a sent
+      // but never-billed order would otherwise be invisible in history.
+      // paid_at ← created_at so rows interleave by time and group by day.
+      const ticketRow = (t, kind) => ({
+        ...t,
+        id: `${kind}-${t.id}`, tk_id: t.id, ticket_kind: kind, isTicket: true,
+        bill_number: t.ticket_number || `BOT-${String(t.id).padStart(4, '0')}`,
+        paid_at: t.created_at,
+        grand_total: null,
+        items: (t.items || []).map(i => ({ ...i, _kind: kind === 'kot' ? 'food' : 'liquor' })),
+      })
+      const bills = [...byBill.values()]
+      // Reverse link: a bill picks up the ticket numbers it consumed so
+      // 'KOT-0005' in search finds BILL-0085 too. When an order was voided
+      // and re-billed, prefer the live bill as the link target.
+      const byOrderId = new Map()
+      for (const b of bills) {
+        if (!b.order_id) continue
+        const prev = byOrderId.get(b.order_id)
+        if (!prev || (prev.is_voided && !b.is_voided)) byOrderId.set(b.order_id, b)
+      }
+      const pushTicket = (t, kind) => {
+        bills.push(ticketRow(t, kind))
+        const bill = t.order_id ? byOrderId.get(t.order_id) : null
+        if (bill) (bill.linkedTickets = bill.linkedTickets || []).push({
+          kind,
+          label: t.ticket_number || `BOT-${String(t.id).padStart(4, '0')}`,
+          status: t.status,
+        })
+      }
+      for (const t of kotHist || []) pushTicket(t, 'kot')
+      for (const t of barHist || []) pushTicket(t, 'bar')
+      bills.sort((a, b) => String(b.paid_at || '').localeCompare(String(a.paid_at || '')))
+      setHistory(bills)
     } catch (e) {
       toast.error('Failed to load history')
     }
@@ -228,6 +263,25 @@ export function ServiceBoard() {
   }, [loadLive, loadHistory])
 
   useEffect(() => { load() }, [load])
+
+  // Instant refresh — 'service-changed' fires on every ticket create/status
+  // change and every bill write. Debounced so a burst of advances runs one query.
+  const svcTimer = useRef(null)
+  useEffect(() => {
+    const off = window.api.service?.onChanged(() => {
+      clearTimeout(svcTimer.current)
+      svcTimer.current = setTimeout(() => { loadLive(); loadHistory() }, 400)
+    })
+    return () => { if (off) off(); clearTimeout(svcTimer.current) }
+  }, [loadLive, loadHistory])
+
+  // Entering the History tab re-reads — otherwise it serves rows cached at mount
+  const prevTab = useRef(tab)
+  useEffect(() => {
+    if (prevTab.current === tab) return
+    prevTab.current = tab
+    if (tab === 'history') loadHistory()
+  }, [tab, loadHistory])
 
   // Live tabs poll every 15s
   useEffect(() => {
@@ -279,7 +333,7 @@ export function ServiceBoard() {
         if (flagsFilter === 'discounted' && !(Number(bill.discount_amount) > 0)) return false
         if (search.trim()) {
           const q = search.trim().toLowerCase()
-          const hay = `${bill.bill_number} ${bill.table_number || ''} ${bill.khata_customer_name || ''}`.toLowerCase()
+          const hay = `${bill.bill_number} ${bill.table_number || ''} ${bill.khata_customer_name || ''} ${(bill.linkedTickets || []).map(t => t.label).join(' ')}`.toLowerCase()
           if (!hay.includes(q)) return false
         }
         return true
@@ -309,13 +363,14 @@ export function ServiceBoard() {
     return m
   }, [filteredHistory])
   const navKey = (e) => {
+    if (e.key === 'Escape') { if (e.target?.tagName === 'INPUT') e.target.blur(); return }
     if (tab !== 'history' || viewBill) return
     if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filteredHistory.length - 1)) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
     else if (e.key === 'Enter') {
       const idx = highlightedIdx < 0 ? 0 : highlightedIdx
       const bill = filteredHistory[idx]
-      if (bill) { e.preventDefault(); openBillDetails(bill.id) }
+      if (bill) { e.preventDefault(); bill.isTicket ? setViewBill({ ...bill, isTicket: true }) : openBillDetails(bill.id) }
     }
   }
   useEffect(() => {
@@ -342,7 +397,8 @@ export function ServiceBoard() {
       ...(kindFilter !== 'all' ? [['Items', kindFilter]] : []),
       ...(payFilter !== 'all' ? [['Payment', payFilter.toUpperCase()]] : []),
       ...(search.trim() ? [['Search', search.trim()]] : []),
-      ['Bills', filteredHistory.length],
+      ['Bills', filteredHistory.filter(b => !b.isTicket).length],
+      ...(filteredHistory.some(b => b.isTicket) ? [['Tickets', filteredHistory.filter(b => b.isTicket).length]] : []),
       ['Total', fmtPrice(filteredHistory.reduce((s, b) => s + Number(b.grand_total), 0))],
     ],
     head: [
@@ -351,12 +407,14 @@ export function ServiceBoard() {
       { label: 'Total', right: true }, { label: 'Paid At' },
     ],
     rows: filteredHistory.map(b => [
-      b.bill_number,
+      b.bill_number + ((b.linkedTickets || []).length ? ` (${b.linkedTickets.map(t => t.label).join(' · ')})` : ''),
       b.table_number || (b.order_type === 'delivery' ? 'Delivery' : b.order_type === 'takeaway' ? 'Takeaway' : 'Quick'),
       b.khata_customer_name || '—',
       (b.items || []).map(i => `${i.item_name} ×${i.quantity}`).join(', '),
-      b.payment_method || '—',
-      fmtPrice(b.grand_total),
+      b.isTicket
+        ? `${b.ticket_kind === 'kot' ? 'KOT' : 'BOT'} · ${b.status}${b.linked_bill_number ? ` → ${b.linked_bill_number}` : ''}`
+        : (b.payment_method || '—'),
+      b.isTicket ? '—' : fmtPrice(b.grand_total),
       b.paid_at ? String(b.paid_at).slice(0, 16) : '—',
     ]),
     foot: [[
@@ -540,7 +598,7 @@ export function ServiceBoard() {
         <div className="px-6 pb-3">
           <div className="bg-white rounded-2xl border border-gray-200 shadow-sm flex items-center justify-between px-4 py-2.5">
             <div className="text-[13px] font-extrabold text-gray-700">
-              {filteredHistory.length} {filteredHistory.length === 1 ? 'bill' : 'bills'}{payFilter !== 'all' ? ` (${payFilter.toUpperCase()})` : ''}
+              {(() => { const nT = filteredHistory.filter(b => b.isTicket).length; const nB = filteredHistory.length - nT; return `${nB} ${nB === 1 ? 'bill' : 'bills'}${nT ? ` · ${nT} ticket${nT !== 1 ? 's' : ''}` : ''}${payFilter !== 'all' ? ` (${payFilter.toUpperCase()})` : ''}` })()}
             </div>
             <div className="flex items-center gap-3">
               <ExportMenu doc={historyDoc} dateTag={dateFrom === dateTo ? dateFrom : `${dateFrom}_to_${dateTo}`} />
@@ -601,7 +659,7 @@ export function ServiceBoard() {
                             <div className="flex items-center justify-between">
                               <span className="text-[11px] font-extrabold text-gray-700 uppercase tracking-wide">{day}</span>
                               <span className="text-[11px] font-bold text-gray-500 tabular-nums">
-                                {bills.length} bills · {fmtPrice(bills.reduce((s, b) => s + Number(b.grand_total), 0))}
+                                {(() => { const nT = bills.filter(b => b.isTicket).length; const nB = bills.length - nT; return `${nB} bill${nB !== 1 ? 's' : ''}${nT ? ` · ${nT} ticket${nT !== 1 ? 's' : ''}` : ''} · ${fmtPrice(bills.reduce((s, b) => s + Number(b.grand_total), 0))}` })()}
                               </span>
                             </div>
                           </td>
@@ -616,8 +674,8 @@ export function ServiceBoard() {
                         return (
                           <tr key={bill.id}
                             data-row-idx={nIdx}
-                            onClick={() => openBillDetails(bill.id)}
-                            title="Click to view bill"
+                            onClick={() => bill.isTicket ? setViewBill({ ...bill, isTicket: true }) : openBillDetails(bill.id)}
+                            title={bill.isTicket ? 'Click to view ticket' : 'Click to view bill'}
                             className={`border-b border-gray-100 cursor-pointer transition-colors ${Number(bill.is_voided) ? 'opacity-60' : ''} ${nIdx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/70' : bill.khata_status === 'pending' ? 'bg-red-50/50 hover:bg-red-50' : 'hover:bg-amber-50/60'}`}
                           >
                             <td className={`px-4 py-2.5 text-xs font-semibold text-gray-500 tabular-nums border-l-4 ${bill.khata_status === 'pending' ? 'border-red-400' : 'border-transparent'}`}>
@@ -625,6 +683,24 @@ export function ServiceBoard() {
                             </td>
                             <td className="px-4 py-2.5 text-[13px] font-extrabold text-gray-900">
                               {bill.bill_number}
+                              {bill.isTicket && (
+                                <span className={`ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-extrabold align-middle ${bill.ticket_kind === 'kot' ? 'bg-orange-100 text-orange-700' : 'bg-purple-100 text-purple-700'}`}>
+                                  {bill.ticket_kind === 'kot' ? 'KOT' : 'BOT'}
+                                </span>
+                              )}
+                              {bill.isTicket && bill.linked_bill_number && (
+                                <span className="block text-[9px] font-bold text-gray-400">billed → {bill.linked_bill_number}</span>
+                              )}
+                              {!bill.isTicket && bill.linkedTickets?.length > 0 && (
+                                <span className="block text-[9px] font-bold">
+                                  {bill.linkedTickets.map((lt, i) => (
+                                    <span key={i}>
+                                      {i > 0 && <span className="text-gray-300"> · </span>}
+                                      <span className={lt.kind === 'kot' ? 'text-orange-600' : 'text-purple-600'}>{lt.label}</span>
+                                    </span>
+                                  ))}
+                                </span>
+                              )}
                               {Number(bill.is_voided) ? (
                                 <span className="ml-1.5 px-1.5 py-0.5 rounded bg-gray-200 text-gray-500 text-[9px] font-extrabold align-middle" title="Bill voided">VOID</span>
                               ) : null}
@@ -656,18 +732,24 @@ export function ServiceBoard() {
                                 {first && <span className="text-gray-400"> · {isOwner && first.price_overridden ? '*' : ''}{first.item_name} ×{first.quantity}{items.length > 1 ? `, +${items.length - 1}` : ''}</span>}
                               </div>
                             </td>
-                            <td className="px-4 py-2.5"><PaymentBadge method={bill.payment_method} khataStatus={bill.khata_status} customerName={bill.khata_customer_name} /></td>
-                            <td className="px-4 py-2.5 text-right text-[13px] font-extrabold text-gray-900 tabular-nums">{fmtPrice(bill.grand_total)}</td>
+                            <td className="px-4 py-2.5">
+                              {bill.isTicket ? (
+                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase border ${STATUS_STYLE[bill.status] || STATUS_STYLE.delivered}`}>{bill.status}</span>
+                              ) : (
+                                <PaymentBadge method={bill.payment_method} khataStatus={bill.khata_status} customerName={bill.khata_customer_name} />
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 text-right text-[13px] font-extrabold text-gray-900 tabular-nums">{bill.isTicket ? '—' : fmtPrice(bill.grand_total)}</td>
                             <td className="px-4 py-2.5">
                               <div className="flex items-center gap-1 justify-end">
                                 <button
-                                  onClick={(e) => { e.stopPropagation(); openBillDetails(bill.id) }}
-                                  title="View bill"
+                                  onClick={(e) => { e.stopPropagation(); bill.isTicket ? setViewBill({ ...bill, isTicket: true }) : openBillDetails(bill.id) }}
+                                  title={bill.isTicket ? 'View ticket' : 'View bill'}
                                   className="w-7 h-7 rounded-lg flex items-center justify-center bg-slate-100 text-slate-600 hover:bg-amber-500 hover:text-white transition-colors"
                                 ><Eye className="w-3.5 h-3.5" /></button>
                                 <button
-                                  onClick={(e) => { e.stopPropagation(); reprint(bill.id) }}
-                                  title="Reprint bill"
+                                  onClick={(e) => { e.stopPropagation(); bill.isTicket ? reprintTicket(bill.ticket_kind, bill.tk_id) : reprint(bill.id) }}
+                                  title={bill.isTicket ? 'Reprint ticket' : 'Reprint bill'}
                                   className="w-7 h-7 rounded-lg flex items-center justify-center bg-slate-100 text-slate-600 hover:bg-amber-500 hover:text-white transition-colors"
                                 ><Printer className="w-3.5 h-3.5" /></button>
                               </div>
@@ -689,7 +771,9 @@ export function ServiceBoard() {
         <Modal
           isOpen={!!viewBill}
           onClose={() => setViewBill(null)}
-          title={viewBill.bill_number ? `Bill ${viewBill.bill_number}` : 'Bill Details'}
+          title={viewBill.isTicket
+            ? `${viewBill.ticket_kind === 'kot' ? 'Kitchen' : 'Bar'} ticket ${viewBill.bill_number || ''}`
+            : (viewBill.bill_number ? `Bill ${viewBill.bill_number}` : 'Bill Details')}
           size="md"
         >
           {viewBillLoading || !viewBill.bill_number ? (
@@ -729,7 +813,14 @@ export function ServiceBoard() {
                 })}
               </div>
 
-              {/* Totals */}
+              {/* Totals — tickets have no bill money yet: status + link + est. */}
+              {viewBill.isTicket ? (
+                <div className="border-t border-gray-200 pt-2 space-y-1">
+                  <div className="flex justify-between text-xs text-gray-600"><span>Status</span><span className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase border ${STATUS_STYLE[viewBill.status] || STATUS_STYLE.delivered}`}>{viewBill.status}</span></div>
+                  <div className="flex justify-between text-xs text-gray-600"><span>Bill</span><span>{viewBill.linked_bill_number || '— not billed yet'}</span></div>
+                  <div className="flex justify-between text-xs font-semibold text-gray-800 pt-1 border-t border-gray-100"><span>Est. total</span><span>{fmtPrice((viewBill.items || []).reduce((s, i) => s + (i.quantity || 0) * (i.unit_price || 0), 0))}</span></div>
+                </div>
+              ) : (
               <div className="border-t border-gray-200 pt-2 space-y-1">
                 {viewBill.subtotal != null && (
                   <div className="flex justify-between text-xs text-gray-600"><span>Subtotal</span><span>{fmtPrice(viewBill.subtotal)}</span></div>
@@ -743,12 +834,13 @@ export function ServiceBoard() {
                 <div className="flex justify-between font-bold text-gray-900 pt-1 border-t border-gray-100"><span>Total</span><span>{fmtPrice(viewBill.grand_total)}</span></div>
                 <div className="flex justify-between text-xs text-gray-500"><span>Payment</span><span className="capitalize">{viewBill.payment_method || '—'}{viewBill.khata_status === 'pending' ? ' (khata pending)' : ''}</span></div>
               </div>
+              )}
 
               {Number(viewBill.is_voided) ? (
                 <div className="rounded-lg bg-gray-100 border border-gray-200 px-3 py-2 text-xs font-bold text-gray-500">
                   VOIDED{viewBill.voided_at ? ` — ${String(viewBill.voided_at).slice(0, 16)}` : ''}{viewBill.void_reason ? ` · ${viewBill.void_reason}` : ''}
                 </div>
-              ) : isOwner ? (
+              ) : (isOwner && !viewBill.isTicket) ? (
                 <div className="flex gap-2 pt-1">
                   <button
                     onClick={() => setVoidAsk({ billId: viewBill.id, billNumber: viewBill.bill_number, reopen: false })}

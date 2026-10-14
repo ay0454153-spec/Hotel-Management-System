@@ -234,6 +234,18 @@ export function TablesPOS() {
   const [currentOrderId, setCurrentOrderId] = useState(null)
   const [generatedBillId, setGeneratedBillId] = useState(null)
   const [completedBill, setCompletedBill] = useState(null)
+  // Enter dismisses the post-payment share popup like clicking Done —
+  // capture phase so it beats the grid keyboard handler (modalOpen guards it too).
+  useEffect(() => {
+    if (!completedBill) return
+    const onEnter = (e) => {
+      if (e.key !== 'Enter') return
+      e.preventDefault(); e.stopPropagation()
+      setCompletedBill(null)
+    }
+    window.addEventListener('keydown', onEnter, true)
+    return () => window.removeEventListener('keydown', onEnter, true)
+  }, [completedBill])
   const [editingRateIdx, setEditingRateIdx] = useState(null)
   const [editingRateValue, setEditingRateValue] = useState('')
   const [showPayModal, setShowPayModal] = useState(false)
@@ -259,6 +271,16 @@ export function TablesPOS() {
   const hydratingOrderRef = useRef(false)
   const creatingOrderRef = useRef(false)
   const billedToastShownRef = useRef(_billedToastShown)
+
+  // Duplicate-bill guard — same in-flight lock + stable idempotency key
+  // PosScreen uses; F10/double-click can no longer mint two bills.
+  const billingInFlightRef = useRef(false)
+  const billIdemKeyRef = useRef(null)
+  const payInFlightRef = useRef(false)
+  const mergeIdemKeyRef = useRef(null)
+  // Armed remove-confirm timer — stored so a second arm isn't killed early
+  // by a pending timer from the previous line.
+  const confirmRemoveTimerRef = useRef(null)
 
   // TopBar state variables
   const [time, setTime] = useState(new Date())
@@ -777,6 +799,9 @@ export function TablesPOS() {
     kbRef.current = {
       displayedItems, localCart, highlightedIdx, selectedTable, quickBill, showPayModal, generatedBillId,
       handleAddToCart, handleUpdateQty, handleSendToKitchenBar, handleGenerateBill, handleCompletePayment, handleHoldOrder,
+      // Any modal/overlay open → grid keys stay out (Enter during the
+      // bill-complete popup would otherwise add the first search result).
+      modalOpen: !!(completedBill || showTableBills || showCustomerModal || variationModal || confirmRegenerateBill || confirmDeleteTable || confirmResetTable || resetPinTable || showHeldModal || showShiftCloseModal || showEditTableModal || showAddTableModal || contextMenu),
     }
   })
 
@@ -796,6 +821,9 @@ export function TablesPOS() {
         if (e.key === 'Enter' && !typing) { e.preventDefault(); s.handleCompletePayment() }
         return
       }
+
+      // Another modal/overlay owns the keys — never reach the menu grid.
+      if (s.modalOpen) return
 
       // While typing in a field, only F2 (refocus search) is allowed through —
       // EXCEPT in the menu search box, where arrows move the grid highlight
@@ -1260,10 +1288,12 @@ export function TablesPOS() {
     if (newQty <= 0) {
       if (confirmRemoveId === lineId) {
         setLocalCart(prev => prev.filter(i => (i.line_key || i.menu_item_id) !== lineId))
+        clearTimeout(confirmRemoveTimerRef.current)
         setConfirmRemoveId(null)
       } else {
         setConfirmRemoveId(lineId)
-        setTimeout(() => setConfirmRemoveId(null), 2000)
+        clearTimeout(confirmRemoveTimerRef.current)
+        confirmRemoveTimerRef.current = setTimeout(() => setConfirmRemoveId(null), 3000)
       }
     } else {
       setLocalCart(prev => prev.map(i =>
@@ -1381,6 +1411,17 @@ export function TablesPOS() {
   }
 
   const handleBillGeneration = async (print) => {
+    // In-flight lock: a second call while one is running is a duplicate.
+    if (billingInFlightRef.current) return null
+    billingInFlightRef.current = true
+    try {
+      return await _runBillGeneration(print)
+    } finally {
+      billingInFlightRef.current = false
+    }
+  }
+
+  const _runBillGeneration = async (print) => {
     if (localCart.length === 0) {
       toast.error(t('pos.noItems'))
       return
@@ -1426,10 +1467,13 @@ export function TablesPOS() {
       payment_method: paymentMethod,
       khata_customer_name: customerForm.customer_name || khataCustomerName,
       created_by: user?.id,
-      idempotency_key: crypto.randomUUID(),
+      // Stable key per bill attempt — a retried submission hits the
+      // backend's assertUnique instead of minting a second bill.
+      idempotency_key: (billIdemKeyRef.current ||= crypto.randomUUID()),
     }, print)
 
     if (billRes.success) {
+      billIdemKeyRef.current = null // bill done — next attempt gets a fresh key
       toast.success(`Bill ${billRes.billNumber} generated!`)
       setGeneratedBillId(billRes.billId)
       setCurrentOrderId(billRes.orderId)
@@ -1487,6 +1531,18 @@ export function TablesPOS() {
   }
 
   const handleCompletePayment = async () => {
+    // In-flight lock — Enter + click (or double-Enter) while a payment is
+    // committing must not post a second payments row.
+    if (payInFlightRef.current) return
+    payInFlightRef.current = true
+    try {
+      return await _runCompletePayment()
+    } finally {
+      payInFlightRef.current = false
+    }
+  }
+
+  const _runCompletePayment = async () => {
     if (!generatedBillId) {
       toast.error('Please generate a bill first')
       return
@@ -2134,7 +2190,7 @@ export function TablesPOS() {
         grand_total: mGrand,
         payment_method: 'cash',
         created_by: user?.id,
-        idempotency_key: crypto.randomUUID(),
+        idempotency_key: (mergeIdemKeyRef.current ||= crypto.randomUUID()),
       }, false)
       if (!billRes?.success) { toast.error(billRes?.error || 'Merged bill failed to generate'); return }
 
@@ -2154,6 +2210,7 @@ export function TablesPOS() {
       })
 
       setMergeSource(null)
+      mergeIdemKeyRef.current = null // merge bill done — next merge gets a fresh key
       toast.success(`Merged ${src.table_number} → ${targetTable.table_number} · Bill ${billRes.billNumber}`)
       await loadTables()
       // Navigate to the merged bill — fresh object ref forces the restore
@@ -2915,7 +2972,11 @@ export function TablesPOS() {
           {/* Summary stats */}
           <div className="p-3 border-b border-gray-100 bg-gray-50" style={{ fontSize: '11px' }}>
             <div className="font-bold text-gray-900">Today {fmtPrice(todayStats.total_amount, currency)} · {todayStats.bill_count} bills</div>
-            <div className="text-gray-600 mt-1">⚪ {tableStats.available} free · 🟢 {tableStats.occupied} busy · 🔴 {tableStats.billing} bill</div>
+            <div className="text-gray-600 mt-1 flex items-center gap-2">
+              <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-gray-300" />{tableStats.available} free</span>
+              <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500" />{tableStats.occupied} busy</span>
+              <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-rose-500" />{tableStats.billing} bill</span>
+            </div>
             {lowCounterCount > 0 && (
               <div
                 onClick={() => navigate('/bar-stock')}

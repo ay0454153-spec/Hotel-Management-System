@@ -101,6 +101,7 @@ contextBridge.exposeInMainWorld('api', {
   kot: {
     create: (data) => ipcRenderer.invoke('kot:create', data),
     getAll: (status, dateFilter) => ipcRenderer.invoke('kot:getAll', status, dateFilter),
+    getHistory: (range) => ipcRenderer.invoke('kot:getHistory', range),
     updateStatus: (id, status) => ipcRenderer.invoke('kot:updateStatus', id, status),
     getPendingCount: () => ipcRenderer.invoke('kot:getPendingCount'),
     reprint: (id) => ipcRenderer.invoke('kot:reprint', id),
@@ -109,10 +110,20 @@ contextBridge.exposeInMainWorld('api', {
   bar: {
     create: (data) => ipcRenderer.invoke('bar:create', data),
     getAll: (status, dateFilter) => ipcRenderer.invoke('bar:getAll', status, dateFilter),
+    getHistory: (range) => ipcRenderer.invoke('bar:getHistory', range),
     updateStatus: (id, status) => ipcRenderer.invoke('bar:updateStatus', id, status),
     getPendingCount: () => ipcRenderer.invoke('bar:getPendingCount'),
     getBartenders: () => ipcRenderer.invoke('bar:getBartenders'),
     reprint: (id) => ipcRenderer.invoke('bar:reprint', id),
+  },
+
+  // Broadcast when any ticket/bill write lands — screens refresh instantly
+  service: {
+    onChanged: (callback) => {
+      const listener = () => callback();
+      ipcRenderer.on('service-changed', listener);
+      return () => ipcRenderer.removeListener('service-changed', listener);
+    },
   },
 
   inventory: {

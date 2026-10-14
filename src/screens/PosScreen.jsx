@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo, useDeferredValue } from 'react'
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import { formatDistanceToNow, parseISO } from 'date-fns'
 import { Grid3X3, ArrowLeft, Plus } from 'lucide-react'
@@ -65,12 +65,18 @@ export function PosScreen() {
   // grid learns across sessions without tiles shuffling mid-shift.
   const [salesRank, setSalesRank] = useState({}) // menu_item_id → score
   const tapCounts = useRef(null)
+  const tapWriteTimer = useRef(null)
   const bumpTap = (itemId) => {
     if (!tapCounts.current) {
       try { tapCounts.current = JSON.parse(localStorage.getItem('pos_item_taps') || '{}') } catch { tapCounts.current = {} }
     }
     tapCounts.current[itemId] = (tapCounts.current[itemId] || 0) + 1
-    localStorage.setItem('pos_item_taps', JSON.stringify(tapCounts.current))
+    // A synchronous localStorage write on every tap blocks the main thread
+    // on slow machines — coalesce to one write ~250ms after the last add.
+    clearTimeout(tapWriteTimer.current)
+    tapWriteTimer.current = setTimeout(() => {
+      try { localStorage.setItem('pos_item_taps', JSON.stringify(tapCounts.current)) } catch {}
+    }, 250)
   }
   // Recipe availability: menuItemId -> servings makeable (null = not recipe-bound)
   const [preparableMap, setPreparableMap] = useState({})
@@ -78,9 +84,9 @@ export function PosScreen() {
   const [activeCat, setActiveCat] = useState('all')
   const [activeCartTables, setActiveCartTables] = useState(new Set(getActiveCartTables()))
   const [search, setSearch] = useState('')
-  // Deferred copy drives the filter + results render — keystrokes paint
-  // instantly, the list catches up a frame later (kills typing jank).
-  const deferredSearch = useDeferredValue(search)
+  // NO deferred copy on purpose: the 60-item cap keeps the filter sub-ms,
+  // and deferred results raced Enter — a fast Enter could hit the stale
+  // browse-mode list and add the wrong (first) item.
   const [activeLiquorFamily, setActiveLiquorFamily] = useState('all')
   const [discountType, setDiscountType] = useState('none')
   const [discountValue, setDiscountValue] = useState('')
@@ -288,6 +294,12 @@ export function PosScreen() {
   // stable idempotency key lets the backend catch a retried submission.
   const billingInFlightRef = useRef(false)
   const billIdemKeyRef = useRef(null)
+  // Pay lock — Enter + click (or double-Enter) while a payment commits must
+  // not post a second payments row.
+  const payInFlightRef = useRef(false)
+  // Armed remove-confirm timer — stored so a second line's arm can't be
+  // killed early by a pending timer from the previous line.
+  const confirmRemoveTimerRef = useRef(null)
 
   const [pulsedItem, setPulsedItem] = useState(null)
   const [lastAdded, setLastAdded] = useState(null) // {key, n} — cart line flash + scroll-into-view
@@ -702,12 +714,18 @@ export function PosScreen() {
     const handleEscape = (e) => {
       if (e.key !== 'Escape') return
       if (showPayModal) return
+      // Context menus are custom overlays (not <Modal>) — close them too so
+      // Esc is consistent across every popup on the screen.
+      if (tileMenu) { setTileMenu(null); return }
+      if (cartLineMenu) { setCartLineMenu(null); return }
+      if (addPegModal) { setAddPegModal(null); return }
+      if (priceOverride) { setPriceOverride(null); return }
       if (ctxSwitcherOpen) { setCtxSwitcherOpen(false); return }
       if (showHeldModal) { setShowHeldModal(false); return }
     }
     window.addEventListener('keydown', handleEscape)
     return () => window.removeEventListener('keydown', handleEscape)
-  }, [showHeldModal, showPayModal, ctxSwitcherOpen])
+  }, [showHeldModal, showPayModal, ctxSwitcherOpen, tileMenu, cartLineMenu, addPegModal, priceOverride])
 
   // Keep a ref in sync with latest state so the barcode listener (registered once) always reads fresh values
   useEffect(() => {
@@ -804,10 +822,13 @@ export function PosScreen() {
   // Mirror the state + handlers the keyboard listener needs (registered once below)
   useEffect(() => {
     kbRef.current = {
-      displayedItems, brandGroups, flatItems, localCart, highlightedIdx, selectedTable, quickBill, showPayModal, generatedBillId,
+      displayedItems, brandGroups, flatItems, localCart, highlightedIdx, selectedTable, quickBill, showPayModal, generatedBillId, lastAdded, search,
       handleAddToCart, handleUpdateQty, handleSendToKitchenBar, handleGenerateBill, handleCompletePayment, handleHoldOrder,
       setVariationModal,
       ctxSwitcherOpen, setCtxSwitcherOpen,
+      // Any modal/overlay open → grid keys stay out (Enter during the
+      // bill-complete popup would otherwise add the first search result).
+      modalOpen: !!(completedBill || eBillId || showTableBills || showHeldModal || confirmRegenerateBill || showCustomerModal || variationModal || showShortcuts || tileMenu || cartLineMenu || addPegModal || priceOverride),
     }
   })
 
@@ -832,6 +853,9 @@ export function PosScreen() {
         if (e.key === 'Enter' && !typing) { e.preventDefault(); s.handleCompletePayment() }
         return
       }
+
+      // Another modal/overlay owns the keys — never reach the menu grid.
+      if (s.modalOpen) return
 
       // While typing in a field, only F2 (refocus search) is allowed through —
       // EXCEPT in the menu search box, where arrows move the grid highlight
@@ -896,10 +920,20 @@ export function PosScreen() {
           // Add highlighted item / open highlighted brand — skip if a
           // barcode scan is mid-buffer. Inside the search box, Enter with
           // no highlight targets the first result.
+          // "First result" needs an actual search term — Enter on an empty
+          // box must not open the #1 browse brand's size picker. An explicit
+          // arrow-highlight (idx >= 0) still works with an empty box.
           const idx = s.highlightedIdx < 0
-            ? (e.target === searchInputRef.current ? 0 : -1)
+            ? (e.target === searchInputRef.current && s.search?.trim() ? 0 : -1)
             : s.highlightedIdx
-          if (idx < 0 || barcodeBufferRef.current.length > 0) break
+          if (idx < 0 || barcodeBufferRef.current.length > 0) {
+            // Focused tile/button + Enter would re-fire its native click —
+            // an invisible repeat-add. Route focus back to search instead.
+            if (idx < 0 && e.target !== searchInputRef.current && !typing) {
+              e.preventDefault(); searchInputRef.current?.focus()
+            }
+            break
+          }
           if (s.brandGroups) {
             e.preventDefault()
             if (idx < s.brandGroups.length) {
@@ -924,12 +958,16 @@ export function PosScreen() {
           break
         }
         case '+': case '=': {
-          const last = s.localCart[s.localCart.length - 1]
+          // Bump the LAST-ADDED line, not blindly the bottom row — its flash
+          // in the bill panel shows the operator which line moved.
+          const last = s.localCart.find(i => (i.line_key || i.menu_item_id) === s.lastAdded?.key)
+            || s.localCart[s.localCart.length - 1]
           if (last) { e.preventDefault(); s.handleUpdateQty(last, 1) }
           break
         }
         case '-': case '_': {
-          const last = s.localCart[s.localCart.length - 1]
+          const last = s.localCart.find(i => (i.line_key || i.menu_item_id) === s.lastAdded?.key)
+            || s.localCart[s.localCart.length - 1]
           if (last) { e.preventDefault(); s.handleUpdateQty(last, -1) }
           break
         }
@@ -1215,8 +1253,8 @@ export function PosScreen() {
   // Displayed items based on search and category filter
   const displayedItems = useMemo(() => {
     let items
-    if (deferredSearch.trim()) {
-      const searchTerm = deferredSearch.toLowerCase()
+    if (search.trim()) {
+      const searchTerm = search.toLowerCase()
       items = allMenuItems.filter(i =>
         i.is_available && (
           i.name.toLowerCase().startsWith(searchTerm) ||
@@ -1261,7 +1299,7 @@ export function PosScreen() {
       items = items.filter(i => i.is_liquor || i.peg_size_ml)
     }
     return items
-  }, [allMenuItems, activeCat, deferredSearch, groupIds, isLiquorCategoryActive, activeLiquorFamily, liveTableRow])
+  }, [allMenuItems, activeCat, search, groupIds, isLiquorCategoryActive, activeLiquorFamily, liveTableRow])
 
   // Brand tiles — liquor browse view AND the All view (no search). One
   // tile per brand; multi-size brands open the variation popup. In 'all'
@@ -1270,7 +1308,7 @@ export function PosScreen() {
   // Stable sort: never-sold brands keep their existing first-seen order.
   const brandScore = (g) => g.items.reduce((s, i) => s + (salesRank[i.id] || 0), 0)
   const brandGroups = useMemo(() => {
-    if (deferredSearch.trim()) return null
+    if (search.trim()) return null
     let groups = null
     if (isLiquorCategoryActive) groups = groupByBrand(displayedItems)
     else if (activeCat === 'all')
@@ -1280,7 +1318,7 @@ export function PosScreen() {
       .map((g, i) => [g, i])
       .sort((a, b) => brandScore(b[0]) - brandScore(a[0]) || a[1] - b[1])
       .map(([g]) => g)
-  }, [isLiquorCategoryActive, deferredSearch, displayedItems, activeCat, salesRank])
+  }, [isLiquorCategoryActive, search, displayedItems, activeCat, salesRank])
 
   // Top-8 scored brands get a HOT tag so the reorder reads as intentional.
   const hotBrandKeys = useMemo(
@@ -1414,10 +1452,12 @@ export function PosScreen() {
     if (newQty <= 0) {
       if (confirmRemoveId === lineId) {
         setLocalCart(prev => prev.filter(i => (i.line_key || i.menu_item_id) !== lineId))
+        clearTimeout(confirmRemoveTimerRef.current)
         setConfirmRemoveId(null)
       } else {
         setConfirmRemoveId(lineId)
-        setTimeout(() => setConfirmRemoveId(null), 2000)
+        clearTimeout(confirmRemoveTimerRef.current)
+        confirmRemoveTimerRef.current = setTimeout(() => setConfirmRemoveId(null), 3000)
       }
     } else {
       setLocalCart(prev => prev.map(i =>
@@ -1453,13 +1493,15 @@ export function PosScreen() {
         if (confirmRemoveId === lineId) {
           // Second 0-entry confirms removal (same as clicking the armed '-').
           setLocalCart(prev => prev.filter(i => (i.line_key || i.menu_item_id) !== lineId))
+          clearTimeout(confirmRemoveTimerRef.current)
           setConfirmRemoveId(null)
         } else {
           // Pin qty to 1 + arm the remove-confirm — the exact pre-removal state
           // the stepper produces, so the armed '-'/'?' removes via handleUpdateQty.
           setLocalCart(prev => prev.map((i, n) => n === idx ? { ...i, quantity: 1 } : i))
           setConfirmRemoveId(lineId)
-          setTimeout(() => setConfirmRemoveId(null), 2000)
+          clearTimeout(confirmRemoveTimerRef.current)
+          confirmRemoveTimerRef.current = setTimeout(() => setConfirmRemoveId(null), 3000)
         }
       } else {
         setLocalCart(prev => prev.map((i, n) => n === idx ? { ...i, quantity: num } : i))
@@ -1987,6 +2029,16 @@ export function PosScreen() {
   // methodOverride/amountOverride let the inline Partial tile record
   // directly through this exact same flow — no duplicated post-payment logic.
   const handleCompletePayment = async (methodOverride = null, amountOverride = null) => {
+    if (payInFlightRef.current) return
+    payInFlightRef.current = true
+    try {
+      return await _runCompletePayment(methodOverride, amountOverride)
+    } finally {
+      payInFlightRef.current = false
+    }
+  }
+
+  const _runCompletePayment = async (methodOverride = null, amountOverride = null) => {
     if (!generatedBillId) {
       toast.error('Please generate a bill first')
       return
@@ -2233,6 +2285,26 @@ export function PosScreen() {
     total: completedBill?.grandTotal,
     paymentMethod: completedBill?.paymentMethod,
   })
+
+  // Done path — shared by the button, Esc (Modal) and Enter below.
+  const closeSuccess = () => {
+    const flashId = completedBill?.tableId || null
+    setCompletedBill(null)
+    navigate('/tables', { state: { flashTable: flashId } })
+  }
+
+  // Enter dismisses the success popup like clicking Done — capture phase so
+  // it beats the grid keyboard handler (modalOpen also blocks it, belt+braces).
+  useEffect(() => {
+    if (!completedBill) return
+    const onEnter = (e) => {
+      if (e.key !== 'Enter') return
+      e.preventDefault(); e.stopPropagation()
+      closeSuccess()
+    }
+    window.addEventListener('keydown', onEnter, true)
+    return () => window.removeEventListener('keydown', onEnter, true)
+  }, [completedBill])
 
   const sharePrint = async () => {
     if (!completedBill?.billId) return
@@ -2586,7 +2658,6 @@ export function PosScreen() {
                 displayedItems={displayedItems}
                 brandGroups={brandGroups}
                 hotBrandKeys={hotBrandKeys}
-                canEditMenu={canEditMenu}
                 onOpenVariation={setVariationModal}
                 localCart={localCart}
                 preparableMap={preparableMap}
@@ -2824,6 +2895,7 @@ export function PosScreen() {
                     type="number" min="0" step="0.01"
                     value={payAmount}
                     onChange={e => setPayAmount(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleCompletePayment() } }}
                     className="w-full px-3 py-2.5 text-lg font-bold text-gray-900 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 text-center"
                     autoFocus
                   />
@@ -3326,11 +3398,7 @@ export function PosScreen() {
 
       <PaymentSuccessModal
         completedBill={completedBill}
-        onClose={() => {
-          const flashId = completedBill?.tableId || null
-          setCompletedBill(null)
-          navigate('/tables', { state: { flashTable: flashId } })
-        }}
+        onClose={closeSuccess}
         onPrint={sharePrint}
         onSharePdf={sharePdf}
         onWhatsApp={shareWhatsApp}

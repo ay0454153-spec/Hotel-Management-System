@@ -6,6 +6,7 @@ const { liveTableLabelSql } = require('../utils/tableLabel');
 const { visCond, hasLedger, hasColumn } = require('../utils/ledger');
 const { consumeForTicket } = require('../utils/pourConsume');
 const { rateFlags } = require('../utils/rateFlags');
+const { emitChanged } = require('../utils/events');
 
 function registerBarHandlers() {
   ipcMain.handle('bar:create', async (_, data) => {
@@ -88,6 +89,7 @@ function registerBarHandlers() {
       }
 
       saveDb();
+      emitChanged('service-changed'); // history + live boards refresh now, not on the next poll
 
       // Route the ticket to the bar printer when enabled. bar_orders has no
       // ticket-number column — BOT-<id> is derived, zero schema change.
@@ -181,6 +183,52 @@ function registerBarHandlers() {
     return orders;
   });
 
+  // History read — every bar ticket in a date range, all statuses (unlike
+  // getAll which hides 'served'). Paired with kot:getHistory on ServiceBoard.
+  ipcMain.handle('bar:getHistory', (_, range) => {
+    const db = getDb();
+    try {
+      const rf = (range && typeof range === 'object') ? range : {};
+      const single = (typeof range === 'string' && range) ? range : null;
+      const from = rf.from || single || new Date().toISOString().split('T')[0];
+      const to = rf.to || single || from;
+
+      const conditions = ['date(bo.created_at) BETWEEN date(?) AND date(?)'];
+      const params = [from, to];
+      const cond = visCond(db, 'orders', 'o');
+      if (cond !== '1=1') conditions.push(cond);
+
+      const stmt = db.prepare(`
+        SELECT bo.id, bo.order_id, bo.status, bo.created_at,
+          ${liveTableLabelSql('t')} as table_number, t.floor_name,
+          o.order_type, u.name as bartender_name,
+          (SELECT b.bill_number FROM bills b
+            WHERE b.order_id = bo.order_id AND b.is_voided = 0 LIMIT 1) as linked_bill_number
+        FROM bar_orders bo
+        LEFT JOIN tables t ON bo.table_id = t.id
+        LEFT JOIN orders o ON bo.order_id = o.id
+        LEFT JOIN users u ON bo.bartender_id = u.id
+        WHERE ${conditions.join(' AND ')}
+        ORDER BY bo.created_at DESC
+      `);
+      stmt.bind(params);
+      const orders = [];
+      while (stmt.step()) {
+        const o = stmt.getAsObject();
+        const itemsStmt = db.prepare('SELECT * FROM bar_order_items WHERE bar_order_id=? ORDER BY id');
+        itemsStmt.bind([o.id]);
+        const items = [];
+        while (itemsStmt.step()) items.push(itemsStmt.getAsObject());
+        itemsStmt.free();
+        orders.push({ ...o, items });
+      }
+      stmt.free();
+      return orders;
+    } catch (e) {
+      return [];
+    }
+  });
+
   ipcMain.handle('bar:updateStatus', (_, id, status) => {
     const db = getDb();
     try {
@@ -191,6 +239,7 @@ function registerBarHandlers() {
       // Ticket status is operational only — the pour already consumed stock
       // at bar:create via consumeForTicket; billing claims those movements.
       saveDb();
+      emitChanged('service-changed');
       return {
         success: true,
         lowCounterWarning: false,

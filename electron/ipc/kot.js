@@ -4,6 +4,7 @@ const { getDb, saveDb } = require('../../database/db');
 const { printTicket, resolveTableLabel } = require('../utils/ticketPrint');
 const { liveTableLabelSql } = require('../utils/tableLabel');
 const { visCond, hasLedger, hasColumn } = require('../utils/ledger');
+const { emitChanged } = require('../utils/events');
 const { consumeForTicket } = require('../utils/pourConsume');
 const { rateFlags } = require('../utils/rateFlags');
 
@@ -85,6 +86,7 @@ function registerKotHandlers() {
       }
 
       saveDb();
+      emitChanged('service-changed'); // history + live boards refresh now, not on the next poll
 
       // Route the ticket to the kitchen printer when enabled. Print failure
       // must NOT fail the ticket — it lives on ServiceBoard regardless.
@@ -175,6 +177,52 @@ function registerKotHandlers() {
     return tickets;
   });
 
+  // History read — every ticket in a date range, all statuses. ServiceBoard
+  // merges these next to bills so a sent-but-never-billed order is searchable.
+  ipcMain.handle('kot:getHistory', (_, range) => {
+    const db = getDb();
+    try {
+      const rf = (range && typeof range === 'object') ? range : {};
+      const single = (typeof range === 'string' && range) ? range : null;
+      const from = rf.from || single || new Date().toISOString().split('T')[0];
+      const to = rf.to || single || from;
+
+      const conditions = ['date(k.created_at) BETWEEN date(?) AND date(?)'];
+      const params = [from, to];
+      // Alt-register tickets stay hidden while the register is hidden.
+      const cond = visCond(db, 'orders', 'o');
+      if (cond !== '1=1') conditions.push(cond);
+
+      const stmt = db.prepare(`
+        SELECT k.id, k.order_id, k.ticket_number, k.status, k.created_at,
+          ${liveTableLabelSql('t')} as table_number, t.floor_name,
+          o.order_type,
+          (SELECT b.bill_number FROM bills b
+            WHERE b.order_id = k.order_id AND b.is_voided = 0 LIMIT 1) as linked_bill_number
+        FROM kot_tickets k
+        LEFT JOIN tables t ON k.table_id = t.id
+        LEFT JOIN orders o ON k.order_id = o.id
+        WHERE ${conditions.join(' AND ')}
+        ORDER BY k.created_at DESC
+      `);
+      stmt.bind(params);
+      const tickets = [];
+      while (stmt.step()) {
+        const t = stmt.getAsObject();
+        const itemsStmt = db.prepare('SELECT * FROM kot_items WHERE kot_id=? ORDER BY id');
+        itemsStmt.bind([t.id]);
+        const items = [];
+        while (itemsStmt.step()) items.push(itemsStmt.getAsObject());
+        itemsStmt.free();
+        tickets.push({ ...t, items });
+      }
+      stmt.free();
+      return tickets;
+    } catch (e) {
+      return [];
+    }
+  });
+
   ipcMain.handle('kot:updateStatus', (_, id, status) => {
     const db = getDb();
     try {
@@ -186,9 +234,10 @@ function registerKotHandlers() {
         itemsStmt.run([id]);
         itemsStmt.free();
         // Status is operational only — stock already consumed at kot:create
-        // via consumeForTicket; billing claims those movements later.
+      // via consumeForTicket; billing claims those movements later.
       }
       saveDb();
+      emitChanged('service-changed');
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
