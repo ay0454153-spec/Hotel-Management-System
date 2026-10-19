@@ -83,9 +83,10 @@ export function QuickEditMenu({ item, categories, inventoryItems, onClose, onSav
         calls.push(window.api.menu.setTier(item.id, 'mrp', f.mrp === '' ? null : parseFloat(f.mrp)))
       }
       if (linked && f.display_name !== (linked.display_name || '')) {
-        // update() rewrites every column from data.* — send the full row so
-        // untouched fields survive; only display_name is overridden.
-        calls.push(window.api.inventory.update(linked.id, { ...linked, display_name: f.display_name }))
+        // Send ONLY the changed field — update() preserves every omitted
+        // column. Spreading the stale `linked` row could write back a
+        // current_stock snapshot older than intervening pour deductions.
+        calls.push(window.api.inventory.update(linked.id, { display_name: f.display_name }))
       }
       const tpQty = parseFloat(f.tpAdd) || 0
       const ntpQty = hideNonTp ? 0 : (parseFloat(f.ntpAdd) || 0)
@@ -139,7 +140,7 @@ export function QuickEditMenu({ item, categories, inventoryItems, onClose, onSav
         <Input label="Barcode" placeholder="scan / type" value={f.barcode} onChange={e => setF(p => ({ ...p, barcode: e.target.value }))} />
         {linked && (
           <div className="col-span-2">
-            <Input label="Display name — shown on screens & bills" placeholder="leave blank to use the name above" value={f.display_name} onChange={e => setF(p => ({ ...p, display_name: e.target.value }))} />
+            <Input label="POS name — short label on Bar Stock & POS (blank = excise name)" placeholder="leave blank to use the excise name" value={f.display_name} onChange={e => setF(p => ({ ...p, display_name: e.target.value }))} />
           </div>
         )}
 

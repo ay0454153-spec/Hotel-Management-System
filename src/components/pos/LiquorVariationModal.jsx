@@ -80,7 +80,10 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
     .replace(/\(?\d+(?:\.\d+)?\s*ml\)?/g, ' ')
     .replace(/[^a-z0-9 ]/g, ' ')
     .replace(/\s+/g, ' ').trim()
+  // Sub-brand SKUs (parent_item_id) are excluded — peg rows link to the
+  // brand shell or a standalone SKU, so a sub SKU can never be an add target.
   const brandBottles = brandInv.filter(i => {
+    if (i.parent_item_id) return false
     const n = cleanN(i.name)
     const b = cleanN(variationModal?.brandName)
     return b && n && (n === b || n.startsWith(b) || b.startsWith(n) || n.includes(b))
@@ -101,7 +104,8 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
     // Sealed-bottle rows carry no peg_size_ml — price-only save.
     if (!item.peg_size_ml) {
       if (price === Number(item.price)) return
-      await window.api.menu.setPrice(item.id, price)
+      const r = await window.api.menu.setPrice(item.id, price)
+      if (r && r.success === false) { toast.error(r.error || 'Save failed'); return }
       item.price = price
       onDataChanged?.()
       return
@@ -114,16 +118,18 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
     if (pegChanged) {
       const base = String(item.name || '').replace(SIZE_TOKEN, ' ').replace(/\s+/g, ' ').trim()
       const name = `${base} ${ml}ml`
-      await window.api.menu.updateItem(item.id, {
+      const r = await window.api.menu.updateItem(item.id, {
         category_id: item.category_id, name, description: item.description,
         price, is_available: item.is_available !== false && item.is_available !== 0,
         inventory_item_id: item.inventory_item_id, peg_size_ml: ml, barcode: item.barcode,
       })
+      if (r && r.success === false) { toast.error(r.error || 'Save failed'); return }
       item.name = name
       item.peg_size_ml = ml
       item.price = price
     } else {
-      await window.api.menu.setPrice(item.id, price)
+      const r = await window.api.menu.setPrice(item.id, price)
+      if (r && r.success === false) { toast.error(r.error || 'Save failed'); return }
       item.price = price
     }
     onDataChanged?.()
@@ -131,7 +137,8 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
 
   // Hide a size from the POS (is_available=0) — reversible from Menu Items.
   const hideRow = async (item) => {
-    await window.api.menu.toggleAvailable(item.id)
+    const r = await window.api.menu.toggleAvailable(item.id)
+    if (r && r.success === false) { toast.error(r.error || 'Could not hide size'); return }
     setHiddenIds(prev => new Set([...prev, item.id]))
     onDataChanged?.()
   }
@@ -148,11 +155,12 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
   // Relink a row to a different source bottle (e.g. pour 750 not 180).
   const relink = async (item, invId) => {
     if (!invId || Number(invId) === Number(item.inventory_item_id)) return
-    await window.api.menu.updateItem(item.id, {
+    const r = await window.api.menu.updateItem(item.id, {
       category_id: item.category_id, name: item.name, description: item.description,
       price: item.price, is_available: item.is_available !== false && item.is_available !== 0,
       inventory_item_id: Number(invId), peg_size_ml: item.peg_size_ml || null, barcode: item.barcode,
     })
+    if (r && r.success === false) { toast.error(r.error || 'Relink failed'); return }
     item.inventory_item_id = Number(invId)
     onDataChanged?.()
   }
@@ -185,6 +193,8 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
       }])
       setAddDrafts(prev => ({ ...prev, [b.id]: { ml: '', price: '' } }))
       onDataChanged?.()
+    } else {
+      toast.error(r?.error || 'Add failed')
     }
   }
 

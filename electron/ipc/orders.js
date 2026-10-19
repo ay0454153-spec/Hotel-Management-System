@@ -1,7 +1,7 @@
 // electron/ipc/orders.js
 const { ipcMain } = require('electron');
 const { liveTableLabelSql } = require('../utils/tableLabel');
-const { getDb, saveDb } = require('../../database/db');
+const { getDb, saveDb, flushDbNow } = require('../../database/db');
 const { visClause, hasLedger, hasColumn } = require('../utils/ledger');
 const { releaseOrderPours, reconcileOrderPours } = require('../utils/pourConsume');
 const { rateFlags } = require('../utils/rateFlags');
@@ -220,56 +220,69 @@ function registerOrdersHandlers() {
         return { success: false, error: 'Order not found' };
       }
 
-      const deleteStmt = db.prepare('DELETE FROM order_items WHERE order_id=?');
-      deleteStmt.run([orderId]);
-      deleteStmt.free();
+      // Atomic — DELETE+rebuild+status+table+pour reconcile commit together.
+      // A mid-loop throw must never leave the order emptied.
+      db.run('BEGIN');
+      db._inTx = true; // nested _inTransaction (reconcileOrderPours) joins this tx
+      try {
+        const deleteStmt = db.prepare('DELETE FROM order_items WHERE order_id=?');
+        deleteStmt.run([orderId]);
+        deleteStmt.free();
 
-      if (items.length > 0) {
-        const oiFlags = hasColumn(db, 'order_items', 'price_overridden');
-        const insertStmt = db.prepare(
-          `INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price, notes${oiFlags ? ', original_price, price_overridden' : ''}) VALUES (?, ?, ?, ?, ?, ?${oiFlags ? ', ?, ?' : ''})`
-        );
-        for (const item of items) {
-          const binds = [
-            orderId,
-            item.menu_item_id,
-            item.name,
-            item.quantity,
-            item.unit_price,
-            item.notes || ''
-          ];
-          if (oiFlags) { const rf = rateFlags(db, item); binds.push(rf.original, rf.flag); }
-          insertStmt.run(binds);
+        if (items.length > 0) {
+          const oiFlags = hasColumn(db, 'order_items', 'price_overridden');
+          const insertStmt = db.prepare(
+            `INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price, notes${oiFlags ? ', original_price, price_overridden' : ''}) VALUES (?, ?, ?, ?, ?, ?${oiFlags ? ', ?, ?' : ''})`
+          );
+          for (const item of items) {
+            const binds = [
+              orderId,
+              item.menu_item_id,
+              item.name,
+              item.quantity,
+              item.unit_price,
+              item.notes || ''
+            ];
+            if (oiFlags) { const rf = rateFlags(db, item); binds.push(rf.original, rf.flag); }
+            insertStmt.run(binds);
+          }
+          insertStmt.free();
         }
-        insertStmt.free();
-      }
 
-      const updateStmt = db.prepare(`
-        UPDATE orders
-        SET status = CASE
-              WHEN status IN ('held','billed','cancelled','paid','completed','settled','closed') THEN status
-              ELSE 'open' END,
-            updated_at = datetime('now','localtime')
-        WHERE id = ?
-      `);
-      updateStmt.run([orderId]);
-      updateStmt.free();
+        const updateStmt = db.prepare(`
+          UPDATE orders
+          SET status = CASE
+                WHEN status IN ('held','billed','cancelled','paid','completed','settled','closed') THEN status
+                ELSE 'open' END,
+              updated_at = datetime('now','localtime')
+          WHERE id = ?
+        `);
+        updateStmt.run([orderId]);
+        updateStmt.free();
 
-      if (order.table_id) {
-        // A billed order keeps the table on 'billing' — post-bill cart edits
-        // must not downgrade the table back to 'occupied'.
-        const tableStatus = order.status === 'billed'
-          ? 'billing'
-          : items.length > 0 ? 'occupied' : 'available';
-        const tableStmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
-        tableStmt.run([tableStatus, order.table_id]);
-        tableStmt.free();
-      }
+        if (order.table_id) {
+          // A billed order keeps the table on 'billing' — post-bill cart edits
+          // must not downgrade the table back to 'occupied'.
+          const tableStatus = order.status === 'billed'
+            ? 'billing'
+            : items.length > 0 ? 'occupied' : 'available';
+          const tableStmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
+          tableStmt.run([tableStatus, order.table_id]);
+          tableStmt.free();
+        }
 
-      // Sent-then-shrunk drafts leak poured stock — reconcile releases the
-      // newest unclaimed pours so a qty-down is never consumption-without-sale.
-      if (!['billed', 'cancelled', 'paid'].includes(order.status)) {
-        reconcileOrderPours(db, orderId);
+        // Sent-then-shrunk drafts leak poured stock — reconcile releases the
+        // newest unclaimed pours so a qty-down is never consumption-without-sale.
+        if (!['billed', 'cancelled', 'paid'].includes(order.status)) {
+          reconcileOrderPours(db, orderId);
+        }
+
+        db.run('COMMIT');
+        db._inTx = false;
+      } catch (txErr) {
+        try { db.run('ROLLBACK'); } catch (_) {}
+        db._inTx = false;
+        throw txErr;
       }
 
       saveDb();
@@ -408,7 +421,7 @@ function registerOrdersHandlers() {
           rel.free();
         }
       }
-      saveDb();
+      flushDbNow(); // pour release is a stock commit — disk now, not on the debounce
       emitChanged('tables-changed');
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }

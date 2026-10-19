@@ -832,12 +832,15 @@ export function TablesScreen() {
       // Persist the new sequences — area order + per-area table order keyed
       // by final names (index-aligned: the rename loop pushed one name per
       // draft row, failed renames keep the old name as their key).
-      await window.api.settings.set('floor_order', JSON.stringify(finalNames))
+      const foRes = await window.api.settings.set('floor_order', JSON.stringify(finalNames))
       const orderObj = {}
       areaDraft.forEach((a, i) => {
         if (a.tables?.length) orderObj[finalNames[i]] = a.tables.map(t => t.id)
       })
-      await window.api.settings.set('table_order', JSON.stringify(orderObj))
+      const toRes = await window.api.settings.set('table_order', JSON.stringify(orderObj))
+      if (foRes?.success === false || toRes?.success === false) {
+        toast.warning(`Layout may not persist: ${foRes?.error || toRes?.error || 'save failed'}`)
+      }
       setTableOrder(orderObj)
       // Tables reload BEFORE the order state changes — otherwise the
       // self-heal effect fires with a renamed-away name still in the groups

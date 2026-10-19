@@ -551,8 +551,14 @@ export function Recipes() {
     if (filled.length === 0) {
       setSaving(true)
       try {
-        if (editItem.recipe_exempt) await window.api.recipes.setExempt(savedId, false)
-        if (editItem.recipe_id) await window.api.recipes.delete(editItem.recipe_id)
+        if (editItem.recipe_exempt) {
+          const e = await window.api.recipes.setExempt(savedId, false)
+          if (!e?.success) { toast.error(e?.error || 'Could not re-enable tracking'); return }
+        }
+        if (editItem.recipe_id) {
+          const d = await window.api.recipes.delete(editItem.recipe_id)
+          if (!d?.success) { toast.error(d?.error || 'Could not delete recipe'); return }
+        }
         toast.success(editItem.recipe_id ? 'Recipe cleared — item now untracked' : 'Tracking enabled')
         finishSave(savedId, saveNext, 'kitchen')
       } catch (e) { toast.error(e.message) } finally { setSaving(false) }
@@ -614,8 +620,13 @@ export function Recipes() {
     }
     setBarSaving(true)
     try {
-      // Was flagged exempt → saving a real link turns tracking back on.
-      if (barEdit.recipe_exempt) await window.api.recipes.setExempt(savedId, false)
+      // Was flagged exempt → saving a real link turns tracking back on. If
+      // this fails the item would stay exempt and pours never deduct stock —
+      // abort rather than save an inconsistent state.
+      if (barEdit.recipe_exempt) {
+        const e = await window.api.recipes.setExempt(savedId, false)
+        if (!e?.success) { toast.error(e?.error || 'Could not re-enable tracking'); return }
+      }
       const r = await window.api.menu.updateItem(savedId, {
         category_id: barEdit.category_id, name: barEdit.name, description: barEdit.description || '',
         price: barEdit.price, is_available: barEdit.is_available,

@@ -122,8 +122,12 @@ class BillingTransactionService extends BaseService {
     }
 
     if (tableId) {
+      // Same-day only — an open/held order left over from yesterday must stay
+      // visible instead of silently absorbing today's bill (and its items).
       const openOrder = this._one(
-        `SELECT id FROM orders WHERE table_id = ? AND status IN ('open','held') ORDER BY created_at DESC LIMIT 1`,
+        `SELECT id FROM orders WHERE table_id = ? AND status IN ('open','held')
+         AND date(created_at) = date('now','localtime')
+         ORDER BY created_at DESC LIMIT 1`,
         [tableId]
       );
       if (openOrder?.id) return openOrder.id;
@@ -138,13 +142,28 @@ class BillingTransactionService extends BaseService {
   }
 
   _replaceOrderItems(orderId, items) {
+    const oiFlags = this._hasColumn('order_items', 'price_overridden');
+    // Snapshot existing flags before the rebuild — the flag is operator truth
+    // (a hand-priced line), not a live-menu comparison. Without this, a menu
+    // price edit between order and bill retroactively flags every line still
+    // charging the old rate when rateFlags re-derives vs the live menu price.
+    const kept = new Map();
+    if (oiFlags) {
+      for (const r of this._all('SELECT menu_item_id, unit_price, original_price, price_overridden FROM order_items WHERE order_id = ?', [orderId])) {
+        kept.set(`${r.menu_item_id}|${Number(r.unit_price)}`, r);
+      }
+    }
     this._exec('DELETE FROM order_items WHERE order_id = ?', [orderId]);
     const orderItemIds = [];
-    const oiFlags = this._hasColumn('order_items', 'price_overridden');
     for (const item of items) {
       const binds = [orderId, item.menu_item_id || null, item.name, item.quantity, item.unit_price];
       if (oiFlags) {
-        const rf = rateFlags(this.db, item);
+        // Same item still charging the same rate → keep its flag; a new line
+        // or a line whose price changed re-derives vs the live menu/tier list.
+        const prev = kept.get(`${item.menu_item_id || null}|${Number(item.unit_price)}`);
+        const rf = prev
+          ? { original: prev.original_price, flag: prev.price_overridden }
+          : rateFlags(this.db, item);
         binds.push(rf.original, rf.flag);
       }
       this._exec(

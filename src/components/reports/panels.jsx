@@ -760,7 +760,7 @@ export function InventoryValuePanel({ onBack }) {
 
   const doc = reportDoc({
     title: 'Inventory Value', subtitle: 'Current stock valuation at cost price',
-    meta: [['As on', fmtDate(new Date().toISOString().split('T')[0])]],
+    meta: [['As on', fmtDate(format(new Date(), 'yyyy-MM-dd'))]], // local date — toISOString is UTC
     head: [{ label: 'Item' }, { label: 'Stock', right: true }, { label: 'Unit' }, { label: 'Cost/Unit', right: true }, { label: 'Value', right: true }],
     rows: items.map((r) => [r.name, r.current_stock, r.unit, fmtC(r.cost_per_unit, currency), fmtC((r.current_stock || 0) * (r.cost_per_unit || 0), currency)]),
     foot: [['Total Inventory Value', '', '', '', fmtC(data?.totalValue, currency)]],

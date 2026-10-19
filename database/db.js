@@ -1391,6 +1391,20 @@ function runMigrations(db, preUpgradeBackupPath = null) {
           db.run('ALTER TABLE purchase_items ADD COLUMN case_size REAL DEFAULT NULL')
         }
       }
+    },
+    {
+      // Legacy peg rows linked straight to a sub-brand SKU; design (v50) is
+      // peg→parent shell so pours fail over between sub-brands. Relink them —
+      // v50's menuLinkError blocked edits on these rows until fixed.
+      version: 59,
+      description: 'menu_items: relink peg rows from sub-brand SKUs to their parent brand shell',
+      up: (db) => {
+        if (!hasColumn(db, 'inventory_items', 'parent_item_id')) return
+        db.run(`UPDATE menu_items
+          SET inventory_item_id = (SELECT ii.parent_item_id FROM inventory_items ii WHERE ii.id = menu_items.inventory_item_id)
+          WHERE peg_size_ml IS NOT NULL
+            AND inventory_item_id IN (SELECT id FROM inventory_items WHERE parent_item_id IS NOT NULL)`)
+      }
     }
   ]
 
@@ -2030,9 +2044,9 @@ function flushDbNow() {
 
 function saveDb() {
   if (!db) return;
-  // Any write can touch stock state — drop the cached pool replay so the
-  // next getStockPools rebuilds once instead of serving stale TP/NTP splits.
-  try { require('../services/excise/ExciseReportService').invalidateStockPools(); } catch (_) { /* module not loaded yet */ }
+  // NOTE: the stock-pools cache is NOT invalidated here — its 30s TTL bounds
+  // staleness, and invalidating on every write forced a full stock_movements
+  // replay per save (UI-blocking as the table grows).
   if (!dbDirty) firstDirtyAt = Date.now();
   dbDirty = true;
   // Continuous write bursts still flush at the staleness cap — the file is

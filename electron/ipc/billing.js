@@ -1029,7 +1029,8 @@ function registerBillingHandlers() {
       // Accept a single date string or a { from, to } range
       const rf = (dateFilter && typeof dateFilter === 'object') ? dateFilter : {};
       const single = (typeof dateFilter === 'string' && dateFilter) ? dateFilter : null;
-      const from = rf.from || single || new Date().toISOString().split('T')[0];
+      // Local date — toISOString() is UTC, wrong 00:00–05:30 IST.
+      const from = rf.from || single || new Date().toLocaleDateString('en-CA');
       const to = rf.to || single || from;
 
       // Get all bills in the date range. COALESCE(paid_at, billed_at) — a bill
@@ -1086,8 +1087,23 @@ function registerBillingHandlers() {
         foodItemsStmt.free();
 
         if (foodItems.length > 0) {
+          // Mixed-bill flag — this view lists food items only while
+          // grand_total is the whole bill; the bar half lives in
+          // getBarHistory. Lets the screen warn that the two don't reconcile.
+          const otherStmt = db.prepare(`
+            SELECT 1 as x
+            FROM order_items oi
+            LEFT JOIN menu_items mi ON oi.menu_item_id = mi.id
+            LEFT JOIN inventory_items ii ON mi.inventory_item_id = ii.id
+            WHERE oi.order_id = ? AND ii.is_liquor = 1
+            LIMIT 1
+          `);
+          otherStmt.bind([bill.order_id]);
+          const hasOther = otherStmt.step();
+          otherStmt.free();
           result.push({
             ...bill,
+            has_other: hasOther ? 1 : 0,
             items: foodItems,
           });
         }
@@ -1105,7 +1121,8 @@ function registerBillingHandlers() {
       // Accept a single date string or a { from, to } range
       const rf = (dateFilter && typeof dateFilter === 'object') ? dateFilter : {};
       const single = (typeof dateFilter === 'string' && dateFilter) ? dateFilter : null;
-      const from = rf.from || single || new Date().toISOString().split('T')[0];
+      // Local date — toISOString() is UTC, wrong 00:00–05:30 IST.
+      const from = rf.from || single || new Date().toLocaleDateString('en-CA');
       const to = rf.to || single || from;
 
       const billsStmt = db.prepare(`
@@ -1154,8 +1171,21 @@ function registerBillingHandlers() {
         liquorItemsStmt.free();
 
         if (liquorItems.length > 0) {
+          // Mixed-bill flag — food half of this bill lives in getKitchenHistory.
+          const otherStmt = db.prepare(`
+            SELECT 1 as x
+            FROM order_items oi
+            LEFT JOIN menu_items mi ON oi.menu_item_id = mi.id
+            LEFT JOIN inventory_items ii ON mi.inventory_item_id = ii.id
+            WHERE oi.order_id = ? AND (ii.is_liquor IS NULL OR ii.is_liquor = 0)
+            LIMIT 1
+          `);
+          otherStmt.bind([bill.order_id]);
+          const hasOther = otherStmt.step();
+          otherStmt.free();
           result.push({
             ...bill,
+            has_other: hasOther ? 1 : 0,
             items: liquorItems,
           });
         }
@@ -1597,22 +1627,17 @@ function buildReceiptHTML(bill, paperSize, fontSize = 'medium', footerText = '',
     for (let i = 0; i < n; i++) metaRows.push([L[i] || '', metaRights[i] || '']);
   }
 
-  // Hand-priced lines print a * marker + struck original rate — the paper
-  // audit trail for a rate someone typed over the list price.
+  // Override markers are an internal audit signal only — the paper bill
+  // never exposes them. Customer sees the charged rate and final amounts.
   const itemRows = (bill.items || []).map(item => {
-    const ovr = !!item.price_overridden && item.original_price != null;
-    const rateCell = ovr
-      ? `<span style="text-decoration:line-through;opacity:.65">${Number(item.original_price).toFixed(0)}</span>&#8202;&rarr;&#8202;${Number(item.unit_price).toFixed(0)}`
-      : Number(item.unit_price).toFixed(0);
     return `
     <tr>
-      <td style="text-align:left;padding:2px 2px 0 0;vertical-align:top;word-break:break-word">${ovr ? '*' : ''}${item.item_name}</td>
+      <td style="text-align:left;padding:2px 2px 0 0;vertical-align:top;word-break:break-word">${item.item_name}</td>
       <td style="text-align:center;padding:2px 2px;vertical-align:top;width:12%">${item.quantity}</td>
-      <td style="text-align:right;padding:2px 2px;vertical-align:top;width:20%;white-space:nowrap">${rateCell}</td>
+      <td style="text-align:right;padding:2px 2px;vertical-align:top;width:20%;white-space:nowrap">${Number(item.unit_price).toFixed(0)}</td>
       <td style="text-align:right;padding:2px 0;vertical-align:top;width:24%">${Number(item.total).toFixed(0)}</td>
     </tr>`;
   }).join('');
-  const hasOverriddenLine = (bill.items || []).some(i => !!i.price_overridden);
   const totalQty = (bill.items || []).reduce((s, i) => s + Number(i.quantity || 0), 0);
   // "Total Amount" = gross before discount; Charge is a fixed placeholder row
   // (0.00) so the block shape never changes.
@@ -1700,7 +1725,6 @@ ${bill.restaurant_license ? `<div class="center quiet">Lic: ${bill.restaurant_li
       <td style="border-top:1px solid #000"></td>
       <td style="border-top:1px solid #000"></td>
     </tr>
-    ${hasOverriddenLine ? `<tr><td colspan="4" style="font-size:9px;padding-top:1px">* rate changed from list price</td></tr>` : ''}
   </tbody>
 </table>
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { TABLE_STATUS_COLORS, TABLE_STATUS_TEXT } from './posUtils'
+import { hasActiveForTable } from '../../store/posCartRegistry'
 
 // Slide-down table switcher — mounts inside the cart column and overlays
 // the bill workspace. Compact number tiles only: tap = instant bill swap,
@@ -22,18 +23,19 @@ export function ContextSwitcher({
     if (!open) return
     let dead = false
     window.api.settings.get('floor_order')
-      .then(raw => { if (!dead) setFloorOrder(Array.isArray(raw) ? raw : (raw ? JSON.parse(raw) : [])) })
+      .then(raw => {
+        if (dead) return
+        try {
+          const parsed = Array.isArray(raw) ? raw : (raw ? JSON.parse(raw) : [])
+          setFloorOrder(Array.isArray(parsed) ? parsed : [])
+        } catch { setFloorOrder([]) }
+      })
       .catch(() => { if (!dead) setFloorOrder([]) })
     return () => { dead = true }
   }, [open])
 
-  // Esc closes — mirrors how the payment modal behaves.
-  useEffect(() => {
-    if (!open) return
-    const h = (e) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', h)
-    return () => window.removeEventListener('keydown', h)
-  }, [open, onClose])
+  // Esc/F3 close via the capture-phase keyboard layer below (a bubble
+  // listener here would never see the key — it's eaten first).
 
   // Floor → sorted non-merged tables. Merged members ride on the host tile
   // (count badge) — opening the host restores the merged group anyway.
@@ -67,7 +69,7 @@ export function ContextSwitcher({
 
   const [navIdx, setNavIdx] = useState(-1)
   const navIdxRef = useRef(-1)
-  navIdxRef.current = navIdx
+  useEffect(() => { navIdxRef.current = navIdx }, [navIdx])
   const digitBufRef = useRef('')
   const digitTimerRef = useRef(null)
   const rootRef = useRef(null)
@@ -94,14 +96,17 @@ export function ContextSwitcher({
         e.preventDefault(); e.stopImmediatePropagation(); onClose(); return
       }
       const tag = (e.target?.tagName || '').toLowerCase()
-      const typing = tag === 'input' || tag === 'textarea' || tag === 'select'
+      // Only an input INSIDE the drawer counts as typing — the POS search
+      // box keeps focus when F3 opens, and it must not gate drawer keys.
+      const typing = (tag === 'input' || tag === 'textarea' || tag === 'select')
+        && !!rootRef.current?.contains(e.target)
       const n = flatTables.length
       if (!n) return
       const eat = () => { e.preventDefault(); e.stopImmediatePropagation() }
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         eat()
         setNavIdx(i => {
-          const start = i < 0 ? (e.key === 'ArrowRight' ? -1 : 0) : i
+          const start = i < 0 ? (e.key === 'ArrowRight' ? -1 : n) : i
           const next = start + (e.key === 'ArrowRight' ? 1 : -1)
           return Math.min(Math.max(next, 0), n - 1)
         })
@@ -128,8 +133,10 @@ export function ContextSwitcher({
           .map((t, i) => ({ t, i }))
           .filter(({ t }) => String(t.table_number).toLowerCase().startsWith(needle.toLowerCase()))
         if (hits.length) setNavIdx(hits[0].i)
-      } else if (e.key === 'Enter') {
-        const target = navIdxRef.current >= 0 ? flatTables[navIdxRef.current] : null
+      } else if (e.key === 'Enter' && !typing) {
+        // useListNav contract — Enter picks the highlighted tile, or the
+        // first one when nothing is highlighted yet.
+        const target = navIdxRef.current >= 0 ? flatTables[navIdxRef.current] : flatTables[0]
         if (target) { eat(); go(`/pos/table/${target.id}`) }
       }
     }
@@ -153,7 +160,7 @@ export function ContextSwitcher({
   //   reserved / inactive pass through → blue / dashed gray
   const statusOf = (t) => {
     if (t.order_status === 'billed' || t.status === 'billing') return 'billing'
-    if (t.order_status || t.status === 'occupied' || (activeCartTables && activeCartTables.has(t.id))) return 'occupied'
+    if (t.order_status || t.status === 'occupied' || (activeCartTables && hasActiveForTable(activeCartTables, t.id))) return 'occupied'
     return t.status || 'available'
   }
 

@@ -109,7 +109,7 @@ export function BarStock() {
   const [pours, setPours] = useState({})
   const [menuRows, setMenuRows] = useState([])
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', stock_full: '', stock_open_ml: '', notes: '', supplier: '', invoice: '', reason: '', pool: 'tp', tp_no: '' })
-  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', case_size: '', purchase_unit: '', conversion_qty: '', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', sale_price: '', mrp: '', counter_par: '', counter_auto: false, pool_priority: 'ntp', stock_pool: 'tp', pegs: {}, pegCustom: '', bottle_on: true, bottle_was_on: true, is_parent_brand: false, parent_item_id: '', pour_priority: '', sub_rows: [], opening_tp_no: '' }
+  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', case_size: '', purchase_unit: '', conversion_qty: '', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', sale_price: '', mrp: '', counter_par: '', counter_auto: false, pool_priority: 'ntp', stock_pool: 'tp', pegs: {}, pegCustom: '', bottle_on: true, bottle_was_on: true, is_parent_brand: false, parent_item_id: '', pour_priority: '', sub_rows: [], opening_tp_no: '', menu_name: '' }
   const [form, setForm] = useState(emptyForm)
   // Double-fire guard — Modal Enter (onEnter) + a button click can stack
   // before the async save finishes; without it every row inserts twice.
@@ -183,8 +183,14 @@ export function BarStock() {
           (pourMap[m.inventory_item_id] = pourMap[m.inventory_item_id] || { pegs: [], sealed: 0 })
           if (m.peg_size_ml) {
             const ml = Number(m.peg_size_ml)
-            if (!pourMap[m.inventory_item_id].pegs.some(p => p.ml === ml)) {
-              pourMap[m.inventory_item_id].pegs.push({ ml, price: Number(m.price) || 0 })
+            const ex = pourMap[m.inventory_item_id].pegs.find(p => p.ml === ml)
+            // live = at least one AVAILABLE row sells this size; a size that
+            // exists only on hidden rows renders struck through below.
+            if (!ex) {
+              pourMap[m.inventory_item_id].pegs.push({ ml, price: Number(m.price) || 0, live: m.is_available !== 0 })
+            } else if (m.is_available !== 0) {
+              ex.live = true
+              if (!(ex.price > 0)) ex.price = Number(m.price) || 0
             }
           } else pourMap[m.inventory_item_id].sealed++
         })
@@ -212,6 +218,18 @@ export function BarStock() {
       clearInterval(interval)
       clearInterval(tick)
     }
+  }, [load])
+
+  // BOT pours + bill writes consume counter stock and emit 'service-changed' —
+  // light refresh now instead of waiting on the 60s poll. Debounced so a
+  // burst of bar advances lands one fetch.
+  const svcTimer = useRef(null)
+  useEffect(() => {
+    const off = window.api.service?.onChanged?.(() => {
+      clearTimeout(svcTimer.current)
+      svcTimer.current = setTimeout(() => load({ light: true }), 400)
+    })
+    return () => { if (typeof off === 'function') off(); clearTimeout(svcTimer.current) }
   }, [load])
 
   // MenuItems quick-edit / full editor also dispatch 'menu-changed' — refresh
@@ -296,10 +314,27 @@ export function BarStock() {
   }
   // Existing menu rows for a SKU → ladder state for the edit modal.
   const sealedRowFor = (item) => menuRows.find(m => m.inventory_item_id === item.id && !m.peg_size_ml)
+  // The sealed row COVERING an item — shells never link one themselves;
+  // the dedupe puts the single brand row on the first sub-brand SKU. Sub
+  // brands without their own row inherit a sibling's for the same reason.
+  const sealedRowOf = (item) => {
+    if (!item) return null
+    const direct = sealedRowFor(item)
+    if (direct) return direct
+    if (item.is_parent_brand) {
+      for (const ch of childrenOf(item.id)) { const r = sealedRowFor(ch); if (r) return r }
+    } else if (item.parent_item_id) {
+      for (const sib of childrenOf(item.parent_item_id)) { const r = sealedRowFor(sib); if (r) return r }
+    }
+    return null
+  }
   const pegsForItem = (item) => {
     const pegs = {}
+    // Peg rows live on the brand shell (v59) — a sub-brand SKU's pegs are
+    // owned by its parent, not the SKU itself.
+    const ownerId = item.is_parent_brand ? item.id : (item.parent_item_id || item.id)
     menuRows.forEach(m => {
-      if (m.inventory_item_id === item.id && m.peg_size_ml) {
+      if (m.inventory_item_id === ownerId && m.peg_size_ml) {
         const wasOn = m.is_available !== 0
         pegs[Number(m.peg_size_ml)] = { on: wasOn, price: String(m.price ?? ''), dirty: true, id: m.id, wasOn, wasPrice: m.price }
       }
@@ -457,9 +492,15 @@ export function BarStock() {
           reason: 'manual_ntp_in', notes: 'Opening stock (direct)', created_by: user?.id,
         })
         if (parseFloat(row.sale_price) > 0) {
-          // Skip when a sealed row with this name already exists — a re-run
-          // or same-named sub would otherwise add a second POS tile.
-          const menuName = baseNameOf(nm) || nm
+          // The sealed row carries the BRAND's name — sub-brand excise names
+          // (RS1/RS2) stay stock-side only. The dedupe then collapses every
+          // same-brand sub into ONE sellable row, linked to the first/default
+          // sub SKU, so billing drains the default brand.
+          // Parent lookup: subMulti picks the shell from `items`; the plain
+          // Add-shell path's parent is this very form (not yet in `items`).
+          const parentItem = items.find(i => i.id === parentId)
+          const brandLabel = dn(parentItem) || form.name
+          const menuName = baseNameOf(brandLabel) || brandLabel.trim()
           const dup = createdMenuNames.has(menuName.toLowerCase())
             || menuRows.some(m => !m.peg_size_ml && String(m.name || '').toLowerCase() === menuName.toLowerCase())
           if (!dup) {
@@ -482,18 +523,24 @@ export function BarStock() {
       const r = await window.api.inventory.update(editItem.id, data)
       if (!r.success) { toast.error(r.error); return }
       const sealedId = editItem.menu_item_id || null
+      // Peg rows consolidate on the shell — same owner id the rename path uses.
+      const pegOwnerId = editItem.is_parent_brand ? editItem.id : (editItem.parent_item_id || editItem.id)
+      let menuFail = 0
       if (sealedId) {
         // Bottle row follows the ladder tick; price/MRP write through.
         if (form.bottle_on !== form.bottle_was_on) {
-          await window.api.menu.toggleAvailable(sealedId)
+          const tr = await window.api.menu.toggleAvailable(sealedId)
+          if (!tr?.success) menuFail++
         }
         if (form.bottle_on) {
           if (form.sale_price !== '' && Number(form.sale_price) !== Number(editItem.sale_price)) {
-            await window.api.menu.setPrice(sealedId, parseFloat(form.sale_price))
+            const pr = await window.api.menu.setPrice(sealedId, parseFloat(form.sale_price))
+            if (!pr?.success) menuFail++
           }
           const curMrp = editItem.mrp_price ?? editItem.mrp ?? ''
           if (String(form.mrp) !== String(curMrp)) {
-            await window.api.menu.setTier(sealedId, 'mrp', form.mrp === '' ? null : parseFloat(form.mrp))
+            const tr = await window.api.menu.setTier(sealedId, 'mrp', form.mrp === '' ? null : parseFloat(form.mrp))
+            if (!tr?.success) menuFail++
           }
         }
       } else if (form.bottle_on && !form.is_parent_brand) {
@@ -506,8 +553,9 @@ export function BarStock() {
           is_available: true, inventory_item_id: editItem.id,
         })
         if (mr?.success && form.mrp !== '' && Number(form.mrp) > 0) {
-          await window.api.menu.setTier(mr.id, 'mrp', parseFloat(form.mrp))
-        }
+          const tr = await window.api.menu.setTier(mr.id, 'mrp', parseFloat(form.mrp))
+          if (!tr?.success) menuFail++
+        } else if (!mr?.success) menuFail++
       }
       // Peg ladder diff: new ticks create rows; existing rows follow the
       // tick (hide instead of delete — bills reference the row) + price.
@@ -518,7 +566,7 @@ export function BarStock() {
         // (stale menuRows), update it instead of inserting a duplicate.
         const existing = e.id
           ? menuRows.find(m => m.id === e.id)
-          : menuRows.find(m => m.inventory_item_id === editItem.id && m.peg_size_ml === parseInt(ml))
+          : menuRows.find(m => m.inventory_item_id === pegOwnerId && m.peg_size_ml === parseInt(ml))
         const exId = e.id || existing?.id
         const exOn = e.id ? e.wasOn : (existing ? existing.is_available !== 0 : false)
         if (!exId) {
@@ -531,20 +579,55 @@ export function BarStock() {
           if (!pr?.success) pegFail++
           continue
         }
-        if (e.on !== exOn) await window.api.menu.toggleAvailable(exId)
-        if (e.on && e.price !== '' && Number(e.price) !== Number(existing?.price ?? e.wasPrice)) {
-          await window.api.menu.setPrice(exId, parseFloat(e.price))
+        if (e.on !== exOn) {
+          const tr = await window.api.menu.toggleAvailable(exId)
+          if (!tr?.success) menuFail++
         }
+        if (e.on && e.price !== '' && Number(e.price) !== Number(existing?.price ?? e.wasPrice)) {
+          const pr = await window.api.menu.setPrice(exId, parseFloat(e.price))
+          if (!pr?.success) menuFail++
+        }
+      }
+      // Menu display name — menu_items.name is what POS chips and bills
+      // print; renaming Short Name/display_name never reached it. Renames
+      // the covering sealed row (shells → the shared sub-brand row) plus
+      // every peg row still titled "<old name> <ml>ml".
+      const menuRow = sealedRowOf(editItem)
+      const newMenuName = (form.menu_name || '').trim()
+      if (menuRow && newMenuName && newMenuName !== menuRow.name) {
+        const oldName = menuRow.name
+        let rnFail = 0
+        const renameRow = async (row, name) => {
+          const rr = await window.api.menu.updateItem(row.id, {
+            category_id: row.category_id ?? null, name,
+            description: row.description || '', price: row.price,
+            is_available: row.is_available !== 0,
+            inventory_item_id: row.inventory_item_id || null,
+            peg_size_ml: row.peg_size_ml || null,
+            barcode: row.barcode || null, short_code: row.short_code || null,
+          })
+          if (!rr?.success) { rnFail++; toast.error(rr?.error || `Rename failed for "${name}"`) }
+        }
+        await renameRow(menuRow, newMenuName)
+        for (const m of menuRows) {
+          if (!m.peg_size_ml || Number(m.inventory_item_id) !== Number(pegOwnerId)) continue
+          if (m.name === `${oldName} ${m.peg_size_ml}ml`) {
+            await renameRow(m, `${newMenuName} ${m.peg_size_ml}ml`)
+          }
+        }
+        if (!rnFail) toast.success(`Menu renamed → "${newMenuName}"`)
       }
       // Sell-order override lives in the edit form now — apply on change only.
       // Shells can't carry pool markers — order lives on each sub-brand.
       if (!hideNonTp && !form.is_parent_brand && form.pool_priority && (pools[editItem.id]?.priority || 'ntp') !== form.pool_priority) {
-        await window.api.inventory.setPoolPriority(editItem.id, form.pool_priority, user?.id)
+        const pr = await window.api.inventory.setPoolPriority(editItem.id, form.pool_priority, user?.id)
+        if (pr?.success === false) toast.warning(`Pool order not saved: ${pr.error || 'failed'}`)
       }
       // Inline sub-brand rows — same one-shot flow as Add mode; parent is the
       // item being edited (shell after the update above).
       if (form.is_parent_brand) await createSubRows(editItem.id)
-      toast.success(`Item updated${pegFail ? ` — ${pegFail} peg row${pegFail !== 1 ? 's' : ''} failed` : ''}`)
+      const failed = pegFail + menuFail
+      toast.success(`Item updated${failed ? ` — ${failed} menu write${failed !== 1 ? 's' : ''} failed` : ''}`)
     } else {
       // "+ Sub" batch — each named row becomes a SKU under the shell;
       // createSubRows writes item → pool openings → sealed menu row (price).
@@ -589,7 +672,8 @@ export function BarStock() {
           sealedOk = !!mr?.success
           if (sealedOk) {
             if (form.mrp !== '' && Number(form.mrp) > 0) {
-              await window.api.menu.setTier(mr.id, 'mrp', parseFloat(form.mrp))
+              const tr = await window.api.menu.setTier(mr.id, 'mrp', parseFloat(form.mrp))
+              if (tr?.success === false) toast.warning(`MRP tier not saved: ${tr.error || 'failed'}`)
             }
           } else {
             toast.warning(`Item added — menu link failed: ${mr?.error || 'unknown'}`)
@@ -786,6 +870,7 @@ export function BarStock() {
       is_parent_brand: !!item.is_parent_brand,
       parent_item_id: item.parent_item_id || '',
       pour_priority: item.pour_priority ?? '',
+      menu_name: sealedRowOf(item)?.name || '',
     });
     setShowAdd(true)
   }
@@ -1496,7 +1581,12 @@ export function BarStock() {
                       ? 'border-amber-400'
                       : 'border-emerald-500'
                   }`}>
-                    <div className="text-[15px] font-bold text-gray-900" title={item.display_name && item.display_name !== item.name ? `Excise: ${item.name}` : undefined}>{dn(item)}{item.is_parent_brand ? <span className="ml-1.5 px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 text-[9px] font-extrabold uppercase align-middle" title={`Brand — ${childrenOf(item.id).length} sub-brand${childrenOf(item.id).length !== 1 ? 's' : ''} · stock = combined`}>Brand</span> : null}{item.parent_item_id ? <span className="ml-1.5 px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[9px] font-extrabold uppercase align-middle" title={`Sub-brand of ${parentNameOf(item.parent_item_id)}`}>Sub</span> : null}</div>
+                    <div className="text-[15px] font-bold text-gray-900">{item.name}{item.is_parent_brand ? <span className="ml-1.5 px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 text-[9px] font-extrabold uppercase align-middle" title={`Brand — ${childrenOf(item.id).length} sub-brand${childrenOf(item.id).length !== 1 ? 's' : ''} · stock = combined`}>Brand</span> : null}{item.parent_item_id ? <span className="ml-1.5 px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[9px] font-extrabold uppercase align-middle" title={`Sub-brand of ${parentNameOf(item.parent_item_id)}`}>Sub</span> : null}</div>
+                    {(item.display_name || '').trim() && item.display_name.trim() !== item.name ? (
+                      <div className="text-[9px] font-semibold text-gray-400 mt-0.5 truncate" title="Operator short name — used on stock screens & pickers">
+                        POS: <span className="text-gray-500">{item.display_name.trim()}</span>
+                      </div>
+                    ) : null}
                     <div className="text-[10px] font-semibold text-gray-400 mt-0.5">
                       {item.category} · {item.bottle_size_ml}ml{item.excise_class ? ` · ${item.excise_class}` : ''}{item.origin ? ` · ${String(item.origin).toUpperCase()}` : ''}{item.case_size ? ` · cs ${item.case_size}` : ''}{item.scm_item_code ? ` · ${item.scm_item_code}` : ''}{(item.mrp_price ?? item.mrp) != null ? ` · MRP ₹${Number(item.mrp_price ?? item.mrp).toLocaleString('en-IN')}` : ''}
                       {(() => {
@@ -1531,7 +1621,13 @@ export function BarStock() {
                             }
                           }
                           return (
-                            <span key={p.ml} className="mr-1.5" title={p.price > 0 ? 'menu price' : 'derived from bottle rate — unpriced on menu'}>
+                            <span
+                              key={p.ml}
+                              className={`mr-1.5 ${p.live === false ? 'line-through opacity-45' : ''}`}
+                              title={p.live === false
+                                ? 'Hidden — every row at this size is off the menu (Menu Items → toggle)'
+                                : p.price > 0 ? 'menu price' : 'derived from bottle rate — unpriced on menu'}
+                            >
                               {p.ml}ml{price > 0 ? ` ₹${price}` : ''}{p.price > 0 ? '' : (price > 0 ? '~' : '')}
                             </span>
                           )
@@ -1540,6 +1636,11 @@ export function BarStock() {
                         {pours[item.id].sealed > 0 && `sealed bottle${item.sale_price > 0 ? ` ₹${Number(item.sale_price).toLocaleString('en-IN')}` : ''}`}
                       </div>
                     )}
+                    {(() => { const mr = sealedRowOf(item); return mr ? (
+                      <div className="text-[9px] font-semibold text-gray-400 mt-0.5 truncate" title="Menu row name — what POS chips & bills print">
+                        Menu: <span className="text-gray-500">{mr.name}</span>
+                      </div>
+                    ) : null })()}
                   </td>
                   <td className="px-4 py-2.5">
                     <div onClick={(e) => !item.is_parent_brand && openCellEdit(item, 'store', e)} title={item.is_parent_brand ? 'Combined sub-brand store stock' : 'Click to set or add store stock'}
@@ -2128,6 +2229,22 @@ export function BarStock() {
             </div>
             )}
           </div>
+          {/* Menu display name — the name POS chips & bills actually print.
+              Only offered when a sealed row already covers this item (or the
+              brand's shared sub-brand row); renames peg rows that still
+              carry the old "<name> <ml>ml" title on save. */}
+          {editItem && !subMulti && sealedRowOf(editItem) && (
+            <div className="col-span-2">
+              <Input
+                label="Menu name — shown on POS & bills"
+                value={form.menu_name || ''}
+                onChange={e => setForm(f => ({ ...f, menu_name: e.target.value }))}
+              />
+              <p className="text-[10px] font-semibold text-gray-400 mt-1 px-1">
+                Renames the sealed menu row; peg rows titled "name + ml" follow along.
+              </p>
+            </div>
+          )}
           </>)}
           {!subMulti && (<>
           <div className="col-span-2 -mb-2 mt-1 text-[11px] font-extrabold text-gray-400 uppercase tracking-wider border-b border-gray-100 pb-1">Excise</div>

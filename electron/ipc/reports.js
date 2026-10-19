@@ -7,7 +7,9 @@ function registerReportsHandlers() {
   ipcMain.handle('reports:dashboard', () => {
     const db = getDb();
     try {
-      const today = new Date().toISOString().split('T')[0];
+      // Local date — toISOString() is UTC and reports yesterday's sales as
+      // "today" between 00:00–05:30 IST (paid_at is stored localtime).
+      const today = new Date().toLocaleDateString('en-CA');
 
       const todaySalesStmt = db.prepare(
             `SELECT COALESCE(SUM(grand_total),0) as total, COUNT(*) as count FROM bills WHERE date(paid_at)=date(?) ${visClause(db, 'bills')}`

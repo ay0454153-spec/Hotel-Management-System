@@ -111,7 +111,15 @@ function registerInventoryHandlers() {
     try {
       const shell = !!is_parent_brand;
       const parentId = shell ? null : (parent_item_id || null);
-      const linkErr = validateSubBrandLink(db, parentId, bottle_size_ml || 750, null);
+      // Sub-brand add without an explicit size inherits the parent's — the
+      // link requires matching sizes, so defaulting to 750 rejected valid adds.
+      let addBottleSize = bottle_size_ml;
+      if (parentId && (addBottleSize === undefined || addBottleSize === null || addBottleSize === '')) {
+        const p = one(db, 'SELECT bottle_size_ml FROM inventory_items WHERE id = ?', [parentId]);
+        if (p && p.bottle_size_ml != null) addBottleSize = p.bottle_size_ml;
+      }
+      addBottleSize = Number(addBottleSize) || 750;
+      const linkErr = validateSubBrandLink(db, parentId, addBottleSize, null);
       if (linkErr) return { success: false, error: linkErr };
       // Shells hold no stock — all stock/scm/cost fields are forced empty.
       const finalStoreStock = shell ? 0 : (store_stock || current_stock || 0);
@@ -126,7 +134,7 @@ function registerInventoryHandlers() {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${parentVals})
       `);
       const baseParams = [name, category || 'General', finalCurrentStock, finalStoreStock, finalCounterStock, unit || 'units', min_stock_level || 0,
-             shell ? 0 : (cost_per_unit || 0), is_liquor ? 1 : 0, bottle_size_ml || 750, commission_type || 'fixed', commission_value || 0,
+             shell ? 0 : (cost_per_unit || 0), is_liquor ? 1 : 0, addBottleSize, commission_type || 'fixed', commission_value || 0,
              // SCM code persists on the brand too — reference/identity only;
              // shells never sell so excise sales reporting is unaffected.
              excise_class || null, origin || null, scm_item_code || null,
@@ -289,6 +297,16 @@ function registerInventoryHandlers() {
         counterStock = cur ? Number(cur.counter_stock) || 0 : 0;
       }
       
+      // bottle_size_ml — preserve the stored value when the caller didn't
+      // send one (was: `|| 750` forced 750 into items whose size was NULL,
+      // which then tripped the sub-brand size check below on ANY edit).
+      let bottleSize = data.bottle_size_ml;
+      if (bottleSize === undefined || bottleSize === null || bottleSize === '') {
+        const cur = one(db, 'SELECT bottle_size_ml FROM inventory_items WHERE id = ?', [id]);
+        bottleSize = cur && cur.bottle_size_ml != null ? cur.bottle_size_ml : 750;
+      }
+      bottleSize = Number(bottleSize) || 750;
+
       // Brand shells / sub-brand links (schema v50). A shell is display-only:
       // forced zero stock, no SCM, never a movement target — its physical
       // stock lives on the linked sub-brand SKUs.
@@ -299,7 +317,7 @@ function registerInventoryHandlers() {
         shell = data.is_parent_brand !== undefined ? !!data.is_parent_brand : !!curFlags?.is_parent_brand;
         parentId = data.parent_item_id !== undefined ? (data.parent_item_id || null) : (curFlags ? curFlags.parent_item_id : null);
         if (shell) parentId = null;
-        const linkErr = validateSubBrandLink(db, parentId, data.bottle_size_ml || 750, id);
+        const linkErr = validateSubBrandLink(db, parentId, bottleSize, id);
         if (linkErr) return { success: false, error: linkErr };
         pourPriority = data.pour_priority !== undefined
           ? (data.pour_priority === '' || data.pour_priority == null ? null : Number(data.pour_priority))
@@ -387,6 +405,26 @@ function registerInventoryHandlers() {
         }
       }
 
+      // Partial callers omitting these fields must not write NULLs — preserve
+      // the stored value for each omitted field (same class as bottleSize).
+      const keep = one(db, 'SELECT name, category, unit, min_stock_level, cost_per_unit, is_liquor, commission_type, commission_value, excise_class, origin, scm_item_code, mrp FROM inventory_items WHERE id = ?', [id]);
+      const updName = (data.name !== undefined && data.name !== '') ? data.name : (keep ? keep.name : null);
+      const updCategory = data.category !== undefined ? data.category : (keep ? keep.category : 'General');
+      const updUnit = (data.unit !== undefined && data.unit !== '') ? data.unit : (keep ? keep.unit : 'units');
+      const updMin = (data.min_stock_level !== undefined && data.min_stock_level !== '' && data.min_stock_level !== null)
+        ? data.min_stock_level : (keep ? keep.min_stock_level : 0);
+      const updCost = data.cost_per_unit !== undefined ? (data.cost_per_unit || 0) : (keep ? (keep.cost_per_unit || 0) : 0);
+      // is_liquor omitted would write 0 — drops the item out of the excise register.
+      const updLiquor = data.is_liquor !== undefined ? (data.is_liquor ? 1 : 0) : (keep ? (keep.is_liquor || 0) : 0);
+      const updCommType = data.commission_type !== undefined ? (data.commission_type || 'fixed') : (keep ? (keep.commission_type || 'fixed') : 'fixed');
+      const updCommVal = data.commission_value !== undefined ? (data.commission_value || 0) : (keep ? (keep.commission_value || 0) : 0);
+      const updExcise = data.excise_class !== undefined ? (data.excise_class || null) : (keep ? keep.excise_class : null);
+      const updOrigin = data.origin !== undefined ? (data.origin || null) : (keep ? keep.origin : null);
+      const updScm = data.scm_item_code !== undefined ? (data.scm_item_code || null) : (keep ? keep.scm_item_code : null);
+      const updMrp = data.mrp !== undefined
+        ? ((data.mrp !== '' && data.mrp !== null) ? Number(data.mrp) : null)
+        : (keep ? keep.mrp : null);
+
       const stmt = db.prepare(`
         UPDATE inventory_items SET name=?, category=?, unit=?, min_stock_level=?,
           cost_per_unit=?, is_liquor=?, bottle_size_ml=?, commission_type=?, commission_value=?,
@@ -396,11 +434,11 @@ function registerInventoryHandlers() {
           updated_at=datetime('now','localtime')
         WHERE id=?
       `);
-      stmt.run([data.name, data.category, data.unit, data.min_stock_level,
-             data.cost_per_unit || 0, data.is_liquor ? 1 : 0, data.bottle_size_ml || 750,
-             data.commission_type || 'fixed', data.commission_value || 0,
-             data.excise_class || null, data.origin || null, data.scm_item_code || null,
-             (data.mrp !== undefined && data.mrp !== '' && data.mrp !== null) ? Number(data.mrp) : null,
+      stmt.run([updName, updCategory, updUnit, updMin,
+             updCost, updLiquor, bottleSize,
+             updCommType, updCommVal,
+             updExcise, updOrigin, updScm,
+             updMrp,
              counterPar, counterAuto, displayName,
              packVals.case_size, packVals.purchase_unit, packVals.consumption_unit, packVals.conversion_qty,
              storeStock || 0, counterStock || 0, finalCurrentStock]
@@ -423,6 +461,17 @@ function registerInventoryHandlers() {
           return { success: false, error: 'This brand has sub-brands — unlink or delete them first' };
         }
       }
+      // No stock may vanish without a movement — excise replay depends on it.
+      const it = one(db, 'SELECT name, current_stock FROM inventory_items WHERE id = ?', [id]);
+      if (!it) return { success: false, error: 'Item not found' };
+      if (Number(it.current_stock) > 0) {
+        return { success: false, error: `"${it.name}" still has ${it.current_stock} in stock — zero it before deleting` };
+      }
+      // Orphaned menu rows fail later updates with 'Invalid inventory item ID'.
+      const links = one(db, 'SELECT COUNT(*) AS c FROM menu_items WHERE inventory_item_id = ?', [id]);
+      if (links && Number(links.c) > 0) {
+        return { success: false, error: `${links.c} menu row${links.c !== 1 ? 's' : ''} still link${links.c !== 1 ? '' : 's'} to this item — remove them in Menu first` };
+      }
       const stmt = db.prepare('DELETE FROM inventory_items WHERE id=?');
       stmt.run([id]);
       stmt.free();
@@ -438,95 +487,131 @@ function registerInventoryHandlers() {
       if (isShell(db, inventory_item_id)) {
         return { success: false, error: 'Brand items hold no stock — adjust a sub-brand instead' };
       }
-      const moveStmt = db.prepare(`
-        INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, notes, created_by, reason)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-      `);
-      moveStmt.run([inventory_item_id, movement_type, quantity, data.reference_type || null, notes || '', created_by, reason || null]);
-      moveStmt.free();
-
-      if (movement_type === 'in') {
-        const updateStmt = db.prepare(`
-          UPDATE inventory_items
-          SET current_stock = current_stock + ?,
-              store_stock = store_stock + ?,
-              updated_at = datetime('now','localtime')
-          WHERE id = ?
-        `);
-        updateStmt.run([quantity, quantity, inventory_item_id]);
-        updateStmt.free();
-
-        // Quick TP add carries an optional TP number — give it a minimal
-        // confirmed purchase record so it appears in Purchase History and
-        // the TP reference is on file. Stock was already posted above; the
-        // purchase row is a receipt record only, never re-posted.
-        if (data.tp_no && reason === 'manual_tp_in') {
-          try {
-            const it = db.prepare('SELECT name, unit FROM inventory_items WHERE id = ?');
-            it.bind([inventory_item_id]); it.step();
-            const itRow = it.getAsObject(); it.free();
-            const p = db.prepare(`
-              INSERT INTO purchases (supplier_id, invoice_number, tp_number, invoice_date, status, notes, created_by)
-              VALUES (NULL, '', ?, date('now','localtime'), 'confirmed', 'Quick stock add — Bar Stock', ?)
-            `);
-            p.run([String(data.tp_no).trim(), created_by]); p.free();
-            const lid = db.prepare('SELECT last_insert_rowid() AS id'); lid.step();
-            const pid = lid.getAsObject().id; lid.free();
-            const pi = db.prepare(`
-              INSERT INTO purchase_items (purchase_id, inventory_item_id, item_name, quantity, unit, rate, total_amount, tp_no)
-              VALUES (?, ?, ?, ?, ?, 0, 0, ?)
-            `);
-            pi.run([pid, inventory_item_id, itRow.name || '', quantity, itRow.unit || 'bottles', String(data.tp_no).trim()]);
-            pi.free();
-          } catch (pe) { console.error('quick-add purchase record failed:', pe.message); }
-        }
-      } else if (movement_type === 'out') {
-        const itemStmt = db.prepare(
-          'SELECT counter_stock, store_stock FROM inventory_items WHERE id = ?'
-        );
-        itemStmt.bind([inventory_item_id]);
-        itemStmt.step();
-        const item = itemStmt.getAsObject();
-        itemStmt.free();
-
-        if (!item) {
-          db.run('ROLLBACK');
-          return { success: false, error: 'Item not found' };
-        }
-
-        const fromCounter = Math.min(item.counter_stock, quantity);
-        const fromStore = Math.max(0, quantity - fromCounter);
-
-        const updateStmt = db.prepare(`
-          UPDATE inventory_items
-          SET current_stock = MAX(0, current_stock - ?),
-              counter_stock = MAX(0, counter_stock - ?),
-              store_stock = MAX(0, store_stock - ?),
-              updated_at = datetime('now','localtime')
-          WHERE id = ?
-        `);
-        updateStmt.run([quantity, fromCounter, fromStore, inventory_item_id]);
-        updateStmt.free();
-      } else if (movement_type === 'adjustment') {
-        // adjustment — set absolute values
-        // If store_stock and counter_stock are provided separately, use them
-        // Otherwise, set both store and counter to the quantity
-        const newStore = data.store_stock !== undefined ? data.store_stock : quantity;
-        const newCounter = data.counter_stock !== undefined ? data.counter_stock : 0;
-        const newCurrent = newStore + newCounter;
-        
-        const updateStmt = db.prepare(`
-          UPDATE inventory_items
-          SET current_stock = ?,
-              store_stock = ?,
-              counter_stock = ?,
-              updated_at = datetime('now','localtime')
-          WHERE id = ?
-        `);
-        updateStmt.run([newCurrent, newStore, newCounter, inventory_item_id]);
-        updateStmt.free();
+      const qty = Number(quantity);
+      if (!['in', 'out', 'adjustment'].includes(movement_type)) {
+        return { success: false, error: `Unknown movement type: ${movement_type}` };
       }
-      seedOpeningPour(db, inventory_item_id, created_by);
+      if (!Number.isFinite(qty) || (movement_type !== 'adjustment' && qty <= 0)) {
+        return { success: false, error: 'Quantity must be a positive number' };
+      }
+
+      // Atomic — movement, stock, purchase record and opening-pour seed
+      // commit together or not at all. A movement that does not equal the
+      // real stock delta permanently corrupts the excise replay.
+      db.run('BEGIN');
+      db._inTx = true; // nested _inTransaction callers join this tx
+      try {
+        // 'out' must not exceed what exists — the movement records the
+        // FULL quantity, so clamping stock while logging more would drift
+        // the movement ledger from the shelf. Refuse instead.
+        if (movement_type === 'out') {
+          const chk = db.prepare(
+            'SELECT counter_stock, store_stock FROM inventory_items WHERE id = ?'
+          );
+          chk.bind([inventory_item_id]);
+          const hasRow = chk.step();
+          const item = hasRow ? chk.getAsObject() : null;
+          chk.free();
+          if (!item) throw new Error('Item not found');
+          const available = Math.max(0, Number(item.counter_stock) || 0)
+                          + Math.max(0, Number(item.store_stock) || 0);
+          if (qty > available + 1e-9) {
+            throw new Error(`Only ${available} in stock — cannot remove ${qty}`);
+          }
+        }
+
+        const moveStmt = db.prepare(`
+          INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, notes, created_by, reason)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+        `);
+        moveStmt.run([inventory_item_id, movement_type, qty, data.reference_type || null, notes || '', created_by, reason || null]);
+        moveStmt.free();
+
+        if (movement_type === 'in') {
+          const updateStmt = db.prepare(`
+            UPDATE inventory_items
+            SET current_stock = current_stock + ?,
+                store_stock = store_stock + ?,
+                updated_at = datetime('now','localtime')
+            WHERE id = ?
+          `);
+          updateStmt.run([qty, qty, inventory_item_id]);
+          updateStmt.free();
+
+          // Quick TP add carries an optional TP number — give it a minimal
+          // confirmed purchase record so it appears in Purchase History and
+          // the TP reference is on file. Stock was already posted above; the
+          // purchase row is a receipt record only, never re-posted.
+          if (data.tp_no && reason === 'manual_tp_in') {
+            try {
+              const it = db.prepare('SELECT name, unit FROM inventory_items WHERE id = ?');
+              it.bind([inventory_item_id]); it.step();
+              const itRow = it.getAsObject(); it.free();
+              const p = db.prepare(`
+                INSERT INTO purchases (supplier_id, invoice_number, tp_number, invoice_date, status, notes, created_by)
+                VALUES (NULL, '', ?, date('now','localtime'), 'confirmed', 'Quick stock add — Bar Stock', ?)
+              `);
+              p.run([String(data.tp_no).trim(), created_by]); p.free();
+              const lid = db.prepare('SELECT last_insert_rowid() AS id'); lid.step();
+              const pid = lid.getAsObject().id; lid.free();
+              const pi = db.prepare(`
+                INSERT INTO purchase_items (purchase_id, inventory_item_id, item_name, quantity, unit, rate, total_amount, tp_no)
+                VALUES (?, ?, ?, ?, ?, 0, 0, ?)
+              `);
+              pi.run([pid, inventory_item_id, itRow.name || '', qty, itRow.unit || 'bottles', String(data.tp_no).trim()]);
+              pi.free();
+            } catch (pe) { console.error('quick-add purchase record failed:', pe.message); }
+          }
+        } else if (movement_type === 'out') {
+          const itemStmt = db.prepare(
+            'SELECT counter_stock, store_stock FROM inventory_items WHERE id = ?'
+          );
+          itemStmt.bind([inventory_item_id]);
+          itemStmt.step();
+          const item = itemStmt.getAsObject();
+          itemStmt.free();
+
+          // Coverage was verified above — this split always sums to qty.
+          const fromCounter = Math.min(Math.max(0, Number(item.counter_stock) || 0), qty);
+          const fromStore = qty - fromCounter;
+
+          const updateStmt = db.prepare(`
+            UPDATE inventory_items
+            SET current_stock = current_stock - ?,
+                counter_stock = counter_stock - ?,
+                store_stock = store_stock - ?,
+                updated_at = datetime('now','localtime')
+            WHERE id = ?
+          `);
+          updateStmt.run([qty, fromCounter, fromStore, inventory_item_id]);
+          updateStmt.free();
+        } else if (movement_type === 'adjustment') {
+          // adjustment — set absolute values
+          // If store_stock and counter_stock are provided separately, use them
+          // Otherwise, set both store and counter to the quantity
+          const newStore = data.store_stock !== undefined ? data.store_stock : qty;
+          const newCounter = data.counter_stock !== undefined ? data.counter_stock : 0;
+          const newCurrent = newStore + newCounter;
+
+          const updateStmt = db.prepare(`
+            UPDATE inventory_items
+            SET current_stock = ?,
+                store_stock = ?,
+                counter_stock = ?,
+                updated_at = datetime('now','localtime')
+            WHERE id = ?
+          `);
+          updateStmt.run([newCurrent, newStore, newCounter, inventory_item_id]);
+          updateStmt.free();
+        }
+        seedOpeningPour(db, inventory_item_id, created_by);
+        db.run('COMMIT');
+        db._inTx = false;
+      } catch (txErr) {
+        try { db.run('ROLLBACK'); } catch (_) {}
+        db._inTx = false;
+        throw txErr;
+      }
       saveDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }

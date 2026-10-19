@@ -2,10 +2,12 @@
 // Shared sub-brand resolution — a "parent brand" row (is_parent_brand=1) is a
 // display-only shell. Any stock draw linked to it must pour from one of its
 // sub-brand SKUs: the first child (pour_priority, then id) whose counter_stock
-// covers the needed quantity. Never splits, NEVER goes negative — when no
-// child covers, the sale consumes nothing (returns null), exactly like an
-// unlinked menu item. Used by billing (bill-time) and the KOT/BOT pour hooks
-// (send-time) so both resolve to the same SKU.
+// covers the needed quantity. Never splits. When no child covers, the
+// highest-priority child still takes the draw and may go negative — identical
+// to direct-linked items (allowNegative). Returning null here made the sale
+// consume NOTHING: stock silently overstated vs the shelf while the bill
+// claimed inventory_item_id=NULL. Used by billing (bill-time) and the KOT/BOT
+// pour hooks (send-time) so both resolve to the same SKU.
 
 function resolvePegSource(db, inv, quantity, pegSizeMl, bottleSizeMl) {
   if (!inv || !Number(inv.is_parent_brand)) return inv ? inv.id : null;
@@ -20,16 +22,20 @@ function resolvePegSource(db, inv, quantity, pegSizeMl, bottleSizeMl) {
   );
   stmt.bind([inv.id]);
   let cover = null;
+  let first = null;
   while (stmt.step()) {
     const c = stmt.getAsObject();
+    if (!first) first = c;
     if (Number(c.counter_stock) >= needed) { cover = c; break; }
   }
   stmt.free();
-  if (!cover) {
-    console.warn(`Sub-brand resolve: no sub-brand of item ${inv.id} covers ${needed.toFixed(4)} — consuming nothing`);
-    return null;
+  if (cover) return cover.id;
+  if (first) {
+    console.warn(`Sub-brand resolve: no sub-brand of item ${inv.id} covers ${needed.toFixed(4)} — drawing ${first.id} negative`);
+    return first.id;
   }
-  return cover.id;
+  console.warn(`Sub-brand resolve: item ${inv.id} has no sub-brands — consuming nothing`);
+  return null;
 }
 
 module.exports = { resolvePegSource };

@@ -50,9 +50,11 @@ function SetupWizard({ onComplete, onSkip }) {
       const res = await window.api.auth.setup(form)
       if (!res.success) { toast.error(res.error || t('toast.error')); setLoading(false); return }
       
-      // Save PIN if provided
+      // Save PIN if provided — a failed write must not lie; the owner can
+      // still sign in with email+password and set it later from Users.
       if (form.pin && res.user) {
-        await window.api.auth.setPin({ userId: res.user.id, pin: form.pin })
+        const pr = await window.api.auth.setPin({ userId: res.user.id, pin: form.pin })
+        if (pr && pr.success === false) toast.warning(`PIN not saved: ${pr.error || 'failed'}`)
       }
       
       toast.success('Setup complete! Welcome to HotelBarDost.')

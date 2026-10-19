@@ -104,12 +104,21 @@ function registerCustomerHandlers() {
     try {
       const gs = hasGroupSchema(db);
       const groupId = gs ? normalizeGroupId(db, data?.group_id) : undefined;
+      // Preserve-on-omit: a partial caller must not blank fields it didn't
+      // send (e.g. a group-only update would otherwise wipe name/phone).
+      const keepStmt = db.prepare('SELECT * FROM customers WHERE id=?');
+      keepStmt.bind([id]);
+      const keep = keepStmt.step() ? keepStmt.getAsObject() : null;
+      keepStmt.free();
+      if (!keep || !keep.id) return { success: false, error: 'Customer not found' };
+      const pick = (k, fb) => data[k] !== undefined ? data[k] : keep[k] ?? fb;
       const sets = [
         'name=?', 'phone=?', 'address=?', 'permit_holder=?', 'permit_number=?', 'notes=?'
       ];
       const params = [
-        data.name || '', data.phone || '', data.address || '',
-        data.permit_holder ? 1 : 0, data.permit_number || null, data.notes || ''
+        pick('name', '') || '', pick('phone', '') || '', pick('address', '') || '',
+        data.permit_holder !== undefined ? (data.permit_holder ? 1 : 0) : (keep.permit_holder || 0),
+        pick('permit_number', null) || null, pick('notes', '') || ''
       ];
       // group_id only touched when explicitly provided — NULL unassigns,
       // a valid id assigns, and omitting the key leaves it unchanged.

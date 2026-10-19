@@ -168,7 +168,8 @@ function registerMenuHandlers() {
 
   ipcMain.handle('menu:addItem', (_, data) => {
     const db = getDb();
-    const { category_id, name, description, price, is_available, inventory_item_id, peg_size_ml, barcode, short_code } = data;
+    let { inventory_item_id } = data;
+    const { category_id, name, description, price, is_available, peg_size_ml, barcode, short_code } = data;
     try {
       // Validate foreign keys
       if (category_id) {
@@ -182,19 +183,44 @@ function registerMenuHandlers() {
         }
       }
 
+      const invById = id => {
+        const s = db.prepare(`SELECT id, mrp${invSubBrandCols(db)} FROM inventory_items WHERE id=?`);
+        s.bind([id]);
+        s.step();
+        const r = s.getAsObject();
+        s.free();
+        return r && r.id ? r : null;
+      };
+      const isPeg = peg_size_ml != null && peg_size_ml !== '' && Number(peg_size_ml) > 0;
       let invMrp = null;
       if (inventory_item_id) {
-        const invStmt = db.prepare(`SELECT id, mrp${invSubBrandCols(db)} FROM inventory_items WHERE id=?`);
-        invStmt.bind([inventory_item_id]);
-        invStmt.step();
-        const inv = invStmt.getAsObject();
-        invStmt.free();
-        invMrp = inv?.mrp;
-        if (!inv || !inv.id) {
+        let inv = invById(inventory_item_id);
+        if (!inv) {
           return { success: false, error: 'Invalid inventory item ID' };
         }
+        // Peg rows live on the parent-brand shell (design, schema v50): when
+        // a caller targets a sub-brand SKU, link the parent shell instead of
+        // rejecting — callers still pass the bottle they picked.
+        if (isPeg && inv.parent_item_id) {
+          const parent = invById(inv.parent_item_id);
+          if (parent) { inventory_item_id = parent.id; inv = parent; }
+        }
+        invMrp = inv?.mrp;
         const linkErr = menuLinkError(inv, peg_size_ml);
         if (linkErr) return { success: false, error: linkErr };
+        // Sub-brand sealed row — the brand sells as ONE row. When a sealed
+        // row with the same normalized name already exists in this category,
+        // reuse it instead of minting a parallel row that splits the display
+        // and drains a different sub SKU (RS1/RS2 → single 'RS' on default).
+        if (inv.parent_item_id) {
+          const want = normMenuName(name);
+          const rs = db.prepare(`SELECT id, name FROM menu_items WHERE (category_id = ? OR (category_id IS NULL AND ? IS NULL)) AND peg_size_ml IS NULL`);
+          rs.bind([category_id, category_id]);
+          let reuseId = null;
+          while (rs.step()) { const r = rs.getAsObject(); if (normMenuName(r.name) === want) { reuseId = r.id; break; } }
+          rs.free();
+          if (reuseId) return { success: true, id: reuseId, reused: true };
+        }
       }
 
       // Duplicate guards — kind-aware (see dupKindExists): same name+kind
@@ -236,19 +262,40 @@ function registerMenuHandlers() {
   ipcMain.handle('menu:updateItem', (_, id, data) => {
     const db = getDb();
     try {
-      if (data.inventory_item_id) {
-        const invStmt = db.prepare(`SELECT id${invSubBrandCols(db)} FROM inventory_items WHERE id=?`);
-        invStmt.bind([data.inventory_item_id]);
-        invStmt.step();
-        const inv = invStmt.getAsObject();
-        invStmt.free();
-        if (!inv || !inv.id) return { success: false, error: 'Invalid inventory item ID' };
-        const linkErr = menuLinkError(inv, data.peg_size_ml);
+      // Preserve-on-omit: fields the caller didn't send keep their stored
+      // value. Without this a partial caller (e.g. price-only, link-only)
+      // would write NULL/'' and silently unlink the row or blank the name.
+      const keepStmt = db.prepare('SELECT * FROM menu_items WHERE id=?');
+      keepStmt.bind([id]);
+      const keep = keepStmt.step() ? keepStmt.getAsObject() : null;
+      keepStmt.free();
+      if (!keep || !keep.id) return { success: false, error: 'Menu item not found' };
+
+      const pick = (k) => data[k] !== undefined ? data[k] : keep[k];
+      const isPeg = pick('peg_size_ml') != null && pick('peg_size_ml') !== '' && Number(pick('peg_size_ml')) > 0;
+      if (data.inventory_item_id !== undefined && data.inventory_item_id) {
+        const invById = x => {
+          const s = db.prepare(`SELECT id${invSubBrandCols(db)} FROM inventory_items WHERE id=?`);
+          s.bind([x]);
+          s.step();
+          const r = s.getAsObject();
+          s.free();
+          return r && r.id ? r : null;
+        };
+        let inv = invById(data.inventory_item_id);
+        if (!inv) return { success: false, error: 'Invalid inventory item ID' };
+        // Peg→sub-brand links are legacy/invalid data: relink to the parent
+        // shell rather than blocking every edit (name/price/ml) on the row.
+        if (isPeg && inv.parent_item_id) {
+          const parent = invById(inv.parent_item_id);
+          if (parent) { data.inventory_item_id = parent.id; inv = parent; }
+        }
+        const linkErr = menuLinkError(inv, pick('peg_size_ml'));
         if (linkErr) return { success: false, error: linkErr };
       }
       // Same kind-aware guards as addItem — self excluded so an edit that
       // keeps its own name/code doesn't trip them.
-      const dup = dupKindExists(db, { name: data.name, category_id: data.category_id, peg_size_ml: data.peg_size_ml, inventory_item_id: data.inventory_item_id, excludeId: Number(id) });
+      const dup = dupKindExists(db, { name: pick('name'), category_id: pick('category_id'), peg_size_ml: pick('peg_size_ml'), inventory_item_id: pick('inventory_item_id'), excludeId: Number(id) });
       if (dup) return { success: false, error: `"${dup.name}" already exists in this category` };
       const codeDup = (col, val) => {
         if (!val || !String(val).trim()) return false;
@@ -258,13 +305,18 @@ function registerMenuHandlers() {
         s.free();
         return hit;
       };
-      if (codeDup('short_code', data.short_code)) return { success: false, error: `Short code "${data.short_code}" is already used` };
-      if (codeDup('barcode', data.barcode)) return { success: false, error: `Barcode "${data.barcode}" is already used` };
+      if (codeDup('short_code', pick('short_code'))) return { success: false, error: `Short code "${pick('short_code')}" is already used` };
+      if (codeDup('barcode', pick('barcode'))) return { success: false, error: `Barcode "${pick('barcode')}" is already used` };
 
       const stmt = db.prepare(
         'UPDATE menu_items SET category_id=?, name=?, description=?, price=?, is_available=?, inventory_item_id=?, peg_size_ml=?, barcode=?, short_code=? WHERE id=?'
       );
-      stmt.run([data.category_id, data.name, data.description || '', data.price, data.is_available !== false ? 1 : 0, data.inventory_item_id || null, data.peg_size_ml || null, data.barcode || null, data.short_code || null, id]);
+      stmt.run([
+        pick('category_id'), pick('name'), pick('description') || '', pick('price'),
+        data.is_available !== undefined ? (data.is_available !== false ? 1 : 0) : keep.is_available,
+        pick('inventory_item_id') || null, pick('peg_size_ml') || null,
+        pick('barcode') || null, pick('short_code') || null, id
+      ]);
       stmt.free();
       saveDb();
       return { success: true };

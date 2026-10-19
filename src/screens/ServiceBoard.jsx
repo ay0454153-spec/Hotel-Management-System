@@ -154,7 +154,7 @@ export function ServiceBoard() {
   const [voidReason, setVoidReason] = useState('')
   const [voidBusy, setVoidBusy] = useState(false)
 
-  const today = new Date().toISOString().split('T')[0]
+  const today = format(new Date(), 'yyyy-MM-dd') // local date — toISOString is UTC
   // Sticky filters — restore last selection so a returning user sees the same view
   const saved = (() => { try { return JSON.parse(localStorage.getItem('sbHistoryFilters') || '{}') } catch { return {} } })()
   const [dateFrom, setDateFrom] = useState(saved.dateFrom || today)
@@ -177,7 +177,7 @@ export function ServiceBoard() {
   const applyQuickRange = (key) => {
     setQuickRange(key)
     const t = new Date()
-    const iso = (d) => d.toISOString().split('T')[0]
+    const iso = (d) => format(d, 'yyyy-MM-dd') // local date — toISOString is UTC
     if (key === 'today') { setDateFrom(iso(t)); setDateTo(iso(t)); setRangeOn(false) }
     else if (key === 'yesterday') { const y = new Date(t); y.setDate(y.getDate() - 1); setDateFrom(iso(y)); setDateTo(iso(y)); setRangeOn(false) }
     else if (key === '7d') { const s = new Date(t); s.setDate(s.getDate() - 6); setDateFrom(iso(s)); setDateTo(iso(t)); setRangeOn(true) }

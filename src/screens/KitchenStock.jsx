@@ -78,6 +78,18 @@ export function KitchenStock() {
 
   useEffect(() => { load({ showSpinner: true }) }, [load])
 
+  // KOT pours consume kitchen stock but only emit 'service-changed' — without
+  // this the counts stayed stale until manual refresh or remount. Debounced
+  // so a burst of kitchen advances lands one fetch.
+  const svcTimer = useRef(null)
+  useEffect(() => {
+    const off = window.api.service?.onChanged?.(() => {
+      clearTimeout(svcTimer.current)
+      svcTimer.current = setTimeout(() => load(), 400)
+    })
+    return () => { if (typeof off === 'function') off(); clearTimeout(svcTimer.current) }
+  }, [load])
+
   const handleSave = async () => {
     if (!form.name.trim()) { toast.error('Item name is required'); return }
     const data = { 

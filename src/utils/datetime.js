@@ -11,3 +11,10 @@ export function fmtDateTime(v, pattern = 'd MMM yyyy, h:mm a') {
     return '—'
   }
 }
+
+// Local 'YYYY-MM-DD' for date filters / "today". NEVER use
+// new Date().toISOString().split('T')[0] — that is UTC and shows the wrong
+// day before 05:30 IST.
+export function localDateStr(d = new Date()) {
+  return format(d instanceof Date ? d : new Date(d), 'yyyy-MM-dd')
+}

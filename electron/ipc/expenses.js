@@ -142,7 +142,7 @@ function registerExpensesHandlers() {
 
   ipcMain.handle('expenses:update', (_, id, data) => {
     const db = getDb();
-    const row = oneRow(db, 'SELECT id, status, expense_date FROM expenses WHERE id = ?', [id]);
+    const row = oneRow(db, 'SELECT id, status, expense_date, category_id, payee, supplier_id, bill_ref, notes FROM expenses WHERE id = ?', [id]);
     if (!row) return { success: false, error: 'Expense not found' };
     if (row.status === 'paid' || row.status === 'void') {
       return { success: false, error: 'Paid or voided expenses cannot be edited' };
@@ -168,16 +168,19 @@ function registerExpensesHandlers() {
           updated_at = datetime('now','localtime')
         WHERE id = ?
       `);
+      // Preserve-on-omit: a partial caller must not NULL/blank columns it
+      // didn't send (category, payee, supplier, bill_ref, notes).
+      const pick = (k) => data[k] !== undefined ? data[k] : row[k];
       stmt.run([
         data.expense_date || row.expense_date || localToday(),
-        data.category_id || null,
-        String(data.payee || '').trim(),
-        data.supplier_id || null,
+        pick('category_id') || null,
+        String(pick('payee') || '').trim(),
+        pick('supplier_id') || null,
         amount,
         data.payment_method,
         status,
-        String(data.bill_ref || '').trim(),
-        String(data.notes || '').trim(),
+        String(pick('bill_ref') || '').trim(),
+        String(pick('notes') || '').trim(),
         shiftId,
         id,
       ]);

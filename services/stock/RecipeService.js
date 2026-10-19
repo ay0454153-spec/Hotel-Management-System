@@ -223,6 +223,8 @@ class RecipeService extends BaseService {
   // plus peg_size_ml — as a one-ingredient equivalent. Cost / preparable math
   // mirrors recipeCost / preparableQuantity / theoreticalConsumption exactly.
   listAll() {
+    // is_parent_brand lands at schema v50 — absent on older/minimal schemas.
+    const hasParent = this._hasColumn('inventory_items', 'is_parent_brand');
     const items = this._all(
       `SELECT m.id, m.name, m.price, m.is_available, m.category_id, m.description,
               m.barcode, m.short_code, m.inventory_item_id, m.peg_size_ml,
@@ -231,7 +233,7 @@ class RecipeService extends BaseService {
               r.id AS recipe_id, r.yield_servings,
               li.name AS linked_item, li.bottle_size_ml, li.unit AS linked_unit,
               li.store_stock AS linked_store, li.counter_stock AS linked_counter,
-              li.current_stock AS linked_current, li.cost_per_unit AS linked_cost
+              li.current_stock AS linked_current, li.cost_per_unit AS linked_cost${hasParent ? ', li.is_parent_brand AS linked_shell' : ''}
        FROM menu_items m
        LEFT JOIN categories c ON c.id = m.category_id
        LEFT JOIN recipes r ON r.menu_item_id = m.id AND r.is_active = 1
@@ -319,7 +321,21 @@ class RecipeService extends BaseService {
         out.kind = 'bottle';
         const peg = Number(m.peg_size_ml) || 0;
         const bsz = Number(m.bottle_size_ml) || 0;
-        const availMl = Math.round((Number(m.linked_current) || 0) * bsz);
+        // v59 — peg rows link to the brand shell; stock lives on sub-brand
+        // children (pours draw counter stock in pour-priority order).
+        let linkedUnits = Number(m.linked_current) || 0;
+        let linkedCost = Number(m.linked_cost) || 0;
+        if (hasParent && Number(m.linked_shell)) {
+          const agg = this._one(
+            `SELECT (SELECT COALESCE(SUM(counter_stock),0) FROM inventory_items WHERE parent_item_id = ?) AS s,
+                    (SELECT cost_per_unit FROM inventory_items WHERE parent_item_id = ?
+                     ORDER BY COALESCE(pour_priority,999999), id LIMIT 1) AS c`,
+            [m.inventory_item_id, m.inventory_item_id]
+          );
+          linkedUnits = Number(agg?.s) || 0;
+          linkedCost = Number(agg?.c) || 0;
+        }
+        const availMl = Math.round(linkedUnits * bsz);
         out.ingredients = [{
           inventory_item_id: m.inventory_item_id,
           name: `${m.linked_item}${bsz ? ` (${bsz}ml)` : ''}`,
@@ -329,7 +345,7 @@ class RecipeService extends BaseService {
         }];
         out.ingredient_count = 1;
         out.preparable = peg > 0 ? Math.max(0, Math.floor(availMl / peg)) : null;
-        const cb = Number(m.linked_cost) || 0;
+        const cb = linkedCost;
         if (peg > 0 && bsz > 0 && cb > 0) out.cost = Number((peg * cb / bsz).toFixed(2));
         else out.cost_incomplete = true;
       }

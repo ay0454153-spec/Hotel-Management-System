@@ -129,13 +129,26 @@ const cleanName = (s) =>
 export const brandKey = (item) =>
   cleanName(item.bottle_name || item.name).toLowerCase().replace(/\s+/g, '')
 
+// Peg-popup grouping — one brand across differently-spelled SKUs.
+// Strips generic family words from the brand portion so '8 Pm Whisky 180ml'
+// and '8PM' fold together, but prefixes the family itself so 'McDowell No1
+// Whisky' and 'McDowell No1 Rum' remain separate popups.
+const STRIP_FAMILY_WORDS = /\s*\b(whisky|whiskey|scotch|bourbon|rum|vodka|gin|brandy|beer|wine|lager|ale|tequila|liquor)\b/gi
+export const pegBrandKey = (item) => {
+  const src = item.bottle_name || item.name
+  const fam = String(item.liquor_family || normalizeLiquorFamily(src)).toLowerCase()
+  const cleaned = cleanName(src).replace(STRIP_FAMILY_WORDS, ' ').replace(/\s+/g, ' ').trim()
+  const base = (cleaned || cleanName(src)).toLowerCase().replace(/\s+/g, '')
+  return `${fam}|${base}`
+}
+
 // items → [{ key, label, items, bottles, minPrice, sizeCount }]
 // bottles[] groups pours by source bottle (inventory_item_id) sorted by
 // size — the popup renders one section per bottle with that bottle's stock.
 export const groupByBrand = (items) => {
   const map = new Map()
   items.forEach(item => {
-    const key = brandKey(item) || `item-${item.id}`
+    const key = pegBrandKey(item) || `item-${item.id}`
     let g = map.get(key)
     if (!g) { g = { key, items: [], bottles: new Map() }; map.set(key, g) }
     g.items.push(item)
@@ -286,18 +299,18 @@ export const TABLE_STATUS_TEXT = {
 }
 
 
-// Search-result ladder: rows sharing a brandKey (size/suffix stripped) stay
+// Search-result ladder: rows sharing a pegBrandKey stay
 // adjacent and order small->large by pour/bottle size - pegs read
 // 30 -> 60 -> 90, then 180 ml / bottles last. Groups keep filtered order.
 export const mlLadderSort = (items) => {
   const groupIdx = new Map()
   items.forEach((item, n) => {
-    const k = brandKey(item)
+    const k = pegBrandKey(item)
     if (!groupIdx.has(k)) groupIdx.set(k, n)
   })
   const mlOf = (i) => Number(i.peg_size_ml) || Number(i.bottle_size_ml) || Number.MAX_SAFE_INTEGER
   return items.slice().sort((a, b) => {
-    const ka = brandKey(a), kb = brandKey(b)
+    const ka = pegBrandKey(a), kb = pegBrandKey(b)
     if (ka !== kb) return groupIdx.get(ka) - groupIdx.get(kb)
     return mlOf(a) - mlOf(b)
   })
@@ -317,7 +330,7 @@ export const brandRowsSort = (rows, { name = r => r.item_name, ml = r => mlFromN
   const groups = new Map()
   const order = []
   rows.forEach(r => {
-    const k = brandKey({ name: name(r) }) || `row-${order.length}`
+    const k = pegBrandKey({ name: name(r) }) || `row-${order.length}`
     if (!groups.has(k)) { groups.set(k, []); order.push(k) }
     groups.get(k).push(r)
   })

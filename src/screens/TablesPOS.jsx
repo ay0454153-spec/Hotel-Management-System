@@ -987,7 +987,11 @@ export function TablesPOS() {
         return
       }
 
-      await window.api.orders.replaceItems(currentOrderId, items)
+      const riRes = await window.api.orders.replaceItems(currentOrderId, items)
+      if (riRes && riRes.success === false) {
+        console.error('Order sync failed:', riRes.error)
+        toast.error(`Order sync failed: ${riRes.error}`)
+      }
     }, 150)
 
     return () => clearTimeout(timer)
@@ -1740,9 +1744,13 @@ export function TablesPOS() {
         toast.error(res.error)
         return
       }
-
-      // Hold the order
-      await window.api.orders.hold(res.orderId)
+      // Hold the order — only clear the cart once the server confirms the
+      // parked state; a failed hold would otherwise orphan a live order.
+      const holdRes = await window.api.orders.hold(res.orderId)
+      if (holdRes && holdRes.success === false) {
+        toast.error(holdRes.error || 'Could not hold order — it is still open on the table')
+        return
+      }
 
       // Clear cart
       setLocalCart([])
@@ -2513,7 +2521,7 @@ export function TablesPOS() {
 
           {/* Refresh button */}
           <button
-            onClick={() => { loadTables(); loadTodayStats() }}
+            onClick={() => { loadTables(); loadTodayStats(); loadQuickOrders() }}
             style={{
               display: 'flex', alignItems: 'center',
               gap: '4px', padding: '6px 10px',

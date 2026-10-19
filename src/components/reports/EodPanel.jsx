@@ -79,7 +79,8 @@ export function EodPanel({ onBack }) {
       let cats = await window.api.expenses.getCategories()
       let cat = (cats || []).find(c => String(c.name).toLowerCase() === coCategory.toLowerCase())
       if (!cat) {
-        await window.api.expenses.addCategory(coCategory)
+        const ac = await window.api.expenses.addCategory(coCategory)
+        if (ac && ac.success === false) toast.warning(`Category not created: ${ac.error || 'failed'}`)
         cats = await window.api.expenses.getCategories()
         cat = (cats || []).find(c => String(c.name).toLowerCase() === coCategory.toLowerCase())
       }
@@ -144,8 +145,12 @@ export function EodPanel({ onBack }) {
     setBillBusy(o.id)
     try {
       // Held orders can't bill — the parked status guards billing. Wake it
-      // first, same pattern mergeGroup uses on a held host.
-      if (o.status === 'held') await window.api.orders.unhold(o.id)
+      // first, same pattern mergeGroup uses on a held host. If unhold fails,
+      // generateBill would hit that guard anyway — surface the real cause.
+      if (o.status === 'held') {
+        const u = await window.api.orders.unhold(o.id)
+        if (u && u.success === false) { toast.error(u.error || 'Could not resume held order'); return }
+      }
       const order = await window.api.orders.getById(o.id)
       const items = (order?.items || []).map(i => ({
         menu_item_id: i.menu_item_id,

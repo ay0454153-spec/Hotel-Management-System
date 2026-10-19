@@ -1,6 +1,6 @@
 // electron/ipc/kot.js
 const { ipcMain } = require('electron');
-const { getDb, saveDb } = require('../../database/db');
+const { getDb, saveDb, flushDbNow } = require('../../database/db');
 const { printTicket, resolveTableLabel } = require('../utils/ticketPrint');
 const { liveTableLabelSql } = require('../utils/tableLabel');
 const { visCond, hasLedger, hasColumn } = require('../utils/ledger');
@@ -85,7 +85,7 @@ function registerKotHandlers() {
         consumeForTicket(db, { orderId: order_id, items, altLedger: orderLedger === 1 });
       }
 
-      saveDb();
+      flushDbNow(); // ticket+pour is a stock commit — must reach disk now, not on the debounce
       emitChanged('service-changed'); // history + live boards refresh now, not on the next poll
 
       // Route the ticket to the kitchen printer when enabled. Print failure
@@ -184,7 +184,8 @@ function registerKotHandlers() {
     try {
       const rf = (range && typeof range === 'object') ? range : {};
       const single = (typeof range === 'string' && range) ? range : null;
-      const from = rf.from || single || new Date().toISOString().split('T')[0];
+      // Local date — toISOString() is UTC, wrong 00:00–05:30 IST.
+      const from = rf.from || single || new Date().toLocaleDateString('en-CA');
       const to = rf.to || single || from;
 
       const conditions = ['date(k.created_at) BETWEEN date(?) AND date(?)'];

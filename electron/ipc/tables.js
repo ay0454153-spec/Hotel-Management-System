@@ -1,6 +1,6 @@
 // electron/ipc/tables.js
 const { ipcMain } = require('electron');
-const { getDb, saveDb } = require('../../database/db');
+const { getDb, saveDb, flushDbNow } = require('../../database/db');
 const { visClause, hasLedger, hasColumn } = require('../utils/ledger');
 const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin } = require('../utils/pinGuard');
 const { emitChanged } = require('../utils/events');
@@ -163,6 +163,7 @@ function registerTablesHandlers() {
       const id = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       stmt.free();
       saveDb();
+      emitChanged('tables-changed');
       return { success: true, id };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -176,14 +177,16 @@ function registerTablesHandlers() {
       stmt.run([data.table_number, data.capacity, data.floor_name, id]);
       stmt.free();
       saveDb();
+      emitChanged('tables-changed');
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
   ipcMain.handle('tables:delete', (_, id) => {
     const db = getDb();
-    // Check no active orders
-    const activeStmt = db.prepare("SELECT id FROM orders WHERE table_id=? AND status IN ('open','held')");
+    // Check no active orders — 'billed' included: a bill generated but not
+    // yet paid is still outstanding money sitting on this table.
+    const activeStmt = db.prepare("SELECT id FROM orders WHERE table_id=? AND status IN ('open','held','billed')");
     activeStmt.bind([id]);
     let active = null;
     if (activeStmt.step()) {
@@ -196,6 +199,7 @@ function registerTablesHandlers() {
       stmt.run([id]);
       stmt.free();
       saveDb();
+      emitChanged('tables-changed');
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -296,40 +300,54 @@ function registerTablesHandlers() {
         st.free();
       } catch (_) { /* opened_shift_id absent pre-v52 */ }
 
-      // Void the live bills — each cancelBill reverses stock OUT, cancels its
-      // order, recomputes the table, and (forceVoid) refunds payments in-tx.
+      // Atomic reset — bill voids, order cancels, table status and merge
+      // dissolve commit together. A mid-reset failure must never leave a
+      // half-voided table. cancelBill/releaseOrderPours nest via db._inTx.
       const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
       const billingTx = new BillingTransactionService(db);
       let voidedBills = 0;
-      for (const { billId, paid } of billRows) {
-        billingTx.cancelBill(billId, paid
-          ? { forceVoid: true, voidedBy: owner.id, voidReason: 'table force reset' }
-          : {});
-        voidedBills += 1;
+      db.run('BEGIN');
+      db._inTx = true;
+      try {
+        // Void the live bills — each cancelBill reverses stock OUT, cancels its
+        // order, recomputes the table, and (forceVoid) refunds payments in-tx.
+        for (const { billId, paid } of billRows) {
+          billingTx.cancelBill(billId, paid
+            ? { forceVoid: true, voidedBy: owner.id, voidReason: 'table force reset' }
+            : {});
+          voidedBills += 1;
+        }
+
+        // Stranded billed orders (bill already voided long ago) still block the
+        // tile — cancel them alongside open/held, releasing send-time pours so a
+        // reset never reads as consumption-without-sale.
+        const { releaseOrderPours } = require('../utils/pourConsume');
+        for (const orderId of [...activeOrders, ...billedOrders]) {
+          releaseOrderPours(db, orderId);
+          const cancelStmt = db.prepare("UPDATE orders SET status='cancelled', updated_at=datetime('now','localtime') WHERE id=? AND status != 'cancelled'");
+          cancelStmt.run([orderId]);
+          cancelStmt.free();
+        }
+
+        // Reset table status to available
+        const tableStmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
+        tableStmt.run(['available', id]);
+        tableStmt.free();
+
+        // Dissolve any merge group this table belongs to (as host or member).
+        const rel = db.prepare("UPDATE tables SET merged_into=NULL, status='available' WHERE merged_into=? OR id=?");
+        rel.run([id, id]);
+        rel.free();
+
+        db.run('COMMIT');
+        db._inTx = false;
+      } catch (txErr) {
+        try { db.run('ROLLBACK'); } catch (_) {}
+        db._inTx = false;
+        throw txErr;
       }
 
-      // Stranded billed orders (bill already voided long ago) still block the
-      // tile — cancel them alongside open/held, releasing send-time pours so a
-      // reset never reads as consumption-without-sale.
-      const { releaseOrderPours } = require('../utils/pourConsume');
-      for (const orderId of [...activeOrders, ...billedOrders]) {
-        releaseOrderPours(db, orderId);
-        const cancelStmt = db.prepare("UPDATE orders SET status='cancelled', updated_at=datetime('now','localtime') WHERE id=? AND status != 'cancelled'");
-        cancelStmt.run([orderId]);
-        cancelStmt.free();
-      }
-
-      // Reset table status to available
-      const tableStmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
-      tableStmt.run(['available', id]);
-      tableStmt.free();
-
-      // Dissolve any merge group this table belongs to (as host or member).
-      const rel = db.prepare("UPDATE tables SET merged_into=NULL, status='available' WHERE merged_into=? OR id=?");
-      rel.run([id, id]);
-      rel.free();
-
-      saveDb();
+      flushDbNow(); // bill voids + pour releases are stock/money commits — disk now
       emitChanged('tables-changed');
       return { success: true, cancelledOrders: activeOrders.length + billedOrders.length, voidedBills, carried };
     } catch (e) { return { success: false, error: e.message }; }
@@ -428,6 +446,7 @@ function registerTablesHandlers() {
       stmt.free();
       const changed = db.exec('SELECT changes() as n')[0].values[0][0];
       saveDb();
+      emitChanged('tables-changed');
       return { success: true, updated: changed };
     } catch (e) { return { success: false, error: e.message }; }
   });

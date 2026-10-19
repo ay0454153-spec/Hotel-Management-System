@@ -39,14 +39,24 @@ function registerUsersHandlers() {
   ipcMain.handle('users:update', async (_, id, data) => {
     const db = getDb();
     try {
+      // Preserve-on-omit: a caller sending only { password } or only { role }
+      // must not NULL the other columns.
+      const keepStmt = db.prepare('SELECT name, email, role FROM users WHERE id=?');
+      keepStmt.bind([id]);
+      const keep = keepStmt.step() ? keepStmt.getAsObject() : null;
+      keepStmt.free();
+      if (!keep || !keep.name) return { success: false, error: 'User not found' };
+      const name = data.name !== undefined ? data.name : keep.name;
+      const email = data.email !== undefined ? data.email : keep.email;
+      const role = data.role !== undefined ? data.role : keep.role;
       if (data.password) {
         const hash = bcrypt.hashSync(data.password, 10);
         const stmt = db.prepare('UPDATE users SET name=?, email=?, password_hash=?, role=? WHERE id=?');
-        stmt.run([data.name, data.email, hash, data.role, id]);
+        stmt.run([name, email, hash, role, id]);
         stmt.free();
       } else {
         const stmt = db.prepare('UPDATE users SET name=?, email=?, role=? WHERE id=?');
-        stmt.run([data.name, data.email, data.role, id]);
+        stmt.run([name, email, role, id]);
         stmt.free();
       }
       saveDb();

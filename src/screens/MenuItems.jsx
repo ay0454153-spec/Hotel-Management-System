@@ -2,7 +2,8 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { UtensilsCrossed, Plus, Edit2, Trash2, ToggleLeft, ToggleRight, RefreshCw, Search, Zap } from 'lucide-react'
 import { BrandComposer } from '../components/menu/BrandComposer'
 import { QuickEditMenu } from '../components/menu/QuickEditMenu'
-import { brandKey } from '../components/pos/posUtils'
+import { BrandPegsModal } from '../components/menu/BrandPegsModal'
+import { pegBrandKey } from '../components/pos/posUtils'
 import { TopBar } from '../components/TopBar'
 import { Button, IconButton } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -106,6 +107,8 @@ export function MenuItems() {
   const [pricingSaving, setPricingSaving] = useState(false)
   // Brand composer — bulk peg/sealed rows per brand from stock bottles.
   const [showComposer, setShowComposer] = useState(false)
+  // Brand peg sheet — all ml versions of a brand + the live pour chain.
+  const [pegBrand, setPegBrand] = useState(null) // { key, label }
 
   const openPricing = async () => {
     const list = await window.api.menu.getUnpriced()
@@ -247,13 +250,29 @@ export function MenuItems() {
     (!search || i.name.toLowerCase().includes(search.toLowerCase()) || (i.short_code || '').toLowerCase().includes(search.toLowerCase()))
   )
 
+  // Peg/ml rows of a brand — one popup surface for pricing + availability
+  // and which sub-brand bottle each pour actually drains.
+  const openPegBrand = (key) => {
+    const rows = items.filter(i => i.peg_size_ml && (pegBrandKey(i) || `item-${i.id}`) === key)
+    const label = String(rows.find(i => i.bottle_display_name)?.bottle_display_name
+      || rows.find(i => i.bottle_name)?.bottle_name
+      || rows[0]?.name || key)
+      .replace(/\(?\d+(?:\.\d+)?\s*ml\)?/gi, '').replace(/\s+/g, ' ').trim() || key
+    setPegBrand({ key, label })
+  }
+  const pegBrandRows = useMemo(() =>
+    pegBrand
+      ? items.filter(i => i.peg_size_ml && (pegBrandKey(i) || `item-${i.id}`) === pegBrand.key)
+            .sort((a, b) => (a.peg_size_ml ?? 0) - (b.peg_size_ml ?? 0))
+      : [], [items, pegBrand])
+
   // Flat row list for the table. Bar view (no search) → brand-header
   // marker rows interleaved; pegs sort ascending, sealed bottles last.
   const displayRows = useMemo(() => {
     if (typeFilter !== 'bar' || search.trim()) return filtered.map(i => ({ item: i }))
     const map = new Map()
     for (const i of filtered) {
-      const k = brandKey(i) || `item-${i.id}`
+      const k = pegBrandKey(i) || `item-${i.id}`
       if (!map.has(k)) map.set(k, [])
       map.get(k).push(i)
     }
@@ -284,7 +303,7 @@ export function MenuItems() {
     navItems.forEach((it, i) => m.set(it.id, i))
     return m
   }, [navItems])
-  const modalOpen = showAdd || editItem || deleteTarget || showCatModal || editCat || quickEdit
+  const modalOpen = showAdd || editItem || deleteTarget || showCatModal || editCat || quickEdit || pegBrand || showComposer || showPricing || recipeItem
   const navKey = (e) => {
     if (modalOpen) return
     if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, navItems.length - 1)) }
@@ -375,7 +394,9 @@ export function MenuItems() {
     const r = await window.api.menu.toggleAvailable(item.id)
     if (!r.success) { toast.error(r.error); return }
     toast.success(item.is_available ? t('menu.markedUnavailable') : t('menu.markedAvailable'))
-    load()
+    // Broadcast — this screen's own listener reloads it; POS & Bar Stock
+    // listeners pick the flip up too.
+    window.dispatchEvent(new Event('menu-changed'))
   }
 
   // Inline price edit — click a price in the table to edit it in place
@@ -622,6 +643,13 @@ export function MenuItems() {
                           <td colSpan={7} className="px-5 py-2 text-[11px] font-extrabold text-violet-800 uppercase tracking-wide">
                             {row.label}
                             <span className="ml-2 font-semibold text-violet-400 normal-case">{row.count} item{row.count !== 1 ? 's' : ''}</span>
+                            {items.some(i => i.peg_size_ml && (pegBrandKey(i) || `item-${i.id}`) === row.key) && (
+                              <button
+                                onClick={() => openPegBrand(row.key)}
+                                title="Peg/ml versions — price + which bottle it pours from"
+                                className="ml-2 px-1.5 py-0.5 rounded-md bg-violet-100 text-violet-700 hover:bg-violet-200 border border-violet-200 text-[9px] normal-case transition-colors"
+                              >peg/ml</button>
+                            )}
                           </td>
                         </tr>
                       )
@@ -633,7 +661,11 @@ export function MenuItems() {
                       <td className="px-5 py-3.5">
                         <div className="flex items-center gap-2">
                           <span className="text-base">{item.category_icon || '🍽️'}</span>
-                          <span className="text-sm font-semibold text-gray-900">{item.name}</span>
+                          <span
+                            className={`text-sm font-semibold ${item.peg_size_ml ? 'text-gray-900 cursor-pointer hover:text-violet-700 hover:underline decoration-violet-300 underline-offset-2' : 'text-gray-900'}`}
+                            title={item.peg_size_ml ? 'All peg/ml versions of this brand — prices, availability & where they pour from' : undefined}
+                            onClick={item.peg_size_ml ? () => openPegBrand(pegBrandKey(item) || `item-${item.id}`) : undefined}
+                          >{item.name}</span>
                           {isBarItem(item)
                             ? <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">BAR</span>
                             : <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">KITCHEN</span>}
@@ -644,6 +676,11 @@ export function MenuItems() {
                             </span>
                           )}
                         </div>
+                        {item.inventory_item_id && item.bottle_name && item.bottle_name !== item.name ? (
+                          <div className="text-[9px] font-semibold text-gray-400 mt-0.5 truncate max-w-xs" title="Linked stock item (excise name) — the bottle this row actually drains">
+                            Stock: <span className="text-gray-500">{item.bottle_name}</span>
+                          </div>
+                        ) : null}
                       </td>
                       <td className="px-5 py-3.5">
                         <span className="text-xs font-medium text-gray-600 bg-gray-100 px-2 py-1 rounded-lg">
@@ -677,7 +714,13 @@ export function MenuItems() {
                       </td>
                       <td className="px-5 py-3.5">
                         <span className="text-xs font-semibold text-gray-500">
-                          {item.peg_size_ml ? `${item.peg_size_ml}ml` : '—'}
+                          {item.peg_size_ml
+                            ? <button
+                                onClick={() => openPegBrand(pegBrandKey(item) || `item-${item.id}`)}
+                                title="Brand peg/ml versions + pour chain"
+                                className="px-1.5 py-0.5 rounded-md bg-violet-50 text-violet-700 hover:bg-violet-100 border border-violet-200 transition-colors font-bold"
+                              >{item.peg_size_ml}ml</button>
+                            : '—'}
                         </span>
                       </td>
                       <td className="px-5 py-3.5">
@@ -710,6 +753,19 @@ export function MenuItems() {
           </div>
         </div>
       </div>
+
+      {pegBrand && (
+        <BrandPegsModal
+          label={pegBrand.label}
+          rows={pegBrandRows}
+          inventoryItems={inventoryItems}
+          onClose={() => setPegBrand(null)}
+          onToggle={handleToggle}
+          // Menu-changed, not load(): reloads this screen via its own
+          // listener AND broadcasts add-peg/relink/price edits to POS.
+          onSaved={() => window.dispatchEvent(new Event('menu-changed'))}
+        />
+      )}
 
       {quickEdit && (
         <QuickEditMenu

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { ChefHat, RefreshCw, Clock, UtensilsCrossed, Armchair, User } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
@@ -7,22 +7,34 @@ import { PaymentBadge } from '../components/shared/PaymentBadge'
 import { FilterChips } from '../components/shared/FilterChips'
 import { useToast } from '../components/Toast'
 import { useT } from '../hooks/useT'
-import { fmtDateTime } from '../utils/datetime'
+import { fmtDateTime, localDateStr } from '../utils/datetime'
+
+const TICKET_STYLE = {
+  new: 'bg-red-100 text-red-700 border-red-200',
+  preparing: 'bg-amber-100 text-amber-700 border-amber-200',
+  ready: 'bg-emerald-100 text-emerald-700 border-emerald-200',
+  delivered: 'bg-gray-100 text-gray-500 border-gray-200',
+  served: 'bg-gray-100 text-gray-500 border-gray-200',
+}
 
 export function KitchenOrders() {
   const toast = useToast()
   const t = useT()
   const [bills, setBills] = useState([])
+  const [tickets, setTickets] = useState([])
   const [loading, setLoading] = useState(true)
-  const [selectedDate, setSelectedDate] = useState(
-    new Date().toISOString().split('T')[0]
-  )
+  const [selectedDate, setSelectedDate] = useState(localDateStr())
   const [payFilter, setPayFilter] = useState('all')
 
   const load = useCallback(async () => {
     try {
-      const data = await window.api.billing.getKitchenHistory(selectedDate)
-      setBills(data)
+      const range = { from: selectedDate, to: selectedDate }
+      const [data, tks] = await Promise.all([
+        window.api.billing.getKitchenHistory(selectedDate),
+        window.api.kot.getHistory(range),
+      ])
+      setBills(data || [])
+      setTickets(tks || [])
     } catch (e) {
       console.error(e)
       toast.error('Failed to load kitchen history')
@@ -34,6 +46,28 @@ export function KitchenOrders() {
     load()
   }, [load])
 
+  // Any ticket/bill write emits service-changed — reload instantly rather
+  // than waiting for a manual refresh or remount. Debounced like ServiceBoard.
+  const svcTimer = useRef(null)
+  useEffect(() => {
+    const off = window.api.service?.onChanged?.(() => {
+      clearTimeout(svcTimer.current)
+      svcTimer.current = setTimeout(load, 400)
+    })
+    return () => { if (typeof off === 'function') off(); clearTimeout(svcTimer.current) }
+  }, [load])
+
+  // Bill-shaped rows for kitchen tickets — a sent-but-never-billed order is
+  // otherwise invisible here (ServiceBoard history does the same merge).
+  const ticketRow = (tk) => ({
+    ...tk,
+    id: `kot-${tk.id}`,
+    isTicket: true,
+    bill_number: tk.ticket_number || `KOT-${String(tk.id).padStart(4, '0')}`,
+    paid_at: tk.created_at,
+    grand_total: null,
+  })
+
   const filteredBills = bills.filter(bill => {
     const isKhata = bill.khata_status === 'pending' ||
                     bill.khata_status === 'collected'
@@ -44,8 +78,16 @@ export function KitchenOrders() {
     return bill.payment_method === payFilter && !isKhata
   })
 
-  const totalBills = filteredBills.length
-  const totalAmount = filteredBills.reduce((sum, b) => sum + (b.grand_total || 0), 0)
+  // Tender chips hide tickets — they carry no payment method yet.
+  const rows = payFilter === 'all'
+    ? [...filteredBills, ...tickets.map(ticketRow)]
+        .sort((a, b) => String(b.paid_at || '').localeCompare(String(a.paid_at || '')))
+    : filteredBills
+
+  // Voided bills stay listed (dimmed) but are dead money — keep them out of
+  // the count and total so this matches EOD, which excludes them too.
+  const liveBills = filteredBills.filter(b => !Number(b.is_voided))
+  const totalAmount = liveBills.reduce((sum, b) => sum + Number(b.grand_total || 0), 0)
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -62,7 +104,7 @@ export function KitchenOrders() {
           <input
             type="date"
             value={selectedDate}
-            max={new Date().toISOString().split('T')[0]}
+            max={localDateStr()}
             onChange={e => setSelectedDate(e.target.value)}
             className="px-2 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:border-amber-400"
           />
@@ -78,21 +120,20 @@ export function KitchenOrders() {
       {/* Summary bar */}
       <div className="flex items-center justify-between px-4 py-2.5 bg-gray-50 border-b border-gray-200">
         <div className="text-[13px] font-bold text-gray-700">
-          {filteredBills.length} bills
+          {liveBills.length} bills
+          {payFilter === 'all' && tickets.length > 0 ? ` · ${tickets.length} tickets` : ''}
           {payFilter !== 'all'
             ? ` (${payFilter.toUpperCase()})` : ''}
         </div>
         <div className="text-base font-extrabold text-gray-900 tabular-nums">
-          ₹{filteredBills.reduce(
-            (sum, b) => sum + Number(b.grand_total), 0
-          ).toFixed(2)}
+          ₹{totalAmount.toFixed(2)}
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-6">
         {loading ? (
           <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
-        ) : filteredBills.length === 0 ? (
+        ) : rows.length === 0 ? (
           <EmptyState 
             icon={ChefHat} 
             title="No kitchen orders found" 
@@ -100,12 +141,53 @@ export function KitchenOrders() {
           />
         ) : (
           <div className="space-y-4">
-            {filteredBills.map(bill => (
-              <div key={bill.id} className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm hover:shadow-md transition-shadow">
+            {rows.map(bill => bill.isTicket ? (
+              <div key={bill.id} className="bg-white border border-dashed border-gray-300 rounded-xl p-5 shadow-sm">
                 <div className="flex items-start justify-between mb-2">
                   <div>
                     <div className="text-[15px] font-extrabold text-gray-900 tracking-tight">
                       {bill.bill_number}
+                      <span className="ml-2 bg-sky-100 text-sky-700 text-[9px] font-extrabold px-1.5 py-0.5 rounded">TICKET</span>
+                    </div>
+                    <div className="text-xs text-gray-500 mt-0.5 flex items-center gap-1.5">
+                      <Armchair className="w-3.5 h-3.5 text-gray-400" />
+                      <span>{bill.table_number}</span>
+                      <span>·</span>
+                      <span>{bill.floor_name}</span>
+                    </div>
+                  </div>
+                  <span className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${TICKET_STYLE[bill.status] || TICKET_STYLE.new}`}>
+                    {bill.status}
+                  </span>
+                </div>
+                <div className="border-t border-gray-100 pt-3">
+                  <div className="text-xs font-semibold text-gray-700 mb-2">Items:</div>
+                  <div className="space-y-1">
+                    {bill.items?.map((item, i) => (
+                      <div key={i} className="flex items-center justify-between py-0.5 text-[13px] text-gray-700">
+                        <span className="flex items-center gap-1.5">
+                          <UtensilsCrossed className="w-3.5 h-3.5 text-gray-400" />
+                          {item.item_name}
+                        </span>
+                        <span className="font-bold text-gray-500 text-xs">×{item.quantity}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 text-xs text-gray-500 mt-3">
+                  <Clock className="w-3 h-3" />
+                  <span className="font-semibold text-gray-600">{fmtDateTime(bill.paid_at)}</span>
+                </div>
+              </div>
+            ) : (
+              <div key={bill.id} className={`bg-white border border-gray-200 rounded-xl p-5 shadow-sm hover:shadow-md transition-shadow ${Number(bill.is_voided) ? 'opacity-60' : ''}`}>
+                <div className="flex items-start justify-between mb-2">
+                  <div>
+                    <div className="text-[15px] font-extrabold text-gray-900 tracking-tight">
+                      {bill.bill_number}
+                      {Number(bill.is_voided) ? (
+                        <span className="ml-2 bg-rose-100 text-rose-700 text-[9px] font-extrabold px-1.5 py-0.5 rounded">VOIDED</span>
+                      ) : null}
                     </div>
                     <div className="text-xs text-gray-500 mt-0.5 flex items-center gap-1.5">
                       <Armchair className="w-3.5 h-3.5 text-gray-400" />
@@ -148,6 +230,9 @@ export function KitchenOrders() {
                       </div>
                     ))}
                   </div>
+                  {bill.has_other ? (
+                    <div className="text-[11px] text-gray-400 mt-2">+ bar items on this bill — see Bar History for the full breakdown</div>
+                  ) : null}
                 </div>
                 <div className="flex items-center gap-1 text-xs text-gray-500 mt-3">
                   <Clock className="w-3 h-3" />
