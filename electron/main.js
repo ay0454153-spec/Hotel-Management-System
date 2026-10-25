@@ -61,7 +61,14 @@ app.commandLine.appendSwitch('in-process-gpu')
 // Now load everything else
 const { ipcMain, BrowserWindow, Menu } = require('electron')
 log('MAIN: electron modules required')
-const { initDb, closeDb, getDbPath, discoverBackups, restoreFromBackup, resetDatabase } = require('../database/db');
+const { getConfig } = require('./lan/config');
+const handlerMap = require('./lan/handlerMap');
+const { startLanServer, stopLanServer, registerLanHandlers } = require('./lan/server');
+const { startBeacon, startListener, getActiveHosts } = require('./lan/beacon');
+// Capture every ipcMain.handle registration into a map the LAN server
+// dispatches on — MUST run before any registerXxxHandlers() call.
+handlerMap.install(ipcMain);
+const { initDb, closeDb, getDb, saveDb, getDbPath, discoverBackups, restoreFromBackup, resetDatabase } = require('../database/db');
 log('MAIN: db module required')
 const { registerLicenseHandlers } = require('./ipc/license');
 const { registerAuthHandlers } = require('./ipc/auth');
@@ -96,6 +103,12 @@ const isDev = !app.isPackaged;
 let mainWindow;
 let windowMinimizedAt = null;
 
+// LAN mode is decided from %userData%/mode.json (+ HBD_* env) once — the
+// file may not exist until first run, but userData is stable by then.
+let lanMode = 'host';
+let lanHost = null;
+let lanPort = 4077;
+
 app.on('second-instance', () => {
   if (!mainWindow) return
   if (mainWindow.isMinimized()) {
@@ -117,6 +130,13 @@ function createWindow() {
       nodeIntegration: false,
       webGL: false,
       webSecurity: false,
+      // The preload picks up LAN mode/host from argv — it can't read the
+      // config file itself.
+      additionalArguments: [
+        `--hbd-mode=${lanMode}`,
+        `--hbd-host=${lanHost || ''}`,
+        `--hbd-port=${lanPort}`,
+      ],
     },
     icon: isDev
       ? path.join(__dirname, '../public/icon.png')
@@ -253,9 +273,89 @@ function createMenu() {
   Menu.setApplicationMenu(menu);
 }
 
+function registerAllHandlers() {
+  registerLicenseHandlers();
+  registerAuthHandlers();
+  registerMenuHandlers();
+  registerTablesHandlers();
+  registerOrdersHandlers();
+  registerBillingHandlers();
+  registerKotHandlers();
+  registerBarHandlers();
+  registerInventoryHandlers();
+  registerExpensesHandlers();
+  registerPurchasesHandlers();
+  registerReportsHandlers();
+  registerUsersHandlers();
+  registerSettingsHandlers();
+  registerBackupHandlers();
+  registerShiftHandlers();
+  registerExciseHandlers();
+  registerDocsHandlers();
+  registerTaxHandlers();
+  registerImportHandlers();
+  registerRecipeHandlers();
+  registerCustomerHandlers();
+  registerCustomerGroupHandlers();
+  registerHelpHandlers();
+  registerMaintenanceHandlers();
+  registerLedgerHandlers();
+  registerTransferHandlers();
+  registerLanHandlers(ipcMain);
+}
+
+function registerOpenExternal() {
+  // Open external URLs (e.g. WhatsApp eBill links) in the system browser.
+  // Runs client-locally on LAN clients — never routed through the host.
+  const { shell } = require('electron');
+  ipcMain.handle('app:openExternal', (_, url) => {
+    try {
+      if (typeof url !== 'string') {
+        return { success: false, error: 'Invalid URL' };
+      }
+      // Allow only explicitly supported schemes: http(s) links and the sms:
+      // composer URI used by the manual Khata share/reminder handoff.
+      // Everything else (javascript:, file:, data:, custom schemes) is rejected.
+      const isHttp = /^https?:\/\//i.test(url);
+      const isSms = /^sms:\+?[0-9]+/i.test(url);
+      if (!isHttp && !isSms) {
+        return { success: false, error: 'Invalid URL' };
+      }
+      shell.openExternal(url);
+      return { success: true };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+}
+
 app.whenReady().then(async () => {
   if (!gotSingleInstanceLock) return
   log('APP: app.whenReady called')
+
+  // Resolve LAN mode before initDb — a CLIENT pc owns no database.
+  try {
+    const cfg = getConfig(app);
+    lanMode = cfg.mode;
+    lanHost = cfg.host;
+    lanPort = cfg.port;
+  } catch (e) { log('APP: lan config read failed: ' + e.message); }
+  log(`APP: lan mode=${lanMode} host=${lanHost} port=${lanPort}`)
+
+  if (lanMode === 'client') {
+    // Listen for host beacons — lets lan:discoverPeers spot a second host.
+    startListener();
+    log('APP: CLIENT mode — skipping initDb, all data via host ' + lanHost);
+    registerAllHandlers();
+    registerOpenExternal();
+    createWindow();
+    createMenu();
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+    return;
+  }
+
   console.log('APP: Starting initDb...')
   log('APP: Starting initDb...')
   // Initialize database
@@ -480,56 +580,25 @@ app.whenReady().then(async () => {
     }
   }
 
-  // Register all IPC handlers
-  registerLicenseHandlers();
-  registerAuthHandlers();
-  registerMenuHandlers();
-  registerTablesHandlers();
-  registerOrdersHandlers();
-  registerBillingHandlers();
-  registerKotHandlers();
-  registerBarHandlers();
-  registerInventoryHandlers();
-  registerExpensesHandlers();
-  registerPurchasesHandlers();
-  registerReportsHandlers();
-  registerUsersHandlers();
-  registerSettingsHandlers();
-  registerBackupHandlers();
-  registerShiftHandlers();
-  registerExciseHandlers();
-  registerDocsHandlers();
-  registerTaxHandlers();
-  registerImportHandlers();
-  registerRecipeHandlers();
-  registerCustomerHandlers();
-  registerCustomerGroupHandlers();
-  registerHelpHandlers();
-  registerMaintenanceHandlers();
-  registerLedgerHandlers();
-  registerTransferHandlers();
+  registerAllHandlers();
+  registerOpenExternal();
 
-  // Open external URLs (e.g. WhatsApp eBill links) in the system browser
-  const { shell } = require('electron');
-  ipcMain.handle('app:openExternal', (_, url) => {
-    try {
-      if (typeof url !== 'string') {
-        return { success: false, error: 'Invalid URL' };
-      }
-      // Allow only explicitly supported schemes: http(s) links and the sms:
-      // composer URI used by the manual Khata share/reminder handoff.
-      // Everything else (javascript:, file:, data:, custom schemes) is rejected.
-      const isHttp = /^https?:\/\//i.test(url);
-      const isSms = /^sms:\+?[0-9]+/i.test(url);
-      if (!isHttp && !isSms) {
-        return { success: false, error: 'Invalid URL' };
-      }
-      shell.openExternal(url);
-      return { success: true };
-    } catch (e) {
-      return { success: false, error: e.message };
-    }
-  });
+  // HOST also serves LAN clients — every registered channel above is
+  // reachable via /api/invoke subject to lan/policy.js.
+  startLanServer({ port: lanPort, appName: 'HotelBarDost' }).then((r) => {
+    if (r.error) { log('APP: LAN server failed: ' + r.error); return; }
+    log('APP: LAN server on :' + r.port);
+    const os = require('os');
+    startBeacon({ id: `${os.hostname()}`, port: r.port });
+    // A host also listens — a second host on the LAN is a data-splitting
+    // hazard worth screaming about in the log.
+    startListener({ onSeen: () => {} });
+    const dualCheck = setInterval(() => {
+      const others = getActiveHosts().filter((h) => h.id !== os.hostname());
+      if (others.length) log('APP: WARNING second LAN host detected: ' + JSON.stringify(others));
+    }, 10000);
+    if (dualCheck.unref) dualCheck.unref();
+  }).catch((e) => log('APP: LAN server error: ' + e.message));
 
   createWindow();
   createMenu();

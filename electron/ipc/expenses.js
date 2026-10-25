@@ -6,6 +6,7 @@
 // day-close expected cash stays accurate.
 const { ipcMain, dialog, shell, app, BrowserWindow } = require('electron');
 const { getDb, saveDb, getDbFilePath } = require('../../database/db');
+const { deniedFor } = require('../utils/guard');
 const fs = require('fs');
 const path = require('path');
 
@@ -141,6 +142,8 @@ function registerExpensesHandlers() {
   });
 
   ipcMain.handle('expenses:update', (_, id, data) => {
+    const deny = deniedFor('expenses:update');
+    if (deny) return deny;
     const db = getDb();
     const row = oneRow(db, 'SELECT id, status, expense_date, category_id, payee, supplier_id, bill_ref, notes FROM expenses WHERE id = ?', [id]);
     if (!row) return { success: false, error: 'Expense not found' };
@@ -193,6 +196,8 @@ function registerExpensesHandlers() {
   });
 
   ipcMain.handle('expenses:updateStatus', (_, id, status, userId, voidReason = '') => {
+    const deny = deniedFor('expenses:updateStatus');
+    if (deny) return deny;
     const db = getDb();
     const row = oneRow(db, 'SELECT id, status FROM expenses WHERE id = ?', [id]);
     if (!row) return { success: false, error: 'Expense not found' };
@@ -230,6 +235,8 @@ function registerExpensesHandlers() {
   });
 
   ipcMain.handle('expenses:delete', (_, id) => {
+    const deny = deniedFor('expenses:delete');
+    if (deny) return deny;
     const db = getDb();
     const row = oneRow(db, 'SELECT id, status, attachment_path FROM expenses WHERE id = ?', [id]);
     if (!row) return { success: false, error: 'Expense not found' };

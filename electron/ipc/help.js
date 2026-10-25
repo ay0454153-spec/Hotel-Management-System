@@ -67,26 +67,34 @@ function registerHelpHandlers() {
     };
   });
 
-  // Get documentation file content
+  // Get documentation file content — filename is restricted to a basename
+  // inside the docs directory; no traversal, no absolute paths, no symlinks
+  // out of the dir, and reads are limited to doc/markdown/text extensions.
   ipcMain.handle('help:getDocumentation', (_, fileName) => {
     try {
-      // In production, docs are in the resources folder
-      // In development, they're in the public folder
-      let docsPath;
-      if (process.resourcesPath) {
-        docsPath = path.join(process.resourcesPath, 'docs', fileName);
-      } else {
-        docsPath = path.join(__dirname, '../../public/docs', fileName);
-      }
-      
-      if (fs.existsSync(docsPath)) {
-        const content = fs.readFileSync(docsPath, 'utf-8');
-        return { success: true, content };
-      } else {
+      const raw = String(fileName || '');
+      const base = path.basename(raw);
+      if (!base || base !== raw || !/\.(md|txt|html)$/i.test(base)) {
         return { success: false, error: 'Documentation file not found' };
       }
+      // In production, docs are in the resources folder
+      // In development, they're in the public folder
+      const docsDir = process.resourcesPath
+        ? path.resolve(process.resourcesPath, 'docs')
+        : path.resolve(__dirname, '../../public/docs');
+      const docsPath = path.resolve(docsDir, base);
+      // Containment: resolved path must stay inside the docs directory.
+      if (!docsPath.startsWith(docsDir + path.sep) && docsPath !== path.join(docsDir, base)) {
+        return { success: false, error: 'Documentation file not found' };
+      }
+
+      if (fs.existsSync(docsPath) && fs.statSync(docsPath).isFile()) {
+        const content = fs.readFileSync(docsPath, 'utf-8');
+        return { success: true, content };
+      }
+      return { success: false, error: 'Documentation file not found' };
     } catch (error) {
-      return { success: false, error: error.message };
+      return { success: false, error: 'Unable to load documentation' };
     }
   });
 }

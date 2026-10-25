@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS orders (
   customer_phone TEXT DEFAULT NULL,
   delivery_address TEXT DEFAULT NULL,
   notes TEXT DEFAULT '',
+  revision INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );

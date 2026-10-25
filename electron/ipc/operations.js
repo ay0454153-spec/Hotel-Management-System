@@ -1,0 +1,322 @@
+// electron/ipc/operations.js
+// Declarative operation registry — one entry per exposed operation describing
+// its access policy. This is the single source of truth for:
+//   - which operations may run over a future LAN transport (`lan`)
+//   - which roles a privileged operation requires (`roles`)
+//   - operations that only make sense on the local machine (`electronCoupled`)
+//
+// DEFAULT POLICY: every channel is `lan:false` (deny on LAN) unless listed
+// with lan:true. Phase 0 ships NO LAN transport — this table exists so the
+// future dispatcher and today's capability guard share one list.
+
+// Role sets
+const STAFF = ['owner', 'manager', 'cashier', 'kitchen', 'bar'];
+const OMC = ['owner', 'manager', 'cashier'];
+const OM = ['owner', 'manager'];
+const OWNER = ['owner'];
+
+// electronCoupled = uses local BrowserWindow / OS dialogs / printers / file
+// pickers on the machine running the handler — meaningless or dangerous when
+// invoked remotely.
+
+const OPS = {
+  // --- auth / session (LAN-sensitive; credentials on wire) ---
+  'auth:login':            { lan: true,  roles: null },
+  'auth:loginWithPin':     { lan: false },                       // PIN on wire — host-local until TLS
+  'auth:checkSession':     { lan: true,  roles: null },
+  'auth:hasPin':           { lan: true,  roles: null },
+  'auth:isSetupComplete':  { lan: false },
+  'auth:setup':            { lan: false },
+  'auth:setPin':           { lan: false },                       // PIN write — host-local until TLS
+  'auth:resetPin':         { lan: false },
+  'auth:resetPassword':    { lan: false },
+  'auth:getActiveUsers':   { lan: true,  roles: null },
+  'auth:logout':           { lan: true,  roles: null },
+
+  // --- orders / POS flow ---
+  'orders:create':         { lan: true,  roles: STAFF },
+  'orders:getById':        { lan: true,  roles: null },
+  'orders:getActiveByTable': { lan: true, roles: null },
+  'orders:getActiveQuickBill': { lan: true, roles: null },
+  'orders:getHeld':        { lan: true,  roles: null },
+  'orders:getTableOrders': { lan: true,  roles: null },
+  'orders:replaceItems':   { lan: true,  roles: STAFF, needsRevision: true },
+  'orders:addItems':       { lan: true,  roles: STAFF },
+  'orders:updateItem':     { lan: true,  roles: STAFF },
+  'orders:removeItem':     { lan: true,  roles: STAFF },
+  'orders:updateCustomer': { lan: true,  roles: STAFF },
+  'orders:hold':           { lan: true,  roles: STAFF },
+  'orders:unhold':         { lan: true,  roles: STAFF },
+  'orders:cancel':         { lan: true,  roles: STAFF },
+  'orders:transfer':       { lan: true,  roles: OM },
+  'orders:transferAll':    { lan: true,  roles: OM },
+
+  // --- station tickets ---
+  'kot:create':            { lan: true,  roles: STAFF, needsKey: true },
+  'kot:getAll':            { lan: true,  roles: null },
+  'kot:getHistory':        { lan: true,  roles: null },
+  'kot:getPendingCount':   { lan: true,  roles: null },
+  'kot:updateStatus':      { lan: true,  roles: ['kitchen', 'owner', 'manager'] },
+  'kot:reprint':           { lan: true,  roles: STAFF },
+  'bar:create':            { lan: true,  roles: STAFF, needsKey: true },
+  'bar:getAll':            { lan: true,  roles: null },
+  'bar:getHistory':        { lan: true,  roles: null },
+  'bar:getPendingCount':   { lan: true,  roles: null },
+  'bar:getBartenders':     { lan: true,  roles: null },
+  'bar:updateStatus':      { lan: true,  roles: ['bar', 'owner', 'manager'] },
+  'bar:reprint':           { lan: true,  roles: STAFF },
+
+  // --- billing / money ---
+  'billing:generateBill':  { lan: true,  roles: OMC, needsKey: true },
+  'billing:getBill':       { lan: true,  roles: null },
+  'billing:getBillByOrder': { lan: true, roles: null },
+  'billing:getBilledOrder': { lan: true, roles: null },
+  'billing:getByDateRange': { lan: true, roles: null },
+  'billing:getTableBills': { lan: true,  roles: null },
+  'billing:getRecent':     { lan: true,  roles: null },
+  'billing:getTodayStats': { lan: true,  roles: null },
+  'billing:getKitchenHistory': { lan: true, roles: null },
+  'billing:getBarHistory': { lan: true,  roles: null },
+  'billing:getKhataBills': { lan: true,  roles: OMC },
+  'billing:getKhataSummary': { lan: true, roles: OMC },
+  'billing:getTableKhata': { lan: true,  roles: null },
+  'billing:completePayment': { lan: true, roles: OMC, needsKey: true },
+  'billing:collectKhata':  { lan: true,  roles: OMC, needsKey: true },
+  'billing:cancelBill':    { lan: true,  roles: OMC },
+  'billing:voidBill':      { lan: true,  roles: OWNER, needsPin: true },
+  'billing:printBill':     { lan: false, electronCoupled: true },
+  'billing:testPrint':     { lan: false, electronCoupled: true },
+  'billing:billToPDF':     { lan: false, electronCoupled: true },
+  'billing:khataStatementToPDF': { lan: false, electronCoupled: true },
+  'billing:getPrinters':   { lan: false, electronCoupled: true },
+  'billing:getUpiQr':      { lan: true,  roles: null },
+
+  // --- tables / floors ---
+  'tables:getAll':         { lan: true,  roles: null },
+  'tables:getFloors':      { lan: true,  roles: null },
+  'tables:setStatus':      { lan: true,  roles: STAFF },
+  'tables:add':            { lan: true,  roles: OM },
+  'tables:update':         { lan: true,  roles: OM },
+  'tables:delete':         { lan: true,  roles: OM },
+  'tables:mergeGroup':     { lan: true,  roles: OM },
+  'tables:unmerge':        { lan: true,  roles: OM },
+  'tables:renameFloor':    { lan: true,  roles: OM },
+  'tables:forceReset':     { lan: true,  roles: OM, needsPin: true },
+
+  // --- menu ---
+  'menu:getCategories':    { lan: true,  roles: null },
+  'menu:getItems':         { lan: true,  roles: null },
+  'menu:findByBarcode':    { lan: true,  roles: null },
+  'menu:calculatePrice':   { lan: true,  roles: null },
+  'menu:topItems':         { lan: true,  roles: null },
+  'menu:getTiers':         { lan: true,  roles: null },
+  'menu:getAllTiers':      { lan: true,  roles: null },
+  'menu:getUnpriced':      { lan: true,  roles: null },
+  'menu:addCategory':      { lan: true,  roles: OM },
+  'menu:updateCategory':   { lan: true,  roles: OM },
+  'menu:deleteCategory':   { lan: true,  roles: OM },
+  'menu:addItem':          { lan: true,  roles: STAFF },           // POS add-peg flow uses this
+  'menu:updateItem':       { lan: true,  roles: STAFF },           // POS quick-edit uses this
+  'menu:deleteItem':       { lan: true,  roles: OM },
+  'menu:setPrice':         { lan: true,  roles: OM },
+  'menu:setTier':          { lan: true,  roles: OM },
+  'menu:toggleAvailable':  { lan: true,  roles: STAFF },
+  'menu:relinkItems':      { lan: true,  roles: OM },
+
+  // --- inventory (writes manager+; reads open — POS needs them) ---
+  'inventory:getAll':      { lan: true,  roles: null },
+  'inventory:getCategories': { lan: true, roles: null },
+  'inventory:getMovements': { lan: true, roles: null },
+  'inventory:getCounterStatus': { lan: true, roles: null },
+  'inventory:getStockPools': { lan: true, roles: null },
+  'inventory:getLowStockCount': { lan: true, roles: null },
+  'inventory:getLowCounterStockCount': { lan: true, roles: null },
+  'inventory:add':         { lan: true,  roles: OM },
+  'inventory:addBatch':    { lan: true,  roles: OM },
+  'inventory:update':      { lan: true,  roles: STAFF },           // POS quick-edit stock flow
+  'inventory:adjust':      { lan: true,  roles: OM },
+  'inventory:setStock':    { lan: true,  roles: OM },
+  'inventory:setStockBulk': { lan: true, roles: OM },
+  'inventory:issueToCounter': { lan: true, roles: OM },
+  'inventory:issueAllToPar': { lan: true, roles: OM },
+  'inventory:returnToStore': { lan: true, roles: OM },
+  'inventory:setCounterPar': { lan: true, roles: OM },
+  'inventory:setPoolPriority': { lan: true, roles: OM },
+  'inventory:delete':      { lan: true,  roles: OM },
+  'inventory:zeroAll':     { lan: true,  roles: OM },
+
+  // --- purchases / suppliers ---
+  'purchases:getAll':      { lan: true,  roles: OM },
+  'purchases:getById':     { lan: true,  roles: OM },
+  'purchases:getSuppliers': { lan: true, roles: OMC },
+  'purchases:lastRates':   { lan: true,  roles: OM },
+  'purchases:create':      { lan: true,  roles: OM, needsKey: true },
+  'purchases:update':      { lan: true,  roles: OM },
+  'purchases:updateStatus': { lan: true, roles: OM },
+  'purchases:updateTp':    { lan: true,  roles: OM },
+  'purchases:delete':      { lan: true,  roles: OM },
+  'purchases:addSupplier': { lan: true,  roles: OM },
+  'purchases:updateSupplier': { lan: true, roles: OM },
+
+  // --- customers / khata ---
+  'customers:list':        { lan: true,  roles: null },
+  'customers:search':      { lan: true,  roles: null },
+  'customers:getById':     { lan: true,  roles: null },
+  'customers:history':     { lan: true,  roles: OMC },
+  'customers:create':      { lan: true,  roles: STAFF },
+  'customers:update':      { lan: true,  roles: OMC },
+  'customerGroups:list':   { lan: true,  roles: null },
+  'customerGroups:listActive': { lan: true, roles: null },
+  'customerGroups:create': { lan: true,  roles: OM },
+  'customerGroups:update': { lan: true,  roles: OM },
+  'customerGroups:deactivate': { lan: true, roles: OM },
+  'customerGroups:reactivate': { lan: true, roles: OM },
+
+  // --- expenses ---
+  'expenses:getAll':       { lan: true,  roles: OMC },
+  'expenses:getById':      { lan: true,  roles: OMC },
+  'expenses:getSummary':   { lan: true,  roles: OMC },
+  'expenses:getCategories': { lan: true, roles: OMC },
+  'expenses:addCategory':  { lan: true,  roles: OMC },
+  'expenses:create':       { lan: true,  roles: OMC, needsKey: true },
+  'expenses:update':       { lan: true,  roles: OM },
+  'expenses:updateStatus': { lan: true,  roles: OM },               // void path double-checked in handler
+  'expenses:delete':       { lan: true,  roles: OM },
+  'expenses:pickAttachment': { lan: false, electronCoupled: true },
+  'expenses:openAttachment': { lan: false, electronCoupled: true },
+  'expenses:removeAttachment': { lan: true, roles: OM },
+
+  // --- recipes / import ---
+  'recipes:listAll':       { lan: true,  roles: OM },
+  'recipes:getForMenuItem': { lan: true, roles: null },
+  'recipes:availability':  { lan: true,  roles: null },
+  'recipes:preparable':    { lan: true,  roles: null },
+  'recipes:cost':          { lan: true,  roles: OM },
+  'recipes:theoretical':   { lan: true,  roles: OM },
+  'recipes:upsert':        { lan: true,  roles: OM },
+  'recipes:delete':        { lan: true,  roles: OM },
+  'recipes:consume':       { lan: true,  roles: OM },
+  'recipes:setExempt':     { lan: true,  roles: OM },
+  'import:previewRawMaterials': { lan: true, roles: OM },
+  'import:commitRawMaterials': { lan: true, roles: OM },
+  'import:previewRecipes': { lan: true,  roles: OM },
+  'import:commitRecipes':  { lan: true,  roles: OM },
+  'import:previewTP':      { lan: true,  roles: OM },
+  'import:commitTP':       { lan: true,  roles: OM },
+  'import:previewOpeningStock': { lan: true, roles: OM },
+  'import:pickFile':       { lan: false, electronCoupled: true },
+  'import:ocrImage':       { lan: false, electronCoupled: true },
+
+  // --- transfers ---
+  'transfers:list':        { lan: true,  roles: OM },
+  'transfers:detail':      { lan: true,  roles: OM },
+  'transfers:report':      { lan: true,  roles: OM },
+  'transfers:listReceivers': { lan: true, roles: OM },
+  'transfers:addReceiver': { lan: true,  roles: OM },
+  'transfers:create':      { lan: true,  roles: OM, needsKey: true },
+  'transfers:cancel':      { lan: true,  roles: OM },
+
+  // --- excise / reports / tax / ledger ---
+  'excise:getDailyRegister': { lan: true, roles: OM },
+  'excise:getChatai':      { lan: true,  roles: OM },
+  'excise:getMonthlyStatement': { lan: true, roles: OM },
+  'excise:getLitreStatement': { lan: true, roles: OM },
+  'excise:getFLR4':        { lan: true,  roles: OM },
+  'excise:getDateRange':   { lan: true,  roles: OM },
+  'excise:scmSalesPreview': { lan: true, roles: OM },
+  'excise:exportScmSales': { lan: true,  roles: OM },
+  'excise:exportDailyPDF': { lan: false, electronCoupled: true },
+  'excise:exportChataiPDF': { lan: false, electronCoupled: true },
+  'excise:exportMonthlyPDF': { lan: false, electronCoupled: true },
+  'excise:exportLitrePDF': { lan: false, electronCoupled: true },
+  'excise:exportFLR4PDF':  { lan: false, electronCoupled: true },
+  'excise:print':          { lan: false, electronCoupled: true },
+  'reports:dashboard':     { lan: true,  roles: OMC },
+  'reports:endOfDay':      { lan: true,  roles: OMC },
+  'reports:salesByDate':   { lan: true,  roles: OMC },
+  'reports:topProducts':   { lan: true,  roles: OMC },
+  'reports:categoryRevenue': { lan: true, roles: OMC },
+  'reports:paymentMethods': { lan: true, roles: OMC },
+  'reports:rateChanges':   { lan: true,  roles: OM },
+  'reports:inventoryValue': { lan: true, roles: OM },
+  'reports:liquorMargin':  { lan: true,  roles: OM },
+  'reports:exportCSV':     { lan: true,  roles: OMC },
+  'ledger:altSummary':     { lan: true,  roles: OM },
+  'tax:listProfiles':      { lan: true,  roles: OM },
+  'tax:compute':           { lan: true,  roles: null },
+  'tax:resolveRate':       { lan: true,  roles: null },
+  'tax:createProfile':     { lan: true,  roles: OM },
+  'tax:updateProfile':     { lan: true,  roles: OM },
+  'tax:deleteProfile':     { lan: true,  roles: OM },
+  'tax:setCategoryProfile': { lan: true, roles: OM },
+
+  // --- docs / help ---
+  'docs:pdf':              { lan: false, electronCoupled: true },
+  'docs:print':            { lan: false, electronCoupled: true },
+  'docs:printThermal':     { lan: false, electronCoupled: true },
+  'docs:saveCsv':          { lan: false, electronCoupled: true },
+  'help:getAboutInfo':     { lan: true,  roles: null },
+  'help:getSupportInfo':   { lan: true,  roles: null },
+  'help:getDocumentation': { lan: false },                        // file read — host-local
+  'help:getDiagnostics':   { lan: false },                        // exposes db path / host info
+
+  // --- settings ---
+  'settings:get':          { lan: true,  roles: null },
+  'settings:getAll':       { lan: true,  roles: null },
+  'settings:set':          { lan: true,  roles: null },            // key-scoped protection inside handler
+  'settings:setMany':      { lan: true,  roles: null },            // key-scoped protection inside handler
+  'settings:verifyPin':    { lan: false },                         // PIN on wire — host-local until TLS
+  'settings:setNonTpHidden': { lan: false },                       // PIN gate — host-local
+  'settings:setAltLedgerVisible': { lan: false },                  // PIN gate — host-local
+
+  // --- shifts ---
+  'shifts:getCurrent':     { lan: true,  roles: null },
+  'shifts:getById':        { lan: true,  roles: null },
+  'shifts:getHistory':     { lan: true,  roles: OMC },
+  'shifts:getStats':       { lan: true,  roles: OMC },
+  'shifts:lastFloat':      { lan: true,  roles: OMC },
+  'shifts:open':           { lan: true,  roles: OMC },
+  'shifts:close':          { lan: true,  roles: OMC },
+
+  // --- users (privileged) ---
+  'users:getAll':          { lan: true,  roles: OM },
+  'users:add':             { lan: true,  roles: OM },
+  'users:update':          { lan: true,  roles: OM },
+  'users:toggleActive':    { lan: true,  roles: OM },
+  'users:resetPassword':   { lan: true,  roles: OM },
+
+  // --- backup / admin (host-only, dangerous) ---
+  'backup:getInfo':        { lan: false, electronCoupled: true },
+  'backup:create':         { lan: false, electronCoupled: true },
+  'backup:list':           { lan: false, electronCoupled: true },
+  'backup:exportToFolder': { lan: false, electronCoupled: true, roles: OM },   // full-DB exfil
+  'backup:restore':        { lan: false, electronCoupled: true, roles: OWNER },// replaces all data
+  'backup:deleteBackup':   { lan: false, electronCoupled: true, roles: OWNER },
+  'admin:resetPreview':    { lan: false, roles: OM },
+  'admin:resetData':       { lan: false, roles: OWNER },                      // PIN check inside too
+
+  // --- license / registry / misc (host-local) ---
+  'license:getStatus':     { lan: false },
+  'license:getMachineId':  { lan: false },
+  'license:activate':      { lan: false },
+  'registry:getSettings':  { lan: false },
+  'registry:saveSettings': { lan: false },
+  'registry:restoreSettings': { lan: false },
+  'debug:log':             { lan: true,  roles: null },
+  'app:openExternal':      { lan: false, electronCoupled: true },
+
+  // --- LAN control (usable remotely so maintenance can be toggled back) ---
+  'lan:setMaintenance':    { lan: true,  roles: OWNER },
+  'lan:maintenanceStatus': { lan: true,  roles: null },
+  'lan:discoverPeers':     { lan: true,  roles: null },
+};
+
+// Policy lookup — unregistered channels default to LAN-deny + no role gate.
+// Role enforcement is applied in Phase 0 only for channels whose handler
+// calls `deniedFor(channel)`; the `roles` column is documentation for the rest
+// until the LAN dispatcher consumes it.
+function getOpPolicy(channel) {
+  return OPS[channel] || { lan: false, roles: null };
+}
+
+module.exports = { OPS, getOpPolicy };

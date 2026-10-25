@@ -1,28 +1,45 @@
 // electron/ipc/settings.js
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
+const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin } = require('../utils/pinGuard');
+const { actorHasRole } = require('../utils/guard');
 
 // Keys the generic setters must never write — they are gated by their own
 // privileged channels (e.g. settings:setNonTpHidden verifies an owner PIN).
-const PROTECTED_KEYS = new Set(['hide_non_tp', 'ledger_alt_visible', 'ledger_alt_prefix']);
+// setup_complete + activation data are lifecycle/audit keys — never writable
+// through the generic channel regardless of actor.
+const PROTECTED_KEYS = new Set([
+  'hide_non_tp', 'ledger_alt_visible', 'ledger_alt_prefix',
+  'setup_complete', 'activation_key', 'install_date', 'last_seen_date',
+]);
 
-// Server-side PIN attempt throttle for privileged setters — the renderer
-// lockout is cosmetic only; DevTools can call IPC directly.
-const pinAttempts = new Map(); // scopeKey -> { fails, lockedUntil }
-function pinThrottleCheck(scope) {
-  const rec = pinAttempts.get(scope);
-  if (rec && rec.lockedUntil && Date.now() < rec.lockedUntil) {
-    return Math.ceil((rec.lockedUntil - Date.now()) / 1000);
-  }
-  return 0;
+// Sensitive reads — never returned to the renderer via settings:get/getAll.
+// Activation state is server-internal (license.js); install/last_seen dates
+// feed trial logic and are not UI data.
+const SENSITIVE_KEYS = new Set(['activation_key', 'install_date', 'last_seen_date']);
+
+// Owner-only write scope — payment identity + business identity. A cashier
+// can persist UI layout keys (floor_order, table_order) but never re-point
+// where UPI money lands or rewrite the licence/identity block. Read scope
+// stays open: the renderer loads upi_* for payment QRs and restaurant_* for
+// headers — hiding them would break normal POS flow.
+const OWNER_WRITE_KEYS = new Set([
+  'upi_id', 'upi_payee_name', 'upi_id_2', 'upi_payee_name_2',
+  'restaurant_name', 'restaurant_address', 'restaurant_phone',
+  'restaurant_email', 'restaurant_gstin',
+]);
+const OWNER_WRITE_PREFIXES = ['excise_'];
+function isOwnerWriteKey(key) {
+  const k = String(key);
+  if (OWNER_WRITE_KEYS.has(k)) return true;
+  return OWNER_WRITE_PREFIXES.some(p => k.startsWith(p));
 }
-function pinThrottleFail(scope) {
-  const rec = pinAttempts.get(scope) || { fails: 0, lockedUntil: 0 };
-  rec.fails += 1;
-  if (rec.fails >= 5) { rec.fails = 0; rec.lockedUntil = Date.now() + 30000; }
-  pinAttempts.set(scope, rec);
+
+// Owner-PIN check — stored pins are bcrypt hashes after migration v61;
+// findOwnerByPin still matches legacy plaintext rows.
+function ownerPinMatches(db, pin) {
+  return !!findOwnerByPin(db, pin);
 }
-function pinThrottleReset(scope) { pinAttempts.delete(scope); }
 
 function registerSettingsHandlers() {
   ipcMain.handle('settings:getAll', () => {
@@ -30,17 +47,20 @@ function registerSettingsHandlers() {
     const stmt = db.prepare('SELECT key, value FROM settings');
     const rows = [];
     while (stmt.step()) {
-      rows.push(stmt.getAsObject());
+      const row = stmt.getAsObject();
+      if (SENSITIVE_KEYS.has(String(row.key))) continue;
+      rows.push(row);
     }
     stmt.free();
     return Object.fromEntries(rows.map(r => [r.key, r.value]));
   });
 
   ipcMain.handle('settings:get', (_, key) => {
+    if (SENSITIVE_KEYS.has(String(key))) return null;
     const db = getDb();
     const stmt = db.prepare('SELECT value FROM settings WHERE key=?');
     stmt.bind([key]);
-    const row = stmt.getAsObject();
+    const row = stmt.step() ? stmt.getAsObject() : null;
     stmt.free();
     return row?.value ?? null;
   });
@@ -50,6 +70,12 @@ function registerSettingsHandlers() {
     try {
       if (PROTECTED_KEYS.has(String(key))) {
         return { success: false, error: 'This setting requires owner PIN verification' };
+      }
+      // Payment/identity keys are owner-scope — a cashier may persist UI
+      // layout (floor_order, table_order) but never re-point UPI or rewrite
+      // the restaurant/excise block.
+      if (isOwnerWriteKey(key) && !actorHasRole('owner')) {
+        return { success: false, code: 'FORBIDDEN', error: 'Owner sign-in required for this setting' };
       }
       const stmt = db.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, datetime('now','localtime'))");
       stmt.run([key, String(value)]);
@@ -62,14 +88,22 @@ function registerSettingsHandlers() {
   ipcMain.handle('settings:setMany', (_, pairs) => {
     const db = getDb();
     try {
+      const owner = actorHasRole('owner');
+      const skipped = [];
       const stmt = db.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, datetime('now','localtime'))");
       for (const [key, value] of Object.entries(pairs)) {
-        if (PROTECTED_KEYS.has(String(key))) continue; // silent skip — privileged channel only
+        if (PROTECTED_KEYS.has(String(key))) { skipped.push(key); continue; } // privileged channel only
+        if (isOwnerWriteKey(key) && !owner) { skipped.push(key); continue; }
         stmt.run([key, String(value ?? '')]);
       }
       stmt.free();
       saveDb();
-      return { success: true };
+      // Fail visibly when every requested key was refused — a silent no-op
+      // reads as "saved" on the settings screen.
+      if (skipped.length && Object.keys(pairs).every(k => skipped.includes(k))) {
+        return { success: false, code: 'FORBIDDEN', error: 'These settings require owner sign-in' };
+      }
+      return { success: true, skipped };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
@@ -88,12 +122,7 @@ function registerSettingsHandlers() {
         pinThrottleFail(scope);
         return { success: false, error: 'Incorrect PIN' };
       }
-      const stmt = db.prepare("SELECT id, pin FROM users WHERE role='owner' AND is_active=1");
-      const owners = [];
-      while (stmt.step()) owners.push(stmt.getAsObject());
-      stmt.free();
-      if (owners.length === 0) return { success: false, error: 'No owner account found' };
-      const matched = owners.some(o => o.pin && String(o.pin) === String(pin));
+      const matched = ownerPinMatches(db, pin);
       if (!matched) {
         pinThrottleFail(scope);
         return { success: false, error: 'Incorrect PIN' };
@@ -119,12 +148,7 @@ function registerSettingsHandlers() {
         pinThrottleFail(scope);
         return { success: false, error: 'Incorrect PIN' };
       }
-      const stmt = db.prepare("SELECT id, pin FROM users WHERE role='owner' AND is_active=1");
-      const owners = [];
-      while (stmt.step()) owners.push(stmt.getAsObject());
-      stmt.free();
-      if (owners.length === 0) return { success: false, error: 'No owner account found' };
-      const matched = owners.some(o => o.pin && String(o.pin) === String(pin));
+      const matched = ownerPinMatches(db, pin);
       if (!matched) {
         pinThrottleFail(scope);
         return { success: false, error: 'Incorrect PIN' };
@@ -161,12 +185,7 @@ function registerSettingsHandlers() {
         pinThrottleFail(scope);
         return { success: false, error: 'Incorrect PIN' };
       }
-      const stmt = db.prepare("SELECT id, pin FROM users WHERE role='owner' AND is_active=1");
-      const owners = [];
-      while (stmt.step()) owners.push(stmt.getAsObject());
-      stmt.free();
-      if (owners.length === 0) return { success: false, error: 'No owner account found' };
-      const matched = owners.some(o => o.pin && String(o.pin) === String(pin));
+      const matched = ownerPinMatches(db, pin);
       if (!matched) {
         pinThrottleFail(scope);
         return { success: false, error: 'Incorrect PIN' };

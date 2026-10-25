@@ -295,8 +295,16 @@ export function PosScreen() {
   const billingInFlightRef = useRef(false)
   const billIdemKeyRef = useRef(null)
   // Pay lock — Enter + click (or double-Enter) while a payment commits must
-  // not post a second payments row.
+  // not post a second payments row. payIdemKeyRef gives the backend a stable
+  // retry identity so a re-tapped confirm replays, never double-posts.
   const payInFlightRef = useRef(false)
+  const payIdemKeyRef = useRef(null)
+  // KOT/BOT send keys — a retried send (toast lost, double-fire) replays the
+  // backend's stored ticket result instead of a duplicate ticket + re-pour.
+  const sendIdemKeyRef = useRef(null)
+  // orders.revision per orderId — the host's optimistic-write check on
+  // replaceItems. Seeded on order create/restore; advanced on each response.
+  const orderRevRef = useRef({})
   // Armed remove-confirm timer — stored so a second line's arm can't be
   // killed early by a pending timer from the previous line.
   const confirmRemoveTimerRef = useRef(null)
@@ -606,6 +614,7 @@ export function PosScreen() {
             const openOrder = await window.api.orders.getActiveByTable(selectedTable.id)
             if (!cancelled && openOrder?.id) {
               restoredOrderId = openOrder.id
+              orderRevRef.current[openOrder.id] = openOrder.revision ?? 0
               restoredCart = (openOrder.items || []).map(item => ({
                 menu_item_id: item.menu_item_id,
                 item_name: item.item_name,
@@ -1111,16 +1120,56 @@ export function PosScreen() {
         if (createRes?.success) {
           // '#new' draft slot → the real order id so multi-bill carts stay split.
           if (selectedTable) rekeyCart(orderCartKey(selectedTable.id, null), orderCartKey(selectedTable.id, createRes.orderId))
+          orderRevRef.current[createRes.orderId] = createRes.revision ?? 0
           setCurrentOrderId(createRes.orderId)
           await loadTables()
         }
         return
       }
 
-      const riRes = await window.api.orders.replaceItems(currentOrderId, items)
+      // expectedRev = what we last knew; the host bumps revision on every
+      // mutation, so a stale revision means the order changed underneath us
+      // (KOT send, status flip, another edit). On conflict we reload the
+      // authoritative order and let the next debounce resync cleanly.
+      // Lazy seed — billed-order restores fetch the bill, not the order row.
+      if (orderRevRef.current[currentOrderId] == null) {
+        try {
+          const o = await window.api.orders.getById(currentOrderId)
+          if (o?.id && o.revision != null) orderRevRef.current[currentOrderId] = o.revision
+        } catch (_) {}
+      }
+      const expectedRev = orderRevRef.current[currentOrderId]
+      const riRes = await window.api.orders.replaceItems(currentOrderId, items, expectedRev)
+      if (riRes && riRes.success === false && riRes.code === 'ORDER_REVISION_CONFLICT') {
+        try {
+          const fresh = await window.api.orders.getById(currentOrderId)
+          if (fresh?.id) {
+            orderRevRef.current[currentOrderId] = fresh.revision ?? riRes.revision ?? 0
+            // Server state wins — the cart mirrors the real order again.
+            const serverCart = (fresh.items || []).map(i => ({
+              menu_item_id: i.menu_item_id,
+              item_name: i.item_name,
+              quantity: i.quantity,
+              unit_price: i.unit_price,
+              notes: i.notes,
+            }))
+            cartsByTable.current[cartKey] = serverCart
+            setLocalCart(serverCart)
+            const sentMap = sentQtyByCart.current[cartKey] || {}
+            for (const i of serverCart) {
+              const k = i.line_key || i.menu_item_id
+              sentMap[k] = Math.max(sentMap[k] || 0, i.quantity)
+            }
+            sentQtyByCart.current[cartKey] = sentMap
+          }
+        } catch (_) {}
+        return
+      }
       if (riRes && riRes.success === false) {
         console.error('Order sync failed:', riRes.error)
         toast.error(`Order sync failed: ${riRes.error}`)
+      } else if (riRes && riRes.success && riRes.revision != null) {
+        orderRevRef.current[currentOrderId] = riRes.revision
       }
     }, 150)
 
@@ -1734,12 +1783,15 @@ export function PosScreen() {
     const foodDelta = delta.filter(i => !isLiquorItem(i))
     const liquorDelta = delta.filter(i => isLiquorItem(i))
 
+    // One send-attempt identity per station — armed lazily so a retried send
+    // after an ambiguous result replays the ticket instead of duplicating it.
     const results = []
     if (foodDelta.length > 0) {
       const res = await window.api.kot.create({
         order_id: currentOrderId,
         table_id: selectedTable?.id || null,
         items: foodDelta.map(i => ({ menu_item_id: i.menu_item_id, name: i.item_name, quantity: i.sendQty, unit_price: i.unit_price, original_price: i.original_price ?? null })),
+        idempotency_key: (sendIdemKeyRef.current ||= crypto.randomUUID()),
       })
       results.push({ type: 'KOT', res })
     }
@@ -1758,15 +1810,20 @@ export function PosScreen() {
             unit_price: i.unit_price,
           }
         }),
+        idempotency_key: (sendIdemKeyRef.current ||= crypto.randomUUID()),
       })
       results.push({ type: 'Bar', res })
     }
 
     const failed = results.filter(r => !r.res?.success)
     if (failed.length > 0) {
+      // Validation rejections are definitive — clear the key so the NEXT tap
+      // starts a fresh attempt. A key whose send actually landed replays.
+      sendIdemKeyRef.current = null
       toast.error(failed.map(r => `${r.type}: ${r.res?.error || 'failed'}`).join(' · '))
       return
     }
+    sendIdemKeyRef.current = null
 
     // Mark sent quantities
     const next = { ...(sentQtyByCart.current[cartKey] || {}) }
@@ -2087,7 +2144,15 @@ export function PosScreen() {
     console.log(logMsg2)
     window.api?.debug?.log?.(logMsg2)
 
-    const payRes = await window.api.billing.completePayment(generatedBillId, actualPaymentMethod, actualKhataCustomerName, actualKhataCustomerId, amount)
+    const payRes = await window.api.billing.completePayment(
+      generatedBillId, actualPaymentMethod, actualKhataCustomerName, actualKhataCustomerId, amount,
+      (payIdemKeyRef.current ||= crypto.randomUUID())
+    )
+
+    if (payRes.success) {
+      // Settled (full or partial) — the next payment is a different attempt.
+      payIdemKeyRef.current = null
+    }
 
     if (payRes.success && payRes.partiallyPaid) {
       // PARTIAL — payment row recorded, bill stays open. Refresh the ledger,

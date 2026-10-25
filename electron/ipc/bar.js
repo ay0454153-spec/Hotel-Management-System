@@ -4,14 +4,17 @@ const { getDb, saveDb, flushDbNow } = require('../../database/db');
 const { printTicket, resolveTableLabel } = require('../utils/ticketPrint');
 const { liveTableLabelSql } = require('../utils/tableLabel');
 const { visCond, hasLedger, hasColumn } = require('../utils/ledger');
-const { consumeForTicket } = require('../utils/pourConsume');
+const { consumeForTicket, assertSendWithinOrder } = require('../utils/pourConsume');
 const { rateFlags } = require('../utils/rateFlags');
 const { emitChanged } = require('../utils/events');
+const { bumpOrderRevision } = require('../utils/orderRev');
+const { IdempotencyService } = require('../../services/commercial/IdempotencyService');
+const { CommercialDomainError } = require('../../services/commercial/domain-errors');
 
 function registerBarHandlers() {
   ipcMain.handle('bar:create', async (_, data) => {
     const db = getDb();
-    const { order_id, table_id, bartender_id, items } = data;
+    const { order_id, table_id, bartender_id, items, idempotency_key } = data;
     try {
       // Validate foreign keys + order liveness — a send on a billed/cancelled
       // order can't claim its pour (billing already ran or is dead), leaving
@@ -58,34 +61,75 @@ function registerBarHandlers() {
       // Billing later claims those movements onto the bill (relink, not
       // re-consume) so overnight book stock matches the shelf and excise
       // attributes the pour to the send day.
+      //
+      // Phase 0: ticket+items+pour+idempotency run in ONE transaction, so a
+      // mid-loop failure can't leave a pour with no ticket. A retry of the
+      // same idempotency_key replays the stored result — never a duplicate
+      // ticket or a second pour.
+      const idem = new IdempotencyService(db);
+      let barId = null;
 
-      const barStmt = db.prepare(
-        'INSERT INTO bar_orders (order_id, table_id, bartender_id, status) VALUES (?, ?, ?, ?)'
-      );
-      barStmt.run([order_id, table_id, bartender_id || null, 'new']);
-      const barId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
-      barStmt.free();
-
-      const biFlags = hasColumn(db, 'bar_order_items', 'price_overridden');
-      const stmt = db.prepare(
-        `INSERT INTO bar_order_items (bar_order_id, menu_item_id, item_name, quantity, peg_size, unit_price${biFlags ? ', original_price, price_overridden' : ''}) VALUES (?, ?, ?, ?, ?, ?${biFlags ? ', ?, ?' : ''})`
-      );
-      for (const item of items) {
-        const binds = [barId, item.menu_item_id, item.name, item.quantity, item.peg_size || '', item.unit_price ?? null];
-        if (biFlags) { const rf = rateFlags(db, item); binds.push(rf.original, rf.flag); }
-        stmt.run(binds);
-      }
-      stmt.free();
-
-      if (order_id) {
-        let orderLedger = 0;
-        if (hasLedger(db, 'orders')) {
-          const l = db.prepare('SELECT ledger FROM orders WHERE id=?');
-          l.bind([order_id]);
-          if (l.step()) orderLedger = Number(l.getAsObject().ledger) || 0;
-          l.free();
+      db.run('BEGIN');
+      db._inTx = true; // nested service _inTransaction calls join this tx
+      try {
+        if (idempotency_key) {
+          const rep = idem.replayOrReserve(idempotency_key, 'bar', { order_id, table_id, bartender_id, items });
+          if (rep.replay && rep.result) {
+            db.run('COMMIT');
+            db._inTx = false;
+            return { success: true, replayed: true, ...rep.result };
+          }
         }
-        consumeForTicket(db, { orderId: order_id, items, altLedger: orderLedger === 1 });
+
+        // Server-side sent-quantity authority — a send may never exceed what
+        // the order still has unsent (order_items − Σ kot_items − Σ bar_order_items).
+        if (order_id) {
+          assertSendWithinOrder(db, order_id, items, 'bar');
+        }
+
+        const barStmt = db.prepare(
+          'INSERT INTO bar_orders (order_id, table_id, bartender_id, status) VALUES (?, ?, ?, ?)'
+        );
+        barStmt.run([order_id, table_id, bartender_id || null, 'new']);
+        barId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
+        barStmt.free();
+
+        const biFlags = hasColumn(db, 'bar_order_items', 'price_overridden');
+        const stmt = db.prepare(
+          `INSERT INTO bar_order_items (bar_order_id, menu_item_id, item_name, quantity, peg_size, unit_price${biFlags ? ', original_price, price_overridden' : ''}) VALUES (?, ?, ?, ?, ?, ?${biFlags ? ', ?, ?' : ''})`
+        );
+        for (const item of items) {
+          const binds = [barId, item.menu_item_id, item.name, item.quantity, item.peg_size || '', item.unit_price ?? null];
+          if (biFlags) { const rf = rateFlags(db, item); binds.push(rf.original, rf.flag); }
+          stmt.run(binds);
+        }
+        stmt.free();
+
+        if (order_id) {
+          let orderLedger = 0;
+          if (hasLedger(db, 'orders')) {
+            const l = db.prepare('SELECT ledger FROM orders WHERE id=?');
+            l.bind([order_id]);
+            if (l.step()) orderLedger = Number(l.getAsObject().ledger) || 0;
+            l.free();
+          }
+          consumeForTicket(db, { orderId: order_id, items, altLedger: orderLedger === 1 });
+          bumpOrderRevision(db, order_id);
+        }
+
+        if (idempotency_key) {
+          idem.storeResult(idempotency_key, { barOrderId: barId });
+        }
+
+        db.run('COMMIT');
+        db._inTx = false;
+      } catch (txErr) {
+        try { db.run('ROLLBACK'); } catch (_) {}
+        db._inTx = false;
+        if (txErr instanceof CommercialDomainError || txErr?.code) {
+          return { success: false, error: txErr.message, code: txErr.code || null };
+        }
+        throw txErr;
       }
 
       flushDbNow(); // ticket+pour is a stock commit — must reach disk now, not on the debounce

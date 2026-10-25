@@ -6,6 +6,7 @@ const { visClause, hasLedger, hasColumn } = require('../utils/ledger');
 const { releaseOrderPours, reconcileOrderPours } = require('../utils/pourConsume');
 const { rateFlags } = require('../utils/rateFlags');
 const { emitChanged } = require('../utils/events');
+const { hasRevision, getOrderRevision, bumpOrderRevision } = require('../utils/orderRev');
 
 function registerOrdersHandlers() {
   ipcMain.handle('orders:create', (_, data) => {
@@ -74,7 +75,7 @@ function registerOrdersHandlers() {
         const existing = quickStmt.getAsObject();
         quickStmt.free();
         if (existing && existing.id) {
-          return { success: true, orderId: existing.id, existing: true };
+          return { success: true, orderId: existing.id, existing: true, revision: getOrderRevision(db, existing.id) ?? 0 };
         }
       }
 
@@ -120,7 +121,7 @@ function registerOrdersHandlers() {
 
       saveDb();
       emitChanged('tables-changed');
-      return { success: true, orderId };
+      return { success: true, orderId, revision: 0 };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
@@ -201,13 +202,18 @@ function registerOrdersHandlers() {
       const updateStmt = db.prepare("UPDATE orders SET updated_at=datetime('now','localtime') WHERE id=?");
       updateStmt.run([orderId]);
       updateStmt.free();
+      bumpOrderRevision(db, orderId);
       saveDb();
       emitChanged('tables-changed'); // tile current_bill/item_count moved
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
-  ipcMain.handle('orders:replaceItems', (_, orderId, items) => {
+  // replaceItems is an ABSOLUTE overwrite — the caller's cart becomes the
+  // whole order. It must carry the revision the client last read so a stale
+  // draft can never silently clobber items another writer added. expectedRev
+  // is required whenever the schema has orders.revision (v60+).
+  ipcMain.handle('orders:replaceItems', (_, orderId, items, expectedRev = null) => {
     const db = getDb();
     try {
       const orderStmt = db.prepare('SELECT table_id, status FROM orders WHERE id=?');
@@ -218,6 +224,22 @@ function registerOrdersHandlers() {
 
       if (!order || !orderId) {
         return { success: false, error: 'Order not found' };
+      }
+
+      if (hasRevision(db)) {
+        const current = getOrderRevision(db, orderId);
+        if (expectedRev == null) {
+          return { success: false, code: 'REVISION_REQUIRED', revision: current, error: 'Order revision is required' };
+        }
+        if (Number(expectedRev) !== current) {
+          // Conflict BEFORE any delete — nothing was mutated.
+          return {
+            success: false,
+            code: 'ORDER_REVISION_CONFLICT',
+            revision: current,
+            error: 'Order changed since your last read — please reload and retry'
+          };
+        }
       }
 
       // Atomic — DELETE+rebuild+status+table+pour reconcile commit together.
@@ -254,6 +276,7 @@ function registerOrdersHandlers() {
           SET status = CASE
                 WHEN status IN ('held','billed','cancelled','paid','completed','settled','closed') THEN status
                 ELSE 'open' END,
+              revision = revision + 1,
               updated_at = datetime('now','localtime')
           WHERE id = ?
         `);
@@ -287,7 +310,7 @@ function registerOrdersHandlers() {
 
       saveDb();
       emitChanged('tables-changed');
-      return { success: true };
+      return { success: true, revision: getOrderRevision(db, orderId) };
     } catch (e) {
       return { success: false, error: e.message };
     }
@@ -322,7 +345,10 @@ function registerOrdersHandlers() {
       }
       stmt.free();
       // Qty lowered below the poured amount → release the overshoot.
-      if (ownerRow) reconcileOrderPours(db, ownerRow.order_id);
+      if (ownerRow) {
+        reconcileOrderPours(db, ownerRow.order_id);
+        bumpOrderRevision(db, ownerRow.order_id);
+      }
       saveDb();
       emitChanged('tables-changed');
       return { success: true };
@@ -340,7 +366,10 @@ function registerOrdersHandlers() {
       stmt.run([itemId]);
       stmt.free();
       // Removed line's pours return to stock — never consumed-without-sale.
-      if (ownerRow) reconcileOrderPours(db, ownerRow.order_id);
+      if (ownerRow) {
+        reconcileOrderPours(db, ownerRow.order_id);
+        bumpOrderRevision(db, ownerRow.order_id);
+      }
       saveDb();
       emitChanged('tables-changed');
       return { success: true };
@@ -353,6 +382,7 @@ function registerOrdersHandlers() {
       const stmt = db.prepare("UPDATE orders SET status='held', updated_at=datetime('now','localtime') WHERE id=?");
       stmt.run([orderId]);
       stmt.free();
+      bumpOrderRevision(db, orderId);
       saveDb();
       emitChanged('tables-changed');
       return { success: true };
@@ -367,6 +397,7 @@ function registerOrdersHandlers() {
       const stmt = db.prepare("UPDATE orders SET status='open', updated_at=datetime('now','localtime') WHERE id=? AND status='held'");
       stmt.run([orderId]);
       stmt.free();
+      bumpOrderRevision(db, orderId);
       saveDb();
       emitChanged('tables-changed');
       return { success: true };
@@ -405,6 +436,7 @@ function registerOrdersHandlers() {
       const updateStmt = db.prepare("UPDATE orders SET status='cancelled', updated_at=datetime('now','localtime') WHERE id=?");
       updateStmt.run([orderId]);
       updateStmt.free();
+      bumpOrderRevision(db, orderId);
       if (order?.table_id) {
         const anotherStmt = db.prepare("SELECT id FROM orders WHERE table_id=? AND status IN ('open','held','billed') AND id!=?");
         anotherStmt.bind([order.table_id, orderId]);
@@ -460,6 +492,7 @@ function registerOrdersHandlers() {
       const upd = db.prepare("UPDATE orders SET table_id=?, updated_at=datetime('now','localtime') WHERE id=?");
       upd.run([newTableId, orderId]);
       upd.free();
+      bumpOrderRevision(db, orderId);
 
       if (order.table_id) {
         // Free the source only when this was its last active order — a
@@ -523,6 +556,7 @@ function registerOrdersHandlers() {
       const upd = db.prepare("UPDATE orders SET table_id=?, updated_at=datetime('now','localtime') WHERE id=?");
       for (const o of orders) upd.run([newTableId, o.id]);
       upd.free();
+      for (const o of orders) bumpOrderRevision(db, o.id);
 
       const free = db.prepare("UPDATE tables SET status='available' WHERE id=?");
       free.run([fromTableId]);
@@ -594,6 +628,7 @@ function registerOrdersHandlers() {
         orderId
       ]);
       stmt.free();
+      bumpOrderRevision(db, orderId);
       saveDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }

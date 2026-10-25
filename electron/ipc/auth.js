@@ -2,6 +2,10 @@
 const { ipcMain } = require('electron');
 const bcrypt = require('bcryptjs');
 const { getDb, saveDb } = require('../../database/db');
+const { setActor, getActor, clearActor } = require('../utils/session');
+const { hashPin, verifyPin } = require('../utils/pinCrypto');
+const { pinThrottleCheck, pinThrottleFail, pinThrottleReset } = require('../utils/pinGuard');
+const { actorHasRole } = require('../utils/guard');
 
 function registerAuthHandlers() {
   ipcMain.handle('auth:isSetupComplete', () => {
@@ -17,6 +21,15 @@ function registerAuthHandlers() {
 
   ipcMain.handle('auth:setup', async (_, data) => {
     const db = getDb();
+    // One-time initializer — after setup_complete this channel must not be a
+    // way to mint a new owner account (same class of hole as checkSession).
+    const doneStmt = db.prepare("SELECT value FROM settings WHERE key='setup_complete'");
+    let doneRow = null;
+    if (doneStmt.step()) doneRow = doneStmt.getAsObject();
+    doneStmt.free();
+    if (doneRow?.value === 'true') {
+      return { success: false, error: 'Setup already completed' };
+    }
     const { restaurantName, address, phone, email, gstin,
             ownerName, ownerEmail, ownerPassword,
             foodGst, liquorGst, currency } = data;
@@ -75,6 +88,7 @@ function registerAuthHandlers() {
       }
       userStmt2.free();
 
+      setActor(user);
       return { success: true, user };
     } catch (err) {
       return { success: false, error: err.message };
@@ -95,14 +109,18 @@ function registerAuthHandlers() {
     const valid = bcrypt.compareSync(password, user.password_hash);
     if (!valid) return { success: false, error: 'Invalid email or password' };
 
-    return {
-      success: true,
-      user: { id: user.id, name: user.name, email: user.email, role: user.role },
-    };
+    const sessionUser = { id: user.id, name: user.name, email: user.email, role: user.role };
+    setActor(sessionUser);
+    return { success: true, user: sessionUser };
   });
 
   ipcMain.handle('auth:loginWithPin', async (_, { userId, pin }) => {
     const db = getDb();
+    const scope = 'pin_login';
+    const lockedFor = pinThrottleCheck(scope);
+    if (lockedFor > 0) {
+      return { success: false, error: `Too many attempts. Try again in ${lockedFor}s`, lockedFor };
+    }
     const stmt = db.prepare('SELECT * FROM users WHERE id=? AND is_active=1');
     stmt.bind([userId]);
     let user = null;
@@ -113,12 +131,16 @@ function registerAuthHandlers() {
     if (!user || !user.id) return { success: false, error: 'User not found' };
 
     if (!user.pin) return { success: false, error: 'PIN not set. Please login with password.' };
-    if (user.pin !== pin) return { success: false, error: 'Incorrect PIN' };
+    // verifyPin accepts bcrypt hashes (post-v61) AND legacy plaintext rows.
+    if (!verifyPin(user.pin, pin)) {
+      pinThrottleFail(scope);
+      return { success: false, error: 'Incorrect PIN' };
+    }
+    pinThrottleReset(scope);
 
-    return {
-      success: true,
-      user: { id: user.id, name: user.name, email: user.email, role: user.role },
-    };
+    const sessionUser = { id: user.id, name: user.name, email: user.email, role: user.role };
+    setActor(sessionUser);
+    return { success: true, user: sessionUser };
   });
 
   ipcMain.handle('auth:setPin', async (_, { userId, pin }) => {
@@ -126,9 +148,16 @@ function registerAuthHandlers() {
     if (!pin || pin.length !== 4 || !/^\d{4}$/.test(pin)) {
       return { success: false, error: 'PIN must be exactly 4 digits' };
     }
+    // Setting a PIN on someone else's account is credential forgery — only
+    // the signed-in user themself, or an owner/manager, may do it. (First-run
+    // setup sets the actor to the fresh owner, so that path stays open.)
+    const actor = getActor();
+    if (!actor || (actor.id !== userId && !actorHasRole('owner', 'manager'))) {
+      return { success: false, code: 'FORBIDDEN', error: 'Not allowed to set PIN for this user' };
+    }
 
     const stmt = db.prepare('UPDATE users SET pin=? WHERE id=?');
-    stmt.run([pin, userId]);
+    stmt.run([hashPin(pin), userId]);
     stmt.free();
     saveDb();
 
@@ -142,6 +171,11 @@ function registerAuthHandlers() {
     if (!pin || !/^\d{4}$/.test(pin)) {
       return { success: false, error: 'PIN must be exactly 4 digits' };
     }
+    const scope = 'pin_reset';
+    const lockedFor = pinThrottleCheck(scope);
+    if (lockedFor > 0) {
+      return { success: false, error: `Too many attempts. Try again in ${lockedFor}s`, lockedFor };
+    }
     const stmt = db.prepare('SELECT * FROM users WHERE email=? AND is_active=1');
     stmt.bind([email]);
     let user = null;
@@ -149,10 +183,12 @@ function registerAuthHandlers() {
     stmt.free();
     if (!user || !user.id) return { success: false, error: 'Invalid email or password' };
     if (!bcrypt.compareSync(password, user.password_hash)) {
+      pinThrottleFail(scope);
       return { success: false, error: 'Invalid email or password' };
     }
+    pinThrottleReset(scope);
     const up = db.prepare('UPDATE users SET pin=? WHERE id=?');
-    up.run([pin, user.id]);
+    up.run([hashPin(pin), user.id]);
     up.free();
     saveDb();
     return { success: true };
@@ -170,10 +206,17 @@ function registerAuthHandlers() {
     let user = null;
     if (stmt.step()) user = stmt.getAsObject();
     stmt.free();
+    const scope = 'pwd_reset';
+    const lockedFor = pinThrottleCheck(scope);
+    if (lockedFor > 0) {
+      return { success: false, error: `Too many attempts. Try again in ${lockedFor}s`, lockedFor };
+    }
     if (!user || !user.id) return { success: false, error: 'Invalid email or PIN' };
-    if (!user.pin || user.pin !== pin) {
+    if (!user.pin || !verifyPin(user.pin, pin)) {
+      pinThrottleFail(scope);
       return { success: false, error: 'Invalid email or PIN' };
     }
+    pinThrottleReset(scope);
     const hash = bcrypt.hashSync(String(password), 10);
     const up = db.prepare('UPDATE users SET password_hash=? WHERE id=?');
     up.run([hash, user.id]);
@@ -211,18 +254,17 @@ function registerAuthHandlers() {
     return { success: true, users };
   });
 
-  ipcMain.handle('auth:checkSession', async (_, { userId }) => {
-    const db = getDb();
-    const stmt = db.prepare('SELECT id, is_active FROM users WHERE id=?');
-    stmt.bind([userId]);
-    let user = null;
-    if (stmt.step()) {
-      user = stmt.getAsObject();
-    }
-    stmt.free();
-    if (!user || !user.id) return { success: false, valid: false };
-    if (!user.is_active) return { success: false, valid: false };
-    return { success: true, valid: true };
+  // auth:checkSession removed — it let the renderer restore ANY userId as
+  // the capability actor with no proof, which made every role gate cosmetic.
+  // No renderer calls it: fresh launch always requires login (App.jsx), idle
+  // resume goes through loginWithPin, and the actor survives renderer reloads
+  // in main-process memory.
+
+  // Clears the main-process actor. Renderer logout also clears localStorage;
+  // this is the main-process half so gated ops stop honoring a stale role.
+  ipcMain.handle('auth:logout', () => {
+    clearActor();
+    return { success: true };
   });
 }
 

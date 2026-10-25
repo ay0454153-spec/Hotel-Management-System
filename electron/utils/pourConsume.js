@@ -174,4 +174,55 @@ function reconcileOrderPours(db, orderId) {
   return done;
 }
 
-module.exports = { consumeForTicket, releaseOrderPours, reconcileOrderPours };
+// Server-side sent-quantity authority for ticket sends. The POS tracks
+// per-cart sent quantities in renderer memory; the host must not trust them.
+// For each menu_item_id on the ticket, the combined KOT+BOT quantity already
+// sent plus this ticket's quantity may not exceed what the order actually
+// has (order_items). Items without a menu_item_id (custom lines) carry no
+// stock and are skipped. Throws CommercialDomainError on excess.
+function assertSendWithinOrder(db, orderId, items, station) {
+  if (!orderId || !Array.isArray(items) || !items.length) return;
+  const { CommercialDomainError } = require('../../services/commercial/domain-errors');
+
+  const want = new Map();
+  for (const it of items) {
+    const mid = it.menu_item_id;
+    if (!mid) continue; // custom line — nothing to validate
+    const q = Number(it.quantity);
+    if (!Number.isFinite(q) || q <= 0) continue;
+    want.set(mid, (want.get(mid) || 0) + q);
+  }
+  if (!want.size) return;
+
+  for (const [mid, incoming] of want) {
+    const ordered = _one(db,
+      'SELECT COALESCE(SUM(quantity),0) q FROM order_items WHERE order_id = ? AND menu_item_id = ?',
+      [orderId, mid]);
+    const orderQty = Number(ordered?.q) || 0;
+    if (orderQty <= 0) {
+      throw new CommercialDomainError(
+        'SEND_EXCEEDS_ORDER',
+        `${station === 'bar' ? 'BOT' : 'KOT'} send for menu item ${mid} is not on this order`,
+        { menuItemId: mid }
+      );
+    }
+    const sentKot = _one(db,
+      `SELECT COALESCE(SUM(ki.quantity),0) q FROM kot_items ki
+       JOIN kot_tickets k ON k.id = ki.kot_id WHERE k.order_id = ? AND ki.menu_item_id = ?`,
+      [orderId, mid]);
+    const sentBar = _one(db,
+      `SELECT COALESCE(SUM(bi.quantity),0) q FROM bar_order_items bi
+       JOIN bar_orders b ON b.id = bi.bar_order_id WHERE b.order_id = ? AND bi.menu_item_id = ?`,
+      [orderId, mid]);
+    const sent = (Number(sentKot?.q) || 0) + (Number(sentBar?.q) || 0);
+    if (sent + incoming > orderQty) {
+      throw new CommercialDomainError(
+        'SEND_EXCEEDS_ORDER',
+        `Send exceeds unsent quantity for menu item ${mid} (ordered ${orderQty}, already sent ${sent}, tried ${incoming})`,
+        { menuItemId: mid, ordered: orderQty, sent, incoming }
+      );
+    }
+  }
+}
+
+module.exports = { consumeForTicket, releaseOrderPours, reconcileOrderPours, assertSendWithinOrder };

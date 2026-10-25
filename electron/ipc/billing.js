@@ -197,7 +197,7 @@ function registerBillingHandlers() {
     }
   }
 
-  ipcMain.handle('billing:completePayment', (_, billId, paymentMethod, khataCustomerName = null, khataCustomerId = null, amount = null) => {
+  ipcMain.handle('billing:completePayment', (_, billId, paymentMethod, khataCustomerName = null, khataCustomerId = null, amount = null, idempotencyKey = null) => {
     const db = getDb();
     try {
       // Phase 8: atomic payment — BillingTransactionService -> PaymentService.
@@ -205,6 +205,8 @@ function registerBillingHandlers() {
       // row (credit sale — collection happens via billing:collectKhata).
       // amount omitted/null → full settlement (existing behavior); a smaller
       // amount records a partial payment and leaves the bill unpaid.
+      // idempotencyKey (optional): a retry of the same key replays the stored
+      // result instead of double-recording the payment.
       const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
       const billingTx = new BillingTransactionService(db);
       const result = billingTx.completePayment({
@@ -212,7 +214,8 @@ function registerBillingHandlers() {
         paymentMethod: paymentMethod || 'cash',
         khataCustomerName: khataCustomerName || null,
         khataCustomerId: khataCustomerId || null,
-        amount: (amount === null || amount === undefined || amount === '') ? null : Number(amount)
+        amount: (amount === null || amount === undefined || amount === '') ? null : Number(amount),
+        idempotencyKey: idempotencyKey || null
       });
 
       flushDbNow();
@@ -889,20 +892,22 @@ function registerBillingHandlers() {
     return bills;
   });
 
-  ipcMain.handle('billing:collectKhata', (_, billId, collectedBy, collectionMethod, partialAmount = null) => {
+  ipcMain.handle('billing:collectKhata', (_, billId, collectedBy, collectionMethod, partialAmount = null, idempotencyKey = null) => {
     const db = getDb();
     try {
       // Phase 8: atomic Khata collection via PaymentService — auditable
       // payments row per collection, pending-status guard, over-collection
       // and double-collection rejected. Outstanding tracked via grand_total
-      // reduction (existing mechanism preserved).
+      // reduction (existing mechanism preserved). idempotencyKey (optional):
+      // a retry of the same key replays the stored collection result.
       const { PaymentService } = require('../../services/commercial/PaymentService');
       const paymentService = new PaymentService(db);
       const result = paymentService.collectKhata({
         billId,
         collectedBy: collectedBy || null,
         method: collectionMethod || 'cash',
-        amount: partialAmount
+        amount: partialAmount,
+        idempotencyKey: idempotencyKey || null
       });
 
       flushDbNow(); // khata collection is a money commit

@@ -5,13 +5,16 @@ const { printTicket, resolveTableLabel } = require('../utils/ticketPrint');
 const { liveTableLabelSql } = require('../utils/tableLabel');
 const { visCond, hasLedger, hasColumn } = require('../utils/ledger');
 const { emitChanged } = require('../utils/events');
-const { consumeForTicket } = require('../utils/pourConsume');
+const { consumeForTicket, assertSendWithinOrder } = require('../utils/pourConsume');
 const { rateFlags } = require('../utils/rateFlags');
+const { bumpOrderRevision } = require('../utils/orderRev');
+const { IdempotencyService } = require('../../services/commercial/IdempotencyService');
+const { CommercialDomainError } = require('../../services/commercial/domain-errors');
 
 function registerKotHandlers() {
   ipcMain.handle('kot:create', async (_, data) => {
     const db = getDb();
-    const { order_id, table_id, items } = data;
+    const { order_id, table_id, items, idempotency_key } = data;
     try {
       // Validate foreign keys + order liveness — a send on a billed/cancelled
       // order can't claim its pour (billing already ran or is dead), leaving
@@ -45,44 +48,87 @@ function registerKotHandlers() {
       // new ticket containing only the newly added items (delta tracking is
       // done client-side). The send IS the physical pour: stock deducts here,
       // tagged reference_type='order'; billing claims the movements later.
+      //
+      // Phase 0: ticket+items+pour+idempotency run in ONE transaction, so a
+      // mid-loop failure can't leave a pour with no ticket. A retry of the
+      // same idempotency_key replays the stored result — never a duplicate
+      // ticket or a second pour.
+      const idem = new IdempotencyService(db);
+      let kotId = null;
+      let ticketNumber = null;
 
-      // Generate ticket number
-      const lastStmt = db.prepare("SELECT ticket_number FROM kot_tickets ORDER BY id DESC LIMIT 1");
-      lastStmt.step();
-      const last = lastStmt.getAsObject();
-      lastStmt.free();
-      let num = 1;
-      if (last && last.ticket_number) {
-        const cleanNum = last.ticket_number.replace('KOT-', '');
-        num = (parseInt(cleanNum) || 0) + 1;
-      }
-      const ticketNumber = `KOT-${String(num).padStart(4, '0')}`;
-
-      const kotStmt = db.prepare(
-        'INSERT INTO kot_tickets (order_id, table_id, ticket_number, status) VALUES (?, ?, ?, ?)'
-      );
-      kotStmt.run([order_id, table_id, ticketNumber, 'new']);
-      const kotId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
-      kotStmt.free();
-
-      const itemStmt = db.prepare(
-        'INSERT INTO kot_items (kot_id, menu_item_id, item_name, quantity, unit_price, original_price, price_overridden) VALUES (?, ?, ?, ?, ?, ?, ?)'
-      );
-      for (const item of items) {
-        const rf = rateFlags(db, item);
-        itemStmt.run([kotId, item.menu_item_id, item.name, item.quantity, item.unit_price ?? null, rf.original, rf.flag]);
-      }
-      itemStmt.free();
-
-      if (order_id) {
-        let orderLedger = 0;
-        if (hasLedger(db, 'orders')) {
-          const l = db.prepare('SELECT ledger FROM orders WHERE id=?');
-          l.bind([order_id]);
-          if (l.step()) orderLedger = Number(l.getAsObject().ledger) || 0;
-          l.free();
+      db.run('BEGIN');
+      db._inTx = true; // nested service _inTransaction calls join this tx
+      try {
+        if (idempotency_key) {
+          const rep = idem.replayOrReserve(idempotency_key, 'kot', { order_id, table_id, items });
+          if (rep.replay && rep.result) {
+            db.run('COMMIT');
+            db._inTx = false;
+            return { success: true, replayed: true, ...rep.result };
+          }
         }
-        consumeForTicket(db, { orderId: order_id, items, altLedger: orderLedger === 1 });
+
+        // Server-side sent-quantity authority: a send may never exceed what
+        // the order still has unsent (order_items − Σ kot_items − Σ bar_order_items).
+        // Guards the renderer-side delta tracking from double-pours.
+        if (order_id) {
+          assertSendWithinOrder(db, order_id, items, 'kot');
+        }
+
+        // Generate ticket number
+        const lastStmt = db.prepare("SELECT ticket_number FROM kot_tickets ORDER BY id DESC LIMIT 1");
+        lastStmt.step();
+        const last = lastStmt.getAsObject();
+        lastStmt.free();
+        let num = 1;
+        if (last && last.ticket_number) {
+          const cleanNum = last.ticket_number.replace('KOT-', '');
+          num = (parseInt(cleanNum) || 0) + 1;
+        }
+        ticketNumber = `KOT-${String(num).padStart(4, '0')}`;
+
+        const kotStmt = db.prepare(
+          'INSERT INTO kot_tickets (order_id, table_id, ticket_number, status) VALUES (?, ?, ?, ?)'
+        );
+        kotStmt.run([order_id, table_id, ticketNumber, 'new']);
+        kotId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
+        kotStmt.free();
+
+        const itemStmt = db.prepare(
+          'INSERT INTO kot_items (kot_id, menu_item_id, item_name, quantity, unit_price, original_price, price_overridden) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        );
+        for (const item of items) {
+          const rf = rateFlags(db, item);
+          itemStmt.run([kotId, item.menu_item_id, item.name, item.quantity, item.unit_price ?? null, rf.original, rf.flag]);
+        }
+        itemStmt.free();
+
+        if (order_id) {
+          let orderLedger = 0;
+          if (hasLedger(db, 'orders')) {
+            const l = db.prepare('SELECT ledger FROM orders WHERE id=?');
+            l.bind([order_id]);
+            if (l.step()) orderLedger = Number(l.getAsObject().ledger) || 0;
+            l.free();
+          }
+          consumeForTicket(db, { orderId: order_id, items, altLedger: orderLedger === 1 });
+          bumpOrderRevision(db, order_id);
+        }
+
+        if (idempotency_key) {
+          idem.storeResult(idempotency_key, { kotId, ticketNumber });
+        }
+
+        db.run('COMMIT');
+        db._inTx = false;
+      } catch (txErr) {
+        try { db.run('ROLLBACK'); } catch (_) {}
+        db._inTx = false;
+        if (txErr instanceof CommercialDomainError || txErr?.code) {
+          return { success: false, error: txErr.message, code: txErr.code || null };
+        }
+        throw txErr;
       }
 
       flushDbNow(); // ticket+pour is a stock commit — must reach disk now, not on the debounce

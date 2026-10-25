@@ -13,6 +13,9 @@ export const useAuthStore = create((set, get) => ({
   setUser: (user) => set({ user }),
 
   logout: () => {
+    // Drop the main-process capability actor too — a signed-out renderer must
+    // not leave privileged ops open until the next login.
+    try { window.api?.auth?.logout?.()?.catch?.(() => {}) } catch (_) {}
     localStorage.removeItem(SESSION_KEY)
     localStorage.removeItem(OWNER_AUTOLOGIN_KEY)
     localStorage.removeItem(LAST_ACTIVITY_KEY)

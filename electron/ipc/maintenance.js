@@ -10,32 +10,20 @@ const fs = require('fs');
 const path = require('path');
 const { getDb, saveDb, flushDbNow, getDbFilePath } = require('../../database/db');
 const { visClause } = require('../utils/ledger');
-
-// Server-side PIN attempt throttle — renderer lockout is cosmetic only.
-const pinAttempts = new Map();
-function pinThrottleCheck(scope) {
-  const rec = pinAttempts.get(scope);
-  if (rec && rec.lockedUntil && Date.now() < rec.lockedUntil) {
-    return Math.ceil((rec.lockedUntil - Date.now()) / 1000);
-  }
-  return 0;
-}
-function pinThrottleFail(scope) {
-  const rec = pinAttempts.get(scope) || { fails: 0, lockedUntil: 0 };
-  rec.fails += 1;
-  if (rec.fails >= 5) { rec.fails = 0; rec.lockedUntil = Date.now() + 30000; }
-  pinAttempts.set(scope, rec);
-}
-function pinThrottleReset(scope) { pinAttempts.delete(scope); }
+const { pinThrottleCheck, pinThrottleFail, pinThrottleReset } = require('../utils/pinGuard');
+const { verifyPinAgainst } = require('../utils/pinCrypto');
+const { deniedFor } = require('../utils/guard');
 
 // Pin is the auth — role/userId claims from the renderer are never trusted.
+// Stored pins are bcrypt hashes after migration v61; verifyPinAgainst still
+// accepts legacy plaintext rows so nothing locks out mid-migration.
 function verifyOwnerPin(db, pin) {
   if (!/^\d{4}$/.test(String(pin || ''))) return false;
   const stmt = db.prepare("SELECT pin FROM users WHERE role='owner' AND is_active=1");
   const owners = [];
   while (stmt.step()) owners.push(stmt.getAsObject());
   stmt.free();
-  return owners.length > 0 && owners.some(o => o.pin && String(o.pin) === String(pin));
+  return owners.length > 0 && verifyPinAgainst(owners.map(o => o.pin), pin);
 }
 
 // Scope → delete list in FK-safe child-first order. Explicit deletes — we do
@@ -75,7 +63,9 @@ function one(db, sql, params = []) {
 
 function registerMaintenanceHandlers() {
   // Live counts per scope + warnings. No auth — row counts aren't sensitive.
-  ipcMain.handle('admin:resetPreview', () => {
+  ipcMain.handle('admin:resetPreview', (_, _scopeKeys = []) => {
+    const deny = deniedFor('admin:resetPreview');
+    if (deny) return deny;
     const db = getDb();
     const scopes = {};
     for (const [key, tables] of Object.entries(SCOPES)) {
@@ -104,6 +94,8 @@ function registerMaintenanceHandlers() {
   });
 
   ipcMain.handle('admin:resetData', (_, { pin, scopes, restartNumbering } = {}) => {
+    const deny = deniedFor('admin:resetData');
+    if (deny) return deny;
     const db = getDb();
     const scope = 'reset_data';
     try {

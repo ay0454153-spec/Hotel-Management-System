@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react'
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { RefreshCw, Search, X, UserPlus, Layers, CheckCircle2 } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
@@ -46,6 +46,9 @@ export function Khata() {
   const [reminderCustomer, setReminderCustomer] = useState(null)
   const [saving, setSaving] = useState(false)
   const [collecting, setCollecting] = useState(false)
+  // Collect retry identity — a double-fire replays the stored payment result
+  // instead of posting a second collection row.
+  const collectIdemKeyRef = useRef(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -200,7 +203,11 @@ export function Khata() {
   const handleCollect = async (billId, method, amount) => {
     setCollecting(true)
     try {
-      const res = await window.api.billing.collectKhata(billId, user?.id, method, amount)
+      const res = await window.api.billing.collectKhata(
+        billId, user?.id, method, amount,
+        (collectIdemKeyRef.current ||= crypto.randomUUID())
+      )
+      collectIdemKeyRef.current = null // outcome arrived — next collect is a new attempt
       if (res.success) {
         toast.success(`₹${amount != null ? amount : (res.collected ?? 0)} collected`)
         await load()

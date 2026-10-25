@@ -3,6 +3,7 @@ const { ipcMain, dialog, app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { getDbFilePath, reloadDb, isValidSQLiteDatabase, rotateBackups, createBackupMetadata, flushDbNow } = require('../../database/db');
+const { deniedFor } = require('../utils/guard');
 
 function registerBackupHandlers() {
   ipcMain.handle('backup:getInfo', () => {
@@ -87,6 +88,8 @@ function registerBackupHandlers() {
   });
 
   ipcMain.handle('backup:exportToFolder', async (event) => {
+    const deny = deniedFor('backup:exportToFolder');
+    if (deny) return deny;
     const win = require('electron').BrowserWindow.fromWebContents(event.sender);
     const result = await dialog.showSaveDialog(win, {
       title: 'Export Database Backup',
@@ -106,6 +109,8 @@ function registerBackupHandlers() {
   });
 
   ipcMain.handle('backup:restore', async (event) => {
+    const deny = deniedFor('backup:restore');
+    if (deny) return deny;
     const win = require('electron').BrowserWindow.fromWebContents(event.sender);
     const result = await dialog.showOpenDialog(win, {
       title: 'Select Backup File to Restore',
@@ -184,8 +189,17 @@ function registerBackupHandlers() {
   });
 
   ipcMain.handle('backup:deleteBackup', (_, filePath) => {
+    const deny = deniedFor('backup:deleteBackup');
+    if (deny) return deny;
     try {
-      fs.unlinkSync(filePath);
+      // Deletes are confined to the app's own backup directory — a caller
+      // may never unlink an arbitrary path.
+      const backupDir = path.resolve(app.getPath('userData'), 'backups');
+      const target = path.resolve(String(filePath || ''));
+      if (!target.startsWith(backupDir + path.sep)) {
+        return { success: false, error: 'Invalid backup path' };
+      }
+      fs.unlinkSync(target);
       return { success: true };
     } catch (e) {
       return { success: false, error: e.message };

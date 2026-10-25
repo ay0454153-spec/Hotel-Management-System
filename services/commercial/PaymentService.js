@@ -2,6 +2,7 @@
 // Payment domain contract. Payment is separate from bill generation.
 
 const { BaseService } = require('./BaseService');
+const { IdempotencyService } = require('./IdempotencyService');
 const {
   CommercialDomainError,
   entityNotFound,
@@ -13,6 +14,7 @@ const {
 } = require('./domain-errors');
 
 class PaymentService extends BaseService {
+  _idem() { return new IdempotencyService(this.db); }
   _getBill(billId) {
     const bill = this._one('SELECT id, grand_total, is_voided, paid_at FROM bills WHERE id = ?', [billId]);
     if (!bill) throw entityNotFound('Bill', billId);
@@ -53,8 +55,13 @@ class PaymentService extends BaseService {
     return Number(b.grand_total) - completed;
   }
 
-  payBill({ billId, amount, method = 'cash', reference = null, collectedBy = null, orderId = null }) {
+  payBill({ billId, amount, method = 'cash', reference = null, collectedBy = null, orderId = null, idempotencyKey = null }) {
     return this._inTransaction(() => {
+      if (idempotencyKey) {
+        const rep = this._idem().replayOrReserve(idempotencyKey, 'payment',
+          { billId, amount, method, reference, orderId });
+        if (rep.replay && rep.result) return { ...rep.result, replayed: true };
+      }
       if (!Number.isFinite(amount) || amount <= 0) throw invalidAmount(amount);
       const bill = this._getBill(billId);
       if (bill.is_voided) throw billVoided();
@@ -77,7 +84,9 @@ class PaymentService extends BaseService {
         this._exec('UPDATE bills SET paid_at = datetime(\'now\',\'localtime\') WHERE id = ?', [billId]);
       }
 
-      return { paymentId, billId, amount, status: 'completed' };
+      const result = { paymentId, billId, amount, status: 'completed' };
+      if (idempotencyKey) this._idem().storeResult(idempotencyKey, result);
+      return result;
     });
   }
 
@@ -86,8 +95,13 @@ class PaymentService extends BaseService {
   // grand_total is NEVER mutated — the original bill amount is preserved and
   // the remaining balance is derived from the payments ledger. Over-collection
   // and double collection are rejected.
-  collectKhata({ billId, collectedBy = null, method = 'cash', amount = null }) {
+  collectKhata({ billId, collectedBy = null, method = 'cash', amount = null, idempotencyKey = null }) {
     return this._inTransaction(() => {
+      if (idempotencyKey) {
+        const rep = this._idem().replayOrReserve(idempotencyKey, 'khata',
+          { billId, collectedBy, method, amount });
+        if (rep.replay && rep.result) return { ...rep.result, replayed: true };
+      }
       const bill = this._one(
         'SELECT id, order_id, grand_total, is_voided, khata_status, khata_customer_name FROM bills WHERE id = ?',
         [billId]
@@ -127,13 +141,15 @@ class PaymentService extends BaseService {
       // Partial: bill stays 'pending', grand_total untouched, remaining derived
       // from SUM(payments). No grand_total mutation.
 
-      return {
+      const result = {
         paymentId,
         billId,
         collected: collect,
         remaining: Math.max(0, remaining),
         status: remaining < 0.01 ? 'collected' : 'pending'
       };
+      if (idempotencyKey) this._idem().storeResult(idempotencyKey, result);
+      return result;
     });
   }
 

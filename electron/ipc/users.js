@@ -2,6 +2,8 @@
 const { ipcMain } = require('electron');
 const bcrypt = require('bcryptjs');
 const { getDb, saveDb } = require('../../database/db');
+const { deniedFor } = require('../utils/guard');
+const { hashPin } = require('../utils/pinCrypto');
 
 function registerUsersHandlers() {
   ipcMain.handle('users:getAll', () => {
@@ -16,10 +18,17 @@ function registerUsersHandlers() {
   });
 
   ipcMain.handle('users:add', async (_, data) => {
+    const deny = deniedFor('users:add');
+    if (deny) return deny;
     const db = getDb();
     const { name, email, password, role, pin } = data;
     if (!name || !email || !password) return { success: false, error: 'Required fields missing' };
     if (pin && !/^\d{4}$/.test(pin)) return { success: false, error: 'PIN must be exactly 4 digits' };
+    // Role is allowlisted — a caller may never mint arbitrary role strings.
+    const allowedRoles = ['owner', 'manager', 'cashier', 'kitchen', 'bar'];
+    if (role && !allowedRoles.includes(role)) {
+      return { success: false, error: 'Invalid role' };
+    }
     const existingStmt = db.prepare('SELECT id FROM users WHERE email=?');
     existingStmt.bind([email]);
     const existing = existingStmt.getAsObject();
@@ -28,7 +37,7 @@ function registerUsersHandlers() {
     try {
       const hash = bcrypt.hashSync(password, 10);
       const stmt = db.prepare('INSERT INTO users (name, email, password_hash, role, pin) VALUES (?, ?, ?, ?, ?)');
-      stmt.run([name, email, hash, role || 'cashier', pin || null]);
+      stmt.run([name, email, hash, role || 'cashier', pin ? hashPin(pin) : null]);
       const id = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       stmt.free();
       saveDb();
@@ -37,6 +46,8 @@ function registerUsersHandlers() {
   });
 
   ipcMain.handle('users:update', async (_, id, data) => {
+    const deny = deniedFor('users:update');
+    if (deny) return deny;
     const db = getDb();
     try {
       // Preserve-on-omit: a caller sending only { password } or only { role }
@@ -48,6 +59,10 @@ function registerUsersHandlers() {
       if (!keep || !keep.name) return { success: false, error: 'User not found' };
       const name = data.name !== undefined ? data.name : keep.name;
       const email = data.email !== undefined ? data.email : keep.email;
+      const allowedRoles = ['owner', 'manager', 'cashier', 'kitchen', 'bar'];
+      if (data.role !== undefined && !allowedRoles.includes(data.role)) {
+        return { success: false, error: 'Invalid role' };
+      }
       const role = data.role !== undefined ? data.role : keep.role;
       if (data.password) {
         const hash = bcrypt.hashSync(data.password, 10);
@@ -65,6 +80,8 @@ function registerUsersHandlers() {
   });
 
   ipcMain.handle('users:toggleActive', (_, id) => {
+    const deny = deniedFor('users:toggleActive');
+    if (deny) return deny;
     const db = getDb();
     // Cannot deactivate if only owner
     const userStmt = db.prepare('SELECT role, is_active FROM users WHERE id=?');
@@ -88,6 +105,8 @@ function registerUsersHandlers() {
   });
 
   ipcMain.handle('users:resetPassword', async (_, id, newPassword) => {
+    const deny = deniedFor('users:resetPassword');
+    if (deny) return deny;
     const db = getDb();
     try {
       const hash = bcrypt.hashSync(newPassword, 10);

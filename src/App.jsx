@@ -28,6 +28,7 @@ import { ExciseRegister } from './screens/ExciseRegister'
 import { Khata } from './screens/Khata'
 import { Import } from './screens/Import'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { LanBanner } from './components/LanBanner'
 import ContactSupport from './screens/ContactSupport'
 import Diagnostics from './screens/Diagnostics'
 import Documentation from './screens/Documentation'
@@ -138,7 +139,8 @@ function AppShell() {
   const isPosRoute = location.pathname.startsWith('/pos/')
 
   return (
-    <div className="flex h-screen overflow-hidden bg-gray-50">
+    <d<LanBanner />
+      iv className="flex h-screen overflow-hidden bg-gray-50">
       {!isPosRoute && <Sidebar />}
       <div className="flex-1 flex flex-col overflow-hidden">
         <Outlet />

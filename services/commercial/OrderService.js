@@ -4,6 +4,7 @@
 
 const { BaseService } = require('./BaseService');
 const { invalidStateTransition, entityNotFound } = require('./domain-errors');
+const { bumpOrderRevision } = require('../../electron/utils/orderRev');
 
 const ORDER_STATES = {
   open: ['kot_sent', 'bar_sent', 'billed', 'cancelled'],
@@ -75,6 +76,10 @@ class OrderService extends BaseService {
          ON CONFLICT(order_id) DO UPDATE SET status = excluded.status, updated_at = datetime('now','localtime')`,
         [orderId, toState]
       );
+
+      // Status IS an order mutation — replaceItems uses the revision counter
+      // as its optimistic-write check, so transitions must advance it.
+      bumpOrderRevision(this.db, orderId);
 
       return { ...order, status: toState };
     });

@@ -1405,6 +1405,60 @@ function runMigrations(db, preUpgradeBackupPath = null) {
           WHERE peg_size_ml IS NOT NULL
             AND inventory_item_id IN (SELECT id FROM inventory_items WHERE parent_item_id IS NOT NULL)`)
       }
+    },
+    {
+      // Phase 0 hardening — optimistic-concurrency primitive. orders.revision
+      // starts at 0 and is incremented by every order-mutation write; callers
+      // of orders:replaceItems must supply the revision they last read.
+      // commercial_idempotency_keys gains the stored result + request hash so
+      // a retried mutation returns its original result instead of a bare
+      // duplicate error. Both are additive; existing rows keep working.
+      version: 60,
+      description: 'orders.revision column + idempotency result/request_hash columns',
+      up: (db) => {
+        if (!hasColumn(db, 'orders', 'revision')) {
+          db.run('ALTER TABLE orders ADD COLUMN revision INTEGER NOT NULL DEFAULT 0')
+        }
+        db.run(`CREATE TABLE IF NOT EXISTS commercial_idempotency_keys (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          key TEXT NOT NULL UNIQUE,
+          type TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+          result TEXT,
+          request_hash TEXT
+        )`)
+        if (!hasColumn(db, 'commercial_idempotency_keys', 'result')) {
+          db.run('ALTER TABLE commercial_idempotency_keys ADD COLUMN result TEXT')
+        }
+        if (!hasColumn(db, 'commercial_idempotency_keys', 'request_hash')) {
+          db.run('ALTER TABLE commercial_idempotency_keys ADD COLUMN request_hash TEXT')
+        }
+      }
+    },
+    {
+      // Phase 0 hardening — hash legacy plaintext PINs in place. Every
+      // verifier accepts both $2* bcrypt hashes and plaintext, so the
+      // migration is safe to apply lazily per row and cannot lock anyone out:
+      // a half-failed migration simply leaves plaintext rows that still work.
+      version: 61,
+      description: 'users.pin: bcrypt-hash plaintext PINs',
+      up: (db) => {
+        try {
+          const bcrypt = require('bcryptjs')
+          const stmt = db.prepare("SELECT id, pin FROM users WHERE pin IS NOT NULL AND pin <> '' AND pin NOT LIKE '$2%'")
+          const rows = []
+          while (stmt.step()) rows.push(stmt.getAsObject())
+          stmt.free()
+          for (const row of rows) {
+            const hash = bcrypt.hashSync(String(row.pin), 10)
+            db.prepare('UPDATE users SET pin=? WHERE id=?').run([hash, row.id])
+          }
+        } catch (e) {
+          // bcryptjs unavailable or a bad row — leave pins as-is rather than
+          // risk a lockout; verifiers still accept plaintext.
+          console.log('DB: PIN hashing migration skipped:', e.message)
+        }
+      }
     }
   ]
 
