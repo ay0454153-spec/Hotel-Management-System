@@ -139,8 +139,9 @@ function AppShell() {
   const isPosRoute = location.pathname.startsWith('/pos/')
 
   return (
-    <d<LanBanner />
-      iv className="flex h-screen overflow-hidden bg-gray-50">
+    <>
+      <LanBanner />
+      <div className="flex h-screen overflow-hidden bg-gray-50">
       {!isPosRoute && <Sidebar />}
       <div className="flex-1 flex flex-col overflow-hidden">
         <Outlet />
@@ -150,7 +151,8 @@ function AppShell() {
         onDismiss={() => setShowPinOverlay(false)} 
       />
       {showAboutDialog && <AboutDialog onClose={() => setShowAboutDialog(false)} />}
-    </div>
+      </div>
+    </>
   )
 }
 
