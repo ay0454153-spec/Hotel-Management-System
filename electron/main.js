@@ -128,6 +128,9 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      // Preload requires local modules (./lan/queue) and Node APIs — the
+      // sandboxed preload whitelist would kill it with 'module not found'.
+      sandbox: false,
       webGL: false,
       webSecurity: false,
       // The preload picks up LAN mode/host from argv — it can't read the

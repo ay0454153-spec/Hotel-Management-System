@@ -3,7 +3,8 @@
 // Same throttle convention as settings.js (renderer lockouts are cosmetic;
 // DevTools can call IPC direct, so the guard must live server-side).
 const { verifyPin } = require('./pinCrypto');
-const pinAttempts = new Map(); // scopeKey -> { fails, lockedUntil }
+const pinAttempts = new Map(); // scopeKey -> { fails, locks, lockedUntil }
+const LOCK_MS = [30 * 1000, 2 * 60 * 1000, 10 * 60 * 1000, 60 * 60 * 1000];
 
 function pinThrottleCheck(scope) {
   const rec = pinAttempts.get(scope);
@@ -14,9 +15,24 @@ function pinThrottleCheck(scope) {
 }
 
 function pinThrottleFail(scope) {
-  const rec = pinAttempts.get(scope) || { fails: 0, lockedUntil: 0 };
+  const rec = pinAttempts.get(scope) || { fails: 0, locks: 0, lockedUntil: 0 };
   rec.fails += 1;
-  if (rec.fails >= 5) { rec.fails = 0; rec.lockedUntil = Date.now() + 30000; }
+  if (rec.fails >= 5) {
+    rec.fails = 0;
+    // Escalating backoff — repeated lockouts on the same scope cost an
+    // attacker exponentially more time (30s → 2m → 10m → 60m).
+    const ms = LOCK_MS[Math.min(rec.locks, LOCK_MS.length - 1)];
+    rec.locks += 1;
+    rec.lockedUntil = Date.now() + ms;
+    // Alert the host UI + SSE listeners that a PIN is being hammered.
+    // Lazy require — pinGuard is also imported by tests without Electron.
+    try {
+      require('./events').emitChanged('security:alert', {
+        kind: 'pin-lockout', scope, lockMs: ms, locks: rec.locks,
+      });
+    } catch (_) { /* no events plumbing in this context */ }
+    console.log(`PIN throttle: ${scope} locked ${Math.round(ms / 1000)}s (lock #${rec.locks})`);
+  }
   pinAttempts.set(scope, rec);
 }
 

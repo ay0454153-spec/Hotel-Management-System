@@ -149,6 +149,10 @@ contextBridge.exposeInMainWorld('api', {
     maintenanceStatus: () => invoke('lan:maintenanceStatus'),
     setMaintenance: (on) => invoke('lan:setMaintenance', on),
     peers: () => localInvoke('lan:discoverPeers'),
+    hostInfo: () => invoke('lan:hostInfo'),
+    listDevices: () => invoke('lan:listDevices'),
+    revokeDevice: (deviceId) => invoke('lan:revokeDevice', deviceId),
+    unrevokeDevice: (deviceId) => invoke('lan:unrevokeDevice', deviceId),
     queueCount: () => _queue.size,
     onQueue: (cb) => { _queueListeners.add(cb); return () => _queueListeners.delete(cb); },
     isDualHost: () => _dualHost,
@@ -351,6 +355,10 @@ contextBridge.exposeInMainWorld('api', {
     setAltLedgerVisible: (pin) => invoke('settings:setAltLedgerVisible', { pin }),
     exportDatabase: () => invoke('backup:exportToFolder'),
     importDatabase: () => invoke('backup:restore'),
+  },
+
+  db: {
+    health: () => invoke('db:health'),
   },
 
   backup: {

@@ -10,9 +10,9 @@ import { useToast } from '../components/Toast'
 import { useAuthStore } from '../store/authStore'
 import { useT } from '../hooks/useT'
 
-const ROLES = ['owner','manager','cashier','kitchen','bar']
-const ROLE_COLORS = { owner:'purple', manager:'blue', cashier:'amber', kitchen:'orange', bar:'green' }
-const ROLE_DESC = { owner:'Full access to all features', manager:'All except system settings', cashier:'POS, tables, billing only', kitchen:'Kitchen orders view', bar:'Bar orders view' }
+const ROLES = ['owner','manager','cashier','kitchen','bar','waiter']
+const ROLE_COLORS = { owner:'purple', manager:'blue', cashier:'amber', kitchen:'orange', bar:'green', waiter:'gray' }
+const ROLE_DESC = { owner:'Full access to all features', manager:'All except system settings', cashier:'POS, tables, billing only', kitchen:'Kitchen orders view', bar:'Bar orders view', waiter:'Table orders via phone/PWA — no billing' }
 
 export function Users() {
   const toast = useToast()
@@ -142,7 +142,7 @@ export function Users() {
             {filteredUsers.map((user, nIdx) => (
               <div key={user.id} data-row-idx={nIdx} className={`bg-white border rounded-xl p-4 flex items-center gap-4 ${!user.is_active ? 'opacity-60' : ''} ${nIdx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/60 border-amber-300' : 'border-gray-200'}`}>
                 <div className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white flex-shrink-0 ${
-                  user.role==='owner'?'bg-purple-500':user.role==='manager'?'bg-blue-500':user.role==='cashier'?'bg-amber-500':user.role==='kitchen'?'bg-orange-500':'bg-emerald-500'
+                  user.role==='owner'?'bg-purple-500':user.role==='manager'?'bg-blue-500':user.role==='cashier'?'bg-amber-500':user.role==='kitchen'?'bg-orange-500':user.role==='waiter'?'bg-teal-500':'bg-emerald-500'
                 }`}>{user.name?.slice(0,2).toUpperCase()}</div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
@@ -172,21 +172,22 @@ export function Users() {
         <div className="mt-8 max-w-3xl">
           <h3 className="text-sm font-bold text-gray-900 mb-3">{t('users.rolePermissions')}</h3>
           <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
-            <div className="grid grid-cols-6 bg-gray-50 px-4 py-2.5 text-xs font-bold text-gray-500 uppercase tracking-wider border-b border-gray-200">
+            <div className="grid grid-cols-7 bg-gray-50 px-4 py-2.5 text-xs font-bold text-gray-500 uppercase tracking-wider border-b border-gray-200">
               <div>{t('users.permission')}</div>{ROLES.map(r=><div key={r} className="capitalize">{r}</div>)}
             </div>
             {[
-              ['POS Billing', true,true,true,false,false],
-              ['Table Management', true,true,true,false,false],
-              ['Kitchen Orders', true,true,false,true,false],
-              ['Bar Orders', true,true,false,false,true],
-              ['Inventory', true,true,false,false,false],
-              ['Reports', true,true,false,false,false],
-              ['Users', true,true,false,false,false],
-              ['Settings', true,false,false,false,false],
-              ['Backup', true,false,false,false,false],
+              ['POS Billing', true,true,true,false,false,false],
+              ['Table Management', true,true,true,false,false,true],
+              ['Kitchen Orders', true,true,false,true,false,false],
+              ['Bar Orders', true,true,false,false,true,false],
+              ['Waiter PWA (phone ordering)', true,true,true,false,false,true],
+              ['Inventory', true,true,false,false,false,false],
+              ['Reports', true,true,false,false,false,false],
+              ['Users', true,true,false,false,false,false],
+              ['Settings', true,false,false,false,false,false],
+              ['Backup', true,false,false,false,false,false],
             ].map(([label,...perms]) => (
-              <div key={label} className="grid grid-cols-6 px-4 py-2.5 border-b border-gray-100 last:border-0 text-sm">
+              <div key={label} className="grid grid-cols-7 px-4 py-2.5 border-b border-gray-100 last:border-0 text-sm">
                 <div className="text-gray-700 font-medium">{label}</div>
                 {perms.map((p,i) => <div key={i}>{p ? '✅' : '—'}</div>)}
               </div>

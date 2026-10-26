@@ -8,7 +8,7 @@
 const { ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { getDb, saveDb, flushDbNow, getDbFilePath } = require('../../database/db');
+const { getDb, saveDb, flushDbNow, getDbFilePath, getDbHealth } = require('../../database/db');
 const { visClause } = require('../utils/ledger');
 const { pinThrottleCheck, pinThrottleFail, pinThrottleReset } = require('../utils/pinGuard');
 const { verifyPinAgainst } = require('../utils/pinCrypto');
@@ -62,6 +62,10 @@ function one(db, sql, params = []) {
 }
 
 function registerMaintenanceHandlers() {
+  // DB health snapshot for the Settings chip — file size + last flush time.
+  // Read-only diagnostics; not LAN-reachable (lan:false in operations.js).
+  ipcMain.handle('db:health', () => ({ success: true, ...getDbHealth() }));
+
   // Live counts per scope + warnings. No auth — row counts aren't sensitive.
   ipcMain.handle('admin:resetPreview', (_, _scopeKeys = []) => {
     const deny = deniedFor('admin:resetPreview');

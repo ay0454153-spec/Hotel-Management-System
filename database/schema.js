@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT UNIQUE NOT NULL,
   password_hash TEXT NOT NULL,
   pin TEXT,
-  role TEXT NOT NULL DEFAULT 'cashier' CHECK(role IN ('owner','manager','cashier','kitchen','bar')),
+  role TEXT NOT NULL DEFAULT 'cashier' CHECK(role IN ('owner','manager','cashier','kitchen','bar','waiter')),
   is_active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS tables (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   table_number TEXT NOT NULL UNIQUE,
   capacity INTEGER NOT NULL DEFAULT 4,
-  status TEXT NOT NULL DEFAULT 'available' CHECK(status IN ('available','occupied','billing','reserved')),
+  status TEXT NOT NULL DEFAULT 'available' CHECK(status IN ('available','occupied','billing','reserved','inactive')),
   floor_name TEXT DEFAULT 'Ground Floor',
   ledger INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
@@ -94,6 +94,7 @@ CREATE TABLE IF NOT EXISTS orders (
   delivery_address TEXT DEFAULT NULL,
   notes TEXT DEFAULT '',
   revision INTEGER NOT NULL DEFAULT 0,
+  bill_requested_at TEXT DEFAULT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
@@ -441,6 +442,23 @@ CREATE TABLE IF NOT EXISTS expenses (
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   updated_at TEXT
+);
+
+-- LAN device registry: every phone/PC that completes a LAN login lands a row
+-- here (keyed by the client's stable X-Device-Id). Owner/manager can revoke a
+-- lost or personal device — revoked keys get 403 on the next request.
+CREATE TABLE IF NOT EXISTS lan_devices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  device_id TEXT NOT NULL UNIQUE,
+  label TEXT DEFAULT '',
+  first_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  first_seen TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  last_seen TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  last_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  last_ip TEXT DEFAULT '',
+  revoked INTEGER NOT NULL DEFAULT 0,
+  revoked_at TEXT DEFAULT NULL,
+  revoked_by INTEGER REFERENCES users(id) ON DELETE SET NULL
 );
 
 -- Indexes for performance

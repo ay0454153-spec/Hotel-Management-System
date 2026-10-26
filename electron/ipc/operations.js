@@ -11,6 +11,9 @@
 
 // Role sets
 const STAFF = ['owner', 'manager', 'cashier', 'kitchen', 'bar'];
+// WSTAFF = staff + waiter. Waiters run the order/KOT/BOT/table flow from the
+// phone but get no billing, menu writes, stock writes, or table admin.
+const WSTAFF = [...STAFF, 'waiter'];
 const OMC = ['owner', 'manager', 'cashier'];
 const OM = ['owner', 'manager'];
 const OWNER = ['owner'];
@@ -22,7 +25,10 @@ const OWNER = ['owner'];
 const OPS = {
   // --- auth / session (LAN-sensitive; credentials on wire) ---
   'auth:login':            { lan: true,  roles: null },
-  'auth:loginWithPin':     { lan: false },                       // PIN on wire — host-local until TLS
+  // PIN login over LAN: enabled for the waiter PWA — throttled server-side
+  // (pinThrottleCheck) and the LAN hop is same-subnet by deployment. The
+  // plaintext-PIN residual is documented in the audit; TLS remains the fix.
+  'auth:loginWithPin':     { lan: true,  roles: null },
   'auth:checkSession':     { lan: true,  roles: null },
   'auth:hasPin':           { lan: true,  roles: null },
   'auth:isSetupComplete':  { lan: false },
@@ -34,37 +40,38 @@ const OPS = {
   'auth:logout':           { lan: true,  roles: null },
 
   // --- orders / POS flow ---
-  'orders:create':         { lan: true,  roles: STAFF },
+  'orders:create':         { lan: true,  roles: WSTAFF },
   'orders:getById':        { lan: true,  roles: null },
   'orders:getActiveByTable': { lan: true, roles: null },
   'orders:getActiveQuickBill': { lan: true, roles: null },
   'orders:getHeld':        { lan: true,  roles: null },
   'orders:getTableOrders': { lan: true,  roles: null },
-  'orders:replaceItems':   { lan: true,  roles: STAFF, needsRevision: true },
-  'orders:addItems':       { lan: true,  roles: STAFF },
-  'orders:updateItem':     { lan: true,  roles: STAFF },
-  'orders:removeItem':     { lan: true,  roles: STAFF },
-  'orders:updateCustomer': { lan: true,  roles: STAFF },
-  'orders:hold':           { lan: true,  roles: STAFF },
-  'orders:unhold':         { lan: true,  roles: STAFF },
-  'orders:cancel':         { lan: true,  roles: STAFF },
+  'orders:replaceItems':   { lan: true,  roles: WSTAFF, needsRevision: true },
+  'orders:addItems':       { lan: true,  roles: WSTAFF },
+  'orders:updateItem':     { lan: true,  roles: WSTAFF },
+  'orders:removeItem':     { lan: true,  roles: WSTAFF },
+  'orders:updateCustomer': { lan: true,  roles: WSTAFF },
+  'orders:hold':           { lan: true,  roles: WSTAFF },
+  'orders:unhold':         { lan: true,  roles: WSTAFF },
+  'orders:requestBill':    { lan: true,  roles: WSTAFF },
+  'orders:cancel':         { lan: true,  roles: WSTAFF },
   'orders:transfer':       { lan: true,  roles: OM },
   'orders:transferAll':    { lan: true,  roles: OM },
 
   // --- station tickets ---
-  'kot:create':            { lan: true,  roles: STAFF, needsKey: true },
+  'kot:create':            { lan: true,  roles: WSTAFF, needsKey: true },
   'kot:getAll':            { lan: true,  roles: null },
   'kot:getHistory':        { lan: true,  roles: null },
   'kot:getPendingCount':   { lan: true,  roles: null },
   'kot:updateStatus':      { lan: true,  roles: ['kitchen', 'owner', 'manager'] },
-  'kot:reprint':           { lan: true,  roles: STAFF },
-  'bar:create':            { lan: true,  roles: STAFF, needsKey: true },
+  'kot:reprint':           { lan: true,  roles: WSTAFF },
+  'bar:create':            { lan: true,  roles: WSTAFF, needsKey: true },
   'bar:getAll':            { lan: true,  roles: null },
   'bar:getHistory':        { lan: true,  roles: null },
   'bar:getPendingCount':   { lan: true,  roles: null },
   'bar:getBartenders':     { lan: true,  roles: null },
   'bar:updateStatus':      { lan: true,  roles: ['bar', 'owner', 'manager'] },
-  'bar:reprint':           { lan: true,  roles: STAFF },
+  'bar:reprint':           { lan: true,  roles: WSTAFF },
 
   // --- billing / money ---
   'billing:generateBill':  { lan: true,  roles: OMC, needsKey: true },
@@ -83,8 +90,8 @@ const OPS = {
   'billing:completePayment': { lan: true, roles: OMC, needsKey: true },
   'billing:collectKhata':  { lan: true,  roles: OMC, needsKey: true },
   'billing:cancelBill':    { lan: true,  roles: OMC },
-  'billing:voidBill':      { lan: true,  roles: OWNER, needsPin: true },
-  'billing:printBill':     { lan: false, electronCoupled: true },
+  'billing:voidBill':      { lan: true,  roles: OWNER }, // PIN verified inside handler
+  'billing:printBill':     { lan: true,  roles: OMC, electronCoupled: true }, // executes on host — prints host-side
   'billing:testPrint':     { lan: false, electronCoupled: true },
   'billing:billToPDF':     { lan: false, electronCoupled: true },
   'billing:khataStatementToPDF': { lan: false, electronCoupled: true },
@@ -94,14 +101,14 @@ const OPS = {
   // --- tables / floors ---
   'tables:getAll':         { lan: true,  roles: null },
   'tables:getFloors':      { lan: true,  roles: null },
-  'tables:setStatus':      { lan: true,  roles: STAFF },
+  'tables:setStatus':      { lan: true,  roles: WSTAFF },
   'tables:add':            { lan: true,  roles: OM },
   'tables:update':         { lan: true,  roles: OM },
   'tables:delete':         { lan: true,  roles: OM },
   'tables:mergeGroup':     { lan: true,  roles: OM },
   'tables:unmerge':        { lan: true,  roles: OM },
   'tables:renameFloor':    { lan: true,  roles: OM },
-  'tables:forceReset':     { lan: true,  roles: OM, needsPin: true },
+  'tables:forceReset':     { lan: true,  roles: OM }, // PIN verified inside handler
 
   // --- menu ---
   'menu:getCategories':    { lan: true,  roles: null },
@@ -292,6 +299,7 @@ const OPS = {
   'backup:exportToFolder': { lan: false, electronCoupled: true, roles: OM },   // full-DB exfil
   'backup:restore':        { lan: false, electronCoupled: true, roles: OWNER },// replaces all data
   'backup:deleteBackup':   { lan: false, electronCoupled: true, roles: OWNER },
+  'db:health':             { lan: false, electronCoupled: true },           // Settings health chip — size + flush ms
   'admin:resetPreview':    { lan: false, roles: OM },
   'admin:resetData':       { lan: false, roles: OWNER },                      // PIN check inside too
 
@@ -305,10 +313,14 @@ const OPS = {
   'debug:log':             { lan: true,  roles: null },
   'app:openExternal':      { lan: false, electronCoupled: true },
 
+  'lan:hostInfo':          { lan: true,  roles: null },
   // --- LAN control (usable remotely so maintenance can be toggled back) ---
   'lan:setMaintenance':    { lan: true,  roles: OWNER },
   'lan:maintenanceStatus': { lan: true,  roles: null },
   'lan:discoverPeers':     { lan: true,  roles: null },
+  'lan:listDevices':       { lan: true,  roles: OM },
+  'lan:revokeDevice':      { lan: true,  roles: OM },
+  'lan:unrevokeDevice':    { lan: true,  roles: OM },
 };
 
 // Policy lookup — unregistered channels default to LAN-deny + no role gate.

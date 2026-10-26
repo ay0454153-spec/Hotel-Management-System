@@ -238,8 +238,12 @@ function registerBarHandlers() {
       const from = rf.from || single || new Date().toLocaleDateString('en-CA');
       const to = rf.to || single || from;
 
-      const conditions = ['date(bo.created_at) BETWEEN date(?) AND date(?)'];
-      const params = [from, to];
+      // Mobile waiter per-order lookups pass order_id — scoped fetch instead
+      // of the whole history.
+      const conditions = rf.order_id
+        ? ['bo.order_id = ?']
+        : ['date(bo.created_at) BETWEEN date(?) AND date(?)'];
+      const params = rf.order_id ? [Number(rf.order_id)] : [from, to];
       const cond = visCond(db, 'orders', 'o');
       if (cond !== '1=1') conditions.push(cond);
 

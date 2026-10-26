@@ -8,11 +8,18 @@ const { emitChanged } = require('../utils/events');
 function registerTablesHandlers() {
   ipcMain.handle('tables:getAll', () => {
     const db = getDb();
+    // Waiter ask-for-bill flag (v62+): lit when ANY live order on the table
+    // has bill_requested_at set. Pre-v62 schemas just get 0.
+    const billReqExpr = hasColumn(db, 'orders', 'bill_requested_at')
+      ? `COALESCE((SELECT MAX(br.bill_requested_at IS NOT NULL) FROM orders br
+           WHERE br.table_id = t.id AND br.status IN ('open','held')), 0)`
+      : '0';
     const stmt = db.prepare(`
       SELECT t.*,
         o.id as active_order_id,
         o.status as order_status,
         o.created_at as order_created_at,
+        ${billReqExpr} as bill_requested,
         -- Multi-bill: tile totals span EVERY live order on the table, not
         -- just the joined (priority) one.
         (SELECT COALESCE(SUM(oi.quantity * oi.unit_price), 0)
@@ -39,6 +46,7 @@ function registerTablesHandlers() {
                  created_at DESC
         LIMIT 1
       )
+      LEFT JOIN users ou ON ou.id = o.user_id
       WHERE 1=1 ${visClause(db, 'tables', 't')}
       ORDER BY t.floor_name, t.table_number
     `);
@@ -467,5 +475,7 @@ function registerTablesHandlers() {
     }
   });
 }
+
+module.exports = { registerTablesHandlers };
 
 module.exports = { registerTablesHandlers };

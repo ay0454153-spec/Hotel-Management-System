@@ -16,9 +16,12 @@
 //     restored afterwards — a LAN login never hijacks the host's actor
 const http = require('http');
 const os = require('os');
+const fs = require('fs');
+const path = require('path');
 
 const handlerMap = require('./handlerMap');
 const tokens = require('./tokens');
+const devices = require('./devices');
 const { isPublic, isAllowed, deniedRole, applyActorArgs } = require('./policy');
 const { setActor, getActor, clearActor } = require('../utils/session');
 const { addSink } = require('../utils/events');
@@ -26,6 +29,83 @@ const { addSink } = require('../utils/events');
 const PROTOCOL_VERSION = 1;
 let server = null;
 let startedPort = null;
+
+// ---- Mobile PWA static hosting -------------------------------------------
+// The waiter app is plain files under public/mobile/ — served by this same
+// http server so a phone on the LAN needs only the host URL (same-origin
+// /api/* calls, no CORS questions, nothing else to install or build).
+const MOBILE_DIR = path.join(__dirname, '..', '..', 'public', 'mobile');
+const PUBLIC_DIR = path.join(__dirname, '..', '..', 'public');
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+};
+
+// resolveWithin returns a real file inside `root` or null (traversal-safe).
+function resolveWithin(root, rel) {
+  const clean = String(rel || '').replace(/\\/g, '/');
+  const abs = path.normalize(path.join(root, clean));
+  if (!abs.startsWith(path.normalize(root + path.sep))) return null;
+  try {
+    const st = fs.statSync(abs);
+    return st.isFile() ? abs : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function serveMobile(req, res, pathname) {
+  // / or /m → the app shell; /m/<file> or /mobile/<file> → static assets.
+  if (pathname === '/' || pathname === '/m' || pathname === '/m/') {
+    pathname = '/index.html';
+  } else if (pathname.startsWith('/m/')) {
+    pathname = pathname.slice(2);
+  } else if (pathname.startsWith('/mobile/')) {
+    pathname = pathname.slice(7);
+  } else if (pathname === '/icon.png' || pathname === '/icon.webp') {
+    // App icon lives in public/ root — only these two names are allowed out.
+    const iconFile = resolveWithin(PUBLIC_DIR, pathname);
+    if (!iconFile) { res.writeHead(404); res.end('not found'); return; }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(iconFile)] || 'application/octet-stream' });
+    fs.createReadStream(iconFile).pipe(res);
+    return;
+  } else {
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end('{"error":"not found"}');
+    return;
+  }
+  const file = resolveWithin(MOBILE_DIR, pathname);
+  if (!file) {
+    // Unknown /m/<x> path: hand back the shell so deep links still boot.
+    const shell = resolveWithin(MOBILE_DIR, '/index.html');
+    if (!shell) { res.writeHead(404); res.end('not found'); return; }
+    res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' });
+    fs.createReadStream(shell).pipe(res);
+    return;
+  }
+  res.writeHead(200, {
+    'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
+    'Cache-Control': file.endsWith('index.html') ? 'no-cache' : 'no-cache',
+  });
+  fs.createReadStream(file).pipe(res);
+}
+
+function localIPv4s() {
+  const out = [];
+  for (const [name, addrs] of Object.entries(os.networkInterfaces())) {
+    for (const a of addrs || []) {
+      if (a.family === 'IPv4' && !a.internal) out.push({ name, address: a.address });
+    }
+  }
+  return out;
+}
 
 // Maintenance mode: while on, every non-public invoke is rejected with 503
 // except the small exempt set (so the flag itself can be flipped back off
@@ -92,16 +172,36 @@ function startLanServer({ port, appName = 'HotelBarDost' }) {
   });
 
   server = http.createServer(async (req, res) => {
-    // LAN-only app: permissive CORS (webSecurity is already off in-app;
-    // these headers cover a plain fetch() origin too).
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Client-Name');
+    // Same-origin-only CORS. The waiter PWA is served by THIS server, so its
+    // /api/* calls are same-origin and need no CORS at all; echoing Origin only
+    // when it matches the request's own Host covers host-local tools
+    // (localhost / loopback / the LAN IP alike). The old wildcard '*' let ANY
+    // page open in a browser on the LAN call this API — e.g. a compromised
+    // device driving PIN brute-force from a random web page.
+    const origin = String(req.headers.origin || '');
+    if (origin) {
+      try {
+        const oh = new URL(origin).host;
+        const rh = String(req.headers.host || '');
+        if (oh && rh && oh === rh) {
+          res.setHeader('Access-Control-Allow-Origin', origin);
+          res.setHeader('Vary', 'Origin');
+        }
+      } catch (_) { /* malformed Origin — no CORS headers */ }
+    }
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Client-Name, X-Device-Id');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
 
     const url = new URL(req.url, 'http://x');
 
     // ---- handshake -------------------------------------------------------
+    // ---- static mobile PWA (everything that isn't /api/*) ---------------
+    if (req.method === 'GET' && !url.pathname.startsWith('/api/')) {
+      serveMobile(req, res, url.pathname);
+      return;
+    }
+
     if (req.method === 'GET' && url.pathname === '/api/hello') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
@@ -113,6 +213,15 @@ function startLanServer({ port, appName = 'HotelBarDost' }) {
 
     // ---- SSE events ------------------------------------------------------
     if (req.method === 'GET' && url.pathname === '/api/events') {
+      // Event names are harmless, but the stream is session-scoped like every
+      // other API: require a valid token (query param — EventSource can't set
+      // headers). Both the desktop LAN client and the waiter PWA send it.
+      const sseToken = url.searchParams.get('token') || '';
+      if (!tokens.resolve(sseToken)) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, code: 'NOT_AUTHENTICATED' }));
+        return;
+      }
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache',
@@ -142,6 +251,15 @@ function startLanServer({ port, appName = 'HotelBarDost' }) {
           if (!handler) return reply(404, { success: false, code: 'UNKNOWN_CHANNEL', error: 'Unknown channel' });
 
           const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+          const deviceId = String(req.headers['x-device-id'] || '') || null;
+
+          // Device revocation runs BEFORE the session check — a revoked phone
+          // gets the explicit 403 even after its sessions were killed.
+          if (deviceId && devices.isRevoked(deviceId)) {
+            if (bearer) tokens.revoke(bearer);
+            return reply(403, { success: false, code: 'DEVICE_REVOKED', error: 'This device was revoked — see the manager' });
+          }
+
           const session = tokens.resolve(bearer);
           if (!isPublic(channel) && !session) {
             return reply(401, { success: false, code: 'NOT_AUTHENTICATED', error: 'Sign in required' });
@@ -162,12 +280,28 @@ function startLanServer({ port, appName = 'HotelBarDost' }) {
           const callArgs = session ? applyActorArgs(channel, Array.isArray(args) ? args : [args], session) : (Array.isArray(args) ? args : [args]);
 
           const actor = session ? { id: session.userId, name: session.name, role: session.role } : null;
-          const result = await withActor(actor, () => handler({ __lan: true, clientName }, ...callArgs));
+          const result = await withActor(actor, () => handler({
+            __lan: true,
+            clientName,
+            __deviceId: deviceId,
+            __ip: req.socket.remoteAddress || '',
+          }, ...callArgs));
 
           // Mint/revoke tokens on the auth endpoints.
           if (channel === 'auth:login' || channel === 'auth:loginWithPin') {
             if (result && result.success && result.user) {
-              result.token = tokens.issue(result.user, String(clientName || ''));
+              // A revoked device must not re-register by logging in again.
+              if (deviceId && devices.isRevoked(deviceId)) {
+                return reply(403, { success: false, code: 'DEVICE_REVOKED', error: 'This device was revoked — see the manager' });
+              }
+              if (deviceId) {
+                devices.register(deviceId, {
+                  label: String(clientName || ''),
+                  userId: result.user.id,
+                  ip: req.socket.remoteAddress || '',
+                });
+              }
+              result.token = tokens.issue(result.user, String(clientName || ''), deviceId);
             }
           } else if (channel === 'auth:logout') {
             tokens.revoke(bearer);
@@ -184,6 +318,13 @@ function startLanServer({ port, appName = 'HotelBarDost' }) {
     res.writeHead(404, { 'Content-Type': 'application/json' });
     res.end('{"error":"not found"}');
   });
+
+  // Longer than any client-side idle eviction (undici/fetch pools, mobile
+  // browsers): if the server closes an idle keep-alive socket first, a client
+  // reusing that pooled connection mid-close gets ECONNRESET. 30s also suits
+  // a phone that briefly backgrounds the waiter PWA then resumes.
+  server.keepAliveTimeout = 30 * 1000;
+  server.headersTimeout = 31 * 1000; // must exceed keepAliveTimeout
 
   return new Promise((resolvePromise) => {
     server.once('error', (e) => {
@@ -238,6 +379,50 @@ function registerLanHandlers(ipcMain) {
     } catch (_) {
       return { success: true, hosts: [], dual: false };
     }
+  });
+  // Host's own LAN addresses + port — the desktop UI shows this (URL + QR)
+  // so a phone can open the mobile PWA without typing an IP it has to find.
+  ipcMain.handle('lan:hostInfo', async () => {
+    const urls = localIPv4s().map((i) => `http://${i.address}:${startedPort || 4077}/m/`);
+    let qrDataUrl = null;
+    if (urls.length) {
+      try {
+        const QRCode = require('qrcode');
+        qrDataUrl = await QRCode.toDataURL(urls[0], { margin: 1, width: 220 });
+      } catch (_) { /* qrcode optional */ }
+    }
+    return {
+      success: true, port: startedPort || 4077,
+      addresses: localIPv4s(), urls, qrDataUrl,
+    };
+  });
+
+  // ---- device registry (P1-2) -------------------------------------------
+  // Owner/manager visibility into which phones/PCs hold LAN sessions, and the
+  // ability to pull access — a revoked device gets 403 DEVICE_REVOKED on its
+  // very next request and can't log in again until unrevoked.
+  ipcMain.handle('lan:listDevices', () => ({
+    success: true, devices: devices.list(),
+  }));
+  ipcMain.handle('lan:revokeDevice', (event, deviceId) => {
+    const deny = deniedFor('lan:revokeDevice');
+    if (deny) return deny;
+    if (!deviceId) return { success: false, error: 'device_id required' };
+    const actor = getActor();
+    if (!devices.revoke(deviceId, actor && actor.id)) {
+      return { success: false, error: 'Device not found' };
+    }
+    const killed = tokens.revokeDevice(deviceId);
+    return { success: true, sessionsKilled: killed };
+  });
+  ipcMain.handle('lan:unrevokeDevice', (event, deviceId) => {
+    const deny = deniedFor('lan:unrevokeDevice');
+    if (deny) return deny;
+    if (!deviceId) return { success: false, error: 'device_id required' };
+    if (!devices.unrevoke(deviceId)) {
+      return { success: false, error: 'Device not found' };
+    }
+    return { success: true };
   });
 }
 

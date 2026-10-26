@@ -16,7 +16,7 @@ import { useT } from '../hooks/useT'
 const navItems = [
   { group: 'nav.operations', items: [
     { to: '/dashboard', icon: LayoutDashboard, labelKey: 'nav.dashboard', roles: ['owner','manager','cashier'] },
-    { to: '/tables', icon: Grid3X3, labelKey: 'nav.tablesPos', roles: ['owner','manager','cashier'] },
+    { to: '/tables', icon: Grid3X3, labelKey: 'nav.tablesPos', roles: ['owner','manager','cashier','waiter'] },
     { to: '/menu', icon: UtensilsCrossed, labelKey: 'nav.menuItems', roles: ['owner','manager'] },
     { to: '/recipes', icon: ChefHat, labelKey: 'nav.itemRecipes', roles: ['owner','manager'] },
     { to: '/import', icon: Upload, labelKey: 'nav.import', roles: ['owner','manager'] },

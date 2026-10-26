@@ -325,7 +325,7 @@ function registerBillingHandlers() {
       LEFT JOIN tables t ON o.table_id = t.id
       LEFT JOIN users u ON b.created_by = u.id
       WHERE 1=1 ${visClause(db, 'bills', 'b')}
-      ORDER BY b.paid_at DESC
+      ORDER BY b.id DESC
       LIMIT ?
     `);
     stmt.bind([limit || 20]);
@@ -1247,13 +1247,21 @@ function registerBillingHandlers() {
     try {
       const db = getDb();
       const billStmt = db.prepare(`
-        SELECT b.id, b.bill_number,
-          b.grand_total, o.id as order_id,
+        SELECT b.id, b.bill_number, b.subtotal,
+          b.food_gst_amount, b.liquor_excise_amount, b.gst_amount,
+          b.discount_type, b.discount_value, b.discount_amount,
+          b.grand_total, b.payment_method, b.paid_at,
+          b.khata_status, b.khata_customer_name,
+          ${hasColumn(db, 'payments', 'status')
+            ? `COALESCE((SELECT SUM(p.amount) FROM payments p
+                        WHERE p.bill_id = b.id AND p.status = 'completed'), 0)`
+            : '0'} as paid_amount,
+          o.id as order_id,
           o.table_id
         FROM bills b
         JOIN orders o ON b.order_id = o.id
         WHERE o.id = ?
-          AND o.status = 'billed' ${visClause(db, 'bills', 'b')}
+          AND o.status IN ('billed','paid') ${visClause(db, 'bills', 'b')}
         ORDER BY b.id DESC
         LIMIT 1
       `);
@@ -1262,6 +1270,12 @@ function registerBillingHandlers() {
       const bill = billStmt.getAsObject();
       billStmt.free();
       if (!bill || !bill.id) return null;
+      {
+        const paid = Number(bill.paid_amount || 0);
+        const total = Number(bill.grand_total || 0);
+        bill.remaining = Math.max(0, total - paid);
+        bill.payment_state = paid >= total - 0.001 ? 'paid' : paid > 0 ? 'partially_paid' : 'unpaid';
+      }
 
       const itemsStmt = db.prepare(`
         SELECT oi.menu_item_id, oi.item_name, oi.quantity, oi.unit_price

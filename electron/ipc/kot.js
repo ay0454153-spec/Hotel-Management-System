@@ -234,8 +234,12 @@ function registerKotHandlers() {
       const from = rf.from || single || new Date().toLocaleDateString('en-CA');
       const to = rf.to || single || from;
 
-      const conditions = ['date(k.created_at) BETWEEN date(?) AND date(?)'];
-      const params = [from, to];
+      // Mobile waiter per-order lookups pass order_id — scoped fetch instead
+      // of the whole history (sent-map + ticket list on every render).
+      const conditions = rf.order_id
+        ? ['k.order_id = ?']
+        : ['date(k.created_at) BETWEEN date(?) AND date(?)'];
+      const params = rf.order_id ? [Number(rf.order_id)] : [from, to];
       // Alt-register tickets stay hidden while the register is hidden.
       const cond = visCond(db, 'orders', 'o');
       if (cond !== '1=1') conditions.push(cond);

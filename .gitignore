@@ -19,6 +19,9 @@ build/
 .env.local
 .env.production
 
+# Test run artifacts
+tests/artifacts/
+
 # IDE
 .vscode/
 .idea/

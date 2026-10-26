@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Database, Store, ReceiptText, Printer, UtensilsCrossed, ShieldCheck, ScrollText } from 'lucide-react'
+import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Database, Store, ReceiptText, Printer, UtensilsCrossed, ShieldCheck, ScrollText, Smartphone } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { Input, Select, Textarea } from '../components/shared/Input'
@@ -55,6 +55,25 @@ export function Settings() {
   // the scanner works before relying on it at the counter.
   const [scanTest, setScanTest] = useState('')
   const [scanResult, setScanResult] = useState(null) // null | {found, item?} | {found:false, error?}
+  // Mobile waiter PWA — host LAN URLs + QR fetched once (host mode only).
+  const [lanInfo, setLanInfo] = useState(null)
+  const [lanDevices, setLanDevices] = useState(null)
+  const [dbHealth, setDbHealth] = useState(null)
+  const loadLanDevices = () => {
+    window.api.lan?.listDevices?.().then(r => { if (r && r.success) setLanDevices(r.devices || []) }).catch(() => {})
+  }
+  useEffect(() => {
+    window.api.db?.health?.().then(r => { if (r && r.success) setDbHealth(r) }).catch(() => {})
+    if (window.api?.lan?.isClient) return
+    window.api.lan?.hostInfo?.().then(r => { if (r && r.success) setLanInfo(r) }).catch(() => {})
+    loadLanDevices()
+  }, [])
+
+  const toggleDevice = async (d) => {
+    const fn = d.revoked ? 'unrevokeDevice' : 'revokeDevice'
+    const r = await window.api.lan?.[fn]?.(d.device_id).catch(() => null)
+    if (r && r.success) loadLanDevices()
+  }
 
   const runScanTest = async () => {
     const code = scanTest.trim()
@@ -565,8 +584,77 @@ export function Settings() {
               >
                 Open Backup &amp; Recovery
               </Button>
+              {dbHealth && (
+                <p className={`text-xs mt-2 ${dbHealth.warn ? 'text-amber-600 font-semibold' : 'text-gray-400'}`}>
+                  Database: {(dbHealth.bytes / (1024 * 1024)).toFixed(1)} MB
+                  {dbHealth.lastFlushMs > 0 ? ` · last save ${dbHealth.lastFlushMs}ms` : ''}
+                  {dbHealth.warn ? ' — database is getting large, contact support before it slows down' : ''}
+                </p>
+              )}
             </div>
           </div>
+        </Section>
+
+        {/* Mobile waiter PWA — phone opens this URL/QR to take table orders */}
+        <Section title="Mobile Waiter App">
+          <div className="flex items-start gap-4">
+            <div className="w-10 h-10 bg-blue-100 rounded-xl flex items-center justify-center flex-shrink-0">
+              <Smartphone className="w-5 h-5 text-blue-600" />
+            </div>
+            <div className="flex-1">
+              <p className="text-sm font-semibold text-gray-900 mb-1">Waiter POS on phones</p>
+              <p className="text-xs text-gray-500 mb-3">
+                On the same Wi-Fi, staff open this address in a phone browser to take
+                table orders, send KOT/BOT and request bills. PIN login is required.
+              </p>
+              {lanInfo && lanInfo.urls && lanInfo.urls.length > 0 ? (
+                <div className="flex items-center gap-4 flex-wrap">
+                  <div>
+                    {lanInfo.urls.map(u => (
+                      <div key={u} className="font-mono text-sm font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-3 py-1.5 mb-1.5">{u}</div>
+                    ))}
+                  </div>
+                  {lanInfo.qrDataUrl && (
+                    <img src={lanInfo.qrDataUrl} alt="Mobile app QR" className="w-28 h-28 rounded-lg border border-gray-200" />
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-amber-600 font-medium">No LAN address detected — check the network connection.</p>
+              )}
+            </div>
+          </div>
+          {lanDevices && lanDevices.length > 0 && (
+            <div className="mt-4 border-t border-gray-100 pt-3">
+              <p className="text-sm font-semibold text-gray-900 mb-1">Connected devices</p>
+              <p className="text-xs text-gray-500 mb-3">
+                Every phone or PC that signs in over the network registers here. Revoke cuts
+                access immediately — the device gets a sign-in wall until you un-revoke it.
+              </p>
+              <div className="space-y-2">
+                {lanDevices.map(d => (
+                  <div key={d.device_id} className={`flex items-center gap-3 rounded-lg border px-3 py-2 ${d.revoked ? 'border-red-200 bg-red-50/40' : 'border-gray-200 bg-white'}`}>
+                    <Smartphone className={`w-4 h-4 flex-shrink-0 ${d.revoked ? 'text-red-400' : 'text-gray-400'}`} />
+                    <div className="flex-1 min-w-0">
+                      <div className="text-xs font-semibold text-gray-800 truncate">
+                        {d.label || d.device_id}
+                        {d.revoked ? <span className="ml-2 text-red-600 font-bold">REVOKED</span> : null}
+                      </div>
+                      <div className="text-[11px] text-gray-500 truncate">
+                        {d.last_user_name ? `Last user ${d.last_user_name} · ` : ''}{d.last_seen || ''}{d.last_ip ? ` · ${d.last_ip}` : ''}
+                      </div>
+                    </div>
+                    <Button
+                      variant={d.revoked ? 'secondary' : 'danger'}
+                      size="sm"
+                      onClick={() => toggleDevice(d)}
+                    >
+                      {d.revoked ? 'Un-revoke' : 'Revoke'}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </Section>
         </>)}
         </div>

@@ -542,8 +542,23 @@ class BillingTransactionService extends BaseService {
       }
 
       // Cancel the order (existing contract: orders.status='cancelled').
+      // paid is a terminal state in the v2 map — voiding a paid bill is a
+      // privileged operation that reaches here only via cancelBill/forceVoid,
+      // so fall back to the same permissive raw update completePayment uses.
       if (order) {
-        this.orderService.transition(order.id, 'cancelled');
+        if (this.orderService.isValidTransition(order.status, 'cancelled')) {
+          this.orderService.transition(order.id, 'cancelled');
+        } else {
+          this._exec(
+            "UPDATE orders SET status='cancelled', updated_at=datetime('now','localtime') WHERE id=?",
+            [order.id]
+          );
+          this._exec(
+            `INSERT INTO order_v2_status (order_id, status) VALUES (?, 'cancelled')
+             ON CONFLICT(order_id) DO UPDATE SET status='cancelled', updated_at=datetime('now','localtime')`,
+            [order.id]
+          );
+        }
       }
 
       // Phase 8: bill-level cancellation marker + Khata cleanup.

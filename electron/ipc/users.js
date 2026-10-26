@@ -25,7 +25,7 @@ function registerUsersHandlers() {
     if (!name || !email || !password) return { success: false, error: 'Required fields missing' };
     if (pin && !/^\d{4}$/.test(pin)) return { success: false, error: 'PIN must be exactly 4 digits' };
     // Role is allowlisted — a caller may never mint arbitrary role strings.
-    const allowedRoles = ['owner', 'manager', 'cashier', 'kitchen', 'bar'];
+    const allowedRoles = ['owner', 'manager', 'cashier', 'kitchen', 'bar', 'waiter'];
     if (role && !allowedRoles.includes(role)) {
       return { success: false, error: 'Invalid role' };
     }
@@ -59,7 +59,7 @@ function registerUsersHandlers() {
       if (!keep || !keep.name) return { success: false, error: 'User not found' };
       const name = data.name !== undefined ? data.name : keep.name;
       const email = data.email !== undefined ? data.email : keep.email;
-      const allowedRoles = ['owner', 'manager', 'cashier', 'kitchen', 'bar'];
+      const allowedRoles = ['owner', 'manager', 'cashier', 'kitchen', 'bar', 'waiter'];
       if (data.role !== undefined && !allowedRoles.includes(data.role)) {
         return { success: false, error: 'Invalid role' };
       }

@@ -1459,6 +1459,100 @@ function runMigrations(db, preUpgradeBackupPath = null) {
           console.log('DB: PIN hashing migration skipped:', e.message)
         }
       }
+    },
+    {
+      // Mobile/LAN ask-for-bill flag. orders.bill_requested_at is set by
+      // orders:requestBill and surfaced on table tiles (host + mobile) so
+      // the cashier sees a table wants its bill. Cleared when the order is
+      // billed/cancelled — the flag is advisory state, never money.
+      version: 62,
+      description: 'orders.bill_requested_at flag for waiter bill requests',
+      up: (db) => {
+        if (!hasColumn(db, 'orders', 'bill_requested_at')) {
+          db.run('ALTER TABLE orders ADD COLUMN bill_requested_at TEXT')
+        }
+      }
+    },
+    {
+      version: 63,
+      description: "users.role CHECK gains 'waiter' (in-place DDL patch — rebuild would null orders.user_id via ON DELETE SET NULL)",
+      up: (db) => {
+        const st = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'");
+        st.step();
+        const ddl = String(st.getAsObject().sql || '');
+        st.free();
+        if (/'waiter'/.test(ddl)) return; // already patched
+        const m = ddl.match(/role\s+IN\s*\(([^)]*)\)/i);
+        if (!m) return; // no role CHECK on this DB — inserts are unconstrained anyway
+        if (!/owner/i.test(m[1])) throw new Error('unrecognized users.role CHECK: ' + m[0]);
+        const patched = ddl.replace(m[0], m[0].replace(/\)\s*$/, ",'waiter')"));
+        // writable_schema edits sqlite_master in place — zero row movement, so
+        // referencing FKs (orders.user_id, order_items, shifts, …) stay intact.
+        db.run('PRAGMA writable_schema=ON');
+        const u = db.prepare("UPDATE sqlite_master SET sql=? WHERE type='table' AND name='users'");
+        u.run([patched]);
+        u.free();
+        db.run('PRAGMA writable_schema=OFF');
+        // Bump the schema cookie so this live connection reparses the DDL —
+        // otherwise the old CHECK rejects 'waiter' until next launch.
+        // Non-fatal: next app start reparses regardless.
+        try {
+          const sv = db.prepare('PRAGMA schema_version');
+          sv.step();
+          const v = Number(sv.getAsObject().schema_version) || 0;
+          sv.free();
+          db.run(`PRAGMA schema_version=${v + 1}`);
+        } catch (_) {}
+      }
+    },
+    {
+      version: 64,
+      description: 'lan_devices — registry of phones/PCs that log in over LAN; revoke kills the session',
+      up: (db) => {
+        db.run(`CREATE TABLE IF NOT EXISTS lan_devices (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          device_id TEXT NOT NULL UNIQUE,
+          label TEXT DEFAULT '',
+          first_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          first_seen TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+          last_seen TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+          last_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          last_ip TEXT DEFAULT '',
+          revoked INTEGER NOT NULL DEFAULT 0,
+          revoked_at TEXT DEFAULT NULL,
+          revoked_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+        )`)
+      }
+    },
+    {
+      version: 65,
+      description: "tables.status CHECK gains 'inactive' (in-place DDL patch — rebuild would null orders/kot_tickets.table_id via ON DELETE SET NULL)",
+      up: (db) => {
+        const st = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='tables'");
+        st.step();
+        const ddl = String(st.getAsObject().sql || '');
+        st.free();
+        if (/'inactive'/.test(ddl)) return; // already patched
+        const m = ddl.match(/status\s+IN\s*\(([^)]*)\)/i);
+        if (!m) return; // no status CHECK on this DB — unconstrained anyway
+        if (!/available/i.test(m[1])) throw new Error('unrecognized tables.status CHECK: ' + m[0]);
+        const patched = ddl.replace(m[0], m[0].replace(/\)\s*$/, ",'inactive')"));
+        // writable_schema edits sqlite_master in place — zero row movement, so
+        // referencing FKs (orders.table_id, kot_tickets, bar_tickets, …) stay intact.
+        db.run('PRAGMA writable_schema=ON');
+        const u = db.prepare("UPDATE sqlite_master SET sql=? WHERE type='table' AND name='tables'");
+        u.run([patched]);
+        u.free();
+        db.run('PRAGMA writable_schema=OFF');
+        // Reparse cookie so this live connection sees the new CHECK now.
+        try {
+          const sv = db.prepare('PRAGMA schema_version');
+          sv.step();
+          const v = Number(sv.getAsObject().schema_version) || 0;
+          sv.free();
+          db.run(`PRAGMA schema_version=${v + 1}`);
+        } catch (_) {}
+      }
     }
   ]
 
@@ -2080,11 +2174,16 @@ const FLUSH_MAX_STALE_MS = 15000;
 let dbDirty = false;
 let flushTimer = null;
 let firstDirtyAt = 0;
+// Health telemetry — sql.js exports the whole DB every flush, so flush time
+// and file size grow together; the Settings chip warns on either.
+let lastFlushMs = 0;
+let lastFlushAt = null;
 
 function flushDbNow() {
   if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
   if (!db) { dbDirty = false; firstDirtyAt = 0; return; }
   const dbPath = getDbPath();
+  const t0 = Date.now();
   const data = db.export();
   const buffer = Buffer.from(data);
 
@@ -2092,8 +2191,22 @@ function flushDbNow() {
   const tempPath = `${dbPath}.tmp`;
   fs.writeFileSync(tempPath, buffer);
   fs.renameSync(tempPath, dbPath);
+  lastFlushMs = Date.now() - t0;
+  lastFlushAt = new Date().toISOString();
   dbDirty = false;
   firstDirtyAt = 0;
+}
+
+// Snapshot for the Settings health chip + startup log. Thresholds chosen so a
+// healthy bar (a few MB/yr) never trips; >50MB or >500ms means the sql.js
+// full-export model is starting to hurt and it's time for node:sqlite.
+const DB_WARN_BYTES = 50 * 1024 * 1024;
+const DB_WARN_FLUSH_MS = 500;
+function getDbHealth() {
+  let bytes = 0;
+  try { bytes = fs.statSync(getDbPath()).size; } catch (_) {}
+  const warn = bytes > DB_WARN_BYTES || lastFlushMs > DB_WARN_FLUSH_MS;
+  return { bytes, lastFlushMs, lastFlushAt, warn };
 }
 
 function saveDb() {
@@ -2209,7 +2322,7 @@ function preserveCorruptedDatabase(dbPath) {
 function createBackupMetadata(backupPath, backupType, dbInstance) {
   try {
     const metadata = {
-      version: app.getVersion(),
+      version: (app && typeof app.getVersion === 'function' ? app.getVersion() : 'dev'),
       type: backupType,
       created_at: new Date().toISOString(),
       file_size: fs.statSync(backupPath).size,
@@ -2438,5 +2551,5 @@ module.exports = { initDb, getDb, closeDb,
 reloadDb, getDbFilePath, saveDb, flushDbNow, getDbPath, isValidSQLiteDatabase,      
 preserveCorruptedDatabase, getFreeDiskSpace, rotateBackups,
 cleanupTempFiles, cleanupOldRestoreBackups, discoverBackups,
-restoreFromBackup, resetDatabase, runMigrations, createBackupMetadata,
+restoreFromBackup, resetDatabase, runMigrations, getSchemaVersion, getDbHealth, createBackupMetadata,
 listClients, getActiveClientKey, setActiveClientKey };

@@ -135,6 +135,22 @@ export function TableGrid({
           }}>
             {meta.label}
           </span>
+          {Number(table.bill_requested) > 0 && localStatus !== 'billing' && (
+            <span style={{
+              display: 'inline-block',
+              background: '#f59e0b',
+              color: '#1f2937',
+              fontSize: '9px',
+              fontWeight: '800',
+              padding: '2px 6px',
+              borderRadius: '4px',
+              marginTop: '3px',
+              marginLeft: '4px',
+              letterSpacing: '0.05em',
+            }}>
+              BILL REQ
+            </span>
+          )}
           {Number(table.active_order_count) > 1 && (
             <span style={{
               display: 'inline-block',

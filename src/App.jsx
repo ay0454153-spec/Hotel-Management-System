@@ -184,7 +184,7 @@ function RoleGuard({ roles, children }) {
 // (they have no dashboard access per the documented matrix).
 function RoleLanding() {
   const { user } = useAuthStore()
-  const landing = { kitchen: '/kitchen', bar: '/bar' }
+  const landing = { kitchen: '/kitchen', bar: '/bar', waiter: '/tables' }
   return <Navigate to={landing[user?.role] || '/dashboard'} replace />
 }
 
@@ -313,9 +313,9 @@ function AppLoader() {
         <Route path="/" element={<AuthGuard loginPath={loginPath}><AppShell /></AuthGuard>}>
           <Route index element={<RoleLanding />} />
           <Route path="dashboard" element={guarded(['owner','manager','cashier'], <Dashboard />)} />
-          <Route path="tables" element={guarded(['owner','manager','cashier'], <TablesScreen />)} />
-          <Route path="pos/table/:tableId" element={guarded(['owner','manager','cashier'], <PosScreen />)} />
-          <Route path="pos/quick/:quickType" element={guarded(['owner','manager','cashier'], <PosScreen />)} />
+          <Route path="tables" element={guarded(['owner','manager','cashier','waiter'], <TablesScreen />)} />
+          <Route path="pos/table/:tableId" element={guarded(['owner','manager','cashier','waiter'], <PosScreen />)} />
+          <Route path="pos/quick/:quickType" element={guarded(['owner','manager','cashier','waiter'], <PosScreen />)} />
           <Route path="kitchen" element={guarded(['owner','manager','cashier','kitchen'], <ServiceBoard />)} />
           <Route path="bar" element={guarded(['owner','manager','cashier','bar'], <ServiceBoard />)} />
           <Route path="history" element={guarded(['owner','manager','cashier','kitchen','bar'], <ServiceBoard />)} />

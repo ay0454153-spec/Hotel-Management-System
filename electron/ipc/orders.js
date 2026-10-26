@@ -7,13 +7,30 @@ const { releaseOrderPours, reconcileOrderPours } = require('../utils/pourConsume
 const { rateFlags } = require('../utils/rateFlags');
 const { emitChanged } = require('../utils/events');
 const { hasRevision, getOrderRevision, bumpOrderRevision } = require('../utils/orderRev');
+const { IdempotencyService } = require('../../services/commercial/IdempotencyService');
+const { CommercialDomainError } = require('../../services/commercial/domain-errors');
 
 function registerOrdersHandlers() {
   ipcMain.handle('orders:create', (_, data) => {
     const db = getDb();
-    const { table_id, user_id, items, notes, order_type, customer_name, customer_phone, delivery_address } = data;
+    const { table_id, user_id, items, notes, order_type, customer_name, customer_phone, delivery_address, idempotency_key } = data;
     const orderType = ['dine_in', 'takeaway', 'delivery'].includes(order_type) ? order_type : 'dine_in';
     try {
+      // Retried create (network cut after commit) replays the stored result —
+      // a waiter double-tap must never mint a second order on the table.
+      let idemSvc = null;
+      if (idempotency_key) {
+        idemSvc = new IdempotencyService(db);
+        try {
+          const rep = idemSvc.replayOrReserve(idempotency_key, 'order', { table_id, order_type, items });
+          if (rep.replay && rep.result) return { success: true, replayed: true, ...rep.result };
+        } catch (ie) {
+          if (ie instanceof CommercialDomainError || ie?.code) {
+            return { success: false, error: ie.message, code: ie.code || null };
+          }
+          throw ie;
+        }
+      }
       // Validate foreign keys + carry the table's ledger onto the order.
       // pre-48 schemas have no ledger column — skip silently.
       const tableHasLedger = hasLedger(db, 'tables');
@@ -121,7 +138,11 @@ function registerOrdersHandlers() {
 
       saveDb();
       emitChanged('tables-changed');
-      return { success: true, orderId, revision: 0 };
+      const out = { success: true, orderId, revision: 0 };
+      if (idemSvc) {
+        try { idemSvc.storeResult(idempotency_key, out); } catch (_) {}
+      }
+      return out;
     } catch (e) { return { success: false, error: e.message }; }
   });
 
@@ -186,9 +207,24 @@ function registerOrdersHandlers() {
     return order;
   });
 
-  ipcMain.handle('orders:addItems', (_, orderId, items) => {
+  ipcMain.handle('orders:addItems', (_, orderId, items, idempotency_key = null) => {
     const db = getDb();
     try {
+      // Retry-safe append: same key replays the stored outcome instead of
+      // double-inserting the lines (lost-response retry from a phone).
+      let addIdemSvc = null;
+      if (idempotency_key) {
+        addIdemSvc = new IdempotencyService(db);
+        try {
+          const rep = addIdemSvc.replayOrReserve(idempotency_key, 'order-addItems', { orderId, items });
+          if (rep.replay && rep.result) return { success: true, replayed: true, ...rep.result };
+        } catch (ie) {
+          if (ie instanceof CommercialDomainError || ie?.code) {
+            return { success: false, error: ie.message, code: ie.code || null };
+          }
+          throw ie;
+        }
+      }
       const oiFlags = hasColumn(db, 'order_items', 'price_overridden');
       const stmt = db.prepare(
         `INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price, notes${oiFlags ? ', original_price, price_overridden' : ''}) VALUES (?, ?, ?, ?, ?, ?${oiFlags ? ', ?, ?' : ''})`
@@ -205,7 +241,11 @@ function registerOrdersHandlers() {
       bumpOrderRevision(db, orderId);
       saveDb();
       emitChanged('tables-changed'); // tile current_bill/item_count moved
-      return { success: true };
+      const out = { success: true, revision: getOrderRevision(db, orderId) };
+      if (addIdemSvc) {
+        try { addIdemSvc.storeResult(idempotency_key, out); } catch (_) {}
+      }
+      return out;
     } catch (e) { return { success: false, error: e.message }; }
   });
 
@@ -433,7 +473,8 @@ function registerOrdersHandlers() {
       // here anyway, guarded above).
       releaseOrderPours(db, orderId);
 
-      const updateStmt = db.prepare("UPDATE orders SET status='cancelled', updated_at=datetime('now','localtime') WHERE id=?");
+      const cancelHasFlag = hasColumn(db, 'orders', 'bill_requested_at');
+      const updateStmt = db.prepare(`UPDATE orders SET status='cancelled', updated_at=datetime('now','localtime')${cancelHasFlag ? ', bill_requested_at=NULL' : ''} WHERE id=?`);
       updateStmt.run([orderId]);
       updateStmt.free();
       bumpOrderRevision(db, orderId);
@@ -640,9 +681,10 @@ function registerOrdersHandlers() {
   ipcMain.handle('orders:getTableOrders', (_, tableId) => {
     const db = getDb();
     try {
+      const billReqCol = hasColumn(db, 'orders', 'bill_requested_at') ? ', o.bill_requested_at' : ', NULL as bill_requested_at';
       const stmt = db.prepare(`
         SELECT o.id as order_id, o.status as order_status, o.order_type,
-          o.customer_name, o.created_at,
+          o.customer_name, o.created_at${billReqCol},
           b.id as bill_id, b.bill_number, b.grand_total, b.paid_at,
           b.payment_method, b.khata_status, b.is_voided,
           COALESCE((SELECT SUM(p.amount) FROM payments p
@@ -693,6 +735,35 @@ function registerOrdersHandlers() {
     }
     stmt.free();
     return orders;
+  });
+
+  // Waiter "ask for bill" flag (v62 column). Advisory only — it never moves
+  // money or stock; the cashier still generates the real bill on the host.
+  // A second call clears the flag (toggle), and billing/cancel clear it too.
+  ipcMain.handle('orders:requestBill', (_, orderId) => {
+    const db = getDb();
+    try {
+      if (!hasColumn(db, 'orders', 'bill_requested_at')) {
+        return { success: false, error: 'Not supported on this schema' };
+      }
+      const stmt = db.prepare("SELECT id, status, bill_requested_at FROM orders WHERE id=?");
+      stmt.bind([orderId]);
+      stmt.step();
+      const order = stmt.getAsObject();
+      stmt.free();
+      if (!order || !order.id) return { success: false, error: 'Order not found' };
+      if (!['open', 'held'].includes(order.status)) {
+        return { success: false, error: `Order is ${order.status} — bill request not applicable` };
+      }
+      const turnOn = !order.bill_requested_at;
+      const upd = db.prepare("UPDATE orders SET bill_requested_at = ?, updated_at=datetime('now','localtime') WHERE id=?");
+      upd.run([turnOn ? new Date().toISOString() : null, orderId]);
+      upd.free();
+      bumpOrderRevision(db, orderId);
+      saveDb();
+      emitChanged('tables-changed');
+      return { success: true, requested: turnOn, bill_requested_at: turnOn ? new Date().toISOString() : null };
+    } catch (e) { return { success: false, error: e.message }; }
   });
 }
 

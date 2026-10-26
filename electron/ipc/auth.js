@@ -114,9 +114,16 @@ function registerAuthHandlers() {
     return { success: true, user: sessionUser };
   });
 
-  ipcMain.handle('auth:loginWithPin', async (_, { userId, pin }) => {
+  ipcMain.handle('auth:loginWithPin', async (evt, { userId, pin }) => {
     const db = getDb();
-    const scope = 'pin_login';
+    // Per-user + per-device throttle scope: a brute-force/lockout against one
+    // account or one phone can no longer freeze every waiter AND the cashier
+    // (the old global 'pin_login' scope was a LAN-wide DoS). LAN handlers get
+    // __deviceId/__ip in the pseudo-event; desktop callers get 'local'.
+    const deviceKey = (evt && evt.__lan)
+      ? String(evt.__deviceId || evt.__ip || 'lan')
+      : 'local';
+    const scope = `pin_login:u${userId}:${deviceKey}`;
     const lockedFor = pinThrottleCheck(scope);
     if (lockedFor > 0) {
       return { success: false, error: `Too many attempts. Try again in ${lockedFor}s`, lockedFor };

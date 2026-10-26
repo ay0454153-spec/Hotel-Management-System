@@ -19,6 +19,7 @@ const PUBLIC = new Set([
   'auth:getActiveUsers',
   'auth:hasPin',
   'auth:login',
+  'auth:loginWithPin',   // waiter PWA signs in by PIN; throttled server-side
   'license:getStatus',
   'license:getMachineId',
 ]);
