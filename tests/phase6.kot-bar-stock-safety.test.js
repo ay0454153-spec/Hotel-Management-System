@@ -36,7 +36,7 @@ Module.prototype.require = function (id) {
     };
   }
   if (id === '../../database/db') {
-    return { getDb: () => currentDb, saveDb: () => {} };
+    return { getDb: () => currentDb, saveDb: () => {}, flushDbNow: () => {} };
   }
   return originalRequire.apply(this, arguments);
 };
@@ -56,6 +56,7 @@ describe('Phase 6 KOT/Bar Stock-Consumption Safety', () => {
     const db = new SQL.Database(data);
     MIGRATIONS[0].up(db);
     for (const m of PHASE5_MIGRATIONS) m.up(db);
+    require('./_fixturePatch').patchFixtureSchema(db);
     migratedData = db.export();
     db.close();
   });
@@ -135,7 +136,10 @@ describe('Phase 6 KOT/Bar Stock-Consumption Safety', () => {
       const before = getItem(db, foodInvId);
 
       // A. create
-      const createRes = await invoke('kot:create', { order_id: orderId, table_id: 900, items: [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 10 }] });
+      // order_id:null — order-linked sends now draw stock at send time via
+      // consumeForTicket (SEND_EXCEEDS_ORDER guard); standalone tickets do
+      // not, which is what this suite asserts.
+      const createRes = await invoke('kot:create', { order_id: null, table_id: 900, items: [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 10 }] });
       expect(createRes.success).toBe(true);
       expect(getItem(db, foodInvId).counter_stock).toBe(before.counter_stock);
       expect(getItem(db, foodInvId).store_stock).toBe(before.store_stock);
@@ -185,7 +189,7 @@ describe('Phase 6 KOT/Bar Stock-Consumption Safety', () => {
       const before = getItem(db, liquorInvId);
 
       // G. create bar order (2 x 60ml pegs)
-      const createRes = await invoke('bar:create', { order_id: orderId, table_id: 900, bartender_id: 1, items: [{ menu_item_id: 900, name: 'P6 Whisky 60ml', quantity: 2, peg_size: '60ml', unit_price: 200 }] });
+      const createRes = await invoke('bar:create', { order_id: null, table_id: 900, bartender_id: 1, items: [{ menu_item_id: 900, name: 'P6 Whisky 60ml', quantity: 2, peg_size: '60ml', unit_price: 200 }] });
       expect(createRes.success).toBe(true);
       expect(getItem(db, liquorInvId).counter_stock).toBe(before.counter_stock);
       expect(getItem(db, liquorInvId).current_stock).toBe(before.current_stock);
@@ -227,7 +231,7 @@ describe('Phase 6 KOT/Bar Stock-Consumption Safety', () => {
       const db = freshDb();
       const { foodInvId } = seed(db);
       const orderId = setupOrder(db);
-      await invoke('kot:create', { order_id: orderId, table_id: 900, items: [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 2 }] });
+      await invoke('kot:create', { order_id: null, table_id: 900, items: [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 2 }] });
       const kotRes = await invoke('kot:create', { order_id: null, table_id: 900, items: [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 2 }] });
       await invoke('kot:updateStatus', kotRes.kotId, 'delivered');
       expect(getItem(db, foodInvId).counter_stock).toBe(20); // KOT did nothing
@@ -247,7 +251,7 @@ describe('Phase 6 KOT/Bar Stock-Consumption Safety', () => {
       const db = freshDb();
       const { liquorInvId } = seed(db);
       const orderId = setupOrder(db);
-      const barRes = await invoke('bar:create', { order_id: orderId, table_id: 900, bartender_id: 1, items: [{ menu_item_id: 900, name: 'P6 Whisky 60ml', quantity: 2, peg_size: '60ml', unit_price: 200 }] });
+      const barRes = await invoke('bar:create', { order_id: null, table_id: 900, bartender_id: 1, items: [{ menu_item_id: 900, name: 'P6 Whisky 60ml', quantity: 2, peg_size: '60ml', unit_price: 200 }] });
       await invoke('bar:updateStatus', barRes.barOrderId, 'served');
       expect(getItem(db, liquorInvId).counter_stock).toBe(20); // Bar did nothing
 
@@ -265,9 +269,9 @@ describe('Phase 6 KOT/Bar Stock-Consumption Safety', () => {
       const db = freshDb();
       const { liquorInvId, foodInvId } = seed(db);
       const orderId = setupOrder(db);
-      const k = await invoke('kot:create', { order_id: orderId, table_id: 900, items: [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 2 }] });
+      const k = await invoke('kot:create', { order_id: null, table_id: 900, items: [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 2 }] });
       await invoke('kot:updateStatus', k.kotId, 'delivered');
-      const b = await invoke('bar:create', { order_id: orderId, table_id: 900, items: [{ menu_item_id: 900, name: 'P6 Whisky 60ml', quantity: 2, peg_size: '60ml', unit_price: 200 }] });
+      const b = await invoke('bar:create', { order_id: null, table_id: 900, items: [{ menu_item_id: 900, name: 'P6 Whisky 60ml', quantity: 2, peg_size: '60ml', unit_price: 200 }] });
       await invoke('bar:updateStatus', b.barOrderId, 'served');
 
       const res = makeBill(db, orderId, [
@@ -287,7 +291,7 @@ describe('Phase 6 KOT/Bar Stock-Consumption Safety', () => {
       const db = freshDb();
       const { foodInvId } = seed(db);
       const orderId = setupOrder(db);
-      const k = await invoke('kot:create', { order_id: orderId, table_id: 900, items: [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 1 }] });
+      const k = await invoke('kot:create', { order_id: null, table_id: 900, items: [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 1 }] });
       await invoke('kot:updateStatus', k.kotId, 'delivered');
       const res = makeBill(db, orderId, [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 1, unit_price: 100, is_liquor: false, inventory_item_id: foodInvId, peg_size_ml: null }], 'p6-ref-bill');
       expect(kotMovements(db).length).toBe(0);   // O
@@ -305,7 +309,7 @@ describe('Phase 6 KOT/Bar Stock-Consumption Safety', () => {
       const db = freshDb();
       const { liquorInvId } = seed(db);
       const orderId = setupOrder(db);
-      const b = await invoke('bar:create', { order_id: orderId, table_id: 900, items: [{ menu_item_id: 900, name: 'P6 Whisky 60ml', quantity: 2, peg_size: '60ml', unit_price: 200 }] });
+      const b = await invoke('bar:create', { order_id: null, table_id: 900, items: [{ menu_item_id: 900, name: 'P6 Whisky 60ml', quantity: 2, peg_size: '60ml', unit_price: 200 }] });
       await invoke('bar:updateStatus', b.barOrderId, 'served');
       // No peg deduction happened at serve time
       expect(getItem(db, liquorInvId).counter_stock).toBe(20);
@@ -321,9 +325,9 @@ describe('Phase 6 KOT/Bar Stock-Consumption Safety', () => {
       const snapL = getItem(db, liquorInvId);
       const snapF = getItem(db, foodInvId);
 
-      const k = await invoke('kot:create', { order_id: orderId, table_id: 900, items: [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 10 }] });
+      const k = await invoke('kot:create', { order_id: null, table_id: 900, items: [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 10 }] });
       await invoke('kot:updateStatus', k.kotId, 'delivered');
-      const b = await invoke('bar:create', { order_id: orderId, table_id: 900, items: [{ menu_item_id: 900, name: 'P6 Whisky 60ml', quantity: 5, peg_size: '60ml', unit_price: 200 }] });
+      const b = await invoke('bar:create', { order_id: null, table_id: 900, items: [{ menu_item_id: 900, name: 'P6 Whisky 60ml', quantity: 5, peg_size: '60ml', unit_price: 200 }] });
       await invoke('bar:updateStatus', b.barOrderId, 'served');
 
       const afterL = getItem(db, liquorInvId);
@@ -373,9 +377,9 @@ describe('Phase 6 KOT/Bar Stock-Consumption Safety', () => {
       const { liquorInvId, foodInvId } = seed(db, { store: 50, counter: 0 });
       const orderId = setupOrder(db);
       const preMovCount = allMovements(db).length;
-      const k = await invoke('kot:create', { order_id: orderId, table_id: 900, items: [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 10 }] });
+      const k = await invoke('kot:create', { order_id: null, table_id: 900, items: [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 10 }] });
       await invoke('kot:updateStatus', k.kotId, 'delivered');
-      const b = await invoke('bar:create', { order_id: orderId, table_id: 900, items: [{ menu_item_id: 900, name: 'P6 Whisky 60ml', quantity: 5, peg_size: '60ml', unit_price: 200 }] });
+      const b = await invoke('bar:create', { order_id: null, table_id: 900, items: [{ menu_item_id: 900, name: 'P6 Whisky 60ml', quantity: 5, peg_size: '60ml', unit_price: 200 }] });
       await invoke('bar:updateStatus', b.barOrderId, 'served');
       expect(getItem(db, foodInvId).counter_stock).toBe(0);
       expect(getItem(db, liquorInvId).counter_stock).toBe(0);
@@ -392,7 +396,7 @@ describe('Phase 6 KOT/Bar Stock-Consumption Safety', () => {
       db.run('UPDATE inventory_items SET counter_stock=-3 WHERE id=?', [foodInvId]);
       const orderId = setupOrder(db);
       const preMovs = allMovements(db);
-      const k = await invoke('kot:create', { order_id: orderId, table_id: 900, items: [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 5 }] });
+      const k = await invoke('kot:create', { order_id: null, table_id: 900, items: [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 5 }] });
       await invoke('kot:updateStatus', k.kotId, 'delivered');
       expect(getItem(db, foodInvId).counter_stock).toBe(-3);   // AA
       expect(allMovements(db).length).toBe(preMovs.length);    // AB
@@ -402,7 +406,7 @@ describe('Phase 6 KOT/Bar Stock-Consumption Safety', () => {
       const db = freshDb();
       const { foodInvId } = seed(db);
       const orderId = setupOrder(db);
-      const k = await invoke('kot:create', { order_id: orderId, table_id: 900, items: [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 2 }] });
+      const k = await invoke('kot:create', { order_id: null, table_id: 900, items: [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 2 }] });
       await invoke('kot:updateStatus', k.kotId, 'delivered');
       const res = makeBill(db, orderId, [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 2, unit_price: 100, is_liquor: false, inventory_item_id: foodInvId, peg_size_ml: null }], 'p6-persist-bill');
 
@@ -467,12 +471,12 @@ describe('Phase 6 KOT/Bar Stock-Consumption Safety', () => {
       const orderId = setupOrder(db);
 
       // 1-4. order + KOT create/send/serve
-      const k = await invoke('kot:create', { order_id: orderId, table_id: 900, items: [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 2 }] });
+      const k = await invoke('kot:create', { order_id: null, table_id: 900, items: [{ menu_item_id: 901, name: 'P6 Food Item', quantity: 2 }] });
       await invoke('kot:updateStatus', k.kotId, 'preparing');
       await invoke('kot:updateStatus', k.kotId, 'delivered');
 
       // 5-6. Bar create/serve (2 x 60ml)
-      const b = await invoke('bar:create', { order_id: orderId, table_id: 900, bartender_id: 1, items: [{ menu_item_id: 900, name: 'P6 Whisky 60ml', quantity: 2, peg_size: '60ml', unit_price: 200 }] });
+      const b = await invoke('bar:create', { order_id: null, table_id: 900, bartender_id: 1, items: [{ menu_item_id: 900, name: 'P6 Whisky 60ml', quantity: 2, peg_size: '60ml', unit_price: 200 }] });
       await invoke('bar:updateStatus', b.barOrderId, 'served');
 
       // 7. stock unchanged after all operational events

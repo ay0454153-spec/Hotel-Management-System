@@ -202,8 +202,12 @@ describe('Phase 1 LAN transport', () => {
 
   it('SSE /api/events delivers emitChanged broadcasts to remote listeners', async () => {
     const { emitChanged } = require('../electron/utils/events');
+    // Unauthenticated subscriptions are refused — the stream is session-scoped.
+    const denied = await fetch(`${base}/api/events`);
+    expect(denied.status).toBe(401);
+    const loginRes = await login('own@t.com', 'ownerpw');
     const controller = new AbortController();
-    const res = await fetch(`${base}/api/events`, { signal: controller.signal });
+    const res = await fetch(`${base}/api/events?token=${encodeURIComponent(loginRes.body.token)}`, { signal: controller.signal });
     expect(res.status).toBe(200);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();

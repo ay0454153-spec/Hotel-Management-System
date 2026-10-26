@@ -37,7 +37,7 @@ Module.prototype.require = function (id) {
     };
   }
   if (id === '../../database/db') {
-    return { getDb: () => currentDb, saveDb: () => {} };
+    return { getDb: () => currentDb, saveDb: () => {}, flushDbNow: () => {} };
   }
   return originalRequire.apply(this, arguments);
 };
@@ -54,6 +54,7 @@ describe('Partial payments + multi-bill per table', () => {
     const db = new SQL.Database(data);
     MIGRATIONS[0].up(db);
     for (const m of PHASE5_MIGRATIONS) m.up(db);
+    require('./_fixturePatch').patchFixtureSchema(db);
     // The fixture predates migration v19+ — add the columns the IPC queries
     // rely on (order_type/customer fields on orders, customer_* on bills).
     const addCol = (table, col, def) => {

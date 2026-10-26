@@ -56,6 +56,7 @@ describe('TP Reconciliation (Phase A/B)', () => {
     // purchase_items TP line detail
     for (const [col, def] of [
       ['tp_no', 'TEXT DEFAULT NULL'], ['qty_cases', 'REAL DEFAULT NULL'],
+      ['case_size', 'REAL DEFAULT NULL'], // tpCommit INSERTs it since 8a963a6
       ['batch_no', 'TEXT DEFAULT NULL'], ['mfg_month', 'TEXT DEFAULT NULL'], ['mrp', 'REAL DEFAULT NULL'],
     ]) addCol(db, 'purchase_items', col, def);
     migratedData = db.export();
@@ -412,7 +413,8 @@ describe('TP Reconciliation (Phase A/B)', () => {
     svc.confirmPurchase(res.created[0].purchase_id);
     const after = one(db, 'SELECT store_stock, current_stock FROM inventory_items WHERE id = ?', [item.id]);
     expect(after.store_stock).toBe(6);
-    expect(after.current_stock).toBe(0); // StockService never writes current_stock
+    // _syncCurrentStock keeps current_stock = store + counter on every write.
+    expect(after.current_stock).toBe(6);
     db.close();
   });
 

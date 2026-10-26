@@ -33,7 +33,7 @@ Module.prototype.require = function (id) {
     };
   }
   if (id === '../../database/db') {
-    return { getDb: () => currentDb, saveDb: () => {} };
+    return { getDb: () => currentDb, saveDb: () => {}, flushDbNow: () => {} };
   }
   return originalRequire.apply(this, arguments);
 };
@@ -69,7 +69,7 @@ describe('Khata + Customer + Bill Sharing', () => {
     const db = new SQL.Database(fs.readFileSync(fixture));
     MIGRATIONS[0].up(db);
     for (const m of PHASE5_MIGRATIONS) m.up(db);
-    applyCustomerSchema(db);
+    require('./_fixturePatch').patchFixtureSchema(db);
     migratedData = db.export();
     db.close();
   });

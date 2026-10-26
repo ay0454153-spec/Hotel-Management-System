@@ -1,12 +1,21 @@
+const fs = require('fs');
+const path = require('path');
 const { loadProdCopy, one, all } = require('./db-helpers');
 
 let db;
 
+const prodCopyPath = process.env.PROD_COPY_DB ||
+  path.join(process.env.TEMP, 'hotelbardost-p0-audit', 'samindra-prod-copy.db');
+const hasProdCopy = fs.existsSync(prodCopyPath);
+
 beforeAll(async () => {
-  db = await loadProdCopy();
+  if (!hasProdCopy) return;
+  db = await loadProdCopy(prodCopyPath);
 });
 
-describe('Foundation invariants against production DB copy', () => {
+// Manual-audit suite — runs only when a prod DB copy has been generated
+// (scripts/_make-prod-copy.js or PROD_COPY_DB). Skipped in normal CI.
+describe.skipIf(!hasProdCopy)('Foundation invariants against production DB copy', () => {
 
   it('INV-1: store_stock >= 0', () => {
     const bad = all(db, 'SELECT id, name, store_stock FROM inventory_items WHERE store_stock < 0');

@@ -33,7 +33,7 @@ Module.prototype.require = function (id) {
     };
   }
   if (id === '../../database/db') {
-    return { getDb: () => currentDb, saveDb: () => {} };
+    return { getDb: () => currentDb, saveDb: () => {}, flushDbNow: () => {} };
   }
   return originalRequire.apply(this, arguments);
 };
@@ -49,6 +49,7 @@ describe('Phase 7 Bill Cancellation + Stock Reversal', () => {
     const db = new SQL.Database(data);
     MIGRATIONS[0].up(db);
     for (const m of PHASE5_MIGRATIONS) m.up(db);
+    require('./_fixturePatch').patchFixtureSchema(db);
     migratedData = db.export();
     db.close();
   });
@@ -120,14 +121,16 @@ describe('Phase 7 Bill Cancellation + Stock Reversal', () => {
       const { foodInvId } = seed(db);
       const orderId = setupOrder(db);
       const res = makeBill(db, orderId, [foodItem(foodInvId, 2)], 'p7-a');
-      expect(getItem(db, foodInvId).counter_stock).toBe(18);
+      // Kitchen-linked items draw store_stock (not counter) since the
+      // store/counter pool split — counter is bar-only.
+      expect(getItem(db, foodInvId).store_stock).toBe(48);
 
       const original = billMovs(db, res.billId)[0];
       const cancel = new BillingTransactionService(db).cancelBill(res.billId);
       expect(cancel.reversedMovements).toBe(1);
 
       // A/F: stock restored exactly
-      expect(getItem(db, foodInvId).counter_stock).toBe(20);
+      expect(getItem(db, foodInvId).store_stock).toBe(50);
 
       const movs = billMovs(db, res.billId);
       expect(movs.length).toBe(2);
@@ -224,7 +227,7 @@ describe('Phase 7 Bill Cancellation + Stock Reversal', () => {
 
       const preMovs = all(db, 'SELECT * FROM stock_movements').length;
       expect(() => svc.cancelBill(res.billId)).toThrow('injected reversal failure');
-      expect(getItem(db, foodInvId).counter_stock).toBe(18); // stock NOT restored
+      expect(getItem(db, foodInvId).store_stock).toBe(48); // stock NOT restored
       expect(one(db, 'SELECT status FROM orders WHERE id=?', [orderId]).status).toBe('billed'); // order NOT cancelled
       expect(all(db, 'SELECT * FROM stock_movements').length).toBe(preMovs);
       svc.reversalService.reverseMovement = orig;
@@ -358,7 +361,7 @@ describe('Phase 7 Bill Cancellation + Stock Reversal', () => {
       const orderId = setupOrder(db);
       const res = makeBill(db, orderId, [foodItem(foodInvId)], 'p7-u');
       expect(billMovs(db, res.billId).length).toBe(1);
-      expect(getItem(db, foodInvId).counter_stock).toBe(18);
+      expect(getItem(db, foodInvId).store_stock).toBe(48);
     });
     it('V. Phase 5: purchase confirm/cancel unaffected', () => {
       const db = freshDb();
@@ -423,23 +426,24 @@ describe('Phase 7 Bill Cancellation + Stock Reversal', () => {
   describe('Sequential business test', () => {
     it('100 -> bill A (-10) -> bill B (-20) -> cancel A (+10) -> cancel B (+20) = 100', () => {
       const db = freshDb();
-      const { foodInvId } = seed(db, { store: 0, counter: 100 });
+      // Food sells from store stock — seed the pool that actually drains.
+      const { foodInvId } = seed(db, { store: 100, counter: 0 });
 
       const orderA = setupOrder(db);
       const resA = makeBill(db, orderA, [foodItem(foodInvId, 10)], 'p7-seq-a');
-      expect(getItem(db, foodInvId).counter_stock).toBe(90);
+      expect(getItem(db, foodInvId).store_stock).toBe(90);
 
       const orderB = setupOrder(db);
       const resB = makeBill(db, orderB, [foodItem(foodInvId, 20)], 'p7-seq-b');
-      expect(getItem(db, foodInvId).counter_stock).toBe(70);
+      expect(getItem(db, foodInvId).store_stock).toBe(70);
 
       const svc = new BillingTransactionService(db);
       svc.cancelBill(resA.billId);
-      expect(getItem(db, foodInvId).counter_stock).toBe(80);
+      expect(getItem(db, foodInvId).store_stock).toBe(80);
       expect(one(db, 'SELECT status FROM orders WHERE id=?', [orderB]).status).toBe('billed'); // B unaffected
 
       svc.cancelBill(resB.billId);
-      expect(getItem(db, foodInvId).counter_stock).toBe(100);
+      expect(getItem(db, foodInvId).store_stock).toBe(100);
 
       const movs = all(db, "SELECT * FROM stock_movements WHERE reference_type='bill' AND reference_id IN (?,?) ORDER BY id", [resA.billId, resB.billId]);
       expect(movs.length).toBe(4);

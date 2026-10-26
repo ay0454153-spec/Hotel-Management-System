@@ -180,11 +180,13 @@ function commitTpPurchases(db, payload) {
              tp_no, qty_cases, case_size, batch_no, mfg_month, mrp)
            VALUES (?, ?, ?, ?, COALESCE((SELECT unit FROM inventory_items WHERE id=?), 'bottles'), ?, 0, ?, ?, ?, (SELECT case_size FROM inventory_items WHERE id=?), ?, ?, ?)`,
           [
-            purchaseId, itemId, itemId, l.item_name, Number(l.quantity) || 0,
+            purchaseId, itemId, l.item_name, Number(l.quantity) || 0,
+            itemId, // unit COALESCE subquery id
             Number(l.rate) || Number(l.mrp) || 0,
             (Number(l.quantity) || 0) * (Number(l.rate) || Number(l.mrp) || 0),
             l.tp_no || p.auto_tp_no || null, l.qty_cases || null,
-            itemId, l.batch_no || null, l.mfg_month || null, l.mrp || null,
+            itemId, // case_size subquery id
+            l.batch_no || null, l.mfg_month || null, l.mrp || null,
           ]
         );
       }

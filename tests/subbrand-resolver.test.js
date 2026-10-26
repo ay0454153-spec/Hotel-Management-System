@@ -4,8 +4,9 @@
 //   2. A peg sale on a parent-brand shell drains the first child, ordered
 //      by pour_priority then id, whose counter_stock covers the needed
 //      fraction (qty × peg_ml / bottle_ml).
-//   3. Never splits, NEVER goes negative — when no child covers, the
-//      resolver returns null (line consumes nothing, bill still completes).
+//   3. Never splits — when no child covers, the highest-priority child
+//      takes the draw and may go negative (same as allowNegative items);
+//      returning null silently overstated stock vs the shelf.
 //   4. Sealed rows on a shell get no menu link upstream; if one slips
 //      through, quantity=1 whole bottle must still resolve on a child.
 
@@ -70,10 +71,11 @@ describe('Sub-brand peg resolver (_resolvePegSource)', () => {
     expect(svc._resolvePegSource(inv(10), 2, 60, 750)).toBe(11);
   });
 
-  test('no child can cover → null (consume nothing, never negative)', () => {
+  test('no child can cover → highest-priority child takes the draw (may go negative)', () => {
     db.run('UPDATE inventory_items SET counter_stock = 0.1 WHERE parent_item_id = 10');
-    // Need 0.16 btl; 0.1 < 0.16 on every child → nothing is consumed.
-    expect(svc._resolvePegSource(inv(10), 2, 60, 750)).toBeNull();
+    // Need 0.16 btl; 0.1 < 0.16 on every child → first in pour order (12,
+    // prio 1) still takes it — null would silently overstate stock.
+    expect(svc._resolvePegSource(inv(10), 2, 60, 750)).toBe(12);
   });
 
   test('shell with no children → null', () => {
@@ -87,10 +89,10 @@ describe('Sub-brand peg resolver (_resolvePegSource)', () => {
     expect(svc._resolvePegSource(inv(10), 1, null, 750)).toBe(12);
   });
 
-  test('a pour larger than every single child consumes nothing (no split)', () => {
+  test('a pour larger than every single child still draws one child (no split)', () => {
     db.run('UPDATE inventory_items SET counter_stock = 0.2 WHERE parent_item_id = 10');
     // 4 × 60ml = 240ml = 0.32 btl — combined children hold 0.4 but EACH has
-    // 0.2 → no split-line; nothing consumed rather than partial drain.
-    expect(svc._resolvePegSource(inv(10), 4, 60, 750)).toBeNull();
+    // 0.2 → no split-line; the whole draw lands on the first child (12).
+    expect(svc._resolvePegSource(inv(10), 4, 60, 750)).toBe(12);
   });
 });

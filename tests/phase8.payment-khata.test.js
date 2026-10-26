@@ -34,7 +34,7 @@ Module.prototype.require = function (id) {
     };
   }
   if (id === '../../database/db') {
-    return { getDb: () => currentDb, saveDb: () => {} };
+    return { getDb: () => currentDb, saveDb: () => {}, flushDbNow: () => {} };
   }
   return originalRequire.apply(this, arguments);
 };
@@ -50,6 +50,7 @@ describe('Phase 8 Payment + Khata', () => {
     const db = new SQL.Database(data);
     MIGRATIONS[0].up(db);
     for (const m of PHASE5_MIGRATIONS) m.up(db);
+    require('./_fixturePatch').patchFixtureSchema(db);
     migratedData = db.export();
     db.close();
   });
@@ -421,10 +422,10 @@ describe('Phase 8 Payment + Khata', () => {
       const orderId = setupOrder(db);
       const res = makeBill(db, orderId, [foodItem(foodInvId, 10)], 'p8-e2e');
 
-      // After generation: unpaid, billed, stock consumed (20 - 10 = 10)
+      // After generation: unpaid, billed, stock consumed from store (50 - 10 = 40)
       expect(one(db, 'SELECT paid_at FROM bills WHERE id=?', [res.billId]).paid_at).toBeNull();
       expect(one(db, 'SELECT status FROM orders WHERE id=?', [orderId]).status).toBe('billed');
-      expect(getItem(db, foodInvId).counter_stock).toBe(10);
+      expect(getItem(db, foodInvId).store_stock).toBe(40);
       const movsAfterBill = movCount(db);
 
       // Pay ₹1000 cash
@@ -435,7 +436,7 @@ describe('Phase 8 Payment + Khata', () => {
       expect(one(db, 'SELECT status FROM tables WHERE id=900').status).toBe('available');
 
       // Stock EXACTLY unchanged by payment
-      expect(getItem(db, foodInvId).counter_stock).toBe(10);
+      expect(getItem(db, foodInvId).store_stock).toBe(40);
       expect(movCount(db)).toBe(movsAfterBill);
     });
   });
