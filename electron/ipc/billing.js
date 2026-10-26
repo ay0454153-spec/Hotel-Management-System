@@ -356,6 +356,80 @@ function registerBillingHandlers() {
     return bills;
   });
 
+  // EOD payment-method correction — the Payment Breakdown verify step.
+  // bills.payment_method and every payments-ledger row move TOGETHER inside
+  // one transaction: drawer cash math reads payments.method, so updating only
+  // the bill would silently split the two truth sources. payment_corrections
+  // (v68) is the audit trail — who, when, old→new, optional reason.
+  ipcMain.handle('billing:updatePaymentMethod', (_, billId, newMethod, correctedBy = null, reason = '') => {
+    const db = getDb();
+    const VALID = ['cash', 'card', 'upi'];
+    try {
+      const m = String(newMethod || '').toLowerCase();
+      if (!VALID.includes(m)) return { success: false, error: `Method must be one of ${VALID.join(', ')}` };
+
+      const bStmt = db.prepare('SELECT id, bill_number, grand_total, payment_method, khata_status, is_voided FROM bills WHERE id = ?');
+      bStmt.bind([billId]);
+      const bill = bStmt.step() ? bStmt.getAsObject() : null;
+      bStmt.free();
+      if (!bill) return { success: false, error: 'Bill not found' };
+      if (Number(bill.is_voided)) return { success: false, error: 'Voided bill cannot be corrected' };
+      if (bill.khata_status === 'pending') return { success: false, error: 'Khata-pending bill — collect it from the Khata screen' };
+      if (String(bill.payment_method) === m) return { success: false, error: `Already ${m}` };
+
+      // Split bills carry more than one completed ledger method — collapsing
+      // them to a single method would misstate two of the three positions.
+      const payStatus = hasColumn(db, 'payments', 'status') ? `AND status IN ('completed','refunded')` : '';
+      const pmStmt = db.prepare(`SELECT COUNT(DISTINCT method) AS n FROM payments WHERE bill_id = ? ${payStatus}`);
+      pmStmt.bind([billId]);
+      const pm = pmStmt.step() ? pmStmt.getAsObject() : { n: 0 };
+      pmStmt.free();
+      if ((pm.n || 0) > 1) return { success: false, error: 'Split payment — void and re-bill to correct' };
+
+      db.run('BEGIN TRANSACTION');
+      try {
+        const u1 = db.prepare('UPDATE bills SET payment_method = ? WHERE id = ?');
+        u1.run([m, billId]); u1.free();
+        const u2 = db.prepare(`UPDATE payments SET method = ? WHERE bill_id = ? ${payStatus}`);
+        u2.run([m, billId]); u2.free();
+        const u3 = db.prepare(
+          'INSERT INTO payment_corrections (bill_id, old_method, new_method, amount, corrected_by, reason) VALUES (?,?,?,?,?,?)'
+        );
+        u3.run([billId, bill.payment_method, m, bill.grand_total, correctedBy, String(reason || '').trim()]);
+        u3.free();
+        db.run('COMMIT');
+      } catch (e) {
+        try { db.run('ROLLBACK') } catch (_) {}
+        throw e;
+      }
+      flushDbNow();
+      emitChanged('service-changed');
+      return { success: true, old_method: bill.payment_method, new_method: m };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
+  // Corrections audit for a date — EOD verify list marks edited bills.
+  ipcMain.handle('billing:getPaymentCorrections', (_, date) => {
+    const db = getDb();
+    try {
+      const stmt = db.prepare(`
+        SELECT pc.bill_id, pc.old_method, pc.new_method, pc.amount, pc.reason,
+               pc.created_at, u.name AS corrected_by_name
+        FROM payment_corrections pc
+        LEFT JOIN users u ON pc.corrected_by = u.id
+        WHERE date(pc.created_at) = date(?)
+        ORDER BY pc.id
+      `);
+      stmt.bind([date]);
+      const rows = [];
+      while (stmt.step()) rows.push(stmt.getAsObject());
+      stmt.free();
+      return rows;
+    } catch (e) { return []; } // table absent on pre-v68 clients
+  });
+
   ipcMain.handle('billing:getTodayStats', () => {
     const db = getDb();
 

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight, ArrowLeft, ArrowUp, History, Search, Store, IndianRupee, ClipboardPaste, Info, Layers } from 'lucide-react'
+import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight, ArrowLeft, ArrowUp, History, Search, Store, IndianRupee, ClipboardPaste, Info, Layers, ClipboardList, Package } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -15,6 +15,7 @@ import { BottleStockInput, splitBottleStock, joinBottleStock } from '../componen
 import { caseSizeFor } from '../utils/units'
 import { OpeningStockImport } from '../components/stock/OpeningStockImport'
 import { StockCellEdit } from '../components/stock/StockCellEdit'
+import { StockPullModal } from '../components/stock/StockPullModal'
 import { reportDoc } from '../utils/reportDoc'
 import { format } from 'date-fns'
 
@@ -109,8 +110,10 @@ export function BarStock() {
   const [pours, setPours] = useState({})
   const [menuRows, setMenuRows] = useState([])
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', stock_full: '', stock_open_ml: '', notes: '', supplier: '', invoice: '', reason: '', pool: 'tp', tp_no: '' })
-  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', case_size: '', purchase_unit: '', conversion_qty: '', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', sale_price: '', mrp: '', counter_par: '', counter_auto: false, pool_priority: 'ntp', stock_pool: 'tp', pegs: {}, pegCustom: '', bottle_on: true, bottle_was_on: true, is_parent_brand: false, parent_item_id: '', pour_priority: '', sub_rows: [], opening_tp_no: '', menu_name: '' }
+  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', case_size: '', purchase_unit: '', conversion_qty: '', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', sale_price: '', mrp: '', counter_par: '', counter_auto: false, store_par: '', pool_priority: 'ntp', stock_pool: 'tp', pegs: {}, pegCustom: '', bottle_on: true, bottle_was_on: true, is_parent_brand: false, parent_item_id: '', pour_priority: '', sub_rows: [], opening_tp_no: '', menu_name: '' }
   const [form, setForm] = useState(emptyForm)
+  // 'counter' = morning pull list / 'godown' = purchase list — shared modal.
+  const [pullMode, setPullMode] = useState(null)
   // Double-fire guard — Modal Enter (onEnter) + a button click can stack
   // before the async save finishes; without it every row inserts twice.
   // The ref is the synchronous check; state only drives the button spinner.
@@ -857,6 +860,7 @@ export function BarStock() {
       display_name: item.display_name || '',
       counter_par: item.counter_par ?? '',
       counter_auto: !!item.counter_auto,
+      store_par: item.store_par ?? '',
       purchase_unit: item.purchase_unit || '',
       conversion_qty: item.conversion_qty ?? '',
       sale_price: item.sale_price != null ? String(item.sale_price) : '',
@@ -1155,6 +1159,9 @@ export function BarStock() {
   // "Below par" = counter is under its declared par (items without par don't
   // count). Clicking the card jumps to the counterLow filter.
   const belowParCount = realItems.filter(i => (Number(i.counter_par) || 0) > 0 && Number(i.counter_stock) < Number(i.counter_par)).length
+  // Godown side of the same morning check — items under their store_par
+  // belong on the purchase list (Load Godown button badge).
+  const belowStoreParCount = realItems.filter(i => (Number(i.store_par) || 0) > 0 && Number(i.store_stock) < Number(i.store_par)).length
 
   // Stock display unit — 'btl' bottles / 'ml' physical liquid / 'cs' cases.
   // Returns { main, sub }: main is the big number, sub the alt-unit hint.
@@ -1374,6 +1381,12 @@ export function BarStock() {
           </div>
           <div className="w-px h-6 bg-gray-200 mx-1" />
           <Button variant="danger" size="sm" icon={AlertTriangle} onClick={() => setShowZeroConfirm(true)}>Zero Stock</Button>
+          <Button size="sm" icon={ClipboardList} onClick={() => setPullMode('counter')}
+            className="font-extrabold shadow-md shadow-amber-200"
+            title="Morning check — counter bottles below par; editable pull list, prints A4 / 80mm">Load Counter{belowParCount > 0 ? ` · ${belowParCount}` : ''}</Button>
+          <Button variant="blue" size="sm" icon={Package} onClick={() => setPullMode('godown')}
+            className="font-extrabold shadow-md shadow-blue-200"
+            title="Godown = store stock — purchase list for items below store par; editable par + need, cases computed, prints A4 / 80mm">Load Godown{belowStoreParCount > 0 ? ` · ${belowStoreParCount}` : ''}</Button>
           {!hideNonTp && (
             <div className="ml-auto flex items-center gap-2">
               <Info className="w-3.5 h-3.5 text-gray-400 cursor-help"
@@ -1811,6 +1824,10 @@ export function BarStock() {
         )}
       </div>
 
+      {/* Counter pull list + godown purchase list — shared editable modal */}
+      <StockPullModal mode={pullMode || 'counter'} isOpen={!!pullMode} onClose={() => setPullMode(null)}
+        items={realItems} user={user} dn={dn} onChanged={load} />
+
       {/* Add/Edit modal */}
       <Modal isOpen={showAdd} onClose={() => { setShowAdd(false); setEditItem(null); setBatchMode(false) }} title={editItem ? 'Edit Liquor Item' : subMulti ? `Add Sub-brands — ${parentNameOf(Number(form.parent_item_id))}` : 'Add Liquor Item'} size={batchUI || form.is_parent_brand || subMulti ? '5xl' : '3xl'} onEnter={handleSave}
         footer={<><Button variant="secondary" onClick={() => { setShowAdd(false); setEditItem(null); setBatchMode(false) }}>Cancel</Button><Button onClick={handleSave} loading={saving}>{editItem ? 'Save' : batchUI ? `Add ${sizeRowsFilled.length} size${sizeRowsFilled.length !== 1 ? 's' : ''}` : subMulti ? `Add ${subRowsFilled} sub-brand${subRowsFilled !== 1 ? 's' : ''}` : 'Add Item'}</Button></>}
@@ -2120,6 +2137,7 @@ export function BarStock() {
               <span className="text-xs font-semibold text-gray-600">Auto-replenish counter to par on sales{!(Number(form.counter_par) > 0) ? ' — set a par first' : ''}</span>
             </label>
           </div>
+          <Input label="Store Par — bottles kept in godown" type="number" min="0" step="1" placeholder="e.g. 12 — blank = no purchase rule" value={form.store_par} onChange={e => setForm(f=>({...f,store_par:e.target.value}))} />
           </>)}
           {/* Pricing — three plain-named prices. Always rendered; a brand
               shell disables them because it sells nothing itself — pegs

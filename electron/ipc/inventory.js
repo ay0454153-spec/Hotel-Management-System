@@ -26,6 +26,15 @@ function one(db, sql, params = []) {
   return row;
 }
 
+function all(db, sql, params = []) {
+  const stmt = db.prepare(sql);
+  stmt.bind(params);
+  const rows = [];
+  while (stmt.step()) rows.push(stmt.getAsObject());
+  stmt.free();
+  return rows;
+}
+
 // Writes the signed opening-pour seed so the excise whole-bottle ledger
 // treats fractional stock as a partially-poured open bottle. The correction
 // is computed from the authoritative excise dataset (sales + prior seeds),
@@ -107,7 +116,7 @@ function registerInventoryHandlers() {
 
   ipcMain.handle('inventory:add', (_, data) => {
     const db = getDb();
-    const { name, category, current_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, store_stock, counter_stock, excise_class, origin, scm_item_code, mrp, counter_par, counter_auto, display_name, case_size, purchase_unit, consumption_unit, conversion_qty, is_parent_brand, parent_item_id, pour_priority } = data;
+    const { name, category, current_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, store_stock, counter_stock, excise_class, origin, scm_item_code, mrp, counter_par, counter_auto, store_par, display_name, case_size, purchase_unit, consumption_unit, conversion_qty, is_parent_brand, parent_item_id, pour_priority } = data;
     try {
       const shell = !!is_parent_brand;
       const parentId = shell ? null : (parent_item_id || null);
@@ -130,8 +139,8 @@ function registerInventoryHandlers() {
       const parentVals = hasParentCols ? ', ?, ?, ?' : '';
 
       const stmt = db.prepare(`
-        INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, excise_class, origin, scm_item_code, mrp, counter_par, counter_auto, display_name, case_size, purchase_unit, consumption_unit, conversion_qty${parentCols})
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${parentVals})
+        INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, excise_class, origin, scm_item_code, mrp, counter_par, counter_auto, store_par, display_name, case_size, purchase_unit, consumption_unit, conversion_qty${parentCols})
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${parentVals})
       `);
       const baseParams = [name, category || 'General', finalCurrentStock, finalStoreStock, finalCounterStock, unit || 'units', min_stock_level || 0,
              shell ? 0 : (cost_per_unit || 0), is_liquor ? 1 : 0, addBottleSize, commission_type || 'fixed', commission_value || 0,
@@ -140,7 +149,9 @@ function registerInventoryHandlers() {
              excise_class || null, origin || null, scm_item_code || null,
              shell ? null : ((mrp !== undefined && mrp !== '' && mrp !== null) ? Number(mrp) : null),
              shell ? null : (counter_par === '' || counter_par == null ? null : Number(counter_par)),
-             shell ? 0 : (counter_auto ? 1 : 0), (display_name || '').trim() || null,
+             shell ? 0 : (counter_auto ? 1 : 0),
+             shell ? null : (store_par === '' || store_par == null ? null : Number(store_par)),
+             (display_name || '').trim() || null,
              case_size === '' || case_size == null ? null : Number(case_size),
              (purchase_unit || '').trim() || null, (consumption_unit || '').trim() || null,
              conversion_qty === '' || conversion_qty == null ? null : Number(conversion_qty)];
@@ -357,6 +368,14 @@ function registerInventoryHandlers() {
       counterPar = (counterPar === '' || counterPar === null) ? null : Number(counterPar);
       counterAuto = counterAuto ? 1 : 0;
 
+      // store_par (godown par) — same preserve-when-omitted contract.
+      let storePar = data.store_par;
+      if (storePar === undefined) {
+        const cur = one(db, 'SELECT store_par FROM inventory_items WHERE id = ?', [id]);
+        storePar = cur ? cur.store_par : null;
+      }
+      storePar = (storePar === '' || storePar === null) ? null : Number(storePar);
+
       // display_name — preserve existing value when the caller didn't send it;
       // empty string clears the override back to the legal name.
       const hasDisplayCol = !!one(db, "SELECT 1 FROM pragma_table_info('inventory_items') WHERE name='display_name'");
@@ -428,7 +447,7 @@ function registerInventoryHandlers() {
       const stmt = db.prepare(`
         UPDATE inventory_items SET name=?, category=?, unit=?, min_stock_level=?,
           cost_per_unit=?, is_liquor=?, bottle_size_ml=?, commission_type=?, commission_value=?,
-          excise_class=?, origin=?, scm_item_code=?, mrp=?, counter_par=?, counter_auto=?,
+          excise_class=?, origin=?, scm_item_code=?, mrp=?, counter_par=?, counter_auto=?, store_par=?,
           display_name=?, case_size=?, purchase_unit=?, consumption_unit=?, conversion_qty=?,
           store_stock=?, counter_stock=?, current_stock=?${hasParentCols ? ', is_parent_brand=?, parent_item_id=?, pour_priority=?' : ''},
           updated_at=datetime('now','localtime')
@@ -439,7 +458,7 @@ function registerInventoryHandlers() {
              updCommType, updCommVal,
              updExcise, updOrigin, updScm,
              updMrp,
-             counterPar, counterAuto, displayName,
+             counterPar, counterAuto, storePar, displayName,
              packVals.case_size, packVals.purchase_unit, packVals.consumption_unit, packVals.conversion_qty,
              storeStock || 0, counterStock || 0, finalCurrentStock]
              .concat(hasParentCols ? [shell ? 1 : 0, parentId, pourPriority] : [])
@@ -467,16 +486,26 @@ function registerInventoryHandlers() {
       if (Number(it.current_stock) > 0) {
         return { success: false, error: `"${it.name}" still has ${it.current_stock} in stock — zero it before deleting` };
       }
-      // Orphaned menu rows fail later updates with 'Invalid inventory item ID'.
+      // Linked menu rows are auto-unlinked so delete works in one click —
+      // leaving the FK would orphan the menu row into 'Invalid inventory item ID'
+      // errors on its next update. Recipes pointing at the item are dropped too.
+      let unlinked = 0;
       const links = one(db, 'SELECT COUNT(*) AS c FROM menu_items WHERE inventory_item_id = ?', [id]);
       if (links && Number(links.c) > 0) {
-        return { success: false, error: `${links.c} menu row${links.c !== 1 ? 's' : ''} still link${links.c !== 1 ? '' : 's'} to this item — remove them in Menu first` };
+        const u = db.prepare('UPDATE menu_items SET inventory_item_id = NULL WHERE inventory_item_id = ?');
+        u.run([id]); u.free();
+        unlinked = Number(links.c);
+      }
+      const ri = one(db, 'SELECT COUNT(*) AS c FROM recipe_ingredients WHERE inventory_item_id = ?', [id]);
+      if (ri && Number(ri.c) > 0) {
+        const d = db.prepare('DELETE FROM recipe_ingredients WHERE inventory_item_id = ?');
+        d.run([id]); d.free();
       }
       const stmt = db.prepare('DELETE FROM inventory_items WHERE id=?');
       stmt.run([id]);
       stmt.free();
       saveDb();
-      return { success: true };
+      return { success: true, unlinked };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
@@ -987,13 +1016,14 @@ function registerInventoryHandlers() {
   ipcMain.handle('inventory:issueAllToPar', (_, userId) => {
     const db = getDb();
     try {
-      const rows = db.prepare(`
+      const rows = all(db, `
         SELECT id, name, store_stock, counter_stock, counter_par
         FROM inventory_items
         WHERE is_liquor = 1 AND counter_par IS NOT NULL AND counter_par > 0
           AND counter_stock < counter_par
+          ${invHasParentCols(db) ? 'AND is_parent_brand = 0' : ''}
         ORDER BY name
-      `).all();
+      `);
       const issued = [], skipped = [];
       db.run('BEGIN');
       try {
@@ -1046,7 +1076,7 @@ function registerInventoryHandlers() {
   ipcMain.handle('inventory:getCounterStatus', () => {
     const db = getDb();
     try {
-      return db.prepare(`
+      return all(db, `
         SELECT id, name, display_name, category,
           store_stock, counter_stock,
           current_stock, min_stock_level,
@@ -1056,7 +1086,7 @@ function registerInventoryHandlers() {
         WHERE is_liquor = 1
           ${invHasParentCols(db) ? 'AND is_parent_brand = 0' : ''}
         ORDER BY category, name
-      `).all();
+      `);
     } catch (e) {
       return [];
     }

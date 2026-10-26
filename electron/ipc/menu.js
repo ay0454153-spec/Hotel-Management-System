@@ -520,6 +520,7 @@ function registerMenuHandlers() {
       LEFT JOIN categories c ON mi.category_id = c.id
       WHERE (mi.barcode = ? OR mi.short_code = ?)
         AND mi.is_available = 1
+      ORDER BY CASE WHEN mi.peg_size_ml IS NULL THEN 0 ELSE 1 END, mi.id
       LIMIT 1
     `);
     itemStmt.bind([barcode.trim(), barcode.trim()]);

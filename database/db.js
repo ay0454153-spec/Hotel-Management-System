@@ -1553,6 +1553,102 @@ function runMigrations(db, preUpgradeBackupPath = null) {
           db.run(`PRAGMA schema_version=${v + 1}`);
         } catch (_) {}
       }
+    },
+    {
+      version: 66,
+      description: 'inventory_items.store_par — godown par level for the purchase-list report (counter_par covers the counter side; godown had no par)',
+      up: (db) => {
+        try { db.run('ALTER TABLE inventory_items ADD COLUMN store_par REAL DEFAULT NULL'); } catch (_) { /* already exists */ }
+      }
+    },
+    {
+      version: 67,
+      description: 'staff list + expense_templates + expense groupings (staff-wise / kitchen-wise / regular-expense reports on the Expenses screen)',
+      up: (db) => {
+        // Owner-managed people list — NOT login users. user_id stays NULL
+        // until a waiter-app login needs to map onto the same person.
+        db.run(`CREATE TABLE IF NOT EXISTS staff (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          role_label TEXT DEFAULT '',
+          phone TEXT DEFAULT '',
+          joined_on TEXT DEFAULT '',
+          monthly_salary REAL DEFAULT 0,
+          is_active INTEGER NOT NULL DEFAULT 1,
+          user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+          updated_at TEXT
+        )`);
+        // "Regular" expenses checklist — rent, electricity, salaries. One-tap
+        // post creates a linked expense; posted state derived per period.
+        db.run(`CREATE TABLE IF NOT EXISTS expense_templates (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          category_id INTEGER REFERENCES expense_categories(id) ON DELETE SET NULL,
+          staff_id INTEGER REFERENCES staff(id) ON DELETE SET NULL,
+          payee TEXT DEFAULT '',
+          amount REAL DEFAULT 0,
+          recur TEXT NOT NULL DEFAULT 'monthly' CHECK(recur IN ('monthly','weekly','daily')),
+          day_of_month INTEGER DEFAULT 1,
+          is_active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+        )`);
+        try { db.run("ALTER TABLE expense_categories ADD COLUMN grp TEXT DEFAULT 'admin'"); } catch (_) { /* already exists */ }
+        try { db.run('ALTER TABLE expenses ADD COLUMN staff_id INTEGER REFERENCES staff(id)'); } catch (_) { /* already exists */ }
+        try { db.run('ALTER TABLE expenses ADD COLUMN template_id INTEGER DEFAULT NULL'); } catch (_) { /* already exists */ }
+        // Seed grp on the shipped category names (idempotent — unknown/new
+        // categories stay 'admin').
+        const grpSeeds = [
+          ['staff', ['Staff Salary', 'Staff Advance']],
+          ['kitchen', ['Gas / Fuel', 'Kitchen Supplies', 'Crockery & Consumables']],
+          ['premises', ['Rent', 'Electricity', 'Water', 'Repairs & Maintenance', 'Cleaning & Housekeeping']],
+          ['finance', ['Owner Withdrawal', 'Owner Transfer', 'Bank Charges', 'Petty Cash']],
+        ];
+        for (const [g, names] of grpSeeds) {
+          for (const n of names) {
+            const st = db.prepare('UPDATE expense_categories SET grp = ? WHERE name = ?');
+            st.bind([g, n]); st.step(); st.free();
+          }
+        }
+      }
+    },
+    {
+      // EOD payment-method corrections — who changed a bill's method, when,
+      // and why. bills.payment_method + payments.method move together inside
+      // billing:updatePaymentMethod; this table is the audit trail.
+      version: 68,
+      description: 'payment_corrections audit table (EOD editable payment method)',
+      up: (db) => {
+        db.run(`CREATE TABLE IF NOT EXISTS payment_corrections (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          bill_id INTEGER NOT NULL,
+          old_method TEXT NOT NULL,
+          new_method TEXT NOT NULL,
+          amount REAL,
+          corrected_by INTEGER,
+          reason TEXT DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+        )`);
+      }
+    },
+    {
+      // Two pay modes: monthly salary (day-wise accrual, pro-rated from
+      // joined_on) or daily wage (rate × days worked). Day-worked marks live
+      // in staff_attendance — owner taps ✓ at end of day; UNIQUE(staff_id,
+      // date) keeps toggles idempotent.
+      version: 69,
+      description: 'staff pay_type + daily_rate + staff_attendance day marks',
+      up: (db) => {
+        db.run("ALTER TABLE staff ADD COLUMN pay_type TEXT DEFAULT 'monthly'");
+        db.run('ALTER TABLE staff ADD COLUMN daily_rate REAL DEFAULT 0');
+        db.run(`CREATE TABLE IF NOT EXISTS staff_attendance (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          staff_id INTEGER NOT NULL,
+          att_date TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+          UNIQUE(staff_id, att_date)
+        )`);
+      }
     }
   ]
 

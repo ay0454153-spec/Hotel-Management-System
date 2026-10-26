@@ -222,11 +222,12 @@ export function KitchenStock() {
     head: [
       { label: 'Item' }, { label: 'Category' }, { label: 'Stock', right: true },
       { label: 'Min', right: true },
-      { label: 'Cost/Unit', right: true }, { label: 'Health' },
+      { label: 'Cost/Unit', right: true }, { label: 'Sell Price', right: true }, { label: 'Health' },
     ],
     rows: filteredItems.map(i => [
       dn(i), i.category, fmtQty(i.current_stock, i.unit), fmtQty(i.min_stock_level, i.unit),
       i.cost_per_unit > 0 ? `${currency}${Number(i.cost_per_unit).toFixed(2)}` : '—',
+      i.sale_price > 0 ? `${currency}${Number(i.sale_price).toFixed(2)}` : '—',
       healthText(i),
     ]),
     foot: [[
@@ -234,7 +235,7 @@ export function KitchenStock() {
       filteredItems.reduce((s, i) => s + (Number(i.current_stock) || 0), 0),
       '', '',
       `${currency}${filteredItems.reduce((s, i) => s + (i.current_stock || 0) * (i.cost_per_unit || 0), 0).toFixed(2)}`,
-      '',
+      '', '',
     ]],
   })
 
@@ -358,7 +359,7 @@ export function KitchenStock() {
           <table className="w-full">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-200">
-                {['Item Name','Category','Current Stock','Min Stock Level','Cost per Unit','Health','Actions'].map(h => (
+                {['Item Name','Category','Current Stock','Min Stock Level','Cost per Unit','Sell Price','Health','Actions'].map(h => (
                   <th key={h} className="text-left px-5 py-3 text-[11px] font-bold text-gray-500 uppercase tracking-wider sticky top-0 bg-gray-50 z-10">{h}</th>
                 ))}
               </tr>
@@ -386,6 +387,7 @@ export function KitchenStock() {
                   </td>
                   <td className="px-5 py-3.5 text-sm text-gray-600">{fmtQty(item.min_stock_level, item.unit)}</td>
                   <td className="px-5 py-3.5 text-sm text-gray-600">{item.cost_per_unit > 0 ? `${currency}${Number(item.cost_per_unit).toFixed(2)}` : '—'}</td>
+                  <td className="px-5 py-3.5 text-sm font-semibold text-gray-900">{item.sale_price > 0 ? `${currency}${Number(item.sale_price).toFixed(2)}` : '—'}</td>
                   <td className="px-5 py-3.5"><HealthBadge item={item} /></td>
                   <td className="px-5 py-3.5">
                     <div className="flex items-center gap-1">

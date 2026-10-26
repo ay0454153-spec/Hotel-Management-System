@@ -236,6 +236,8 @@ contextBridge.exposeInMainWorld('api', {
     getBill: (id) => invoke('billing:getBill', id),
     getRecent: (limit) => invoke('billing:getRecent', limit),
     getByDateRange: (start, end) => invoke('billing:getByDateRange', start, end),
+    updatePaymentMethod: (billId, method, correctedBy, reason) => invoke('billing:updatePaymentMethod', billId, method, correctedBy, reason),
+    getPaymentCorrections: (date) => invoke('billing:getPaymentCorrections', date),
     getTodayStats: () => invoke('billing:getTodayStats'),
     printBill: (billId) => invoke('billing:printBill', billId),
     toPDF: (billId) => invoke('billing:billToPDF', billId),
@@ -414,7 +416,7 @@ contextBridge.exposeInMainWorld('api', {
     getAll: () => invoke('expenses:getAll'),
     getById: (id) => invoke('expenses:getById', id),
     getCategories: () => invoke('expenses:getCategories'),
-    addCategory: (name) => invoke('expenses:addCategory', name),
+    addCategory: (name, grp) => invoke('expenses:addCategory', name, grp),
     create: (data) => invoke('expenses:create', data),
     update: (id, data) => invoke('expenses:update', id, data),
     updateStatus: (id, status, userId, voidReason) => invoke('expenses:updateStatus', id, status, userId, voidReason),
@@ -423,6 +425,18 @@ contextBridge.exposeInMainWorld('api', {
     pickAttachment: (expenseId) => invoke('expenses:pickAttachment', expenseId),
     openAttachment: (fileName) => invoke('expenses:openAttachment', fileName),
     removeAttachment: (id) => invoke('expenses:removeAttachment', id),
+    templates: () => invoke('expenses:templates'),
+    addTemplate: (data) => invoke('expenses:addTemplate', data),
+    toggleTemplate: (id, active) => invoke('expenses:toggleTemplate', id, active),
+    postTemplate: (id, userId, overrides) => invoke('expenses:postTemplate', id, userId, overrides),
+  },
+
+  staff: {
+    list: () => invoke('staff:list'),
+    add: (data) => invoke('staff:add', data),
+    update: (id, data) => invoke('staff:update', id, data),
+    markAttendance: (staffId, date, present, userId) => invoke('staff:setAttendance', staffId, date, present, userId),
+    attendance: (from, to) => invoke('staff:attendance', from, to),
   },
 
   tax: {

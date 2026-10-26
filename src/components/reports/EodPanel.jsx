@@ -67,6 +67,43 @@ export function EodPanel({ onBack }) {
     load()
   }, [load])
 
+  // ── Payment-method verify/correct ────────────────────────────────────
+  // Expanding a breakdown row lists that date's bills for that method so the
+  // owner can eyeball them pre-close and flip a mis-tagged one. bills and the
+  // payments ledger move together in billing:updatePaymentMethod.
+  const [corrections, setCorrections] = useState({})
+  const refreshDayBills = async () => {
+    try {
+      const [bills, corr] = await Promise.all([
+        window.api.billing.getByDateRange(eodDate, eodDate),
+        window.api.billing.getPaymentCorrections(eodDate),
+      ])
+      setDayBills(bills)
+      const map = {}
+      for (const c of corr || []) map[c.bill_id] = c
+      setCorrections(map)
+    } catch { setDayBills([]); setCorrections({}) }
+  }
+  const toggleMethodBills = (method) => {
+    if (expandedMethod === method) { setExpandedMethod(null); return }
+    setExpandedMethod(method)
+    refreshDayBills()
+  }
+  const correctMethod = async (bill, method) => {
+    if (fixBusy) return
+    setFixBusy(bill.id)
+    try {
+      const r = await window.api.billing.updatePaymentMethod(bill.id, method, user?.id, 'EOD verification')
+      if (!r?.success) { toast.error(r?.error || 'Correction failed') }
+      else {
+        toast.success(`${bill.bill_number} → ${method.toUpperCase()}`)
+        await refreshDayBills()
+        load()
+      }
+    } catch (e) { toast.error(e.message) }
+    setFixBusy(null)
+  }
+
   // Records a cash withdrawal as a cash expense — expenses:create auto-links
   // it to the open shift, so the close settlement subtracts it automatically.
   const saveCashOut = async () => {
@@ -413,6 +450,24 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
 
       {eodData && (
         <div className="space-y-5">
+          {/* Cash in Drawer — standalone live box. The number the owner asks
+              for at close: float + cash sales − cash out, before settling. */}
+          {showLiveShift && (
+            <div className="rounded-xl border-2 border-amber-300 bg-gradient-to-r from-amber-50 to-orange-50 px-5 py-3.5 flex items-center gap-5">
+              <div>
+                <div className="text-[10px] font-extrabold uppercase tracking-widest text-amber-700">Cash in drawer — now</div>
+                <div className="text-2xl font-extrabold tabular-nums text-amber-800 leading-tight">{fmtC(expectedDrawer, currency)}</div>
+              </div>
+              <div className="text-[11px] font-semibold text-amber-700/80 leading-snug border-l border-amber-200 pl-4">
+                float {fmtC(opening, currency)} + sales {fmtC(cashSales, currency)} − cash out {fmtC(cashExp, currency)}
+                {countedN != null && settling && (
+                  <span className={`block font-bold ${varianceN < 0 ? 'text-red-600' : varianceN > 0 ? 'text-emerald-600' : ''}`}>
+                    counted {fmtC(countedN, currency)} — {varianceN === 0 ? 'matches' : `${varianceN > 0 ? '+' : '−'}${fmtC(Math.abs(varianceN), currency)}`}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
           {/* Zone 1 — the cash ritual: shift lifecycle + cash out side by side */}
           <div className="grid grid-cols-5 gap-4 items-start">
           {/* Shift & Cash — the drawer session lives on this card:
@@ -725,12 +780,56 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                   )
                   return (
                     <React.Fragment key={i}>
-                      <div className="flex items-center justify-between text-sm">
-                        <span className={`capitalize ${pending ? 'text-rose-600 font-semibold' : 'text-gray-700'}`}>
+                      <button type="button" disabled={pending}
+                        onClick={() => toggleMethodBills(p.payment_method)}
+                        title={pending ? 'Collect khata from the Khata screen' : 'Tap to verify bills — fix a mis-tagged method'}
+                        className={`w-full flex items-center justify-between text-sm rounded px-1 -mx-1 transition-colors ${pending ? 'cursor-default' : 'hover:bg-white cursor-pointer'}`}>
+                        <span className={`capitalize flex items-center gap-1 ${pending ? 'text-rose-600 font-semibold' : 'text-gray-700'}`}>
+                          <ChevronRight className={`w-3.5 h-3.5 transition-transform ${expandedMethod === p.payment_method ? 'rotate-90' : ''} ${pending ? 'invisible' : ''}`} />
                           {pending ? 'Khata (pending)' : p.payment_method}
                         </span>
                         <span className={`font-bold ${pending ? 'text-rose-600' : 'text-gray-900'}`}>{fmtC(p.total, currency)} ({p.count} bills)</span>
-                      </div>
+                      </button>
+                      {/* Verify list — the day's bills under this method. Tap a
+                          chip to correct a mis-tagged method (audited). */}
+                      {expandedMethod === p.payment_method && (
+                        <div className="ml-3 pl-3 mt-1 mb-1 border-l-2 border-purple-200 space-y-1 text-xs">
+                          {dayBills == null && <div className="text-gray-400 py-1">Loading…</div>}
+                          {(dayBills || []).filter(b => b.payment_method === p.payment_method && b.khata_status !== 'pending' && !Number(b.is_voided)).map(b => (
+                            <div key={b.id} className="flex items-center justify-between gap-2">
+                              <span className="text-gray-600 truncate">
+                                <span className="font-mono font-bold text-gray-800">{b.bill_number}</span>
+                                {b.table_number ? ` · T-${b.table_number}` : ''}
+                                {corrections[b.id] && (
+                                  <span className="ml-1 text-[9px] font-bold text-rose-500 uppercase"
+                                    title={`Corrected ${corrections[b.id].old_method} → ${corrections[b.id].new_method} by ${corrections[b.id].corrected_by_name || 'system'} at ${String(corrections[b.id].created_at || '').slice(11, 16)}`}>
+                                    was {corrections[b.id].old_method}
+                                  </span>
+                                )}
+                              </span>
+                              <span className="flex items-center gap-1.5 shrink-0">
+                                <span className="tabular-nums font-bold text-gray-800">{fmtC(b.grand_total, currency)}</span>
+                                {canFixMethods ? (
+                                  ['cash', 'card', 'upi'].map(m2 => (
+                                    <button key={m2} type="button" disabled={fixBusy === b.id}
+                                      onClick={() => m2 !== b.payment_method && correctMethod(b, m2)}
+                                      title={m2 === b.payment_method ? 'current' : `Mark as ${m2.toUpperCase()}`}
+                                      className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase border transition-colors ${
+                                        m2 === b.payment_method ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-400 border-gray-200 hover:border-amber-400 hover:text-amber-700'}`}>
+                                      {m2}
+                                    </button>
+                                  ))
+                                ) : (
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase bg-gray-200 text-gray-500">{b.payment_method}</span>
+                                )}
+                              </span>
+                            </div>
+                          ))}
+                          {dayBills != null && !dayBills.some(b => b.payment_method === p.payment_method && b.khata_status !== 'pending' && !Number(b.is_voided)) && (
+                            <div className="text-gray-400 py-1">No bills under this method.</div>
+                          )}
+                        </div>
+                      )}
                       {/* Cash position — where the day's drawer money sits. Live
                           math while a shift is open; settlement rows after close;
                           bare cash−out when no shift exists for the date. */}

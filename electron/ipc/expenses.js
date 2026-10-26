@@ -7,8 +7,13 @@
 const { ipcMain, dialog, shell, app, BrowserWindow } = require('electron');
 const { getDb, saveDb, getDbFilePath } = require('../../database/db');
 const { deniedFor } = require('../utils/guard');
+const { emitChanged } = require('../utils/events');
 const fs = require('fs');
 const path = require('path');
+
+// Write + broadcast in one — other LAN screens (EOD drawer on another PC)
+// refresh on the same event as every other money mutation.
+function persist() { saveDb(); emitChanged('service-changed'); }
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const METHODS = ['cash', 'upi', 'card', 'bank', 'credit'];
@@ -38,14 +43,60 @@ function oneRow(db, sql, params = []) {
 }
 
 const BASE_SELECT = `
-  SELECT e.*, c.name AS category_name, s.name AS supplier_name,
+  SELECT e.*, c.name AS category_name, c.grp AS category_grp, s.name AS supplier_name,
+         st.name AS staff_name, st.role_label AS staff_role,
          u.name AS created_by_name, vu.name AS voided_by_name
   FROM expenses e
   LEFT JOIN expense_categories c ON e.category_id = c.id
   LEFT JOIN suppliers s ON e.supplier_id = s.id
+  LEFT JOIN staff st ON e.staff_id = st.id
   LEFT JOIN users u ON e.created_by = u.id
   LEFT JOIN users vu ON e.voided_by = vu.id
 `;
+
+// Shared insert — expenses:create and template posting stay identical:
+// EXP-#### numbering, cash→open-shift link, staff→payee sync in one place.
+// Caller wraps in BEGIN/COMMIT.
+function insertExpense(db, data) {
+  const nextId = (oneRow(db, 'SELECT COALESCE(MAX(id),0)+1 AS n FROM expenses').n);
+  const expenseNumber = `EXP-${String(nextId).padStart(4, '0')}`;
+  let shiftId = null;
+  if (data.payment_method === 'cash') {
+    const shift = oneRow(db, `SELECT id FROM shifts WHERE closing_time IS NULL ORDER BY opening_time DESC LIMIT 1`);
+    shiftId = shift ? shift.id : null;
+  }
+  let staffId = data.staff_id || null;
+  let payee = String(data.payee || '').trim();
+  if (staffId) {
+    const st = oneRow(db, 'SELECT name FROM staff WHERE id = ?', [staffId]);
+    if (!st) staffId = null; else if (!payee) payee = st.name;  // register + report can never disagree
+  }
+  const stmt = db.prepare(`
+    INSERT INTO expenses (expense_number, expense_date, category_id, payee, supplier_id, staff_id,
+      amount, payment_method, status, bill_ref, attachment_path, shift_id, template_id, notes, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  stmt.run([
+    expenseNumber, data.expense_date || localToday(), data.category_id || null,
+    payee, data.supplier_id || null, staffId, data.amount, data.payment_method,
+    data.status, String(data.bill_ref || '').trim(), String(data.attachment_path || ''),
+    shiftId, data.template_id || null, String(data.notes || '').trim(), data.created_by || null,
+  ]);
+  stmt.free();
+  const id = oneRow(db, 'SELECT last_insert_rowid() AS id').id;
+  return { id, expenseNumber };
+}
+
+// Auto-created when staff is added with a monthly_salary — surfaces on the
+// "regular expenses" checklist; staff:update keeps it in sync.
+function createSalaryTemplate(db, staffId, staffName, amount) {
+  const cat = oneRow(db, `SELECT id FROM expense_categories WHERE lower(name) = 'staff salary'`)
+    || oneRow(db, `SELECT id FROM expense_categories WHERE grp = 'staff' ORDER BY sort_order LIMIT 1`);
+  const st = db.prepare(`INSERT INTO expense_templates (name, category_id, staff_id, payee, amount, recur, day_of_month)
+    VALUES (?, ?, ?, ?, ?, 'monthly', 1)`);
+  st.run([`Salary — ${staffName}`, cat ? cat.id : null, staffId, staffName, amount]);
+  st.free();
+}
 
 function registerExpensesHandlers() {
 
@@ -64,23 +115,24 @@ function registerExpensesHandlers() {
     return allRows(db, 'SELECT * FROM expense_categories ORDER BY sort_order, name');
   });
 
-  ipcMain.handle('expenses:addCategory', (_, name) => {
+  ipcMain.handle('expenses:addCategory', (_, name, grp = 'admin') => {
     const db = getDb();
     const clean = String(name || '').trim();
     if (!clean) return { success: false, error: 'Category name required' };
+    const g = ['staff', 'kitchen', 'premises', 'admin', 'finance'].includes(grp) ? grp : 'admin';
     try {
       // Reactivate an existing inactive category instead of dup-failing.
       const existing = oneRow(db, 'SELECT id, is_active FROM expense_categories WHERE lower(name) = lower(?)', [clean]);
       if (existing) {
         if (!existing.is_active) {
           db.run('UPDATE expense_categories SET is_active = 1 WHERE id = ?', [existing.id]);
-          saveDb();
+          persist();
         }
         return { success: true, id: existing.id, name: clean };
       }
-      db.run('INSERT INTO expense_categories (name, sort_order) VALUES (?, (SELECT COALESCE(MAX(sort_order),0)+1 FROM expense_categories))', [clean]);
+      db.run('INSERT INTO expense_categories (name, grp, sort_order) VALUES (?, ?, (SELECT COALESCE(MAX(sort_order),0)+1 FROM expense_categories))', [clean, g]);
       const id = oneRow(db, 'SELECT last_insert_rowid() AS id').id;
-      saveDb();
+      persist();
       return { success: true, id, name: clean };
     } catch (e) {
       return { success: false, error: e.message };
@@ -93,47 +145,29 @@ function registerExpensesHandlers() {
     if (!(amount > 0)) return { success: false, error: 'Amount must be greater than 0' };
     if (!METHODS.includes(data.payment_method)) return { success: false, error: 'Invalid payment method' };
     const status = STATUSES.includes(data.status) ? data.status : 'recorded';
-    if (!data.payee?.trim() && !data.supplier_id) return { success: false, error: 'Payee or supplier required' };
+    if (!data.payee?.trim() && !data.supplier_id && !data.staff_id) return { success: false, error: 'Payee, staff or supplier required' };
 
     try {
       db.run('BEGIN IMMEDIATE');
-      // Monotonic EXP-#### from the id sequence — voided entries keep their
-      // number so the register has no unexplained gaps.
-      const nextId = (oneRow(db, 'SELECT COALESCE(MAX(id),0)+1 AS n FROM expenses').n);
-      const expenseNumber = `EXP-${String(nextId).padStart(4, '0')}`;
-
-      // Cash expenses auto-link to the currently open shift so day-close
-      // expected cash subtracts them.
-      let shiftId = null;
-      if (data.payment_method === 'cash') {
-        const shift = oneRow(db, `SELECT id FROM shifts WHERE closing_time IS NULL ORDER BY opening_time DESC LIMIT 1`);
-        shiftId = shift ? shift.id : null;
-      }
-
-      const stmt = db.prepare(`
-        INSERT INTO expenses (expense_number, expense_date, category_id, payee, supplier_id,
-          amount, payment_method, status, bill_ref, attachment_path, shift_id, notes, created_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `);
-      stmt.run([
-        expenseNumber,
-        data.expense_date || localToday(),
-        data.category_id || null,
-        String(data.payee || '').trim(),
-        data.supplier_id || null,
+      // Monotonic EXP-#### numbering + shift link + staff sync all live in
+      // insertExpense — voided entries keep their number, no gaps.
+      const { id, expenseNumber } = insertExpense(db, {
+        expense_date: data.expense_date || localToday(),
+        category_id: data.category_id || null,
+        payee: data.payee,
+        supplier_id: data.supplier_id || null,
+        staff_id: data.staff_id || null,
         amount,
-        data.payment_method,
+        payment_method: data.payment_method,
         status,
-        String(data.bill_ref || '').trim(),
-        String(data.attachment_path || ''),
-        shiftId,
-        String(data.notes || '').trim(),
-        data.created_by || null,
-      ]);
-      stmt.free();
-      const id = oneRow(db, 'SELECT last_insert_rowid() AS id').id;
+        bill_ref: data.bill_ref,
+        attachment_path: data.attachment_path,
+        template_id: data.template_id || null,
+        notes: data.notes,
+        created_by: data.created_by || null,
+      });
       db.run('COMMIT');
-      saveDb();
+      persist();
       return { success: true, id, expense_number: expenseNumber };
     } catch (e) {
       try { db.run('ROLLBACK'); } catch (_) {}
@@ -145,7 +179,7 @@ function registerExpensesHandlers() {
     const deny = deniedFor('expenses:update');
     if (deny) return deny;
     const db = getDb();
-    const row = oneRow(db, 'SELECT id, status, expense_date, category_id, payee, supplier_id, bill_ref, notes FROM expenses WHERE id = ?', [id]);
+    const row = oneRow(db, 'SELECT id, status, expense_date, category_id, payee, supplier_id, staff_id, bill_ref, notes FROM expenses WHERE id = ?', [id]);
     if (!row) return { success: false, error: 'Expense not found' };
     if (row.status === 'paid' || row.status === 'void') {
       return { success: false, error: 'Paid or voided expenses cannot be edited' };
@@ -165,20 +199,27 @@ function registerExpensesHandlers() {
         shiftId = null;
       }
 
+      // Preserve-on-omit: a partial caller must not NULL/blank columns it
+      // didn't send (category, payee, supplier, bill_ref, notes, staff_id).
+      const pick = (k) => data[k] !== undefined ? data[k] : row[k];
+      let staffId = pick('staff_id') || null;
+      let payee = String(pick('payee') || '').trim();
+      if (staffId) {
+        const st = oneRow(db, 'SELECT name FROM staff WHERE id = ?', [staffId]);
+        if (!st) staffId = null; else if (!payee) payee = st.name;
+      }
       const stmt = db.prepare(`
         UPDATE expenses SET expense_date = ?, category_id = ?, payee = ?, supplier_id = ?,
-          amount = ?, payment_method = ?, status = ?, bill_ref = ?, notes = ?, shift_id = ?,
+          staff_id = ?, amount = ?, payment_method = ?, status = ?, bill_ref = ?, notes = ?, shift_id = ?,
           updated_at = datetime('now','localtime')
         WHERE id = ?
       `);
-      // Preserve-on-omit: a partial caller must not NULL/blank columns it
-      // didn't send (category, payee, supplier, bill_ref, notes).
-      const pick = (k) => data[k] !== undefined ? data[k] : row[k];
       stmt.run([
         data.expense_date || row.expense_date || localToday(),
         pick('category_id') || null,
-        String(pick('payee') || '').trim(),
+        payee,
         pick('supplier_id') || null,
+        staffId,
         amount,
         data.payment_method,
         status,
@@ -188,7 +229,7 @@ function registerExpensesHandlers() {
         id,
       ]);
       stmt.free();
-      saveDb();
+      persist();
       return { success: true };
     } catch (e) {
       return { success: false, error: e.message };
@@ -227,7 +268,7 @@ function registerExpensesHandlers() {
         stmt.run([status, id]);
         stmt.free();
       }
-      saveDb();
+      persist();
       return { success: true };
     } catch (e) {
       return { success: false, error: e.message };
@@ -245,7 +286,7 @@ function registerExpensesHandlers() {
     }
     try {
       db.run('DELETE FROM expenses WHERE id = ?', [id]);
-      saveDb();
+      persist();
       // Attachment file is left on disk (audit-safe) — cheap insurance.
       return { success: true };
     } catch (e) {
@@ -290,7 +331,242 @@ function registerExpensesHandlers() {
       GROUP BY e.payment_method ORDER BY total DESC
     `, params);
 
-    return { ...totals, byCategory, byMethod };
+    // Staff-wise spend — linked rows group by person; staff-group expenses
+    // without a link fall back to payee text so nothing disappears.
+    const byStaff = allRows(db, `
+      SELECT COALESCE(st.name, e.payee, 'Unlinked') AS staff, e.staff_id,
+             COUNT(*) AS count, SUM(e.amount) AS total
+      FROM expenses e
+      LEFT JOIN staff st ON e.staff_id = st.id
+      LEFT JOIN expense_categories c ON e.category_id = c.id
+      ${w ? w + ' AND' : 'WHERE'} e.status != 'void' AND (e.staff_id IS NOT NULL OR c.grp = 'staff')
+      GROUP BY e.staff_id, COALESCE(e.payee, '') ORDER BY total DESC
+    `, params);
+
+    const byGroup = allRows(db, `
+      SELECT COALESCE(c.grp, 'admin') AS grp, COUNT(*) AS count, SUM(e.amount) AS total
+      FROM expenses e LEFT JOIN expense_categories c ON e.category_id = c.id
+      ${w ? w + ' AND' : 'WHERE'} e.status != 'void'
+      GROUP BY grp ORDER BY total DESC
+    `, params);
+
+    return { ...totals, byCategory, byMethod, byStaff, byGroup };
+  });
+
+  // ---- Staff list (owner-managed people — salaries, advances, staff-wise spend) ----
+
+  ipcMain.handle('staff:list', () => {
+    const db = getDb();
+    try {
+      return allRows(db, `
+        SELECT s.*,
+          (SELECT COALESCE(SUM(e.amount),0) FROM expenses e
+           WHERE e.staff_id = s.id AND e.status != 'void'
+             AND strftime('%Y-%m', e.expense_date) = strftime('%Y-%m','now','localtime')) AS paid_this_month,
+          (SELECT COUNT(*) FROM staff_attendance a WHERE a.staff_id = s.id
+             AND strftime('%Y-%m', a.att_date) = strftime('%Y-%m','now','localtime')) AS present_days,
+          EXISTS(SELECT 1 FROM staff_attendance a WHERE a.staff_id = s.id
+             AND a.att_date = date('now','localtime')) AS present_today
+        FROM staff s ORDER BY s.is_active DESC, s.name
+      `);
+    } catch (e) { return []; }
+  });
+
+  ipcMain.handle('staff:add', (_, data) => {
+    const deny = deniedFor('staff:add');
+    if (deny) return deny;
+    const db = getDb();
+    const name = String(data?.name || '').trim();
+    if (!name) return { success: false, error: 'Name required' };
+    try {
+      db.run('BEGIN IMMEDIATE');
+      const payType = data.pay_type === 'daily' ? 'daily' : 'monthly';
+      const st = db.prepare(`INSERT INTO staff (name, role_label, phone, joined_on, monthly_salary, pay_type, daily_rate)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`);
+      st.run([name, String(data.role_label || '').trim(), String(data.phone || '').trim(),
+        String(data.joined_on || ''), round2(data.monthly_salary), payType, round2(data.daily_rate)]);
+      st.free();
+      const id = oneRow(db, 'SELECT last_insert_rowid() AS id').id;
+      const salary = round2(data.monthly_salary);
+      // Monthly salary gets the recurring checklist item; daily-wage staff
+      // accrue per day worked instead — no monthly template.
+      if (payType === 'monthly' && salary > 0) createSalaryTemplate(db, id, name, salary);
+      db.run('COMMIT');
+      persist();
+      return { success: true, id };
+    } catch (e) {
+      try { db.run('ROLLBACK'); } catch (_) {}
+      return { success: false, error: e.message };
+    }
+  });
+
+  ipcMain.handle('staff:update', (_, id, data) => {
+    const deny = deniedFor('staff:update');
+    if (deny) return deny;
+    const db = getDb();
+    const row = oneRow(db, 'SELECT * FROM staff WHERE id = ?', [id]);
+    if (!row) return { success: false, error: 'Staff not found' };
+    const pick = (k) => data[k] !== undefined ? data[k] : row[k];
+    try {
+      db.run('BEGIN IMMEDIATE');
+      const payType = pick('pay_type') === 'daily' ? 'daily' : 'monthly';
+      db.run(`UPDATE staff SET name = ?, role_label = ?, phone = ?, joined_on = ?,
+        monthly_salary = ?, pay_type = ?, daily_rate = ?, is_active = ?, updated_at = datetime('now','localtime') WHERE id = ?`,
+        [String(pick('name')).trim(), String(pick('role_label') || '').trim(), String(pick('phone') || '').trim(),
+         String(pick('joined_on') || ''), round2(pick('monthly_salary')), payType, round2(pick('daily_rate')),
+         pick('is_active') ? 1 : 0, id]);
+      // Keep the auto salary template in sync — rename + re-amount, or
+      // create it late if a salary was added after the staff record.
+      const salary = round2(pick('monthly_salary'));
+      const newName = String(pick('name')).trim();
+      const tpl = oneRow(db, `SELECT id FROM expense_templates WHERE staff_id = ? AND recur = 'monthly'`, [id]);
+      if (salary > 0 && tpl) {
+        db.run('UPDATE expense_templates SET name = ?, amount = ?, payee = ? WHERE id = ?',
+          [`Salary — ${newName}`, salary, newName, tpl.id]);
+      } else if (payType === 'monthly' && salary > 0 && !tpl) {
+        createSalaryTemplate(db, id, newName, salary);
+      }
+      // Pause/reactivate linked templates with the staff record — a
+      // deactivated person or a zeroed salary must not keep demanding a
+      // checklist post; restoring either flips it back on.
+      const staffActive = pick('is_active') ? 1 : 0;
+      if (!staffActive) {
+        db.run('UPDATE expense_templates SET is_active = 0 WHERE staff_id = ?', [id]);
+      } else if (tpl) {
+        // Monthly template runs only while the person is on monthly pay
+        // with a salary set — daily-wage or zero-salary pauses it.
+        db.run('UPDATE expense_templates SET is_active = ? WHERE id = ?',
+          [payType === 'monthly' && salary > 0 ? 1 : 0, tpl.id]);
+      }
+      db.run('COMMIT');
+      persist();
+      return { success: true };
+    } catch (e) {
+      try { db.run('ROLLBACK'); } catch (_) {}
+      return { success: false, error: e.message };
+    }
+  });
+
+  // Day-worked marks — owner taps ✓ at end of day. UNIQUE(staff_id, date)
+  // makes the toggle idempotent; only salaried-as-daily staff need these.
+  ipcMain.handle('staff:setAttendance', (_, staffId, attDate, present, userId) => {
+    const deny = deniedFor('staff:setAttendance');
+    if (deny) return deny;
+    const db = getDb();
+    const d = String(attDate || '').slice(0, 10) || localToday();
+    try {
+      if (present) {
+        db.run('INSERT OR IGNORE INTO staff_attendance (staff_id, att_date) VALUES (?, ?)', [staffId, d]);
+      } else {
+        db.run('DELETE FROM staff_attendance WHERE staff_id = ? AND att_date = ?', [staffId, d]);
+      }
+      persist();
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // Day marks for a range — the Salary Sheet's daily-wage "days worked".
+  ipcMain.handle('staff:attendance', (_, from, to) => {
+    const db = getDb();
+    try {
+      return allRows(db, `SELECT staff_id, att_date FROM staff_attendance
+        WHERE date(att_date) BETWEEN date(?) AND date(?)`, [from, to]);
+    } catch (e) { return []; }
+  });
+
+  // ---- Regular-expense templates (the "due this month" checklist) ----
+
+  ipcMain.handle('expenses:templates', () => {
+    const db = getDb();
+    try {
+      return allRows(db, `
+        SELECT t.*, c.name AS category_name, s.name AS staff_name,
+          CASE
+            WHEN t.recur = 'daily'  THEN EXISTS(SELECT 1 FROM expenses e WHERE e.template_id = t.id AND e.status != 'void' AND e.expense_date = date('now','localtime'))
+            WHEN t.recur = 'weekly' THEN EXISTS(SELECT 1 FROM expenses e WHERE e.template_id = t.id AND e.status != 'void' AND strftime('%Y-%W', e.expense_date) = strftime('%Y-%W','now','localtime'))
+            ELSE EXISTS(SELECT 1 FROM expenses e WHERE e.template_id = t.id AND e.status != 'void' AND strftime('%Y-%m', e.expense_date) = strftime('%Y-%m','now','localtime'))
+          END AS posted
+        FROM expense_templates t
+        LEFT JOIN expense_categories c ON t.category_id = c.id
+        LEFT JOIN staff s ON t.staff_id = s.id
+        ORDER BY t.is_active DESC, posted ASC, t.day_of_month, t.name
+      `);
+    } catch (e) { return []; }
+  });
+
+  ipcMain.handle('expenses:addTemplate', (_, data) => {
+    const deny = deniedFor('expenses:addTemplate');
+    if (deny) return deny;
+    const db = getDb();
+    const name = String(data?.name || '').trim();
+    if (!name) return { success: false, error: 'Name required' };
+    const recur = ['monthly', 'weekly', 'daily'].includes(data.recur) ? data.recur : 'monthly';
+    try {
+      const st = db.prepare(`INSERT INTO expense_templates
+        (name, category_id, staff_id, payee, amount, recur, day_of_month)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`);
+      st.run([name, data.category_id || null, data.staff_id || null,
+        String(data.payee || '').trim(), round2(data.amount), recur,
+        Math.min(31, Math.max(1, parseInt(data.day_of_month) || 1))]);
+      st.free();
+      const id = oneRow(db, 'SELECT last_insert_rowid() AS id').id;
+      persist();
+      return { success: true, id };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('expenses:toggleTemplate', (_, id, active) => {
+    const deny = deniedFor('expenses:toggleTemplate');
+    if (deny) return deny;
+    const db = getDb();
+    try {
+      db.run('UPDATE expense_templates SET is_active = ? WHERE id = ?', [active ? 1 : 0, id]);
+      persist();
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // One-tap post — creates a real expense from the template for today.
+  ipcMain.handle('expenses:postTemplate', (_, id, userId, overrides = {}) => {
+    const deny = deniedFor('expenses:postTemplate');
+    if (deny) return deny;
+    const db = getDb();
+    const t = oneRow(db, 'SELECT * FROM expense_templates WHERE id = ?', [id]);
+    if (!t) return { success: false, error: 'Template not found' };
+    const amount = round2(overrides.amount != null && overrides.amount !== '' ? overrides.amount : t.amount);
+    if (!(amount > 0)) return { success: false, error: 'Set an amount first' };
+    try {
+      // Per-period dup guard — the UI's posted flag is cosmetic; a second PC
+      // or a retry must not double-post the same period's recurring expense.
+      const periodSql = t.recur === 'daily'
+        ? `expense_date = date('now','localtime')`
+        : t.recur === 'weekly'
+        ? `strftime('%Y-%W', expense_date) = strftime('%Y-%W','now','localtime')`
+        : `strftime('%Y-%m', expense_date) = strftime('%Y-%m','now','localtime')`;
+      const already = oneRow(db, `SELECT id FROM expenses WHERE template_id = ? AND status != 'void' AND ${periodSql}`, [t.id]);
+      if (already) return { success: false, error: 'Already posted for this period', expense_id: already.id };
+      db.run('BEGIN IMMEDIATE');
+      const { id: eid, expenseNumber } = insertExpense(db, {
+        expense_date: localToday(),
+        category_id: t.category_id,
+        payee: t.staff_id ? '' : t.payee,
+        supplier_id: null,
+        staff_id: t.staff_id,
+        amount,
+        payment_method: overrides.payment_method || 'cash',
+        status: 'recorded',
+        bill_ref: overrides.bill_ref || '',
+        notes: overrides.notes || t.name,
+        template_id: t.id,
+        created_by: userId || null,
+      });
+      db.run('COMMIT');
+      persist();
+      return { success: true, id: eid, expense_number: expenseNumber };
+    } catch (e) {
+      try { db.run('ROLLBACK'); } catch (_) {}
+      return { success: false, error: e.message };
+    }
   });
 
   // ---- Attachments ----
@@ -314,7 +590,7 @@ function registerExpensesHandlers() {
       if (expenseId) {
         const db = getDb();
         db.run('UPDATE expenses SET attachment_path = ?, updated_at = datetime(\'now\',\'localtime\') WHERE id = ?', [fileName, expenseId]);
-        saveDb();
+        persist();
       }
       return { success: true, fileName };
     } catch (e) {
@@ -338,7 +614,7 @@ function registerExpensesHandlers() {
     const db = getDb();
     try {
       db.run(`UPDATE expenses SET attachment_path = '', updated_at = datetime('now','localtime') WHERE id = ?`, [id]);
-      saveDb();
+      persist();
       return { success: true };
     } catch (e) {
       return { success: false, error: e.message };

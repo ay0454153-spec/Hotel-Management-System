@@ -89,6 +89,7 @@ const GROUPS = [
   ]},
   { title: 'Financial', items: [
     { key: 'eod', icon: IndianRupee, label: 'Daily Collection', desc: 'End-of-day totals & payments' },
+    { key: 'expenses', icon: Wallet, label: 'Expense Register', desc: 'Money out — salary sheet, staff payouts, daily/monthly & category splits' },
     { key: 'discount', icon: Percent, label: 'Discount Summary', desc: 'Discounts given per day' },
     { key: 'ratechanges', icon: IndianRupee, label: 'Rate Changes', desc: 'Bill lines charged above/below list price' },
   ]},

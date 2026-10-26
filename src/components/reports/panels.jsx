@@ -1405,7 +1405,10 @@ export function TransfersPanel({ onBack }) {
 export function ExpensesPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
   const [range, setRange] = useState(defaultRange())
+  const [tab, setTab] = useState('register')
   const { data, loading, error } = useReport(() => window.api.expenses.getAll(), [])
+  const { data: staffRows } = useReport(() => (window.api.staff?.list?.() || Promise.resolve([])), [])
+  const { data: attRows } = useReport(() => (window.api.staff?.attendance?.(range.start, range.end) || Promise.resolve([])), [range.start, range.end])
 
   const rows = useMemo(() => (Array.isArray(data) ? data : [])
     .filter(e => e.status !== 'void')
@@ -1424,31 +1427,227 @@ export function ExpensesPanel({ onBack }) {
     return [...m.entries()].sort((a, b) => b[1] - a[1])
   }, [rows])
 
-  const doc = reportDocMulti({
-    title: 'Expense Register',
-    subtitle: `Category summary + entries — ${range.start} to ${range.end}`,
-    meta: [['Period', `${range.start} to ${range.end}`], ['Entries', rows.length], ['Total', fmtC(total, currency)]],
-    landscape: true,
-    tables: [
-      {
-        head: [{ label: 'Category' }, { label: 'Total', right: true }, { label: 'Share', right: true }],
-        rows: byCategory.map(([name, amt]) => [name, fmtC(amt, currency), total ? `${(amt / total * 100).toFixed(1)}%` : '—']),
-        foot: [['Grand Total', fmtC(total, currency), '']],
-      },
-      {
-        head: [
-          { label: 'EXP #' }, { label: 'Date' }, { label: 'Category' }, { label: 'Payee' },
-          { label: 'Bill Ref' }, { label: 'Method' }, { label: 'Status' }, { label: 'Amount', right: true },
-        ],
-        rows: rows.map(e => [
-          e.expense_number, fmtDate(e.expense_date), e.category_name || '—',
-          e.payee || e.supplier_name || '—', e.bill_ref || '—',
-          (e.payment_method || '').toUpperCase(), e.status, fmtC(e.amount, currency),
+  // ---- per-tab groupings (all client-side over the same rows) ----
+  const byDay = useMemo(() => {
+    const m = new Map()
+    for (const e of rows) {
+      const k = e.expense_date || '—'
+      const cur = m.get(k) || { count: 0, total: 0 }
+      cur.count++; cur.total += Number(e.amount) || 0
+      m.set(k, cur)
+    }
+    return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]))
+  }, [rows])
+
+  const GROUPS = ['staff', 'kitchen', 'premises', 'admin', 'finance']
+  const byMonthGrp = useMemo(() => {
+    // month → grp → total matrix for the accountant pivot
+    const months = new Set(); const m = new Map()
+    for (const e of rows) {
+      const month = String(e.expense_date || '').slice(0, 7) || '—'
+      const grp = e.category_grp || 'admin'
+      months.add(month)
+      if (!m.has(grp)) m.set(grp, new Map())
+      const g = m.get(grp)
+      g.set(month, (g.get(month) || 0) + (Number(e.amount) || 0))
+    }
+    const monthList = [...months].sort()
+    return { monthList, matrix: m }
+  }, [rows])
+
+  // Salary sheet + payouts — pay type comes from category/template so the
+  // owner can tell a salary payout from an advance at a glance.
+  const payType = (e) => {
+    if (e.template_id || e.category_name === 'Staff Salary') return 'salary'
+    if (e.category_name === 'Staff Advance') return 'advance'
+    return 'other'
+  }
+
+  // Days-worked marks inside the range — daily-wage staff earn rate × days.
+  const daysByStaff = useMemo(() => {
+    const m = new Map()
+    for (const a of attRows || []) m.set(a.staff_id, (m.get(a.staff_id) || 0) + 1)
+    return m
+  }, [attRows])
+
+  // Monthly day-wise accrual — the range is split into month segments and
+  // earns salary × eligible-days/days-in-month. joined_on prorates the first
+  // month; a running month stops accruing at today; past months earn in full.
+  const accrueMonthly = (salary, joinedOn, from, to) => {
+    if (!(salary > 0)) return { earned: 0, days: 0 }
+    const todayStr = new Date().toLocaleDateString('en-CA')
+    const start = new Date(from), end = new Date(to > todayStr ? todayStr : to)
+    const join = joinedOn ? new Date(joinedOn) : null
+    let earned = 0, days = 0
+    for (const cur = new Date(start.getFullYear(), start.getMonth(), 1); cur <= end; cur.setMonth(cur.getMonth() + 1)) {
+      const segStart = new Date(cur.getFullYear(), cur.getMonth(), 1)
+      const segEnd = new Date(cur.getFullYear(), cur.getMonth() + 1, 0)
+      const lo = new Date(Math.max(segStart, start, join || segStart))
+      const hi = new Date(Math.min(segEnd, end))
+      if (hi >= lo) {
+        const elig = Math.round((hi - lo) / 86400000) + 1
+        days += elig
+        earned += salary * elig / segEnd.getDate()
+      }
+    }
+    return { earned: Math.round(earned), days }
+  }
+
+  // Payroll sheet — every staff member appears (due shows even with zero
+  // payouts) + unlinked staff-group payees as extra rows.
+  const payrollRows = useMemo(() => {
+    const staffById = new Map((staffRows || []).map(s => [s.id, s]))
+    const paid = new Map()
+    const unlinked = new Map()
+    for (const e of rows) {
+      if (!(e.staff_id || e.category_grp === 'staff')) continue
+      const amt = Number(e.amount) || 0
+      const t = payType(e)
+      if (e.staff_id) {
+        const cur = paid.get(e.staff_id) || { salary: 0, advance: 0, other: 0, entries: 0 }
+        cur[t] += amt; cur.entries++
+        paid.set(e.staff_id, cur)
+      } else {
+        const k = e.payee || 'Unlinked'
+        const cur = unlinked.get(k) || { salary: 0, advance: 0, other: 0, entries: 0 }
+        cur[t] += amt; cur.entries++
+        unlinked.set(k, cur)
+      }
+    }
+    const build = (sid, s, p) => {
+      const isDaily = s?.pay_type === 'daily'
+      const accr = isDaily
+        ? { earned: (Number(s?.daily_rate) || 0) * (daysByStaff.get(sid) || 0), days: daysByStaff.get(sid) || 0 }
+        : accrueMonthly(Number(s?.monthly_salary) || 0, s?.joined_on, range.start, range.end)
+      return {
+        id: sid, name: s?.name || `Staff #${sid}`, role: s?.role_label || '',
+        isDaily, rate: Number(s?.daily_rate) || 0,
+        monthly: Number(s?.monthly_salary) || 0,
+        days: accr.days, earned: accr.earned,
+        ...p, linked: true,
+      }
+    }
+    const out = []
+    for (const [sid, p] of paid) out.push(build(sid, staffById.get(sid), p))
+    for (const s of (staffRows || [])) {
+      // Salaried, daily-rate, or active staff with zero payouts still belong.
+      if (!paid.has(s.id) && (Number(s.monthly_salary) > 0 || Number(s.daily_rate) > 0 || s.is_active)) {
+        out.push(build(s.id, s, { salary: 0, advance: 0, other: 0, entries: 0 }))
+      }
+    }
+    for (const [k, p] of unlinked) out.push({ id: null, name: k, role: '', isDaily: false, rate: 0, monthly: 0, days: 0, earned: 0, ...p, linked: false })
+    const dueOf = (r) => Math.max(0, r.earned - r.salary - r.advance)
+    return out.sort((a, b) => dueOf(b) - dueOf(a) || b.earned - a.earned)
+  }, [rows, staffRows, daysByStaff, range])
+
+  // Daily staff payout ledger — date-grouped, newest first.
+  const payoutsByDay = useMemo(() => {
+    const m = new Map()
+    for (const e of rows) {
+      if (!(e.staff_id || e.category_grp === 'staff')) continue
+      const k = e.expense_date || '—'
+      if (!m.has(k)) m.set(k, [])
+      m.get(k).push(e)
+    }
+    return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([d, list]) => ({
+      d, list: list.sort((a, b) => b.id - a.id),
+      total: list.reduce((s, e) => s + (Number(e.amount) || 0), 0),
+    }))
+  }, [rows])
+
+  const kitchenRows = useMemo(() => rows.filter(e => (e.category_grp || '') === 'kitchen'), [rows])
+  const kitchenTotal = kitchenRows.reduce((s, e) => s + (Number(e.amount) || 0), 0)
+
+  const entryHead = [
+    { label: 'EXP #' }, { label: 'Date' }, { label: 'Category' }, { label: 'Payee' },
+    { label: 'Bill Ref' }, { label: 'Method' }, { label: 'Status' }, { label: 'Amount', right: true },
+  ]
+  const entryRows = (list) => list.map(e => [
+    e.expense_number, fmtDate(e.expense_date), e.category_name || '—',
+    e.payee || e.staff_name || e.supplier_name || '—', e.bill_ref || '—',
+    (e.payment_method || '').toUpperCase(), e.status, fmtC(e.amount, currency),
+  ])
+
+  // Export doc follows the active tab so PDF/CSV/80mm print match the screen.
+  const doc = useMemo(() => {
+    const meta = [['Period', `${range.start} to ${range.end}`], ['Entries', rows.length], ['Total', fmtC(total, currency)]]
+    if (tab === 'daily') return reportDocMulti({
+      title: 'Daily Expenses', subtitle: `${range.start} to ${range.end}`, meta,
+      tables: [{
+        head: [{ label: 'Date' }, { label: 'Entries', right: true }, { label: 'Total', right: true }],
+        rows: byDay.map(([d, v]) => [fmtDate(d), v.count, fmtC(v.total, currency)]),
+        foot: [['Grand Total', rows.length, fmtC(total, currency)]],
+      }],
+    })
+    if (tab === 'monthly') return reportDocMulti({
+      title: 'Monthly Expense Pivot', subtitle: `month × group — ${range.start} to ${range.end}`, meta, landscape: true,
+      tables: [{
+        head: [{ label: 'Group' }, ...byMonthGrp.monthList.map(mo => ({ label: mo, right: true })), { label: 'Total', right: true }],
+        rows: GROUPS.filter(g => byMonthGrp.matrix.has(g)).map(g => {
+          const mo = byMonthGrp.matrix.get(g)
+          const gTotal = byMonthGrp.monthList.reduce((s, m2) => s + (mo.get(m2) || 0), 0)
+          return [g.charAt(0).toUpperCase() + g.slice(1), ...byMonthGrp.monthList.map(m2 => mo.get(m2) ? fmtC(mo.get(m2), currency) : '—'), fmtC(gTotal, currency)]
+        }),
+      }],
+    })
+    if (tab === 'salary') return reportDocMulti({
+      title: 'Staff Salary Sheet', subtitle: `salary, advances & due — ${range.start} to ${range.end}`, meta, landscape: true,
+      tables: [{
+        head: [{ label: 'Staff' }, { label: 'Role' }, { label: 'Days', right: true }, { label: 'Salary/Rate', right: true }, { label: 'Earned', right: true }, { label: 'Salary Paid', right: true }, { label: 'Advances', right: true }, { label: 'Other', right: true }, { label: 'Total Paid', right: true }, { label: 'Due', right: true }],
+        rows: payrollRows.map(r => [
+          r.name + (r.linked ? '' : ' (unlinked)'), r.role || '—', r.days || '—',
+          r.isDaily ? `${fmtC(r.rate, currency)}/d` : r.monthly ? fmtC(r.monthly, currency) : '—',
+          r.earned ? fmtC(r.earned, currency) : '—',
+          fmtC(r.salary, currency), fmtC(r.advance, currency), fmtC(r.other, currency),
+          fmtC(r.salary + r.advance + r.other, currency),
+          r.earned ? fmtC(Math.max(0, r.earned - r.salary - r.advance), currency) : '—',
         ]),
-        foot: [['Grand Total', '', '', '', '', '', '', fmtC(total, currency)]],
-      },
-    ],
-  })
+        foot: [['Total', '', '', '', fmtC(payrollRows.reduce((s, r) => s + r.earned, 0), currency),
+          fmtC(payrollRows.reduce((s, r) => s + r.salary, 0), currency),
+          fmtC(payrollRows.reduce((s, r) => s + r.advance, 0), currency),
+          fmtC(payrollRows.reduce((s, r) => s + r.other, 0), currency),
+          fmtC(payrollRows.reduce((s, r) => s + r.salary + r.advance + r.other, 0), currency),
+          fmtC(payrollRows.reduce((s, r) => s + Math.max(0, r.earned - r.salary - r.advance), 0), currency)]],
+      }],
+    })
+    if (tab === 'payouts') return reportDocMulti({
+      title: 'Staff Payouts', subtitle: `daily ledger — ${range.start} to ${range.end}`, meta,
+      tables: [{
+        head: [{ label: 'Date' }, { label: 'EXP #' }, { label: 'Staff' }, { label: 'Type' }, { label: 'Category' }, { label: 'Amount', right: true }],
+        rows: payoutsByDay.flatMap(g => g.list.map(e => [
+          fmtDate(g.d), e.expense_number, e.staff_name || e.payee || '—',
+          payType(e), e.category_name || '—', fmtC(e.amount, currency),
+        ])),
+        foot: [['Total', '', '', '', '', fmtC(payoutsByDay.reduce((s, g) => s + g.total, 0), currency)]],
+      }],
+    })
+    if (tab === 'kitchen') return reportDocMulti({
+      title: 'Kitchen Expenses', subtitle: `${range.start} to ${range.end}`,
+      meta: [...meta, ['Kitchen Total', fmtC(kitchenTotal, currency)]], landscape: true,
+      tables: [{
+        head: entryHead,
+        rows: entryRows(kitchenRows),
+        foot: [['Grand Total', '', '', '', '', '', '', fmtC(kitchenTotal, currency)]],
+      }],
+    })
+    return reportDocMulti({
+      title: 'Expense Register',
+      subtitle: `Category summary + entries — ${range.start} to ${range.end}`,
+      meta, landscape: true,
+      tables: [
+        {
+          head: [{ label: 'Category' }, { label: 'Total', right: true }, { label: 'Share', right: true }],
+          rows: byCategory.map(([name, amt]) => [name, fmtC(amt, currency), total ? `${(amt / total * 100).toFixed(1)}%` : '—']),
+          foot: [['Grand Total', fmtC(total, currency), '']],
+        },
+        {
+          head: entryHead,
+          rows: entryRows(rows),
+          foot: [['Grand Total', '', '', '', '', '', '', fmtC(total, currency)]],
+        },
+      ],
+    })
+  }, [tab, rows, total, byCategory, byDay, byMonthGrp, payrollRows, payoutsByDay, kitchenRows, kitchenTotal, range, currency])
 
   return (
     <ReportShell title="Expense Register" description="Every rupee out — category split + per-entry list. Void entries excluded."
@@ -1462,49 +1661,211 @@ export function ExpensesPanel({ onBack }) {
       emptyText="No expenses in this period"
       doc={doc} dateTag={`${range.start}_${range.end}`}>
 
-      {/* Category summary */}
-      <div className="mb-5">
-        <div className="text-xs font-extrabold text-gray-500 uppercase tracking-wider mb-2">Category-wise</div>
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2">
-          {byCategory.map(([name, amt]) => (
-            <div key={name} className="border border-rose-200 bg-rose-50/60 rounded-lg px-3 py-2">
-              <div className="text-[10px] font-bold text-rose-600 uppercase tracking-wide truncate">{name}</div>
-              <div className="flex items-baseline justify-between">
-                <span className="text-sm font-extrabold text-gray-900 tabular-nums">{fmtC(amt, currency)}</span>
-                <span className="text-[10px] font-bold text-gray-400">{total ? `${(amt / total * 100).toFixed(0)}%` : ''}</span>
-              </div>
-            </div>
-          ))}
-        </div>
+      {/* Sub-tabs — same data, different cut. Export follows the active tab. */}
+      <div className="flex gap-1.5 mb-4">
+        {[['register', 'Register'], ['daily', 'Daily'], ['monthly', 'Monthly'], ['salary', 'Salary'], ['payouts', 'Staff Payouts'], ['kitchen', 'Kitchen-wise']].map(([k, l]) => (
+          <button key={k} onClick={() => setTab(k)}
+            className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold transition-colors ${
+              tab === k ? 'bg-rose-600 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
+            {l}
+          </button>
+        ))}
       </div>
 
-      <ReportTable
-        head={[
-          { label: 'EXP #' }, { label: 'Date' }, { label: 'Category' }, { label: 'Payee' },
-          { label: 'Bill Ref' }, { label: 'Method' }, { label: 'Status' }, { label: 'Amount', right: true },
-        ]}
-        footer={
-          <tfoot>
-            <tr className="border-t-2 border-gray-200">
-              <Td bold>Grand Total</Td>
-              <Td /><Td /><Td /><Td /><Td /><Td />
-              <Td right bold>{fmtC(total, currency)}</Td>
+      {tab === 'register' && (<>
+        {/* Category summary */}
+        <div className="mb-5">
+          <div className="text-xs font-extrabold text-gray-500 uppercase tracking-wider mb-2">Category-wise</div>
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2">
+            {byCategory.map(([name, amt]) => (
+              <div key={name} className="border border-rose-200 bg-rose-50/60 rounded-lg px-3 py-2">
+                <div className="text-[10px] font-bold text-rose-600 uppercase tracking-wide truncate">{name}</div>
+                <div className="flex items-baseline justify-between">
+                  <span className="text-sm font-extrabold text-gray-900 tabular-nums">{fmtC(amt, currency)}</span>
+                  <span className="text-[10px] font-bold text-gray-400">{total ? `${(amt / total * 100).toFixed(0)}%` : ''}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <ReportTable head={entryHead}
+          footer={
+            <tfoot>
+              <tr className="border-t-2 border-gray-200">
+                <Td bold>Grand Total</Td>
+                <Td /><Td /><Td /><Td /><Td /><Td />
+                <Td right bold>{fmtC(total, currency)}</Td>
+              </tr>
+            </tfoot>
+          }>
+          {rows.map(e => (
+            <tr key={e.id} className="border-b border-gray-100 last:border-0">
+              <Td><span className="font-mono text-[11px] font-bold text-rose-700">{e.expense_number}</span></Td>
+              <Td>{fmtDate(e.expense_date)}</Td>
+              <Td>{e.category_name || '—'}</Td>
+              <Td>{e.payee || e.staff_name || e.supplier_name || '—'}</Td>
+              <Td>{e.bill_ref || '—'}</Td>
+              <Td>{(e.payment_method || '').toUpperCase()}</Td>
+              <Td>{e.status}</Td>
+              <Td right bold>{fmtC(e.amount, currency)}</Td>
             </tr>
-          </tfoot>
-        }>
-        {rows.map(e => (
-          <tr key={e.id} className="border-b border-gray-100 last:border-0">
-            <Td><span className="font-mono text-[11px] font-bold text-rose-700">{e.expense_number}</span></Td>
-            <Td>{fmtDate(e.expense_date)}</Td>
-            <Td>{e.category_name || '—'}</Td>
-            <Td>{e.payee || e.supplier_name || '—'}</Td>
-            <Td>{e.bill_ref || '—'}</Td>
-            <Td>{(e.payment_method || '').toUpperCase()}</Td>
-            <Td>{e.status}</Td>
-            <Td right bold>{fmtC(e.amount, currency)}</Td>
+          ))}
+        </ReportTable>
+      </>)}
+
+      {tab === 'daily' && (
+        <ReportTable
+          head={[{ label: 'Date' }, { label: 'Entries', right: true }, { label: 'Total', right: true }]}
+          footer={
+            <tfoot>
+              <tr className="border-t-2 border-gray-200">
+                <Td bold>Grand Total</Td><Td right bold>{rows.length}</Td><Td right bold>{fmtC(total, currency)}</Td>
+              </tr>
+            </tfoot>
+          }>
+          {byDay.map(([d, v]) => (
+            <tr key={d} className="border-b border-gray-100 last:border-0">
+              <Td bold>{fmtDate(d)}</Td>
+              <Td right>{v.count}</Td>
+              <Td right bold>{fmtC(v.total, currency)}</Td>
+            </tr>
+          ))}
+        </ReportTable>
+      )}
+
+      {tab === 'monthly' && (
+        <ReportTable
+          head={[{ label: 'Group' }, ...byMonthGrp.monthList.map(mo => ({ label: mo, right: true })), { label: 'Total', right: true }]}>
+          {GROUPS.filter(g => byMonthGrp.matrix.has(g)).map(g => {
+            const mo = byMonthGrp.matrix.get(g)
+            const gTotal = byMonthGrp.monthList.reduce((s, m2) => s + (mo.get(m2) || 0), 0)
+            return (
+              <tr key={g} className="border-b border-gray-100 last:border-0">
+                <Td bold>{g.charAt(0).toUpperCase() + g.slice(1)}</Td>
+                {byMonthGrp.monthList.map(m2 => <Td key={m2} right>{mo.get(m2) ? fmtC(mo.get(m2), currency) : '—'}</Td>)}
+                <Td right bold>{fmtC(gTotal, currency)}</Td>
+              </tr>
+            )
+          })}
+          <tr className="border-t-2 border-gray-200">
+            <Td bold>Total</Td>
+            {byMonthGrp.monthList.map(m2 => {
+              const mTotal = GROUPS.reduce((s, g) => s + (byMonthGrp.matrix.get(g)?.get(m2) || 0), 0)
+              return <Td key={m2} right bold>{fmtC(mTotal, currency)}</Td>
+            })}
+            <Td right bold>{fmtC(total, currency)}</Td>
           </tr>
-        ))}
-      </ReportTable>
+        </ReportTable>
+      )}
+
+      {tab === 'salary' && (
+        <ReportTable
+          head={[{ label: 'Staff' }, { label: 'Role' }, { label: 'Days', right: true },
+            { label: 'Salary/Rate', right: true }, { label: 'Earned', right: true },
+            { label: 'Salary Paid', right: true }, { label: 'Advances', right: true },
+            { label: 'Other', right: true }, { label: 'Total Paid', right: true },
+            { label: 'Due', right: true }]}
+          footer={
+            <tfoot>
+              <tr className="border-t-2 border-gray-200">
+                <Td bold>Total</Td><Td /><Td /><Td />
+                <Td right bold>{fmtC(payrollRows.reduce((s, r) => s + r.earned, 0), currency)}</Td>
+                <Td right bold>{fmtC(payrollRows.reduce((s, r) => s + r.salary, 0), currency)}</Td>
+                <Td right bold>{fmtC(payrollRows.reduce((s, r) => s + r.advance, 0), currency)}</Td>
+                <Td right bold>{fmtC(payrollRows.reduce((s, r) => s + r.other, 0), currency)}</Td>
+                <Td right bold>{fmtC(payrollRows.reduce((s, r) => s + r.salary + r.advance + r.other, 0), currency)}</Td>
+                <Td right bold>{fmtC(payrollRows.reduce((s, r) => s + Math.max(0, r.earned - r.salary - r.advance), 0), currency)}</Td>
+              </tr>
+            </tfoot>
+          }>
+          {payrollRows.map(r => {
+            const totalPaid = r.salary + r.advance + r.other
+            const due = Math.max(0, r.earned - r.salary - r.advance)
+            return (
+              <tr key={r.id ?? r.name} className="border-b border-gray-100 last:border-0">
+                <Td bold>{r.name}{!r.linked && <span className="ml-1 text-[9px] font-bold text-gray-400 uppercase">unlinked</span>}{r.isDaily && <span className="ml-1 text-[9px] font-black text-sky-500 uppercase">daily</span>}</Td>
+                <Td>{r.role || '—'}</Td>
+                <Td right>{r.days || '—'}</Td>
+                <Td right>{r.isDaily ? `${fmtC(r.rate, currency)}/d` : r.monthly ? fmtC(r.monthly, currency) : '—'}</Td>
+                <Td right bold>{r.earned ? fmtC(r.earned, currency) : '—'}</Td>
+                <Td right bold>{fmtC(r.salary, currency)}</Td>
+                <Td right>{r.advance ? fmtC(r.advance, currency) : '—'}</Td>
+                <Td right>{r.other ? fmtC(r.other, currency) : '—'}</Td>
+                <Td right bold>{fmtC(totalPaid, currency)}</Td>
+                <Td right><span className={due > 0 ? 'text-rose-600 font-extrabold' : r.earned ? 'text-emerald-600 font-bold' : 'text-gray-300'}>{r.earned ? (due > 0 ? fmtC(due, currency) : 'paid') : '—'}</span></Td>
+              </tr>
+            )
+          })}
+          {payrollRows.length === 0 && (
+            <tr><Td>No staff yet — add people on the Expenses screen's Staff strip.</Td></tr>
+          )}
+        </ReportTable>
+      )}
+
+      {tab === 'payouts' && (
+        <ReportTable
+          head={[{ label: 'Date' }, { label: 'EXP #' }, { label: 'Staff' }, { label: 'Type' }, { label: 'Category' }, { label: 'Amount', right: true }]}
+          footer={
+            <tfoot>
+              <tr className="border-t-2 border-gray-200">
+                <Td bold>Total</Td><Td /><Td /><Td /><Td />
+                <Td right bold>{fmtC(payoutsByDay.reduce((s, g) => s + g.total, 0), currency)}</Td>
+              </tr>
+            </tfoot>
+          }>
+          {payoutsByDay.map(g => (<React.Fragment key={g.d}>
+            <tr className="bg-rose-50/60">
+              <Td bold>{fmtDate(g.d)}</Td>
+              <Td /><Td /><Td />
+              <Td><span className="text-[9px] font-extrabold text-rose-500 uppercase">{g.list.length} payout{g.list.length === 1 ? '' : 's'}</span></Td>
+              <Td right bold>{fmtC(g.total, currency)}</Td>
+            </tr>
+            {g.list.map(e => (
+              <tr key={e.id} className="border-b border-gray-100 last:border-0">
+                <Td />
+                <Td><span className="font-mono text-[11px] font-bold text-rose-700">{e.expense_number}</span></Td>
+                <Td bold>{e.staff_name || e.payee || '—'}{e.staff_role ? <span className="ml-1 text-[9px] font-bold text-gray-400">{e.staff_role}</span> : null}</Td>
+                <Td><span className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase ${payType(e) === 'salary' ? 'bg-violet-100 text-violet-700' : payType(e) === 'advance' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'}`}>{payType(e)}</span></Td>
+                <Td>{e.category_name || '—'}</Td>
+                <Td right bold>{fmtC(e.amount, currency)}</Td>
+              </tr>
+            ))}
+          </React.Fragment>))}
+          {payoutsByDay.length === 0 && (
+            <tr><Td>No staff payouts in this period.</Td></tr>
+          )}
+        </ReportTable>
+      )}
+
+      {tab === 'kitchen' && (
+        <ReportTable head={entryHead}
+          footer={
+            <tfoot>
+              <tr className="border-t-2 border-gray-200">
+                <Td bold>Grand Total</Td>
+                <Td /><Td /><Td /><Td /><Td /><Td />
+                <Td right bold>{fmtC(kitchenTotal, currency)}</Td>
+              </tr>
+            </tfoot>
+          }>
+          {kitchenRows.map(e => (
+            <tr key={e.id} className="border-b border-gray-100 last:border-0">
+              <Td><span className="font-mono text-[11px] font-bold text-rose-700">{e.expense_number}</span></Td>
+              <Td>{fmtDate(e.expense_date)}</Td>
+              <Td>{e.category_name || '—'}</Td>
+              <Td>{e.payee || e.staff_name || e.supplier_name || '—'}</Td>
+              <Td>{e.bill_ref || '—'}</Td>
+              <Td>{(e.payment_method || '').toUpperCase()}</Td>
+              <Td>{e.status}</Td>
+              <Td right bold>{fmtC(e.amount, currency)}</Td>
+            </tr>
+          ))}
+          {kitchenRows.length === 0 && (
+            <tr><Td>No kitchen-group expenses in this period.</Td></tr>
+          )}
+        </ReportTable>
+      )}
     </ReportShell>
   )
 }

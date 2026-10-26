@@ -1906,8 +1906,8 @@ export function TablesPOS() {
   const handleCloseShift = async () => {
     if (!currentShift) return
     const actualCash = parseFloat(actualClosingCash) || 0
-    const expectedCash = shiftStats 
-      ? (currentShift.opening_cash || 0) + (shiftStats.cash_sales || 0)
+    const expectedCash = shiftStats
+      ? (currentShift.opening_cash || 0) + (shiftStats.cash_sales || 0) - (shiftStats.cash_expenses || 0)
       : actualCash // Use actual as expected when stats unavailable
     const variance = shiftStats ? actualCash - expectedCash : 0
 
@@ -1917,6 +1917,10 @@ export function TablesPOS() {
         closing_cash: actualCash,
         expected_closing_cash: expectedCash,
         cash_variance: variance,
+        cash_withdrawn: 0,
+        // Carry the whole counted drawer forward — otherwise shifts:close
+        // auto-resumes the next shift with a ₹0 float.
+        cash_carried: actualCash,
         shift_notes: shiftNotes,
       })
       if (result.success) {

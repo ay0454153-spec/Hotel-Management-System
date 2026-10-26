@@ -1,0 +1,20 @@
+const init = require('sql.js');
+const fs = require('fs');
+const path = require('path');
+const dbPath = 'C:/Users/sachR/AppData/Roaming/samindra/clients/sarovar/samindra.db';
+init().then(SQL => {
+  const db = new SQL.Database(fs.readFileSync(dbPath));
+  const v = db.exec('SELECT MAX(version) v FROM schema_version');
+  console.log('sarovar schema_version:', v[0]?.values[0]?.[0]);
+  const cols = db.exec('PRAGMA table_info(expense_categories)');
+  console.log('expense_categories cols:', JSON.stringify(cols[0]?.values.map(r => r[1])));
+  const ecols = db.exec('PRAGMA table_info(expenses)');
+  console.log('expenses cols:', JSON.stringify(ecols[0]?.values.map(r => r[1])));
+  const cats = db.exec('SELECT id,name,sort_order FROM expense_categories ORDER BY sort_order');
+  console.log('categories:', JSON.stringify(cats[0]?.values));
+  const tbls = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('staff','expense_templates','payment_corrections')");
+  console.log('staff/template/corrections tables exist:', JSON.stringify(tbls[0]?.values));
+  const mig = db.exec('SELECT version, description FROM schema_version ORDER BY version DESC LIMIT 3');
+  console.log('latest migrations:', JSON.stringify(mig[0]?.values));
+  db.close();
+});

@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import {
   Wallet, Plus, Search, Eye, Pencil, Trash2, XCircle,
-  Paperclip, IndianRupee, AlertTriangle, FileText
+  Paperclip, IndianRupee, AlertTriangle, FileText,
+  Users, UserPlus, Repeat, CheckCircle2, Clock, Pause, Play
 } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
@@ -43,10 +44,15 @@ function ExpStatusBadge({ status }) {
 
 const emptyForm = () => ({
   id: null, expense_date: format(new Date(), 'yyyy-MM-dd'),
-  category_id: '', payee: '', supplier_id: '',
+  category_id: '', payee: '', supplier_id: '', staff_id: '',
   amount: '', payment_method: 'cash', status: 'recorded',
   bill_ref: '', notes: '', attachment_path: '',
 })
+
+const GROUPS = ['staff', 'kitchen', 'premises', 'admin', 'finance']
+const STAFF_ROLES = ['Cook', 'Waiter', 'Cleaner', 'Helper', 'Driver', 'Manager']
+const emptyStaffForm = () => ({ id: null, name: '', role_label: '', phone: '', joined_on: '', pay_type: 'monthly', monthly_salary: '', daily_rate: '', is_active: 1 })
+const emptyTplForm = () => ({ name: '', category_id: '', staff_id: '', payee: '', amount: '', recur: 'monthly', day_of_month: '1' })
 
 export function Expenses() {
   const toast = useToast()
@@ -60,17 +66,28 @@ export function Expenses() {
   const [categories, setCategories] = useState([])
   const [suppliers, setSuppliers] = useState([])
   const [summary, setSummary] = useState(null)
+  const [staffList, setStaffList] = useState([])
+  const [templates, setTemplates] = useState([])
+  const [drawerNow, setDrawerNow] = useState(null)
   const [loading, setLoading] = useState(true)
 
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [categoryFilter, setCategoryFilter] = useState('')
   const [methodFilter, setMethodFilter] = useState('')
+  const [groupFilter, setGroupFilter] = useState('')
+  const [staffFilter, setStaffFilter] = useState('')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
+  const [staffForm, setStaffForm] = useState(null)   // add/edit staff
+  const [tplForm, setTplForm] = useState(null)       // add regular expense
+  const [postingTpl, setPostingTpl] = useState(null) // { tpl, amount } confirm
+  const [showStaff, setShowStaff] = useState(true)
+  const [showRegular, setShowRegular] = useState(true)
 
   const [form, setForm] = useState(null)          // add/edit modal
   const [newCategory, setNewCategory] = useState('')
+  const [newCategoryGrp, setNewCategoryGrp] = useState('admin')
   const [viewing, setViewing] = useState(null)
   const [voiding, setVoiding] = useState(null)    // { expense, reason }
   const [confirm, setConfirm] = useState(null)    // { title, message, label, run }
@@ -80,13 +97,24 @@ export function Expenses() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const [e, c, s, sum] = await Promise.all([
+      const [e, c, s, sum, st, tp] = await Promise.all([
         window.api.expenses.getAll(),
         window.api.expenses.getCategories(),
         window.api.purchases.getSuppliers(),
         window.api.expenses.getSummary(),
+        window.api.staff?.list?.() || Promise.resolve([]),
+        window.api.expenses.templates?.() || Promise.resolve([]),
       ])
       setExpenses(e); setCategories(c); setSuppliers(s); setSummary(sum)
+      setStaffList(st || []); setTemplates(tp || [])
+      // Live drawer figure — same inputs as EOD (float + cash sales − cash out).
+      try {
+        const sh = await window.api.shifts.getCurrent()
+        if (sh?.id) {
+          const stats = await window.api.shifts.getStats(sh.id)
+          setDrawerNow((Number(sh.opening_cash) || 0) + (Number(stats?.cash_sales) || 0) - (Number(stats?.cash_expenses) || 0))
+        } else setDrawerNow(null)
+      } catch (_) { setDrawerNow(null) }
     } catch (err) {
       toast.error(err?.message || 'Failed to load expenses')
     } finally {
@@ -103,11 +131,13 @@ export function Expenses() {
       if (statusFilter !== 'all' && e.status !== statusFilter) return false
       if (categoryFilter && String(e.category_id) !== categoryFilter) return false
       if (methodFilter && e.payment_method !== methodFilter) return false
+      if (groupFilter && (e.category_grp || 'admin') !== groupFilter) return false
+      if (staffFilter && String(e.staff_id) !== staffFilter) return false
       if (dateFrom && (e.expense_date || '') < dateFrom) return false
       if (dateTo && (e.expense_date || '') > dateTo) return false
       return true
     })
-  }, [expenses, search, statusFilter, categoryFilter, methodFilter, dateFrom, dateTo])
+  }, [expenses, search, statusFilter, categoryFilter, methodFilter, groupFilter, staffFilter, dateFrom, dateTo])
 
   const filteredTotal = useMemo(
     () => filtered.reduce((a, e) => a + (e.status !== 'void' ? Number(e.amount) || 0 : 0), 0),
@@ -157,7 +187,7 @@ export function Expenses() {
 
   const openEdit = (e) => setForm({
     id: e.id, expense_date: e.expense_date, category_id: e.category_id || '',
-    payee: e.payee || '', supplier_id: e.supplier_id || '',
+    payee: e.payee || '', supplier_id: e.supplier_id || '', staff_id: e.staff_id || '',
     amount: String(e.amount), payment_method: e.payment_method,
     status: e.status, bill_ref: e.bill_ref || '', notes: e.notes || '',
     attachment_path: e.attachment_path || '',
@@ -166,7 +196,7 @@ export function Expenses() {
   const saveForm = async () => {
     const amount = parseFloat(form.amount)
     if (!(amount > 0)) { toast.error('Enter a valid amount'); return }
-    if (!form.payee.trim() && !form.supplier_id) { toast.error('Enter payee or pick a supplier'); return }
+    if (!form.payee.trim() && !form.supplier_id && !form.staff_id) { toast.error('Enter payee, pick staff or supplier'); return }
     if (!form.category_id) { toast.error('Pick a category'); return }
     setActionLoading(true)
     const payload = {
@@ -174,6 +204,7 @@ export function Expenses() {
       category_id: Number(form.category_id),
       payee: form.payee.trim(),
       supplier_id: form.supplier_id ? Number(form.supplier_id) : null,
+      staff_id: form.staff_id ? Number(form.staff_id) : null,
       amount,
       payment_method: form.payment_method,
       status: form.status,
@@ -195,9 +226,9 @@ export function Expenses() {
   const addCategory = async () => {
     const name = newCategory.trim()
     if (!name) return
-    const r = await window.api.expenses.addCategory(name)
+    const r = await window.api.expenses.addCategory(name, newCategoryGrp)
     if (!r.success) { toast.error(r.error); return }
-    setNewCategory('')
+    setNewCategory(''); setNewCategoryGrp('admin')
     const cats = await window.api.expenses.getCategories()
     setCategories(cats)
     setForm(f => ({ ...f, category_id: String(r.id) }))
@@ -231,7 +262,74 @@ export function Expenses() {
     load()
   }
 
-  const hasFilters = search || statusFilter !== 'all' || categoryFilter || methodFilter || dateFrom || dateTo
+  const hasFilters = search || statusFilter !== 'all' || categoryFilter || methodFilter || groupFilter || staffFilter || dateFrom || dateTo
+
+  // ---------- staff + regular-expense actions ----------
+  const saveStaff = async () => {
+    if (!staffForm?.name?.trim()) { toast.error('Enter a name'); return }
+    setActionLoading(true)
+    const payload = {
+      name: staffForm.name.trim(), role_label: staffForm.role_label.trim(),
+      phone: staffForm.phone.trim(), joined_on: staffForm.joined_on,
+      pay_type: staffForm.pay_type || 'monthly',
+      monthly_salary: staffForm.pay_type === 'daily' ? 0 : (parseFloat(staffForm.monthly_salary) || 0),
+      daily_rate: staffForm.pay_type === 'daily' ? (parseFloat(staffForm.daily_rate) || 0) : 0,
+      is_active: staffForm.is_active ? 1 : 0,
+    }
+    const r = staffForm.id
+      ? await window.api.staff.update(staffForm.id, payload)
+      : await window.api.staff.add(payload)
+    setActionLoading(false)
+    if (!r.success) { toast.error(r.error); return }
+    toast.success(staffForm.id ? 'Staff updated' : 'Staff added — salary added to Regular list')
+    setStaffForm(null)
+    load()
+  }
+
+  const saveTpl = async () => {
+    if (!tplForm?.name?.trim()) { toast.error('Enter a name'); return }
+    setActionLoading(true)
+    const r = await window.api.expenses.addTemplate({
+      name: tplForm.name.trim(),
+      category_id: tplForm.category_id ? Number(tplForm.category_id) : null,
+      staff_id: tplForm.staff_id ? Number(tplForm.staff_id) : null,
+      payee: tplForm.payee.trim(),
+      amount: parseFloat(tplForm.amount) || 0,
+      recur: tplForm.recur,
+      day_of_month: parseInt(tplForm.day_of_month) || 1,
+    })
+    setActionLoading(false)
+    if (!r.success) { toast.error(r.error); return }
+    toast.success('Regular expense added')
+    setTplForm(null)
+    load()
+  }
+
+  const postTpl = async () => {
+    const t = postingTpl?.tpl
+    if (!t) return
+    setActionLoading(true)
+    const r = await window.api.expenses.postTemplate(t.id, user?.id, { amount: postingTpl.amount, payment_method: postingTpl.method || 'cash' })
+    setActionLoading(false)
+    if (!r.success) { toast.error(r.error); return }
+    toast.success(`Posted ${r.expense_number} — ${t.name}`)
+    setPostingTpl(null)
+    load()
+  }
+
+  const toggleTpl = async (t) => {
+    const r = await window.api.expenses.toggleTemplate(t.id, !t.is_active)
+    if (!r.success) { toast.error(r.error); return }
+    load()
+  }
+
+  // Day-worked mark — tap the staff chip's ✓ at end of day. Idempotent
+  // server-side (UNIQUE staff+date); untap removes the mark.
+  const markAtt = async (s) => {
+    const r = await window.api.staff.markAttendance(s.id, today, !s.present_today, user?.id)
+    if (!r?.success) { toast.error(r?.error || 'Could not mark day'); return }
+    load()
+  }
 
   // ---------- export doc ----------
   const registerDoc = reportDoc({
@@ -326,6 +424,139 @@ export function Expenses() {
               <div className="text-[9px] font-extrabold uppercase tracking-wider opacity-80">Entries</div>
               <div className="text-sm font-extrabold tabular-nums">{summary?.count ?? '—'}</div>
             </div>
+            {drawerNow != null && (
+              <div className="px-3 py-2 rounded-lg border bg-emerald-50 border-emerald-200 text-emerald-700" title="Opening float + cash sales − cash expenses (open shift)">
+                <div className="text-[9px] font-extrabold uppercase tracking-wider opacity-80">Drawer now</div>
+                <div className="text-sm font-extrabold tabular-nums">{currency}{Number(drawerNow).toFixed(2)}</div>
+              </div>
+            )}
+          </div>
+
+          {/* Staff strip — owner-managed people, paid/salary this month */}
+          <div className="rounded-xl border border-rose-200 bg-white">
+            <button onClick={() => setShowStaff(v => !v)}
+              className="w-full flex items-center gap-2 px-4 py-2.5 text-left">
+              <Users className="w-4 h-4 text-rose-500" />
+              <span className="text-xs font-extrabold text-gray-700 uppercase tracking-wider">Staff</span>
+              <span className="text-[10px] font-bold text-gray-400">{staffList.filter(s => s.is_active).length} people</span>
+              <span className="flex-1" />
+              {!isCashier && (
+                <span onClick={(ev) => { ev.stopPropagation(); setStaffForm(emptyStaffForm()) }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-extrabold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 cursor-pointer">
+                  <UserPlus className="w-3 h-3" /> Add Staff
+                </span>
+              )}
+              <span className="text-[10px] text-gray-400">{showStaff ? '▲' : '▼'}</span>
+            </button>
+            {showStaff && (
+              <div className="px-4 pb-3 flex flex-wrap gap-2">
+                {staffList.length === 0 && (
+                  <div className="text-[11px] text-gray-400 py-1">No staff yet — add cooks, waiters, cleaners; salaries auto-appear in the Regular list.</div>
+                )}
+                {staffList.map(s => {
+                  const paid = Number(s.paid_this_month) || 0
+                  const sal = Number(s.monthly_salary) || 0
+                  const isDaily = s.pay_type === 'daily'
+                  const rate = Number(s.daily_rate) || 0
+                  const days = Number(s.present_days) || 0
+                  const earned = isDaily ? rate * days : 0
+                  const due = Math.max(0, (isDaily ? earned : sal) - paid)
+                  return (
+                    <button key={s.id} onClick={() => setStaffFilter(staffFilter === String(s.id) ? '' : String(s.id))}
+                      className={`flex items-center gap-2.5 px-3 py-2 rounded-lg border text-left transition-colors ${
+                        staffFilter === String(s.id) ? 'border-rose-400 bg-rose-50 ring-1 ring-rose-300' : 'border-gray-200 bg-gray-50 hover:border-rose-200'}
+                        ${s.is_active ? '' : 'opacity-50'}`}>
+                      <span className="w-7 h-7 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center text-[11px] font-extrabold uppercase">
+                        {(s.name || '?').slice(0, 1)}
+                      </span>
+                      <span>
+                        <span className="block text-xs font-extrabold text-gray-800">{s.name}
+                          {s.role_label && <span className="ml-1 text-[9px] font-bold text-gray-400 uppercase">{s.role_label}</span>}
+                          {isDaily && <span className="ml-1 text-[9px] font-black text-sky-500 uppercase">daily</span>}
+                        </span>
+                        <span className="block text-[10px] font-bold tabular-nums">
+                          {isDaily ? (
+                            <><span className="text-sky-600">{currency}{rate}/day · {days}d</span>
+                            {due > 0 ? <span className="text-rose-600"> · {currency}{due} due</span> : earned > 0 ? <span className="text-emerald-600"> · paid</span> : null}</>
+                          ) : sal > 0 ? (
+                            due > 0
+                              ? <><span className="text-emerald-600">{currency}{paid}</span><span className="text-gray-400"> / {currency}{sal} · </span><span className="text-rose-600">{currency}{due} due</span></>
+                              : <span className="text-emerald-600">{currency}{paid} paid</span>
+                          ) : <span className="text-gray-400">{currency}{paid} paid</span>}
+                        </span>
+                      </span>
+                      {isDaily && s.is_active && (
+                        <span onClick={(ev) => { ev.stopPropagation(); markAtt(s) }}
+                          title={s.present_today ? 'Worked today — tap to unmark' : 'Mark today as worked'}
+                          className={`w-[18px] h-[18px] rounded-full flex items-center justify-center cursor-pointer transition-colors ${
+                            s.present_today ? 'bg-emerald-500 text-white' : 'border-2 border-gray-300 hover:border-emerald-400'}`}>
+                          {s.present_today ? <CheckCircle2 className="w-3 h-3" /> : null}
+                        </span>
+                      )}
+                      {!isCashier && (
+                        <span onClick={(ev) => { ev.stopPropagation(); setStaffForm({ id: s.id, name: s.name, role_label: s.role_label || '', phone: s.phone || '', joined_on: s.joined_on || '', pay_type: s.pay_type || 'monthly', monthly_salary: String(s.monthly_salary || ''), daily_rate: String(s.daily_rate || ''), is_active: s.is_active }) }}
+                          className="p-1 rounded text-gray-300 hover:text-sky-600 hover:bg-sky-50 cursor-pointer" title="Edit staff">
+                          <Pencil className="w-3 h-3" />
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Regular expenses — the monthly checklist */}
+          <div className="rounded-xl border border-gray-200 bg-white">
+            <button onClick={() => setShowRegular(v => !v)}
+              className="w-full flex items-center gap-2 px-4 py-2.5 text-left">
+              <Repeat className="w-4 h-4 text-violet-500" />
+              <span className="text-xs font-extrabold text-gray-700 uppercase tracking-wider">Regular expenses</span>
+              <span className="text-[10px] font-bold text-gray-400">
+                {templates.filter(t => t.is_active && !t.posted).length} due · {templates.filter(t => t.is_active && t.posted).length} posted
+              </span>
+              <span className="flex-1" />
+              {!isCashier && (
+                <span onClick={(ev) => { ev.stopPropagation(); setTplForm(emptyTplForm()) }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-extrabold text-violet-700 bg-violet-50 border border-violet-200 hover:bg-violet-100 cursor-pointer">
+                  <Plus className="w-3 h-3" /> Add Regular
+                </span>
+              )}
+              <span className="text-[10px] text-gray-400">{showRegular ? '▲' : '▼'}</span>
+            </button>
+            {showRegular && (
+              <div className="px-4 pb-3 flex flex-wrap gap-2">
+                {templates.length === 0 && (
+                  <div className="text-[11px] text-gray-400 py-1">Nothing recurring yet — rent, electricity, salaries appear here once added (or when staff get a salary).</div>
+                )}
+                {templates.map(t => (
+                  <div key={t.id} className={`flex items-center gap-2.5 px-3 py-2 rounded-lg border ${
+                    !t.is_active ? 'border-gray-200 bg-gray-50 opacity-50'
+                    : t.posted ? 'border-emerald-200 bg-emerald-50/60'
+                    : 'border-violet-200 bg-violet-50/40'}`}>
+                    {t.posted ? <CheckCircle2 className="w-4 h-4 text-emerald-500 flex-shrink-0" /> : <Clock className="w-4 h-4 text-violet-500 flex-shrink-0" />}
+                    <div>
+                      <div className="text-xs font-extrabold text-gray-800">{t.name}</div>
+                      <div className="text-[10px] font-semibold text-gray-400">
+                        {t.amount > 0 ? `${currency}${Number(t.amount).toFixed(0)} · ` : ''}{t.recur}{t.recur === 'monthly' ? ` · day ${t.day_of_month}` : ''}
+                        {t.category_name ? ` · ${t.category_name}` : ''}
+                      </div>
+                    </div>
+                    {t.is_active && !t.posted && (
+                      <button onClick={() => setPostingTpl({ tpl: t, amount: t.amount > 0 ? String(t.amount) : '', method: 'cash' })}
+                        className="ml-1 px-2 py-1 rounded-lg text-[10px] font-extrabold text-white bg-violet-600 hover:bg-violet-700">Post</button>
+                    )}
+                    {t.posted && <span className="ml-1 text-[9px] font-extrabold text-emerald-600 uppercase">Done</span>}
+                    {!isCashier && (
+                      <button onClick={() => toggleTpl(t)} title={t.is_active ? 'Pause' : 'Resume'}
+                        className="p-1 rounded text-gray-300 hover:text-gray-600 hover:bg-gray-100">
+                        {t.is_active ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Filters */}
@@ -355,6 +586,18 @@ export function Expenses() {
               <option value="">All methods</option>
               {METHODS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
             </select>
+            <select value={groupFilter} onChange={e => setGroupFilter(e.target.value)}
+              className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-amber-400">
+              <option value="">All groups</option>
+              {GROUPS.map(g => <option key={g} value={g}>{g.charAt(0).toUpperCase() + g.slice(1)}</option>)}
+            </select>
+            {staffList.length > 0 && (
+              <select value={staffFilter} onChange={e => setStaffFilter(e.target.value)}
+                className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-amber-400 max-w-[140px]">
+                <option value="">All staff</option>
+                {staffList.filter(s => s.is_active).map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+              </select>
+            )}
             <div className="flex items-center gap-1 text-xs text-gray-500">
               <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
                 className="border border-gray-200 rounded-lg px-1.5 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-amber-400" />
@@ -363,7 +606,7 @@ export function Expenses() {
                 className="border border-gray-200 rounded-lg px-1.5 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-amber-400" />
             </div>
             {hasFilters && (
-              <button onClick={() => { setSearch(''); setStatusFilter('all'); setCategoryFilter(''); setMethodFilter(''); setDateFrom(''); setDateTo('') }}
+              <button onClick={() => { setSearch(''); setStatusFilter('all'); setCategoryFilter(''); setMethodFilter(''); setGroupFilter(''); setStaffFilter(''); setDateFrom(''); setDateTo('') }}
                 className="text-[11px] font-semibold text-amber-600 hover:text-amber-700">Clear</button>
             )}
             <span className="flex-1" />
@@ -403,7 +646,8 @@ export function Expenses() {
                         <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">{e.category_name || '—'}</span>
                       </td>
                       <td className="px-3 py-2.5 text-xs font-semibold text-gray-800">
-                        {e.payee || e.supplier_name || '—'}
+                        {e.payee || e.staff_name || e.supplier_name || '—'}
+                        {e.staff_name && <div className="text-[9px] font-extrabold text-rose-500 uppercase">staff{e.staff_role ? ` · ${e.staff_role}` : ''}</div>}
                         {e.notes && <div className="text-[10px] font-normal text-gray-400 truncate max-w-[180px]">{e.notes}</div>}
                       </td>
                       <td className="px-3 py-2.5 text-xs font-mono text-gray-600">{e.bill_ref || '—'}</td>
@@ -444,13 +688,35 @@ export function Expenses() {
                   <input value={newCategory} onChange={e => setNewCategory(e.target.value)}
                     placeholder="+ New category" onKeyDown={e => { if (e.key === 'Enter') { e.stopPropagation(); addCategory() } }}
                     className="flex-1 px-2 py-1 text-[11px] border border-dashed border-gray-300 rounded-lg focus:outline-none focus:border-amber-400" />
-                  {newCategory.trim() && (
+                  {newCategory.trim() && (<>
+                    <select value={newCategoryGrp} onChange={e => setNewCategoryGrp(e.target.value)}
+                      title="Category group"
+                      className="text-[10px] font-bold border border-gray-200 rounded-lg px-1.5 py-1 bg-white focus:outline-none focus:border-amber-400">
+                      {GROUPS.map(g => <option key={g} value={g}>{g}</option>)}
+                    </select>
                     <button onClick={addCategory} className="text-[10px] font-extrabold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 hover:bg-amber-100">Add</button>
-                  )}
+                  </>)}
                 </div>
               </div>
-              <Input label="Payee / Paid To" value={form.payee} onChange={e => setForm(f => ({ ...f, payee: e.target.value }))}
-                placeholder="e.g. MSEB, Ramesh (staff), landlord" />
+              {categories.find(c => String(c.id) === String(form.category_id))?.grp === 'staff' ? (
+                <div>
+                  <Select label="Staff" value={form.staff_id || ''} onChange={e => {
+                    const st = staffList.find(x => String(x.id) === e.target.value)
+                    setForm(f => ({ ...f, staff_id: e.target.value, payee: st ? st.name : f.payee }))
+                  }}>
+                    <option value="">Pick staff…</option>
+                    {staffList.filter(s => s.is_active).map(s => (
+                      <option key={s.id} value={s.id}>{s.name}{s.role_label ? ` · ${s.role_label}` : ''}</option>
+                    ))}
+                  </Select>
+                  <input value={form.payee} onChange={e => setForm(f => ({ ...f, payee: e.target.value }))}
+                    placeholder="Payee name (auto-filled from staff)"
+                    className="mt-1.5 w-full px-2.5 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400" />
+                </div>
+              ) : (
+                <Input label="Payee / Paid To" value={form.payee} onChange={e => setForm(f => ({ ...f, payee: e.target.value }))}
+                  placeholder="e.g. MSEB, Ramesh (staff), landlord" />
+              )}
               <Select label="Link Supplier (optional)" value={form.supplier_id} onChange={e => setForm(f => ({ ...f, supplier_id: e.target.value }))}>
                 <option value="">None</option>
                 {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -616,6 +882,166 @@ export function Expenses() {
             <Textarea label="Reason (required)" rows={2} value={voiding.reason}
               onChange={e => setVoiding(v => ({ ...v, reason: e.target.value }))}
               placeholder="e.g. entered twice, wrong amount…" autoFocus />
+          </div>
+        )}
+      </Modal>
+
+      {/* ============ STAFF MODAL ============ */}
+      <Modal isOpen={!!staffForm} onClose={() => setStaffForm(null)} onEnter={saveStaff}
+        title={staffForm?.id ? `Edit — ${staffForm.name}` : 'Add Staff'} size="md"
+        footer={<>
+          <Button variant="secondary" onClick={() => setStaffForm(null)}>{t('common.cancel')}</Button>
+          <Button onClick={saveStaff} loading={actionLoading}>{staffForm?.id ? 'Save' : 'Add Staff'}</Button>
+        </>}
+      >
+        {staffForm && (
+          <div className="space-y-3">
+            <Input label="Name" value={staffForm.name} onChange={e => setStaffForm(f => ({ ...f, name: e.target.value }))}
+              placeholder="e.g. Ramesh" autoFocus />
+            <div>
+              <label className="text-sm font-semibold text-gray-700 block mb-1.5">Role</label>
+              <div className="flex flex-wrap gap-1.5 mb-1.5">
+                {STAFF_ROLES.map(r => (
+                  <button key={r} type="button" onClick={() => setStaffForm(f => ({ ...f, role_label: r }))}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition-colors ${
+                      staffForm.role_label === r ? 'bg-rose-500 border-rose-500 text-white' : 'bg-white border-gray-200 text-gray-500 hover:border-rose-300'}`}>
+                    {r}
+                  </button>
+                ))}
+              </div>
+              <input value={staffForm.role_label} onChange={e => setStaffForm(f => ({ ...f, role_label: e.target.value }))}
+                placeholder="or type a role…"
+                className="w-full px-2.5 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Input label="Phone" value={staffForm.phone} onChange={e => setStaffForm(f => ({ ...f, phone: e.target.value }))} placeholder="optional" />
+              <Input label="Joined on" type="date" value={staffForm.joined_on} onChange={e => setStaffForm(f => ({ ...f, joined_on: e.target.value }))} />
+            </div>
+            <div>
+              <label className="text-sm font-semibold text-gray-700 block mb-1.5">Pay type</label>
+              <div className="flex gap-1.5">
+                {[['monthly', 'Monthly salary'], ['daily', 'Daily wage']].map(([pt, l]) => (
+                  <button key={pt} type="button" onClick={() => setStaffForm(f => ({ ...f, pay_type: pt }))}
+                    className={`flex-1 py-1.5 rounded-lg text-[11px] font-extrabold border transition-colors ${
+                      (staffForm.pay_type || 'monthly') === pt ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-gray-500 border-gray-200 hover:border-rose-300'}`}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+              {(staffForm.pay_type || 'monthly') === 'daily'
+                ? <p className="text-[10px] font-semibold text-sky-600 mt-1">Mark days worked (✓ on the staff chip) — the salary sheet earns rate × days.</p>
+                : <p className="text-[10px] font-semibold text-gray-400 mt-1">Accrues day-wise; pro-rated automatically from join date.</p>}
+            </div>
+            {(staffForm.pay_type || 'monthly') === 'monthly' ? (
+              <div>
+                <Input label={`Monthly salary (${currency})`} type="number" min="0" value={staffForm.monthly_salary}
+                  onChange={e => setStaffForm(f => ({ ...f, monthly_salary: e.target.value }))}
+                  placeholder="0 = no fixed salary" />
+                {Number(staffForm.monthly_salary) > 0 && (
+                  <p className="text-[10px] font-semibold text-violet-600 mt-1">
+                    A monthly salary entry will appear in the Regular expenses checklist automatically.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div>
+                <Input label={`Daily rate (${currency})`} type="number" min="0" value={staffForm.daily_rate}
+                  onChange={e => setStaffForm(f => ({ ...f, daily_rate: e.target.value }))}
+                  placeholder="₹ per day worked" />
+              </div>
+            )}
+            {staffForm.id && (
+              <label className="flex items-center gap-2 text-xs font-semibold text-gray-600 cursor-pointer">
+                <input type="checkbox" checked={!!staffForm.is_active} onChange={e => setStaffForm(f => ({ ...f, is_active: e.target.checked ? 1 : 0 }))} />
+                Active (inactive staff stay on past expense rows but can't be picked)
+              </label>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      {/* ============ REGULAR EXPENSE MODAL ============ */}
+      <Modal isOpen={!!tplForm} onClose={() => setTplForm(null)} onEnter={saveTpl}
+        title="Add Regular Expense" size="md"
+        footer={<>
+          <Button variant="secondary" onClick={() => setTplForm(null)}>{t('common.cancel')}</Button>
+          <Button onClick={saveTpl} loading={actionLoading}>Add to Checklist</Button>
+        </>}
+      >
+        {tplForm && (
+          <div className="space-y-3">
+            <Input label="Name" value={tplForm.name} onChange={e => setTplForm(f => ({ ...f, name: e.target.value }))}
+              placeholder="e.g. Rent, Electricity bill, Gas cylinder" autoFocus />
+            <div className="grid grid-cols-2 gap-3">
+              <Select label="Category" value={tplForm.category_id} onChange={e => setTplForm(f => ({ ...f, category_id: e.target.value }))}>
+                <option value="">No category</option>
+                {categories.filter(c => c.is_active).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </Select>
+              <Input label={`Amount (${currency})`} type="number" min="0" value={tplForm.amount}
+                onChange={e => setTplForm(f => ({ ...f, amount: e.target.value }))} placeholder="usual amount" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-sm font-semibold text-gray-700 block mb-1.5">Repeats</label>
+                <div className="flex gap-1.5">
+                  {[['monthly', 'Monthly'], ['weekly', 'Weekly'], ['daily', 'Daily']].map(([v, l]) => (
+                    <button key={v} type="button" onClick={() => setTplForm(f => ({ ...f, recur: v }))}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
+                        tplForm.recur === v ? 'bg-violet-600 border-violet-600 text-white' : 'bg-white border-gray-200 text-gray-500 hover:border-violet-300'}`}>
+                      {l}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {tplForm.recur === 'monthly' && (
+                <Input label="Due on day" type="number" min="1" max="31" value={tplForm.day_of_month}
+                  onChange={e => setTplForm(f => ({ ...f, day_of_month: e.target.value }))} />
+              )}
+            </div>
+            {staffList.length > 0 && (
+              <Select label="Link staff (optional — e.g. salary)" value={tplForm.staff_id} onChange={e => setTplForm(f => ({ ...f, staff_id: e.target.value }))}>
+                <option value="">None</option>
+                {staffList.filter(s => s.is_active).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </Select>
+            )}
+            <Input label="Payee (optional)" value={tplForm.payee} onChange={e => setTplForm(f => ({ ...f, payee: e.target.value }))}
+              placeholder="e.g. MSEB, landlord" />
+          </div>
+        )}
+      </Modal>
+
+      {/* ============ POST REGULAR EXPENSE ============ */}
+      <Modal isOpen={!!postingTpl} onClose={() => setPostingTpl(null)} onEnter={postTpl} size="sm"
+        title={`Post — ${postingTpl?.tpl?.name || ''}`}
+        footer={<>
+          <Button variant="secondary" onClick={() => setPostingTpl(null)}>{t('common.cancel')}</Button>
+          <Button onClick={postTpl} loading={actionLoading} disabled={!(Number(postingTpl?.amount) > 0)}>Post Expense</Button>
+        </>}
+      >
+        {postingTpl && (
+          <div className="space-y-3">
+            <p className="text-xs text-gray-500">
+              Creates today's expense{postingTpl.tpl.staff_name ? ` for ${postingTpl.tpl.staff_name}` : ''}
+              {postingTpl.tpl.category_name ? ` under ${postingTpl.tpl.category_name}` : ''}.
+            </p>
+            <Input label={`Amount (${currency})`} type="number" min="0" value={postingTpl.amount}
+              onChange={e => setPostingTpl(p => ({ ...p, amount: e.target.value }))} autoFocus />
+            <div>
+              <div className="text-[11px] font-bold text-gray-500 mb-1">Paid via</div>
+              <div className="flex gap-1.5">
+                {[['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card']].map(([m, l]) => (
+                  <button key={m} type="button"
+                    onClick={() => setPostingTpl(p => ({ ...p, method: m }))}
+                    className={`flex-1 py-1.5 rounded-lg text-[11px] font-extrabold uppercase border transition-colors ${
+                      (postingTpl.method || 'cash') === m ? 'bg-violet-600 text-white border-violet-600' : 'bg-white text-gray-500 border-gray-200 hover:border-violet-300 hover:text-violet-700'}`}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+              {(postingTpl.method || 'cash') === 'cash'
+                ? <p className="text-[10px] text-amber-600 mt-1">Comes out of today's cash drawer.</p>
+                : <p className="text-[10px] text-sky-600 mt-1">Paid outside the drawer — does not touch cash.</p>}
+            </div>
           </div>
         )}
       </Modal>

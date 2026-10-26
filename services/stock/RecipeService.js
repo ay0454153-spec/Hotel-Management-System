@@ -348,6 +348,25 @@ class RecipeService extends BaseService {
         const cb = linkedCost;
         if (peg > 0 && bsz > 0 && cb > 0) out.cost = Number((peg * cb / bsz).toFixed(2));
         else out.cost_incomplete = true;
+      } else if (!isBar && m.inventory_item_id && m.linked_item) {
+        // Kitchen linked item — the dish/sellable consumes 1 unit of its own
+        // inventory row directly (consumeFromStore, no recipe row needed).
+        // Surface the link so the screen shows kitchen stock as the source.
+        out.kind = 'linked';
+        const unit = m.linked_unit || 'pieces';
+        const avail = Number(m.linked_store) || 0;
+        out.ingredients = [{
+          inventory_item_id: m.inventory_item_id,
+          name: m.linked_item,
+          qty: 1, unit,
+          stock_unit: unit, required: 1,
+          available: avail, unit_mismatch: false,
+        }];
+        out.ingredient_count = 1;
+        out.preparable = Math.max(0, Math.floor(avail));
+        const lc = Number(m.linked_cost) || 0;
+        if (lc > 0) out.cost = Number(lc.toFixed(2));
+        else out.cost_incomplete = true;
       }
       return out;
     });
