@@ -1,6 +1,12 @@
 // electron/ipc/menu.js
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
+const { emitChanged } = require('../utils/events');
+
+// saveDb + ping. 'menu-changed' reaches the LAN SSE sink (waiter phones,
+// client PCs) — desktop screens also listen for it as a window event, and
+// the ipcRenderer variant lands via preload's menu.onChanged.
+function saveMenuDb() { saveDb(); emitChanged('menu-changed'); }
 
 // Sub-brand link rules (schema v50): peg/pour rows consolidate onto the
 // parent-brand shell so the billing resolver can fail over between
@@ -85,7 +91,7 @@ function registerMenuHandlers() {
       stmt.run([name, icon || '🍽️', sort_order || 0, item_type === 'bar' ? 'bar' : 'kitchen']);
       const id = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       stmt.free();
-      saveDb();
+      saveMenuDb();
       return { success: true, id };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -100,7 +106,7 @@ function registerMenuHandlers() {
       const stmt = db.prepare('UPDATE categories SET name=?, icon=?, sort_order=?, item_type=? WHERE id=?');
       stmt.run([data.name, data.icon, data.sort_order || 0, data.item_type === 'bar' ? 'bar' : 'kitchen', id]);
       stmt.free();
-      saveDb();
+      saveMenuDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -118,7 +124,7 @@ function registerMenuHandlers() {
       const stmt = db.prepare('DELETE FROM categories WHERE id=?');
       stmt.run([id]);
       stmt.free();
-      saveDb();
+      saveMenuDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -254,7 +260,7 @@ function registerMenuHandlers() {
           [id, 'mrp', Number(invMrp)]
         );
       }
-      saveDb();
+      saveMenuDb();
       return { success: true, id };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -318,7 +324,7 @@ function registerMenuHandlers() {
         pick('barcode') || null, pick('short_code') || null, id
       ]);
       stmt.free();
-      saveDb();
+      saveMenuDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -332,7 +338,7 @@ function registerMenuHandlers() {
       const stmt = db.prepare('UPDATE menu_items SET price=? WHERE id=?');
       stmt.run([p, id]);
       stmt.free();
-      saveDb();
+      saveMenuDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -365,7 +371,7 @@ function registerMenuHandlers() {
       if (t === 'mrp' && mi.inventory_item_id) {
         db.run('UPDATE inventory_items SET mrp=? WHERE id=?', [clearing ? null : Number(price), mi.inventory_item_id]);
       }
-      saveDb();
+      saveMenuDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -441,7 +447,7 @@ function registerMenuHandlers() {
       const stmt = db.prepare('DELETE FROM menu_items WHERE id=?');
       stmt.run([id]);
       stmt.free();
-      saveDb();
+      saveMenuDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -457,7 +463,7 @@ function registerMenuHandlers() {
     const stmt2 = db.prepare('UPDATE menu_items SET is_available=? WHERE id=?');
     stmt2.run([item.is_available ? 0 : 1, id]);
     stmt2.free();
-    saveDb();
+    saveMenuDb();
     return { success: true };
   });
 
@@ -560,7 +566,7 @@ function registerMenuHandlers() {
       }
       up.free();
       db.exec('COMMIT');
-      saveDb();
+      saveMenuDb();
       return { success: true, moved };
     } catch (e) {
       try { db.exec('ROLLBACK'); } catch (_) {}

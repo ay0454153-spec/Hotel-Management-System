@@ -22,7 +22,7 @@ import { EBillModal } from '../components/pos/EBillModal'
 import { TableBillsModal } from '../components/pos/TableBillsModal'
 import { SplitUpiQr } from '../components/pos/SplitUpiQr'
 import {
-  fmtPrice, normalizeLiquorFamily,
+  fmtPrice, normalizeLiquorFamily, chargePrice, tierForContext,
   foodGroupCatIds, barGroupCatIds, isBarExtraCat, groupByBrand, mlLadderSort,
 } from '../components/pos/posUtils'
 import {
@@ -279,6 +279,15 @@ export function PosScreen() {
   const [highlightedIdx, setHighlightedIdx] = useState(-1) // keyboard grid nav
   const kbRef = useRef({}) // mirrors state for the once-registered key listener
   const [localCart, setLocalCart] = useState([])
+  const [menuTiers, setMenuTiers] = useState({}) // {menu_item_id: {tier: price}}
+  // Billing policy — 'mrp' charges sealed-bottle lines at their MRP tier.
+  const mrpMode = settings.price_display_mode === 'mrp'
+  // Per-area price tier — table floor maps via settings.area_price_map
+  // (AC→ac, Hut→hut…); takeaway/delivery bills at the 'parcel' tier.
+  const areaTier = useMemo(
+    () => tierForContext(selectedTable?.floor_name, quickBill, settings),
+    [selectedTable?.floor_name, quickBill, settings]
+  )
   const [sentTick, setSentTick] = useState(0) // re-render tick after sending items to kitchen/bar
   const cartsByTable = useRef(_cartsByTable)
   const cartStartTime = useRef(_cartStartTime)
@@ -368,9 +377,10 @@ export function PosScreen() {
   }, [])
 
   const loadMenuData = useCallback(async () => {
-    const [cats, items] = await Promise.all([
+    const [cats, items, tiers] = await Promise.all([
       window.api.menu.getCategories(),
       window.api.menu.getItems(),
+      window.api.menu.getAllTiers?.() || {},
     ])
     const uniqueCategories = Array.from(
       new Map(cats.map(cat => [cat.id, cat])).values()
@@ -384,6 +394,7 @@ export function PosScreen() {
     )
     setCategories(mainCategories)
     setAllMenuItems(items)
+    setMenuTiers(tiers && typeof tiers === 'object' ? tiers : {})
     checkPreparable(items)
     // Popularity rank — paid-sale history is the base; this machine's tap
     // counts ride on top so repeat orders surface even before they settle.
@@ -700,6 +711,13 @@ export function PosScreen() {
     return () => window.removeEventListener('menu-changed', refresh)
   }, [loadMenuData])
 
+  // Same refresh on the main-process ping — this is the path that reaches
+  // LAN client desktops (SSE) and other renderer windows (ipcRenderer).
+  useEffect(() => {
+    const off = window.api.menu?.onChanged?.(loadMenuData)
+    return () => { if (typeof off === 'function') off() }
+  }, [loadMenuData])
+
   // Private-register toggle — the table list must re-load immediately so the
   // Cabin tables appear/disappear without waiting for the 15s poll.
   useEffect(() => {
@@ -745,13 +763,13 @@ export function PosScreen() {
 
   // Keep a ref in sync with latest state so the barcode listener (registered once) always reads fresh values
   useEffect(() => {
-    scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId, allMenuItems, barcodeEnabled: settings.barcode_scanner_enabled !== 'false' }
+    scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId, allMenuItems, menuTiers, mrpMode: settings.price_display_mode === 'mrp', areaTier, barcodeEnabled: settings.barcode_scanner_enabled !== 'false' }
   })
 
   // Barcode scanner listener (HID keyboard emulation) — registered ONCE, reads state via refs
   useEffect(() => {
     const handleKeyDown = async (e) => {
-      const { showPayModal, selectedTable, quickBill, localCart, generatedBillId, allMenuItems, barcodeEnabled } = scannerStateRef.current
+      const { showPayModal, selectedTable, quickBill, localCart, generatedBillId, allMenuItems, menuTiers, mrpMode, areaTier, barcodeEnabled } = scannerStateRef.current
       if (!barcodeEnabled) return
 
       // Skip if any modal is open
@@ -798,7 +816,7 @@ export function PosScreen() {
                   menu_item_id: item.id,
                   item_name: item.name,
                   quantity: 1,
-                  unit_price: item.price,
+                  unit_price: chargePrice(item, menuTiers, mrpMode, areaTier),
                 }])
               }
               setLastAdded({ key: item.id, n: Date.now() })
@@ -1358,8 +1376,13 @@ export function PosScreen() {
     if (Number(liveTableRow?.ledger) === 1) {
       items = items.filter(i => i.is_liquor || i.peg_size_ml)
     }
+    // Show the price this context actually charges — AC/Hut tables and
+    // parcel orders read their tier instead of the base menu rate.
+    if (areaTier || mrpMode) {
+      items = items.map(i => ({ ...i, price: chargePrice(i, menuTiers, mrpMode, areaTier) }))
+    }
     return items
-  }, [allMenuItems, activeCat, search, groupIds, isLiquorCategoryActive, activeLiquorFamily, liveTableRow])
+  }, [allMenuItems, activeCat, search, groupIds, isLiquorCategoryActive, activeLiquorFamily, liveTableRow, menuTiers, mrpMode, areaTier])
 
   // Brand tiles — liquor browse view AND the All view (no search). One
   // tile per brand; multi-size brands open the variation popup. In 'all'
@@ -1406,7 +1429,8 @@ export function PosScreen() {
       toast.error(t('pos.selectTableFirst'))
       return
     }
-    if (!item.price || Number(item.price) <= 0) {
+    const linePrice = chargePrice(item, menuTiers, mrpMode, areaTier)
+    if (!linePrice || linePrice <= 0) {
       toast.error(`"${item.name}" has no price — set it in Menu Items first`)
       return
     }
@@ -1441,7 +1465,7 @@ export function PosScreen() {
       return [...prev, {
         menu_item_id: item.id,
         item_name: item.name,
-        unit_price: item.price,
+        unit_price: linePrice,
         quantity: q,
         category_name: item.category_name,
       }]
@@ -1456,7 +1480,7 @@ export function PosScreen() {
     setSearch('')
     setHighlightedIdx(-1)
     searchInputRef.current?.focus()
-  }, [selectedTable, quickBill, toast, t])
+  }, [selectedTable, quickBill, toast, t, menuTiers, mrpMode, areaTier])
 
   // Custom line — '+ Custom' in the bill header inserts a blank line and
   // opens inline name edit; rate is set by tapping the price on the line.
@@ -1808,6 +1832,7 @@ export function PosScreen() {
             quantity: i.sendQty,
             peg_size: mi?.peg_size_ml ? `${mi.peg_size_ml}ml` : '',
             unit_price: i.unit_price,
+            notes: i.notes || '',
           }
         }),
         idempotency_key: (sendIdemKeyRef.current ||= crypto.randomUUID()),

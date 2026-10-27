@@ -116,7 +116,7 @@ function registerInventoryHandlers() {
 
   ipcMain.handle('inventory:add', (_, data) => {
     const db = getDb();
-    const { name, category, current_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, store_stock, counter_stock, excise_class, origin, scm_item_code, mrp, counter_par, counter_auto, store_par, display_name, case_size, purchase_unit, consumption_unit, conversion_qty, is_parent_brand, parent_item_id, pour_priority } = data;
+    const { name, category, current_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, store_stock, counter_stock, excise_class, origin, scm_item_code, mrp, counter_par, counter_auto, store_par, display_name, case_size, purchase_unit, consumption_unit, conversion_qty, is_parent_brand, parent_item_id, pour_priority, preferred_supplier_id } = data;
     try {
       const shell = !!is_parent_brand;
       const parentId = shell ? null : (parent_item_id || null);
@@ -138,9 +138,14 @@ function registerInventoryHandlers() {
       const parentCols = hasParentCols ? ', is_parent_brand, parent_item_id, pour_priority' : '';
       const parentVals = hasParentCols ? ', ?, ?, ?' : '';
 
+      // preferred_supplier_id exists only after migration 70 — guard like
+      // the parent columns so SCHEMA-only test DBs still insert.
+      const hasPrefSupCol = !!one(db, "SELECT 1 FROM pragma_table_info('inventory_items') WHERE name='preferred_supplier_id'");
+      const supCols = hasPrefSupCol ? ', preferred_supplier_id' : '';
+      const supVals = hasPrefSupCol ? ', ?' : '';
       const stmt = db.prepare(`
-        INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, excise_class, origin, scm_item_code, mrp, counter_par, counter_auto, store_par, display_name, case_size, purchase_unit, consumption_unit, conversion_qty${parentCols})
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${parentVals})
+        INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, excise_class, origin, scm_item_code, mrp, counter_par, counter_auto, store_par, display_name, case_size, purchase_unit, consumption_unit, conversion_qty${supCols}${parentCols})
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${supVals}${parentVals})
       `);
       const baseParams = [name, category || 'General', finalCurrentStock, finalStoreStock, finalCounterStock, unit || 'units', min_stock_level || 0,
              shell ? 0 : (cost_per_unit || 0), is_liquor ? 1 : 0, addBottleSize, commission_type || 'fixed', commission_value || 0,
@@ -155,6 +160,7 @@ function registerInventoryHandlers() {
              case_size === '' || case_size == null ? null : Number(case_size),
              (purchase_unit || '').trim() || null, (consumption_unit || '').trim() || null,
              conversion_qty === '' || conversion_qty == null ? null : Number(conversion_qty)];
+      if (hasPrefSupCol) baseParams.push(shell ? null : (preferred_supplier_id || null));
       stmt.run(hasParentCols
         ? baseParams.concat([shell ? 1 : 0, parentId,
             pour_priority === '' || pour_priority == null ? null : Number(pour_priority)])
@@ -405,6 +411,17 @@ function registerInventoryHandlers() {
         }
       });
 
+      // preferred_supplier_id — pinned godown vendor. Preserve-when-omitted
+      // (partial callers like the par editor must not clear it); ''/null
+      // explicitly clears the pin.
+      const hasPrefSupCol = !!one(db, "SELECT 1 FROM pragma_table_info('inventory_items') WHERE name='preferred_supplier_id'");
+      let prefSup = data.preferred_supplier_id;
+      if (hasPrefSupCol && prefSup === undefined) {
+        const cur = one(db, 'SELECT preferred_supplier_id FROM inventory_items WHERE id = ?', [id]);
+        prefSup = cur ? cur.preferred_supplier_id : null;
+      }
+      prefSup = (prefSup === '' || prefSup == null) ? null : (Number(prefSup) || null);
+
       // Audit trail for stock changes made through item edit — before this,
       // editing the stock field moved bottles with zero ledger rows, so the
       // movement history (and pool attribution) went blind. Optional
@@ -449,7 +466,7 @@ function registerInventoryHandlers() {
           cost_per_unit=?, is_liquor=?, bottle_size_ml=?, commission_type=?, commission_value=?,
           excise_class=?, origin=?, scm_item_code=?, mrp=?, counter_par=?, counter_auto=?, store_par=?,
           display_name=?, case_size=?, purchase_unit=?, consumption_unit=?, conversion_qty=?,
-          store_stock=?, counter_stock=?, current_stock=?${hasParentCols ? ', is_parent_brand=?, parent_item_id=?, pour_priority=?' : ''},
+          store_stock=?, counter_stock=?, current_stock=?${hasPrefSupCol ? ', preferred_supplier_id=?' : ''}${hasParentCols ? ', is_parent_brand=?, parent_item_id=?, pour_priority=?' : ''},
           updated_at=datetime('now','localtime')
         WHERE id=?
       `);
@@ -461,6 +478,7 @@ function registerInventoryHandlers() {
              counterPar, counterAuto, storePar, displayName,
              packVals.case_size, packVals.purchase_unit, packVals.consumption_unit, packVals.conversion_qty,
              storeStock || 0, counterStock || 0, finalCurrentStock]
+             .concat(hasPrefSupCol ? [prefSup] : [])
              .concat(hasParentCols ? [shell ? 1 : 0, parentId, pourPriority] : [])
              .concat([id]));
       stmt.free();

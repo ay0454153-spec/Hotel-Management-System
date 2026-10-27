@@ -189,6 +189,8 @@ contextBridge.exposeInMainWorld('api', {
     toggleAvailable: (id) => invoke('menu:toggleAvailable', id),
     calculatePrice: (data) => invoke('menu:calculatePrice', data),
     relinkItems: (data) => invoke('menu:relinkItems', data),
+    // Host-side ping (ipcRenderer) or LAN SSE — both land through the same cb.
+    onChanged: (callback) => onChangedRemote('menu-changed', callback),
     findByBarcode: (barcode) => invoke('menu:findByBarcode', barcode),
     topItems: (days) => invoke('menu:topItems', days),
   },
@@ -377,6 +379,16 @@ contextBridge.exposeInMainWorld('api', {
     resetData: (payload) => invoke('admin:resetData', payload),
   },
 
+  // Periodic data cycle — status is open; config + run are PIN-gated host ops.
+  // Host-side only; callers tolerate undefined via api.cycle?.status?.().
+  cycle: {
+    status: () => invoke('cycle:status'),
+    setConfig: (payload) => invoke('cycle:setConfig', payload),
+    run: (payload) => invoke('cycle:run', payload),
+    onDue: (cb) => onChangedRemote('cycle-due', cb),
+    onChanged: (cb) => onChangedRemote('cycle-changed', cb),
+  },
+
   shifts: {
     getHistory: () => invoke('shifts:getHistory'),
     getCurrent: () => invoke('shifts:getCurrent'),
@@ -517,6 +529,25 @@ contextBridge.exposeInMainWorld('api', {
 
   app: {
     openExternal: (url) => invoke('app:openExternal', url),
+  },
+
+  // POS Cloud Agent — outbound channel to the portal (pairing, status,
+  // on/off). Host-side only; on a LAN client these channels don't exist —
+  // callers must tolerate undefined via api.cloud?.status?.().
+  cloud: {
+    status: () => localInvoke('cloud:getStatus'),
+    pair: (code) => localInvoke('cloud:pair', code),
+    unpair: () => localInvoke('cloud:unpair'),
+    setEnabled: (on) => localInvoke('cloud:setEnabled', on),
+    onStatus: (cb) => onChangedRemote('cloud:status', cb),
+  },
+
+  // 15-day reconciliation — host-only like cloud.* (undefined on LAN clients).
+  recon: {
+    status: () => localInvoke('recon:getStatus'),
+    preview: () => localInvoke('recon:preview'),
+    apply: (pin, archiveUploadId) => localInvoke('recon:apply', pin, archiveUploadId),
+    rollback: (pin, runId) => localInvoke('recon:rollback', pin, runId),
   },
 
   onWindowResumed: (callback) => {

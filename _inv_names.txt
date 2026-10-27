@@ -1,0 +1,550 @@
+322	100 Pipers 12y 750	750	Whisky
+216	100 Pipers 8y 180	180	Whisky
+321	100 Pipers 8y 750	750	Whisky
+225	100 Pipers Delux 180	180	Whisky
+55	100 Pipers Delux 375	375	Whisky
+320	100 Pipers Delux 750	750	Whisky
+73	1965 Victory 180	180	Whisky
+71	1965 Victory 750	750	Whisky
+72	1965 Victory 90	90	Whisky
+142	Aberlour Highland 700	700	Whisky
+123	Absolut 200	200	Vodka
+136	Absolut 750	750	Vodka
+69	Absolut Citron 200	200	Vodka
+10	Absolut Citron 750	750	Vodka
+83	Absolut Mandarin 200	200	Vodka
+11	Absolut Mandarin 750	750	Vodka
+48	After Dark 180	180	Whisky
+46	After Dark 750	750	Whisky
+49	All Seasons 180	180	Whisky
+47	All Seasons 750	750	Whisky
+2	All Seasons 90	90	Whisky
+371	Aloo Palak	750	Food
+240	American Pride 180	180	Whisky
+235	American Pride 750	750	Whisky
+68	Amstel Grande 650	650	Beer
+125	Antiquity Blue 180	180	Whisky
+319	Antiquity Blue 750	750	Whisky
+256	B7 180	180	Whisky
+178	B7 1l	1000	Whisky
+89	B7 2l	2000	Whisky
+223	B7 375	375	Whisky
+215	B7 750	750	Whisky
+263	B7 90	90	Whisky
+262	B7 Cola 180	180	Whisky
+274	Bacardi Black 180	180	Rum
+221	Bacardi Black 375	375	Rum
+137	Bacardi Black 750	750	Rum
+273	Bacardi Black 90	90	Rum
+232	Bacardi Carta Blanca 180	180	Rum
+311	Bacardi Carta Blanca 750	750	Rum
+229	Bacardi Limon 180	180	Rum
+310	Bacardi Limon 750	750	Rum
+76	Bacardi Mango 180	180	Rum
+331	Bacardi+cranberry	275	Breezer
+516	Baigan Bharta	750	Food
+139	Ballantine 750	750	Whisky
+99	Ballentine 200	200	Whisky
+534	Banwai(chicken/mutton/fish) (Full)	750	Food
+533	Banwai(chicken/mutton/fish) (Half)	750	Food
+42	Barrel 24 180	180	Whisky
+40	Barrel 24 750	750	Whisky
+517	Batata Gobi	750	Food
+512	Batata Pakoda	750	Food
+518	Besan	750	Food
+341	Bhajiya Pakoda	750	Food
+451	Bhuna Chicken (Full)	750	Food
+450	Bhuna Chicken (Half)	750	Food
+449	Bhuna Chicken (Plate)	750	Food
+540	Bhuna Chicken Gavathi (Full)	750	Food
+539	Bhuna Chicken Gavathi (Half)	750	Food
+538	Bhuna Chicken Gavathi (Plate)	750	Food
+454	Bhuna Mutton (Full)	750	Food
+453	Bhuna Mutton (Half)	750	Food
+452	Bhuna Mutton (Plate)	750	Food
+523	Biryani Rice	750	Food
+258	Black & White 180	180	Whisky
+318	Black & White 750	750	Whisky
+213	Black Dog Centenary 180	180	Whisky
+212	Black Dog Centenary 750	750	Whisky
+131	Black Dog Triple 180	180	Whisky
+211	Black Dog Triple 750	750	Whisky
+140	Black Label 750	750	Whisky
+179	Blenders Pride 1 L	1000	Whisky
+271	Blenders Pride 180	180	Whisky
+180	Blenders Pride 2 L	2000	Whisky
+209	Blenders Pride 375	375	Whisky
+210	Blenders Pride 750	750	Whisky
+270	Blenders Pride 90	90	Whisky
+16	Blenders Pride Four 180	180	Whisky
+269	Blenders Pride Reserve 180	180	Whisky
+52	Blenders Pride Reserve 2l	2000	Whisky
+317	Blenders Pride Reserve 750	750	Whisky
+56	Blenders Pride Reserve 90	90	Whisky
+21	Blue Master Delight 180	180	Whisky
+18	Blue Master Delight 750	750	Whisky
+20	Blue Master Delight 90	90	Whisky
+208	Blue Riband 180	180	Gin
+356	Boil Egg	750	Food
+498	Boil Egg Bhurji	750	Food
+357	Boil Egg Fry	750	Food
+330	Breezer Blackberry Crush	275	Breezer
+122	Breezer Blueberry 275	275	Breezer
+329	Breezer Exotic Jamaican	275	Breezer
+328	Breezer Tangy Cranberry	275	Breezer
+327	Breezer Zesty Orange	275	Breezer
+41	British Empire 180	180	Whisky
+39	British Empire 750	750	Whisky
+206	Budweiser Magnum 500	500	Beer
+255	Budweiser Magnum 650	650	Beer
+207	Budweiser Premium 500	500	Beer
+254	Budweiser Premium 650	650	Beer
+543	Butter Chicken	750	Food
+379	Butter Dal Khichadi	750	Food
+411	Butter Naan	750	Food
+309	Camino Real Blanco 750	750	Liqueur
+308	Camino Real Gold 750	750	Liqueur
+527	Cantainer	750	Food
+105	Carlsberg Elephant 330	330	Beer
+245	Carlsberg Elephant 500	500	Beer
+246	Carlsberg Elephant 650	650	Beer
+117	Carlsberg Smooth 650	650	Beer
+59	Cd Soda 250	250	Beverages
+272	Cd Soda 750	750	Beverages
+202	Cd Sprite 250	250	Beverages
+201	Cd Sprite 750	750	Beverages
+204	Cd Thumpsup 250	250	Whisky
+203	Cd Thumpsup 750	750	Whisky
+333	Chair Breakage	750	General
+514	Chana Manchurian	750	Food
+515	Chana Masala	750	Food
+548	Cheese Cube	750	Food
+413	Cheese Naan	750	Food
+424	Chicken 65 (Full)	750	Food
+423	Chicken 65 (Half)	750	Food
+422	Chicken 65 (Plate)	750	Food
+491	Chicken Biryani	750	Food
+433	Chicken Curry (Full)	750	Food
+432	Chicken Curry (Half)	750	Food
+431	Chicken Curry (Plate)	750	Food
+501	Chicken Garlic	750	Food
+487	Chicken Greavy Roast	750	Food
+336	Chicken Hot & Sour Soup	750	Food
+500	Chicken Kaleji Chunaru	750	Food
+430	Chicken Lollipop (Full)	750	Food
+429	Chicken Lollipop (Half)	750	Food
+428	Chicken Lollipop (Plate)	750	Food
+419	Chicken Malai Tikka (Full)	750	Food
+418	Chicken Malai Tikka (Half)	750	Food
+489	Chicken Malai Tikka (Plate)	750	Food
+335	Chicken Manchao Soup	750	Food
+427	Chicken Manchurian (Full)	750	Food
+426	Chicken Manchurian (Half)	750	Food
+425	Chicken Manchurian (Plate)	750	Food
+448	Chicken Masala (Full)	750	Food
+447	Chicken Masala (Half)	750	Food
+446	Chicken Masala (Plate)	750	Food
+495	Chicken Oil Roast	750	Food
+499	Chicken Pakoda	750	Food
+439	Chicken Rara (Full)	750	Food
+438	Chicken Rara (Half)	750	Food
+437	Chicken Rara (Plate)	750	Food
+436	Chicken Saoji (Full)	750	Food
+435	Chicken Saoji (Half)	750	Food
+434	Chicken Saoji (Plate)	750	Food
+417	Chicken Tikka (Full)	750	Food
+416	Chicken Tikka (Half)	750	Food
+490	Chicken Tikka (Plate)	750	Food
+511	Chilli Batata	750	Food
+365	Chilli Chana	750	Food
+421	Chilli Chicken (Full)	750	Food
+420	Chilli Chicken (Half)	750	Food
+488	Chilli Chicken (Plate)	750	Food
+351	Chilli Egg	750	Food
+404	Chilli Fried Rice	750	Food
+340	Chilli Pakoda	750	Food
+363	Chilli Paneer	750	Food
+316	Chivas Regal 12 750	750	Whisky
+141	Chivas Regal 18 Yr 750	750	Whisky
+17	Cig American	750	Cigarettes
+324	Cigarate Big	750	Cigarettes
+323	Cigarate Small	750	Cigarettes
+205	Corona 330	330	Beer
+536	Dahi	750	Food
+373	Dal Fry	750	Food
+378	Dal Khichadi	750	Food
+376	Dal Kolhapuri	750	Food
+377	Dal Muglai With Egg	750	Food
+374	Dal Tadka	750	Food
+530	Deshi/ Gavathi (all Item) (Full)	750	Food
+529	Deshi/ Gavathi (all Item) (Half)	750	Food
+528	Deshi/ Gavathi (all Item) (Plate)	750	Food
+315	Dewars White Label 750	750	Whisky
+445	Dhaba Chicken (Full)	750	Food
+444	Dhaba Chicken (Half)	750	Food
+443	Dhaba Chicken (Plate)	750	Food
+469	Dhaba Mutton (Full)	750	Food
+468	Dhaba Mutton (Half)	750	Food
+467	Dhaba Mutton (Plate)	750	Food
+281	Disposable Glass	750	General
+314	Double Black 750	750	Whisky
+352	Egg 65	750	Food
+355	Egg Bhurji	750	Food
+508	Egg Bhurji Curry	750	Food
+521	Egg Biryani	750	Food
+477	Egg Curry	750	Food
+506	Egg Fried Rice	750	Food
+354	Egg Half Fry	750	Food
+353	Egg Omalet	750	Food
+509	Egg Omalet Curry	750	Food
+505	Egg Pakoda	750	Food
+482	Fingure Chips	750	Food
+360	Fish Bhuna	750	Food
+359	Fish Curry	750	Food
+358	Fish Fry	750	Food
+486	Fish Greavy Roast	750	Food
+476	Fish Masala	750	Food
+497	Fish Oil Roast	750	Food
+350	Fish Tikka	750	Food
+547	Fried Pinut	750	Food
+345	Fry Papad	750	Food
+502	Garlic Fry	750	Food
+412	Garlic Naan	750	Food
+334	Glass	750	General
+313	Glenfiddich 12yrs 700	700	Whisky
+312	Glenlivet 12 750	750	Whisky
+1	Glenwalk 1l	1000	Whisky
+38	Glenwalk 200	200	Whisky
+86	Glenwalk 700	700	Whisky
+200	Gold Label 750	750	Whisky
+119	Grand Master Blue Berry 180	180	Whisky
+121	Grand Master Blue Berry 90	90	Whisky
+22	Grand Master Coffee 180	180	Whisky
+114	Grand Master Cranberry 180	180	Whisky
+307	Grand Master Cranberry 750	750	Whisky
+199	Grand Master Cranberry 90	90	Whisky
+111	Grand Master Green Apple 180	180	Whisky
+128	Grand Master Mango 180	180	Whisky
+306	Grand Master Mango 750	750	Whisky
+98	Grand Master Mango 90	90	Whisky
+230	Grand Master Melon 180	180	Whisky
+305	Grand Master Melon 750	750	Whisky
+228	Grand Master Melon 90	90	Whisky
+198	Grand Master Orange 180	180	Whisky
+304	Grand Master Orange 750	750	Whisky
+197	Grand Master Orange 90	90	Whisky
+120	Grand Master Watermelon 90	90	Beverages
+524	Greavy/rassa	750	Food
+544	Gulab Jamun	750	Food
+442	Handi Chicken (Full)	750	Food
+441	Handi Chicken (Half)	750	Food
+440	Handi Chicken (Plate)	750	Food
+466	Handi Mutton (Full)	750	Food
+465	Handi Mutton (Half)	750	Food
+464	Handi Mutton (Plate)	750	Food
+249	Haywards 5000 330	330	Beer
+242	Haywards 5000 500	500	Beer
+250	Haywards 5000 650	650	Beer
+236	Ib 180	180	Whisky
+182	Ib 1l	1000	Whisky
+183	Ib 2l	2000	Whisky
+184	Ib 375	375	Whisky
+181	Ib 750	750	Whisky
+264	Ib 90	90	Whisky
+93	Iconiq 180	180	Whisky
+85	Iconiq 2l	2000	Whisky
+92	Iconiq 375	375	Whisky
+91	Iconiq 750	750	Whisky
+90	Iconiq 90	90	Whisky
+332	Iconiq Winter 180	180	Whisky
+70	Iconiq Winter 750	750	Whisky
+138	J&b 750	750	Whisky
+108	Jack Daniels Black 750	750	Whisky
+303	Jagermister 750	750	Liqueur
+196	Jameson 200	200	Whisky
+135	Jameson 750	750	Whisky
+195	Jameson Black 750	750	Whisky
+375	Jeera Dal	750	Food
+399	Jeera Rice	750	Food
+400	Jeera Rice Garlic	750	Food
+483	Jeera Rice Half	750	Food
+302	Jim Beam 180	180	Whisky
+130	Jw Blond Scotch 700	700	Whisky
+342	Kachumbar Pakoda	750	Food
+385	Kadhai Paneer	750	Food
+389	Kadhai Veg	750	Food
+519	Kaju Fry	750	Food
+494	Kaleji Fry (Half Plate)	750	Food
+493	Kaleji Fry (Plate)	750	Food
+525	Kaleji Greavy Roast	750	Food
+343	Kekda Pakoda	750	Food
+243	Kf Kingfisher Storm Strong 500	500	Beer
+194	Kf Kingfisher Storm Strong 650	650	Beer
+252	Kf Kingfisher Strong Premium 330	330	Beer
+251	Kf Kingfisher Strong Premium 500	500	Beer
+253	Kf Kingfisher Strong Premium 650	650	Beer
+326	Kf Kingfisher Ultra Max 650	650	Beer
+520	Kheema Egg	750	Food
+485	Kheema Kaleji	750	Food
+475	Kheema Masala (Full)	750	Food
+474	Kheema Masala (Half)	750	Food
+473	Kheema Masala (Plate)	750	Food
+386	Lachha Paneer	750	Food
+372	Lemonies Potato	750	Food
+36	London Pilsner 650	650	Beer
+395	Malai Kofta	750	Food
+95	Maqintosh 180	180	Whisky
+94	Maqintosh 750	750	Whisky
+346	Masala Papad	750	Food
+542	Masala Pinut	750	Food
+546	Masala Rice	750	Food
+44	Master Delight 180	180	Whisky
+43	Master Delight 750	750	Whisky
+19	Master Delight 90	90	Whisky
+301	Mcr No1 Mcdowells Rum 180	180	Rum
+192	Mcr No1 Mcdowells Rum 750	750	Rum
+193	Mcr No1 Mcdowells Rum 90	90	Rum
+387	Mix Veg	750	Food
+300	Mm Chocolate 180	180	Whisky
+188	Mm Chocolate 750	750	Whisky
+191	Mm Chocolate 90	90	Whisky
+299	Mm Green Apple 180	180	Whisky
+132	Mm Green Apple 750	750	Whisky
+190	Mm Green Apple 90	90	Whisky
+35	Mm Jamun 180	180	Whisky
+32	Mm Jamun 750	750	Whisky
+34	Mm Jamun 90	90	Whisky
+284	Mm Lemongrass Ginger 180	180	Whisky
+186	Mm Lemongrass Ginger 750	750	Whisky
+187	Mm Lemongrass Ginger 90	90	Whisky
+126	Mm Orange 180	180	Whisky
+298	Mm Orange 750	750	Whisky
+189	Mm Orange 90	90	Whisky
+53	Mm Pink 750	750	Whisky
+58	Mm Pink 90	90	Whisky
+127	Mm Plain 180	180	Whisky
+282	Mm Plain 750	750	Whisky
+226	Mm Plain 90	90	Whisky
+185	Morpheus Blue 180	180	Brandy
+479	Mung Pakoda	750	Food
+370	Mushroom 65	750	Food
+369	Mushroom Chilli	750	Food
+507	Mutter Egg Bhurji	750	Food
+492	Mutton Biryani	750	Food
+457	Mutton Curry (Full)	750	Food
+456	Mutton Curry (Half)	750	Food
+455	Mutton Curry (Plate)	750	Food
+550	Mutton Greavy Roast	750	Food
+503	Mutton Khur	750	Food
+472	Mutton Masala (Full)	750	Food
+471	Mutton Masala (Half)	750	Food
+470	Mutton Masala (Plate)	750	Food
+496	Mutton Oil Roast	750	Food
+463	Mutton Rara (Full)	750	Food
+462	Mutton Rara (Half)	750	Food
+461	Mutton Rara (Plate)	750	Food
+460	Mutton Saoji (Full)	750	Food
+459	Mutton Saoji (Half)	750	Food
+458	Mutton Saoji (Plate)	750	Food
+504	Mutton Sundari	750	Food
+67	Mw Kinley 1l	1000	Beverages
+66	Mw Kinley 500	500	Beverages
+168	No1 Mcdowells 1 L	1000	Whisky
+238	No1 Mcdowells 180	180	Whisky
+65	No1 Mcdowells 2l	2000	Whisky
+239	No1 Mcdowells 375	375	Whisky
+167	No1 Mcdowells 750	750	Whisky
+265	No1 Mcdowells 90	90	Whisky
+51	Oaken Glow 180	180	Whisky
+37	Oaken Glow 750	750	Whisky
+54	Oaken Glow 90	90	Whisky
+268	Oaksmit 180	180	Whisky
+106	Oaksmit 375	375	Whisky
+297	Oaksmit 750	750	Whisky
+267	Oaksmit Gold 180	180	Whisky
+296	Oaksmit Gold 750	750	Whisky
+116	Oc 180	180	Whisky
+104	Oc 1l	1000	Whisky
+96	Oc 750	750	Whisky
+259	Oc 90	90	Whisky
+124	Oc Blue 180	180	Whisky
+166	Oc Blue 1l	1000	Whisky
+77	Oc Blue 2l	2000	Whisky
+222	Oc Blue 375	375	Whisky
+165	Oc Blue 750	750	Whisky
+261	Oc Blue 90	90	Whisky
+7	Old Cask 180	180	Whisky
+5	Old Cask 750	750	Whisky
+6	Old Cask 90	90	Whisky
+88	Old Monk Amber Mellow 180	180	Rum
+87	Old Monk Amber Mellow 750	750	Rum
+79	Old Monk Coffee 180	180	Rum
+78	Old Monk Coffee 750	750	Rum
+164	Omr Old Monk 1000	1000	Rum
+275	Omr Old Monk 180	180	Rum
+133	Omr Old Monk 375	375	Rum
+163	Omr Old Monk 750	750	Rum
+107	Omr Old Monk 90	90	Rum
+162	Omr Old Monk Gold Reserve 180	180	Rum
+295	Omr Old Monk Gold Reserve 750	750	Rum
+257	Omr Old Monk Legend 180	180	Rum
+294	Omr Old Monk Legend 750	750	Rum
+227	Omr Old Monk Lemon 180	180	Rum
+293	Omr Old Monk Lemon 750	750	Rum
+292	Omr Old Monk Supreme 750	750	Rum
+115	Omr Old Monk White 180	180	Rum
+291	Omr Old Monk White 750	750	Rum
+532	Palak Paneer	750	Food
+364	Paneer 65	750	Food
+541	Paneer Bhurji (Plate)	750	Food
+381	Paneer Butter Masala	750	Food
+513	Paneer Fingure	750	Food
+391	Paneer Hyderabadi	750	Food
+349	Paneer Kasturi Tikka	750	Food
+394	Paneer Kofta	750	Food
+384	Paneer Kolhapuri	750	Food
+348	Paneer Malai Tikka	750	Food
+382	Paneer Masala	750	Food
+478	Paneer Pakoda	750	Food
+383	Paneer Saoji	750	Food
+396	Paneer Shalimar	750	Food
+347	Paneer Tikka	750	Food
+410	Plain Naan	750	Food
+398	Plain Rice	750	Food
+484	Plain Rice Half	750	Food
+545	Prawn Zinge	750	Food
+231	Ranthambore 180	180	Whisky
+290	Ranthambore 750	750	Whisky
+278	Rc 180 Ml	180	Whisky
+170	Rc 1l	1000	Whisky
+171	Rc 2 Litter	2000	Whisky
+325	Rc 375 Ml	375	Whisky
+169	Rc 750 Ml	750	Whisky
+277	Rc 90	90	Whisky
+161	Red Label 200	200	Whisky
+134	Red Label 750	750	Whisky
+160	Rio Strong Fizzy 330	330	Breezer
+237	Rio Strong Fizzy 650	650	Breezer
+510	Roast Masala Papad	750	Food
+344	Roast Papad	750	Food
+480	Roast Pinut	750	Food
+551	Roast Pinut Half	750	Food
+219	Rockford 180	180	Whisky
+218	Rockford 750	750	Whisky
+217	Rockford Res 180	180	Whisky
+234	Rockford Res 750	750	Whisky
+75	Roulette 180	180	Whisky
+74	Roulette 750	750	Whisky
+102	Royal Green Sup 180	180	Whisky
+84	Royal Green Sup 1l	1000	Whisky
+57	Royal Green Sup 2l	2000	Whisky
+103	Royal Green Sup 375	375	Whisky
+100	Royal Green Sup 750	750	Whisky
+101	Royal Green Sup 90	90	Whisky
+279	Rs 180	180	Whisky
+175	Rs 1l	1000	Whisky
+176	Rs 2l	2000	Whisky
+241	Rs 375	375	Whisky
+177	Rs 750	750	Whisky
+280	Rs 90	90	Whisky
+276	Rs Barrel 180	180	Whisky
+172	Rs Barrel 1l	1000	Whisky
+173	Rs Barrel 2l	2000	Whisky
+224	Rs Barrel 375	375	Whisky
+174	Rs Barrel 750	750	Whisky
+143	Rs Barrel 90	90	Whisky
+82	Rs Double Dark 180	180	Whisky
+80	Rs Double Dark 750	750	Whisky
+81	Rs Double Dark 90	90	Whisky
+33	Rum Sum 180	180	Rum
+31	Rum Sum 750	750	Rum
+15	Sahyadri 180	180	Whisky
+13	Sahyadri 2000	2000	Whisky
+12	Sahyadri 750	750	Whisky
+14	Sahyadri 90	90	Whisky
+537	Salad Green	750	Food
+112	Sidus 180	180	Whisky
+158	Sidus 375	375	Whisky
+159	Sidus 750	750	Whisky
+266	Signature 180	180	Whisky
+289	Signature 750	750	Whisky
+260	Signature Premium 180	180	Whisky
+283	Signature Premium 750	750	Whisky
+157	Singleton 750	750	Whisky
+233	Smirnoff 180	180	Vodka
+152	Smirnoff 750	750	Vodka
+156	Smirnoff Green Apple 180	180	Vodka
+154	Smirnoff Green Apple 750	750	Vodka
+62	Smirnoff Jamun 180	180	Vodka
+45	Smirnoff Jamun 750	750	Vodka
+60	Smirnoff Lime 180	180	Vodka
+3	Smirnoff Lime 750	750	Vodka
+61	Smirnoff Mango 180	180	Vodka
+4	Smirnoff Mango 750	750	Vodka
+155	Smirnoff Orange 180	180	Vodka
+153	Smirnoff Orange 750	750	Vodka
+50	Snack 10	750	General
+150	Sula Cabermet 375	375	Wine
+151	Sula Cabermet 750	750	Wine
+148	Sula Madera 375	375	Wine
+149	Sula Madera 750	750	Wine
+145	Sula Port 1000 180	180	Wine
+146	Sula Port 1000 375	375	Wine
+147	Sula Port 1000 750	750	Wine
+522	Tadka	750	Food
+380	Tadka Dal Khichadi	750	Food
+415	Tandoori Chicken (Full)	750	Food
+414	Tandoori Chicken (Half)	750	Food
+531	Tandoori Roti	750	Food
+407	Tava Butter Chapati	750	Food
+409	Tava Butter Paratha	750	Food
+406	Tava Chapati	750	Food
+408	Tava Plain Paratha	750	Food
+113	Teachers 180	180	Whisky
+220	Teachers 50 180	180	Whisky
+288	Teachers 50 750	750	Whisky
+287	Teachers 750	750	Whisky
+481	Tomato Chutney	750	Food
+339	Tomato Soup	750	Food
+247	Tuborg Classic 650	650	Beer
+64	Tuborg Green 650	650	Beer
+63	Tuborg Ice 650	650	Beer
+118	Tuborg Strong 330	330	Beer
+129	Tuborg Strong 330 Can	330	Beer
+244	Tuborg Strong 500	500	Beer
+248	Tuborg Strong 650	650	Beer
+144	Vat69 180	180	Whisky
+286	Vat69 750	750	Whisky
+362	Veg 65	750	Food
+402	Veg Biryani	750	Food
+405	Veg Cocktail Rice	750	Food
+368	Veg Crispy	750	Food
+549	Veg Egg Curry	750	Food
+403	Veg Fried Rice	750	Food
+367	Veg Hakka Noodles	750	Food
+338	Veg Hot & Sour Soup	750	Food
+390	Veg Hyderabadi	750	Food
+393	Veg Hyderabadi Kofta	750	Food
+392	Veg Kofta	750	Food
+388	Veg Kolhapuri	750	Food
+337	Veg Manchao Soup	750	Food
+361	Veg Manchurian	750	Food
+526	Veg Maratha	750	Food
+366	Veg Noodles	750	Food
+401	Veg Pulao	750	Food
+397	Veg Shalimar	750	Food
+214	William Lawson 180	180	Whisky
+285	William Lawson 750	750	Whisky
+110	Wolf Stone 180	180	Whisky
+109	Wolf Stone 750	750	Whisky
+97	Wolf Stone 90	90	Whisky
+9	X5 Dark 180	180	Whisky
+8	X5 Dark 750	750	Whisky
+27	Xclamation Brandy 750	750	Brandy
+26	Xclamation Gin 750	750	Gin
+30	Xclamation Rum 180	180	Rum
+25	Xclamation Rum 750	750	Rum
+29	Xclamation Vodka 180	180	Vodka
+24	Xclamation Vodka 750	750	Vodka
+28	Xclamation Whisky 180	180	Whisky
+23	Xclamation Whisky 750	750	Whisky

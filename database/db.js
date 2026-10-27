@@ -1649,6 +1649,144 @@ function runMigrations(db, preUpgradeBackupPath = null) {
           UNIQUE(staff_id, att_date)
         )`);
       }
+    },
+    {
+      // Godown→Purchases connect: pin each liquor SKU to its usual vendor.
+      // The godown list pre-groups orders by this supplier; unassigned rows
+      // fall back to last-purchase supplier (purchases:lastRates), and the
+      // "Send to Purchases" flow saves the operator's pick back here so the
+      // mapping learns itself over time.
+      version: 70,
+      description: 'inventory_items.preferred_supplier_id — pinned vendor for godown purchase ordering',
+      up: (db) => {
+        if (!hasColumn(db, 'inventory_items', 'preferred_supplier_id')) {
+          db.run('ALTER TABLE inventory_items ADD COLUMN preferred_supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL')
+        }
+      }
+    },
+    {
+      // Waiter item notes ("less spicy") lived on order_items only — KOT/BOT
+      // printouts never saw them. Ticket item rows carry the note snapshot
+      // now so the kitchen/bar printout can show it under each line.
+      version: 71,
+      description: 'kot_items + bar_order_items notes column for ticket printing',
+      up: (db) => {
+        if (!hasColumn(db, 'kot_items', 'notes')) {
+          db.run("ALTER TABLE kot_items ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+        }
+        if (!hasColumn(db, 'bar_order_items', 'notes')) {
+          db.run("ALTER TABLE bar_order_items ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+        }
+      }
+    },
+    {
+      // Expense bill photos/PDFs lived only under <clientDir>/expense-bills/
+      // — a DB-only backup/restore silently loses them. The blob copy makes
+      // the .db self-contained; the disk file stays as a fast-path cache.
+      version: 72,
+      description: 'expenses.attachment_blob + attachment_name — bill photos embedded in DB',
+      up: (db) => {
+        if (!hasColumn(db, 'expenses', 'attachment_blob')) {
+          db.run('ALTER TABLE expenses ADD COLUMN attachment_blob BLOB')
+        }
+        if (!hasColumn(db, 'expenses', 'attachment_name')) {
+          db.run('ALTER TABLE expenses ADD COLUMN attachment_name TEXT')
+        }
+      }
+    },
+    {
+      // Durable cloud-backup outbox. The in-memory cloud-agent buffer is
+      // volatile (500-msg cap, lost on exit) — backups need a persistent queue
+      // that survives restarts, resumes partial uploads and never silently
+      // drops an unverified snapshot.
+      version: 73,
+      description: 'cloud_uploads — durable resumable backup upload outbox',
+      up: (db) => {
+        db.run(`CREATE TABLE IF NOT EXISTS cloud_uploads (
+          upload_id        TEXT PRIMARY KEY,
+          kind             TEXT NOT NULL DEFAULT 'shift_close',
+          shift_id         INTEGER,
+          period_id        INTEGER,
+          business_date    TEXT,
+          local_path       TEXT NOT NULL,
+          file_name        TEXT NOT NULL,
+          file_size        INTEGER,
+          sha256           TEXT,
+          state            TEXT NOT NULL DEFAULT 'pending',
+          session_id       TEXT,
+          chunk_size       INTEGER NOT NULL DEFAULT 524288,
+          bytes_sent       INTEGER NOT NULL DEFAULT 0,
+          attempts         INTEGER NOT NULL DEFAULT 0,
+          next_retry_at    TEXT,
+          server_archive_id TEXT,
+          verified_at      TEXT,
+          last_error       TEXT,
+          error_category   TEXT,
+          encrypted        INTEGER NOT NULL DEFAULT 0,
+          created_at       TEXT NOT NULL,
+          updated_at       TEXT NOT NULL,
+          completed_at     TEXT
+        )`)
+        // sha256 dedupe: identical snapshot bytes are never re-queued
+        db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_cloud_uploads_sha ON cloud_uploads(sha256) WHERE sha256 IS NOT NULL')
+        db.run('CREATE INDEX IF NOT EXISTS idx_cloud_uploads_state ON cloud_uploads(state, next_retry_at)')
+        db.run('CREATE INDEX IF NOT EXISTS idx_cloud_uploads_created ON cloud_uploads(created_at)')
+      }
+    },
+    {
+      // Non-destructive 15-day reconciliation. reporting_periods is a
+      // LOGICAL boundary — nothing is deleted; rows written after a
+      // cutover carry the new period_id (forward-only stamp, no backfill).
+      // price_change_audit makes the MRP+₹10 tier reset reversible via a
+      // table-only rollback (never a DB restore).
+      version: 74,
+      description: 'reporting_periods + reconciliation_runs + price_change_audit + period_id stamps',
+      up: (db) => {
+        db.run(`CREATE TABLE IF NOT EXISTS reporting_periods (
+          period_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+          started_at    TEXT NOT NULL,
+          ended_at      TEXT,
+          state         TEXT NOT NULL DEFAULT 'open', -- open | closed
+          recon_run_id  INTEGER,
+          created_at    TEXT NOT NULL
+        )`)
+        db.run(`CREATE UNIQUE INDEX IF NOT EXISTS idx_reporting_periods_open
+                ON reporting_periods(state) WHERE state='open'`)
+        db.run(`CREATE TABLE IF NOT EXISTS reconciliation_runs (
+          run_id           INTEGER PRIMARY KEY AUTOINCREMENT,
+          state            TEXT NOT NULL DEFAULT 'pending_archive',
+          -- pending_archive | preview_ready | applied | completed | rolled_back | failed
+          period_id_from   INTEGER,
+          period_id_to     INTEGER,
+          archive_upload_id TEXT,      -- cloud_uploads row that gated this run
+          archive_state    TEXT,
+          preview_json     TEXT,
+          changes_applied  INTEGER DEFAULT 0,
+          actor            TEXT,
+          error            TEXT,
+          started_at       TEXT NOT NULL,
+          completed_at     TEXT,
+          idem_key         TEXT UNIQUE -- period-bound idempotency
+        )`)
+        db.run(`CREATE TABLE IF NOT EXISTS price_change_audit (
+          audit_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+          recon_id      INTEGER NOT NULL,
+          menu_item_id  INTEGER NOT NULL,
+          tier          TEXT NOT NULL,
+          old_price     REAL NOT NULL,
+          new_price     REAL NOT NULL,
+          applied_at    TEXT,
+          rolled_back   INTEGER NOT NULL DEFAULT 0,
+          UNIQUE (recon_id, menu_item_id, tier)
+        )`)
+        // Forward-only period stamps — reports may use them; old rows
+        // keep period_id NULL and resolve to their timestamp's period.
+        for (const t of ['bills', 'payments', 'expenses']) {
+          if (!hasColumn(db, t, 'period_id')) {
+            db.run(`ALTER TABLE ${t} ADD COLUMN period_id INTEGER`)
+          }
+        }
+      }
     }
   ]
 
@@ -2117,6 +2255,17 @@ async function initDb() {
     // from operational UI/reports. Written ONLY via settings:setNonTpHidden
     // (PIN-gated); the generic setters refuse this key.
     ['hide_non_tp', 'false'],
+    // Periodic data cycle (electron/ipc/cycle.js) — owner picks period +
+    // keep/wipe scopes; backup always precedes any delete. Keys are
+    // PROTECTED — written only via cycle:setConfig (PIN-gated).
+    ['cycle_enabled', 'false'],
+    ['cycle_period_days', '15'],
+    ['cycle_scopes', '[]'],
+    ['cycle_restart_numbering', 'true'],
+    ['cycle_last_reset_at', ''],
+    // Billing policy: 'menu' = charge menu price; 'mrp' = charge the 'mrp'
+    // tier for SKU-linked sealed bottles (pegs fall back to menu price).
+    ['price_display_mode', 'menu'],
   ];
 
   for (const [key, value] of defaults) {
@@ -2504,9 +2653,28 @@ function rotateBackups(backupDir, maxCount, filePattern = 'samindra-') {
       }))
       .sort((a, b) => b.mtime - a.mtime); // Newest first
     
+    // Never rotate a snapshot still referenced by an in-flight cloud upload —
+    // deleting it orphans the archive in cloud_uploads (v73). Guarded: the
+    // table does not exist on DBs below v73 or during early init rotation.
+    const protectedPaths = new Set();
+    try {
+      if (db) {
+        const t = db.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cloud_uploads'");
+        if (t.length && t[0].values.length) {
+          const rows = db.exec(
+            "SELECT local_path FROM cloud_uploads WHERE state IN ('pending','uploading')");
+          if (rows.length) for (const r of rows[0].values) protectedPaths.add(String(r[0]));
+        }
+      }
+    } catch (_) { /* keep rotating — protection is best-effort */ }
+
     if (files.length > maxCount) {
       const toDelete = files.slice(maxCount);
+      let keptForUpload = [];
+      // Protected files are preserved regardless of age — they stay outside
+      // the count too, so an upload-queued snapshot never falls off the end.
       toDelete.forEach(file => {
+        if (protectedPaths.has(file.path)) { keptForUpload.push(file.name); return; }
         try {
           fs.unlinkSync(file.path);
           console.log('Deleted old backup:', file.name);
@@ -2514,6 +2682,9 @@ function rotateBackups(backupDir, maxCount, filePattern = 'samindra-') {
           console.warn('Failed to delete backup:', file.name, e.message);
         }
       });
+      if (keptForUpload.length) {
+        console.log(`Rotation kept ${keptForUpload.length} snapshot(s) pending cloud upload`);
+      }
     }
   } catch (e) {
     console.warn('Backup rotation failed:', e.message);

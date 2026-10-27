@@ -104,7 +104,26 @@ function localIPv4s() {
       if (a.family === 'IPv4' && !a.internal) out.push({ name, address: a.address });
     }
   }
-  return out;
+  // Rank so urls[0] (what the QR encodes) is an address a phone on the LAN
+  // can actually reach. Host-only virtual adapters (WSL/Hyper-V, VMware,
+  // VirtualBox, Docker, Bluetooth) are dropped entirely — they exist only
+  // inside this machine. Tailscale CGNAT (100.64/10) is kept but ranked
+  // after real LAN; link-local (169.254/16) is dropped too.
+  const VIRTUAL = /vethernet|wsl|hyper-?v|vmware|virtualbox|virtual|docker|bluetooth|loopback/i;
+  const CGNAT = /^100\.(6[4-9]|[7-9]\d|1[0-1]\d|12[0-7])\./;
+  const score = (i) => {
+    const ip = i.address;
+    if (/^169\.254\./.test(ip)) return 90;           // link-local — unroutable, drop
+    if (VIRTUAL.test(String(i.name))) return 80;     // host-only VM adapters — drop
+    if (CGNAT.test(ip)) return 40;                   // Tailscale overlay — keep, last
+    if (/^192\.168\./.test(ip)) return 0;
+    if (/^10\./.test(ip)) return 5;
+    if (/^172\.(1[6-9]|2\d|3[01])\./.test(ip)) return 10;
+    return 20;
+  };
+  return out
+    .filter(i => score(i) < 80)
+    .sort((a, b) => score(a) - score(b));
 }
 
 // Maintenance mode: while on, every non-public invoke is rejected with 503
@@ -207,6 +226,8 @@ function startLanServer({ port, appName = 'HotelBarDost' }) {
       res.end(JSON.stringify({
         mode: 'host', name: appName, host: os.hostname(),
         protocol: PROTOCOL_VERSION, port: startedPort,
+        maintenance: isLanMaintenance(),
+        version: (() => { try { return require('../../package.json').version || null; } catch (_) { return null; } })(),
       }));
       return;
     }

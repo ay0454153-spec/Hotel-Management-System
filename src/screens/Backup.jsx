@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { Database, Download, Upload, Trash2, CheckCircle, HardDrive, RefreshCw, AlertTriangle, Eraser } from 'lucide-react'
+import { Database, Download, Upload, Trash2, CheckCircle, HardDrive, RefreshCw, AlertTriangle, Eraser, Repeat } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { Modal, ConfirmDialog } from '../components/Modal'
@@ -42,16 +42,47 @@ export function Backup() {
   const [resetBusy, setResetBusy] = useState(false)
   const [resetErr, setResetErr] = useState('')
 
+  // --- Data Cycle (scheduled keep/wipe) ---
+  const [cycle, setCycle] = useState(null)          // live status from cycle:status
+  const [cycleDirty, setCycleDirty] = useState(false) // user is editing the draft
+  const [cycEnabled, setCycEnabled] = useState(false)
+  const [cycPeriod, setCycPeriod] = useState('15')
+  const [cycSel, setCycSel] = useState(new Set())
+  const [cycRestart, setCycRestart] = useState(true)
+  const [cycleModal, setCycleModal] = useState(null) // 'save' | 'run'
+  const [cyclePin, setCyclePin] = useState('')
+  const [cycleBusy, setCycleBusy] = useState(false)
+  const [cycleErr, setCycleErr] = useState('')
+
+  const hydrateCycle = (c) => {
+    if (!c?.success) return
+    setCycle(c)
+    if (!cycleDirty) {
+      setCycEnabled(c.enabled)
+      setCycPeriod(String(c.periodDays))
+      setCycSel(new Set(c.scopes || []))
+      setCycRestart(!!c.restartNumbering)
+    }
+  }
+
   const load = async () => {
-    const [i, b, p] = await Promise.all([
+    const [i, b, p, c] = await Promise.all([
       window.api.backup.getInfo(),
       window.api.backup.list(),
       window.api.admin?.resetPreview ? window.api.admin.resetPreview() : Promise.resolve(null),
+      window.api.cycle?.status ? window.api.cycle.status() : Promise.resolve(null),
     ])
-    setInfo(i); setBackups(b); setResetPreview(p)
+    setInfo(i); setBackups(b); setResetPreview(p); hydrateCycle(c)
   }
 
   useEffect(() => { load() }, [])
+
+  // Live refresh when a cycle run/config change lands (this or another window)
+  useEffect(() => {
+    const off1 = window.api.cycle?.onChanged?.(() => { setCycleDirty(false); load() })
+    const off2 = window.api.cycle?.onDue?.(() => load())
+    return () => { if (typeof off1 === 'function') off1(); if (typeof off2 === 'function') off2() }
+  }, [])
 
   useEffect(() => {
     window.api.onDatabaseRestored?.(() => {
@@ -99,6 +130,38 @@ export function Backup() {
     next.has(key) ? next.delete(key) : next.add(key)
     return next
   })
+
+  const toggleCycScope = (key) => { setCycleDirty(true); setCycSel(prev => {
+    const next = new Set(prev)
+    next.has(key) ? next.delete(key) : next.add(key)
+    return next
+  }) }
+
+  // One PIN modal serves both cycle actions — 'save' pushes the config,
+  // 'run' executes backup+wipe immediately.
+  const submitCyclePin = async () => {
+    if (!/^\d{4}$/.test(cyclePin)) { setCycleErr('Enter your 4-digit owner PIN'); return }
+    setCycleBusy(true); setCycleErr('')
+    try {
+      const r = cycleModal === 'run'
+        ? await window.api.cycle.run({ pin: cyclePin })
+        : await window.api.cycle.setConfig({
+            pin: cyclePin,
+            enabled: cycEnabled,
+            periodDays: Number(cycPeriod),
+            scopes: [...cycSel],
+            restartNumbering: cycRestart,
+          })
+      setCyclePin('')
+      if (!r?.success) { setCycleErr(r?.error || 'Failed'); return }
+      if (cycleModal === 'run') {
+        toast.success(`Cycle reset done — ${r.total ?? 0} rows cleared. Backup saved.`)
+      } else {
+        toast.success(r.enabled ? `Cycle on — next reset ${r.nextDueAt ? format(parseISO(r.nextDueAt), 'd MMM yyyy') : 'scheduled'}` : 'Cycle turned off')
+      }
+      setCycleModal(null); setCycleDirty(false); load()
+    } catch (e) { setCycleErr(e.message) } finally { setCycleBusy(false) }
+  }
 
   const selectedCount = [...resetSel].reduce((n, k) => n + (resetPreview?.scopes?.[k]?.count || 0), 0)
 
@@ -209,6 +272,93 @@ export function Backup() {
           )}
         </div>
 
+        {/* Data Cycle — the client's recurring keep/wipe schedule. Every
+            N days: backup runs automatically, then the checked groups are
+            cleared. The run itself still needs the owner PIN — the
+            scheduler only flags that a cycle is due. */}
+        <div className={`bg-white border-2 rounded-xl shadow-sm overflow-hidden ${cycle?.due ? 'border-amber-300' : 'border-gray-200'}`}>
+          <div className="px-5 py-4 border-b border-gray-100 flex items-start gap-3">
+            <div className="w-9 h-9 bg-indigo-50 rounded-xl flex items-center justify-center flex-shrink-0">
+              <Repeat className="w-4.5 h-4.5 text-indigo-600" />
+            </div>
+            <div className="flex-1">
+              <h3 className="text-sm font-bold text-gray-900">Data Cycle</h3>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Every N days the app backs up the full database, then clears the checked groups — the app shows only the current period. Unchecked groups are kept. Stock, purchases, menu and excise records are never cleared.
+              </p>
+            </div>
+            {cycle?.enabled && (
+              <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-1 rounded-full ${cycle.due ? 'bg-amber-100 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                {cycle.due ? 'Cycle due' : 'Scheduled'}
+              </span>
+            )}
+          </div>
+
+          <div className="p-5 space-y-4">
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={cycEnabled} onChange={e => { setCycleDirty(true); setCycEnabled(e.target.checked) }} className="w-4 h-4 accent-indigo-600" />
+                <span className="text-sm font-semibold text-gray-900">Run data cycle</span>
+              </label>
+              <label className="flex items-center gap-2 text-sm text-gray-700">
+                every
+                <select value={cycPeriod} onChange={e => { setCycleDirty(true); setCycPeriod(e.target.value) }}
+                  className="border border-gray-300 rounded-lg px-2 py-1 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-300">
+                  <option value="7">7 days</option>
+                  <option value="15">15 days</option>
+                  <option value="30">30 days</option>
+                  <option value="45">45 days</option>
+                </select>
+              </label>
+              <label className={`flex items-center gap-2 cursor-pointer text-sm ${cycSel.has('bills') ? 'text-gray-700' : 'text-gray-400'}`}>
+                <input type="checkbox" checked={cycRestart} onChange={e => { setCycleDirty(true); setCycRestart(e.target.checked) }}
+                  disabled={!cycSel.has('bills')} className="w-4 h-4 accent-indigo-600" />
+                Restart bill numbering each cycle
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              {RESET_SCOPES.map(s => {
+                const info = resetPreview?.scopes?.[s.key]
+                const active = cycSel.has(s.key)
+                return (
+                  <label key={s.key}
+                    className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${active ? 'border-indigo-400 bg-indigo-50' : 'border-gray-200 hover:border-indigo-200'}`}>
+                    <input type="checkbox" checked={active} onChange={() => toggleCycScope(s.key)}
+                      className="w-4 h-4 mt-0.5 accent-indigo-600" />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-gray-900">{s.label}</span>
+                        <span className={`text-[11px] font-extrabold ${info?.count ? 'text-indigo-600' : 'text-gray-400'}`}>{info?.count ?? 0}</span>
+                      </div>
+                      <div className="text-[11px] text-gray-500 mt-0.5">{s.desc}</div>
+                    </div>
+                  </label>
+                )
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
+              <div className="text-xs text-gray-500 space-y-0.5">
+                {cycle?.lastResetAt && <div>Last reset: <b className="text-gray-700">{format(parseISO(cycle.lastResetAt), 'd MMM yyyy, h:mm a')}</b></div>}
+                {cycle?.enabled && cycle?.nextDueAt && <div>Next reset: <b className="text-gray-700">{format(parseISO(cycle.nextDueAt), 'd MMM yyyy')}</b></div>}
+                {!cycle?.enabled && <div>Cycle is off — nothing will be cleared automatically.</div>}
+              </div>
+              <div className="flex gap-2">
+                <Button variant="secondary" size="sm" disabled={!cycleDirty}
+                  onClick={() => { setCyclePin(''); setCycleErr(''); setCycleModal('save') }}>
+                  Save cycle settings
+                </Button>
+                <Button variant="danger" size="sm" icon={Eraser}
+                  disabled={!cycle?.enabled || (cycle?.scopes || []).length === 0}
+                  onClick={() => { setCyclePin(''); setCycleErr(''); setCycleModal('run') }}>
+                  Run cycle now
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+
         {/* Reset Center — selective wipe of billing/operational data.
             Stock, purchases, suppliers, menu, recipes, excise movements and
             settings are NEVER offered: deleting them would corrupt the
@@ -309,6 +459,43 @@ export function Backup() {
             />
           </div>
           {resetErr && <div className="text-xs text-red-600 text-center">{resetErr}</div>}
+        </div>
+      </Modal>
+
+      {/* Cycle PIN modal — same gate as the manual reset; 'save' writes the
+          schedule config, 'run' executes backup+wipe right now. */}
+      <Modal
+        isOpen={!!cycleModal}
+        onClose={() => { setCycleModal(null); setCyclePin('') }}
+        title={cycleModal === 'run' ? 'Run data cycle now' : 'Confirm cycle settings'}
+        size="sm"
+        onEnter={submitCyclePin}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => { setCycleModal(null); setCyclePin('') }}>{t('common.cancel')}</Button>
+            <Button variant="danger" onClick={submitCyclePin} loading={cycleBusy}>
+              {cycleModal === 'run' ? 'Back up & clear now' : 'Save settings'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 py-2">
+          <div className={`border rounded-lg px-3 py-2 text-xs ${cycleModal === 'run' ? 'bg-red-50 border-red-200 text-red-800' : 'bg-indigo-50 border-indigo-200 text-indigo-800'}`}>
+            {cycleModal === 'run'
+              ? `This backs up the database, then permanently clears: ${[...cycSel].map(k => RESET_SCOPES.find(s => s.key === k)?.label).join(', ') || 'nothing selected'}. Cannot be undone except by restoring the backup.`
+              : `Saves the ${cycPeriod}-day cycle${cycEnabled ? ' and turns it ON' : ' (off)'}. Checked groups clear every cycle; unchecked are kept.`}
+          </div>
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1.5">Owner PIN</label>
+            <input
+              type="password" inputMode="numeric" maxLength={4} autoFocus
+              value={cyclePin}
+              onChange={e => { setCyclePin(e.target.value.replace(/\D/g, '').slice(0, 4)); setCycleErr('') }}
+              className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-center text-lg tracking-[0.5em] font-mono focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              placeholder="••••"
+            />
+          </div>
+          {cycleErr && <div className="text-xs text-red-600 text-center">{cycleErr}</div>}
         </div>
       </Modal>
 

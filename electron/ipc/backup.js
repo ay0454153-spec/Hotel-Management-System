@@ -2,8 +2,27 @@
 const { ipcMain, dialog, app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { getDbFilePath, reloadDb, isValidSQLiteDatabase, rotateBackups, createBackupMetadata, flushDbNow } = require('../../database/db');
+const { getDbFilePath, getDb, getActiveClientKey, reloadDb, isValidSQLiteDatabase, rotateBackups, createBackupMetadata, flushDbNow } = require('../../database/db');
 const { deniedFor } = require('../utils/guard');
+
+// Read identity markers from an arbitrary .db file (restore-time check).
+// client_key is our explicit binding; restaurant_name is the legacy fallback.
+async function readDbMeta(filePath) {
+  const initSqlJs = require('sql.js');
+  const SQL = await initSqlJs();
+  try {
+    const db = new SQL.Database(fs.readFileSync(filePath));
+    const get = (key) => {
+      try {
+        const r = db.exec('SELECT value FROM settings WHERE key=?', [key]);
+        return r.length && r[0].values.length ? String(r[0].values[0][0] || '') : null;
+      } catch (_) { return null; }
+    };
+    const meta = { client_key: get('client_key'), restaurant_name: get('restaurant_name') };
+    db.close();
+    return meta;
+  } catch (_) { return null; }
+}
 
 function registerBackupHandlers() {
   ipcMain.handle('backup:getInfo', () => {
@@ -128,6 +147,37 @@ function registerBackupHandlers() {
         return { success: false, error: 'Backup file is corrupted or invalid' };
       }
 
+      // Client-binding check — restoring another client's DB swaps identity,
+      // activation and bill continuity silently. Stamp this DB's key so future
+      // restores can compare, then check the incoming file.
+      const activeKey = (() => { try { return getActiveClientKey(); } catch (_) { return null; } })();
+      let bindingWarning = null;
+      try {
+        const live = getDb();
+        if (live && activeKey) {
+          live.run("INSERT OR IGNORE INTO settings (key, value) VALUES ('client_key', ?)", [activeKey]);
+        }
+      } catch (_) { /* non-fatal */ }
+      try {
+        const src = await readDbMeta(srcPath);
+        if (src) {
+          if (src.client_key && activeKey && src.client_key !== activeKey) {
+            bindingWarning = `This backup belongs to a DIFFERENT client ("${src.client_key}") — its identity, activation and bill history will replace yours.`;
+          } else if (!src.client_key && src.restaurant_name) {
+            // Legacy DBs have no client_key — fall back to business-name compare.
+            const cur = (() => {
+              try {
+                const r = getDb().exec("SELECT value FROM settings WHERE key='restaurant_name'");
+                return r.length && r[0].values.length ? String(r[0].values[0][0] || '') : null;
+              } catch (_) { return null; }
+            })();
+            if (cur && src.restaurant_name !== cur) {
+              bindingWarning = `This backup is for "${src.restaurant_name}" — different from this installation ("${cur}"). Verify you picked the right file.`;
+            }
+          }
+        }
+      } catch (_) { /* binding check is best-effort — never block a valid restore */ }
+
       // Get backup metadata for confirmation
       const backupStats = fs.statSync(srcPath);
       const backupSize = (backupStats.size / 1024 / 1024).toFixed(2); // MB
@@ -138,7 +188,7 @@ function registerBackupHandlers() {
         type: 'warning',
         title: 'Confirm Restore',
         message: 'Restore Database Backup',
-        detail: `Backup Date: ${backupDate}\nBackup Size: ${backupSize} MB\n\nThis will replace ALL current data with the selected backup.\n\nAre you sure you want to continue?`,
+        detail: `Backup Date: ${backupDate}\nBackup Size: ${backupSize} MB${bindingWarning ? '\n\n⚠ ' + bindingWarning : ''}\n\nThis will replace ALL current data with the selected backup.\n\nAre you sure you want to continue?`,
         buttons: ['Cancel', 'Restore'],
         defaultId: 0,
         cancelId: 0

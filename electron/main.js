@@ -97,6 +97,10 @@ const { registerDocsHandlers } = require('./ipc/docs');
 const { registerMaintenanceHandlers } = require('./ipc/maintenance');
 const { registerLedgerHandlers } = require('./ipc/ledger');
 const { registerTransferHandlers } = require('./ipc/transfers');
+const { registerCloudHandlers } = require('./ipc/cloud');
+const { registerCycleHandlers, startCycleScheduler } = require('./ipc/cycle');
+const { registerReconHandlers } = require('./ipc/reconciliation');
+const cloudAgent = require('./cloud/agent');
 
 const isDev = !app.isPackaged;
 
@@ -584,7 +588,19 @@ app.whenReady().then(async () => {
   }
 
   registerAllHandlers();
+  registerCloudHandlers();
+  registerCycleHandlers();
+  registerReconHandlers();
   registerOpenExternal();
+
+  // Data cycle due-check — host only, hourly. Flags a due cycle to the UI;
+  // the reset itself still requires the owner PIN (never silent).
+  startCycleScheduler();
+
+  // Cloud agent — outbound-only channel to the portal backend. Additive:
+  // never in the billing path; idles when disabled/unpaired. Fire-and-
+  // forget so boot is never blocked by network state.
+  cloudAgent.start().catch((e) => log('APP: cloud agent start failed: ' + e.message));
 
   // HOST also serves LAN clients — every registered channel above is
   // reachable via /api/invoke subject to lan/policy.js.

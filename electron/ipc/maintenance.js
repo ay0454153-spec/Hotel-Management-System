@@ -61,6 +61,38 @@ function one(db, sql, params = []) {
   return r;
 }
 
+// Delete the picked scopes inside one transaction — shared by the manual
+// Reset Center (admin:resetData) and the scheduled data cycle (cycle:run).
+// `picked` must already be whitelisted against SCOPE_ORDER.
+function executeReset(db, picked, restartNumbering) {
+  const deleted = {};
+  db.exec('BEGIN');
+  try {
+    for (const key of picked) {
+      if (key === 'staff') {
+        db.exec("DELETE FROM users WHERE role <> 'owner'");
+        deleted.users = one(db, 'SELECT changes() c')?.c ?? 0;
+        continue;
+      }
+      for (const t of SCOPES[key]) {
+        if (!tableExists(db, t)) continue;
+        db.exec(`DELETE FROM ${t}`);
+        deleted[t] = one(db, 'SELECT changes() c')?.c ?? 0;
+      }
+    }
+    if (restartNumbering && picked.includes('bills')) {
+      if (tableExists(db, 'bill_sequences')) db.exec('DELETE FROM bill_sequences');
+      db.exec("DELETE FROM sqlite_sequence WHERE name IN ('bills','orders')");
+      deleted.bill_sequences = one(db, 'SELECT changes() c')?.c ?? 0;
+    }
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  return deleted;
+}
+
 function registerMaintenanceHandlers() {
   // DB health snapshot for the Settings chip — file size + last flush time.
   // Read-only diagnostics; not LAN-reachable (lan:false in operations.js).
@@ -126,31 +158,7 @@ function registerMaintenanceHandlers() {
       const backupPath = path.join(backupDir, `samindra-pre-reset-${ts}.db`);
       fs.copyFileSync(dbPath, backupPath);
 
-      const deleted = {};
-      db.exec('BEGIN');
-      try {
-        for (const key of picked) {
-          if (key === 'staff') {
-            db.exec("DELETE FROM users WHERE role <> 'owner'");
-            deleted.users = one(db, 'SELECT changes() c')?.c ?? 0;
-            continue;
-          }
-          for (const t of SCOPES[key]) {
-            if (!tableExists(db, t)) continue;
-            db.exec(`DELETE FROM ${t}`);
-            deleted[t] = one(db, 'SELECT changes() c')?.c ?? 0;
-          }
-        }
-        if (restartNumbering && picked.includes('bills')) {
-          if (tableExists(db, 'bill_sequences')) db.exec('DELETE FROM bill_sequences');
-          db.exec("DELETE FROM sqlite_sequence WHERE name IN ('bills','orders')");
-          deleted.bill_sequences = one(db, 'SELECT changes() c')?.c ?? 0;
-        }
-        db.exec('COMMIT');
-      } catch (e) {
-        db.exec('ROLLBACK');
-        throw e;
-      }
+      const deleted = executeReset(db, picked, restartNumbering);
       saveDb();
       return { success: true, deleted, backup: backupPath };
     } catch (e) {
@@ -159,4 +167,4 @@ function registerMaintenanceHandlers() {
   });
 }
 
-module.exports = { registerMaintenanceHandlers };
+module.exports = { registerMaintenanceHandlers, executeReset, SCOPES, SCOPE_ORDER, tableExists };

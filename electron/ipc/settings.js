@@ -3,6 +3,7 @@ const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin } = require('../utils/pinGuard');
 const { actorHasRole } = require('../utils/guard');
+const { emitChanged } = require('../utils/events');
 
 // Keys the generic setters must never write — they are gated by their own
 // privileged channels (e.g. settings:setNonTpHidden verifies an owner PIN).
@@ -11,12 +12,21 @@ const { actorHasRole } = require('../utils/guard');
 const PROTECTED_KEYS = new Set([
   'hide_non_tp', 'ledger_alt_visible', 'ledger_alt_prefix',
   'setup_complete', 'activation_key', 'install_date', 'last_seen_date',
+  // Cloud agent identity — only the cloud:pair/unpair channels may write.
+  'cloud_installation_token', 'cloud_installation_id', 'cloud_paired_at',
+  // Data-cycle config — written only via cycle:setConfig (owner PIN gate).
+  'cycle_enabled', 'cycle_period_days', 'cycle_scopes',
+  'cycle_restart_numbering', 'cycle_last_reset_at',
 ]);
 
 // Sensitive reads — never returned to the renderer via settings:get/getAll.
 // Activation state is server-internal (license.js); install/last_seen dates
-// feed trial logic and are not UI data.
-const SENSITIVE_KEYS = new Set(['activation_key', 'install_date', 'last_seen_date']);
+// feed trial logic and are not UI data. The cloud installation token is the
+// agent's credential — exposing it to the renderer would leak it to the LAN.
+const SENSITIVE_KEYS = new Set([
+  'activation_key', 'install_date', 'last_seen_date',
+  'cloud_installation_token',
+]);
 
 // Owner-only write scope — payment identity + business identity. A cashier
 // can persist UI layout keys (floor_order, table_order) but never re-point
@@ -27,6 +37,12 @@ const OWNER_WRITE_KEYS = new Set([
   'upi_id', 'upi_payee_name', 'upi_id_2', 'upi_payee_name_2',
   'restaurant_name', 'restaurant_address', 'restaurant_phone',
   'restaurant_email', 'restaurant_gstin',
+  // Cloud agent endpoint + on/off — repointing cloud_url would send
+  // whitelisted business data to an attacker host; owner-only.
+  'cloud_url', 'cloud_enabled',
+  // Billing policy — whether sealed-bottle lines charge their 'mrp' tier
+  // instead of the menu price. Owner sign-in required; no PIN needed.
+  'price_display_mode',
 ]);
 const OWNER_WRITE_PREFIXES = ['excise_'];
 function isOwnerWriteKey(key) {
@@ -217,6 +233,10 @@ function registerSettingsHandlers() {
       w.run([next]);
       w.free();
       saveDb();
+      // Private-register tables appeared/disappeared — phones, LAN clients
+      // and other windows must refresh now, not on their poll.
+      emitChanged('ledger-changed');
+      emitChanged('tables-changed');
       return { success: true, visible: next === 'true' };
     } catch (e) { return { success: false, error: e.message }; }
   });

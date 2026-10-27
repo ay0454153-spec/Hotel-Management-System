@@ -194,6 +194,12 @@ export function MenuItems() {
     return () => window.removeEventListener('menu-changed', onMenuChanged)
   }, [load])
 
+  // Host main-process ping + LAN SSE variant of the same event.
+  useEffect(() => {
+    const off = window.api.menu?.onChanged?.(load)
+    return () => { if (typeof off === 'function') off() }
+  }, [load])
+
   // Stock lists for the link dropdown — split exactly like the Bar Stock
   // and Kitchen Stock screens split inventory.
   const barInv = inventoryItems.filter(i => i.is_liquor)

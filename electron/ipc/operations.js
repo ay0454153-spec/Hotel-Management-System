@@ -302,6 +302,11 @@ const OPS = {
   'db:health':             { lan: false, electronCoupled: true },           // Settings health chip — size + flush ms
   'admin:resetPreview':    { lan: false, roles: OM },
   'admin:resetData':       { lan: false, roles: OWNER },                      // PIN check inside too
+  // Periodic data cycle — status is open (dashboard banner needs it for any
+  // signed-in user); config + run are owner-only and PIN-gated inside.
+  'cycle:status':          { lan: false },
+  'cycle:setConfig':       { lan: false, roles: OWNER },                      // PIN inside
+  'cycle:run':             { lan: false, roles: OWNER, electronCoupled: true }, // PIN inside, touches files
 
   // --- license / registry / misc (host-local) ---
   'license:getStatus':     { lan: false },

@@ -51,6 +51,7 @@ function buildTicketHTML({ station, ticketLabel, tableLabel, items, createdAt, p
   .x { width: 4mm; text-align: center; }
   .name { font-size: 13px; word-break: break-word; }
   .peg { font-size: 11px; font-weight: bold; }
+  .note { font-size: 12px; font-weight: bold; margin-top: 0.5mm; }
 </style></head><body>
   <div class="station">${title}</div>
   <div class="ticket">${esc(ticketLabel || '')}</div>

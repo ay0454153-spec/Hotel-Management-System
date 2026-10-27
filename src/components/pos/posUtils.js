@@ -3,6 +3,38 @@
 
 export function fmtPrice(n, sym = '₹') { return `${sym}${Number(n || 0).toFixed(2)}` }
 
+// Billing policy: settings.price_display_mode='mrp' charges the item's 'mrp'
+// tier (sealed bottles linked to a SKU) instead of the menu price. Pegs and
+// items without an mrp tier fall back to menu price — a pour has no bottle
+// MRP. rateFlags already counts the mrp tier as on-list, so no override flag.
+// `tiers` = { menu_item_id: { mrp: n, ... } } from menu:getAllTiers().
+// `areaTier` = per-area tier key ('ac','hut','counter','restaurant','parcel')
+// resolved from the order context by tierForContext — Sarovar charges AC/Hut
+// premiums on the same items. Empty string tiers mean "charge base rate".
+export const chargePrice = (item, tiers, mrpMode, areaTier) => {
+  if (mrpMode) {
+    const mrp = Number(tiers?.[item.id]?.mrp)
+    if (mrp > 0) return mrp
+  }
+  if (areaTier) {
+    const p = Number(tiers?.[item.id]?.[areaTier])
+    if (p > 0) return p
+  }
+  return Number(item.price)
+}
+
+// Order context → price tier key. Table floors map through
+// settings.area_price_map (JSON {floorName: tier}); takeaway/delivery always
+// use the 'parcel' tier. Unmapped floors return '' → base menu price.
+export const tierForContext = (floorName, quickType, settings) => {
+  if (quickType === 'takeaway' || quickType === 'delivery') return 'parcel'
+  if (!floorName) return ''
+  try {
+    const map = JSON.parse(settings?.area_price_map || '{}')
+    return map[floorName] || ''
+  } catch (_) { return '' }
+}
+
 export const LIQUOR_FAMILY_ORDER = ['Whisky', 'Rum', 'Beer', 'Vodka', 'Wine', 'Brandy', 'Gin', 'Other']
 
 // `board` = Price Board palette. ladder[i] = chip skin for the i-th peg

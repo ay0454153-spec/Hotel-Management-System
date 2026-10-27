@@ -59,6 +59,13 @@ export function Settings() {
   const [lanInfo, setLanInfo] = useState(null)
   const [lanDevices, setLanDevices] = useState(null)
   const [dbHealth, setDbHealth] = useState(null)
+  // Cloud portal agent — pairing code input + live status from the agent.
+  const [cloud, setCloud] = useState(null)
+  const [pairCode, setPairCode] = useState('')
+  const [pairBusy, setPairBusy] = useState(false)
+  const loadCloud = () => {
+    window.api.cloud?.status?.().then(r => { if (r) setCloud(r) }).catch(() => {})
+  }
   const loadLanDevices = () => {
     window.api.lan?.listDevices?.().then(r => { if (r && r.success) setLanDevices(r.devices || []) }).catch(() => {})
   }
@@ -67,7 +74,79 @@ export function Settings() {
     if (window.api?.lan?.isClient) return
     window.api.lan?.hostInfo?.().then(r => { if (r && r.success) setLanInfo(r) }).catch(() => {})
     loadLanDevices()
+    loadCloud()
+    loadRecon()
+    const off = window.api.cloud?.onStatus?.(() => { loadCloud(); loadRecon() })
+    return () => { try { off && off() } catch (_) {} }
   }, [])
+
+  const cloudPair = async () => {
+    const code = pairCode.trim()
+    if (!code) return
+    setPairBusy(true)
+    const r = await window.api.cloud?.pair?.(code).catch(() => null)
+    setPairBusy(false)
+    if (!r || !r.success) { toast.error((r && r.error) || 'Pairing failed'); return }
+    setPairCode('')
+    toast.success('Connected to HotelBarDost portal')
+    loadCloud()
+  }
+
+  const cloudUnpair = async () => {
+    const r = await window.api.cloud?.unpair?.().catch(() => null)
+    if (!r || !r.success) { toast.error((r && r.error) || 'Failed'); return }
+    toast.success('Portal connection removed')
+    loadCloud()
+  }
+
+  const cloudToggle = async (on) => {
+    const r = await window.api.cloud?.setEnabled?.(on).catch(() => null)
+    if (!r || r.success === false) { toast.error((r && r.error) || 'Failed'); return }
+    loadCloud()
+  }
+
+  // 15-day reconciliation — owner-PIN gated apply/rollback; the verified-
+  // archive gate is enforced server-side, the UI only reflects it.
+  const [recon, setRecon] = useState(null)
+  const [reconPreview, setReconPreview] = useState(null)
+  const [reconPin, setReconPin] = useState('')
+  const [reconBusy, setReconBusy] = useState(false)
+  const loadRecon = () => {
+    window.api.recon?.status?.().then(r => { if (r && !r.error) setRecon(r) }).catch(() => {})
+    window.api.recon?.preview?.().then(r => { if (r && !r.error) setReconPreview(r) }).catch(() => {})
+  }
+  const reconToggle = async (on) => {
+    const r = await window.api.settings?.setMany?.({ recon_enabled: on ? 'true' : 'false' }).catch(() => null)
+    if (!r || r.success === false) { toast.error((r && r.error) || 'Failed'); return }
+    await loadSettings()
+    loadRecon()
+  }
+  const runReconApply = async () => {
+    if (!/^\d{4}$/.test(reconPin)) { toast.error('Enter your 4-digit owner PIN'); return }
+    setReconBusy(true)
+    const r = await window.api.recon?.apply?.(reconPin, null).catch(() => null)
+    setReconBusy(false); setReconPin('')
+    if (!r || !r.success) {
+      const why = r?.error === 'no_verified_archive' ? 'No verified cloud archive yet — a backup must reach VERIFIED first'
+        : r?.error === 'invalid_pin' ? 'Wrong owner PIN'
+        : r?.error === 'pin_locked' ? `Too many attempts — retry in ${r.retry_after_s}s`
+        : (r && r.error) || 'Reconciliation failed'
+      toast.error(why); loadRecon(); return
+    }
+    toast.success(`Reconciled — ${r.changes_applied} price rows updated (run #${r.run_id})`)
+    loadRecon()
+  }
+  const runReconRollback = async () => {
+    const runId = recon?.last_run?.run_id
+    if (!runId) return
+    if (!/^\d{4}$/.test(reconPin)) { toast.error('Enter your 4-digit owner PIN'); return }
+    setReconBusy(true)
+    const r = await window.api.recon?.rollback?.(reconPin, runId).catch(() => null)
+    setReconBusy(false); setReconPin('')
+    if (!r || !r.success) { toast.error((r && r.error) || 'Rollback failed'); loadRecon(); return }
+    toast.success(`Rolled back — ${r.restored} prices restored`)
+    loadRecon()
+  }
 
   const toggleDevice = async (d) => {
     const fn = d.revoked ? 'unrevokeDevice' : 'revokeDevice'
@@ -290,7 +369,15 @@ export function Settings() {
             {settings.service_charge_enabled==='true' && <Input label={t('settings.serviceChargePercent')} type="number" min="0" max="100" value={settings.service_charge_percent||'10'} onChange={e=>setSetting('service_charge_percent',e.target.value)} />}
             <Input label="License Number" placeholder="e.g., L-12345" value={settings.license_number||''} onChange={e=>setSetting('license_number',e.target.value)} />
           </div>
-          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['bill_prefix','bill_starting_number','service_charge_enabled','service_charge_percent','license_number'])}>{t('common.save')}</Button>
+          {/* MRP billing — sealed liquor bottles charge their MRP tier
+              instead of the menu price. Pegs/food keep menu price. Owner
+              sign-in required server-side (owner-write key). */}
+          <label className="mt-3 flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" checked={settings.price_display_mode==='mrp'} onChange={e=>setSetting('price_display_mode', e.target.checked ? 'mrp' : 'menu')} className="w-4 h-4 accent-amber-500" />
+            <span className="text-sm font-medium text-gray-900">Bill sealed bottles at MRP</span>
+          </label>
+          <p className="text-xs text-gray-500 pl-6 -mt-1 mb-1">When on, bottle lines on the POS charge the item's MRP — not the sale price. Pegs and food are unaffected.</p>
+          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['bill_prefix','bill_starting_number','service_charge_enabled','service_charge_percent','license_number','price_display_mode'])}>{t('common.save')}</Button>
         </Section>
 
         {/* UPI / eBill Settings */}
@@ -655,6 +742,195 @@ export function Settings() {
               </div>
             </div>
           )}
+        </Section>
+
+        {/* Cloud portal — owner pairs this PC once; the agent dials out
+            and serves read/diagnostic jobs to the HotelBarDost portal. */}
+        <Section title="HotelBarDost Portal (Cloud)">
+          <div className="flex items-start gap-4">
+            <div className="w-10 h-10 bg-sky-100 rounded-xl flex items-center justify-center flex-shrink-0">
+              <Smartphone className="w-5 h-5 text-sky-600" />
+            </div>
+            <div className="flex-1">
+              <div className="flex items-center gap-2 mb-1">
+                <p className="text-sm font-semibold text-gray-900">Online monitoring &amp; reports</p>
+                {cloud && (
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    cloud.status === 'online' ? 'bg-emerald-100 text-emerald-700' :
+                    cloud.status === 'unpaired' ? 'bg-gray-100 text-gray-500' :
+                    cloud.status === 'disabled' ? 'bg-gray-100 text-gray-500' :
+                    'bg-amber-100 text-amber-700'
+                  }`}>
+                    {cloud.status === 'online' ? 'CONNECTED' : (cloud.status || 'off').toUpperCase()}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-gray-500 mb-3">
+                Link this PC to your HotelBarDost portal account to see sales, reports and
+                live status from anywhere. This computer dials out — nothing needs to be
+                opened on your network. Billing keeps working even when offline.
+              </p>
+
+              {!window.api?.lan?.isClient ? (
+                !cloud?.paired ? (
+                  <div className="flex items-center gap-2 max-w-md">
+                    <input
+                      className="flex-1 px-3 py-2 text-sm bg-gray-50 border border-gray-200 rounded-lg focus:border-sky-500 outline-none font-mono tracking-widest"
+                      placeholder="PAIRING CODE (e.g. HBD-XXXXXX)"
+                      value={pairCode}
+                      onChange={e => setPairCode(e.target.value.toUpperCase())}
+                    />
+                    <Button size="sm" loading={pairBusy} onClick={cloudPair}>Link PC</Button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <span className="text-xs font-mono text-gray-600">ID: {cloud.installationId || '—'}</span>
+                    <Button
+                      variant={cloud.enabled ? 'secondary' : 'primary'}
+                      size="sm"
+                      onClick={() => cloudToggle(!cloud.enabled)}
+                    >
+                      {cloud.enabled ? 'Pause connection' : 'Resume connection'}
+                    </Button>
+                    <Button variant="danger" size="sm" onClick={cloudUnpair}>Unlink</Button>
+                  </div>
+                )
+              ) : (
+                <p className="text-xs text-amber-600 font-medium">Portal linking is managed on the host PC.</p>
+              )}
+
+              {cloud?.uploads?.available && (
+                <div className="mt-3 pt-3 border-t border-gray-100">
+                  <p className="text-xs font-semibold text-gray-700 mb-2">Backup uploads</p>
+                  <div className="flex flex-wrap gap-2">
+                    {(cloud.uploads.pending + cloud.uploads.uploading) > 0 && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-700">
+                        {cloud.uploads.pending + cloud.uploads.uploading} uploading
+                      </span>
+                    )}
+                    {cloud.uploads.acked > 0 && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">{cloud.uploads.acked} acked</span>
+                    )}
+                    {(cloud.uploads.verified + cloud.uploads.restore_validated) > 0 && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+                        {cloud.uploads.verified + cloud.uploads.restore_validated} verified
+                      </span>
+                    )}
+                    {(cloud.uploads.failed + cloud.uploads.orphaned + cloud.uploads.corrupt) > 0 && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700">
+                        {cloud.uploads.failed + cloud.uploads.orphaned + cloud.uploads.corrupt} failed
+                      </span>
+                    )}
+                    {!(cloud.uploads.pending || cloud.uploads.uploading || cloud.uploads.acked || cloud.uploads.verified || cloud.uploads.restore_validated || cloud.uploads.failed || cloud.uploads.orphaned || cloud.uploads.corrupt) && (
+                      <span className="text-xs text-gray-400">No backups uploaded yet</span>
+                    )}
+                  </div>
+                  {cloud.uploads.last_verified_at && (
+                    <p className="text-xs text-emerald-600 mt-1.5">
+                      Last verified archive: {new Date(cloud.uploads.last_verified_at).toLocaleString()}
+                    </p>
+                  )}
+                  {cloud.uploads.last_error && (
+                    <p className="text-xs text-red-600 mt-1">Last upload error: {cloud.uploads.last_error_category || ''} {cloud.uploads.last_error}</p>
+                  )}
+                </div>
+              )}
+
+              {cloud?.lastError && (
+                <p className="text-xs text-amber-600 mt-2">{cloud.lastError}</p>
+              )}
+            </div>
+          </div>
+        </Section>
+
+        {/* 15-day reconciliation — period boundary + MRP+₹10 price reset.
+            Apply is PIN-gated and only unlocks after a cloud archive reaches
+            VERIFIED; rollback restores only price rows, never financial data. */}
+        <Section title="15-Day Reconciliation">
+          <div className="flex items-start gap-4">
+            <div className="w-10 h-10 bg-violet-100 rounded-xl flex items-center justify-center flex-shrink-0">
+              <Database className="w-5 h-5 text-violet-600" />
+            </div>
+            <div className="flex-1">
+              <div className="flex items-center gap-2 mb-1">
+                <p className="text-sm font-semibold text-gray-900">Period close &amp; price reset</p>
+                {recon && (
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    recon.enabled ? (recon.due ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700') : 'bg-gray-100 text-gray-500'
+                  }`}>
+                    {!recon.enabled ? 'OFF' : recon.due ? 'DUE' : 'OK'}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-gray-500 mb-3">
+                Every {recon?.period_days || 15} days, closes the reporting period and applies
+                MRP + ₹10 to sealed liquor prices. Nothing is deleted — bills, khata, stock,
+                purchases and history stay exactly as they are. A verified cloud backup is
+                required first, and every change can be rolled back.
+              </p>
+
+              {recon && !recon.enabled && (
+                <Button size="sm" onClick={() => reconToggle(true)}>Enable reconciliation</Button>
+              )}
+
+              {recon && recon.enabled && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                    <div className="bg-gray-50 rounded-lg p-2.5">
+                      <p className="text-[10px] text-gray-500 uppercase font-bold">Period started</p>
+                      <p className="text-xs font-semibold text-gray-800">{String(recon.current_period?.started_at || '—').slice(0, 10)}</p>
+                    </div>
+                    <div className="bg-gray-50 rounded-lg p-2.5">
+                      <p className="text-[10px] text-gray-500 uppercase font-bold">Due date</p>
+                      <p className="text-xs font-semibold text-gray-800">{recon.due_at || '—'}</p>
+                    </div>
+                    <div className="bg-gray-50 rounded-lg p-2.5">
+                      <p className="text-[10px] text-gray-500 uppercase font-bold">Cloud archive</p>
+                      <p className={`text-xs font-semibold ${recon.verified_archive ? 'text-emerald-700' : 'text-amber-600'}`}>
+                        {recon.verified_archive ? `verified ${String(recon.verified_archive.verified_at || '').slice(0, 10)}` : 'not verified yet'}
+                      </p>
+                    </div>
+                    <div className="bg-gray-50 rounded-lg p-2.5">
+                      <p className="text-[10px] text-gray-500 uppercase font-bold">Last run</p>
+                      <p className="text-xs font-semibold text-gray-800">
+                        {recon.last_run ? `#${recon.last_run.run_id} ${recon.last_run.state}` : 'never'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {reconPreview && (
+                    <p className="text-xs text-gray-600">
+                      Preview: <b>{reconPreview.eligible?.length || 0}</b> items will change to MRP+₹10
+                      {reconPreview.excluded?.length > 0 && ` · ${reconPreview.excluded.length} skipped (no/invalid MRP or peg)`}
+                    </p>
+                  )}
+
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <input
+                      type="password" inputMode="numeric" maxLength={4}
+                      className="w-28 px-3 py-2 text-sm text-center tracking-[0.3em] bg-gray-50 border border-gray-200 rounded-lg focus:border-violet-500 outline-none"
+                      placeholder="PIN"
+                      value={reconPin}
+                      onChange={e => setReconPin(e.target.value.replace(/\D/g, ''))}
+                    />
+                    <Button size="sm" loading={reconBusy} onClick={runReconApply}
+                      disabled={!recon.due || !recon.verified_archive || !!recon.active_run}>
+                      {recon.due ? 'Reconcile now' : 'Not due yet'}
+                    </Button>
+                    {recon.last_run?.state === 'completed' && (
+                      <Button size="sm" variant="secondary" loading={reconBusy} onClick={runReconRollback}>
+                        Undo last reset
+                      </Button>
+                    )}
+                    <Button size="sm" variant="secondary" onClick={() => reconToggle(false)}>Turn off</Button>
+                  </div>
+                  {!recon.verified_archive && (
+                    <p className="text-xs text-amber-600">Reconcile stays locked until a cloud backup is verified — this protects your data first.</p>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
         </Section>
         </>)}
         </div>

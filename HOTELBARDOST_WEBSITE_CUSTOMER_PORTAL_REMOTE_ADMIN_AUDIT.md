@@ -449,6 +449,73 @@ Phases 0–5 deliver the full stated customer requirement (login + own data + re
 
 ---
 
+## O. Pre-Flight Verification — POS agent vs. backend requirements (audited 2026-10-27)
+
+Phase 1 agent code exists on `sarovar` (`electron/cloud/*`, `electron/ipc/cloud.js`, `main.js` wiring, `preload.js` `api.cloud`, Settings Data-tab card). Before creating the Supabase project or touching the website repo, this section records what is verified, what must be fixed, and the exact contract the cloud backend must implement.
+
+### O.1 Verified OK (static re-verification)
+
+- **Every whitelisted channel in `cloud/jobs.js` is a real handler**: `db:health` (`ipc/maintenance.js`), `help:getDiagnostics`, `help:getAboutInfo`, `license:getStatus`, `lan:maintenanceStatus`, `reports:dashboard/endOfDay/salesByDate`, `shifts:getStats/getHistory/getCurrent`, `inventory:getAll`, `billing:getKhataSummary/getKhataBills/getByDateRange/getTodayStats`.
+- **`getMachineId` export exists** (`utils/machineId.js`).
+- **Token hygiene wired**: `cloud_installation_token` is in `SENSITIVE_KEYS` (unreadable via `settings:get/getAll`) and `PROTECTED_KEYS` (unwritable via generic setters). Verified in `ipc/settings.js`.
+- **Owner-gating on IPC**: `cloud:pair/unpair/setEnabled` check `actorHasRole('owner')`.
+- **LAN-client safety**: cloud handlers are only registered on the host path in `main.js`; Settings card shows "managed on the host PC" on clients.
+- **`ws` absent → poll fallback**: `wsAvailable()` lazy-checks `require.resolve('ws')`; agent uses HTTPS long-poll today. `fetch` in Electron 28 main (Node 18) is available — no new deps needed for Phase 1.
+- **Build**: `node --check` clean on all touched files; `vite build` clean.
+
+### O.2 REQUIRED FIXES before connecting any backend (found in verification)
+
+| # | Severity | Defect | Required fix |
+|---|---|---|---|
+| F1 | **P0 — must fix before the app next runs** | **Event-sink recursion.** `agent.start()` registers the `addSink` tap unconditionally on host boot (even unpaired/disabled). Every `emitChanged` anywhere in the app → sink → `sendNow` → `enqueue` → `setStatus` → `emitChanged('cloud:status')` → sink → … ~10k-frame synchronous burst (terminates on RangeError swallowed by the sink try/catch), plus renderer flood and buffer churn — on **every** event. | (a) skip `cloud:*` channels inside the sink; (b) `enqueue` must not call `setStatus` — track `buffered` without emitting; (c) optionally debounce `cloud:status` emissions. |
+| F2 | P1 | `cloud_url` / `cloud_enabled` are writable via generic `settings:set`/`setMany` by **any** role — a cashier could repoint `cloud_url` at an attacker host and the agent would stream whitelisted data + heartbeats to it. | Add both keys to `OWNER_WRITE_KEYS` (or `PROTECTED_KEYS` + dedicated channel). |
+| F3 | P1 | `agent.enable()` and `agent.unpair()` return `undefined` → IPC result `undefined` → Settings UI `!r` → shows **"Failed" toast on success**. | Return `{ success: true }` from both. |
+| F4 | P1 | `unpair()` calls `stop()` → removes the event sink → sets `started = true`; on re-pair the agent connects but the sink is never re-registered → **event forwarding silently dead after unpair→pair cycle**. | Re-register the sink in `pair()`/`connect()` (`if (!removeSink) ...`). |
+| F5 | P2 | `pair()` sets status `connecting` then returns `{success:false}` on failure without resetting → status chip stuck on CONNECTING. | On failure: `setStatus('unpaired' or 'offline', { lastError })`. |
+| F6 | P2 | `transport-poll.send()` posts `installation_id: null` (dead `installationId` fn left in `pollLoop`). Server can still resolve via token, but the field should be real. | Pass `installationIdProvider()` into the transport and send the real id; remove dead code. |
+| F7 | P2 | Duplicate `require('../utils/events')` lines in `agent.js` (`addSink` + `emitChanged`). | Merge into one require. |
+
+All fixes are small/additive; none are applied yet — this pass was audit-only per owner instruction.
+
+### O.3 Exact backend contract the cloud side must implement
+
+From the shipped agent code — the server must expose, under `{cloud_url}` (default `https://app.hotelbardost.com`):
+
+| Endpoint | Direction | Body / notes |
+|---|---|---|
+| `POST /agent/pair` | POS → cloud | `{ pairing_code, machine_id, hostname, app_version }` → `200 { installation_id, installation_token }` or non-2xx `{ error }`. Pairing code must be single-use, short-lived, bound to a portal account + business server-side. |
+| `GET /agent/poll?wait_ms=25000` | POS → cloud | `Authorization: Bearer <installation_token>`; server holds ~25 s, returns `{ jobs: [{ job_id, channel, args }] }` (empty ok). `401/403` → agent treats as auth revocation. |
+| `POST /agent/push` | POS → cloud | Bearer + `{ installation_id, messages: [...] }` where `kind ∈ hello | heartbeat | event | job_result`. Server resolves tenant from the **token**, never from `installation_id` in the body (same rule as `applyActorArgs` — caller-supplied identity is untrusted). |
+| `WS(S) /agent/ws` | POS → cloud | Optional fast path; same message envelope. Only selected when `ws` package is installed in the POS. |
+
+### O.4 Architecture correction recorded during verification
+
+- **Supabase Realtime speaks the Phoenix channel protocol — our agent does not.** The earlier "agent connects to a Realtime channel" plan does not apply to the shipped transport. Correct Phase-1 mapping: **Vercel API routes in the website repo** (`/agent/pair|poll|push`) backed by Supabase Postgres (jobs/queue tables) + service-role key in Vercel env only. Realtime/WebSocket upgrade is a later transport swap — the agent's transport abstraction already isolates it.
+- **Long-poll 25 s fits Vercel function limits** (Hobby min. 60 s execution window). Polling churn is billed CPU-seconds but trivial at single-digit installations.
+
+### O.5 Prerequisites before Supabase project + website-repo work
+
+Blockers/decisions, ordered:
+
+1. **Apply F1–F7** (agent-side, this repo — small).
+2. **Website repo is NOT on this machine** — `c:\Projects\Hotel bar dost\` contains only `hotelbardost-app` + empty `_hbd-baseline`. Owner confirms (2026-10-27) it is a **display-only site, completely unaware of any backend** — so the entire cloud side is greenfield. Its only open question: can the repo host `/agent/*` API routes? Vercel supports `api/` serverless functions even on static projects, so if the site already deploys to Vercel the answer is almost certainly yes — the alternative is a separate portal app.
+3. **Decide endpoint home**: Vercel API routes inside that repo at `app.hotelbardost.com/agent/*` (recommended — same deploy, free TLS, domain already on Vercel) vs Supabase Edge Functions (equal, but splits contract across two platforms).
+4. **Supabase project** (owner action): create project → enable Auth (email/password) → create §G tables + `pairing_codes` + `agent_jobs` + `agent_events` → service-role key → Vercel env vars only. Publishable key → portal client only. Nothing Supabase-specific ever ships inside the POS — it only ever sees `installation_token`.
+5. **Then** first end-to-end pairing against a dev deployment, Phase 2 onward per §L.
+
+### O.6 Backend now LIVE — direct Supabase wiring (done 2026-10-27, e2e verified)
+
+Owner created the Supabase project (`ysiqebkcgadadzdtgynz`). Instead of waiting for the website repo, the POS agent now talks **directly to PostgREST RPCs** — no Vercel/API layer needed for the agent channel.
+
+- **Migrations applied** (`supabase/migrations/`): `001` tables + RLS + `SECURITY DEFINER` RPCs (`agent_pair`/`agent_poll`/`agent_push`) + `_agent_resolve` token-hash resolver; `002` search_path fix (`pgcrypto` lives in `extensions`); `003` `agent_poll` statement_timeout override (anon role ~3s cap was killing the 4s wait loop → 500s).
+- **Auth model**: Bearer = public **anon key**; the real credential is `p_token` (plaintext `hbd_inst_*` sent once over TLS, stored sha256-hashed). `28000` → PostgREST 403 = revoked. RLS blocks all direct table reads for anon (verified).
+- **Agent-side**: `transport-supabase.js` (poll ≤4s cadence, same transport interface); `config.js` auto-detects `*.supabase.co` → `backend:'supabase'`; `DEFAULT_URL` now points at the project; anon key constant is public-by-design; `HBD_CLOUD_URL`/`HBD_CLOUD_API_KEY` env overrides for dev.
+- **Pairing**: `agent.pair()` calls `rpc/agent_pair` in supabase mode; codes are single-use/expiring in `pairing_codes` (dev code `HBD-DEVTEST` consumed by the e2e — mint fresh ones via service_role INSERT).
+- **E2E result** (`scripts/_cloud_e2e.js`): **12/12 PASS** — pair → token format → hello/heartbeat/event push → empty poll → service_role-seeded job delivered → `job_result` → job `done` with result → bad-token 403 on poll+push → RLS table-read block. Tooling: `_supa_apply.js` (runs migrations over direct pg via `supabase/.env.local`, gitignored), `_supa_reload.js` (PostgREST schema-cache NOTIFY — required after any DDL), `_supa_debug.js` (grant/signature inspector).
+- **Still open**: portal UI + Supabase Auth + business/portal_user tables (Phase 0 remainder) all in the website repo; Vercel `/agent/*` contract stays in §O.3 as the fallback shape if we ever move off PostgREST. `ws` transport remains an unused upgrade path.
+
+---
+
 ### Appendix — methodology notes
 
 - Scope: this repository only. The website source, any hosting dashboards, DNS, and any non-repo infrastructure were outside audit reach; all website claims are based on live fetches of the public site and are marked inferred.

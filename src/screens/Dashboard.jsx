@@ -39,6 +39,7 @@ export function Dashboard() {
   const [data, setData] = useState(null)
   const [waiting, setWaiting] = useState({ kitchen: 0, bar: 0 })
   const [loading, setLoading] = useState(true)
+  const [cycleDue, setCycleDue] = useState(false)
   const refreshInFlightRef = useRef(false)
 
   const load = async ({ showSpinner = false } = {}) => {
@@ -77,6 +78,18 @@ export function Dashboard() {
     const handleFocus = () => load()
     window.addEventListener('focus', handleFocus)
     return () => window.removeEventListener('focus', handleFocus)
+  }, [])
+
+  // Data-cycle due banner — host pings 'cycle-due' hourly; we also check on
+  // mount so a due cycle surfaces immediately after a missed window.
+  useEffect(() => {
+    const check = async () => {
+      try { const c = await window.api.cycle?.status?.(); setCycleDue(!!(c?.enabled && c?.due)) } catch {}
+    }
+    check()
+    const off1 = window.api.cycle?.onDue?.(() => setCycleDue(true))
+    const off2 = window.api.cycle?.onChanged?.((cfg) => setCycleDue(!!(cfg?.enabled && cfg?.due)))
+    return () => { if (typeof off1 === 'function') off1(); if (typeof off2 === 'function') off2() }
   }, [])
 
   // Fill week with zeros for missing days
@@ -140,6 +153,21 @@ export function Dashboard() {
         actions={<Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => load()}>{t('common.refresh')}</Button>}
       />
       <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        {/* DATA CYCLE DUE — a backup runs first, then the owner's checked
+            groups are cleared. Any signed-in user can see this; the run
+            itself needs the owner PIN on /backup. */}
+        {cycleDue && (
+          <button onClick={() => navigate('/backup')}
+            className="w-full flex items-center gap-3 bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 text-left hover:border-amber-400 transition-colors">
+            <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+            <div className="flex-1">
+              <span className="text-xs font-bold text-amber-800">Data cycle is due — </span>
+              <span className="text-xs text-amber-700">a backup will be taken, then the selected data is cleared. Open Backup & Reset to run it.</span>
+            </div>
+            <span className="text-xs font-bold text-amber-700 whitespace-nowrap">Open Backup →</span>
+          </button>
+        )}
+
         {/* TODAY SUMMARY */}
         <div>
           <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">Today</div>

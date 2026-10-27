@@ -47,6 +47,11 @@ const state = {
   users: [],
   currency: '₹',
   route: null,
+  settings: null,      // pricing + identity settings (ensurePricing)
+  tierMap: null,       // menu:getAllTiers result {menu_item_id:{tier:price}}
+  pricingAt: 0,
+  fetchedAt: 0,        // last successful host read — drives the stale chip
+  pendingRefresh: false, // SSE refresh deferred while a sheet is open
   // per-order sent-qty map cache: orderId -> {key -> qty}
   sentMaps: {},
   tickets: { kot: [], bar: [] },
@@ -131,6 +136,7 @@ async function invoke(channel, args) {
 async function api(channel, ...args) {
   const body = await invoke(channel, args);
   setOnline(true);
+  state.fetchedAt = Date.now();
   if (body && body.success === false) {
     const e = new Error(body.error || 'Failed');
     e.code = body.code || null; e.body = body;
@@ -146,6 +152,13 @@ async function hello(host) {
     const res = await fetch((host || state.host) + '/api/hello', { signal: ctl.signal });
     return await res.json();
   } finally { clearTimeout(t); }
+}
+// hello now carries maintenance+version — surface the pause banner BEFORE a
+// send fails, and clear it the moment the host unfreezes.
+function applyHello(h) {
+  if (!h || h.mode !== 'host') return;
+  const m = !!h.maintenance;
+  if (m !== state.maintenance) { state.maintenance = m; render(); }
 }
 
 function setOnline(on) {
@@ -223,6 +236,14 @@ async function drainOutbox() {
             if (live && live.id) oid = live.id;
           } catch (_) {}
         }
+        // Quick orders are table-less — resolve onto the latest active order
+        // of the same type (the same reuse rule orders:create applies).
+        if (!oid && op.args[0].order_type) {
+          try {
+            const live = await invoke('orders:getActiveQuickBill', [op.args[0].order_type]);
+            if (live && live.id) oid = live.id;
+          } catch (_) {}
+        }
         if (!oid) {
           toast(op.label + ' dropped — its order was never created', 'err');
           if (op.batch) op.batch.aborted = true;
@@ -266,17 +287,45 @@ function startSse() {
     es = new EventSource(state.host + '/api/events' + (state.token ? '?token=' + encodeURIComponent(state.token) : ''));
     es.onopen = () => { state.sseOk = true; setOnlineFlag(true); drainOutbox(); };
     es.onerror = () => { state.sseOk = false; setOnlineFlag(false); };
-    for (const ev of ['tables-changed', 'service-changed', 'menu-changed']) {
-      es.addEventListener(ev, () => onRemoteChange(ev));
+    for (const ev of ['tables-changed', 'service-changed', 'menu-changed', 'ledger-changed']) {
+      es.addEventListener(ev, (e) => onRemoteChange(ev, e));
     }
+    // Targeted ping: only the owning waiter's phone buzzes for their table.
+    es.addEventListener('ticket-ready', (e) => onTicketReady(e));
+    // PIN lockout etc. — surface host security alerts on every phone.
+    es.addEventListener('security:alert', (e) => {
+      try { const d = JSON.parse(e.data || '{}'); toast(d.message || 'Security alert on host', 'err'); } catch (_) {}
+    });
   } catch (_) { state.sseOk = false; }
 }
+// A sheet (qty/note/confirm/action) owns the screen — an SSE refresh mid-type
+// loses input. Park it; closeSheet() flushes.
 let changeTimer = null;
-function onRemoteChange(ev) {
-  if (ev === 'menu-changed') menuCache.at = 0;
-  if (ev === 'service-changed') checkReadyTickets();
+function requestRefresh() {
   clearTimeout(changeTimer);
-  changeTimer = setTimeout(() => { refreshCurrent(); }, 300);
+  changeTimer = setTimeout(() => {
+    if (document.getElementById('sheet-wrap')) { state.pendingRefresh = true; return; }
+    refreshCurrent();
+  }, 300);
+}
+function onTicketReady(e) {
+  let d = {};
+  try { d = JSON.parse(e.data || '{}'); } catch (_) {}
+  // Toast only for MY orders — other waiters' tables stay silent.
+  const mine = d.user_id == null || (state.user && d.user_id === state.user.id);
+  if (!mine) return;
+  const tNo = (state.tables || []).find(x => x.id === d.table_id);
+  toast((d.ticket_number || d.kind || 'Ticket') + ' ready — ' + (tNo ? tNo.table_number : 'table'), 'ok');
+  if (navigator.vibrate) { try { navigator.vibrate([120, 60, 120]); } catch (_) {} }
+}
+function onRemoteChange(ev, e) {
+  let scope = null;
+  try { scope = JSON.parse((e && e.data) || '{}').scope; } catch (_) {}
+  if (ev === 'menu-changed') { menuCache.at = 0; state.tierMap = null; }
+  // Expense writes don't touch a waiter screen — skip the refetch entirely.
+  if (scope === 'expenses') return;
+  if (ev === 'service-changed' && (!scope || scope === 'tickets')) checkReadyTickets();
+  requestRefresh();
 }
 
 // P2-1: ping the waiter when the kitchen/bar marks a ticket ready. The first
@@ -297,15 +346,21 @@ async function checkReadyTickets() {
     for (const t of (kots || [])) now.add('K' + t.id);
     for (const t of (bots || [])) now.add('B' + t.id);
     if (readyPrimed) {
+      // Per-waiter: buzz only for orders I opened (order_user_id); rows
+      // without it (created before this column / quick bills) still toast.
+      const mineOnly = (t) => t.order_user_id == null || (state.user && t.order_user_id === state.user.id);
       for (const t of (kots || [])) {
-        if (!seenReady.has('K' + t.id))
+        if (!seenReady.has('K' + t.id) && mineOnly(t))
           toast(`${t.ticket_number || 'KOT'} ready — ${t.table_number || 'table'}`, 'ok');
       }
       for (const t of (bots || [])) {
-        if (!seenReady.has('B' + t.id))
+        if (!seenReady.has('B' + t.id) && mineOnly(t))
           toast(`${t.ticket_number || 'BOT'} ready — ${t.table_number || 'table'}`, 'ok');
       }
-      if (navigator.vibrate && now.size > seenReady.size) {
+      const myNew =
+        (kots || []).filter(t => mineOnly(t) && !seenReady.has('K' + t.id)).length +
+        (bots || []).filter(t => mineOnly(t) && !seenReady.has('B' + t.id)).length;
+      if (navigator.vibrate && myNew > 0) {
         try { navigator.vibrate([120, 60, 120]); } catch (_) {}
       }
     }
@@ -334,6 +389,7 @@ function route() {
   if ((m = h.match(/^#review\/(\d+)$/))) { renderReview(Number(m[1]), null); return; }
   if ((m = h.match(/^#review\/(\d+)\/o(\d+)$/))) { renderReview(Number(m[1]), Number(m[2])); return; }
   if ((m = h.match(/^#orders\/(\d+)$/))) { renderOrderPicker(Number(m[1])); return; }
+  if (h === '#quick') { renderQuick(); return; }
   (routes[h] || renderTables)();
 }
 window.addEventListener('hashchange', route);
@@ -343,17 +399,53 @@ window.nav = nav; // inline onclick="nav('…')" resolves via window — the IIF
 
 // ---------- shared chrome ----------
 // ---------- component kit (mockup parity, vanilla) ----------
+// Vector icon set (feather-style, stroke=currentColor) — identical rendering
+// on every Android skin; the old emoji glyphs varied by device font.
+const SVG_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">';
 const IC = {
-  back: '‹', search: '⌕', refresh: '⟳', more: '⋯', close: '×', check: '✓', alert: '⚠',
-  clock: '⏱', user: '👤', grid: '▦', list: '≡', printer: '⎙', bill: '🧾', plus: '+',
-  minus: '−', trash: '🗑', send: '▶', transfer: '⇄', hold: '⏸', edit: '✎', chef: '🔥',
-  glass: '🍸', wifiOff: '📵', star: '★', info: 'ℹ', logout: '⏻', bell: '🛎', chevron: '›',
+  back: SVG_OPEN + '<path d="M15 18l-6-6 6-6"/></svg>',
+  search: SVG_OPEN + '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>',
+  refresh: SVG_OPEN + '<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>',
+  more: SVG_OPEN + '<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg>',
+  close: SVG_OPEN + '<path d="M18 6L6 18M6 6l12 12"/></svg>',
+  check: SVG_OPEN + '<path d="M20 6L9 17l-5-5"/></svg>',
+  alert: SVG_OPEN + '<path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><circle cx="12" cy="17" r="1.2" fill="currentColor" stroke="none"/></svg>',
+  clock: SVG_OPEN + '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>',
+  user: SVG_OPEN + '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>',
+  grid: SVG_OPEN + '<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg>',
+  list: SVG_OPEN + '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1.2" fill="currentColor" stroke="none"/><circle cx="3.5" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="3.5" cy="18" r="1.2" fill="currentColor" stroke="none"/></svg>',
+  printer: SVG_OPEN + '<path d="M7 8V3h10v5"/><rect x="7" y="14" width="10" height="7"/><path d="M7 17H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-3"/></svg>',
+  bill: SVG_OPEN + '<path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21z"/><path d="M9 8h6M9 12h6"/></svg>',
+  plus: SVG_OPEN + '<path d="M12 5v14M5 12h14"/></svg>',
+  minus: SVG_OPEN + '<path d="M5 12h14"/></svg>',
+  trash: SVG_OPEN + '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>',
+  send: SVG_OPEN + '<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>',
+  transfer: SVG_OPEN + '<path d="M4 7h13M13 3l4 4-4 4"/><path d="M20 17H7M11 21l-4-4 4-4"/></svg>',
+  hold: SVG_OPEN + '<path d="M9 4v16M15 4v16" stroke-width="3"/></svg>',
+  edit: SVG_OPEN + '<path d="M17 3l4 4L8 20l-5 1 1-5z"/></svg>',
+  chef: SVG_OPEN + '<path d="M8 21h8"/><path d="M6 17a5.5 5.5 0 1 1 1.2-10.9A5.5 5.5 0 0 1 16.8 6 5.5 5.5 0 1 1 18 17z"/></svg>',
+  glass: SVG_OPEN + '<path d="M7 3h10l-1.2 8a3.9 3.9 0 0 1-7.6 0z"/><path d="M12 14v6M8.5 21h7"/></svg>',
+  wifiOff: SVG_OPEN + '<path d="M5 12.5a11 11 0 0 1 3.8-2.4M12 10.1c2.1 0 4.2.6 6 1.8"/><path d="M8.5 16a6 6 0 0 1 3.5-1.1c1 0 2 .2 2.9.7"/><circle cx="12" cy="19.5" r="1.3" fill="currentColor" stroke="none"/><path d="M3 3l18 18"/></svg>',
+  star: SVG_OPEN + '<path d="M12 2.5l2.9 5.9 6.6 1-4.7 4.6 1.1 6.5L12 17.5l-5.9 3 1.1-6.5L2.5 9.4l6.6-1z"/></svg>',
+  info: SVG_OPEN + '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r="1.2" fill="currentColor" stroke="none"/></svg>',
+  logout: SVG_OPEN + '<path d="M12 3v9"/><path d="M17.7 6.3a8 8 0 1 1-11.4 0"/></svg>',
+  bell: SVG_OPEN + '<path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>',
+  chevron: SVG_OPEN + '<path d="M9 18l6-6-6-6"/></svg>',
+  bag: SVG_OPEN + '<path d="M6 7h12l1.2 13H4.8z"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/></svg>',
+  backspace: SVG_OPEN + '<path d="M21 5H9L2 12l7 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z"/><path d="M17 9.5l-5 5M12 9.5l5 5"/></svg>',
 };
 function ic(n) { return `<span class="ic">${IC[n] || n}</span>`; }
 function liveChip() {
   const tone = !state.online ? 'bad' : state.maintenance ? 'warn' : 'ok';
   const label = !state.online ? 'Offline' : state.maintenance ? 'Maint.' : 'Live';
   return `<span class="live live-${tone}" title="${label}"><i></i>${label}</span>`;
+}
+// View is >45s without a fresh host read while online — say so on the
+// chrome instead of letting a waiter act on a stale table/order.
+function staleChip() {
+  const age = Date.now() - (state.fetchedAt || 0);
+  if (!state.online || !state.fetchedAt || age < 45000) return '';
+  return `<span class="live live-warn" title="Last host read ${Math.round(age / 1000)}s ago"><i></i>${Math.round(age / 1000)}s old</span>`;
 }
 function bannerBox(tone, icon, title, body, actionHtml) {
   return `<div class="bannerbox banner-${tone || 'info'}" role="${tone === 'bad' || tone === 'warn' ? 'alert' : 'status'}">
@@ -398,7 +490,7 @@ function tabBar(active) {
     ...(canPay() ? [['bills', 'Bills', 'bill', '#bills']] : []),
     ['profile', 'Profile', 'user', '#profile'],
   ];
-  const unsent = Object.values(state.drafts).filter(d => (d || []).length).length;
+  const unsent = Object.values(state.drafts).filter(d => draftLinesOf(d).length).length;
   return `<nav class="tabbar">` + tabs.map(([id, label, icon, hash]) => {
     const badge = id === 'tables' && unsent ? unsent : null;
     return `<button type="button" class="tab${active === id ? ' is-on' : ''}" onclick="nav('${hash}')">
@@ -429,7 +521,7 @@ function appShell(title, bodyHtml, opts) {
         <div class="title">${esc(title)}</div>
         ${opts.sub ? `<div class="who">${opts.sub}</div>` : state.user ? `<div class="who">${esc(state.user.name)} · ${esc(state.user.role)}</div>` : ''}
       </div>
-      ${liveChip()}
+      ${liveChip()}${staleChip()}
       ${opts.right || ''}
       ${opts.refresh ? `<button class="iconbtn" onclick="refreshCurrent()" title="Refresh">${ic('refresh')}</button>` : ''}
       ${opts.logout ? `<button class="iconbtn" onclick="nav('#profile')" title="Profile">${ic('user')}</button>` : ''}
@@ -492,6 +584,16 @@ function clockHHMM(ts) {
   const m = String(ts || '').match(/(\d{2}):(\d{2})(?::\d{2})?$/);
   return m ? m[1] + ':' + m[2] : '';
 }
+// Outbox op ages are Date.now() epochs — elapsedMin/agoLabel parse the
+// 'YYYY-MM-DD HH:MM:SS' string shape instead, so they can't be reused here.
+function opAge(epochMs) {
+  const m = Math.floor((Date.now() - epochMs) / 60000);
+  if (!Number.isFinite(m) || m < 1) return 'now';
+  if (m < 60) return m + 'm';
+  const h = Math.floor(m / 60);
+  if (h < 24) return h + 'h';
+  return Math.floor(h / 24) + 'd';
+}
 const canTransfer = () => state.user && ['owner', 'manager'].includes(state.user.role);
 const canPay = () => !!state.user && ['owner', 'manager', 'cashier'].includes(state.user.role);
 const isOwner = () => !!state.user && state.user.role === 'owner';
@@ -501,7 +603,7 @@ function mount(html) { root.innerHTML = html; }
 function mountApp(title, bodyHtml, opts) { mount(appShell(title, bodyHtml, opts)); }
 
 window.refreshCurrent = refreshCurrent;
-function refreshCurrent() { route(); }
+function refreshCurrent() { window._tablesForce = true; route(); }
 // Banner/queue repaint hook used by connectivity + outbox paths — without it
 // every online-state flip threw ReferenceError inside api()/invoke() and the
 // error surfaced as a dead screen.
@@ -580,7 +682,7 @@ function renderPinLogin(id, name, role) {
     const pad = document.getElementById('pinpad');
     '123456789'.split('').concat(['C', '0', '⌫']).forEach(k => {
       const b = document.createElement('button');
-      b.textContent = k;
+      b.innerHTML = k === '⌫' ? ic('backspace') : k;
       b.onclick = () => {
         if (k === 'C') pin = '';
         else if (k === '⌫') pin = pin.slice(0, -1);
@@ -691,12 +793,21 @@ function needsAttention(t) {
 async function renderTables() {
   if (!state.token) { nav('#login'); return; }
   gcDrafts();
-  const right = `<button class="iconbtn${tui.searchOpen ? ' is-active' : ''}" onclick="tuiToggleSearch()" title="Search tables">${ic('search')}</button>`;
-  mountApp('Tables', (state.tables && state.tables.length) ? '<div class="loading">Loading…</div>' : skeletonTiles(8),
-    { logout: true, refresh: true, right, tab: 'tables',
-      sub: esc(state.restName || 'Tables') + (state.user ? ' · ' + esc(state.user.name) : '') });
+  const right = `<button class="iconbtn" onclick="nav('#quick')" title="Parcel / delivery order">${ic('bag')}</button><button class="iconbtn${tui.searchOpen ? ' is-active' : ''}" onclick="tuiToggleSearch()" title="Search tables">${ic('search')}</button>`;
+  const opts = { logout: true, refresh: true, right, tab: 'tables',
+    sub: esc(state.restName || 'Tables') + (state.user ? ' · ' + esc(state.user.name) : '') };
+  // Nav-back paints instantly from cache; the refresh button and SSE-driven
+  // refreshCurrent() set _tablesForce so live data is never withheld.
+  if (!window._tablesForce && state.tables && state.tablesAt && Date.now() - state.tablesAt < 8000) {
+    mountApp('Tables', '', opts);
+    paintTables();
+    return;
+  }
+  window._tablesForce = false;
+  mountApp('Tables', (state.tables && state.tables.length) ? '<div class="loading">Loading…</div>' : skeletonTiles(8), opts);
   try {
     state.tables = await api('tables:getAll') || [];
+    state.tablesAt = Date.now();
   } catch (e) {
     if (e.code === 'NOT_AUTHENTICATED') return;
     mountApp('Tables', `<div class="card"><div class="err">${esc(e.message)}</div>
@@ -756,25 +867,61 @@ function paintTables() {
 
   const draftTids = T.filter(t => tableDraftCount(t.id) > 0).map(t => t.id);
   const firstAt = draftTids.length ? tableDraftAt(draftTids[0]) : null;
+  const qDraft = getDraft(0, null);
+  const qn = qDraft.reduce((s, d) => s + d.quantity, 0);
+  const qResume = qn ? `
+    <button type="button" class="resume" onclick="nav('#quick')">
+      <span class="resume-ico">${ic('bag')}</span>
+      <span class="resume-txt"><b>Quick order: ${qn} unsent item${qn !== 1 ? 's' : ''}</b><i>Saved on this phone only</i></span>
+      ${ic('chevron')}
+    </button>` : '';
   const resume = draftTids.length ? `
     <button type="button" class="resume" onclick="openTable(${draftTids[0]})">
       <span class="resume-ico">${ic('edit')}</span>
       <span class="resume-txt"><b>${esc((T.find(t => t.id === draftTids[0]) || {}).table_number || 'Table')}: ${tableDraftCount(draftTids[0])} unsent item${tableDraftCount(draftTids[0]) !== 1 ? 's' : ''}</b><i>${draftTids.length > 1 ? '+' + (draftTids.length - 1) + ' more table(s) · ' : ''}Saved on this phone only${firstAt ? ' · drafted ' + fmtHM(firstAt) : ''}</i></span>
       ${ic('chevron')}
     </button>` : '';
+  const resumes = qResume + resume;
 
   const body = headExtra + grid + `
     <div class="legend">${[
       ['s-available', 'Free'], ['s-occupied', 'Open'], ['s-billing', 'Billing'],
       ['s-reserved', 'Reserved'], ['s-inactive', 'Inactive'],
-    ].map(([c, l]) => `<span><i class="lg ${c}"></i>${l}</span>`).join('')}</div>` + resume;
+    ].map(([c, l]) => `<span><i class="lg ${c}"></i>${l}</span>`).join('')}</div>` + resumes;
 
   const page = document.querySelector('#app .page');
   if (page) { page.innerHTML = body; return; }
   mountApp('Tables', body, { logout: true, refresh: true, tab: 'tables',
-    right: `<button class="iconbtn${tui.searchOpen ? ' is-active' : ''}" onclick="tuiToggleSearch()" title="Search tables">${ic('search')}</button>`,
+    right: `<button class="iconbtn" onclick="nav('#quick')" title="Parcel / delivery order">${ic('bag')}</button><button class="iconbtn${tui.searchOpen ? ' is-active' : ''}" onclick="tuiToggleSearch()" title="Search tables">${ic('search')}</button>`,
     sub: esc(state.restName || 'Tables') + (state.user ? ' · ' + esc(state.user.name) : '') });
 }
+
+// ---------- quick order (parcel / delivery — no table) ----------
+// Quick drafts use the 't:0' bucket — table id 0 never exists, so it can
+// never collide with a real table's draft. The chosen type lives only in
+// state.quickType for the session; the send bakes it into orders:create.
+function renderQuick() {
+  if (!state.token) { nav('#login'); return; }
+  const qd = getDraft(0, null);
+  const qn = qd.reduce((s, d) => s + d.quantity, 0);
+  mountApp('Quick order', `
+    ${qn ? bannerBox('info', 'edit', qn + ' unsent item' + (qn !== 1 ? 's' : '') + ' on this phone',
+      'They go into the next quick order you start — pick the type below.') : ''}
+    <div class="card">
+      <button class="btn ghost block" style="justify-content:space-between;margin-bottom:8px" onclick="quickStart('takeaway')">
+        <span>${ic('bag')} <b>Parcel / Takeaway</b></span><span class="muted small">customer picks up</span>
+      </button>
+      <button class="btn ghost block" style="justify-content:space-between" onclick="quickStart('delivery')">
+        <span>${ic('send')} <b>Delivery</b></span><span class="muted small">goes to an address</span>
+      </button>
+    </div>
+    <div class="muted small" style="margin-top:8px">The cashier sees this as a quick order on the host — billing happens at the counter.</div>`,
+    { back: '#tables', sub: 'No table needed' });
+}
+window.quickStart = function (type) {
+  state.quickType = type === 'delivery' ? 'delivery' : 'takeaway';
+  nav('#menu/0');
+};
 window.tuiToggleSearch = function () {
   tui.searchOpen = !tui.searchOpen;
   if (!tui.searchOpen) tui.q = '';
@@ -784,9 +931,12 @@ window.tuiToggleSearch = function () {
 };
 window.tuiSearch = function (v) {
   tui.q = v;
-  paintTables();
-  const i = document.getElementById('tui-q');
-  if (i) { i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (_) {} }
+  clearTimeout(tui._deb);
+  tui._deb = setTimeout(() => {
+    paintTables();
+    const i = document.getElementById('tui-q');
+    if (i) { i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (_) {} }
+  }, 120);
 };
 async function loadSettings() {
   try {
@@ -795,7 +945,40 @@ async function loadSettings() {
     if (cur) state.currency = cur;
     const name = s && s.restaurant_name;
     if (name) { state.restName = name; document.title = name + ' — Waiter'; }
+    if (s) state.settings = s;
   } catch (_) {}
+}
+
+// ---------- pricing (tier/MRP parity with desktop) ----------
+// Mirrors src/components/pos/posUtils.js: 'mrp' display mode charges the
+// sealed-bottle tier; a floor mapped in settings.area_price_map charges
+// that area's tier (AC/Hut); everything else falls back to base menu price.
+// Without this phones billed base rate on tiered tables.
+async function ensurePricing() {
+  if (state.pricingAt && Date.now() - state.pricingAt < 60000 && state.tierMap) return;
+  try {
+    const tiers = await api('menu:getAllTiers');
+    if (tiers) state.tierMap = tiers;
+    state.pricingAt = Date.now();
+  } catch (_) { /* offline — base prices stand */ }
+}
+function tierForFloor(floorName) {
+  try { return (JSON.parse((state.settings && state.settings.area_price_map) || '{}'))[floorName] || ''; }
+  catch (_) { return ''; }
+}
+function priceFor(item, tableId) {
+  const t = (state.tierMap || {})[item.id] || {};
+  if ((state.settings && state.settings.price_display_mode) === 'mrp') {
+    const mrp = Number(t.mrp);
+    if (mrp > 0) return mrp;
+  }
+  const tbl = (state.tables || []).find(x => x.id === tableId);
+  const tier = tierForFloor(tbl && tbl.floor_name);
+  if (tier) {
+    const p = Number(t[tier]);
+    if (p > 0) return p;
+  }
+  return Number(item.price) || 0;
 }
 function tileHtml(t) {
   const st = tableStatusOf(t);
@@ -1150,7 +1333,7 @@ function paintTickets(orderId, bundle, fetchFailed) {
               ${pillBox(t.status === 'cancelled' ? 'bad' : t.status === 'delivered' ? 'ok' : 'warn', (t.status || 'new'), true)}</div>
             <button class="iconbtn" title="Reprint" onclick="reprintTicket('${t.kind}',${t.id})">${ic('printer')}</button>
           </div>
-          <div class="muted small" style="padding:0 0 4px 2px">${(t.items || []).map(i => `${i.quantity}× ${esc(i.item_name || '')}`).join(' · ') || 'items not loaded'}</div>`).join('')}
+          <div class="muted small" style="padding:0 0 4px 2px">${(t.items || []).map(i => `${i.quantity}× ${esc(i.item_name || '')}${i.notes ? ' (' + esc(i.notes) + ')' : ''}`).join(' · ') || 'items not loaded'}</div>`).join('')}
         </div>`).join('')) + `</div>`;
 }
 
@@ -1327,11 +1510,12 @@ async function sendDraftInner(tableId, orderId, allowNew) {
       if (Array.isArray(items) && items.length) { menuCache.items = items; menuCache.at = Date.now(); }
     }
   } catch (_) { /* offline — draft prices stand, the send will queue anyway */ }
+  await ensurePricing();
   const moved = [];
   for (const d of draft) {
     const cur = menuCache.items.find(i => i.id === d.menu_item_id);
     if (!cur) continue;
-    const p = Number(cur.price) || 0;
+    const p = priceFor(cur, tableId);
     if (p !== Number(d.unit_price)) moved.push({ line: d, to: p });
   }
   if (moved.length) {
@@ -1376,15 +1560,16 @@ async function sendDraftInner(tableId, orderId, allowNew) {
     const key = idemKey('oc', 't' + tableId);
     // allowNew = explicit '+ New order' on an occupied table — the only path
     // that may bypass the host's single-active-order guard.
-    ops.push({ channel: 'orders:create', args: [{ table_id: tableId, order_type: 'dine_in', allow_additional: !!allowNew, items: batch.lines.map(d => ({ menu_item_id: d.menu_item_id, name: d.name, quantity: d.quantity, unit_price: d.unit_price, notes: d.notes || '' })), idempotency_key: key }], label: 'Create order', batch });
+    ops.push({ channel: 'orders:create', args: [{ table_id: tableId || null, order_type: tableId ? 'dine_in' : (state.quickType || 'takeaway'), allow_additional: !!allowNew, items: batch.lines.map(d => ({ menu_item_id: d.menu_item_id, name: d.name, quantity: d.quantity, unit_price: d.unit_price, notes: d.notes || '' })), idempotency_key: key }], label: 'Create order', batch });
   } else {
     const key = idemKey('ai', 'o' + orderId);
     ops.push({ channel: 'orders:addItems', args: [orderId, batch.lines.map(d => ({ menu_item_id: d.menu_item_id, name: d.name, quantity: d.quantity, unit_price: d.unit_price, notes: d.notes || '' })), key], label: 'Add items', batch });
   }
   const food = batch.lines.filter(d => !d.is_liquor);
   const bar = batch.lines.filter(d => d.is_liquor);
-  if (food.length) ops.push({ channel: 'kot:create', args: [{ order_id: '__ORDER__', table_id: tableId, items: food.map(d => ({ menu_item_id: d.menu_item_id, name: d.name, quantity: d.quantity, unit_price: d.unit_price })), idempotency_key: idemKey('kot', 't' + tableId) }], label: 'KOT', batch });
-  if (bar.length) ops.push({ channel: 'bar:create', args: [{ order_id: '__ORDER__', table_id: tableId, items: bar.map(d => ({ menu_item_id: d.menu_item_id, name: d.name, quantity: d.quantity, unit_price: d.unit_price })), idempotency_key: idemKey('bot', 't' + tableId) }], label: 'BOT', batch });
+  const oType = tableId ? null : (state.quickType || 'takeaway');
+  if (food.length) ops.push({ channel: 'kot:create', args: [{ order_id: '__ORDER__', table_id: tableId || null, order_type: oType, items: food.map(d => ({ menu_item_id: d.menu_item_id, name: d.name, quantity: d.quantity, unit_price: d.unit_price, notes: d.notes || '' })), idempotency_key: idemKey('kot', 't' + tableId) }], label: 'KOT', batch });
+  if (bar.length) ops.push({ channel: 'bar:create', args: [{ order_id: '__ORDER__', table_id: tableId || null, order_type: oType, items: bar.map(d => ({ menu_item_id: d.menu_item_id, name: d.name, quantity: d.quantity, unit_price: d.unit_price, notes: d.notes || '' })), idempotency_key: idemKey('bot', 't' + tableId) }], label: 'BOT', batch });
 
   // Run the batch now when online; the same ops object lands in the outbox on
   // failure so a retry reuses the SAME idempotency keys (no duplicates).
@@ -1448,7 +1633,9 @@ async function sendDraftInner(tableId, orderId, allowNew) {
   if (createdOrderId) batch.orderId = createdOrderId;
   setDraft(tableId, orderId, []);
   if (createdOrderId && !orderId) {
-    nav('#table/' + tableId + '?o=' + createdOrderId);
+    // Quick orders have no order screen on mobile — land back on tables and
+    // let the result sheet explain where the tickets went.
+    nav(tableId ? '#table/' + tableId + '?o=' + createdOrderId : '#tables');
   } else {
     refreshCurrent();
   }
@@ -1457,7 +1644,8 @@ async function sendDraftInner(tableId, orderId, allowNew) {
 
 // Outcome sheet after a send — success / partial-queued / all-queued.
 function showSendResult(res) {
-  const tNo = (state.tables.find(x => x.id === res.tableId) || {}).table_number || res.tableId;
+  const tNo = res.tableId ? ((state.tables.find(x => x.id === res.tableId) || {}).table_number || res.tableId)
+    : ((state.quickType === 'delivery') ? 'Delivery' : 'Parcel');
   const tickets = res.sentTickets || [];
   const allOk = res.failedAt === -1 && !res.queued;
   const ticketRows = tickets.map(t => `<div class="ticketrow${t.printed ? '' : ' is-bad'}">
@@ -1475,7 +1663,7 @@ function showSendResult(res) {
   openSheet({ title: res.queued ? 'Partly sent — rest queued' : 'Sent', tone: res.queued ? 'warn' : 'ok',
     body:
       `<div class="sent-hero">${res.queued ? ic('clock') : ic('check')}<h3>${res.queued ? 'Partly sent' : 'All confirmed by the host'}</h3>
-        <p class="muted small">Table ${esc(tNo)}${res.orderId ? ' · Order #' + res.orderId : ''}</p></div>` +
+        <p class="muted small">${res.tableId ? 'Table ' + esc(tNo) : esc(tNo) + ' order'}${res.orderId ? ' · Order #' + res.orderId : ''}</p></div>` +
       (ticketRows ? `<div class="card" style="margin-top:10px">${ticketRows}</div>` : '') +
       (res.queued ? bannerBox('warn', 'clock', 'Some steps queued', 'They send automatically when the host is back. Do not re-enter.') : ''),
     footer: `<button class="btn primary block" onclick="closeSheet()">Done</button>` });
@@ -1494,6 +1682,7 @@ async function renderMenu(tableId, orderId) {
       menuCache = { at: Date.now(), cats: cats || [], items: items || [],
         popular: Array.isArray(top) ? new Set(top.slice(0, 12).map(r => Number(r.menu_item_id))) : null };
     }
+    await ensurePricing();
   } catch (e) {
     mountApp('Add items', `<div class="card"><div class="err">${esc(e.message)}</div></div>`, { back: '#tables' });
     return;
@@ -1504,12 +1693,14 @@ async function renderMenu(tableId, orderId) {
   const tbl = state.tables.find(x => x.id === tableId) || {};
   const liquorOnly = Number(tbl.ledger) === 1;
   window._menuCtx = { tableId, orderId, cat: 'all', q: '', popular: false, liquorOnly };
+  const qLbl = (state.quickType === 'delivery') ? 'Delivery' : 'Parcel';
   mountApp('Add items', `
     ${liquorOnly ? bannerBox('info', 'glass', 'Liquor-only table', 'TP register — only liquor items can be billed here.') : ''}
+    ${!tableId ? bannerBox('info', 'bag', qLbl + ' order', 'No table — billed at the counter.') : ''}
     <div id="menu-cats" class="chips chiprow"></div>
     <div id="menu-list" class="mlist"></div>`,
-    { back: orderId ? '#table/' + tableId + '?o=' + orderId : '#orders/' + tableId,
-      sub: 'Table ' + esc((state.tables.find(x => x.id === tableId) || {}).table_number || tableId),
+    { back: orderId ? '#table/' + tableId + '?o=' + orderId : tableId ? '#orders/' + tableId : '#quick',
+      sub: tableId ? 'Table ' + esc((state.tables.find(x => x.id === tableId) || {}).table_number || tableId) : qLbl + ' order — no table',
       right: `<div class="searchbar">${ic('search')}<input type="search" id="menu-q" placeholder="Search the menu" value="${esc(window._menuCtx.q)}" oninput="menuSearch(this.value)"></div>`,
       bottom: `<div id="menu-review"></div>` });
   paintMenuHead(tableId, orderId);
@@ -1530,8 +1721,12 @@ function paintMenuHead(tableId, orderId) {
 }
 window.menuCat = function (t, o, cid) { window._menuCtx.cat = cid; window._menuCtx.popular = false; paintMenuHead(t, o); paintMenuGrid(); };
 window.menuPopular = function (t, o) { window._menuCtx.popular = !window._menuCtx.popular; paintMenuHead(t, o); paintMenuGrid(); };
-window.menuSearch = function (q) { window._menuCtx.q = q.toLowerCase(); paintMenuGrid(); };
-window.menuDone = function (t, o) { nav(o ? '#table/' + t + '?o=' + o : '#table/' + t + '?new=1'); };
+window.menuSearch = function (q) {
+  window._menuCtx.q = q.toLowerCase();
+  clearTimeout(window._menuCtx._deb);
+  window._menuCtx._deb = setTimeout(paintMenuGrid, 120);
+};
+window.menuDone = function (t, o) { nav(o ? '#table/' + t + '?o=' + o : t ? '#table/' + t + '?new=1' : '#review/0'); };
 
 function paintMenuGrid() {
   const ctx = window._menuCtx || {};
@@ -1577,15 +1772,20 @@ function paintMenuGrid() {
   if (!ctx.q && !ctx.popular && ctx.cat === 'all') {
     for (const c of menuCache.cats) {
       const its = items.filter(i => String(i.category_id) === String(c.id));
-      if (its.length) sections.push({ title: c.name, items: its });
+      if (its.length) sections.push({ title: c.name, items: its, catId: c.id });
     }
     const orphan = items.filter(i => !cats[i.category_id]);
     if (orphan.length) sections.push({ title: 'Other', items: orphan });
   } else sections.push({ title: null, items });
 
-  list.innerHTML = sections.map(sec =>
-    (sec.title ? `<div class="sect"><div class="sect-h"><h2>${esc(sec.title)}</h2></div>` : '') +
-    `<div class="mlines">` + sec.items.slice(0, 400).map(i => {
+  // 'All' view caps each section at 40 rows — a full-catalog innerHTML build
+  // per repaint was the menu jank. 'See all' jumps to that category's full list.
+  const SEC_CAP = 40;
+  list.innerHTML = sections.map(sec => {
+    const capped = !ctx.q && !ctx.popular && ctx.cat === 'all' && sec.catId != null && sec.items.length > SEC_CAP;
+    const shown = capped ? sec.items.slice(0, SEC_CAP) : sec.items.slice(0, 400);
+    return (sec.title ? `<div class="sect"><div class="sect-h"><h2>${esc(sec.title)}</h2></div>` : '') +
+    `<div class="mlines">` + shown.map(i => {
       const isLiq = Number(i.is_liquor) === 1 || (cats[i.category_id] && cats[i.category_id].item_type === 'bar');
       const qty = inCart[i.id] || 0;
       const soldOut = i.is_available === 0;
@@ -1612,7 +1812,10 @@ function paintMenuGrid() {
             : `<button class="addbtn" onclick="addDraft(${ctx.tableId},${ctx.orderId || 0},${i.id})">${ic('plus')}${hasSibs ? ' ' + sibs.length : ''}</button>`}
         </div>
       </div>`;
-    }).join('') + `</div>` + (sec.title ? `</div>` : '')).join('') ||
+    }).join('') +
+    (capped ? `<div class="mrow mrow-more" onclick="menuCat(${ctx.tableId},${ctx.orderId || 0},'${sec.catId}')"><div class="mrow-main"><div class="mrow-name">See all ${sec.items.length} in ${esc(sec.title)}</div></div>${ic('chevron')}</div>` : '') +
+    `</div>` + (sec.title ? `</div>` : '');
+  }).join('') ||
     emptyBox('search', 'No items match', 'Try a shorter name, or browse a category above.');
 
   // Lookup for addDraft/addDraftFinal — includes sold-out so the sheet can explain.
@@ -1702,7 +1905,7 @@ window.addDraft = function (tableId, orderId, itemId) {
         return `<button class="btn ghost block" style="justify-content:space-between;margin-bottom:8px"
           onclick="addDraftPick(${tableId},${orderId},${s.id})">
           <span>${esc(s.name)}${sub ? ` <span class="muted small">${esc(sub)}</span>` : ''}${esc(stock)}</span>
-          <span>${money(s.price)}</span>
+          <span>${money(priceFor(s, tableId))}</span>
         </button>`;
       }).join('') + `<button class="btn ghost block" onclick="closeSheet()">Cancel</button>`);
     return;
@@ -1713,9 +1916,11 @@ window.addDraftPick = function (tableId, orderId, itemId) {
   closeSheet();
   addDraftFinal(tableId, orderId, itemId);
 };
+function buzz(ms) { if (navigator.vibrate) { try { navigator.vibrate(ms); } catch (_) {} } }
 function addDraftFinal(tableId, orderId, itemId) {
   const i = (window._menuItems || {})[itemId] || (window._menuAll || {})[itemId];
   if (!i) return;
+  buzz(10);
   const cats = {}; menuCache.cats.forEach(c => cats[c.id] = c);
   const isLiq = Number(i.is_liquor) === 1 || (cats[i.category_id] && cats[i.category_id].item_type === 'bar');
   const ctx = window._menuCtx || {};
@@ -1726,7 +1931,7 @@ function addDraftFinal(tableId, orderId, itemId) {
   const draft = getDraft(tableId, orderId);
   const ex = draft.find(d => d.menu_item_id === itemId);
   if (ex) ex.quantity += 1;
-  else draft.push({ menu_item_id: itemId, name: i.name, quantity: 1, unit_price: Number(i.price) || 0, is_liquor: isLiq });
+  else draft.push({ menu_item_id: itemId, name: i.name, quantity: 1, unit_price: priceFor(i, tableId), is_liquor: isLiq });
   setDraft(tableId, orderId, draft);
   paintMenuGrid();
   const doneBtn = document.querySelector('.bottombar .btn');
@@ -1741,7 +1946,7 @@ async function renderReview(tableId, orderId) {
   if (orderId) { state.orderTables = state.orderTables || {}; state.orderTables[orderId] = tableId; }
   const draft = getDraft(tableId, orderId);
   const t = state.tables.find(x => x.id === tableId) || {};
-  const tLbl = t.table_number || tableId;
+  const tLbl = tableId ? (t.table_number || tableId) : ((state.quickType === 'delivery') ? 'Delivery' : 'Parcel');
   const draftN = draft.reduce((s, d) => s + d.quantity, 0);
   const draftTotal = draft.reduce((s, d) => s + d.quantity * d.unit_price, 0);
 
@@ -1749,7 +1954,7 @@ async function renderReview(tableId, orderId) {
     mountApp('Review', emptyBox('list', 'Nothing to send yet',
       'Add items from the menu — they show up here before going to the kitchen.',
       `<button class="btn primary block" style="margin-top:14px" onclick="nav('#menu/${tableId}${orderId ? '/o' + orderId : ''}')">Open menu</button>`),
-      { back: orderId ? '#table/' + tableId + '?o=' + orderId : '#orders/' + tableId, sub: 'Table ' + esc(tLbl) });
+      { back: orderId ? '#table/' + tableId + '?o=' + orderId : tableId ? '#orders/' + tableId : '#quick', sub: tableId ? 'Table ' + esc(tLbl) : esc(tLbl) + ' order' });
     return;
   }
 
@@ -1768,7 +1973,7 @@ async function renderReview(tableId, orderId) {
   </div>`).join('');
 
   mountApp('Review', `
-    <div class="order-meta muted small">Table ${esc(tLbl)}${orderId ? ' · Order #' + orderId : ' · new order'} · ${esc(state.user ? state.user.name : '')}</div>
+    <div class="order-meta muted small">${tableId ? 'Table ' + esc(tLbl) : esc(tLbl) + ' order'}${orderId ? ' · Order #' + orderId : ' · new order'} · ${esc(state.user ? state.user.name : '')}</div>
     <div class="card"><div class="lines">${rows}</div>
       <div class="billrow total"><span>Total</span><span>${money(draftTotal)}</span></div></div>
     <div class="card" style="display:flex;gap:8px;padding:12px">
@@ -1777,12 +1982,12 @@ async function renderReview(tableId, orderId) {
     </div>
     <button class="btn ghost block" style="margin-top:6px" onclick="nav('#menu/${tableId}${orderId ? '/o' + orderId : ''}')">+ Add more items</button>
     <button class="btn ghost danger-text block" style="margin-top:8px" onclick="discardDraftSheet(${tableId},${orderId || 0})">Discard all</button>`,
-    { back: orderId ? '#table/' + tableId + '?o=' + orderId : '#orders/' + tableId,
-      sub: 'Table ' + esc(tLbl) + ' — not sent yet',
+    { back: orderId ? '#table/' + tableId + '?o=' + orderId : tableId ? '#orders/' + tableId : '#quick',
+      sub: (tableId ? 'Table ' + esc(tLbl) : esc(tLbl) + ' order') + ' — not sent yet',
       bottom: actionbar(`<button class="btn primary grow" onclick="reviewSend(${tableId},${orderId || 0},${allowNew ? 1 : 0})">
         ${ic('send')} Send ${draftN} item${draftN !== 1 ? 's' : ''} · ${money(draftTotal)}</button>`) });
 }
-window.reviewSend = function (tableId, orderId, allowNew) { sendDraft(tableId, orderId, allowNew); };
+window.reviewSend = function (tableId, orderId, allowNew) { buzz(15); sendDraft(tableId, orderId, allowNew); };
 
 // ---------- activity (today's tickets) ----------
 async function renderActivity() {
@@ -1824,6 +2029,7 @@ async function renderProfile() {
       <div class="billrow"><span class="muted">Connection</span><span>${liveChip()} <span class="small">${connTxt}</span></span></div>
       <div class="billrow"><span class="muted">Host</span><span class="small">${esc(state.host || '—')}</span></div>
       <div class="billrow"><span class="muted">Queued sends</span><span>${state.outbox.length || 'None'}</span></div>
+      ${state.outbox.length ? `<div class="billrow"><span class="muted">Pending</span><span class="small">${esc(state.outbox.slice(0, 3).map(o => (o.label || o.channel) + (o.at ? ' · ' + opAge(o.at) : '')).join(' · '))}${state.outbox.length > 3 ? ' +' + (state.outbox.length - 3) + ' more' : ''}</span></div>` : ''}
     </div>
     <button class="btn ghost block" style="margin-top:10px" onclick="nav('#connect')">Change host</button>
     <button class="btn danger block" style="margin-top:8px" onclick="logoutSheet()">${ic('logout')} Sign out</button>`,
@@ -2204,16 +2410,16 @@ window.addEventListener('offline', () => setOnlineFlag(false));
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !state.token) return;
   if (!es || es.readyState === EventSource.CLOSED) startSse();
-  hello().then(() => setOnlineFlag(true)).catch(() => setOnlineFlag(false));
+  hello().then((h) => { applyHello(h); setOnlineFlag(true); }).catch(() => setOnlineFlag(false));
 });
 // Fallback liveness poll when SSE dies (some mobile browsers kill it).
 // Also re-renders the tables view so elapsed-time labels tick without events.
 setInterval(async () => {
   if (!state.token) return;
-  try { await hello(); if (!state.sseOk) setOnlineFlag(true); }
+  try { const h = await hello(); applyHello(h); if (!state.sseOk) setOnlineFlag(true); }
   catch (_) { setOnlineFlag(false); }
-  const h = (location.hash || '#tables').split('?')[0];
-  if (h === '#tables' || h === '') refreshCurrent();
+  const route = (location.hash || '#tables').split('?')[0];
+  if (route === '#tables' || route === '') refreshCurrent();
 }, 30000);
 
 (function boot() {

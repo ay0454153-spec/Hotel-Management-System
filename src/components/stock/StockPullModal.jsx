@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react'
-import { Printer, FileText, ArrowUp, Save } from 'lucide-react'
+import { Printer, FileText, ArrowUp, Save, Send } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import { Modal } from '../Modal'
 import { Button } from '../shared/Button'
 import { useToast } from '../Toast'
@@ -20,6 +21,7 @@ import { format } from 'date-fns'
 // so the printed list matches the on-screen numbers exactly.
 export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, user, dn, currency = '₹', onChanged }) {
   const toast = useToast()
+  const navigate = useNavigate()
   const godown = mode === 'godown'
 
   // ---- row model ----------------------------------------------------------
@@ -41,6 +43,18 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
   const [checked, setChecked] = useState({})   // id -> bool
   const [busy, setBusy] = useState(null)
 
+  // ---- godown → purchases connect -------------------------------------------
+  // suppliers + lastRates come from the purchases side; supPick is the
+  // operator's per-row override for THIS order. Resolution order per row:
+  // explicit pick → pinned preferred_supplier_id → last-purchase supplier →
+  // '' (unassigned). Sending saves the pick back as the pin, so the mapping
+  // teaches itself with every order.
+  const [suppliers, setSuppliers] = useState([])
+  const [lastRates, setLastRates] = useState({})
+  const [supPick, setSupPick] = useState({})   // id -> supplier_id | ''
+  const [roundCase, setRoundCase] = useState(false)
+  const [sent, setSent] = useState(false)
+
   // Seed defaults when the modal (re)opens or the list changes.
   React.useEffect(() => {
     if (!isOpen) return
@@ -50,13 +64,38 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
       c[i.id] = godown ? calcNeed(i) > 0 : true
       if (godown) p[i.id] = i.store_par ?? ''
     }
-    setNeeds(n); setParDrafts(p); setChecked(c)
+    setNeeds(n); setParDrafts(p); setChecked(c); setSupPick({}); setSent(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, rows])
 
+  React.useEffect(() => {
+    if (!isOpen || !godown) return
+    Promise.all([window.api.purchases.getSuppliers(), window.api.purchases.lastRates()])
+      .then(([s, lr]) => { setSuppliers(Array.isArray(s) ? s : []); setLastRates(lr || {}) })
+      .catch(() => {})
+  }, [isOpen, godown])
+
   const need = i => needs[i.id] ?? calcNeed(i)
-  const sel = rows.filter(i => checked[i.id] && Number(need(i)) > 0)
-  const totalNeed = sel.reduce((s, i) => s + Number(need(i)), 0)
+  const csOf = i => Number(i.case_size) || Number(i.conversion_qty) || 0
+  // Buyers think in cases — the toggle rounds every need up to a whole case.
+  const effNeed = i => {
+    const n = Number(need(i)) || 0
+    return godown && roundCase && csOf(i) > 0 && n > 0 ? Math.ceil(n / csOf(i)) * csOf(i) : n
+  }
+  const rateOf = i => Number(lastRates[i.id]?.rate) || 0
+  const supOf = i => {
+    if (supPick[i.id] !== undefined) return supPick[i.id]
+    if (i.preferred_supplier_id) return i.preferred_supplier_id
+    return lastRates[i.id]?.supplier_id || ''
+  }
+  const supName = sid => {
+    if (!sid) return '— unassigned —'
+    return suppliers.find(s => Number(s.id) === Number(sid))?.name || `Supplier #${sid}`
+  }
+
+  const sel = rows.filter(i => checked[i.id] && effNeed(i) > 0)
+  const totalNeed = sel.reduce((s, i) => s + effNeed(i), 0)
+  const totalValue = sel.reduce((s, i) => s + effNeed(i) * rateOf(i), 0)
   const dirtyPars = godown ? rows.filter(i => parDrafts[i.id] !== undefined && String(parDrafts[i.id]) !== String(i.store_par ?? '')) : []
   const allChecked = sel.length === rows.filter(i => Number(need(i)) > 0).length && sel.length > 0
 
@@ -70,13 +109,15 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
       ['Total bottles', totalNeed],
     ],
     head: godown
-      ? [{ label: 'Brand' }, { label: 'Size' }, { label: 'Store Par', right: true }, { label: 'In Godown', right: true }, { label: 'Need (btl)', right: true }, { label: 'Cases', right: true }]
+      ? [{ label: 'Supplier' }, { label: 'Brand' }, { label: 'Size' }, { label: 'Store Par', right: true }, { label: 'In Godown', right: true }, { label: 'Need (btl)', right: true }, { label: 'Cases', right: true }, { label: 'Rate ₹', right: true }, { label: 'Amount ₹', right: true }]
       : [{ label: 'Brand' }, { label: 'Size' }, { label: 'Par', right: true }, { label: 'On Counter', right: true }, { label: 'Need (btl)', right: true }],
-    rows: sel.map(i => godown
-      ? [dn(i), `${i.bottle_size_ml || ''}ml`, parOf(i) || '—', stockOf(i), need(i), (Number(i.case_size) || Number(i.conversion_qty)) > 0 ? Math.ceil(Number(need(i)) / (Number(i.case_size) || Number(i.conversion_qty))) : '—']
+    rows: (godown
+      ? sel.slice().sort((a, b) => supName(supOf(a)).localeCompare(supName(supOf(b))))
+      : sel).map(i => godown
+      ? [supName(supOf(i)), dn(i), `${i.bottle_size_ml || ''}ml`, parOf(i) || '—', stockOf(i), effNeed(i), csOf(i) > 0 ? `${Math.ceil(effNeed(i) / csOf(i))} cs` : '—', rateOf(i) || '—', effNeed(i) * rateOf(i) || '—']
       : [dn(i), `${i.bottle_size_ml || ''}ml`, parOf(i), stockOf(i), need(i)]),
     foot: godown
-      ? [['Total', '', '', '', totalNeed, '']]
+      ? [['Total', '', '', '', '', totalNeed, '', '', Math.round(totalValue)]]
       : [['Total', '', '', '', totalNeed]],
   })
 
@@ -120,6 +161,63 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
     } catch (e) { toast.error(e.message) } finally { setBusy(null) }
   }
 
+  // ---- send to purchases -----------------------------------------------------
+  // Splits the ticked rows by resolved supplier → one DRAFT purchase per
+  // vendor at last rate. Drafts land in Purchase History where the operator
+  // verifies against the delivery and confirms (existing confirm writes
+  // store_stock — the godown — atomically). The chosen supplier is saved
+  // back as each item's preferred pin so the next list groups itself.
+  const sendToPurchases = async () => {
+    if (!sel.length) { toast.error('Nothing selected — tick rows with a need > 0'); return }
+    setBusy('send')
+    try {
+      const groups = new Map()
+      for (const i of sel) {
+        const sid = supOf(i) || null
+        if (!groups.has(sid)) groups.set(sid, [])
+        groups.get(sid).push(i)
+      }
+      const today = format(new Date(), 'yyyy-MM-dd')
+      const tag = format(new Date(), 'dd MMM')
+      let created = 0
+      for (const [sid, group] of groups) {
+        const lines = group.map(i => ({
+          inventory_item_id: i.id,
+          item_name: dn(i),
+          quantity: effNeed(i),
+          unit: 'btl',
+          rate: rateOf(i),
+          tax_percent: 0,
+          total_amount: effNeed(i) * rateOf(i),
+          qty_cases: csOf(i) > 0 ? Math.ceil(effNeed(i) / csOf(i)) : null,
+          case_size: csOf(i) || null,
+          mrp: i.mrp ?? null,
+        }))
+        const r = await window.api.purchases.create({
+          supplier_id: sid,
+          invoice_number: '', tp_number: '', tp_date: '',
+          invoice_date: today,
+          items: lines,
+          notes: `Godown indent ${tag}`,
+          created_by: user?.id,
+        })
+        if (!r?.success) throw new Error(r?.error || 'Draft create failed')
+        created++
+      }
+      // Learn the picks — a chosen supplier becomes the item's pinned vendor.
+      for (const i of sel) {
+        const sid = Number(supOf(i)) || null
+        if (sid && sid !== Number(i.preferred_supplier_id || 0)) {
+          await window.api.inventory.update(i.id, { preferred_supplier_id: sid }).catch(() => {})
+        }
+      }
+      toast.success(`${created} draft purchase${created === 1 ? '' : 's'} created — review & confirm in Purchase History`)
+      setSent(true)
+      onChanged?.()
+      navigate('/purchase-history')
+    } catch (e) { toast.error(e.message) } finally { setBusy(null) }
+  }
+
   const headCell = 'text-left px-3 py-2 text-[10px] font-extrabold text-gray-500 uppercase tracking-wider sticky top-0 bg-gray-50 z-10'
 
   return (
@@ -128,9 +226,23 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
       footer={<>
         <div className="flex items-center gap-2 mr-auto text-xs text-gray-500 font-semibold">
           {sel.length} selected · <span className="text-amber-700 font-extrabold">{totalNeed} btl</span>
+          {godown && totalValue > 0 && <span>· est {currency}{Math.round(totalValue).toLocaleString('en-IN')}</span>}
         </div>
+        {godown && (
+          <label className="flex items-center gap-1.5 text-[11px] font-bold text-gray-500 cursor-pointer select-none" title="Round every need up to whole cases">
+            <input type="checkbox" checked={roundCase} onChange={e => setRoundCase(e.target.checked)} className="w-3.5 h-3.5 accent-amber-500" />
+            Whole cases
+          </label>
+        )}
         {godown && dirtyPars.length > 0 && (
           <Button size="sm" icon={Save} loading={busy === 'save'} onClick={savePars}>Save Par ({dirtyPars.length})</Button>
+        )}
+        {godown && sel.length > 0 && !sent && (
+          <Button variant="blue" size="sm" icon={Send} loading={busy === 'send'} onClick={sendToPurchases}
+            title="Create one draft purchase per supplier from the ticked rows — review & confirm in Purchase History">Send to Purchases</Button>
+        )}
+        {godown && sent && (
+          <span className="text-[11px] font-extrabold text-emerald-600">Drafts sent ✓</span>
         )}
         {!godown && sel.length > 0 && (
           <Button size="sm" icon={ArrowUp} loading={busy === 'issue'} onClick={issueAll}
@@ -159,11 +271,14 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
             <thead><tr className="bg-gray-50 border-b border-gray-200">
               <th className={`${headCell} w-8`}></th>
               <th className={headCell}>Brand</th>
+              {godown && <th className={`${headCell} w-32`}>Supplier</th>}
               <th className={`${headCell} w-16`}>Size</th>
               <th className={`${headCell} w-20 text-center`}>{godown ? 'Store Par' : 'Par'}</th>
               <th className={`${headCell} w-20 text-center`}>{godown ? 'In Godown' : 'On Counter'}</th>
               <th className={`${headCell} w-24 text-center`}>Need</th>
               {godown && <th className={`${headCell} w-16 text-center`}>Cases</th>}
+              {godown && <th className={`${headCell} w-14 text-center`}>Last ₹</th>}
+              {godown && <th className={`${headCell} w-16 text-center`}>Est ₹</th>}
             </tr></thead>
             <tbody className="divide-y divide-gray-100">
               {rows.map(i => {
@@ -180,6 +295,17 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
                       <div className="text-[13px] font-bold text-gray-900 leading-tight">{dn(i)}</div>
                       <div className="text-[10px] text-gray-400">{i.category}</div>
                     </td>
+                    {godown && (
+                      <td className="px-3 py-2">
+                        <select value={supOf(i) || ''}
+                          onChange={e => setSupPick(s => ({ ...s, [i.id]: e.target.value === '' ? '' : Number(e.target.value) }))}
+                          className={`w-full text-[11px] font-bold border rounded-md py-1 px-1 outline-none focus:border-amber-500 ${supOf(i) ? 'text-gray-700 border-gray-300' : 'text-gray-400 border-dashed border-gray-300'}`}
+                          title={i.preferred_supplier_id ? 'Pinned supplier — pick another to override for this order' : 'Pick the vendor for this order — remembered after Send'}>
+                          <option value="">— assign —</option>
+                          {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                        </select>
+                      </td>
+                    )}
                     <td className="px-3 py-2 text-xs text-gray-500">{i.bottle_size_ml ? `${i.bottle_size_ml}ml` : '—'}</td>
                     <td className="px-3 py-2 text-center">
                       {godown ? (
@@ -198,7 +324,15 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
                     </td>
                     {godown && (
                       <td className="px-3 py-2 text-center text-[12px] font-bold text-gray-600">
-                        {cs > 0 && n > 0 ? `${Math.ceil(n / cs)} cs` : '—'}
+                        {cs > 0 && effNeed(i) > 0 ? `${Math.ceil(effNeed(i) / cs)} cs` : '—'}
+                      </td>
+                    )}
+                    {godown && (
+                      <td className="px-3 py-2 text-center text-[12px] text-gray-500">{rateOf(i) ? `₹${rateOf(i)}` : '—'}</td>
+                    )}
+                    {godown && (
+                      <td className={`px-3 py-2 text-center text-[12px] font-bold ${effNeed(i) * rateOf(i) > 0 ? 'text-gray-800' : 'text-gray-300'}`}>
+                        {effNeed(i) * rateOf(i) > 0 ? `₹${Math.round(effNeed(i) * rateOf(i)).toLocaleString('en-IN')}` : '—'}
                       </td>
                     )}
                   </tr>
@@ -209,7 +343,7 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
         </div>
         {godown && (
           <div className="mt-2 text-[11px] text-gray-400">
-            Store Par = bottles to keep in the godown. Need = par − godown stock (editable). Cases uses each item's case size. Only ticked rows print.
+            Store Par = bottles to keep in the godown. Need = par − godown stock (editable). Supplier defaults to the pinned vendor, else who you last bought from — pick and it sticks after Send. Send to Purchases creates one draft per supplier; verify & confirm there to post stock in.
           </div>
         )}
       </>)}

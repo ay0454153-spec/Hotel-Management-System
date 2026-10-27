@@ -95,12 +95,15 @@ function registerKotHandlers() {
         kotId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
         kotStmt.free();
 
+        const kiNotes = hasColumn(db, 'kot_items', 'notes');
         const itemStmt = db.prepare(
-          'INSERT INTO kot_items (kot_id, menu_item_id, item_name, quantity, unit_price, original_price, price_overridden) VALUES (?, ?, ?, ?, ?, ?, ?)'
+          `INSERT INTO kot_items (kot_id, menu_item_id, item_name, quantity, unit_price, original_price, price_overridden${kiNotes ? ', notes' : ''}) VALUES (?, ?, ?, ?, ?, ?, ?${kiNotes ? ', ?' : ''})`
         );
         for (const item of items) {
           const rf = rateFlags(db, item);
-          itemStmt.run([kotId, item.menu_item_id, item.name, item.quantity, item.unit_price ?? null, rf.original, rf.flag]);
+          const binds = [kotId, item.menu_item_id, item.name, item.quantity, item.unit_price ?? null, rf.original, rf.flag];
+          if (kiNotes) binds.push(String(item.notes || '').slice(0, 120));
+          itemStmt.run(binds);
         }
         itemStmt.free();
 
@@ -132,7 +135,7 @@ function registerKotHandlers() {
       }
 
       flushDbNow(); // ticket+pour is a stock commit — must reach disk now, not on the debounce
-      emitChanged('service-changed'); // history + live boards refresh now, not on the next poll
+      emitChanged('service-changed', { scope: 'tickets' }); // history + live boards refresh now, not on the next poll
 
       // Route the ticket to the kitchen printer when enabled. Print failure
       // must NOT fail the ticket — it lives on ServiceBoard regardless.
@@ -168,6 +171,7 @@ function registerKotHandlers() {
         ${liveTableLabelSql('t')} as table_number,
         t.floor_name,
         o.order_type,
+        o.user_id as order_user_id,
         u.name as created_by_name,
         (SELECT COUNT(*) FROM kot_items ki
          WHERE ki.kot_id = k.id) as item_count
@@ -288,7 +292,26 @@ function registerKotHandlers() {
       // via consumeForTicket; billing claims those movements later.
       }
       saveDb();
-      emitChanged('service-changed');
+      emitChanged('service-changed', { scope: 'tickets' });
+      if (status === 'ready') {
+        // Targeted ping so the owning waiter's phone buzzes — scoped
+        // service-changed alone can't name the waiter.
+        try {
+          const s = db.prepare('SELECT order_id, table_id, ticket_number FROM kot_tickets WHERE id=?');
+          s.bind([id]);
+          const t = s.step() ? s.getAsObject() : null;
+          s.free();
+          let ownerId = null;
+          if (t && t.order_id) {
+            const os = db.prepare('SELECT user_id FROM orders WHERE id=?');
+            os.bind([t.order_id]);
+            const o = os.step() ? os.getAsObject() : null;
+            os.free();
+            ownerId = o ? o.user_id : null;
+          }
+          emitChanged('ticket-ready', { kind: 'KOT', id, ticket_number: t ? t.ticket_number : null, order_id: t ? t.order_id : null, table_id: t ? t.table_id : null, user_id: ownerId });
+        } catch (_) {}
+      }
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });

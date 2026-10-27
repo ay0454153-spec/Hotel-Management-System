@@ -13,7 +13,7 @@ const path = require('path');
 
 // Write + broadcast in one — other LAN screens (EOD drawer on another PC)
 // refresh on the same event as every other money mutation.
-function persist() { saveDb(); emitChanged('service-changed'); }
+function persist() { saveDb(); emitChanged('service-changed', { scope: 'expenses' }); }
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const METHODS = ['cash', 'upi', 'card', 'bank', 'credit'];
@@ -27,6 +27,27 @@ function attachmentsDir() {
   const dir = path.join(path.dirname(getDbFilePath()), 'expense-bills');
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+// Blob mirror (v72): every picked file is ALSO embedded into
+// expenses.attachment_blob so a DB-only backup/restore keeps the bill photo.
+// The disk file stays as the fast open path; the blob is the portable copy.
+const ATTACH_MAX_BYTES = 20 * 1024 * 1024;
+const hasAttachCols = (db) => {
+  try {
+    const info = db.exec('PRAGMA table_info(expenses)');
+    return info.length > 0 && info[0].values.some(r => r[1] === 'attachment_blob');
+  } catch (_) { return false; }
+};
+
+function embedAttachment(db, expenseId, fileName) {
+  if (!expenseId || !fileName || !hasAttachCols(db)) return;
+  const full = path.join(attachmentsDir(), fileName);
+  if (!fs.existsSync(full)) return;
+  const bytes = fs.readFileSync(full);
+  if (bytes.length > ATTACH_MAX_BYTES) return;
+  db.run('UPDATE expenses SET attachment_blob = ?, attachment_name = ? WHERE id = ?',
+    [new Uint8Array(bytes), fileName, expenseId]);
 }
 
 function allRows(db, sql, params = []) {
@@ -166,6 +187,8 @@ function registerExpensesHandlers() {
         notes: data.notes,
         created_by: data.created_by || null,
       });
+      // File picked before save (new-expense flow) — embed it into the row.
+      if (data.attachment_path) embedAttachment(db, id, String(data.attachment_path).trim());
       db.run('COMMIT');
       persist();
       return { success: true, id, expense_number: expenseNumber };
@@ -590,6 +613,7 @@ function registerExpensesHandlers() {
       if (expenseId) {
         const db = getDb();
         db.run('UPDATE expenses SET attachment_path = ?, updated_at = datetime(\'now\',\'localtime\') WHERE id = ?', [fileName, expenseId]);
+        embedAttachment(db, expenseId, fileName);
         persist();
       }
       return { success: true, fileName };
@@ -601,6 +625,18 @@ function registerExpensesHandlers() {
   ipcMain.handle('expenses:openAttachment', async (_, fileName) => {
     try {
       if (!fileName || /[\\/]/.test(fileName)) return { success: false, error: 'Invalid file' };
+      const db = getDb();
+      // DB blob first — survives restores even when expense-bills/ is gone.
+      if (hasAttachCols(db)) {
+        const row = oneRow(db, 'SELECT attachment_blob, attachment_name FROM expenses WHERE attachment_path = ? LIMIT 1', [fileName]);
+        if (row && row.attachment_blob && row.attachment_blob.length) {
+          const safeName = path.basename(String(row.attachment_name || fileName)).replace(/[^\w.\-]+/g, '_');
+          const tmp = path.join(app.getPath('temp'), safeName);
+          fs.writeFileSync(tmp, Buffer.from(row.attachment_blob));
+          const err = await shell.openPath(tmp);
+          return err ? { success: false, error: err } : { success: true };
+        }
+      }
       const full = path.join(attachmentsDir(), fileName);
       if (!fs.existsSync(full)) return { success: false, error: 'File not found on disk' };
       const err = await shell.openPath(full);
@@ -613,13 +649,31 @@ function registerExpensesHandlers() {
   ipcMain.handle('expenses:removeAttachment', (_, id) => {
     const db = getDb();
     try {
-      db.run(`UPDATE expenses SET attachment_path = '', updated_at = datetime('now','localtime') WHERE id = ?`, [id]);
+      const clearCols = hasAttachCols(db) ? `, attachment_blob = NULL, attachment_name = NULL` : '';
+      db.run(`UPDATE expenses SET attachment_path = ''${clearCols}, updated_at = datetime('now','localtime') WHERE id = ?`, [id]);
       persist();
       return { success: true };
     } catch (e) {
       return { success: false, error: e.message };
     }
   });
+
+  // Self-heal: rows whose bill photo only ever reached the disk folder get
+  // embedded now so existing installs converge to DB-contained attachments.
+  try {
+    const db = getDb();
+    if (hasAttachCols(db)) {
+      const legacy = allRows(db, `SELECT id, attachment_path FROM expenses WHERE attachment_path IS NOT NULL AND attachment_path != '' AND attachment_blob IS NULL`);
+      let healed = 0;
+      for (const r of legacy) {
+        const before = oneRow(db, 'SELECT attachment_blob IS NOT NULL AS has FROM expenses WHERE id = ?', [r.id]);
+        embedAttachment(db, r.id, r.attachment_path);
+        const after = oneRow(db, 'SELECT attachment_blob IS NOT NULL AS has FROM expenses WHERE id = ?', [r.id]);
+        if (!before?.has && after?.has) healed++;
+      }
+      if (healed) { persist(); console.log(`Expenses: embedded ${healed} legacy attachment(s) into DB`); }
+    }
+  } catch (e) { console.log('Expenses: attachment backfill skipped —', e.message); }
 }
 
 module.exports = { registerExpensesHandlers };

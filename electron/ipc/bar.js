@@ -95,12 +95,14 @@ function registerBarHandlers() {
         barStmt.free();
 
         const biFlags = hasColumn(db, 'bar_order_items', 'price_overridden');
+        const biNotes = hasColumn(db, 'bar_order_items', 'notes');
         const stmt = db.prepare(
-          `INSERT INTO bar_order_items (bar_order_id, menu_item_id, item_name, quantity, peg_size, unit_price${biFlags ? ', original_price, price_overridden' : ''}) VALUES (?, ?, ?, ?, ?, ?${biFlags ? ', ?, ?' : ''})`
+          `INSERT INTO bar_order_items (bar_order_id, menu_item_id, item_name, quantity, peg_size, unit_price${biFlags ? ', original_price, price_overridden' : ''}${biNotes ? ', notes' : ''}) VALUES (?, ?, ?, ?, ?, ?${biFlags ? ', ?, ?' : ''}${biNotes ? ', ?' : ''})`
         );
         for (const item of items) {
           const binds = [barId, item.menu_item_id, item.name, item.quantity, item.peg_size || '', item.unit_price ?? null];
           if (biFlags) { const rf = rateFlags(db, item); binds.push(rf.original, rf.flag); }
+          if (biNotes) binds.push(String(item.notes || '').slice(0, 120));
           stmt.run(binds);
         }
         stmt.free();
@@ -133,7 +135,7 @@ function registerBarHandlers() {
       }
 
       flushDbNow(); // ticket+pour is a stock commit — must reach disk now, not on the debounce
-      emitChanged('service-changed'); // history + live boards refresh now, not on the next poll
+      emitChanged('service-changed', { scope: 'tickets' }); // history + live boards refresh now, not on the next poll
 
       // Route the ticket to the bar printer when enabled. bar_orders has no
       // ticket-number column — BOT-<id> is derived, zero schema change.
@@ -171,6 +173,7 @@ function registerBarHandlers() {
         ${liveTableLabelSql('t')} as table_number,
         t.floor_name,
         o.order_type,
+        o.user_id as order_user_id,
         u.name as bartender_name
       FROM bar_orders bo
       LEFT JOIN tables t ON bo.table_id = t.id
@@ -288,7 +291,24 @@ function registerBarHandlers() {
       // Ticket status is operational only — the pour already consumed stock
       // at bar:create via consumeForTicket; billing claims those movements.
       saveDb();
-      emitChanged('service-changed');
+      emitChanged('service-changed', { scope: 'tickets' });
+      if (status === 'ready') {
+        try {
+          const s = db.prepare('SELECT order_id, table_id FROM bar_orders WHERE id=?');
+          s.bind([id]);
+          const t = s.step() ? s.getAsObject() : null;
+          s.free();
+          let ownerId = null;
+          if (t && t.order_id) {
+            const os = db.prepare('SELECT user_id FROM orders WHERE id=?');
+            os.bind([t.order_id]);
+            const o = os.step() ? os.getAsObject() : null;
+            os.free();
+            ownerId = o ? o.user_id : null;
+          }
+          emitChanged('ticket-ready', { kind: 'BOT', id, ticket_number: 'BOT-' + id, order_id: t ? t.order_id : null, table_id: t ? t.table_id : null, user_id: ownerId });
+        } catch (_) {}
+      }
       return {
         success: true,
         lowCounterWarning: false,

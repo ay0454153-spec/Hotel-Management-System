@@ -167,6 +167,7 @@ CREATE TABLE IF NOT EXISTS kot_items (
   quantity INTEGER NOT NULL DEFAULT 1,
   status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','done')),
   unit_price REAL DEFAULT NULL,
+  notes TEXT NOT NULL DEFAULT '',
   original_price REAL DEFAULT NULL,
   price_overridden INTEGER NOT NULL DEFAULT 0
 );

@@ -13,7 +13,7 @@ import { useToast } from '../components/Toast'
 import { useT } from '../hooks/useT'
 import { formatDistanceToNow, parseISO } from 'date-fns'
 import { normalizeIndianPhone, buildBillShareText, waMeUrl, smsUrl } from '../utils/billShare'
-import { mlLadderSort } from '../components/pos/posUtils'
+import { mlLadderSort, chargePrice, tierForContext } from '../components/pos/posUtils'
 import {
   _cartsByTable, _cartStartTime, _sentQtyByCart,
   getActiveCartTables, setActiveCartTables as setActiveCartTablesRegistry, _billedToastShown,
@@ -260,6 +260,15 @@ export function TablesPOS() {
   const [highlightedIdx, setHighlightedIdx] = useState(-1) // keyboard grid nav
   const kbRef = useRef({}) // mirrors state for the once-registered key listener
   const [localCart, setLocalCart] = useState([])
+  const [menuTiers, setMenuTiers] = useState({}) // {menu_item_id: {tier: price}}
+  // Billing policy — 'mrp' charges sealed-bottle lines at their MRP tier.
+  const mrpMode = settings.price_display_mode === 'mrp'
+  // Per-area price tier — table floor maps via settings.area_price_map
+  // (AC→ac, Hut→hut…); takeaway/delivery bills at the 'parcel' tier.
+  const areaTier = useMemo(
+    () => tierForContext(selectedTable?.floor_name, quickBill, settings),
+    [selectedTable?.floor_name, quickBill, settings]
+  )
   const [sentTick, setSentTick] = useState(0) // re-render tick after sending items to kitchen/bar
   const cartsByTable = useRef(_cartsByTable)
   const cartStartTime = useRef(_cartStartTime)
@@ -357,9 +366,10 @@ export function TablesPOS() {
   }, [])
 
   const loadMenuData = useCallback(async () => {
-    const [cats, items] = await Promise.all([
+    const [cats, items, tiers] = await Promise.all([
       window.api.menu.getCategories(),
       window.api.menu.getItems(),
+      window.api.menu.getAllTiers?.() || {},
     ])
     const uniqueCategories = Array.from(
       new Map(cats.map(cat => [cat.id, cat])).values()
@@ -374,6 +384,7 @@ export function TablesPOS() {
     )
     setCategories(mainCategories)
     setAllMenuItems(items)
+    setMenuTiers(tiers && typeof tiers === 'object' ? tiers : {})
     checkPreparable(items)
   }, [])
 
@@ -705,13 +716,13 @@ export function TablesPOS() {
 
   // Keep a ref in sync with latest state so the barcode listener (registered once) always reads fresh values
   useEffect(() => {
-    scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId, barcodeEnabled: settings.barcode_scanner_enabled !== 'false' }
+    scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId, menuTiers, mrpMode, areaTier, barcodeEnabled: settings.barcode_scanner_enabled !== 'false' }
   })
 
   // Barcode scanner listener (HID keyboard emulation) — registered ONCE, reads state via refs
   useEffect(() => {
     const handleKeyDown = async (e) => {
-      const { showPayModal, selectedTable, quickBill, localCart, generatedBillId, barcodeEnabled } = scannerStateRef.current
+      const { showPayModal, selectedTable, quickBill, localCart, generatedBillId, menuTiers, mrpMode, areaTier, barcodeEnabled } = scannerStateRef.current
       if (!barcodeEnabled) return
 
       // Skip if any modal is open
@@ -758,7 +769,7 @@ export function TablesPOS() {
                   menu_item_id: item.id,
                   item_name: item.name,
                   quantity: 1,
-                  unit_price: item.price,
+                  unit_price: chargePrice(item, menuTiers, mrpMode, areaTier),
                 }])
               }
               toast.success(`Added: ${item.name}`)
@@ -1094,10 +1105,17 @@ export function TablesPOS() {
       ))
     }
     if (activeCat === 'all') {
-      return allMenuItems.filter(i => i.is_available)
+      items = allMenuItems.filter(i => i.is_available)
+    } else {
+      items = allMenuItems.filter(i => i.category_id === activeCat && i.is_available)
     }
-    return allMenuItems.filter(i => i.category_id === activeCat && i.is_available)
-  }, [allMenuItems, activeCat, search])
+    // Show the price this context actually charges — AC/Hut tables and
+    // parcel orders read their tier instead of the base menu rate.
+    if (areaTier || mrpMode) {
+      items = items.map(i => ({ ...i, price: chargePrice(i, menuTiers, mrpMode, areaTier) }))
+    }
+    return items
+  }, [allMenuItems, activeCat, search, menuTiers, mrpMode, areaTier])
 
   // Get liquor category ID
   const liquorCatId = useMemo(() =>
@@ -1202,7 +1220,8 @@ export function TablesPOS() {
       toast.error(t('pos.selectTableFirst'))
       return
     }
-    if (!item.price || Number(item.price) <= 0) {
+    const linePrice = chargePrice(item, menuTiers, mrpMode, areaTier)
+    if (!linePrice || linePrice <= 0) {
       toast.error(`"${item.name}" has no price — set it in Menu Items first`)
       return
     }
@@ -1236,12 +1255,12 @@ export function TablesPOS() {
       return [...prev, {
         menu_item_id: item.id,
         item_name: item.name,
-        unit_price: item.price,
+        unit_price: linePrice,
         quantity: q,
         category_name: item.category_name,
       }]
     })
-  }, [selectedTable, quickBill, toast, t])
+  }, [selectedTable, quickBill, toast, t, menuTiers, mrpMode, areaTier])
 
   // Quick Add — ad-hoc bill line. The rate applies to this bill line only;
   // nothing is written back to the menu master.
@@ -2454,6 +2473,9 @@ export function TablesPOS() {
           {derivedStatus === 'billing' && (
             <span className="text-[9px] font-extrabold text-red-700 bg-red-100 border border-red-300 rounded px-1">BILL</span>
           )}
+          {table.bill_requested ? (
+            <span className="text-[9px] font-extrabold text-amber-800 bg-amber-200 border border-amber-400 rounded px-1">BILL ASKED</span>
+          ) : null}
         </div>
         <div className="text-right flex-shrink-0">
           {itemCount > 0 ? (

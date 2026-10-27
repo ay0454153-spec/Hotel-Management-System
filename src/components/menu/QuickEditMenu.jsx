@@ -37,9 +37,11 @@ export function QuickEditMenu({ item, categories, inventoryItems, onClose, onSav
     short_code: item?.short_code || '',
     display_name: linked?.display_name || '',
     mrp: '',
+    ac_price: '', hut_price: '', parcel_price: '',
     tpAdd: '', tpNo: '', ntpAdd: '',
   }))
   const [origMrp, setOrigMrp] = useState('')
+  const [origArea, setOrigArea] = useState({ ac_price: '', hut_price: '', parcel_price: '' })
   const [pool, setPool] = useState(null)
   const [saving, setSaving] = useState(false)
   const busyRef = useRef(false)
@@ -49,8 +51,11 @@ export function QuickEditMenu({ item, categories, inventoryItems, onClose, onSav
     if (!item) return
     window.api.menu.getTiers(item.id).then(t => {
       const mrp = t && t.mrp != null ? String(t.mrp) : ''
+      const str = v => (v != null && v !== '') ? String(v) : ''
+      const area = { ac_price: str(t?.ac), hut_price: str(t?.hut), parcel_price: str(t?.parcel) }
       setOrigMrp(mrp)
-      setF(prev => ({ ...prev, mrp }))
+      setOrigArea(area)
+      setF(prev => ({ ...prev, mrp, ...area }))
     }).catch(() => {})
     if (linked && window.api.inventory.getStockPools) {
       window.api.inventory.getStockPools()
@@ -81,6 +86,12 @@ export function QuickEditMenu({ item, categories, inventoryItems, onClose, onSav
       }))
       if (showMrp && f.mrp !== origMrp) {
         calls.push(window.api.menu.setTier(item.id, 'mrp', f.mrp === '' ? null : parseFloat(f.mrp)))
+      }
+      // Area rates — same tiers the Bar Stock ladder writes; blank clears.
+      for (const [tier, k] of [['ac', 'ac_price'], ['hut', 'hut_price'], ['parcel', 'parcel_price']]) {
+        if (f[k] !== origArea[k]) {
+          calls.push(window.api.menu.setTier(item.id, tier, f[k] === '' ? null : parseFloat(f[k])))
+        }
       }
       if (linked && f.display_name !== (linked.display_name || '')) {
         // Send ONLY the changed field — update() preserves every omitted
@@ -138,6 +149,15 @@ export function QuickEditMenu({ item, categories, inventoryItems, onClose, onSav
         </Select>
         <Input label="Short code" placeholder="e.g. RS750" value={f.short_code} onChange={e => setF(p => ({ ...p, short_code: e.target.value }))} />
         <Input label="Barcode" placeholder="scan / type" value={f.barcode} onChange={e => setF(p => ({ ...p, barcode: e.target.value }))} />
+
+        <div className="col-span-2">
+          <span className="block text-[10px] font-black uppercase tracking-wider text-sky-600 mb-1">Area rates — blank charges base price</span>
+          <div className="grid grid-cols-3 gap-2">
+            <Input label="AC ₹" type="number" min="0" step="0.01" placeholder="—" value={f.ac_price} onChange={e => setF(p => ({ ...p, ac_price: e.target.value }))} />
+            <Input label="Hut ₹" type="number" min="0" step="0.01" placeholder="—" value={f.hut_price} onChange={e => setF(p => ({ ...p, hut_price: e.target.value }))} />
+            <Input label="Parcel ₹" type="number" min="0" step="0.01" placeholder="—" value={f.parcel_price} onChange={e => setF(p => ({ ...p, parcel_price: e.target.value }))} />
+          </div>
+        </div>
         {linked && (
           <div className="col-span-2">
             <Input label="POS name — short label on Bar Stock & POS (blank = excise name)" placeholder="leave blank to use the excise name" value={f.display_name} onChange={e => setF(p => ({ ...p, display_name: e.target.value }))} />

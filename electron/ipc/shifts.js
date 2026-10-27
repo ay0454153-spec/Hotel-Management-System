@@ -79,24 +79,35 @@ function registerShiftHandlers() {
       if (!guardRow) return { success: false, error: 'Shift not found' };
       if (guardRow.closing_time) return { success: false, error: 'Shift already closed' };
 
-      const stmt = db.prepare(`
-        UPDATE shifts
-        SET closed_by = ?, closing_time = datetime('now','localtime'), closing_cash = ?, expected_closing_cash = ?, cash_variance = ?, cash_withdrawn = ?, cash_carried = ?, shift_notes = ?
-        WHERE id = ?
-      `);
-      stmt.run([closed_by, closing_cash || 0, expected_closing_cash || 0, cash_variance || 0, cash_withdrawn || 0, cash_carried || 0, shift_notes || '', id]);
-      stmt.free();
+      // Atomic close: settle this shift AND open its successor in one
+      // transaction — a crash between the two used to leave the drawer
+      // in limbo (closed settlement with no live shift to bill against).
+      let nextShiftId;
+      db.run('BEGIN IMMEDIATE');
+      try {
+        const stmt = db.prepare(`
+          UPDATE shifts
+          SET closed_by = ?, closing_time = datetime('now','localtime'), closing_cash = ?, expected_closing_cash = ?, cash_variance = ?, cash_withdrawn = ?, cash_carried = ?, shift_notes = ?
+          WHERE id = ?
+        `);
+        stmt.run([closed_by, closing_cash || 0, expected_closing_cash || 0, cash_variance || 0, cash_withdrawn || 0, cash_carried || 0, shift_notes || '', id]);
+        stmt.free();
 
-      // Auto-resume: the drawer never sleeps — settling ends this shift and
-      // the next one opens immediately, carrying the leftover cash as its
-      // float. A shift may run for days; close is just a cash handover.
-      const nextStmt = db.prepare(`
-        INSERT INTO shifts (opened_by, shift_name, opening_time, opening_cash, notes)
-        VALUES (?, 'Day Shift', datetime('now','localtime'), ?, '')
-      `);
-      nextStmt.run([closed_by, cash_carried || 0]);
-      nextStmt.free();
-      const nextShiftId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
+        // Auto-resume: the drawer never sleeps — settling ends this shift and
+        // the next one opens immediately, carrying the leftover cash as its
+        // float. A shift may run for days; close is just a cash handover.
+        const nextStmt = db.prepare(`
+          INSERT INTO shifts (opened_by, shift_name, opening_time, opening_cash, notes)
+          VALUES (?, 'Day Shift', datetime('now','localtime'), ?, '')
+        `);
+        nextStmt.run([closed_by, cash_carried || 0]);
+        nextStmt.free();
+        nextShiftId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
+        db.run('COMMIT');
+      } catch (txErr) {
+        try { db.run('ROLLBACK') } catch (_) {}
+        throw txErr;
+      }
 
       flushDbNow(); // day boundary + the copy below reads the DB file
 
@@ -121,7 +132,24 @@ function registerShiftHandlers() {
           if (isValidSQLiteDatabase(tempPath)) {
             fs.renameSync(tempPath, finalPath);
             console.log('Shift close backup created:', finalPath);
-            
+
+            // Cloud outbox: durable queue for upload. Enqueue AFTER the
+            // validated rename; failures never undo a valid close. If the
+            // process dies before this line, uploader.reconcileOutbox()
+            // picks the orphan snapshot up on next start.
+            try {
+              const outbox = require('../cloud/outbox');
+              outbox.enqueueBackup({
+                kind: 'shift_close',
+                shiftId: id,
+                businessDate: new Date().toISOString().slice(0, 10),
+                filePath: finalPath,
+              });
+              try { require('../cloud/uploader').kick(); } catch (_) {}
+            } catch (e) {
+              console.warn('Cloud outbox enqueue failed:', e.message);
+            }
+
             // Rotate backups (keep last 90)
             rotateBackups(backupDir, 90, 'samindra-shift-');
           } else {

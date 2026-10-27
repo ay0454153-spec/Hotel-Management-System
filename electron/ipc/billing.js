@@ -59,7 +59,7 @@ function registerBillingHandlers() {
 
       flushDbNow() // money commit — bill must be on disk before we return
       emitChanged('tables-changed') // order -> billed; floor tiles refresh
-      emitChanged('service-changed')  // bill exists/paid — history refreshes
+      emitChanged('service-changed', { scope: 'bills' })  // bill exists/paid — history refreshes
 
       // Handle printing if requested — after COMMIT so print failure cannot rollback the sale
       let printResult = null
@@ -220,7 +220,7 @@ function registerBillingHandlers() {
 
       flushDbNow();
       emitChanged('tables-changed') // settle released (or re-latched) the table
-      emitChanged('service-changed')
+      emitChanged('service-changed', { scope: 'bills' })
 
       // Preserve V1 return shape: include the updated table row when present.
       let updatedTable = null;
@@ -403,7 +403,7 @@ function registerBillingHandlers() {
         throw e;
       }
       flushDbNow();
-      emitChanged('service-changed');
+      emitChanged('service-changed', { scope: 'bills' });
       return { success: true, old_method: bill.payment_method, new_method: m };
     } catch (e) {
       return { success: false, error: e.message };
@@ -1420,7 +1420,7 @@ function registerBillingHandlers() {
 
       flushDbNow(); // cancellation rewrites money — persist immediately
       emitChanged('tables-changed');
-      emitChanged('service-changed');
+      emitChanged('service-changed', { scope: 'bills' });
       return { success: true, ...result };
     } catch (e) {
       return { success: false, error: e.message, code: e.code || null };
@@ -1469,7 +1469,7 @@ function registerBillingHandlers() {
 
       flushDbNow();
       emitChanged('tables-changed');
-      emitChanged('service-changed');
+      emitChanged('service-changed', { scope: 'bills' });
       return { success: true, ...result };
     } catch (e) {
       return { success: false, error: e.message, code: e.code || null };

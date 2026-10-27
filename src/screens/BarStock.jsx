@@ -106,11 +106,13 @@ export function BarStock() {
   const [compactHead, setCompactHead] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [pools, setPools] = useState({})
+  // Vendor list for the preferred-supplier picker (godown order grouping).
+  const [suppliers, setSuppliers] = useState([])
   // Peg sizes each bottle pours (reverse of menu_items.inventory_item_id).
   const [pours, setPours] = useState({})
   const [menuRows, setMenuRows] = useState([])
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', stock_full: '', stock_open_ml: '', notes: '', supplier: '', invoice: '', reason: '', pool: 'tp', tp_no: '' })
-  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', case_size: '', purchase_unit: '', conversion_qty: '', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', sale_price: '', mrp: '', counter_par: '', counter_auto: false, store_par: '', pool_priority: 'ntp', stock_pool: 'tp', pegs: {}, pegCustom: '', bottle_on: true, bottle_was_on: true, is_parent_brand: false, parent_item_id: '', pour_priority: '', sub_rows: [], opening_tp_no: '', menu_name: '' }
+  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', case_size: '', purchase_unit: '', conversion_qty: '', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', sale_price: '', mrp: '', ac_price: '', hut_price: '', parcel_price: '', counter_par: '', counter_auto: false, store_par: '', preferred_supplier_id: '', pool_priority: 'ntp', stock_pool: 'tp', pegs: {}, pegCustom: '', bottle_on: true, bottle_was_on: true, is_parent_brand: false, parent_item_id: '', pour_priority: '', sub_rows: [], opening_tp_no: '', menu_name: '' }
   const [form, setForm] = useState(emptyForm)
   // 'counter' = morning pull list / 'godown' = purchase list — shared modal.
   const [pullMode, setPullMode] = useState(null)
@@ -165,14 +167,16 @@ export function BarStock() {
     if (showSpinner) setLoading(true)
 
     try {
-      const [inv, counter, poolList, menuRows, cats] = await Promise.all([
+      const [inv, counter, poolList, menuRows, cats, sup] = await Promise.all([
         window.api.inventory.getAll('liquor'),
         window.api.inventory.getCounterStatus(),
         window.api.inventory.getStockPools ? window.api.inventory.getStockPools() : Promise.resolve([]),
         light ? Promise.resolve(null) : (window.api.menu?.getItems ? window.api.menu.getItems() : Promise.resolve([])),
         barCatsRef.current ? Promise.resolve(null) : window.api.menu.getCategories().catch(() => []),
+        window.api.purchases.getSuppliers().catch(() => []),
       ])
       setItems(inv)
+      setSuppliers(Array.isArray(sup) ? sup : [])
       if (cats) barCatsRef.current = (Array.isArray(cats) ? cats : []).filter(c => c.item_type === 'bar')
       setCounterStatus(Array.isArray(counter) ? counter : [])
       const poolMap = {}
@@ -242,6 +246,12 @@ export function BarStock() {
     const onMenuChanged = () => load()
     window.addEventListener('menu-changed', onMenuChanged)
     return () => window.removeEventListener('menu-changed', onMenuChanged)
+  }, [load])
+
+  // Host main-process ping + LAN SSE variant of the same event.
+  useEffect(() => {
+    const off = window.api.menu?.onChanged?.(load)
+    return () => { if (typeof off === 'function') off() }
   }, [load])
 
   // Peg price suggestion — same model as the backend's menu:calculatePrice:
@@ -346,21 +356,30 @@ export function BarStock() {
   }
 
   // One sell-as ladder row — shared by the pours and bottle-serve groups.
+  // Last 3 columns hold per-area rates (AC/Hut/Parcel tiers); blank keeps the
+  // base price everywhere. Counter/Lobby/Restaurant already charge base.
   const ladderRow = (ml) => {
     const e = (form.pegs || {})[ml]
     const on = !!e && e.on !== false
     const sugg = calcPegPrice(form, ml)
     const btl = ml > 180
+    const setPeg = (patch) => setForm(f => ({ ...f, pegs: { ...(f.pegs || {}), [ml]: { ...(f.pegs?.[ml] || {}), on: true, ...patch } } }))
     return (
-      <div key={ml} className={`grid grid-cols-[28px_64px_72px_1fr_110px] items-center gap-2 px-3 py-1.5 border-b border-gray-100 ${on ? 'bg-white' : 'bg-gray-50/50'}`}>
+      <div key={ml} className={`grid grid-cols-[26px_48px_56px_1fr_80px_52px_52px_52px] items-center gap-1.5 px-3 py-1.5 border-b border-gray-100 ${on ? 'bg-white' : 'bg-gray-50/50'}`}>
         <input type="checkbox" checked={on} onChange={() => togglePeg(ml)} className={`w-4 h-4 ${btl ? 'accent-amber-500' : 'accent-violet-600'}`} />
         <span className={`text-xs font-bold ${on ? (btl ? 'text-amber-700' : 'text-violet-700') : 'text-gray-400'}`}>{ml}ml</span>
         <span className="text-xs text-gray-400 tabular-nums">{sugg || '—'}</span>
         <span className="text-[11px] text-gray-500 truncate">{baseNameOf(form.name) || '…'} {ml}ml{e?.id ? (e.wasOn ? '' : ' · hidden') : ' · new'}</span>
         <input type="number" min="0" step="0.01" placeholder={sugg || '0'} disabled={!on}
           value={e?.price ?? ''}
-          onChange={ev => setForm(f => ({ ...f, pegs: { ...(f.pegs || {}), [ml]: { ...(f.pegs?.[ml] || {}), on: true, price: ev.target.value, dirty: true } } }))}
-          className={`w-full px-2 py-1 text-xs border rounded-md outline-none disabled:bg-gray-100 disabled:text-gray-300 ${btl ? 'border-amber-200 focus:border-amber-400' : 'border-gray-200 focus:border-violet-400'}`} />
+          onChange={ev => setPeg({ price: ev.target.value, dirty: true })}
+          className={`w-full px-1.5 py-1 text-xs border rounded-md outline-none disabled:bg-gray-100 disabled:text-gray-300 ${btl ? 'border-amber-200 focus:border-amber-400' : 'border-gray-200 focus:border-violet-400'}`} />
+        {['ac', 'hut', 'parcel'].map(t => (
+          <input key={t} type="number" min="0" step="0.01" placeholder="—" disabled={!on}
+            value={e?.[t] ?? ''}
+            onChange={ev => setPeg({ [t]: ev.target.value })}
+            className="w-full px-1 py-1 text-[11px] text-center border border-sky-200 rounded-md outline-none disabled:bg-gray-100 disabled:text-gray-300 focus:border-sky-400" />
+        ))}
       </div>
     )
   }
@@ -545,6 +564,11 @@ export function BarStock() {
             const tr = await window.api.menu.setTier(sealedId, 'mrp', form.mrp === '' ? null : parseFloat(form.mrp))
             if (!tr?.success) menuFail++
           }
+          // Area rates — AC/Hut/Parcel tiers on the sealed row; blank clears.
+          for (const [t, k] of [['ac', 'ac_price'], ['hut', 'hut_price'], ['parcel', 'parcel_price']]) {
+            const tr = await window.api.menu.setTier(sealedId, t, form[k] === '' ? null : parseFloat(form[k]))
+            if (!tr?.success) menuFail++
+          }
         }
       } else if (form.bottle_on && !form.is_parent_brand) {
         // No sealed menu row exists — create it so the bottle sells.
@@ -579,7 +603,13 @@ export function BarStock() {
             price: parseFloat(e.price) || 0,
             is_available: true, inventory_item_id: editItem.id, peg_size_ml: parseInt(ml),
           })
-          if (!pr?.success) pegFail++
+          if (pr?.success) {
+            for (const t of ['ac', 'hut', 'parcel']) {
+              if (e[t] !== undefined && e[t] !== '' && Number(e[t]) > 0) {
+                await window.api.menu.setTier(pr.id, t, parseFloat(e[t]))
+              }
+            }
+          } else pegFail++
           continue
         }
         if (e.on !== exOn) {
@@ -589,6 +619,15 @@ export function BarStock() {
         if (e.on && e.price !== '' && Number(e.price) !== Number(existing?.price ?? e.wasPrice)) {
           const pr = await window.api.menu.setPrice(exId, parseFloat(e.price))
           if (!pr?.success) menuFail++
+        }
+        // Area tiers — only touch rows the form knows about (existing rows
+        // were loaded with their tiers; blank clears a stale override).
+        if (e.id) {
+          for (const t of ['ac', 'hut', 'parcel']) {
+            if (e[t] === undefined) continue
+            const tr = await window.api.menu.setTier(exId, t, e[t] === '' ? null : parseFloat(e[t]))
+            if (!tr?.success) menuFail++
+          }
         }
       }
       // Menu display name — menu_items.name is what POS chips and bills
@@ -678,6 +717,11 @@ export function BarStock() {
               const tr = await window.api.menu.setTier(mr.id, 'mrp', parseFloat(form.mrp))
               if (tr?.success === false) toast.warning(`MRP tier not saved: ${tr.error || 'failed'}`)
             }
+            for (const [t, k] of [['ac', 'ac_price'], ['hut', 'hut_price'], ['parcel', 'parcel_price']]) {
+              if (form[k] !== '' && Number(form[k]) > 0) {
+                await window.api.menu.setTier(mr.id, t, parseFloat(form[k]))
+              }
+            }
           } else {
             toast.warning(`Item added — menu link failed: ${mr?.error || 'unknown'}`)
           }
@@ -688,7 +732,13 @@ export function BarStock() {
             price: parseFloat(e?.price) || 0,
             is_available: true, inventory_item_id: r.id, peg_size_ml: parseInt(ml),
           })
-          if (!pr?.success) pegFail++
+          if (pr?.success) {
+            for (const t of ['ac', 'hut', 'parcel']) {
+              if (e?.[t] !== undefined && e[t] !== '' && Number(e[t]) > 0) {
+                await window.api.menu.setTier(pr.id, t, parseFloat(e[t]))
+              }
+            }
+          } else pegFail++
         }
         const pegOk = pegEntries.length - pegFail
         if (sealedOk || pegOk) {
@@ -861,6 +911,7 @@ export function BarStock() {
       counter_par: item.counter_par ?? '',
       counter_auto: !!item.counter_auto,
       store_par: item.store_par ?? '',
+      preferred_supplier_id: item.preferred_supplier_id ?? '',
       purchase_unit: item.purchase_unit || '',
       conversion_qty: item.conversion_qty ?? '',
       sale_price: item.sale_price != null ? String(item.sale_price) : '',
@@ -2138,6 +2189,17 @@ export function BarStock() {
             </label>
           </div>
           <Input label="Store Par — bottles kept in godown" type="number" min="0" step="1" placeholder="e.g. 12 — blank = no purchase rule" value={form.store_par} onChange={e => setForm(f=>({...f,store_par:e.target.value}))} />
+          {/* Pinned vendor — the godown purchase list groups by this supplier;
+              blank falls back to whoever supplied the last purchase. */}
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">Supplier — usual vendor for this brand</label>
+            <select value={form.preferred_supplier_id ?? ''}
+              onChange={e => setForm(f => ({ ...f, preferred_supplier_id: e.target.value === '' ? '' : Number(e.target.value) }))}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
+              <option value="">— none (uses last purchase) —</option>
+              {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </div>
           </>)}
           {/* Pricing — three plain-named prices. Always rendered; a brand
               shell disables them because it sells nothing itself — pegs
@@ -2185,8 +2247,8 @@ export function BarStock() {
               )}
             </div>
             <div className="rounded-xl border border-gray-200 overflow-hidden">
-              <div className="grid grid-cols-[28px_64px_72px_1fr_110px] items-center gap-2 px-3 py-1.5 bg-gray-50 border-b border-gray-200 text-[9px] font-black uppercase tracking-wider text-gray-400">
-                <span>Sell</span><span>Size</span><span>Sugg ₹</span><span>Menu row</span><span>Price ₹</span>
+              <div className="grid grid-cols-[26px_48px_56px_1fr_80px_52px_52px_52px] items-center gap-1.5 px-3 py-1.5 bg-gray-50 border-b border-gray-200 text-[9px] font-black uppercase tracking-wider text-gray-400">
+                <span>Sell</span><span>Size</span><span>Sugg ₹</span><span>Menu row</span><span>Price ₹</span><span className="text-sky-500">AC</span><span className="text-sky-500">Hut</span><span className="text-sky-500">Pcl</span>
               </div>
               {/* Same split the POS board uses: ≤180 = pour column, >180 = bottle column.
                   Sub-brands keep only the sealed row — their pours live on the
@@ -2213,7 +2275,7 @@ export function BarStock() {
                       truth, no second price box. Shells never get this row
                       (sealed stays 1:1 on a sub-brand SKU). */}
                   {!form.is_parent_brand ? (
-                  <div className={`grid grid-cols-[28px_64px_72px_1fr_110px] items-center gap-2 px-3 py-1.5 ${form.bottle_on ? 'bg-white' : 'bg-gray-50/50'}`}>
+                  <div className={`grid grid-cols-[26px_48px_56px_1fr_80px_52px_52px_52px] items-center gap-1.5 px-3 py-1.5 ${form.bottle_on ? 'bg-white' : 'bg-gray-50/50'}`}>
                     <input type="checkbox" checked={form.bottle_on !== false} onChange={e => setForm(f => ({ ...f, bottle_on: e.target.checked }))}
                       className="w-4 h-4 accent-amber-500" title={editItem ? 'Untick = hide bottle from menu' : 'Untick = stock only, no bottle on menu'} />
                     <span className={`text-xs font-bold ${form.bottle_on ? 'text-amber-700' : 'text-gray-400'}`}>{parseInt(form.bottle_size_ml) || '—'}ml</span>
@@ -2222,6 +2284,12 @@ export function BarStock() {
                     <span className="text-xs font-bold text-amber-700 text-right">
                       {parseFloat(form.sale_price) > 0 ? `₹${Number(form.sale_price).toLocaleString('en-IN')}` : <span className="text-gray-400 font-semibold">set above</span>}
                     </span>
+                    {[['ac_price', 'AC rate'], ['hut_price', 'Hut rate'], ['parcel_price', 'Parcel rate']].map(([k, tt]) => (
+                      <input key={k} type="number" min="0" step="0.01" placeholder="—" title={tt} disabled={form.bottle_on === false}
+                        value={form[k] ?? ''}
+                        onChange={ev => setForm(f => ({ ...f, [k]: ev.target.value }))}
+                        className="w-full px-1 py-1 text-[11px] text-center border border-sky-200 rounded-md outline-none disabled:bg-gray-100 disabled:text-gray-300 focus:border-sky-400" />
+                    ))}
                   </div>
                   ) : (
                   <div className="px-3 py-2 text-[10px] font-semibold text-violet-500">Sealed bottles sell on sub-brands — the brand itself stays display-only</div>
@@ -2640,11 +2708,17 @@ export function BarStock() {
             <div className="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-gray-400 truncate border-b border-gray-100 mb-1">
               {dn(rowMenu.item)}
             </div>
-            <button onClick={() => { const it = rowMenu.item; setRowMenu(null); it.is_parent_brand ? openAddSubBrand(it) : openEdit(it) }}
-              className="w-full text-left px-3 py-2 text-xs font-bold text-violet-700 hover:bg-violet-50 flex items-center gap-2"
-              title={rowMenu.item.is_parent_brand ? 'Add a sub-brand SKU under this brand' : 'Opens edit — tick "This is a brand" to create sub-brands (stock must be 0)'}>
-              <Layers className="w-3.5 h-3.5" /> Create Sub-Brand
+            <button onClick={() => { const it = rowMenu.item; setRowMenu(null); openEdit(it) }}
+              className="w-full text-left px-3 py-2 text-xs font-bold text-gray-700 hover:bg-gray-50 flex items-center gap-2">
+              <Edit2 className="w-3.5 h-3.5" /> Edit Item &amp; Prices
             </button>
+            {!rowMenu.item.is_parent_brand && (
+              <button onClick={() => { const it = rowMenu.item; setRowMenu(null); openAddSubBrand(it) }}
+                className="w-full text-left px-3 py-2 text-xs font-bold text-violet-700 hover:bg-violet-50 flex items-center gap-2"
+                title="Add a sub-brand SKU under this brand">
+                <Layers className="w-3.5 h-3.5" /> Create Sub-Brand
+              </button>
+            )}
             <button onClick={() => { const it = rowMenu.item; setRowMenu(null); openTransfer(it) }}
               className="w-full text-left px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-2"
               title="Open Transfer Out with this item pre-picked">

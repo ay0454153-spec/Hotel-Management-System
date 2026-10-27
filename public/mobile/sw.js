@@ -3,7 +3,7 @@
  * host release); network-only for /api/* — order/KOT traffic must NEVER be
  * served from cache (a cached {success:true} would fake a pour).
  */
-const CACHE = 'hbd-waiter-v9';
+const CACHE = 'hbd-waiter-v10';
 const SHELL = [
   './index.html',
   './app.js',
