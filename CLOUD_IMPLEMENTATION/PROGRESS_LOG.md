@@ -64,3 +64,8 @@
 - [T] `agent.js` — `stream:start`/`stream:stop` intercepted as agent-native jobs before the IPC whitelist; `stop()` kills the pump. `transport-supabase.js` — `framePush` RPC path.
 - [T] `scripts/_verify_008.js` — **17/17 PASS** on dev/test: real member-context calls (`request.jwt.claims`), real REST `agent_frame_push`, non-member rejection. `_cleanup_livetest.js` pattern-cleaner.
 - [T] Full vitest after batch: **516 pass / 0 fail**.
+
+### Master audit (2026-10-28, `MASTER_AUDIT.md`)
+- [F] **P1** — `portal_enqueue_job` SQL whitelist STALE: 16 channels vs jobs.js 30 → portal can't enqueue 14 new channels (`reports:*`, `recon:getStatus`, `expenses/purchases/excise:*`). Fix = migration 009.
+- [F] **P2** — `live_sessions` SELECT member-wide incl. viewers (can see covert stream exists); consider owner/started_by-only. P2 — frame push ~300KB/s (bytea hex 2x, not ~150KB as spec'd).
+- [V] Closed: no agent_jobs INSERT policy (viewers can't inject stream jobs); online gate sound; 17/17 live verify; recon UI errors all toast; vitest 516/516.
