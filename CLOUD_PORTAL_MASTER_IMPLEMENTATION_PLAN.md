@@ -1,6 +1,7 @@
 # HotelBarDost Cloud Portal — Master Implementation Plan (end-to-end)
 
-**Status:** planning document — no portal code exists yet. Drop this file into the
+**Status:** SUPERSEDED 2026-10-27 — `/portal` exists (commit `1c6e02b`, Next.js 16/React 19/`@supabase/ssr`). Portal dev audit found it ~70% built: auth+session guard+business switcher+Realtime live status+live reports+pairing done; missing admin area, archive browser, backup-health card, disabled-account handling, historical-reports slot. Conflicts: self-service signup (`portal_create_business` must go admin-only) and Khata shown by default. This file remains for spec context.
+Drop this file into the
 website repo root; every section maps to concrete build work there.
 **Companion docs:** `HOTELBARDOST_WEBSITE_CUSTOMER_PORTAL_REMOTE_ADMIN_AUDIT.md` (§O = live backend contract), `supabase/migrations/001–003` (applied, e2e verified 2026-10-27).
 

@@ -38,6 +38,22 @@ const ALLOWED = new Set([
   // (period, due, archive gate, queue). Apply/rollback stay PIN-gated and
   // are intentionally NOT exposed through the cloud channel.
   'recon:getStatus',
+  // Owner/portal reporting parity — read-only, member-entitled.
+  // *:export*/print stay out: unbounded payloads over the job channel.
+  'expenses:getAll',
+  'expenses:getCategories',
+  'expenses:getById',
+  'purchases:getAll',
+  'purchases:getById',
+  'purchases:lastRates',
+  'purchases:getSuppliers',
+  'excise:getDailyRegister',
+  'excise:getMonthlyStatement',
+  'excise:getDateRange',
+  'excise:getChatai',
+  'excise:getFLR4',
+  'excise:getLitreStatement',
+  'excise:scmSalesPreview',
 ]);
 
 function isAllowed(channel) { return ALLOWED.has(channel); }

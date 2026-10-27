@@ -92,6 +92,22 @@ async function handleJob({ job_id, channel, args }) {
     sendNow({ kind: 'job_result', job_id, ok, result, error, ts: Date.now() });
 
   if (!job_id || typeof channel !== 'string') return;
+
+  // Agent-native job types — handled here, never reach the IPC whitelist.
+  // Covert live screen: owner starts/stops a ~1fps screen stream from the
+  // portal. streamer.js emits nothing into the POS UI.
+  if (channel === 'stream:start' || channel === 'stream:stop') {
+    try {
+      const streamer = require('./streamer');
+      const r = channel === 'stream:start'
+        ? await streamer.startSession({ sessionId: args && args.session_id })
+        : await streamer.stopSession('job');
+      return respond(r.ok !== false, r, r.ok === false ? { code: 'STREAM_ERROR', error: r.error || 'stream failed' } : null);
+    } catch (e) {
+      return respond(false, null, { code: 'STREAM_ERROR', error: String(e && e.message || e) });
+    }
+  }
+
   if (!isAllowed(channel)) {
     return respond(false, null, { code: 'CLOUD_DENIED', error: 'Operation not allowed via cloud' });
   }
@@ -266,6 +282,7 @@ async function stop() {
   if (transport) { try { transport.close(); } catch (_) {} transport = null; }
   if (removeSink) { try { removeSink(); } catch (_) {} removeSink = null; }
   try { uploader.stopUploader(); } catch (_) {}
+  try { require('./streamer').stopSession('agent_stop').catch(() => {}); } catch (_) {}
   buffer = [];
   setStatus('off');
 }

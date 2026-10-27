@@ -22,6 +22,7 @@ const RPC = {
   archiveChunk: '/rest/v1/rpc/agent_archive_chunk',
   archiveCommit: '/rest/v1/rpc/agent_archive_commit',
   archiveStatus: '/rest/v1/rpc/agent_archive_status',
+  framePush: '/rest/v1/rpc/agent_frame_push',
 };
 
 const POLL_WAIT_MS = 4000; // must match the function's internal cap

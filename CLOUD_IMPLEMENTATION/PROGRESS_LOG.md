@@ -53,3 +53,14 @@
 - [T] Job whitelist extended — `reports:paymentMethods|topProducts|categoryRevenue|inventoryValue|liquorMargin|rateChanges` + `recon:getStatus` (`jobs.js`). exportCSV intentionally excluded (unbounded payload).
 - [T] `scripts/_smoke_uploader.js` — **in-app path PROVEN 14/14**: electron-stubbed initDb → config pairing → outbox.enqueueBackup → uploader._test.processOne → transport-supabase.archiveRpc → server acked → pollVerifyStates → verified. Real modules, dev/test backend, cleaned up.
 - [T] Full vitest after batch: **516 pass / 0 fail**.
+
+### Live-screen spec (2026-10-27, SPECS ONLY — not coded)
+- [D] `LIVE_SCREEN_PLAN.md` — POS-side spec.
+- [D] `PORTAL_LIVE_SCREEN_SPEC.md` — website-repo handoff: 3 RPC wrappers + viewer component + button; ~150 lines; view-only, no replay, one session per installation.
+
+### Live-screen POS implementation (2026-10-28, DONE + verified)
+- [T] `supabase/migrations/008_live_screen.sql` APPLIED — `live_sessions` (latest-frame bytea upsert, member-scoped RLS), `agent_frame_push` (token-gated, ended-session reject), `portal_live_start` (owner-only + 90s heartbeat + one-live-per-installation), `portal_live_frame` (base64 frame + 15s stale flip + 24h cleanup), `portal_live_stop` (ends session + enqueues `stream:stop`).
+- [T] `electron/cloud/streamer.js` NEW — covert 1fps pump: `capturePage` → 1366w JPEG q55 → `archiveRpc('framePush')`; stops on job/15-min cap/agent stop/no window/3 fails; `_test` exports.
+- [T] `agent.js` — `stream:start`/`stream:stop` intercepted as agent-native jobs before the IPC whitelist; `stop()` kills the pump. `transport-supabase.js` — `framePush` RPC path.
+- [T] `scripts/_verify_008.js` — **17/17 PASS** on dev/test: real member-context calls (`request.jwt.claims`), real REST `agent_frame_push`, non-member rejection. `_cleanup_livetest.js` pattern-cleaner.
+- [T] Full vitest after batch: **516 pass / 0 fail**.
