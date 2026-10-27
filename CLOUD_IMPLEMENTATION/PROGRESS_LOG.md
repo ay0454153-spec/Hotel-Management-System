@@ -69,3 +69,8 @@
 - [F] **P1** — `portal_enqueue_job` SQL whitelist STALE: 16 channels vs jobs.js 30 → portal can't enqueue 14 new channels (`reports:*`, `recon:getStatus`, `expenses/purchases/excise:*`). Fix = migration 009.
 - [F] **P2** — `live_sessions` SELECT member-wide incl. viewers (can see covert stream exists); consider owner/started_by-only. P2 — frame push ~300KB/s (bytea hex 2x, not ~150KB as spec'd).
 - [V] Closed: no agent_jobs INSERT policy (viewers can't inject stream jobs); online gate sound; 17/17 live verify; recon UI errors all toast; vitest 516/516.
+
+### P1 fix — migration 009 (2026-10-28, DONE + verified)
+- [T] `supabase/migrations/009_enlarge_job_whitelist.sql` APPLIED — `portal_enqueue_job` WHITELIST now mirrors `jobs.js` ALLOWED 1:1 (30 channels); `stream:*` stays out by design. `_verify_009.js` **25/25**: all 21 previously-blocked channels enqueue, `stream:start` denied, non-member denied.
+- [D] P2 resolved by product decision: portal login = **owner-only, email/password, issued by us** — no viewer accounts, member-scoped `live_sessions` SELECT stays.
+- [R] Zero ship-blockers remain. Portal dev fully unblocked.
