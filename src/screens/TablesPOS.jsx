@@ -652,7 +652,9 @@ export function TablesPOS() {
     }
     sync()
     intervalRef.current = setInterval(() => { if (document.visibilityState === 'visible') sync() }, 15000)
-    return () => clearInterval(intervalRef.current)
+    const onVisible = () => { if (document.visibilityState === 'visible') sync() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { clearInterval(intervalRef.current); document.removeEventListener('visibilitychange', onVisible) }
   }, [loadTables, loadTodayStats, loadLowStockCounts, loadLowCounterCount])
 
   // TopBar: Clock update every minute
@@ -1104,6 +1106,7 @@ export function TablesPOS() {
         )
       ))
     }
+    let items
     if (activeCat === 'all') {
       items = allMenuItems.filter(i => i.is_available)
     } else {

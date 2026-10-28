@@ -991,6 +991,27 @@ function registerBillingHandlers() {
     }
   });
 
+  // Khata collections log — every completed payment on a khata bill IS a
+  // collection (the bill-time path records no payment row for credit sales).
+  ipcMain.handle('billing:getKhataCollections', () => {
+    const db = getDb();
+    const stmt = db.prepare(`
+      SELECT p.id, p.bill_id, p.amount, p.method, p.completed_at, p.created_at,
+        b.bill_number, b.khata_customer_name, b.customer_id,
+        c.name as cust_name, u.name as collected_by_name
+      FROM payments p
+      JOIN bills b ON b.id = p.bill_id
+      LEFT JOIN customers c ON c.id = b.customer_id
+      LEFT JOIN users u ON u.id = p.collected_by
+      WHERE b.khata_status IS NOT NULL AND p.status = 'completed' ${visClause(db, 'bills', 'b')}
+      ORDER BY p.completed_at DESC
+    `);
+    const rows = [];
+    while (stmt.step()) rows.push(stmt.getAsObject());
+    stmt.free();
+    return rows;
+  });
+
   ipcMain.handle('billing:getKhataSummary', () => {
     const db = getDb();
 

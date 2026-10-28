@@ -287,7 +287,9 @@ export function ServiceBoard() {
   useEffect(() => {
     if (tab === 'history') return
     const id = setInterval(() => { if (document.visibilityState === 'visible') loadLive() }, 15000)
-    return () => clearInterval(id)
+    const onVisible = () => { if (document.visibilityState === 'visible') loadLive() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVisible) }
   }, [tab, loadLive])
 
   const advance = async (kind, id, status) => {

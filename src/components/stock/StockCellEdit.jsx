@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { X } from 'lucide-react'
 import { BottleStockInput, splitBottleStock } from '../BottleStockInput'
 import { Input } from '../shared/Input'
@@ -25,6 +25,23 @@ export function StockCellEdit({
   // Live anchor rect — starts from the click snapshot, re-read every scroll/
   // resize while an anchor element is provided so the popover follows its cell.
   const [rect, setRect] = useState(anchor)
+  // MEASURED popover size — the TP-no field appearing on pool pick grows the
+  // box ~60px mid-use; a ResizeObserver re-measures so the action buttons can
+  // never slide below the viewport (was: hardcoded 360px estimate → clipped).
+  const [popSize, setPopSize] = useState({ w: 0, h: 0 })
+  useLayoutEffect(() => {
+    const el = rootRef.current
+    if (!el) return
+    const measure = () => {
+      const r = el.getBoundingClientRect()
+      const w = Math.round(r.width), h = Math.round(r.height)
+      setPopSize(s => (s.w === w && s.h === h) ? s : { w, h })
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   // Prefill the cell's current value — Set is usually a small correction.
   useEffect(() => {
@@ -54,7 +71,7 @@ export function StockCellEdit({
       if (!anchorEl.isConnected) { onClose(); return }
       const r = anchorEl.getBoundingClientRect()
       if (r.bottom < -40 || r.top > window.innerHeight + 40) { onClose(); return }
-      setRect({ left: r.left, bottom: r.bottom })
+      setRect({ left: r.left, bottom: r.bottom, top: r.top })
     }
     window.addEventListener('keydown', onKey, true)
     document.addEventListener('mousedown', onDown, true)
@@ -68,11 +85,18 @@ export function StockCellEdit({
     }
   }, [onClose, anchorEl])
 
-  // Anchor under the clicked cell, clamped inside the viewport.
+  // Anchor under the clicked cell — flip ABOVE it when the measured popover
+  // won't fit below, else clamp inside the viewport (never off-screen).
   const W = 320
-  const left = Math.max(8, Math.min((rect?.left || 40), window.innerWidth - W - 8))
-  const topGuess = (rect?.bottom || 40) + 6
-  const top = Math.min(topGuess, window.innerHeight - 360)
+  const MARGIN = 8
+  const H = popSize.h || 320 // pre-measure fallback; observer corrects pre-paint
+  const left = Math.max(MARGIN, Math.min((rect?.left || 40), window.innerWidth - W - MARGIN))
+  const belowTop = (rect?.bottom ?? 40) + 6
+  const cellTop = rect?.top ?? belowTop - 40
+  const aboveTop = cellTop - H - 6
+  const top = (belowTop + H + MARGIN > window.innerHeight && aboveTop >= MARGIN)
+    ? aboveTop // flip above the cell
+    : Math.max(MARGIN, Math.min(belowTop, window.innerHeight - H - MARGIN))
 
   const apply = (mode) => { if (valid) onApply(mode, value, pool, tpNo.trim() || undefined) }
   const showTpNo = tpNoEnabled && (!poolEnabled || pool === 'tp')

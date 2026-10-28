@@ -86,6 +86,7 @@ const OPS = {
   'billing:getBarHistory': { lan: true,  roles: null },
   'billing:getKhataBills': { lan: true,  roles: OMC },
   'billing:getKhataSummary': { lan: true, roles: OMC },
+  'billing:getKhataCollections': { lan: true, roles: OMC },
   'billing:getTableKhata': { lan: true,  roles: null },
   'billing:completePayment': { lan: true, roles: OMC, needsKey: true },
   'billing:collectKhata':  { lan: true,  roles: OMC, needsKey: true },
@@ -157,6 +158,7 @@ const OPS = {
   'purchases:getById':     { lan: true,  roles: OM },
   'purchases:getSuppliers': { lan: true, roles: OMC },
   'purchases:lastRates':   { lan: true,  roles: OM },
+  'purchases:soldSince':   { lan: true,  roles: OM },
   'purchases:create':      { lan: true,  roles: OM, needsKey: true },
   'purchases:update':      { lan: true,  roles: OM },
   'purchases:updateStatus': { lan: true, roles: OM },
@@ -326,6 +328,10 @@ const OPS = {
   'lan:listDevices':       { lan: true,  roles: OM },
   'lan:revokeDevice':      { lan: true,  roles: OM },
   'lan:unrevokeDevice':    { lan: true,  roles: OM },
+  // Mode config is strictly per-machine — remote callers must never read or
+  // flip this PC's role (a client couldn't even receive the reply anyway).
+  'lan:getModeConfig':     { lan: false, roles: null },
+  'lan:setMode':           { lan: false, roles: OWNER },
 };
 
 // Policy lookup — unregistered channels default to LAN-deny + no role gate.

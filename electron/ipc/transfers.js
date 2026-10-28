@@ -7,6 +7,7 @@
 // register keeps it out of sales (other_out, not bill-linked).
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
+const { invalidateStockPools } = require('../../services/excise/ExciseReportService');
 
 function one(db, sql, params = []) {
   const stmt = db.prepare(sql);
@@ -131,6 +132,7 @@ function registerTransferHandlers() {
       return { success: false, error: e.message };
     }
     saveDb();
+    invalidateStockPools();
     return { success: true, id: trId, transfer_no: no, total_amount: totalAmt };
   });
 
@@ -223,6 +225,7 @@ function registerTransferHandlers() {
       return { success: false, error: e.message };
     }
     saveDb();
+    invalidateStockPools();
     return { success: true };
   });
 

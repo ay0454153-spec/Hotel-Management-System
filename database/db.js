@@ -77,6 +77,15 @@ function reconcileOrderAndTableState() {
 // single samindra.db could silently load the wrong client's data. Backups,
 // being relative to the db dir, automatically stay per-client.
 function getUserDataDir() {
+  // SAMINDRA_DATA_DIR overrides the whole samindra root — isolated test
+  // runs, staging, and recovery tooling can point elsewhere without
+  // touching the live profile. Checked before app.getPath because
+  // Electron resolves appData via the OS (env APPDATA is ignored).
+  if (process.env.SAMINDRA_DATA_DIR) {
+    const p = path.resolve(process.env.SAMINDRA_DATA_DIR)
+    if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true })
+    return p
+  }
   const p = path.join(app.getPath('appData'), 'samindra')
   if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true })
   return p
@@ -1785,6 +1794,21 @@ function runMigrations(db, preUpgradeBackupPath = null) {
           if (!hasColumn(db, t, 'period_id')) {
             db.run(`ALTER TABLE ${t} ADD COLUMN period_id INTEGER`)
           }
+        }
+      }
+    },
+
+    {
+      // Ordered vs received — quantity is what was ORDERED at PO time;
+      // received qty edits before confirm keep this original so the
+      // receive screen can show Ordered | Received | Δ. Existing rows
+      // backfill from quantity (they were ordered = received).
+      version: 75,
+      description: 'purchase_items.ordered_qty — ordered vs received trail',
+      up: (db) => {
+        if (!hasColumn(db, 'purchase_items', 'ordered_qty')) {
+          db.run(`ALTER TABLE purchase_items ADD COLUMN ordered_qty REAL`)
+          db.run(`UPDATE purchase_items SET ordered_qty = quantity WHERE ordered_qty IS NULL`)
         }
       }
     }

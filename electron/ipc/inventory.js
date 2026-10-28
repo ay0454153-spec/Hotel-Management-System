@@ -1,7 +1,7 @@
 // electron/ipc/inventory.js
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
-const { openingPourCorrection, getStockPools } = require('../../services/excise/ExciseReportService');
+const { openingPourCorrection, getStockPools, invalidateStockPools } = require('../../services/excise/ExciseReportService');
 const { altVisible, ALT_REASON } = require('../utils/ledger');
 
 // Owner-only visibility mode (settings.hide_non_tp). Read-only presentation
@@ -169,6 +169,7 @@ function registerInventoryHandlers() {
       stmt.free();
       if (!shell) seedOpeningPour(db, id, data.created_by);
       saveDb();
+      invalidateStockPools();
       return { success: true, id };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -288,6 +289,7 @@ function registerInventoryHandlers() {
         if (insMenu) insMenu.free();
       }
       saveDb();
+      invalidateStockPools();
       return { success: true, created };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -484,6 +486,7 @@ function registerInventoryHandlers() {
       stmt.free();
       if (data.current_stock !== undefined && !shell) seedOpeningPour(db, id, data.created_by);
       saveDb();
+      invalidateStockPools();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -523,6 +526,7 @@ function registerInventoryHandlers() {
       stmt.run([id]);
       stmt.free();
       saveDb();
+      invalidateStockPools();
       return { success: true, unlinked };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -660,6 +664,7 @@ function registerInventoryHandlers() {
         throw txErr;
       }
       saveDb();
+      invalidateStockPools();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -707,6 +712,7 @@ function registerInventoryHandlers() {
       seedOpeningPour(db, inventory_item_id, created_by);
       db.run('COMMIT');
       saveDb();
+      invalidateStockPools();
       return { success: true };
     } catch (e) {
       try { db.run('ROLLBACK'); } catch (_) {}
@@ -772,6 +778,7 @@ function registerInventoryHandlers() {
       itemStmt.free(); updateStmt.free(); moveStmt.free();
       db.run('COMMIT');
       saveDb();
+      invalidateStockPools();
       return { success: true, applied, skipped: rows.length - applied - errors.length, errors };
     } catch (e) {
       try { db.run('ROLLBACK'); } catch (_) {}
@@ -818,21 +825,26 @@ function registerInventoryHandlers() {
         throw inner;
       }
       saveDb();
+      invalidateStockPools();
       return { success: true, count: items.length };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
   ipcMain.handle('inventory:getMovements', (_, itemId, limit) => {
     const db = getDb();
+    // itemId=null → recent movements across ALL items (reports use this);
+    // a real id → per-item audit log (unchanged behaviour).
+    const allItems = itemId == null || itemId === '';
     const stmt = db.prepare(`
-      SELECT sm.*, u.name as created_by_name
+      SELECT sm.*, u.name as created_by_name, ii.name as item_name
       FROM stock_movements sm
       LEFT JOIN users u ON sm.created_by=u.id
-      WHERE sm.inventory_item_id=?
+      LEFT JOIN inventory_items ii ON sm.inventory_item_id=ii.id
+      ${allItems ? '' : 'WHERE sm.inventory_item_id=?'}
       ORDER BY sm.created_at DESC
       LIMIT ?
     `);
-    stmt.bind([itemId, limit || 50]);
+    stmt.bind(allItems ? [limit || 500] : [itemId, limit || 50]);
     let movements = [];
     while (stmt.step()) {
       movements.push(stmt.getAsObject());
@@ -937,6 +949,7 @@ function registerInventoryHandlers() {
 
       db.run('COMMIT');
       saveDb();
+      invalidateStockPools();
       return { success: true };
     } catch (e) {
       db.run('ROLLBACK');
@@ -1001,6 +1014,7 @@ function registerInventoryHandlers() {
 
       db.run('COMMIT');
       saveDb();
+      invalidateStockPools();
       return { success: true };
     } catch (e) {
       db.run('ROLLBACK');
@@ -1065,6 +1079,7 @@ function registerInventoryHandlers() {
         }
         db.run('COMMIT');
         saveDb();
+        invalidateStockPools();
         return { success: true, issued, skipped };
       } catch (e) {
         db.run('ROLLBACK');
@@ -1087,6 +1102,7 @@ function registerInventoryHandlers() {
         [par, counterAuto ? 1 : 0, itemId]
       );
       saveDb();
+      invalidateStockPools();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -1151,6 +1167,7 @@ function registerInventoryHandlers() {
         `Sell order: ${mode === 'tp' ? 'TP' : 'non-TP'} stock first`, userId || null]);
       stmt.free();
       saveDb();
+      invalidateStockPools();
       return { success: true };
     } catch (e) {
       return { success: false, error: e.message };

@@ -105,35 +105,57 @@ function registerOrdersHandlers() {
         sh.free();
       } catch (_) { /* shifts table absent on minimal schemas */ }
 
+      // items may be omitted (open an empty table) but a present non-array
+      // payload is a malformed request — reject BEFORE any write.
+      if (items !== undefined && items !== null && !Array.isArray(items)) {
+        return { success: false, error: 'items must be an array' };
+      }
+      const itemList = Array.isArray(items) ? items : [];
+
       const hasShiftCol = hasColumn(db, 'orders', 'opened_shift_id');
       const cols = `(table_id, user_id, status, order_type, customer_name, customer_phone, delivery_address, customer_id, notes${orderHasLedger ? ', ledger' : ''}${hasShiftCol ? ', opened_shift_id' : ''})`;
-      const orderStmt = db.prepare(
-        `INSERT INTO orders ${cols} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?${orderHasLedger ? ', ?' : ''}${hasShiftCol ? ', ?' : ''})`
-      );
-      const binds = [table_id || null, user_id, 'open', orderType, customer_name || null, customer_phone || null, delivery_address || null, data?.customer_id || null, notes || ''];
-      if (orderHasLedger) binds.push(orderLedger);
-      if (hasShiftCol) binds.push(shiftId);
-      orderStmt.run(binds);
-      const orderId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
-      orderStmt.free();
 
-      const oiFlags = hasColumn(db, 'order_items', 'price_overridden');
-      const itemStmt = db.prepare(
-        `INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price, notes${oiFlags ? ', original_price, price_overridden' : ''}) VALUES (?, ?, ?, ?, ?, ?${oiFlags ? ', ?, ?' : ''})`
-      );
-      for (const item of items) {
-        const binds = [orderId, item.menu_item_id, item.name, item.quantity, item.unit_price, item.notes || ''];
-        if (oiFlags) { const rf = rateFlags(db, item); binds.push(rf.original, rf.flag); }
-        itemStmt.run(binds);
-      }
-      itemStmt.free();
+      // Atomic — order row + items + table status commit together. A throw
+      // mid-loop must never leave a ghost 'open' order blocking the table.
+      db.run('BEGIN');
+      db._inTx = true;
+      let orderId;
+      try {
+        const orderStmt = db.prepare(
+          `INSERT INTO orders ${cols} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?${orderHasLedger ? ', ?' : ''}${hasShiftCol ? ', ?' : ''})`
+        );
+        const binds = [table_id || null, user_id, 'open', orderType, customer_name || null, customer_phone || null, delivery_address || null, data?.customer_id || null, notes || ''];
+        if (orderHasLedger) binds.push(orderLedger);
+        if (hasShiftCol) binds.push(shiftId);
+        orderStmt.run(binds);
+        orderId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
+        orderStmt.free();
 
-      // Update table status — never downgrade 'billing': an extra order on a
-      // billed table must not flip the tile back to occupied-green.
-      if (table_id) {
-        const tableStmt = db.prepare("UPDATE tables SET status = CASE WHEN status='billing' THEN 'billing' ELSE 'occupied' END WHERE id=?");
-        tableStmt.run([table_id]);
-        tableStmt.free();
+        const oiFlags = hasColumn(db, 'order_items', 'price_overridden');
+        const itemStmt = db.prepare(
+          `INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price, notes${oiFlags ? ', original_price, price_overridden' : ''}) VALUES (?, ?, ?, ?, ?, ?${oiFlags ? ', ?, ?' : ''})`
+        );
+        for (const item of itemList) {
+          const binds = [orderId, item.menu_item_id, item.name, item.quantity, item.unit_price, item.notes || ''];
+          if (oiFlags) { const rf = rateFlags(db, item); binds.push(rf.original, rf.flag); }
+          itemStmt.run(binds);
+        }
+        itemStmt.free();
+
+        // Update table status — never downgrade 'billing': an extra order on a
+        // billed table must not flip the tile back to occupied-green.
+        if (table_id) {
+          const tableStmt = db.prepare("UPDATE tables SET status = CASE WHEN status='billing' THEN 'billing' ELSE 'occupied' END WHERE id=?");
+          tableStmt.run([table_id]);
+          tableStmt.free();
+        }
+
+        db.run('COMMIT');
+        db._inTx = false;
+      } catch (txErr) {
+        try { db.run('ROLLBACK'); } catch (_) {}
+        db._inTx = false;
+        throw txErr;
       }
 
       saveDb();

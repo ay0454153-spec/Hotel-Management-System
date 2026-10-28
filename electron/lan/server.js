@@ -418,6 +418,46 @@ function registerLanHandlers(ipcMain) {
     };
   });
 
+  // ---- machine mode (host | client) --------------------------------------
+  // mode.json in userData decides the role at boot. getModeConfig exposes the
+  // resolved config + this machine's hostname (the UI filters its own beacon
+  // out of the "seen on network" list). setMode writes the file then relaunch-
+  // es — the only clean way to rewire preload routing + skip/init the DB.
+  ipcMain.handle('lan:getModeConfig', () => {
+    try {
+      const { app } = require('electron');
+      const { getConfig } = require('./config');
+      const cfg = getConfig(app);
+      return {
+        success: true, mode: cfg.mode, host: cfg.host, port: cfg.port,
+        hostname: require('os').hostname(),
+      };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+  ipcMain.handle('lan:setMode', (_, payload) => {
+    const deny = deniedFor('lan:setMode');
+    if (deny) return deny;
+    try {
+      const { app } = require('electron');
+      const path = require('path');
+      const fs = require('fs');
+      const { mode, host } = payload || {};
+      const p = path.join(app.getPath('userData'), 'mode.json');
+      if (mode === 'client') {
+        const h = String(host || '').trim().replace(/\/+$/, '');
+        if (!/^https?:\/\/[\w.-]+(:\d+)?$/.test(h)) {
+          return { success: false, error: 'Enter the host address as http://<ip>:4077' };
+        }
+        fs.writeFileSync(p, JSON.stringify({ mode: 'client', host: h }));
+      } else {
+        fs.writeFileSync(p, JSON.stringify({ mode: 'host' }));
+      }
+      // Let the reply reach the renderer, then restart into the new role.
+      setTimeout(() => { try { app.relaunch(); app.exit(0); } catch (_) {} }, 500);
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
   // ---- device registry (P1-2) -------------------------------------------
   // Owner/manager visibility into which phones/PCs hold LAN sessions, and the
   // ability to pull access — a revoked device gets 403 DEVICE_REVOKED on its

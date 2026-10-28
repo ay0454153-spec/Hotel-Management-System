@@ -3,6 +3,7 @@
 
 const { BaseService } = require('./BaseService');
 const { StockService } = require('../stock/StockService');
+const { invalidateStockPools } = require('../excise/ExciseReportService');
 const { CommercialDomainError, entityNotFound, alreadyReversed } = require('./domain-errors');
 const crypto = require('crypto');
 
@@ -85,6 +86,9 @@ class ReversalService extends BaseService {
         'UPDATE stock_movements SET is_reversal = 1, related_movement_id = ?, reversal_group_id = ? WHERE id = ?',
         [movementId, groupId, stockResult.movementId]
       );
+      // Flagging the original as reversed removes the pair from the pool
+      // replay — the reversal insert above alone wouldn't cover that change.
+      invalidateStockPools();
 
       return {
         originalMovementId: movementId,

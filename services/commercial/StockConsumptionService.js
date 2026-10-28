@@ -5,6 +5,7 @@ const { BaseService } = require('./BaseService');
 const { ALT_REASON } = require('../../electron/utils/ledger');
 const { StockService } = require('../stock/StockService');
 const { RecipeService } = require('../stock/RecipeService');
+const { invalidateStockPools } = require('../excise/ExciseReportService');
 const {
   CommercialDomainError,
   entityNotFound,
@@ -110,6 +111,10 @@ class StockConsumptionService extends BaseService {
         [bi.bill_id, billItemId, id]
       );
     }
+    // Re-tagging pour movements 'order' -> 'bill' changes what the pool
+    // replay counts as a sale — no insert happens here, so invalidate
+    // explicitly or the pools keep the pre-bill split.
+    if (ids.length) invalidateStockPools();
 
     const shortfall = Math.max(0, needed - claimed);
     let stampId = ids[0];

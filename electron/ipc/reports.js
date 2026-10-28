@@ -12,7 +12,7 @@ function registerReportsHandlers() {
       const today = new Date().toLocaleDateString('en-CA');
 
       const todaySalesStmt = db.prepare(
-            `SELECT COALESCE(SUM(grand_total),0) as total, COUNT(*) as count FROM bills WHERE date(paid_at)=date(?) ${visClause(db, 'bills')}`
+            `SELECT COALESCE(SUM(grand_total),0) as total, COUNT(*) as count FROM bills WHERE date(paid_at)=date(?) AND COALESCE(is_voided,0)=0 ${visClause(db, 'bills')}`
     );
     todaySalesStmt.bind([today]);
     todaySalesStmt.step();
@@ -61,12 +61,16 @@ function registerReportsHandlers() {
     const pendingBar = pendingBarStmt.getAsObject();
     pendingBarStmt.free();
 
+    // Outstanding = grand_total minus completed collections — a partially
+    // collected khata bill must show only what is still owed.
     const khataPendingStmt = db.prepare(`
       SELECT
         COUNT(*) as count,
-        COALESCE(SUM(grand_total), 0) as amount
-      FROM bills
-      WHERE khata_status = 'pending' ${visClause(db, 'bills')}
+        COALESCE(SUM(b.grand_total - COALESCE(pc.collected, 0)), 0) as amount
+      FROM bills b
+      LEFT JOIN (SELECT bill_id, SUM(amount) as collected FROM payments WHERE status = 'completed' GROUP BY bill_id) pc
+        ON pc.bill_id = b.id
+      WHERE b.khata_status = 'pending' ${visClause(db, 'bills', 'b')}
     `);
     khataPendingStmt.step();
     const khataPending = khataPendingStmt.getAsObject();
@@ -76,7 +80,7 @@ function registerReportsHandlers() {
     const weeklyRevenueStmt = db.prepare(`
       SELECT date(paid_at) as date, SUM(grand_total) as total
       FROM bills
-      WHERE paid_at >= datetime('now','-7 days','localtime') ${visClause(db, 'bills')}
+      WHERE paid_at >= datetime('now','-7 days','localtime') AND COALESCE(is_voided,0)=0 ${visClause(db, 'bills')}
       GROUP BY date(paid_at)
       ORDER BY date ASC
     `);
@@ -117,7 +121,7 @@ function registerReportsHandlers() {
 
     // Recent transactions
     const recentBillsStmt = db.prepare(`
-      SELECT b.bill_number, b.grand_total, b.payment_method, b.paid_at, COALESCE(b.table_label, t.table_number) as table_number
+      SELECT b.bill_number, b.grand_total, b.payment_method, b.paid_at, b.is_voided, COALESCE(b.table_label, t.table_number) as table_number
       FROM bills b
       LEFT JOIN orders o ON b.order_id=o.id
       LEFT JOIN tables t ON o.table_id=t.id
@@ -130,10 +134,23 @@ function registerReportsHandlers() {
     }
     recentBillsStmt.free();
 
+    // Generated-but-unpaid bills are invisible to paid_at-keyed totals —
+    // surface them so dead revenue can't hide.
+    const unpaidBillsStmt = db.prepare(`
+      SELECT COUNT(*) as count, COALESCE(SUM(grand_total), 0) as amount
+      FROM bills
+      WHERE paid_at IS NULL AND COALESCE(is_voided,0)=0 ${visClause(db, 'bills')}
+    `);
+    unpaidBillsStmt.step();
+    const unpaidBills = unpaidBillsStmt.getAsObject();
+    unpaidBillsStmt.free();
+
     return {
       todaySales: todaySales?.total || 0,
       todayOrders: todaySales?.count || 0,
       activeTables: activeTables?.count || 0,
+      unpaidBilledCount: unpaidBills?.count || 0,
+      unpaidBilledAmount: unpaidBills?.amount || 0,
       lowStock: lowStock?.count || 0,
       barLowStock: barLowStock?.count || 0,
       kitchenLowStock: kitchenLowStock?.count || 0,
@@ -159,6 +176,8 @@ function registerReportsHandlers() {
         pendingBar: 0,
         khataPending: 0,
         khataPendingCount: 0,
+        unpaidBilledCount: 0,
+        unpaidBilledAmount: 0,
         weeklyRevenue: [],
         topItems: [],
         lowStockItems: [],
@@ -177,7 +196,7 @@ function registerReportsHandlers() {
         SUM(gst_amount) as gst_total,
         SUM(discount_amount) as discount_total
       FROM bills
-      WHERE date(paid_at) BETWEEN date(?) AND date(?) ${visClause(db, 'bills')}
+      WHERE date(paid_at) BETWEEN date(?) AND date(?) AND COALESCE(is_voided,0)=0 ${visClause(db, 'bills')}
       GROUP BY date(paid_at)
       ORDER BY date ASC
     `);
@@ -200,7 +219,7 @@ function registerReportsHandlers() {
       const stmt = db.prepare(`
       SELECT payment_method, COUNT(*) as count, SUM(grand_total) as total
       FROM bills
-      WHERE date(paid_at) BETWEEN date(?) AND date(?) ${visClause(db, 'bills')}
+      WHERE date(paid_at) BETWEEN date(?) AND date(?) AND COALESCE(is_voided,0)=0 ${visClause(db, 'bills')}
       GROUP BY payment_method
     `);
     stmt.bind([startDate, endDate]);
@@ -305,7 +324,7 @@ function registerReportsHandlers() {
         FROM bills b
         LEFT JOIN orders o ON b.order_id=o.id
         LEFT JOIN tables t ON o.table_id=t.id
-        WHERE date(b.paid_at) BETWEEN date(?) AND date(?) ${visClause(db, 'bills', 'b')}
+        WHERE date(b.paid_at) BETWEEN date(?) AND date(?) AND COALESCE(b.is_voided,0)=0 ${visClause(db, 'bills', 'b')}
         ORDER BY b.paid_at DESC
       `);
       stmt.bind([startDate, endDate]);
@@ -534,6 +553,39 @@ function registerReportsHandlers() {
     dayShiftsStmt.free();
     const shiftInfo = dayShifts[0] || null;
 
+    // Bills generated but never completed — paid_at stays NULL so every
+    // total above misses them; surface them or the revenue vanishes.
+    const unpaidBillsStmt = db.prepare(`
+      SELECT b.id, b.bill_number, b.grand_total, b.billed_at,
+        COALESCE(b.table_label, t.table_number) as table_number
+      FROM bills b
+      LEFT JOIN orders o ON b.order_id = o.id
+      LEFT JOIN tables t ON o.table_id = t.id
+      WHERE b.paid_at IS NULL AND COALESCE(b.is_voided, 0) = 0 ${visClause(db, 'bills', 'b')}
+      ORDER BY b.billed_at DESC
+      LIMIT 20
+    `);
+    const unpaidBills = [];
+    while (unpaidBillsStmt.step()) {
+      unpaidBills.push(unpaidBillsStmt.getAsObject());
+    }
+    unpaidBillsStmt.free();
+
+    // Negative stock pools drift under the never-block-a-sale design —
+    // list the worst offenders so EOD can catch the drift early.
+    const negativeStockStmt = db.prepare(`
+      SELECT id, name, store_stock, counter_stock, current_stock, unit
+      FROM inventory_items
+      WHERE store_stock < -0.001 OR counter_stock < -0.001
+      ORDER BY (store_stock + counter_stock) ASC
+      LIMIT 20
+    `);
+    const negativeStock = [];
+    while (negativeStockStmt.step()) {
+      negativeStock.push(negativeStockStmt.getAsObject());
+    }
+    negativeStockStmt.free();
+
     return {
       date: targetDate,
       totalSales,
@@ -546,6 +598,8 @@ function registerReportsHandlers() {
         dayShifts,
         cashExpenses,
         nonCashExpenses,
+        unpaidBills,
+        negativeStock,
       };
     } catch (e) {
       console.error('reports:endOfDay error:', e.message);

@@ -3,6 +3,11 @@
 // All V2 stock mutations must eventually pass through this service.
 // No billing, purchase, KOT, Bar, or UI wiring in this phase.
 
+// Every movement insert can change the excise TP/NTP pool split — drop the
+// cached pools so BarStock never serves a stale split. Rebuild is lazy
+// (next getStockPools call), so this is O(1) on the write path.
+const { invalidateStockPools } = require('../excise/ExciseReportService');
+
 class StockService {
   constructor(db) {
     if (!db) throw new Error('StockService requires a sql.js Database instance');
@@ -83,6 +88,7 @@ class StockService {
       );
     }
     const row = this._selectOne('SELECT last_insert_rowid() as id');
+    invalidateStockPools();
     return row.id;
   }
 

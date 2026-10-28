@@ -41,7 +41,7 @@ function createWsTransport({ url, tokenProvider }) {
           let msg = null;
           try { msg = JSON.parse(String(data)); } catch (_) { return; }
           if (!msg || typeof msg !== 'object') return;
-          if (msg.kind === 'ping') { send([{ kind: 'pong', ts: Date.now() }]); return; }
+          if (msg.kind === 'ping') { try { ws.send(JSON.stringify({ kind: 'pong', ts: Date.now() })) } catch (_) {} return; }
           if (msg.kind === 'job') { try { onJob && onJob(msg); } catch (_) {} }
         });
         ws.on('close', (code, reason) => {

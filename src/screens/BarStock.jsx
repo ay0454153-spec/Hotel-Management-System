@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight, ArrowLeft, ArrowUp, History, Search, Store, IndianRupee, ClipboardPaste, Info, Layers, ClipboardList, Package } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
@@ -92,6 +92,11 @@ export function BarStock() {
   const [transferRows, setTransferRows] = useState([])
   const [transferSaving, setTransferSaving] = useState(false)
   const [rowMenu, setRowMenu] = useState(null) // {x, y, item} — right-click context menu
+  const rowMenuRef = useRef(null)
+  const [rowMenuH, setRowMenuH] = useState(0)
+  useLayoutEffect(() => {
+    if (rowMenu && rowMenuRef.current) setRowMenuH(rowMenuRef.current.offsetHeight)
+  }, [rowMenu])
   const [parDraft, setParDraft] = useState('')
   const [parAutoDraft, setParAutoDraft] = useState(false)
   const [showReturnModal, setShowReturnModal] = useState(null)
@@ -221,9 +226,12 @@ export function BarStock() {
   useEffect(() => {
     const interval = setInterval(() => { if (document.visibilityState === 'visible') load({ light: true }) }, 60000)
     const tick = setInterval(() => { if (document.visibilityState === 'visible') setNowTick(Date.now()) }, 30000)
+    const onVisible = () => { if (document.visibilityState === 'visible') { load({ light: true }); setNowTick(Date.now()) } }
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       clearInterval(interval)
       clearInterval(tick)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [load])
 
@@ -830,7 +838,7 @@ export function BarStock() {
     // backend write and keep the displayed qty for the popover's prefill.
     const real = items.find(x => x.id === item.id) || item
     const displayQty = Number(item[field === 'total' ? 'current_stock' : `${field}_stock`]) || 0
-    setCellEdit({ item: real, field, anchorEl: e.currentTarget, anchor: { left: r.left, bottom: r.bottom }, displayQty })
+    setCellEdit({ item: real, field, anchorEl: e.currentTarget, anchor: { left: r.left, bottom: r.bottom, top: r.top }, displayQty })
   }
   const applyCellEdit = async (mode, qty, pool, tpNo) => {
     const { item, field } = cellEdit
@@ -2703,8 +2711,17 @@ export function BarStock() {
         <>
           <div className="fixed inset-0 z-[60]" onMouseDown={() => setRowMenu(null)}
             onContextMenu={(e) => { e.preventDefault(); setRowMenu(null) }} />
-          <div className="fixed z-[61] w-56 bg-white rounded-xl border border-gray-200 shadow-xl py-1.5"
-            style={{ left: Math.min(rowMenu.x, window.innerWidth - 240), top: Math.min(rowMenu.y, window.innerHeight - 150) }}>
+          <div ref={rowMenuRef} className="fixed z-[61] w-56 bg-white rounded-xl border border-gray-200 shadow-xl py-1.5"
+            style={(() => {
+              // Measured height (was: hardcoded 150 guess → clipped menus).
+              // Flip above the cursor when it wouldn't fit below; else clamp.
+              const h = rowMenuH || 220
+              const flip = rowMenu.y + h + 8 > window.innerHeight && rowMenu.y - h - 4 >= 8
+              return {
+                left: Math.max(8, Math.min(rowMenu.x, window.innerWidth - 240 - 8)),
+                top: flip ? rowMenu.y - h - 4 : Math.min(rowMenu.y, window.innerHeight - h - 8),
+              }
+            })()}>
             <div className="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-gray-400 truncate border-b border-gray-100 mb-1">
               {dn(rowMenu.item)}
             </div>

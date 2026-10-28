@@ -86,9 +86,19 @@ export function PurchaseHistory() {
   const drafts = useMemo(() => purchases.filter(p => p.status === 'draft'), [purchases])
 
   // ---------- actions ----------
+  // Received qty per line for drafts — seeded from the bill's qty,
+  // compared against ordered_qty at receive time.
+  const [recv, setRecv] = useState({})
   const openView = async (p) => {
     const full = await window.api.purchases.getById(p.id)
-    if (full) setViewing(full)
+    if (full) {
+      setViewing(full)
+      if (full.status === 'draft') {
+        const r = {}
+        ;(full.items || []).forEach((it, ix) => { r[it.id ?? ix] = String(it.quantity) })
+        setRecv(r)
+      } else setRecv({})
+    }
   }
 
   const openEdit = (p) => navigate('/purchases', { state: { editId: p.id } })
@@ -147,17 +157,116 @@ export function PurchaseHistory() {
     setActionLoading(false)
     if (!r.success) { toast.error(r.error || 'Failed to save TP details'); return }
     toast.success('TP details updated')
+    const thenConfirm = tpEdit.thenConfirm
     setTpEdit(null)
     if (viewing?.id === tpEdit.purchase_id) openView(viewing)
     load()
+    if (thenConfirm) await doStatus(tpEdit.purchase_id, 'confirmed', 'Purchase confirmed & inventory updated!')
   }
 
-  const askConfirm = (p) => setConfirm({
-    title: 'Confirm this purchase?',
-    message: `Stock will be added to store for ${p.item_count || ''} item(s). This cannot be edited afterwards.`,
-    label: 'Confirm & Post',
-    run: () => doStatus(p.id, 'confirmed', 'Purchase confirmed & inventory updated!'),
-  })
+  // Liquor bills can't post without a TP trail — if the bill has no TP and
+  // isn't marked direct, ask for it instead of dead-ending on the backend.
+  const needsTp = (full) =>
+    full && !Number(full.excise_exempt) && !String(full.tp_number || '').trim() &&
+    (full.items || []).some(it => it.is_liquor)
+
+  const askConfirm = async (p) => {
+    const full = await window.api.purchases.getById(p.id)
+    if (needsTp(full)) {
+      setTpEdit({ purchase_id: p.id, tp_number: '', tp_date: today, thenConfirm: true, draftExempt: true })
+      return
+    }
+    setConfirm({
+      title: 'Confirm this purchase?',
+      message: `Stock will be added to store for ${p.item_count || ''} item(s). This cannot be edited afterwards.`,
+      label: 'Confirm & Post',
+      run: () => doStatus(p.id, 'confirmed', 'Purchase confirmed & inventory updated!'),
+    })
+  }
+
+  // Receive & Post — writes the received quantities onto the draft (zero
+  // lines drop off the bill), then confirms. Ordered qty stays recorded
+  // on each line so the delta survives.
+  const receiveAndPost = async () => {
+    const v = viewing
+    if (!v) return
+    const items = (v.items || []).map((it, ix) => {
+      const q = Number(recv[it.id ?? ix] ?? it.quantity) || 0
+      return {
+        inventory_item_id: it.inventory_item_id,
+        item_name: it.item_name,
+        quantity: q,
+        ordered_qty: it.ordered_qty ?? it.quantity,
+        unit: it.unit,
+        rate: Number(it.rate) || 0,
+        tax_percent: it.tax_percent || 0,
+        total_amount: q * (Number(it.rate) || 0),
+        tp_no: it.tp_no || '',
+        qty_cases: it.qty_cases ?? null,
+        case_size: it.case_size ?? null,
+        mrp: it.mrp ?? null,
+        is_liquor: it.is_liquor,
+      }
+    }).filter(it => it.quantity > 0)
+    if (!items.length) { toast.error('Nothing received — edit the draft or delete it'); return }
+    setActionLoading(true)
+    const u = await window.api.purchases.update(v.id, {
+      supplier_id: v.supplier_id,
+      invoice_number: v.invoice_number || '',
+      tp_number: v.tp_number || '',
+      tp_date: v.tp_date || '',
+      invoice_date: v.invoice_date,
+      due_date: v.due_date || '',
+      notes: v.notes || '',
+      manual_tp_no: v.manual_tp_no,
+      received_date: v.received_date,
+      inward_no: v.inward_no,
+      inward_date: v.inward_date,
+      paid_amount: v.paid_amount,
+      discount_amount: v.discount_amount,
+      tcs_percent: v.tcs_percent,
+      extra_charges: v.extra_charges,
+      transporter_name: v.transporter_name,
+      transporter_address: v.transporter_address,
+      transporter_route: v.transporter_route,
+      vehicle_no: v.vehicle_no,
+      driver_name: v.driver_name,
+      driver_mobile: v.driver_mobile,
+      driver_license: v.driver_license,
+      transporter_city: v.transporter_city,
+      excise_exempt: v.excise_exempt,
+      items,
+    })
+    setActionLoading(false)
+    if (!u?.success) { toast.error(u?.error || 'Could not save received quantities'); return }
+    const refreshed = await window.api.purchases.getById(v.id)
+    if (refreshed) setViewing(refreshed)
+    if (needsTp(refreshed)) {
+      setTpEdit({ purchase_id: v.id, tp_number: '', tp_date: today, thenConfirm: true, draftExempt: true })
+      return
+    }
+    doStatus(v.id, 'confirmed', 'Received & posted — stock updated!')
+  }
+
+  // Mark a draft as direct (no TP) and confirm — for the confirm guard.
+  const markExemptAndConfirm = async () => {
+    setActionLoading(true)
+    const full = await window.api.purchases.getById(tpEdit.purchase_id)
+    if (!full) { setActionLoading(false); toast.error('Could not load the purchase'); return }
+    const u = await window.api.purchases.update(tpEdit.purchase_id, {
+      ...full,
+      excise_exempt: 1,
+      items: (full.items || []).map(it => ({
+        ...it,
+        ordered_qty: it.ordered_qty ?? it.quantity,
+        total_amount: Number(it.quantity) * (Number(it.rate) || 0),
+      })),
+    })
+    setActionLoading(false)
+    if (!u?.success) { toast.error(u?.error || 'Could not mark direct'); return }
+    setTpEdit(null)
+    await doStatus(tpEdit.purchase_id, 'confirmed', 'Purchase confirmed & inventory updated!')
+  }
   const askPaid = (p) => setConfirm({
     title: 'Mark as paid?',
     message: `Bill ${p.invoice_number || p.id} will be marked paid.`,
@@ -411,7 +520,7 @@ export function PurchaseHistory() {
             {viewing.status === 'draft' && (
               <>
                 <Button variant="secondary" size="sm" icon={Pencil} onClick={() => { setViewing(null); openEdit(viewing) }}>Edit Draft</Button>
-                <Button size="sm" icon={CheckCircle} onClick={() => askConfirm(viewing)}>Confirm & Post</Button>
+                <Button size="sm" icon={CheckCircle} loading={actionLoading} onClick={receiveAndPost}>Receive &amp; Post</Button>
                 <Button variant="danger" size="sm" icon={Trash2} onClick={() => askDelete(viewing)}>Delete</Button>
               </>
             )}
@@ -461,42 +570,92 @@ export function PurchaseHistory() {
                   <tr className="bg-gray-50 border-b border-gray-200 text-[10px] font-bold text-gray-500 uppercase tracking-wider">
                     <th className="px-3 py-2 text-left w-8">#</th>
                     <th className="px-3 py-2 text-left">{t('purchases.item')}</th>
-                    <th className="px-3 py-2 text-right w-16">{t('purchases.qty')}</th>
+                    {viewing.status === 'draft' && <th className="px-3 py-2 text-right w-16">Ordered</th>}
+                    <th className="px-3 py-2 text-right w-20">{viewing.status === 'draft' ? 'Received' : t('purchases.qty')}</th>
+                    {viewing.status === 'draft' && <th className="px-3 py-2 text-right w-14">Δ</th>}
                     <th className="px-3 py-2 text-right w-24">{t('purchases.rate')}</th>
                     <th className="px-3 py-2 text-right w-16">TP</th>
                     <th className="px-3 py-2 text-right w-24">{t('purchases.total')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {viewing.items?.map((item, i) => (
-                    <tr key={i}>
-                      <td className="px-3 py-2 text-gray-400 font-mono">{i + 1}</td>
-                      <td className="px-3 py-2 font-semibold text-gray-900">{item.item_name}</td>
-                      <td className="px-3 py-2 text-right font-bold tabular-nums">{item.quantity} <span className="text-[10px] font-normal text-gray-400">{item.unit}</span></td>
-                      <td className="px-3 py-2 text-right tabular-nums">{currency}{Number(item.rate).toFixed(2)}</td>
-                      <td className="px-3 py-2 text-right font-mono text-[11px]">{item.tp_no || '—'}</td>
-                      <td className="px-3 py-2 text-right font-extrabold tabular-nums">{currency}{Number(item.total_amount).toFixed(2)}</td>
-                    </tr>
-                  ))}
+                  {viewing.items?.map((item, i) => {
+                    const isDraft = viewing.status === 'draft'
+                    const ordered = item.ordered_qty ?? item.quantity
+                    const recvQ = isDraft ? (recv[item.id ?? i] ?? String(item.quantity)) : String(item.quantity)
+                    const delta = isDraft ? (Number(recvQ) || 0) - (Number(ordered) || 0) : 0
+                    const recvTotal = (Number(recvQ) || 0) * (Number(item.rate) || 0)
+                    return (
+                      <tr key={i} className={isDraft && delta !== 0 ? 'bg-amber-50/50' : ''}>
+                        <td className="px-3 py-2 text-gray-400 font-mono">{i + 1}</td>
+                        <td className="px-3 py-2 font-semibold text-gray-900">{item.item_name}</td>
+                        {isDraft && (
+                          <td className="px-3 py-2 text-right font-bold text-gray-500 tabular-nums">
+                            {ordered}
+                            {Number(item.case_size || item.item_case_size || item.item_conversion_qty) > 0 && ordered > 0 && (
+                              <span className="block text-[9px] font-semibold text-gray-400">{+(ordered / (item.case_size || item.item_case_size || item.item_conversion_qty)).toFixed(2)} cs</span>
+                            )}
+                          </td>
+                        )}
+                        <td className="px-3 py-2 text-right font-bold tabular-nums">
+                          {isDraft ? (
+                            <input type="number" min="0" step="1" value={recvQ}
+                              onChange={e => setRecv(r => ({ ...r, [item.id ?? i]: e.target.value }))}
+                              className="w-16 text-right font-bold border border-gray-200 rounded px-1.5 py-0.5 outline-none focus:border-amber-500" />
+                          ) : (
+                            <>{item.quantity} <span className="text-[10px] font-normal text-gray-400">{item.unit}</span></>
+                          )}
+                        </td>
+                        {isDraft && (
+                          <td className={`px-3 py-2 text-right font-extrabold tabular-nums ${delta > 0 ? 'text-emerald-600' : delta < 0 ? 'text-rose-600' : 'text-gray-300'}`}>
+                            {delta > 0 ? `+${delta}` : delta < 0 ? delta : '—'}
+                          </td>
+                        )}
+                        <td className="px-3 py-2 text-right tabular-nums">{currency}{Number(item.rate).toFixed(2)}</td>
+                        <td className="px-3 py-2 text-right font-mono text-[11px]">{item.tp_no || '—'}</td>
+                        <td className="px-3 py-2 text-right font-extrabold tabular-nums">{currency}{(isDraft ? recvTotal : Number(item.total_amount)).toFixed(2)}</td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
                 <tfoot>
                   <tr className="border-t border-gray-200 bg-gray-50/60">
-                    <td colSpan="5" className="px-3 py-2 font-bold text-right text-gray-900">{t('purchases.grandTotal')}</td>
-                    <td className="px-3 py-2 font-extrabold text-right text-amber-600 tabular-nums">{currency}{Number(viewing.total_amount).toFixed(2)}</td>
+                    <td colSpan={viewing.status === 'draft' ? 7 : 5} className="px-3 py-2 font-bold text-right text-gray-900">{t('purchases.grandTotal')}</td>
+                    <td className="px-3 py-2 font-extrabold text-right text-amber-600 tabular-nums">
+                      {currency}{(viewing.status === 'draft'
+                        ? (viewing.items || []).reduce((s, item, i) => s + (Number(recv[item.id ?? i] ?? item.quantity) || 0) * (Number(item.rate) || 0), 0)
+                        : Number(viewing.total_amount)).toFixed(2)}
+                    </td>
                   </tr>
                 </tfoot>
               </table>
             </div>
+            {viewing.status === 'draft' && (
+              <div className="text-[11px] text-gray-400 -mt-2">
+                Received defaults to what was ordered — type what actually came. Amber rows differ. Zero = didn't arrive (drops off the bill).
+              </div>
+            )}
           </div>
         )}
       </Modal>
 
       {/* ============ TP EDIT MODAL ============ */}
-      <Modal isOpen={!!tpEdit} onClose={() => setTpEdit(null)} onEnter={saveTpEdit} title="Edit TP Details" size="sm"
-        footer={<><Button variant="secondary" onClick={() => setTpEdit(null)}>{t('common.cancel')}</Button><Button onClick={saveTpEdit} disabled={actionLoading}>Save TP</Button></>}
+      <Modal isOpen={!!tpEdit} onClose={() => setTpEdit(null)} onEnter={saveTpEdit} title={tpEdit?.thenConfirm ? 'TP needed to confirm' : 'Edit TP Details'} size="sm"
+        footer={<>
+          <Button variant="secondary" onClick={() => setTpEdit(null)}>{t('common.cancel')}</Button>
+          {tpEdit?.draftExempt && (
+            <Button variant="secondary" onClick={markExemptAndConfirm} disabled={actionLoading}>No TP — direct</Button>
+          )}
+          <Button onClick={saveTpEdit} disabled={actionLoading}>{tpEdit?.thenConfirm ? 'Save TP & Post' : 'Save TP'}</Button>
+        </>}
       >
         {tpEdit && (
           <div className="space-y-3">
+            {tpEdit.thenConfirm && (
+              <div className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                This bill has liquor lines and no TP — enter the TP number, or mark it No&nbsp;TP/direct (stays out of the excise register).
+              </div>
+            )}
             <Input label="TP Number" value={tpEdit.tp_number} onChange={e => setTpEdit(f => ({ ...f, tp_number: e.target.value }))} />
             <Input label="TP Date" type="date" value={tpEdit.tp_date} onChange={e => setTpEdit(f => ({ ...f, tp_date: e.target.value }))} />
           </div>

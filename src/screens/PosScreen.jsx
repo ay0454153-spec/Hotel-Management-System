@@ -740,7 +740,9 @@ export function PosScreen() {
       setLastUpdated(Date.now())
     }
     intervalRef.current = setInterval(() => { if (document.visibilityState === 'visible') sync() }, 15000)
-    return () => clearInterval(intervalRef.current)
+    const onVisible = () => { if (document.visibilityState === 'visible') sync() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { clearInterval(intervalRef.current); document.removeEventListener('visibilitychange', onVisible) }
   }, [loadTables, loadTodayStats])
 
   // Escape key handler for custom overlays

@@ -71,7 +71,9 @@ export function Dashboard() {
   useEffect(() => {
     load({ showSpinner: true })
     const interval = setInterval(() => { if (document.visibilityState === 'visible') load() }, 30000)
-    return () => clearInterval(interval)
+    const onVisible = () => { if (document.visibilityState === 'visible') load() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', onVisible) }
   }, [])
 
   useEffect(() => {
@@ -135,6 +137,7 @@ export function Dashboard() {
     (data?.barLowStock > 0) && { label: 'Bar stock low', value: `${data.barLowStock} item${data.barLowStock > 1 ? 's' : ''}`, icon: Wine, to: '/bar-stock', tone: 'red' },
     (data?.kitchenLowStock > 0) && { label: 'Kitchen stock low', value: `${data.kitchenLowStock} item${data.kitchenLowStock > 1 ? 's' : ''}`, icon: Package, to: '/kitchen-stock', tone: 'red' },
     (data?.khataPending > 0) && { label: 'Khata pending', value: fmtCurrency(data.khataPending, currency), icon: BookOpen, to: '/khata', tone: 'amber' },
+    (data?.unpaidBilledCount > 0) && { label: 'Unpaid billed', value: `${data.unpaidBilledCount} · ${fmtCurrency(data.unpaidBilledAmount || 0, currency)}`, icon: Receipt, to: '/reports', tone: 'red' },
     (waiting.kitchen > 0) && { label: 'Kitchen waiting', value: `${waiting.kitchen} ticket${waiting.kitchen > 1 ? 's' : ''}`, icon: ChefHat, to: '/kitchen', tone: 'blue' },
     (waiting.bar > 0) && { label: 'Bar waiting', value: `${waiting.bar} order${waiting.bar > 1 ? 's' : ''}`, icon: Wine, to: '/bar', tone: 'blue' },
   ].filter(Boolean)

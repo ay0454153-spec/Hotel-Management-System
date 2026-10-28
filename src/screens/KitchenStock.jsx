@@ -159,7 +159,9 @@ export function KitchenStock() {
   const [compactHead, setCompactHead] = useState(false)
   const openCellEdit = (item, e) => {
     const r = e.currentTarget.getBoundingClientRect()
-    setCellEdit({ item, anchor: { left: r.left, bottom: r.bottom } })
+    // anchorEl lets the popover follow the row on scroll (was snapshot mode:
+    // any scroll closed it mid-entry) and 'top' enables flip-above placement.
+    setCellEdit({ item, anchor: { left: r.left, bottom: r.bottom, top: r.top }, anchorEl: e.currentTarget })
   }
   const applyCellEdit = async (mode, qty) => {
     const item = cellEdit.item
@@ -480,6 +482,7 @@ export function KitchenStock() {
       {cellEdit && (
         <StockCellEdit
           anchor={cellEdit.anchor}
+          anchorEl={cellEdit.anchorEl}
           title={dn(cellEdit.item)}
           fieldLabel="Stock"
           currentText={fmtQty(cellEdit.item.current_stock || 0, cellEdit.item.unit)}

@@ -136,6 +136,7 @@ export function ReportShell({
           className="flex items-center gap-1.5 text-sm font-semibold text-gray-500 hover:text-amber-600 transition-colors"
         >
           <ArrowLeft className="w-4 h-4" /> All Reports
+          <kbd className="ml-1 text-[9px] font-bold text-gray-400 border border-gray-200 rounded px-1 py-0.5 bg-gray-50">ESC</kbd>
         </button>
         {(actions || doc) && (
           <div className="flex items-center gap-2">

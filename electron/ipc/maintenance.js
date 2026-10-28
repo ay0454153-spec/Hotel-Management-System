@@ -86,6 +86,8 @@ function executeReset(db, picked, restartNumbering) {
       deleted.bill_sequences = one(db, 'SELECT changes() c')?.c ?? 0;
     }
     db.exec('COMMIT');
+    // Reset may have wiped stock_movements — cached pools would be stale.
+    try { require('../../services/excise/ExciseReportService').invalidateStockPools(); } catch (_) {}
   } catch (e) {
     db.exec('ROLLBACK');
     throw e;

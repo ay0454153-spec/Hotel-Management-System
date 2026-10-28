@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Database, Store, ReceiptText, Printer, UtensilsCrossed, ShieldCheck, ScrollText, Smartphone } from 'lucide-react'
+import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Database, Store, ReceiptText, Printer, UtensilsCrossed, ShieldCheck, ScrollText, Smartphone, MonitorSmartphone } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { Input, Select, Textarea } from '../components/shared/Input'
@@ -59,6 +59,14 @@ export function Settings() {
   const [lanInfo, setLanInfo] = useState(null)
   const [lanDevices, setLanDevices] = useState(null)
   const [dbHealth, setDbHealth] = useState(null)
+  // Multi-PC mode — host owns the DB; clients route every api call to it.
+  // getModeConfig + peers resolve LOCALLY (LOCAL_ONLY) so they work even
+  // when this PC is a client and can't reach its host.
+  const [lanMode, setLanMode] = useState(null)      // {mode, host, port, hostname}
+  const [lanPeers, setLanPeers] = useState({ hosts: [], dual: false })
+  const [joinHost, setJoinHost] = useState('')
+  const [lanBusy, setLanBusy] = useState(false)
+  const [lanConfirm, setLanConfirm] = useState(null) // 'host' | 'client' | null
   // Cloud portal agent — pairing code input + live status from the agent.
   const [cloud, setCloud] = useState(null)
   const [pairCode, setPairCode] = useState('')
@@ -71,6 +79,8 @@ export function Settings() {
   }
   useEffect(() => {
     window.api.db?.health?.().then(r => { if (r && r.success) setDbHealth(r) }).catch(() => {})
+    window.api.lan?.getModeConfig?.().then(r => { if (r && r.success) setLanMode(r) }).catch(() => {})
+    window.api.lan?.peers?.().then(r => { if (r && r.success) setLanPeers({ hosts: r.hosts || [], dual: !!r.dual }) }).catch(() => {})
     if (window.api?.lan?.isClient) return
     window.api.lan?.hostInfo?.().then(r => { if (r && r.success) setLanInfo(r) }).catch(() => {})
     loadLanDevices()
@@ -79,6 +89,26 @@ export function Settings() {
     const off = window.api.cloud?.onStatus?.(() => { loadCloud(); loadRecon() })
     return () => { try { off && off() } catch (_) {} }
   }, [])
+
+  // Addresses a second PC joins at — raw IP:port (the /m/ URLs are for phones).
+  const lanJoinUrls = (lanInfo?.addresses || []).map(a => `http://${a.address}:${lanInfo.port || lanMode?.port || 4077}`)
+  const otherHosts = (lanPeers.hosts || []).filter(h => h.id !== lanMode?.hostname)
+
+  const applyLanMode = async () => {
+    const target = lanConfirm
+    setLanConfirm(null)
+    if (!target) return
+    if (target === 'client' && !/^https?:\/\/[\w.-]+(:\d+)?$/.test(joinHost.trim())) {
+      toast.error('Enter the host address as http://<ip>:4077')
+      return
+    }
+    setLanBusy(true)
+    const r = await window.api.lan?.setMode?.(target === 'client'
+      ? { mode: 'client', host: joinHost.trim() }
+      : { mode: 'host' }).catch(() => null)
+    if (!r || !r.success) { setLanBusy(false); toast.error((r && r.error) || 'Mode switch failed'); return }
+    toast.success('Mode saved — the app is restarting into the new role…')
+  }
 
   const cloudPair = async () => {
     const code = pairCode.trim()
@@ -358,7 +388,7 @@ export function Settings() {
         <Section title={t('settings.billSettings')}>
           <div className="grid grid-cols-3 gap-4">
             <Input label={t('settings.billPrefix')} placeholder={t('settings.billPrefixPlaceholder')} value={settings.bill_prefix||'BILL'} onChange={e=>setSetting('bill_prefix',e.target.value)} />
-            <Input label={t('settings.startingBillNumber')} type="number" min="1" value={settings.bill_starting_number||'1'} onChange={e=>setSetting('bill_starting_number',e.target.value)} />
+            <Input label={t('settings.billStartingNumber')} type="number" min="1" value={settings.bill_starting_number||'1'} onChange={e=>setSetting('bill_starting_number',e.target.value)} />
             <div className="flex flex-col gap-1.5">
               <label className="text-sm font-semibold text-gray-700">{t('settings.serviceCharge')}</label>
               <label className="flex items-center gap-2 cursor-pointer mt-1">
@@ -744,6 +774,73 @@ export function Settings() {
           )}
         </Section>
 
+        {/* Multi-PC LAN — this PC hosts the data or joins another PC's host.
+            Write goes to %userData%\mode.json; apply relaunches the app. */}
+        <Section title="Multiple PCs (LAN Sync)">
+          <div className="flex items-start gap-4">
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${lanMode?.mode === 'client' ? 'bg-indigo-100' : 'bg-emerald-100'}`}>
+              <MonitorSmartphone className={`w-5 h-5 ${lanMode?.mode === 'client' ? 'text-indigo-600' : 'text-emerald-600'}`} />
+            </div>
+            <div className="flex-1">
+              <div className="flex items-center gap-2 mb-1">
+                <p className="text-sm font-semibold text-gray-900">Second billing PC on this network</p>
+                {lanMode && (
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${lanMode.mode === 'client' ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                    {lanMode.mode === 'client' ? 'CLIENT' : 'HOST'}
+                  </span>
+                )}
+              </div>
+              {lanMode?.mode === 'client' ? (
+                <>
+                  <p className="text-xs text-gray-500 mb-3">
+                    This PC has no database of its own — every screen reads and writes on the host at
+                    <span className="font-mono font-bold text-gray-700"> {lanMode.host}</span>.
+                  </p>
+                  <Button variant="danger" size="sm" loading={lanBusy} onClick={() => setLanConfirm('host')}>Make this PC the host</Button>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-gray-500 mb-3">
+                    This PC holds the database — it is the host. To add a second billing PC: install the
+                    app there, open Settings → Data → Multiple PCs, and join it to one of these addresses:
+                  </p>
+                  {lanJoinUrls.length > 0 ? (
+                    <div className="flex flex-wrap gap-2 mb-3">
+                      {lanJoinUrls.map(u => (
+                        <span key={u} className="font-mono text-[13px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-1.5">{u}</span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-amber-600 font-medium mb-3">No LAN address detected — check the network connection.</p>
+                  )}
+                  {lanPeers.dual && (
+                    <p className="text-xs text-red-600 font-semibold mb-3">
+                      Two host PCs are live on this network — switch one to client mode or sales will split across two databases.
+                    </p>
+                  )}
+                </>
+              )}
+              <div className="border-t border-gray-100 pt-3 mt-1">
+                <p className="text-[11px] font-bold text-gray-500 mb-2">Join this PC to a host:</p>
+                <div className="flex items-center gap-2 max-w-md">
+                  <input
+                    className="flex-1 px-3 py-2 text-sm bg-gray-50 border border-gray-200 rounded-lg focus:border-amber-500 outline-none font-mono"
+                    placeholder="http://192.168.1.5:4077"
+                    value={joinHost}
+                    onChange={e => setJoinHost(e.target.value)}
+                  />
+                  <Button variant="danger" size="sm" loading={lanBusy} onClick={() => setLanConfirm('client')}>Join</Button>
+                </div>
+                {otherHosts.length > 0 && (
+                  <p className="text-[11px] text-gray-400 mt-1.5">
+                    Seen on this network: {otherHosts.map(h => `http://${h.addr}:${h.port}`).join(', ')}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        </Section>
+
         {/* Cloud portal — owner pairs this PC once; the agent dials out
             and serves read/diagnostic jobs to the HotelBarDost portal. */}
         <Section title="HotelBarDost Portal (Cloud)">
@@ -969,6 +1066,13 @@ export function Settings() {
 
       <ConfirmDialog isOpen={!!deleteCat} onClose={() => setDeleteCat(null)} onConfirm={handleDeleteCat} loading={deleting}
         title={t('settings.deleteCategory')} message={t('settings.deleteCategoryConfirm').replace('{categoryName}', deleteCat?.name)}
+      />
+
+      <ConfirmDialog isOpen={!!lanConfirm} onClose={() => setLanConfirm(null)} onConfirm={applyLanMode} loading={lanBusy}
+        title={lanConfirm === 'client' ? 'Join this PC to a host?' : 'Make this PC the host?'}
+        message={lanConfirm === 'client'
+          ? `This PC will stop using its own database and send everything to ${joinHost || 'the host'}. The app restarts. Continue?`
+          : 'This PC will hold its own database and serve other PCs and phones. If a different host was live before, data may split — join it instead if that is the main PC. The app restarts. Continue?'}
       />
 
       {/* Tax profile editor modal */}

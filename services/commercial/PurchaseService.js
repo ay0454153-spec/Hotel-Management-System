@@ -232,12 +232,26 @@ class PurchaseService extends BaseService {
       );
 
       // Items are replaced wholesale — drafts have no stock movements yet, so
-      // no reversal bookkeeping is needed.
+      // no reversal bookkeeping is needed. ordered_qty (what the PO originally
+      // asked for) survives by inventory_item_id so the receive view keeps
+      // its Ordered | Received | Δ trail across edits.
+      const orderedCol = this._hasColumn('purchase_items', 'ordered_qty');
+      const prevOrdered = {};
+      if (orderedCol) {
+        for (const o of this._all('SELECT inventory_item_id, ordered_qty FROM purchase_items WHERE purchase_id = ?', [purchaseId])) {
+          if (o.inventory_item_id && prevOrdered[o.inventory_item_id] === undefined) prevOrdered[o.inventory_item_id] = o.ordered_qty;
+        }
+      }
       this._exec('DELETE FROM purchase_items WHERE purchase_id = ?', [purchaseId]);
-      const iStmt = this.db.prepare(`
-        INSERT INTO purchase_items (purchase_id, inventory_item_id, item_name, quantity, unit, rate, tax_percent, total_amount, tp_no, qty_cases, case_size, batch_no, mfg_month, mrp)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `);
+      const iStmt = orderedCol
+        ? this.db.prepare(`
+          INSERT INTO purchase_items (purchase_id, inventory_item_id, item_name, quantity, unit, rate, tax_percent, total_amount, tp_no, qty_cases, case_size, batch_no, mfg_month, mrp, ordered_qty)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        : this.db.prepare(`
+          INSERT INTO purchase_items (purchase_id, inventory_item_id, item_name, quantity, unit, rate, tax_percent, total_amount, tp_no, qty_cases, case_size, batch_no, mfg_month, mrp)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `);
       // unit sync: a linked line's unit is the inventory item's stock
       // unit — quantity posts raw into store_stock on confirm.
       const uStmt = this.db.prepare('SELECT unit FROM inventory_items WHERE id=?');
@@ -251,8 +265,10 @@ class PurchaseService extends BaseService {
           }
           uStmt.reset();
         }
-        iStmt.run([purchaseId, item.inventory_item_id || null, item.item_name, item.quantity, unit, item.rate, item.tax_percent || 0, item.total_amount,
-          item.tp_no || null, item.qty_cases ?? null, item.case_size ?? null, item.batch_no || null, item.mfg_month || null, item.mrp ?? null]);
+        const iParams = [purchaseId, item.inventory_item_id || null, item.item_name, item.quantity, unit, item.rate, item.tax_percent || 0, item.total_amount,
+          item.tp_no || null, item.qty_cases ?? null, item.case_size ?? null, item.batch_no || null, item.mfg_month || null, item.mrp ?? null];
+        if (orderedCol) iParams.push(item.ordered_qty ?? prevOrdered[item.inventory_item_id] ?? item.quantity);
+        iStmt.run(iParams);
       }
       iStmt.free();
       uStmt.free();

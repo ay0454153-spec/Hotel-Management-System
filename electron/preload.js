@@ -42,18 +42,32 @@ if (IS_CLIENT) {
   }, 5000).unref?.();
 }
 
+// Read calls (non-queueable channels) had NO timeout — a host that accepts
+// the socket but stalls mid-request left the renderer awaiting forever
+// (infinite spinner, app looks hung). Aborting rejects the fetch exactly
+// like a refused connection does today, so existing error handling applies.
+const REMOTE_TIMEOUT_MS = 30000;
+
 async function rawRemoteInvoke(channel, args) {
   let token = null;
   try { token = localStorage.getItem(TOKEN_KEY); } catch (_) {}
-  const res = await fetch(`${LAN_HOST}/api/invoke`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      'X-Client-Name': CLIENT_NAME,
-    },
-    body: JSON.stringify({ channel, args }),
-  });
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), REMOTE_TIMEOUT_MS);
+  let res;
+  try {
+    res = await fetch(`${LAN_HOST}/api/invoke`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        'X-Client-Name': CLIENT_NAME,
+      },
+      body: JSON.stringify({ channel, args }),
+      signal: ctl.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
   if (res.status === 401) {
     // Token expired/revoked — drop it so the next login mints a fresh one.
     try { localStorage.removeItem(TOKEN_KEY); } catch (_) {}
@@ -70,7 +84,7 @@ async function remoteInvoke(channel, args) {
 }
 
 // These must always run on THIS machine, whatever mode it is in.
-const LOCAL_ONLY = new Set(['app:openExternal', 'lan:discoverPeers']);
+const LOCAL_ONLY = new Set(['app:openExternal', 'lan:discoverPeers', 'lan:getModeConfig', 'lan:setMode']);
 
 const invoke = (channel, ...args) =>
   (IS_CLIENT && !LOCAL_ONLY.has(channel)
@@ -149,6 +163,8 @@ contextBridge.exposeInMainWorld('api', {
     maintenanceStatus: () => invoke('lan:maintenanceStatus'),
     setMaintenance: (on) => invoke('lan:setMaintenance', on),
     peers: () => localInvoke('lan:discoverPeers'),
+    getModeConfig: () => localInvoke('lan:getModeConfig'),
+    setMode: (opts) => localInvoke('lan:setMode', opts),
     hostInfo: () => invoke('lan:hostInfo'),
     listDevices: () => invoke('lan:listDevices'),
     revokeDevice: (deviceId) => invoke('lan:revokeDevice', deviceId),
@@ -247,6 +263,7 @@ contextBridge.exposeInMainWorld('api', {
     getKhataBills: () => invoke('billing:getKhataBills'),
     collectKhata: (billId, collectedBy, method, partialAmount, idempotencyKey = null) => invoke('billing:collectKhata', billId, collectedBy, method, partialAmount, idempotencyKey),
     getKhataSummary: () => invoke('billing:getKhataSummary'),
+    getKhataCollections: () => invoke('billing:getKhataCollections'),
     getKitchenHistory: (date) => invoke('billing:getKitchenHistory', date),
     getBarHistory: (date) => invoke('billing:getBarHistory', date),
     getTableKhata: (tableId) => invoke('billing:getTableKhata', tableId),
@@ -321,6 +338,7 @@ contextBridge.exposeInMainWorld('api', {
     getAll: () => invoke('purchases:getAll'),
     getById: (id) => invoke('purchases:getById', id),
     lastRates: () => invoke('purchases:lastRates'),
+    soldSince: () => invoke('purchases:soldSince'),
     create: (data) => invoke('purchases:create', data),
     update: (id, data) => invoke('purchases:update', id, data),
     updateStatus: (id, status, userId) => invoke('purchases:updateStatus', id, status, userId),

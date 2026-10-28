@@ -1402,10 +1402,10 @@ export function TransfersPanel({ onBack }) {
 // ---------- Expense Register ----------
 // Money-out report: date range → category-wise totals + every entry.
 // Void rows are dropped entirely (they never moved money).
-export function ExpensesPanel({ onBack }) {
+export function ExpensesPanel({ onBack, initialTab = 'register' }) {
   const currency = useSettingsStore(s => s.currency())
   const [range, setRange] = useState(defaultRange())
-  const [tab, setTab] = useState('register')
+  const [tab, setTab] = useState(initialTab)
   const { data, loading, error } = useReport(() => window.api.expenses.getAll(), [])
   const { data: staffRows } = useReport(() => (window.api.staff?.list?.() || Promise.resolve([])), [])
   const { data: attRows } = useReport(() => (window.api.staff?.attendance?.(range.start, range.end) || Promise.resolve([])), [range.start, range.end])
@@ -1866,6 +1866,326 @@ export function ExpensesPanel({ onBack }) {
           )}
         </ReportTable>
       )}
+    </ReportShell>
+  )
+}
+
+// ---------- Customer Outstanding (Khata) ----------
+export function KhataOutstandingPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const { data, loading, error } = useReport(() => window.api.billing.getKhataSummary(), [])
+  const [search, setSearch] = useState('')
+
+  const groups = useMemo(() => {
+    const list = (data?.byCustomer || []).map(g => ({ ...g }))
+    if (!search.trim()) return list
+    const q = search.trim().toLowerCase()
+    return list.filter(g => (g.customer || '').toLowerCase().includes(q) || (g.group_name || '').toLowerCase().includes(q))
+  }, [data, search])
+
+  const grandOut = groups.reduce((s, g) => s + g.total_amount, 0)
+  const doc = reportDoc({
+    title: 'Customer Outstanding', subtitle: 'Pending khata balances by customer',
+    meta: [['Customers', groups.length], ['Pending bills', data?.pendingCount ?? 0], ['Total outstanding', fmtC(grandOut, currency)]],
+    head: [{ label: 'Customer' }, { label: 'Group' }, { label: 'Bills', right: true }, { label: 'Oldest Bill' }, { label: 'Outstanding', right: true }],
+    rows: groups.map(g => [g.customer, g.group_name || '—', g.bill_count, g.oldest_bill ? fmtDate(g.oldest_bill) : '—', fmtC(g.total_amount, currency)]),
+    foot: [['Total', '', groups.reduce((s, g) => s + g.bill_count, 0), '', fmtC(grandOut, currency)]],
+  })
+
+  return (
+    <ReportShell title="Customer Outstanding" description="Pending khata balances — who owes what since when"
+      onBack={onBack} loading={loading} error={error} isEmpty={groups.length === 0}
+      stats={[
+        { label: 'Customers', value: groups.length },
+        { label: 'Pending Bills', value: groups.reduce((s, g) => s + g.bill_count, 0) },
+        { label: 'Outstanding', value: fmtC(grandOut, currency) },
+      ]}
+      emptyText="No khata balance pending"
+      filters={
+        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search customer…"
+          className="px-3 py-2 text-xs font-medium bg-white border border-gray-200 rounded-lg outline-none focus:border-amber-500 w-44" />
+      }
+      doc={doc} dateTag="khata-outstanding">
+      <ReportTable
+        head={[{ label: 'Customer' }, { label: 'Group' }, { label: 'Bills', right: true }, { label: 'Oldest Bill' }, { label: 'Outstanding', right: true }]}
+        footer={
+          <tfoot><tr className="border-t-2 border-gray-300 bg-gray-50">
+            <Td bold>Total</Td><Td /><Td right bold>{groups.reduce((s, g) => s + g.bill_count, 0)}</Td><Td /><Td right bold>{fmtC(grandOut, currency)}</Td>
+          </tr></tfoot>
+        }>
+        {groups.map((g, i) => (
+          <tr key={i} className="border-b border-gray-100 last:border-0">
+            <Td bold>{g.customer}{!g.linked && <span className="ml-1.5 text-[9px] font-bold text-gray-400 uppercase">name only</span>}</Td>
+            <Td>{g.group_name || '—'}</Td>
+            <Td right>{g.bill_count}</Td>
+            <Td>{g.oldest_bill ? fmtDate(g.oldest_bill) : '—'}</Td>
+            <Td right bold className="text-rose-600">{fmtC(g.total_amount, currency)}</Td>
+          </tr>
+        ))}
+      </ReportTable>
+    </ReportShell>
+  )
+}
+
+// ---------- Khata Collections ----------
+export function KhataCollectionsPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const [range, setRange] = useState(defaultRange())
+  const { data, loading, error } = useReport(() => window.api.billing.getKhataCollections(), [])
+  const [search, setSearch] = useState('')
+
+  const rows = useMemo(() => {
+    const list = (Array.isArray(data) ? data : [])
+      .filter(p => (!range.start || String(p.completed_at || '').slice(0, 10) >= range.start)
+        && (!range.end || String(p.completed_at || '').slice(0, 10) <= range.end))
+    if (!search.trim()) return list
+    const q = search.trim().toLowerCase()
+    return list.filter(p => (p.cust_name || p.khata_customer_name || '').toLowerCase().includes(q) || String(p.bill_number).includes(q))
+  }, [data, range, search])
+
+  const total = rows.reduce((s, p) => s + (Number(p.amount) || 0), 0)
+  const doc = reportDoc({
+    title: 'Khata Collections', subtitle: 'Credit-bill payments received',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)], ['Collected', fmtC(total, currency)]],
+    head: [{ label: 'Date' }, { label: 'Bill' }, { label: 'Customer' }, { label: 'Method' }, { label: 'Collected By' }, { label: 'Amount', right: true }],
+    rows: rows.map(p => [fmtDateTime(p.completed_at), p.bill_number, p.cust_name || p.khata_customer_name || '—', (p.method || '').toUpperCase(), p.collected_by_name || '—', fmtC(p.amount, currency)]),
+    foot: [['Total', '', '', '', '', fmtC(total, currency)]],
+  })
+
+  return (
+    <ReportShell title="Khata Collections" description="Payments received against khata (credit) bills"
+      onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      stats={[
+        { label: 'Collections', value: rows.length },
+        { label: 'Collected', value: fmtC(total, currency) },
+      ]}
+      emptyText="No collections in this range"
+      filters={
+        <div className="flex items-center gap-2 flex-wrap">
+          <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Customer / bill…"
+            className="px-3 py-2 text-xs font-medium bg-white border border-gray-200 rounded-lg outline-none focus:border-amber-500 w-40" />
+        </div>
+      }
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
+      <ReportTable
+        head={[{ label: 'Date' }, { label: 'Bill' }, { label: 'Customer' }, { label: 'Method' }, { label: 'Collected By' }, { label: 'Amount', right: true }]}
+        footer={
+          <tfoot><tr className="border-t-2 border-gray-300 bg-gray-50">
+            <Td bold>Total</Td><Td /><Td /><Td /><Td /><Td right bold>{fmtC(total, currency)}</Td>
+          </tr></tfoot>
+        }>
+        {rows.map((p, i) => (
+          <tr key={i} className="border-b border-gray-100 last:border-0">
+            <Td>{fmtDateTime(p.completed_at)}</Td>
+            <Td>{p.bill_number}</Td>
+            <Td bold>{p.cust_name || p.khata_customer_name || '—'}</Td>
+            <Td><span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 text-[10px] font-bold uppercase">{(p.method || '—').toUpperCase()}</span></Td>
+            <Td>{p.collected_by_name || '—'}</Td>
+            <Td right bold>{fmtC(p.amount, currency)}</Td>
+          </tr>
+        ))}
+      </ReportTable>
+    </ReportShell>
+  )
+}
+
+// ---------- Customer History ----------
+export function CustomerHistoryPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const { data: customers, loading: cLoading } = useReport(() => window.api.customers.list(), [])
+  const [custId, setCustId] = useState('')
+  const { data: hist, loading: hLoading } = useReport(
+    () => custId ? window.api.customers.history(custId) : Promise.resolve(null),
+    [custId])
+
+  const bills = hist?.success ? (hist.bills || []) : []
+  const picked = (customers || []).find(c => String(c.id) === String(custId))
+  const totBilled = bills.reduce((s, b) => s + (Number(b.grand_total) || 0), 0)
+  const totOut = bills.reduce((s, b) => s + (Number(b.outstanding) || 0), 0)
+
+  const doc = reportDoc({
+    title: 'Customer History', subtitle: picked ? `${picked.name} — all bills` : 'Per-customer bill history',
+    meta: [['Customer', picked?.name || '—'], ['Bills', bills.length], ['Billed', fmtC(totBilled, currency)], ['Outstanding', fmtC(totOut, currency)]],
+    head: [{ label: 'Bill' }, { label: 'Date' }, { label: 'Method' }, { label: 'Status' }, { label: 'Total', right: true }, { label: 'Paid', right: true }, { label: 'Due', right: true }],
+    rows: bills.map(b => [b.bill_number, fmtDate(b.paid_at), (b.payment_method || '—').toUpperCase(), b.is_voided ? 'VOID' : (b.khata_status === 'pending' ? 'KHATA' : 'PAID'), fmtC(b.grand_total, currency), fmtC(b.collected, currency), b.outstanding > 0 ? fmtC(b.outstanding, currency) : '—']),
+    foot: [['Total', '', '', '', fmtC(totBilled, currency), '', fmtC(totOut, currency)]],
+  })
+
+  return (
+    <ReportShell title="Customer History" description="Pick a customer — every bill, payment and pending due"
+      onBack={onBack} loading={cLoading || (custId && hLoading)} error={false}
+      isEmpty={custId && bills.length === 0} emptyText="No bills for this customer"
+      stats={[
+        { label: 'Bills', value: bills.length },
+        { label: 'Billed', value: fmtC(totBilled, currency) },
+        { label: 'Outstanding', value: fmtC(totOut, currency) },
+      ]}
+      filters={
+        <select value={custId} onChange={e => setCustId(e.target.value)}
+          className="text-sm font-semibold border border-gray-200 rounded-lg px-3 py-1.5 bg-white outline-none focus:border-amber-500 min-w-56">
+          <option value="">— pick a customer —</option>
+          {(customers || []).map(c => <option key={c.id} value={c.id}>{c.name}{c.phone ? ` · ${c.phone}` : ''}</option>)}
+        </select>
+      }
+      doc={custId ? doc : undefined} dateTag="customer-history">
+      {!custId ? (
+        <div className="text-center text-sm text-gray-400 py-16">Pick a customer above to see their full bill history</div>
+      ) : (
+        <ReportTable
+          head={[{ label: 'Bill' }, { label: 'Date' }, { label: 'Method' }, { label: 'Status' }, { label: 'Total', right: true }, { label: 'Paid', right: true }, { label: 'Due', right: true }]}>
+          {bills.map(b => (
+            <tr key={b.id} className={`border-b border-gray-100 last:border-0 ${b.is_voided ? 'opacity-50 line-through' : ''}`}>
+              <Td bold>{b.bill_number}</Td>
+              <Td>{fmtDate(b.paid_at)}</Td>
+              <Td>{(b.payment_method || '—').toUpperCase()}</Td>
+              <Td>{b.is_voided ? 'VOID' : b.khata_status === 'pending' ? <span className="text-rose-600 font-bold">KHATA</span> : 'PAID'}</Td>
+              <Td right>{fmtC(b.grand_total, currency)}</Td>
+              <Td right>{fmtC(b.collected, currency)}</Td>
+              <Td right bold className={b.outstanding > 0 ? 'text-rose-600' : ''}>{b.outstanding > 0 ? fmtC(b.outstanding, currency) : '—'}</Td>
+            </tr>
+          ))}
+        </ReportTable>
+      )}
+    </ReportShell>
+  )
+}
+
+// ---------- Stock Snapshot ----------
+export function StockSnapshotPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const { data, loading, error } = useReport(() => window.api.inventory.getAll(), [])
+  const [scope, setScope] = useState('liquor')
+  const [search, setSearch] = useState('')
+
+  const items = useMemo(() => {
+    let list = (Array.isArray(data) ? data : []).filter(i => !i.is_parent_brand)
+    list = list.filter(i => scope === 'all' ? true : scope === 'liquor' ? i.is_liquor : !i.is_liquor)
+    if (search.trim()) {
+      const q = search.trim().toLowerCase()
+      list = list.filter(i => (i.display_name || i.name || '').toLowerCase().includes(q))
+    }
+    return list
+  }, [data, scope, search])
+
+  const totVal = items.reduce((s, i) => s + (Number(i.current_stock) || 0) * (Number(i.cost_per_unit) || 0), 0)
+  const doc = reportDoc({
+    title: 'Stock Snapshot', subtitle: 'Current godown + counter stock at cost',
+    meta: [['Scope', scope.toUpperCase()], ['Items', items.length], ['Value', fmtC(totVal, currency)]],
+    head: [{ label: 'Item' }, { label: 'Category' }, { label: 'Godown', right: true }, { label: 'Counter', right: true }, { label: 'Total', right: true }, { label: 'Cost', right: true }, { label: 'Value', right: true }],
+    rows: items.map(i => [i.display_name || i.name, i.category || '—', +(i.store_stock || 0), +(i.counter_stock || 0), +(i.current_stock || 0), fmtC(i.cost_per_unit, currency), fmtC((i.current_stock || 0) * (i.cost_per_unit || 0), currency)]),
+    foot: [['Total', '', items.reduce((s, i) => s + (+i.store_stock || 0), 0), items.reduce((s, i) => s + (+i.counter_stock || 0), 0), items.reduce((s, i) => s + (+i.current_stock || 0), 0), '', fmtC(totVal, currency)]],
+  })
+
+  return (
+    <ReportShell title="Stock Snapshot" description="Live godown + counter stock per item, valued at cost"
+      onBack={onBack} loading={loading} error={error} isEmpty={items.length === 0}
+      stats={[
+        { label: 'Items', value: items.length },
+        { label: 'Godown Units', value: items.reduce((s, i) => s + (+i.store_stock || 0), 0) },
+        { label: 'Counter Units', value: items.reduce((s, i) => s + (+i.counter_stock || 0), 0) },
+        { label: 'Value', value: fmtC(totVal, currency) },
+      ]}
+      filters={
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex rounded-lg overflow-hidden border border-gray-200">
+            {[['liquor', 'Bar'], ['kitchen', 'Kitchen'], ['all', 'All']].map(([k, l]) => (
+              <button key={k} onClick={() => setScope(k)}
+                className={`px-3 py-1.5 text-xs font-bold ${scope === k ? 'bg-sky-600 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'}`}>{l}</button>
+            ))}
+          </div>
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search item…"
+            className="px-3 py-2 text-xs font-medium bg-white border border-gray-200 rounded-lg outline-none focus:border-amber-500 w-40" />
+        </div>
+      }
+      doc={doc} dateTag={`stock-${scope}`}>
+      <ReportTable
+        head={[{ label: 'Item' }, { label: 'Category' }, { label: 'Godown', right: true }, { label: 'Counter', right: true }, { label: 'Total', right: true }, { label: 'Cost', right: true }, { label: 'Value', right: true }]}
+        footer={
+          <tfoot><tr className="border-t-2 border-gray-300 bg-gray-50">
+            <Td bold>Total</Td><Td />
+            <Td right bold>{items.reduce((s, i) => s + (+i.store_stock || 0), 0)}</Td>
+            <Td right bold>{items.reduce((s, i) => s + (+i.counter_stock || 0), 0)}</Td>
+            <Td right bold>{items.reduce((s, i) => s + (+i.current_stock || 0), 0)}</Td>
+            <Td /><Td right bold>{fmtC(totVal, currency)}</Td>
+          </tr></tfoot>
+        }>
+        {items.map(i => (
+          <tr key={i.id} className="border-b border-gray-100 last:border-0">
+            <Td bold>{i.display_name || i.name}</Td>
+            <Td>{i.category || '—'}</Td>
+            <Td right>{+(i.store_stock || 0)}</Td>
+            <Td right>{+(i.counter_stock || 0)}</Td>
+            <Td right bold className={(i.current_stock || 0) <= 0 ? 'text-red-600' : ''}>{+(i.current_stock || 0)}</Td>
+            <Td right>{fmtC(i.cost_per_unit, currency)}</Td>
+            <Td right>{fmtC((i.current_stock || 0) * (i.cost_per_unit || 0), currency)}</Td>
+          </tr>
+        ))}
+      </ReportTable>
+    </ReportShell>
+  )
+}
+
+// ---------- Stock Movement ----------
+const MV_LABEL = { in: 'In', out: 'Out', adjustment: 'Adjust', issue_to_counter: 'To Counter', return_to_store: 'To Godown' }
+export function StockMovementPanel({ onBack }) {
+  const { data, loading, error } = useReport(() => window.api.inventory.getMovements(null, 500), [])
+  const [search, setSearch] = useState('')
+  const [dir, setDir] = useState('all')
+
+  const rows = useMemo(() => {
+    let list = Array.isArray(data) ? data : []
+    if (dir !== 'all') list = list.filter(m => m.movement_type === dir)
+    if (search.trim()) {
+      const q = search.trim().toLowerCase()
+      list = list.filter(m => (m.item_name || '').toLowerCase().includes(q) || (m.reason || '').toLowerCase().includes(q))
+    }
+    return list
+  }, [data, dir, search])
+
+  const doc = reportDoc({
+    title: 'Stock Movement', subtitle: 'Latest stock audit log across all items',
+    meta: [['Entries', rows.length], ['Filter', dir === 'all' ? 'All types' : (MV_LABEL[dir] || dir)]],
+    head: [{ label: 'Date' }, { label: 'Item' }, { label: 'Type' }, { label: 'Qty', right: true }, { label: 'Reason' }, { label: 'By' }],
+    rows: rows.map(m => [fmtDateTime(m.created_at), m.item_name || `#${m.inventory_item_id}`, MV_LABEL[m.movement_type] || m.movement_type, +m.quantity, m.reason || '—', m.created_by_name || '—']),
+  })
+
+  return (
+    <ReportShell title="Stock Movement" description="Every stock change — purchases, sales, issues, adjustments (latest 500)"
+      onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      stats={[
+        { label: 'Entries', value: rows.length },
+        { label: 'Items Touched', value: new Set(rows.map(m => m.inventory_item_id)).size },
+      ]}
+      filters={
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex rounded-lg overflow-hidden border border-gray-200">
+            {[['all', 'All'], ['in', 'In'], ['out', 'Out'], ['issue_to_counter', 'To Counter'], ['adjustment', 'Adjust']].map(([k, l]) => (
+              <button key={k} onClick={() => setDir(k)}
+                className={`px-2.5 py-1.5 text-[11px] font-bold ${dir === k ? 'bg-sky-600 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'}`}>{l}</button>
+            ))}
+          </div>
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Item / reason…"
+            className="px-3 py-2 text-xs font-medium bg-white border border-gray-200 rounded-lg outline-none focus:border-amber-500 w-40" />
+        </div>
+      }
+      doc={doc} dateTag="stock-movement">
+      <ReportTable
+        head={[{ label: 'Date' }, { label: 'Item' }, { label: 'Type' }, { label: 'Qty', right: true }, { label: 'Reason' }, { label: 'By' }]}>
+        {rows.map((m, i) => {
+          const out = m.movement_type === 'out' || m.movement_type === 'issue_to_counter'
+          return (
+            <tr key={i} className="border-b border-gray-100 last:border-0">
+              <Td className="whitespace-nowrap">{fmtDateTime(m.created_at)}</Td>
+              <Td bold>{m.item_name || `#${m.inventory_item_id}`}</Td>
+              <Td><span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${out ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-600'}`}>{MV_LABEL[m.movement_type] || m.movement_type}</span></Td>
+              <Td right bold className={out ? 'text-red-600' : 'text-emerald-700'}>{out ? '−' : '+'}{+m.quantity}</Td>
+              <Td className="text-gray-500">{m.reason || '—'}</Td>
+              <Td>{m.created_by_name || '—'}</Td>
+            </tr>
+          )
+        })}
+      </ReportTable>
     </ReportShell>
   )
 }

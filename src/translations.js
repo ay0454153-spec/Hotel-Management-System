@@ -64,6 +64,7 @@ export const translations = {
       clear: 'Clear',
       close: 'Close',
       back: 'Back',
+      password: 'Password',
       accessDenied: 'Access Denied',
       noPermission: 'You don\'t have permission to view this page.',
     },
@@ -305,6 +306,19 @@ export const translations = {
       unitPieces: 'Pieces',
       unitBoxes: 'Boxes',
       unitUnits: 'Units',
+      allItems: 'All Items',
+      liquorOnly: 'Liquor Only',
+      itemName: 'Item Name',
+      stock: 'Stock',
+      health: 'Health',
+      openingStock: 'Opening Stock',
+      minStockLevel: 'Min Stock Level',
+      bottleSize: 'Bottle Size',
+      adjustStock: 'Adjust Stock',
+      applyAdjustment: 'Apply Adjustment',
+      movementType: 'Movement Type',
+      quantity: 'Quantity',
+      notes: 'Notes',
     },
     // Purchases
     purchases: {
@@ -356,6 +370,14 @@ export const translations = {
       confirm: 'Confirm',
       recordFirstPurchase: 'Record first purchase',
       purchase: 'Purchase',
+      item: 'Item',
+      qty: 'Qty',
+      invoiceNo: 'Invoice No',
+      date: 'Date',
+      phone: 'Phone',
+      email: 'Email',
+      address: 'Address',
+      gstin: 'GSTIN',
     },
     // Reports
     reports: {
@@ -435,6 +457,7 @@ export const translations = {
       tooltipHeldOrders: 'Held Orders',
       activate: 'Activate',
       deactivate: 'Deactivate',
+      addFirstUser: 'Add First User',
     },
     // Settings
     settings: {
@@ -578,6 +601,8 @@ export const translations = {
       markedAvailable: 'Item marked available',
       markUnavailable: 'Mark Unavailable',
       markAvailable: 'Mark Available',
+      status: 'Status',
+      edit: 'Edit',
     },
     // Status badges
     status: {
@@ -598,6 +623,15 @@ export const translations = {
       lowStock: 'Low Stock',
       critical: 'Critical',
       outOfStock: 'Out of Stock',
+      open: 'Open',
+      held: 'Held',
+      billed: 'Billed',
+      paid: 'Paid',
+      cancelled: 'Cancelled',
+      cash: 'Cash',
+      upi: 'UPI',
+      card: 'Card',
+      split: 'Split',
     },
     // Toast messages
     toast: {
@@ -757,6 +791,7 @@ export const translations = {
       clear: 'साफ करा',
       close: 'बंद करा',
       back: 'मागे',
+      password: 'पासवर्ड',
       accessDenied: 'प्रवेश नाकारला',
       noPermission: 'आपल्याकडे या पृष्ठ पाहण्याची परवानगी नाही.',
     },
@@ -997,6 +1032,19 @@ export const translations = {
       unitPieces: 'तुकडे',
       unitBoxes: 'बॉक्स',
       unitUnits: 'युनिट',
+      allItems: 'सर्व आयटम',
+      liquorOnly: 'फक्त दारू',
+      itemName: 'आयटमचे नाव',
+      stock: 'स्टॉक',
+      health: 'स्टॉक स्थिती',
+      openingStock: 'ओपनिंग स्टॉक',
+      minStockLevel: 'किमान स्टॉक पातळी',
+      bottleSize: 'बाटली आकार',
+      adjustStock: 'स्टॉक समायोजित करा',
+      applyAdjustment: 'समायोजन लागू करा',
+      movementType: 'हालचाल प्रकार',
+      quantity: 'प्रमाण',
+      notes: 'टिपा',
     },
     // Purchases
     purchases: {
@@ -1035,6 +1083,18 @@ export const translations = {
       invoiceNumberPlaceholder: 'INV-2025-001',
       ratePlaceholder: '0',
       qtyPlaceholder: '1',
+      selectSupplier: 'पुरवठादार निवडा',
+      grandTotal: 'एकूण रक्कम',
+      confirm: 'निश्चित करा',
+      recordFirstPurchase: 'पहिली खरेदी नोंदवा',
+      item: 'आयटम',
+      qty: 'प्रमाण',
+      invoiceNo: 'इन्व्हॉइस क्र',
+      date: 'तारीख',
+      phone: 'फोन',
+      email: 'ईमेल',
+      address: 'पत्ता',
+      gstin: 'जीएसटीआयएन',
     },
     // Reports
     reports: {
@@ -1114,6 +1174,7 @@ export const translations = {
       tooltipHeldOrders: 'थांबवलेले ऑर्डर',
       activate: 'सक्रिय करा',
       deactivate: 'निष्क्रिय करा',
+      addFirstUser: 'पहिला वापरकर्ता जोडा',
     },
     // Settings
     settings: {
@@ -1257,6 +1318,8 @@ export const translations = {
       markedAvailable: 'आयटम उपलब्ध म्हणून चिन्हांकित केला',
       markUnavailable: 'अनुपलब्ध म्हणून चिन्हांकित करा',
       markAvailable: 'उपलब्ध म्हणून चिन्हांकित करा',
+      status: 'स्थिती',
+      edit: 'संपादित करा',
     },
     // Status badges
     status: {
@@ -1277,6 +1340,15 @@ export const translations = {
       lowStock: 'कमी स्टॉक',
       critical: 'गंभीर',
       outOfStock: 'स्टॉक संपला',
+      open: 'उघडे',
+      held: 'थांबवलेले',
+      billed: 'बिल केले',
+      paid: 'भरलेले',
+      cancelled: 'रद्द',
+      cash: 'रोख',
+      upi: 'यूपीआय',
+      card: 'कार्ड',
+      split: 'विभाजित',
     },
     // Toast messages
     toast: {

@@ -7,6 +7,7 @@ import { Button } from '../shared/Button'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useAuthStore } from '../../store/authStore'
 import { useToast } from '../Toast'
+import { Modal } from '../Modal'
 
 // End of Day / Daily Collection — moved verbatim from the old Reports EOD tab.
 export function EodPanel({ onBack }) {
@@ -49,6 +50,7 @@ export function EodPanel({ onBack }) {
         window.api.shifts.getCurrent(),
       ])
       setEodData(d); setShiftOpen(cur?.id ? cur : null)
+      refreshDayBills() // verify card needs the day's bills eagerly, not on expand
       if (cur?.id) {
         try { setShiftStats(await window.api.shifts.getStats(cur.id)) } catch { setShiftStats(null) }
       } else {
@@ -67,11 +69,33 @@ export function EodPanel({ onBack }) {
     load()
   }, [load])
 
+  // Fresh date = fresh ritual — pills, open fix-forms, the verified tick.
+  useEffect(() => { setVerifyDone(false); setVerifyFilter('all'); setFixRow(null); setFixNote('') }, [eodDate])
+
   // ── Payment-method verify/correct ────────────────────────────────────
   // Expanding a breakdown row lists that date's bills for that method so the
   // owner can eyeball them pre-close and flip a mis-tagged one. bills and the
   // payments ledger move together in billing:updatePaymentMethod.
   const [corrections, setCorrections] = useState({})
+  const [dayBills, setDayBills] = useState(null) // null = not yet fetched (shows "Loading…")
+  const [fixBusy, setFixBusy] = useState(null)   // bill id mid method-correction
+  // Method correction rewrites the payments ledger — owner-only, audited.
+  const canFixMethods = user?.role === 'owner'
+  // Verify-collections surface — flat list of the day's paid bills with
+  // inline method correction + comment; unpaid bills collect/void inline.
+  const [verifyFilter, setVerifyFilter] = useState('all')
+  const [verifyDone, setVerifyDone] = useState(false)
+  const [fixRow, setFixRow] = useState(null)   // bill id with the fix form open
+  const [fixNote, setFixNote] = useState('')
+  const [unpaidBusy, setUnpaidBusy] = useState(null)
+  const [voidAsk, setVoidAsk] = useState(null) // unpaid bill pending PIN void
+  const [voidPin, setVoidPin] = useState('')
+  const [voidReason, setVoidReason] = useState('')
+  const [voidBusy, setVoidBusy] = useState(false)
+  const verifyRef = useRef(null)
+  const unpaidRef = useRef(null)
+  const shiftRef = useRef(null)
+  const scrollTo = (ref) => ref?.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
   const refreshDayBills = async () => {
     try {
       const [bills, corr] = await Promise.all([
@@ -84,24 +108,49 @@ export function EodPanel({ onBack }) {
       setCorrections(map)
     } catch { setDayBills([]); setCorrections({}) }
   }
-  const toggleMethodBills = (method) => {
-    if (expandedMethod === method) { setExpandedMethod(null); return }
-    setExpandedMethod(method)
-    refreshDayBills()
-  }
+  // Operator picks the method the bill was actually paid by; the note is
+  // stored as the audit reason on payment_corrections.
   const correctMethod = async (bill, method) => {
     if (fixBusy) return
     setFixBusy(bill.id)
     try {
-      const r = await window.api.billing.updatePaymentMethod(bill.id, method, user?.id, 'EOD verification')
+      const r = await window.api.billing.updatePaymentMethod(bill.id, method, user?.id, fixNote.trim() || 'EOD verification')
       if (!r?.success) { toast.error(r?.error || 'Correction failed') }
       else {
         toast.success(`${bill.bill_number} → ${method.toUpperCase()}`)
+        setFixRow(null); setFixNote('')
         await refreshDayBills()
         load()
       }
     } catch (e) { toast.error(e.message) }
     setFixBusy(null)
+  }
+
+  // Unpaid billed — bill was generated but the payment step never ran.
+  // Collect settles it through the same completePayment path POS uses;
+  // void removes it, gated by the owner PIN verified in the main process.
+  const collectUnpaid = async (bill, method) => {
+    if (unpaidBusy) return
+    setUnpaidBusy(bill.id)
+    try {
+      const r = await window.api.billing.completePayment(bill.id, method)
+      if (!r?.success) { toast.error(r?.error || 'Collect failed') }
+      else { toast.success(`${bill.bill_number} collected · ${method.toUpperCase()}`); load() }
+    } catch (e) { toast.error(e.message) }
+    setUnpaidBusy(null)
+  }
+  const confirmUnpaidVoid = async () => {
+    if (!voidAsk || voidBusy) return
+    if (!/^\d{4}$/.test(voidPin)) { toast.error('Enter the 4-digit owner PIN'); return }
+    setVoidBusy(true)
+    try {
+      const r = await window.api.billing.voidBill(voidAsk.id, voidPin, voidReason, false)
+      if (!r?.success) { toast.error(r?.error || 'Void failed'); setVoidBusy(false); return }
+      toast.success(`${voidAsk.bill_number} voided`)
+      setVoidAsk(null); setVoidPin(''); setVoidReason('')
+      load()
+    } catch (e) { toast.error(e.message) }
+    setVoidBusy(false)
   }
 
   // Records a cash withdrawal as a cash expense — expenses:create auto-links
@@ -296,7 +345,24 @@ export function EodPanel({ onBack }) {
   // even when nothing is pending.
   const attnOvr = Number(shiftStats?.overridden_lines || 0)
   const attnOvrDiff = Number(shiftStats?.overridden_diff || 0)
-  const attnClear = attnOpenOrders === 0 && attnKhataCount === 0 && attnOvr === 0
+  // Bills generated but never completed — dead money hiding outside
+  // paid_at-keyed totals. Always visible (any date), never folded into
+  // attnClear: a stale unpaid bill is attention-worthy even on quiet days.
+  const unpaidBills = Array.isArray(eodData?.unpaidBills) ? eodData.unpaidBills : []
+  const unpaidTotal = unpaidBills.reduce((s, b) => s + (Number(b.grand_total) || 0), 0)
+  const negativeStock = Array.isArray(eodData?.negativeStock) ? eodData.negativeStock : []
+  const attnUnpaid = unpaidBills.length
+
+  // Flat verify list — all the day's non-voided paid bills. Khata-pending
+  // bills ride the 'cash' method so they get their own filter pill.
+  const verifyBills = (dayBills || []).filter(b => !Number(b.is_voided))
+  const khataBills = verifyBills.filter(b => b.khata_status === 'pending')
+  const methodCount = (m) => verifyBills.filter(b => b.payment_method === m && b.khata_status !== 'pending').length
+  const filteredVerify = verifyBills.filter(b =>
+    verifyFilter === 'all' ? true
+    : verifyFilter === 'khata_pending' ? b.khata_status === 'pending'
+    : b.payment_method === verifyFilter && b.khata_status !== 'pending')
+  const attnClear = attnOpenOrders === 0 && attnKhataCount === 0 && attnOvr === 0 && attnUnpaid === 0
 
   const resetSettle = () => {
     setSettling(false); setCounted(''); setTaken(''); setSNotes(''); setConfirmClose(false)
@@ -436,6 +502,14 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
             head: [{ label: 'Cash Out' }, { label: 'Payee' }, { label: 'Category' }, { label: 'Amount', right: true }],
             rows: eodData.cashExpenses.map((e) => [e.expense_number || `#${e.id}`, e.payee || '—', e.category_name, fmtC(e.amount, currency)]),
           }] : []),
+          ...((eodData.unpaidBills || []).length ? [{
+            head: [{ label: 'Bill (unpaid)' }, { label: 'Table' }, { label: 'Billed' }, { label: 'Amount', right: true }],
+            rows: eodData.unpaidBills.map((b) => [b.bill_number, b.table_number ? `T-${b.table_number}` : '—', String(b.billed_at || '').slice(0, 16), fmtC(b.grand_total, currency)]),
+          }] : []),
+          ...((eodData.negativeStock || []).length ? [{
+            head: [{ label: 'Item (negative stock)' }, { label: 'Store', right: true }, { label: 'Counter', right: true }, { label: 'Total', right: true }],
+            rows: eodData.negativeStock.map((s) => [s.name, s.store_stock, s.counter_stock, s.current_stock]),
+          }] : []),
           ...(eodData.shiftInfo?.id ? [{
             head: [{ label: 'Shift' }, { label: 'Detail', right: true }],
             rows: [
@@ -473,7 +547,7 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
           {/* Shift & Cash — the drawer session lives on this card:
               float → live drawer position → settle. Settle auto-starts the
               next shift with the carried cash; a shift may run for days. */}
-          <div className="col-span-3 bg-white border-2 border-amber-200 rounded-xl p-4">
+            <div ref={shiftRef} className="col-span-3 bg-white border-2 border-amber-200 rounded-xl p-4">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-sm font-bold text-gray-900">Shift & Cash</h3>
               {showLiveShift ? (
@@ -725,10 +799,32 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
           </div>
           </div>
 
+          {/* Close ritual — three steps in order; each chip scrolls to its
+              surface. Step 1 ticks on a logged correction or an explicit
+              Looks-right; step 2 on a typed count; step 3 settles in-card. */}
+          {eodDate === today && showLiveShift && (
+            <div className="flex items-stretch gap-2">
+              {[
+                { n: '1', label: 'Verify collections', done: verifyDone || Object.keys(corrections).length > 0, ref: verifyRef },
+                { n: '2', label: 'Count drawer', done: counted !== '', ref: shiftRef },
+                { n: '3', label: 'Settle & carry', done: false, ref: shiftRef },
+              ].map(s => (
+                <button key={s.n} type="button" onClick={() => scrollTo(s.ref)}
+                  className={`flex-1 flex items-center gap-2 rounded-xl border px-3 py-2 text-left transition-colors ${s.done ? 'bg-emerald-50 border-emerald-200' : 'bg-white border-gray-200 hover:border-amber-300'}`}>
+                  <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-extrabold flex-shrink-0 ${s.done ? 'bg-emerald-500 text-white' : 'bg-gray-200 text-gray-600'}`}>{s.done ? '✓' : s.n}</span>
+                  <span className={`text-xs font-bold ${s.done ? 'text-emerald-700' : 'text-gray-700'}`}>{s.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* Needs attention — unsettled orders + khata due; eager on today's
               view so nothing gets discovered only after pressing Settle. */}
           {eodDate === today && (
-            <div className={`flex items-center gap-2.5 rounded-xl border px-4 py-2.5 text-sm font-semibold ${attnClear ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-amber-50 border-amber-300 text-amber-800'}`}>
+            <div role="button" tabIndex={0}
+              onClick={() => { if (!attnClear) scrollTo(attnUnpaid ? unpaidRef : verifyRef) }}
+              title={attnClear ? undefined : 'Jump to what needs attention'}
+              className={`flex items-center gap-2.5 rounded-xl border px-4 py-2.5 text-sm font-semibold ${attnClear ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-amber-50 border-amber-300 text-amber-800 cursor-pointer'}`}>
               {attnClear ? '✓ All clear — nothing pending' : (
                 <>
                   <AlertTriangle className="w-4 h-4 flex-shrink-0" />
@@ -740,11 +836,140 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                     {attnCarriedIn > 0 && `${attnCarriedIn} tab${attnCarriedIn !== 1 ? 's' : ''} ${fmtC(attnCarriedTotal, currency)} carried in`}
                     {(attnOpenOrders > 0 || attnKhataCount > 0 || attnCarriedIn > 0) && attnOvr > 0 && ' · '}
                     {attnOvr > 0 && `${attnOvr} hand-priced line${attnOvr !== 1 ? 's' : ''} (${attnOvrDiff >= 0 ? '+' : '−'}${fmtC(Math.abs(attnOvrDiff), currency)} vs list)`}
+                    {(attnOpenOrders > 0 || attnKhataCount > 0 || attnCarriedIn > 0 || attnOvr > 0) && attnUnpaid > 0 && ' · '}
+                    {attnUnpaid > 0 && `${attnUnpaid} bill${attnUnpaid !== 1 ? 's' : ''} ${fmtC(unpaidTotal, currency)} never collected`}
                   </span>
                 </>
               )}
             </div>
           )}
+
+          {/* Unpaid billed — generated bills that never reached a completed
+              payment. Invisible to every paid_at total; this block is the
+              only place they surface. */}
+          {unpaidBills.length > 0 && (
+            <div ref={unpaidRef} className="border border-rose-200 rounded-lg overflow-hidden scroll-mt-4">
+              <div className="flex justify-between items-center bg-rose-50 px-3 py-2">
+                <span className="text-[11px] font-extrabold uppercase tracking-wide text-rose-800">
+                  Unpaid billed — {fmtC(unpaidTotal, currency)} never collected
+                </span>
+                <span className="text-[10px] font-semibold text-rose-500">not in any sales total — collect or void</span>
+              </div>
+              {unpaidBills.map(b => (
+                <div key={b.id} className="flex items-center justify-between gap-2 px-3 py-2 border-t border-rose-100 text-xs">
+                  <div className="min-w-0">
+                    <span className="font-mono font-bold text-gray-900">{b.bill_number}</span>
+                    {b.table_number && <span className="text-gray-500"> · T-{b.table_number}</span>}
+                    <span className="text-gray-400"> · billed {String(b.billed_at || '').slice(0, 16)}</span>
+                  </div>
+                  <span className="flex items-center gap-1.5 flex-shrink-0">
+                    <span className="font-extrabold tabular-nums text-rose-700">{fmtC(b.grand_total, currency)}</span>
+                    {['cash', 'card', 'upi'].map(m => (
+                      <button key={m} type="button" disabled={unpaidBusy === b.id}
+                        onClick={() => collectUnpaid(b, m)}
+                        title={`Collect ${fmtC(b.grand_total, currency)} as ${m.toUpperCase()}`}
+                        className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase border bg-white text-gray-500 border-gray-200 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-40">
+                        {m}
+                      </button>
+                    ))}
+                    <button type="button" onClick={() => { setVoidAsk(b); setVoidPin(''); setVoidReason('') }}
+                      title="Void this bill — needs the owner PIN"
+                      className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase border bg-rose-100 text-rose-600 border-rose-200 hover:bg-rose-200">
+                      Void
+                    </button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Verify collections — flat bill list; the breakdown below is the
+              summary, this is where mis-tagged methods get fixed. Every fix
+              carries a note into payment_corrections so the day has a log. */}
+          <div ref={verifyRef} className="bg-white border border-gray-200 rounded-xl p-4 scroll-mt-4">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <h3 className="text-sm font-bold text-gray-900">Verify Collections</h3>
+              <div className="flex items-center gap-2">
+                {canFixMethods && (
+                  <button type="button" onClick={() => setVerifyDone(true)}
+                    className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 hover:bg-emerald-100">
+                    ✓ Looks right
+                  </button>
+                )}
+                <span className="text-[10px] text-gray-400">
+                  {canFixMethods ? 'Tap a bill → pick what it was actually paid by · note goes in the log' : 'Method fixes are owner-only'}
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 mb-3 flex-wrap">
+              {[
+                ['all', 'All', verifyBills.length],
+                ['cash', 'Cash', methodCount('cash')],
+                ['card', 'Card', methodCount('card')],
+                ['upi', 'UPI', methodCount('upi')],
+                ['khata_pending', 'Khata due', khataBills.length],
+              ].filter(([k, , c]) => k === 'all' || c > 0).map(([k, label, c]) => (
+                <button key={k} type="button" onClick={() => setVerifyFilter(k)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${verifyFilter === k ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-500 border-gray-200 hover:border-amber-400'}`}>
+                  {label} · {c}
+                </button>
+              ))}
+            </div>
+            {dayBills == null ? (
+              <div className="text-sm text-gray-400 py-3">Loading…</div>
+            ) : (
+              <div className="divide-y divide-gray-100">
+                {filteredVerify.map(b => (
+                  <div key={b.id} className="py-1.5">
+                    <button type="button" disabled={!canFixMethods}
+                      onClick={() => { setFixRow(fixRow === b.id ? null : b.id); setFixNote('') }}
+                      className={`w-full flex items-center justify-between gap-2 text-xs text-left rounded px-1 ${canFixMethods ? 'hover:bg-gray-50 cursor-pointer' : 'cursor-default'}`}>
+                      <span className="flex items-center gap-2 min-w-0 flex-wrap">
+                        <span className="font-mono font-bold text-gray-800">{b.bill_number}</span>
+                        {b.table_number ? <span className="text-gray-400">T-{b.table_number}</span> : null}
+                        <span className="text-gray-400">{String(b.paid_at || '').slice(11, 16)}</span>
+                        {b.khata_status === 'pending' && (
+                          <span className="text-[9px] font-extrabold uppercase bg-rose-100 text-rose-600 rounded px-1 py-0.5">khata</span>
+                        )}
+                        {corrections[b.id] && (
+                          <span className="text-[9px] font-bold text-amber-600"
+                            title={`${corrections[b.id].old_method} → ${corrections[b.id].new_method} by ${corrections[b.id].corrected_by_name || 'system'}${corrections[b.id].reason ? ` — ${corrections[b.id].reason}` : ''}`}>
+                            ✎ was {corrections[b.id].old_method}{corrections[b.id].reason ? ` · ${corrections[b.id].reason}` : ''}
+                          </span>
+                        )}
+                      </span>
+                      <span className="flex items-center gap-2 shrink-0">
+                        <span className="tabular-nums font-bold text-gray-900">{fmtC(b.grand_total, currency)}</span>
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase bg-gray-100 text-gray-600 border border-gray-200">{b.payment_method}</span>
+                      </span>
+                    </button>
+                    {fixRow === b.id && canFixMethods && (
+                      <div className="mt-1.5 mb-1 ml-1 p-2.5 bg-amber-50 border border-amber-200 rounded-lg space-y-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wide">Actually paid by:</span>
+                          {['cash', 'card', 'upi'].map(m2 => (
+                            <button key={m2} type="button" disabled={fixBusy === b.id}
+                              onClick={() => m2 !== b.payment_method && correctMethod(b, m2)}
+                              title={m2 === b.payment_method ? 'current method' : `Mark as ${m2.toUpperCase()}`}
+                              className={`px-2 py-1 rounded text-[10px] font-extrabold uppercase border transition-colors disabled:opacity-40 ${
+                                m2 === b.payment_method ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-500 border-gray-200 hover:border-amber-400 hover:text-amber-700'}`}>
+                              {m2}
+                            </button>
+                          ))}
+                        </div>
+                        <input value={fixNote} onChange={e => setFixNote(e.target.value)}
+                          placeholder="Note for the log — e.g. customer actually paid cash"
+                          className="w-full px-2.5 py-1.5 text-xs border border-amber-200 rounded-lg bg-white focus:border-amber-500 outline-none" />
+                      </div>
+                    )}
+                  </div>
+                ))}
+                {filteredVerify.length === 0 && (
+                  <div className="py-3 text-sm text-gray-400">No bills under this filter.</div>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Zone 2 — collections: grand total hero + payment reconciliation */}
           <div className="grid grid-cols-5 gap-4 items-stretch">
@@ -781,55 +1006,15 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                   return (
                     <React.Fragment key={i}>
                       <button type="button" disabled={pending}
-                        onClick={() => toggleMethodBills(p.payment_method)}
-                        title={pending ? 'Collect khata from the Khata screen' : 'Tap to verify bills — fix a mis-tagged method'}
+                        onClick={() => scrollTo(verifyRef)}
+                        title={pending ? 'Collect khata from the Khata screen' : 'Verify these bills in the list above'}
                         className={`w-full flex items-center justify-between text-sm rounded px-1 -mx-1 transition-colors ${pending ? 'cursor-default' : 'hover:bg-white cursor-pointer'}`}>
                         <span className={`capitalize flex items-center gap-1 ${pending ? 'text-rose-600 font-semibold' : 'text-gray-700'}`}>
-                          <ChevronRight className={`w-3.5 h-3.5 transition-transform ${expandedMethod === p.payment_method ? 'rotate-90' : ''} ${pending ? 'invisible' : ''}`} />
+                          <ChevronRight className={`w-3.5 h-3.5 ${pending ? 'invisible' : ''}`} />
                           {pending ? 'Khata (pending)' : p.payment_method}
                         </span>
                         <span className={`font-bold ${pending ? 'text-rose-600' : 'text-gray-900'}`}>{fmtC(p.total, currency)} ({p.count} bills)</span>
                       </button>
-                      {/* Verify list — the day's bills under this method. Tap a
-                          chip to correct a mis-tagged method (audited). */}
-                      {expandedMethod === p.payment_method && (
-                        <div className="ml-3 pl-3 mt-1 mb-1 border-l-2 border-purple-200 space-y-1 text-xs">
-                          {dayBills == null && <div className="text-gray-400 py-1">Loading…</div>}
-                          {(dayBills || []).filter(b => b.payment_method === p.payment_method && b.khata_status !== 'pending' && !Number(b.is_voided)).map(b => (
-                            <div key={b.id} className="flex items-center justify-between gap-2">
-                              <span className="text-gray-600 truncate">
-                                <span className="font-mono font-bold text-gray-800">{b.bill_number}</span>
-                                {b.table_number ? ` · T-${b.table_number}` : ''}
-                                {corrections[b.id] && (
-                                  <span className="ml-1 text-[9px] font-bold text-rose-500 uppercase"
-                                    title={`Corrected ${corrections[b.id].old_method} → ${corrections[b.id].new_method} by ${corrections[b.id].corrected_by_name || 'system'} at ${String(corrections[b.id].created_at || '').slice(11, 16)}`}>
-                                    was {corrections[b.id].old_method}
-                                  </span>
-                                )}
-                              </span>
-                              <span className="flex items-center gap-1.5 shrink-0">
-                                <span className="tabular-nums font-bold text-gray-800">{fmtC(b.grand_total, currency)}</span>
-                                {canFixMethods ? (
-                                  ['cash', 'card', 'upi'].map(m2 => (
-                                    <button key={m2} type="button" disabled={fixBusy === b.id}
-                                      onClick={() => m2 !== b.payment_method && correctMethod(b, m2)}
-                                      title={m2 === b.payment_method ? 'current' : `Mark as ${m2.toUpperCase()}`}
-                                      className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase border transition-colors ${
-                                        m2 === b.payment_method ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-400 border-gray-200 hover:border-amber-400 hover:text-amber-700'}`}>
-                                      {m2}
-                                    </button>
-                                  ))
-                                ) : (
-                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase bg-gray-200 text-gray-500">{b.payment_method}</span>
-                                )}
-                              </span>
-                            </div>
-                          ))}
-                          {dayBills != null && !dayBills.some(b => b.payment_method === p.payment_method && b.khata_status !== 'pending' && !Number(b.is_voided)) && (
-                            <div className="text-gray-400 py-1">No bills under this method.</div>
-                          )}
-                        </div>
-                      )}
                       {/* Cash position — where the day's drawer money sits. Live
                           math while a shift is open; settlement rows after close;
                           bare cash−out when no shift exists for the date. */}
@@ -906,8 +1091,52 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
             </div>
           </div>
 
+          {/* Negative stock — counter/store pools gone below zero. Sales
+              never block on stock, so drift shows up here for correction. */}
+          {negativeStock.length > 0 && (
+            <div className="bg-rose-50 border border-rose-200 rounded-xl p-4">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-sm font-bold text-rose-900">Negative stock — {negativeStock.length} item{negativeStock.length !== 1 ? 's' : ''} below zero</h3>
+                <span className="text-[10px] font-semibold text-rose-500">stock drifted past zero — reconcile in Bar Stock / Kitchen Stock</span>
+              </div>
+              <div className="space-y-1.5">
+                {negativeStock.map((s) => (
+                  <div key={s.id} className="flex items-center justify-between text-sm">
+                    <span className="text-gray-700 truncate">{s.name}</span>
+                    <span className="text-gray-900 tabular-nums flex-shrink-0">
+                      store {Number(s.store_stock).toFixed(2)} · counter {Number(s.counter_stock).toFixed(2)} · total <span className="font-bold text-rose-700">{Number(s.current_stock).toFixed(2)}</span> {s.unit || ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
         </div>
       )}
+
+      {/* Owner PIN gate for voiding an unpaid bill — PIN verified in main. */}
+      <Modal isOpen={!!voidAsk} onClose={() => setVoidAsk(null)} title={`Void ${voidAsk?.bill_number || 'bill'}?`} size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setVoidAsk(null)}>Cancel</Button>
+            <Button variant="danger" loading={voidBusy} onClick={confirmUnpaidVoid}>Void bill</Button>
+          </>
+        }>
+        <div className="space-y-3">
+          <p className="text-xs text-gray-500">
+            This bill was generated but never paid. Voiding marks it void — it
+            leaves every total. Enter the 4-digit owner PIN to confirm.
+          </p>
+          <input type="password" inputMode="numeric" value={voidPin}
+            onChange={e => setVoidPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+            placeholder="Owner PIN"
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-center text-lg tracking-[0.5em] font-bold focus:border-rose-400 outline-none" />
+          <input value={voidReason} onChange={e => setVoidReason(e.target.value)}
+            placeholder="Reason — e.g. wrong table, test bill"
+            className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:border-rose-400 outline-none" />
+        </div>
+      </Modal>
 
     </ReportShell>
   )

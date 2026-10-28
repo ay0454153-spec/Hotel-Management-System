@@ -15,12 +15,15 @@ import {
   TableSalesPanel, ShiftSalesPanel, LiquorMarginPanel, BrandSalesPanel,
   InventoryValuePanel, SupplierPurchasePanel, DiscountPanel, DirectPurchasesPanel,
   ExpensesPanel, TransfersPanel, PurchaseRegisterPanel, RateChangesPanel,
-  AreaSalesPanel,
+  AreaSalesPanel, KhataOutstandingPanel, KhataCollectionsPanel, CustomerHistoryPanel,
+  StockSnapshotPanel, StockMovementPanel,
 } from '../components/reports/panels'
 import { CategorySalesPanel } from '../components/reports/CategorySalesPanel'
 import { EodPanel } from '../components/reports/EodPanel'
 
-// In-screen report panels — all backed by existing IPC, no new endpoints.
+// In-screen report panels — every tile with a `key` stays inside /reports.
+// Expense splits reuse ExpensesPanel with a preset tab so each report is
+// its own discoverable tile.
 const PANELS = {
   daily: DailySalesPanel,
   category: CategorySalesPanel,
@@ -33,12 +36,23 @@ const PANELS = {
   eod: EodPanel,
   margin: LiquorMarginPanel,
   brand: BrandSalesPanel,
+  snapshot: StockSnapshotPanel,
+  movement: StockMovementPanel,
   invval: InventoryValuePanel,
+  transfers: TransfersPanel,
   purchreg: PurchaseRegisterPanel,
   supplier: SupplierPurchasePanel,
   discount: DiscountPanel,
   ratechanges: RateChangesPanel,
-  expenses: ExpensesPanel,
+  khataout: KhataOutstandingPanel,
+  khatacol: KhataCollectionsPanel,
+  custhist: CustomerHistoryPanel,
+  expenses: (p) => <ExpensesPanel {...p} initialTab="register" />,
+  expdaily: (p) => <ExpensesPanel {...p} initialTab="daily" />,
+  expmonthly: (p) => <ExpensesPanel {...p} initialTab="monthly" />,
+  expsalary: (p) => <ExpensesPanel {...p} initialTab="salary" />,
+  exppayouts: (p) => <ExpensesPanel {...p} initialTab="payouts" />,
+  expkitchen: (p) => <ExpensesPanel {...p} initialTab="kitchen" />,
   directpurchases: DirectPurchasesPanel,
 }
 
@@ -63,33 +77,35 @@ const GROUPS = [
     { key: 'brand', icon: Wine, label: 'Brand-wise Sales', desc: 'Liquor sales grouped by brand' },
   ]},
   { title: 'Stock', items: [
-    { to: '/bar-stock', icon: Box, label: 'Bar Stock', desc: 'Liquor store & counter stock' },
-    { to: '/kitchen-stock', icon: UtensilsCrossed, label: 'Kitchen Stock', desc: 'Food & ingredient stock' },
-    { to: '/bar-stock', icon: Box, label: 'Counter Stock', desc: 'Items low at the bar counter' },
-    { to: '/bar-stock', icon: History, label: 'Stock Movement', desc: 'Per-item stock audit log' },
+    { key: 'snapshot', icon: Box, label: 'Stock Snapshot', desc: 'Live godown + counter stock per item' },
+    { key: 'movement', icon: History, label: 'Stock Movement', desc: 'Every stock change — audit log' },
     { key: 'transfers', icon: ArrowUpRight, label: 'Stock Transfers', desc: 'NTP stock moved to other hotels — internal sale orders' },
     { key: 'invval', icon: IndianRupee, label: 'Inventory Value', desc: 'Stock valuation + CSV export' },
   ]},
   { title: 'Purchase', items: [
     { key: 'purchreg', icon: ShoppingCart, label: 'Purchase Register', desc: 'All supplier invoices & TP bills' },
     { key: 'supplier', icon: Users, label: 'Supplier-wise Purchase', desc: 'Purchases grouped by supplier' },
-    { to: '/purchases', icon: FileText, label: 'Purchase / TP Details', desc: 'Invoice & transport permit details' },
     { key: 'directpurchases', nonTp: true, icon: ShoppingCart, label: 'Direct Purchases (No TP)', desc: 'Excise-exempt stock added without a Transport Pass' },
   ]},
   { title: 'Customer & Khata', items: [
-    { to: '/khata', icon: BookOpen, label: 'Customer Outstanding', desc: 'Pending khata balances' },
-    { to: '/khata', icon: IndianRupee, label: 'Khata Collections', desc: 'Collect pending payments' },
-    { to: '/khata', icon: Users, label: 'Customer History', desc: 'Per-customer bill history' },
+    { key: 'khataout', icon: BookOpen, label: 'Customer Outstanding', desc: 'Pending khata balances by customer' },
+    { key: 'khatacol', icon: IndianRupee, label: 'Khata Collections', desc: 'Payments received against khata bills' },
+    { key: 'custhist', icon: Users, label: 'Customer History', desc: 'Per-customer bills, payments & dues' },
   ]},
   { title: 'Operations', items: [
-    { to: '/kitchen', icon: ChefHat, label: 'Live Kitchen', desc: 'Active kitchen order queue' },
-    { to: '/bar', icon: Wine, label: 'Live Bar', desc: 'Active bar order queue' },
-    { to: '/history', icon: History, label: 'Kitchen & Bar History', desc: 'Past bills with item details' },
-    { key: 'shift', icon: Clock, label: 'Shift History', desc: 'Past shifts & cash variance' },
+    { to: '/kitchen', icon: ChefHat, label: 'Live Kitchen', desc: 'Opens the live kitchen queue screen' },
+    { to: '/bar', icon: Wine, label: 'Live Bar', desc: 'Opens the live bar queue screen' },
+    { to: '/history', icon: History, label: 'Kitchen & Bar History', desc: 'Opens the order history screen' },
+    { key: 'shift', icon: Clock, label: 'Shift History', desc: 'Past shifts, sales & cash variance' },
   ]},
   { title: 'Financial', items: [
     { key: 'eod', icon: IndianRupee, label: 'Daily Collection', desc: 'End-of-day totals & payments' },
-    { key: 'expenses', icon: Wallet, label: 'Expense Register', desc: 'Money out — salary sheet, staff payouts, daily/monthly & category splits' },
+    { key: 'expenses', icon: Wallet, label: 'Expense Register', desc: 'Every money-out entry by date' },
+    { key: 'expdaily', icon: Wallet, label: 'Expenses · Daily', desc: 'Money out grouped by day' },
+    { key: 'expmonthly', icon: Wallet, label: 'Expenses · Monthly', desc: 'Month × category-group matrix' },
+    { key: 'expsalary', icon: Wallet, label: 'Salary Sheet', desc: 'Earned vs paid per staff member' },
+    { key: 'exppayouts', icon: Wallet, label: 'Staff Payouts', desc: 'Salary / advance payouts given' },
+    { key: 'expkitchen', icon: Wallet, label: 'Expenses · Kitchen', desc: 'Kitchen-category spend split' },
     { key: 'discount', icon: Percent, label: 'Discount Summary', desc: 'Discounts given per day' },
     { key: 'ratechanges', icon: IndianRupee, label: 'Rate Changes', desc: 'Bill lines charged above/below list price' },
   ]},
@@ -206,6 +222,16 @@ export function Reports() {
     const key = location.state?.report
     if (key && PANELS[key]) setActiveReport(key)
   }, [location.state])
+
+  // Esc inside a report returns to the hub — matches modal behaviour.
+  useEffect(() => {
+    if (!activeReport) return
+    const onKey = e => {
+      if (e.key === 'Escape' && !e.target?.closest?.('input,textarea,select')) setActiveReport(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [activeReport])
 
   return (
     <div className="flex flex-col h-full overflow-hidden">

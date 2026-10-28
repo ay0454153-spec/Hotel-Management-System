@@ -3,16 +3,23 @@ const {
   getMachineId,
   validateActivationKey,
 } = require('../utils/machineId')
-const { execSync } = require('child_process')
+// execFileSync (not execSync): no shell interpolation — registry values are
+// passed as argv, so a crafted key/setting can't inject commands. The 5s
+// timeout also means a hung reg.exe errors out instead of freezing the main
+// process (the Oct incident was exactly this stall).
+const { execFileSync } = require('child_process')
 
 const TRIAL_DAYS = 7
+const REG_TIMEOUT_MS = 5000
+const REG_KEY = 'HKCU\\Software\\SamindraPos'
 
 // Registry backup functions
 function saveKeyToRegistry(key) {
   try {
-    execSync(
-      `reg add "HKCU\\Software\\SamindraPos" /v ActivationKey /t REG_SZ /d "${key}" /f`,
-      { stdio: 'ignore' }
+    execFileSync(
+      'reg',
+      ['add', REG_KEY, '/v', 'ActivationKey', '/t', 'REG_SZ', '/d', String(key), '/f'],
+      { stdio: 'ignore', timeout: REG_TIMEOUT_MS }
     )
   } catch (e) {
     // Registry write failed — ignore
@@ -21,9 +28,10 @@ function saveKeyToRegistry(key) {
 
 function getKeyFromRegistry() {
   try {
-    const result = execSync(
-      'reg query "HKCU\\Software\\SamindraPos" /v ActivationKey',
-      { encoding: 'utf8', stdio: 'pipe' }
+    const result = execFileSync(
+      'reg',
+      ['query', REG_KEY, '/v', 'ActivationKey'],
+      { encoding: 'utf8', stdio: 'pipe', timeout: REG_TIMEOUT_MS }
     )
     const match = result.match(
       /ActivationKey\s+REG_SZ\s+(.+)/
@@ -37,9 +45,10 @@ function getKeyFromRegistry() {
 function saveSettingsToRegistry(settings) {
   try {
     for (const [key, value] of Object.entries(settings)) {
-      execSync(
-        `reg add "HKCU\\Software\\SamindraPos" /v ${key} /t REG_SZ /d "${value || ''}" /f`,
-        { stdio: 'ignore' }
+      execFileSync(
+        'reg',
+        ['add', REG_KEY, '/v', String(key), '/t', 'REG_SZ', '/d', String(value || ''), '/f'],
+        { stdio: 'ignore', timeout: REG_TIMEOUT_MS }
       )
     }
   } catch (e) {
@@ -52,9 +61,10 @@ function saveSettingsToRegistry(settings) {
 // survive a DB reset (e.g. deleting samindra.db to restart the trial).
 function saveTrialValueToRegistry(name, value) {
   try {
-    execSync(
-      `reg add "HKCU\\Software\\SamindraPos" /v ${name} /t REG_SZ /d "${value || ''}" /f`,
-      { stdio: 'ignore' }
+    execFileSync(
+      'reg',
+      ['add', REG_KEY, '/v', String(name), '/t', 'REG_SZ', '/d', String(value || ''), '/f'],
+      { stdio: 'ignore', timeout: REG_TIMEOUT_MS }
     )
   } catch (e) {
     // Registry write failed — ignore
@@ -63,9 +73,10 @@ function saveTrialValueToRegistry(name, value) {
 
 function getTrialValueFromRegistry(name) {
   try {
-    const result = execSync(
-      `reg query "HKCU\\Software\\SamindraPos" /v ${name}`,
-      { encoding: 'utf8', stdio: 'pipe' }
+    const result = execFileSync(
+      'reg',
+      ['query', REG_KEY, '/v', String(name)],
+      { encoding: 'utf8', stdio: 'pipe', timeout: REG_TIMEOUT_MS }
     )
     const match = result.match(
       new RegExp(`${name}\\s+REG_SZ\\s+(.+)`)
@@ -86,9 +97,10 @@ function getSettingsFromRegistry() {
 
   for (const key of keys) {
     try {
-      const result = execSync(
-        `reg query "HKCU\\Software\\SamindraPos" /v ${key}`,
-        { encoding: 'utf8', stdio: 'pipe' }
+      const result = execFileSync(
+        'reg',
+        ['query', REG_KEY, '/v', String(key)],
+        { encoding: 'utf8', stdio: 'pipe', timeout: REG_TIMEOUT_MS }
       )
       const match = result.match(
         new RegExp(`${key}\\s+REG_SZ\\s+(.+)`)

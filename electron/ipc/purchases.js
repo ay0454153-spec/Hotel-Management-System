@@ -8,6 +8,11 @@ function hasExciseExemptCol(db) {
   return !!(cols[0] && cols[0].values.some(r => r[1] === 'excise_exempt'));
 }
 
+function hasColumnCheck(db, table, column) {
+  const cols = db.exec(`PRAGMA table_info(${table})`);
+  return !!(cols[0] && cols[0].values.some(r => r[1] === column));
+}
+
 // Owner-only visibility mode (settings.hide_non_tp). When on, direct /
 // excise-exempt purchases are invisible to operational read paths. Purely
 // presentational — no data is touched and excise reporting is unaffected.
@@ -103,6 +108,53 @@ function registerPurchasesHandlers() {
     }
     stmt.free();
     return rates;
+  });
+
+  // Bottles-equivalent sold since the brand's last confirmed/paid purchase.
+  // Used by Load Godown to suggest order qty — a peg sale counts its pour ml,
+  // a bottle sale counts the full bottle size. Never-purchased items get
+  // all-time sales. Returns { [inventory_item_id]: { bottles, lastBuy } }.
+  ipcMain.handle('purchases:soldSince', () => {
+    const db = getDb();
+    const stmt = db.prepare(`
+      SELECT ii.id AS iid, ii.bottle_size_ml AS bsm,
+        (SELECT MAX(p.invoice_date)
+           FROM purchases p
+           JOIN purchase_items pi2 ON pi2.purchase_id = p.id
+           WHERE pi2.inventory_item_id = ii.id
+             AND p.status IN ('confirmed','paid')) AS lastBuy,
+        COALESCE((
+          SELECT SUM(oi.quantity * COALESCE(NULLIF(mi.peg_size_ml,0), ii.bottle_size_ml))
+            FROM order_items oi
+            JOIN orders o ON o.id = oi.order_id AND o.status = 'paid'
+            JOIN menu_items mi ON mi.id = oi.menu_item_id
+            WHERE mi.inventory_item_id = ii.id
+        ),0) AS soldMlAll,
+        COALESCE((
+          SELECT SUM(oi.quantity * COALESCE(NULLIF(mi.peg_size_ml,0), ii.bottle_size_ml))
+            FROM order_items oi
+            JOIN orders o ON o.id = oi.order_id AND o.status = 'paid'
+            JOIN menu_items mi ON mi.id = oi.menu_item_id
+            WHERE mi.inventory_item_id = ii.id
+              AND date(o.updated_at) > (
+                SELECT MAX(p.invoice_date)
+                  FROM purchases p
+                  JOIN purchase_items pi2 ON pi2.purchase_id = p.id
+                  WHERE pi2.inventory_item_id = ii.id
+                    AND p.status IN ('confirmed','paid'))
+        ),0) AS soldMlSince
+      FROM inventory_items ii
+      WHERE ii.is_liquor = 1
+    `);
+    const out = {};
+    while (stmt.step()) {
+      const r = stmt.getAsObject();
+      const bsm = Number(r.bsm) || 0;
+      const ml = r.lastBuy ? Number(r.soldMlSince) : Number(r.soldMlAll);
+      out[r.iid] = { bottles: bsm > 0 ? Math.round((ml / bsm) * 10) / 10 : 0, lastBuy: r.lastBuy || null };
+    }
+    stmt.free();
+    return out;
   });
 
   ipcMain.handle('purchases:getById', (_, id) => {
@@ -228,10 +280,16 @@ function registerPurchasesHandlers() {
         purchaseId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
         pStmt.free();
 
-        const iStmt = db.prepare(`
-          INSERT INTO purchase_items (purchase_id, inventory_item_id, item_name, quantity, unit, rate, tax_percent, total_amount, tp_no, qty_cases, case_size, batch_no, mfg_month, mrp)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `);
+        const orderedCol = hasColumnCheck(db, 'purchase_items', 'ordered_qty');
+        const iStmt = orderedCol
+          ? db.prepare(`
+            INSERT INTO purchase_items (purchase_id, inventory_item_id, item_name, quantity, unit, rate, tax_percent, total_amount, tp_no, qty_cases, case_size, batch_no, mfg_month, mrp, ordered_qty)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `)
+          : db.prepare(`
+            INSERT INTO purchase_items (purchase_id, inventory_item_id, item_name, quantity, unit, rate, tax_percent, total_amount, tp_no, qty_cases, case_size, batch_no, mfg_month, mrp)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `);
         // unit sync: a linked line's unit is the inventory item's stock
         // unit — quantity posts raw into store_stock, so the label must
         // describe the qty basis, not whatever the client sent.
@@ -246,8 +304,10 @@ function registerPurchasesHandlers() {
             }
             uStmt.reset();
           }
-          iStmt.run([purchaseId, item.inventory_item_id || null, item.item_name, item.quantity, unit, item.rate, item.tax_percent || 0, item.total_amount,
-            item.tp_no || null, item.qty_cases ?? null, item.case_size ?? null, item.batch_no || null, item.mfg_month || null, item.mrp ?? null]);
+          const iParams = [purchaseId, item.inventory_item_id || null, item.item_name, item.quantity, unit, item.rate, item.tax_percent || 0, item.total_amount,
+            item.tp_no || null, item.qty_cases ?? null, item.case_size ?? null, item.batch_no || null, item.mfg_month || null, item.mrp ?? null];
+          if (orderedCol) iParams.push(item.ordered_qty ?? item.quantity);
+          iStmt.run(iParams);
         }
         iStmt.free();
         uStmt.free();
@@ -291,6 +351,20 @@ function registerPurchasesHandlers() {
     const purchaseService = new PurchaseService(db);
     try {
       if (status === 'confirmed') {
+        // TP guard at the choke point — a liquor bill can't post stock
+        // without a TP trail unless it's a marked direct/no-TP purchase.
+        // Matches the Purchases workstation's own rule.
+        const tStmt = db.prepare(`
+          SELECT p.tp_number, ${hasExciseExemptCol(db) ? 'p.excise_exempt' : '0'} AS excise_exempt,
+            EXISTS(SELECT 1 FROM purchase_items pi JOIN inventory_items ii ON ii.id = pi.inventory_item_id
+                    WHERE pi.purchase_id = p.id AND ii.is_liquor = 1) AS hasLiquor
+          FROM purchases p WHERE p.id = ?`);
+        tStmt.bind([id]);
+        const t = tStmt.step() ? tStmt.getAsObject() : null;
+        tStmt.free();
+        if (t && Number(t.hasLiquor) && !String(t.tp_number || '').trim() && !Number(t.excise_exempt)) {
+          throw new Error('TP No required to confirm a liquor purchase — add the TP or mark the bill No-TP/direct first.');
+        }
         // V2: atomic confirm via PurchaseService -> StockService.addToStore
         purchaseService.confirmPurchase(id);
       } else if (status === 'cancelled') {
