@@ -1811,6 +1811,34 @@ function runMigrations(db, preUpgradeBackupPath = null) {
           db.run(`UPDATE purchase_items SET ordered_qty = quantity WHERE ordered_qty IS NULL`)
         }
       }
+    },
+    {
+      // VAT MRP basis must price each sale at the MRP in force on the
+      // bill date, not today's MRP — no price history existed before this.
+      // inventory:update/appends a row whenever mrp changes; VAT resolves
+      // the last mrp with recorded_at <= bill.paid_at and falls back to the
+      // live column. The baseline insert backdates current MRPs so
+      // pre-existing sales keep working (uniform-MRP history approximation).
+      // Numbered 79: live client DBs are stamped 76-78 from a different
+      // lineage — anything <=78 is skipped by runMigrations and never lands.
+      version: 79,
+      description: 'mrp_history — MRP effective-date trail for VAT as-of-date basis',
+      up: (db) => {
+        db.run(`CREATE TABLE IF NOT EXISTS mrp_history (
+          id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+          inventory_item_id  INTEGER NOT NULL REFERENCES inventory_items(id),
+          mrp                REAL,
+          recorded_at        TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+          source             TEXT
+        )`)
+        db.run(`CREATE INDEX IF NOT EXISTS idx_mrp_history_item_time
+                ON mrp_history(inventory_item_id, recorded_at)`)
+        try {
+          db.run(`INSERT INTO mrp_history (inventory_item_id, mrp, recorded_at, source)
+                  SELECT id, mrp, '2000-01-01 00:00:00', 'baseline'
+                  FROM inventory_items WHERE mrp IS NOT NULL AND is_liquor = 1`)
+        } catch (_) { /* is_liquor column absent on very old schemas */ }
+      }
     }
   ]
 

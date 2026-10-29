@@ -16,7 +16,7 @@ import {
   InventoryValuePanel, SupplierPurchasePanel, DiscountPanel, DirectPurchasesPanel,
   ExpensesPanel, TransfersPanel, PurchaseRegisterPanel, RateChangesPanel,
   AreaSalesPanel, KhataOutstandingPanel, KhataCollectionsPanel, CustomerHistoryPanel,
-  StockSnapshotPanel, StockMovementPanel,
+  StockSnapshotPanel, StockMovementPanel, VatPanel, TpSalesPanel,
 } from '../components/reports/panels'
 import { CategorySalesPanel } from '../components/reports/CategorySalesPanel'
 import { EodPanel } from '../components/reports/EodPanel'
@@ -36,6 +36,8 @@ const PANELS = {
   eod: EodPanel,
   margin: LiquorMarginPanel,
   brand: BrandSalesPanel,
+  vat: VatPanel,
+  tpsales: TpSalesPanel,
   snapshot: StockSnapshotPanel,
   movement: StockMovementPanel,
   invval: InventoryValuePanel,
@@ -75,6 +77,8 @@ const GROUPS = [
   { title: 'Liquor', items: [
     { key: 'margin', icon: Wine, label: 'Liquor Margin', desc: 'Revenue, cost & margin per item' },
     { key: 'brand', icon: Wine, label: 'Brand-wise Sales', desc: 'Liquor sales grouped by brand' },
+    { key: 'vat', icon: Landmark, label: 'VAT Report', desc: 'MVAT on TP stock sold — billed or MRP+₹10 basis, 50/40% by class' },
+    { key: 'tpsales', nonTp: true, icon: Wine, label: 'TP vs Non-TP Sales', desc: 'Liquor sales split by stock source — TP vs non-TP pool' },
   ]},
   { title: 'Stock', items: [
     { key: 'snapshot', icon: Box, label: 'Stock Snapshot', desc: 'Live godown + counter stock per item' },
@@ -206,7 +210,8 @@ export function Reports() {
   const hideNonTp = useSettingsStore(s => s.getSetting('hide_non_tp')) === 'true'
   const [activeReport, setActiveReport] = useState(null)
   const [glance, setGlance] = useState(null)
-  const Panel = activeReport && !(hideNonTp && activeReport === 'directpurchases') ? PANELS[activeReport] : null
+  const nonTpKeys = new Set(GROUPS.flatMap(g => g.items).filter(i => i.nonTp && i.key).map(i => i.key))
+  const Panel = activeReport && !(hideNonTp && nonTpKeys.has(activeReport)) ? PANELS[activeReport] : null
 
   useEffect(() => {
     let live = true

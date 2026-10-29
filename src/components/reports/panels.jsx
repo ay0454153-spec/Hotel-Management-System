@@ -2189,3 +2189,292 @@ export function StockMovementPanel({ onBack }) {
     </ReportShell>
   )
 }
+
+// ---------- VAT Report (Maharashtra MVAT Schedule D) ----------
+// Liquor sits outside GST — VAT applies on the sale price, which is
+// tax-inclusive: foreign liquor (IMFL/beer/mild) 50%, wine 40%, country
+// liquor 50%. Billed basis = price actually charged; MRP basis = sealed
+// bottles recomputed at MRP(+₹10 permitted markup on IMFL/country),
+// beer/mild/wine at flat MRP. Pours always report on billed price —
+// no statutory MRP basis exists for loose sales. Only TP-sourced stock
+// counts (exempt-pool attribution) — non-TP sales stay out of VAT.
+const VAT_BASIS_OPTS = [
+  { key: 'billed', label: 'Billed Price' },
+  { key: 'mrp', label: 'MRP + ₹10' },
+]
+
+export function VatPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const [range, setRange] = useState(defaultRange())
+  const [basis, setBasis] = useState('billed')
+  const { data, loading, error } = useReport(
+    () => window.api.reports.vat(range.start, range.end, basis), [range, basis])
+  const warn = data?.warnings || {}
+  const rows = useMemo(() => {
+    const list = Array.isArray(data?.rows) ? data.rows : []
+    return [...list].sort((a, b) =>
+      (a.vat_class || '').localeCompare(b.vat_class || '')
+      || (a.item_name || '').localeCompare(b.item_name || ''))
+  }, [data])
+
+  const groups = useMemo(() => {
+    const map = new Map()
+    for (const r of rows) {
+      const g = map.get(r.vat_class) || { cls: r.vat_class, rate: r.vat_rate, qty: 0, sale: 0, taxable: 0, vat: 0, missing: 0 }
+      g.qty += Number(r.qty) || 0
+      g.sale += r.sale_price || 0
+      g.taxable += r.taxable || 0
+      g.vat += r.vat_amount || 0
+      g.missing += r.mrp_missing || 0
+      map.set(r.vat_class, g)
+    }
+    return [...map.values()].sort((a, b) => b.sale - a.sale)
+  }, [rows])
+
+  const tot = groups.reduce((a, g) => ({
+    sale: a.sale + g.sale, taxable: a.taxable + g.taxable,
+    vat: a.vat + g.vat, missing: a.missing + g.missing,
+  }), { sale: 0, taxable: 0, vat: 0, missing: 0 })
+
+  const HEAD = [{ label: 'Item' }, { label: 'SCM Code' }, { label: 'VAT Class' }, { label: 'Type' }, { label: 'TP Qty', right: true }, { label: 'Sale Value', right: true }, { label: 'Rate', right: true }, { label: 'Taxable', right: true }, { label: 'VAT', right: true }]
+
+  const doc = reportDoc({
+    title: 'VAT Report', subtitle: 'Maharashtra MVAT — VAT on TP stock sold, tax-inclusive sale price',
+    meta: [
+      ['From', fmtDate(range.start)], ['To', fmtDate(range.end)],
+      ['Basis', basis === 'mrp' ? 'MRP + ₹10 (sealed bottles)' : 'Billed price'],
+    ],
+    head: HEAD,
+    rows: rows.map((r) => [
+      r.item_name + (r.mrp_missing ? ' *' : ''),
+      r.scm_item_code || '—',
+      r.vat_class, r.sealed ? 'Bottle' : 'Pour', r.qty,
+      fmtC(r.sale_price, currency), `${r.vat_rate}%`,
+      fmtC(r.taxable, currency), fmtC(r.vat_amount, currency),
+    ]),
+    foot: [['Total', '', '', '', '', fmtC(tot.sale, currency), '', fmtC(tot.taxable, currency), fmtC(tot.vat, currency)]],
+  })
+
+  return (
+    <ReportShell title="VAT Report" description="Maharashtra MVAT on TP stock sold only — VAT backed out of tax-inclusive sale price. MRP basis recomputes sealed bottles at MRP+₹10 (IMFL) / MRP (beer, wine)."
+      onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      stats={[
+        { label: 'Sale Value', value: fmtC(tot.sale, currency) },
+        { label: 'Taxable', value: fmtC(tot.taxable, currency) },
+        { label: 'VAT', value: fmtC(tot.vat, currency) },
+        { label: 'No MRP', value: tot.missing, tone: tot.missing > 0 ? 'bad' : undefined },
+      ]}
+      emptyText="No TP-stock liquor sales in this range"
+      filters={
+        <div className="flex items-center gap-2 flex-wrap">
+          <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          <div className="flex rounded-lg border border-gray-300 overflow-hidden text-[11px] font-bold">
+            {VAT_BASIS_OPTS.map((o) => (
+              <button key={o.key} onClick={() => setBasis(o.key)}
+                className={`px-3 py-1.5 transition-colors ${basis === o.key ? 'bg-amber-500 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>
+                {o.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      }
+      doc={doc} dateTag={`${range.start}_to_${range.end}_${basis}`}>
+      <div className="space-y-4">
+        {(warn.ntp_lines > 0 || warn.unattributed > 0 || warn.unclassified > 0) && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800 space-y-0.5">
+            {(warn.ntp_lines > 0 || warn.unattributed > 0) && (
+              <div>
+                Excluded from VAT:
+                {warn.ntp_lines > 0 && <span className="font-bold"> {warn.ntp_lines} non-TP sale line{warn.ntp_lines > 1 ? 's' : ''}</span>}
+                {warn.ntp_lines > 0 && warn.unattributed > 0 && ' ·'}
+                {warn.unattributed > 0 && <span className="font-bold"> {warn.unattributed} line{warn.unattributed > 1 ? 's' : ''} with no stock movement (source unknown)</span>}
+              </div>
+            )}
+            {warn.unclassified > 0 && (
+              <div>
+                <span className="font-bold">{warn.unclassified} unclassified item{warn.unclassified > 1 ? 's' : ''}</span> included at 50% — set excise class in Bar Stock
+              </div>
+            )}
+          </div>
+        )}
+        {groups.length > 0 && (
+          <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.min(groups.length, 4)}, minmax(0, 1fr))` }}>
+            {groups.map((g) => (
+              <div key={g.cls} className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-gray-700">{g.cls}</span>
+                  <span className="text-[10px] font-bold text-amber-600">{g.rate}%</span>
+                </div>
+                <div className="mt-1 flex items-baseline justify-between text-[11px] text-gray-500">
+                  <span>Taxable</span><span className="font-semibold text-gray-700">{fmtC(g.taxable, currency)}</span>
+                </div>
+                <div className="flex items-baseline justify-between text-[11px] text-gray-500">
+                  <span>VAT</span><span className="font-bold text-gray-900">{fmtC(g.vat, currency)}</span>
+                </div>
+                {g.missing > 0 && (
+                  <div className="mt-1 text-[10px] font-bold text-amber-600">{g.missing} line{g.missing > 1 ? 's' : ''} missing MRP</div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        <ReportTable
+          head={HEAD}
+          footer={
+            <tfoot>
+              <tr className="border-t-2 border-gray-200">
+                <Td bold>Total</Td>
+                <Td /><Td /><Td /><Td />
+                <Td right bold>{fmtC(tot.sale, currency)}</Td>
+                <Td />
+                <Td right bold>{fmtC(tot.taxable, currency)}</Td>
+                <Td right bold>{fmtC(tot.vat, currency)}</Td>
+              </tr>
+            </tfoot>
+          }>
+          {rows.map((r, i) => (
+            <tr key={i} className="border-b border-gray-100 last:border-0">
+              <Td>
+                <span className="flex items-center gap-1.5">
+                  {r.item_name}
+                  {r.mrp_missing === 1 && (
+                    <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-bold uppercase" title="No MRP on SKU — billed price used">No MRP</span>
+                  )}
+                  {r.partial === 1 && (
+                    <span className="px-1 py-0.5 rounded bg-sky-100 text-sky-700 text-[9px] font-bold uppercase" title="Line was partly sold from non-TP stock — only the TP share counts">TP share</span>
+                  )}
+                  {r.unclassified === 1 && (
+                    <span className="px-1 py-0.5 rounded bg-rose-100 text-rose-700 text-[9px] font-bold uppercase" title="No excise class on SKU — reported at 50%; set class in Bar Stock">No Class</span>
+                  )}
+                </span>
+              </Td>
+              <Td className="text-gray-500 font-mono text-[11px]">{r.scm_item_code || '—'}</Td>
+              <Td className="text-gray-500">{r.vat_class}</Td>
+              <Td className="text-gray-500">{r.sealed ? 'Bottle' : 'Pour'}</Td>
+              <Td right>{r.qty}</Td>
+              <Td right>{fmtC(r.sale_price, currency)}</Td>
+              <Td right className="text-gray-500">{r.vat_rate}%</Td>
+              <Td right>{fmtC(r.taxable, currency)}</Td>
+              <Td right bold>{fmtC(r.vat_amount, currency)}</Td>
+            </tr>
+          ))}
+        </ReportTable>
+      </div>
+    </ReportShell>
+  )
+}
+
+// ---------- TP vs Non-TP Sales ----------
+// Every liquor sale split by stock source — same exempt-pool ledger the
+// excise registers use (non-TP stock consumed first unless TP-first /
+// sale markers say otherwise). Unknown = sale line with no stock movement.
+const TPS_VIEWS = [
+  { key: 'all', label: 'All' },
+  { key: 'tp', label: 'TP' },
+  { key: 'ntp', label: 'Non-TP' },
+]
+
+export function TpSalesPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const [range, setRange] = useState(defaultRange())
+  const [view, setView] = useState('all')
+  const [search, setSearch] = useState('')
+  const { data, loading, error } = useReport(
+    () => window.api.reports.tpSales(range.start, range.end), [range])
+
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return (Array.isArray(data) ? data : [])
+      .filter(r => view === 'all' || (view === 'tp' ? r.tp_qty > 0 : r.ntp_qty > 0))
+      .filter(r => !q || (r.item_name || '').toLowerCase().includes(q)
+        || (r.brand_name || '').toLowerCase().includes(q)
+        || (r.scm_item_code || '').toLowerCase().includes(q))
+      .sort((a, b) => (b.tp_value + b.ntp_value + b.unk_value) - (a.tp_value + a.ntp_value + a.unk_value))
+  }, [data, view, search])
+
+  const tot = rows.reduce((a, r) => ({
+    tpQ: a.tpQ + r.tp_qty, ntpQ: a.ntpQ + r.ntp_qty,
+    tpV: a.tpV + r.tp_value, ntpV: a.ntpV + r.ntp_value, unkV: a.unkV + r.unk_value,
+    tpB: a.tpB + r.tp_bottles, ntpB: a.ntpB + r.ntp_bottles,
+  }), { tpQ: 0, ntpQ: 0, tpV: 0, ntpV: 0, unkV: 0, tpB: 0, ntpB: 0 })
+  const q3 = (n) => Math.round((Number(n) || 0) * 1000) / 1000
+
+  const HEAD = [{ label: 'Item' }, { label: 'SCM Code' }, { label: 'TP Qty', right: true }, { label: 'TP Bottles', right: true }, { label: 'TP Value', right: true }, { label: 'Non-TP Qty', right: true }, { label: 'Non-TP Bottles', right: true }, { label: 'Non-TP Value', right: true }]
+
+  const doc = reportDoc({
+    title: 'TP vs Non-TP Sales', subtitle: 'Liquor sales split by stock source (TP / non-TP pool)',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)], ['View', TPS_VIEWS.find(v => v.key === view)?.label || 'All']],
+    head: HEAD,
+    rows: rows.map((r) => [
+      r.item_name, r.scm_item_code || '—',
+      q3(r.tp_qty), q3(r.tp_bottles), fmtC(r.tp_value, currency),
+      q3(r.ntp_qty), q3(r.ntp_bottles), fmtC(r.ntp_value, currency),
+    ]),
+    foot: [['Total', '', q3(tot.tpQ), q3(tot.tpB), fmtC(tot.tpV, currency), q3(tot.ntpQ), q3(tot.ntpB), fmtC(tot.ntpV, currency)]],
+  })
+
+  return (
+    <ReportShell title="TP vs Non-TP Sales" description="Liquor sales split by stock source — TP (Transport Pass) stock vs non-TP stock, per the excise pool ledger."
+      onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      stats={[
+        { label: 'TP Sales', value: fmtC(tot.tpV, currency), tone: 'good' },
+        { label: 'Non-TP Sales', value: fmtC(tot.ntpV, currency) },
+        { label: 'TP Bottles', value: q3(tot.tpB) },
+        ...(tot.unkV > 0 ? [{ label: 'Unknown Source', value: fmtC(tot.unkV, currency), tone: 'bad' }] : []),
+      ]}
+      emptyText="No liquor sales in this range"
+      filters={
+        <div className="flex items-center gap-2 flex-wrap">
+          <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          <div className="flex rounded-lg border border-gray-300 overflow-hidden text-[11px] font-bold">
+            {TPS_VIEWS.map((o) => (
+              <button key={o.key} onClick={() => setView(o.key)}
+                className={`px-3 py-1.5 transition-colors ${view === o.key ? 'bg-amber-500 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>
+                {o.label}
+              </button>
+            ))}
+          </div>
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search item / SCM code…"
+            className="px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg focus:outline-none focus:border-amber-500" />
+        </div>
+      }
+      doc={doc} dateTag={`${range.start}_to_${range.end}_${view}`}>
+      <ReportTable
+        head={HEAD}
+        footer={
+          <tfoot>
+            <tr className="border-t-2 border-gray-200">
+              <Td bold>Total</Td>
+              <Td />
+              <Td right bold>{q3(tot.tpQ)}</Td>
+              <Td right bold>{q3(tot.tpB)}</Td>
+              <Td right bold className="text-emerald-700">{fmtC(tot.tpV, currency)}</Td>
+              <Td right bold>{q3(tot.ntpQ)}</Td>
+              <Td right bold>{q3(tot.ntpB)}</Td>
+              <Td right bold className="text-rose-700">{fmtC(tot.ntpV, currency)}</Td>
+            </tr>
+          </tfoot>
+        }>
+        {rows.map((r, i) => (
+          <tr key={i} className="border-b border-gray-100 last:border-0">
+            <Td>
+              <span className="flex items-center gap-1.5">
+                {r.item_name}
+                {r.unk_qty > 0 && (
+                  <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-bold uppercase" title="Sale line has no stock movement — source unknown">Unknown {q3(r.unk_qty)}</span>
+                )}
+              </span>
+            </Td>
+            <Td className="text-gray-500 font-mono text-[11px]">{r.scm_item_code || '—'}</Td>
+            <Td right>{q3(r.tp_qty)}</Td>
+            <Td right className="text-gray-500">{q3(r.tp_bottles)}</Td>
+            <Td right bold className="text-emerald-700">{fmtC(r.tp_value, currency)}</Td>
+            <Td right>{q3(r.ntp_qty)}</Td>
+            <Td right className="text-gray-500">{q3(r.ntp_bottles)}</Td>
+            <Td right bold className="text-rose-700">{fmtC(r.ntp_value, currency)}</Td>
+          </tr>
+        ))}
+      </ReportTable>
+    </ReportShell>
+  )
+}

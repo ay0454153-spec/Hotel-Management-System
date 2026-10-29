@@ -324,7 +324,12 @@ create or replace function public.agent_poll(
   p_token   text,
   p_wait_ms int default 4000
 ) returns jsonb
-language plpgsql security definer set search_path = public as $$
+-- statement_timeout re-asserted HERE (not just ALTER in 003): CREATE OR
+-- REPLACE resets function-level SET properties — 005 silently reverted
+-- 003's fix once already. The ~3s anon-role timeout kills the pg_sleep
+-- wait loop at ~3.5s → every idle poll 500s and the agent reconnects.
+language plpgsql security definer set search_path = public
+  set statement_timeout = '10s' as $$
 declare
   inst   public.installations;
   jobs   jsonb;

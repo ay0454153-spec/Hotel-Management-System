@@ -21,6 +21,7 @@ const ALLOWED = new Set([
   'inventory:getAll',
   'billing:getKhataSummary',
   'billing:getKhataBills',
+  'billing:getKhataCollections',
   'billing:getByDateRange',
   'billing:getTodayStats',
 
@@ -33,6 +34,8 @@ const ALLOWED = new Set([
   'reports:inventoryValue',
   'reports:liquorMargin',
   'reports:rateChanges',
+  'reports:vat',
+  'reports:tpSales',
 
   // Reconciliation status for the portal recon card — read-only snapshot
   // (period, due, archive gate, queue). Apply/rollback stay PIN-gated and
@@ -43,6 +46,7 @@ const ALLOWED = new Set([
   'expenses:getAll',
   'expenses:getCategories',
   'expenses:getById',
+  'expenses:getSummary',
   'purchases:getAll',
   'purchases:getById',
   'purchases:lastRates',

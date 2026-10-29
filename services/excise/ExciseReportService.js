@@ -1201,7 +1201,11 @@ function buildFlr4PdfHtml(meta, data) {
 // so a missed invalidation self-heals rather than sticking forever.
 const POOLS_CACHE_TTL_MS = 30000;
 let poolsCache = { db: null, at: 0, data: null };
-function invalidateStockPools() { poolsCache = { db: null, at: 0, data: null }; }
+let linePoolsCache = { db: null, at: 0, data: null };
+function invalidateStockPools() {
+  poolsCache = { db: null, at: 0, data: null };
+  linePoolsCache = { db: null, at: 0, data: null };
+}
 
 function getStockPools(db) {
   const now = Date.now();
@@ -1232,10 +1236,32 @@ function getStockPools(db) {
   return data;
 }
 
+// Per-bill-line TP / non-TP source split — same exempt-pool attribution
+// the registers use (m.exempt_out = NTP-sourced portion of a sale). Keyed
+// by bill_item_id; qty/ntp are in stock units (bottles). Reversed
+// (cancelled) movements are already excluded by annotateMovements.
+function getSaleLinePools(db) {
+  const now = Date.now();
+  if (linePoolsCache.db === db && linePoolsCache.data && (now - linePoolsCache.at) < POOLS_CACHE_TTL_MS) {
+    return linePoolsCache.data;
+  }
+  const ds = buildExciseDataset(db);
+  const map = new Map();
+  for (const m of ds.movements) {
+    if (m.kind !== 'sale' || m.bill_item_id == null) continue;
+    const cur = map.get(m.bill_item_id) || { qty: 0, ntp: 0 };
+    cur.qty += m.quantity;
+    cur.ntp += m.exempt_out || 0;
+    map.set(m.bill_item_id, cur);
+  }
+  linePoolsCache = { db, at: now, data: map };
+  return map;
+}
+
 module.exports = {
   SECTION_DEFS, FLR4_GROUPS, GRID_SPIRITS, GRID_STANDARD,
   escapeHtml, fmtNum, fmtNum0, fmtDate, fmtChataiDate, sizeLabel,
-  buildExciseDataset, closingAt, bucketsForRange, openingPourCorrection, getStockPools, invalidateStockPools, getScmSalesFileData,
+  buildExciseDataset, closingAt, bucketsForRange, openingPourCorrection, getStockPools, invalidateStockPools, getSaleLinePools, getScmSalesFileData,
   getDailyRegisterData, getChataiData, getMonthlyStatementData,
   getLitreStatementData, getFLR4Data, getExciseMeta,
   buildDailyPdfHtml, buildChataiPdfHtml, buildMonthlyPdfHtml,

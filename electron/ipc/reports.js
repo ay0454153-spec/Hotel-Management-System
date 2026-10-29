@@ -2,6 +2,7 @@
 const { ipcMain } = require('electron');
 const { getDb } = require('../../database/db');
 const { visClause } = require('../utils/ledger');
+const { getSaleLinePools } = require('../../services/excise/ExciseReportService');
 
 function registerReportsHandlers() {
   ipcMain.handle('reports:dashboard', () => {
@@ -586,6 +587,31 @@ function registerReportsHandlers() {
     }
     negativeStockStmt.free();
 
+    // Standalone bar tickets (no POS order) never consume stock and never
+    // reach bill_items unless a waiter re-enters them — poured stock with
+    // no sale attached. EOD lists them so the owner can confirm billing.
+    let standaloneBots = [];
+    try {
+      const botStmt = db.prepare(`
+        SELECT bo.id, bo.status, bo.created_at,
+          COALESCE(b.table_label, t.table_number, '—') AS table_number,
+          SUM(boi.quantity * COALESCE(boi.unit_price, 0)) AS est_value,
+          COUNT(boi.id) AS item_count
+        FROM bar_orders bo
+        JOIN bar_order_items boi ON boi.bar_order_id = bo.id
+        LEFT JOIN tables t ON bo.table_id = t.id
+        LEFT JOIN bills b ON b.order_id = bo.order_id AND COALESCE(b.is_voided,0) = 0
+        WHERE bo.order_id IS NULL
+          AND date(bo.created_at) = date(?)
+          AND COALESCE(bo.status, '') NOT IN ('cancelled', 'void')
+        GROUP BY bo.id
+        ORDER BY bo.created_at DESC
+      `);
+      botStmt.bind([targetDate]);
+      while (botStmt.step()) standaloneBots.push(botStmt.getAsObject());
+      botStmt.free();
+    } catch (_) { /* bar tables absent on old schemas */ }
+
     return {
       date: targetDate,
       totalSales,
@@ -600,6 +626,7 @@ function registerReportsHandlers() {
         nonCashExpenses,
         unpaidBills,
         negativeStock,
+        standaloneBots,
       };
     } catch (e) {
       console.error('reports:endOfDay error:', e.message);
@@ -639,6 +666,177 @@ function registerReportsHandlers() {
       return rows;
     } catch (e) {
       console.error('reports:rateChanges error:', e.message);
+      return [];
+    }
+  });
+
+  // ---- VAT (Maharashtra MVAT Schedule D) ----
+  // Liquor sits outside GST and stays under MVAT — charged on the sale
+  // price, which for vend licences is MRP (+₹10 permitted markup on IMFL
+  // sealed bottles; beer/mild/wine sell at flat MRP). Rates per Schedule D:
+  // foreign liquor 50% (IMFL, beer, mild), wine 40%, country liquor 50%.
+  // Prices are tax-inclusive → VAT = salePrice × rate/(100+rate).
+  // basis 'billed' = actual charged price (permit-room pours + counter);
+  // basis 'mrp'    = sealed bottles recomputed at MRP(+₹10) — statutory
+  // vend view. Pegs/pours always report on billed price (no MRP basis).
+  const VAT_CLASS = {
+    spirits: 'IMFL', country: 'Country Liquor',
+    fermented: 'Beer / Mild', mild: 'Beer / Mild',
+    wine: 'Wine',
+  };
+  const VAT_RATE = { spirits: 50, country: 50, fermented: 50, mild: 50, wine: 40 };
+  const VAT_MRP_MARKUP = { spirits: 10, country: 10 }; // ₹/sealed bottle
+
+  const round2 = (n) => Math.round(n * 100) / 100;
+  const round3 = (n) => Math.round(n * 1000) / 1000;
+
+  // Liquor sale lines in range + TP/NTP source split from the excise
+  // exempt-pool ledger (NTP stock is consumed first unless TP-first /
+  // clear_tp / sale_ntp markers say otherwise). tp_frac = TP-sourced
+  // share of the line; attributed=0 → no linked stock movement, source
+  // unknown (kept out of TP totals, surfaced as a warning).
+  function loadLiquorSaleLines(db, startDate, endDate) {
+    const { hasColumn } = require('../utils/ledger');
+    const hasClass = hasColumn(db, 'inventory_items', 'excise_class');
+    const hasScm = hasColumn(db, 'inventory_items', 'scm_item_code');
+    // MRP effective at the bill date — mrp_history (v76) records every
+    // mrp edit; the last entry at or before paid_at wins. Older DBs and
+    // items with no history row fall back to the live column.
+    const hasMrpHist = hasColumn(db, 'mrp_history', 'mrp');
+    const mrpExpr = hasMrpHist
+      ? `COALESCE((SELECT h.mrp FROM mrp_history h
+                  WHERE h.inventory_item_id = ii.id AND h.recorded_at <= b.paid_at
+                  ORDER BY h.recorded_at DESC, h.id DESC LIMIT 1), ii.mrp)`
+      : 'ii.mrp';
+    const stmt = db.prepare(`
+      SELECT
+        bi.id AS bill_item_id,
+        bi.item_name_snapshot AS item_name,
+        bi.quantity, bi.line_total, bi.peg_size_ml,
+        ii.id AS inventory_item_id, ii.name AS brand_name, ${mrpExpr} AS mrp,
+        ${hasClass ? 'ii.excise_class' : 'NULL'} AS excise_class,
+        ${hasScm ? 'ii.scm_item_code' : 'NULL'} AS scm_item_code
+      FROM bill_items bi
+      JOIN bills b ON bi.bill_id = b.id
+      JOIN inventory_items ii ON bi.inventory_item_id = ii.id
+      WHERE date(b.paid_at) BETWEEN date(?) AND date(?)
+        AND COALESCE(b.is_voided, 0) = 0
+        AND ii.is_liquor = 1 ${visClause(db, 'bills', 'b')}
+      ORDER BY bi.item_name_snapshot
+    `);
+    stmt.bind([startDate, endDate]);
+    const raw = [];
+    while (stmt.step()) raw.push(stmt.getAsObject());
+    stmt.free();
+    if (raw.length === 0) return raw;
+
+    const pools = getSaleLinePools(db);
+    for (const r of raw) {
+      const p = pools.get(r.bill_item_id);
+      if (!p) { r.attributed = 0; r.tp_frac = 0; r.bottles = 0; r.tp_bottles = 0; continue; }
+      r.attributed = 1;
+      r.bottles = p.qty;
+      r.tp_bottles = Math.max(0, p.qty - p.ntp);
+      r.tp_frac = p.qty > 0 ? Math.min(1, Math.max(0, r.tp_bottles / p.qty)) : 0;
+    }
+    return raw;
+  }
+
+  // VAT on TP-sourced stock only — non-TP (exempt/direct/manual) stock is
+  // invisible to excise and stays out of the VAT basis, the same rule the
+  // FL-3A registers apply. Mixed lines contribute only their TP share.
+  ipcMain.handle('reports:vat', (_, startDate, endDate, basis) => {
+    const db = getDb();
+    const empty = { rows: [], warnings: { unattributed: 0, ntp_lines: 0, unclassified: 0 } };
+    try {
+      // Owner-only mode — existence of non-TP sales must not leak via the
+      // exclusion banner (same rule as the hidden report tiles).
+      let hideNonTp = false;
+      try {
+        const hs = db.prepare("SELECT value FROM settings WHERE key='hide_non_tp'");
+        if (hs.step()) hideNonTp = hs.getAsObject().value === 'true';
+        hs.free();
+      } catch (_) { /* settings absent */ }
+      const raw = loadLiquorSaleLines(db, startDate, endDate);
+      const mrpMode = basis === 'mrp';
+      const warnings = { unattributed: 0, ntp_lines: 0, unclassified: 0 };
+      const rows = [];
+      for (const r of raw) {
+        if (!r.attributed) { warnings.unattributed += 1; continue; }
+        if (r.tp_frac <= 0) { warnings.ntp_lines += 1; continue; }
+        const isUnclassified = !r.excise_class || !VAT_CLASS[r.excise_class];
+        if (isUnclassified) warnings.unclassified += 1;
+        const excise = r.excise_class || 'unclassified';
+        const cls = VAT_CLASS[r.excise_class] || 'Unclassified';
+        const rate = VAT_RATE[r.excise_class] ?? 50;
+        const sealed = r.peg_size_ml == null;
+        const missingMrp = sealed && !(Number(r.mrp) > 0);
+        const tpQty = (Number(r.quantity) || 0) * r.tp_frac;
+        let sale = (Number(r.line_total) || 0) * r.tp_frac;
+        let used = 'billed';
+        if (mrpMode && sealed && !missingMrp) {
+          sale = (Number(r.mrp) + (VAT_MRP_MARKUP[r.excise_class] || 0)) * tpQty;
+          used = 'mrp';
+        }
+        const vat = sale * rate / (100 + rate);
+        rows.push({
+          item_name: r.item_name, brand_name: r.brand_name,
+          scm_item_code: r.scm_item_code || null,
+          excise_class: excise, vat_class: cls, vat_rate: rate,
+          unclassified: isUnclassified ? 1 : 0,
+          sealed: sealed ? 1 : 0, qty: round3(tpQty),
+          partial: r.tp_frac < 1 ? 1 : 0,
+          mrp: r.mrp, basis: used, mrp_missing: missingMrp ? 1 : 0,
+          sale_price: round2(sale),
+          taxable: round2(sale - vat),
+          vat_amount: round2(vat),
+        });
+      }
+      if (hideNonTp) warnings.ntp_lines = 0;
+      return { rows, warnings };
+    } catch (e) {
+      console.error('reports:vat error:', e.message);
+      return empty;
+    }
+  });
+
+  // TP vs Non-TP sales — every liquor sale line split by stock source,
+  // grouped per sold item (menu line). qty = units sold, bottles = stock
+  // consumed, value = line_total share.
+  ipcMain.handle('reports:tpSales', (_, startDate, endDate) => {
+    const db = getDb();
+    try {
+      const raw = loadLiquorSaleLines(db, startDate, endDate);
+      const map = new Map();
+      for (const r of raw) {
+        const key = `${r.inventory_item_id}|${r.item_name}`;
+        const g = map.get(key) || {
+          item_name: r.item_name, brand_name: r.brand_name,
+          scm_item_code: r.scm_item_code || null,
+          excise_class: r.excise_class || 'unclassified',
+          tp_qty: 0, ntp_qty: 0, unk_qty: 0,
+          tp_bottles: 0, ntp_bottles: 0,
+          tp_value: 0, ntp_value: 0, unk_value: 0,
+        };
+        const qty = Number(r.quantity) || 0;
+        const val = Number(r.line_total) || 0;
+        if (!r.attributed) {
+          g.unk_qty += qty; g.unk_value += val;
+        } else {
+          g.tp_qty += qty * r.tp_frac; g.ntp_qty += qty * (1 - r.tp_frac);
+          g.tp_value += val * r.tp_frac; g.ntp_value += val * (1 - r.tp_frac);
+          g.tp_bottles += r.tp_bottles; g.ntp_bottles += r.bottles - r.tp_bottles;
+        }
+        map.set(key, g);
+      }
+      return [...map.values()].map((g) => ({
+        ...g,
+        tp_qty: round3(g.tp_qty), ntp_qty: round3(g.ntp_qty), unk_qty: round3(g.unk_qty),
+        tp_bottles: round3(g.tp_bottles), ntp_bottles: round3(g.ntp_bottles),
+        tp_value: round2(g.tp_value), ntp_value: round2(g.ntp_value), unk_value: round2(g.unk_value),
+      }));
+    } catch (e) {
+      console.error('reports:tpSales error:', e.message);
       return [];
     }
   });

@@ -510,6 +510,10 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
             head: [{ label: 'Item (negative stock)' }, { label: 'Store', right: true }, { label: 'Counter', right: true }, { label: 'Total', right: true }],
             rows: eodData.negativeStock.map((s) => [s.name, s.store_stock, s.counter_stock, s.current_stock]),
           }] : []),
+          ...((eodData.standaloneBots || []).length ? [{
+            head: [{ label: 'BOT (unbilled)' }, { label: 'Table' }, { label: 'Items', right: true }, { label: 'Est. Value', right: true }],
+            rows: eodData.standaloneBots.map((t) => [`BOT-${String(t.id).padStart(4, '0')}`, t.table_number, t.item_count, fmtC(t.est_value, currency)]),
+          }] : []),
           ...(eodData.shiftInfo?.id ? [{
             head: [{ label: 'Shift' }, { label: 'Detail', right: true }],
             rows: [
@@ -1090,6 +1094,29 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
               ))}
             </div>
           </div>
+
+          {/* Standalone bar tickets — poured with no POS order. They
+              consume no stock and never reach a bill unless re-entered;
+              this is the only place the day surfaces them. */}
+          {(eodData.standaloneBots || []).length > 0 && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-sm font-bold text-amber-900">Standalone bar tickets — {eodData.standaloneBots.length} unbilled</h3>
+                <span className="text-[10px] font-semibold text-amber-600">poured stock, no sale — add to a bill or confirm spillage</span>
+              </div>
+              <div className="space-y-1.5">
+                {eodData.standaloneBots.map((t) => (
+                  <div key={t.id} className="flex items-center justify-between text-sm">
+                    <span className="text-gray-700">
+                      <span className="font-mono font-bold">BOT-{String(t.id).padStart(4, '0')}</span>
+                      <span className="text-gray-400"> · {t.table_number} · {t.item_count} item{t.item_count !== 1 ? 's' : ''} · {String(t.created_at || '').slice(11, 16)}</span>
+                    </span>
+                    <span className="text-gray-900 tabular-nums font-semibold">{t.est_value > 0 ? fmtC(t.est_value, currency) : '—'}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Negative stock — counter/store pools gone below zero. Sales
               never block on stock, so drift shows up here for correction. */}

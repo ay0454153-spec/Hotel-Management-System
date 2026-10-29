@@ -119,16 +119,26 @@ function createSalaryTemplate(db, staffId, staffName, amount) {
   st.free();
 }
 
+// attachment_blob is the portable photo mirror — consumed only by
+// openAttachment. It must never ride list/detail payloads: multi-MB
+// blobs per row would blow LAN broadcast and cloud job_result sizes.
+const stripBlob = (row) => {
+  if (row && Object.prototype.hasOwnProperty.call(row, 'attachment_blob')) {
+    delete row.attachment_blob;
+  }
+  return row;
+};
+
 function registerExpensesHandlers() {
 
   ipcMain.handle('expenses:getAll', () => {
     const db = getDb();
-    return allRows(db, `${BASE_SELECT} ORDER BY e.expense_date DESC, e.id DESC`);
+    return allRows(db, `${BASE_SELECT} ORDER BY e.expense_date DESC, e.id DESC`).map(stripBlob);
   });
 
   ipcMain.handle('expenses:getById', (_, id) => {
     const db = getDb();
-    return oneRow(db, `${BASE_SELECT} WHERE e.id = ?`, [id]);
+    return stripBlob(oneRow(db, `${BASE_SELECT} WHERE e.id = ?`, [id]));
   });
 
   ipcMain.handle('expenses:getCategories', () => {

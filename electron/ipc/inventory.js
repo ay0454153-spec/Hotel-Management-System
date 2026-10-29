@@ -484,6 +484,17 @@ function registerInventoryHandlers() {
              .concat(hasParentCols ? [shell ? 1 : 0, parentId, pourPriority] : [])
              .concat([id]));
       stmt.free();
+      // MRP effective-date trail — VAT resolves MRP as-of the bill date.
+      // Number-vs-Number compare; NULL↔0 is a real change for the audit.
+      try {
+        const oldMrp = keep && keep.mrp != null ? Number(keep.mrp) : null;
+        const newMrp = updMrp != null ? Number(updMrp) : null;
+        if (oldMrp !== newMrp && hasColumn(db, 'mrp_history', 'mrp')) {
+          const h = db.prepare("INSERT INTO mrp_history (inventory_item_id, mrp, recorded_at, source) VALUES (?, ?, datetime('now','localtime'), 'edit')");
+          h.run([id, newMrp]);
+          h.free();
+        }
+      } catch (_) { /* audit insert must never fail the update */ }
       if (data.current_stock !== undefined && !shell) seedOpeningPour(db, id, data.created_by);
       saveDb();
       invalidateStockPools();

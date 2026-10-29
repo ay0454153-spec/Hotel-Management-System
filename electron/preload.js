@@ -357,6 +357,8 @@ contextBridge.exposeInMainWorld('api', {
     liquorMargin: (start, end) => invoke('reports:liquorMargin', start, end),
     endOfDay: (date) => invoke('reports:endOfDay', date),
     rateChanges: (start, end) => invoke('reports:rateChanges', start, end),
+    vat: (start, end, basis) => invoke('reports:vat', start, end, basis),
+    tpSales: (start, end) => invoke('reports:tpSales', start, end),
   },
 
   users: {
