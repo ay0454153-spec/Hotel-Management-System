@@ -1839,6 +1839,32 @@ function runMigrations(db, preUpgradeBackupPath = null) {
                   FROM inventory_items WHERE mrp IS NOT NULL AND is_liquor = 1`)
         } catch (_) { /* is_liquor column absent on very old schemas */ }
       }
+    },
+    {
+      // v85 — Bank/UPI payment details + paid_date on expenses. Bank was a
+      // bare method label; owner needs account/IFSC/UPI/UTR recorded when
+      // money leaves by transfer, plus the actual pay date (expense_date is
+      // the incurred date, not when the money moved). Numbered 85: client-
+      // upgrade lineage owns 80-84 — anything lower could be skipped there.
+      version: 85,
+      description: 'expenses + bank_account/ifsc/upi_id/txn_ref/paid_date — transfer details & actual pay date',
+      up: (db) => {
+        for (const [col, def] of [
+          ['bank_account', 'TEXT DEFAULT NULL'],
+          ['ifsc', 'TEXT DEFAULT NULL'],
+          ['upi_id', 'TEXT DEFAULT NULL'],
+          ['txn_ref', 'TEXT DEFAULT NULL'],
+          ['paid_date', 'TEXT DEFAULT NULL'],
+        ]) {
+          if (!hasColumn(db, 'expenses', col)) {
+            db.run(`ALTER TABLE expenses ADD COLUMN ${col} ${def}`)
+          }
+        }
+        // Backfill: rows already marked paid get their last-write date as the
+        // pay date — closest proxy available for legacy entries.
+        db.run(`UPDATE expenses SET paid_date = date(updated_at)
+                WHERE status = 'paid' AND paid_date IS NULL AND updated_at IS NOT NULL`)
+      }
     }
   ]
 

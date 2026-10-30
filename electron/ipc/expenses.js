@@ -92,16 +92,25 @@ function insertExpense(db, data) {
     const st = oneRow(db, 'SELECT name FROM staff WHERE id = ?', [staffId]);
     if (!st) staffId = null; else if (!payee) payee = st.name;  // register + report can never disagree
   }
+  // paid_date = the day the money actually left — set when a row is born
+  // already-paid; pending/recorded rows get it later via updateStatus.
+  const paidDate = data.status === 'paid'
+    ? (String(data.paid_date || '').slice(0, 10) || data.expense_date || localToday())
+    : null;
   const stmt = db.prepare(`
     INSERT INTO expenses (expense_number, expense_date, category_id, payee, supplier_id, staff_id,
-      amount, payment_method, status, bill_ref, attachment_path, shift_id, template_id, notes, created_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      amount, payment_method, status, bill_ref, attachment_path, shift_id, template_id, notes, created_by,
+      bank_account, ifsc, upi_id, txn_ref, paid_date)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   stmt.run([
     expenseNumber, data.expense_date || localToday(), data.category_id || null,
     payee, data.supplier_id || null, staffId, data.amount, data.payment_method,
     data.status, String(data.bill_ref || '').trim(), String(data.attachment_path || ''),
     shiftId, data.template_id || null, String(data.notes || '').trim(), data.created_by || null,
+    String(data.bank_account || '').trim() || null, String(data.ifsc || '').trim().toUpperCase() || null,
+    String(data.upi_id || '').trim() || null, String(data.txn_ref || '').trim() || null,
+    paidDate,
   ]);
   stmt.free();
   const id = oneRow(db, 'SELECT last_insert_rowid() AS id').id;
@@ -196,6 +205,11 @@ function registerExpensesHandlers() {
         template_id: data.template_id || null,
         notes: data.notes,
         created_by: data.created_by || null,
+        bank_account: data.bank_account,
+        ifsc: data.ifsc,
+        upi_id: data.upi_id,
+        txn_ref: data.txn_ref,
+        paid_date: data.paid_date,
       });
       // File picked before save (new-expense flow) — embed it into the row.
       if (data.attachment_path) embedAttachment(db, id, String(data.attachment_path).trim());
@@ -212,7 +226,7 @@ function registerExpensesHandlers() {
     const deny = deniedFor('expenses:update');
     if (deny) return deny;
     const db = getDb();
-    const row = oneRow(db, 'SELECT id, status, expense_date, category_id, payee, supplier_id, staff_id, bill_ref, notes FROM expenses WHERE id = ?', [id]);
+    const row = oneRow(db, 'SELECT id, status, expense_date, category_id, payee, supplier_id, staff_id, bill_ref, notes, bank_account, ifsc, upi_id, txn_ref, paid_date FROM expenses WHERE id = ?', [id]);
     if (!row) return { success: false, error: 'Expense not found' };
     if (row.status === 'paid' || row.status === 'void') {
       return { success: false, error: 'Paid or voided expenses cannot be edited' };
@@ -241,9 +255,15 @@ function registerExpensesHandlers() {
         const st = oneRow(db, 'SELECT name FROM staff WHERE id = ?', [staffId]);
         if (!st) staffId = null; else if (!payee) payee = st.name;
       }
+      // paid_date: transitioning to paid via edit stamps today (or the
+      // caller's date); moving back to recorded/pending clears it.
+      const nextPaidDate = status === 'paid'
+        ? (String(data.paid_date || '').slice(0, 10) || row.paid_date || localToday())
+        : null;
       const stmt = db.prepare(`
         UPDATE expenses SET expense_date = ?, category_id = ?, payee = ?, supplier_id = ?,
           staff_id = ?, amount = ?, payment_method = ?, status = ?, bill_ref = ?, notes = ?, shift_id = ?,
+          bank_account = ?, ifsc = ?, upi_id = ?, txn_ref = ?, paid_date = ?,
           updated_at = datetime('now','localtime')
         WHERE id = ?
       `);
@@ -259,6 +279,11 @@ function registerExpensesHandlers() {
         String(pick('bill_ref') || '').trim(),
         String(pick('notes') || '').trim(),
         shiftId,
+        String(pick('bank_account') || '').trim() || null,
+        String(pick('ifsc') || '').trim().toUpperCase() || null,
+        String(pick('upi_id') || '').trim() || null,
+        String(pick('txn_ref') || '').trim() || null,
+        nextPaidDate,
         id,
       ]);
       stmt.free();
@@ -269,7 +294,9 @@ function registerExpensesHandlers() {
     }
   });
 
-  ipcMain.handle('expenses:updateStatus', (_, id, status, userId, voidReason = '') => {
+  // opts (paid transition only): { paid_date, bank_account, ifsc, upi_id,
+  // txn_ref } — captured in the Mark Paid modal when money actually leaves.
+  ipcMain.handle('expenses:updateStatus', (_, id, status, userId, voidReason = '', opts = {}) => {
     const deny = deniedFor('expenses:updateStatus');
     if (deny) return deny;
     const db = getDb();
@@ -296,8 +323,30 @@ function registerExpensesHandlers() {
         `);
         stmt.run([userId || null, String(voidReason || '').trim(), id]);
         stmt.free();
+      } else if (status === 'paid') {
+        // paid_date defaults to today; bank details only overwrite when the
+        // modal sent values (empty string keeps the recorded transfer ref).
+        const stmt = db.prepare(`
+          UPDATE expenses SET status = 'paid',
+            paid_date = COALESCE(NULLIF(?, ''), date('now','localtime')),
+            bank_account = COALESCE(NULLIF(?, ''), bank_account),
+            ifsc = COALESCE(NULLIF(?, ''), ifsc),
+            upi_id = COALESCE(NULLIF(?, ''), upi_id),
+            txn_ref = COALESCE(NULLIF(?, ''), txn_ref),
+            updated_at = datetime('now','localtime')
+          WHERE id = ?
+        `);
+        stmt.run([
+          String(opts.paid_date || '').slice(0, 10),
+          String(opts.bank_account || '').trim(),
+          String(opts.ifsc || '').trim().toUpperCase(),
+          String(opts.upi_id || '').trim(),
+          String(opts.txn_ref || '').trim(),
+          id,
+        ]);
+        stmt.free();
       } else {
-        const stmt = db.prepare(`UPDATE expenses SET status = ?, updated_at = datetime('now','localtime') WHERE id = ?`);
+        const stmt = db.prepare(`UPDATE expenses SET status = ?, paid_date = NULL, updated_at = datetime('now','localtime') WHERE id = ?`);
         stmt.run([status, id]);
         stmt.free();
       }

@@ -1559,12 +1559,12 @@ export function ExpensesPanel({ onBack, initialTab = 'register' }) {
   const kitchenTotal = kitchenRows.reduce((s, e) => s + (Number(e.amount) || 0), 0)
 
   const entryHead = [
-    { label: 'EXP #' }, { label: 'Date' }, { label: 'Category' }, { label: 'Payee' },
-    { label: 'Bill Ref' }, { label: 'Method' }, { label: 'Status' }, { label: 'Amount', right: true },
+    { label: 'EXP #' }, { label: 'Date' }, { label: 'Paid On' }, { label: 'Category' }, { label: 'Payee' },
+    { label: 'Bill Ref' }, { label: 'Txn / UTR' }, { label: 'Method' }, { label: 'Status' }, { label: 'Amount', right: true },
   ]
   const entryRows = (list) => list.map(e => [
-    e.expense_number, fmtDate(e.expense_date), e.category_name || '—',
-    e.payee || e.staff_name || e.supplier_name || '—', e.bill_ref || '—',
+    e.expense_number, fmtDate(e.expense_date), e.status === 'paid' ? fmtDate(e.paid_date) : '—', e.category_name || '—',
+    e.payee || e.staff_name || e.supplier_name || '—', e.bill_ref || '—', e.txn_ref || '—',
     (e.payment_method || '').toUpperCase(), e.status, fmtC(e.amount, currency),
   ])
 

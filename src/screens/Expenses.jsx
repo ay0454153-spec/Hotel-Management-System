@@ -47,6 +47,7 @@ const emptyForm = () => ({
   category_id: '', payee: '', supplier_id: '', staff_id: '',
   amount: '', payment_method: 'cash', status: 'recorded',
   bill_ref: '', notes: '', attachment_path: '',
+  bank_account: '', ifsc: '', upi_id: '', txn_ref: '',
 })
 
 const GROUPS = ['staff', 'kitchen', 'premises', 'admin', 'finance']
@@ -90,6 +91,7 @@ export function Expenses() {
   const [newCategoryGrp, setNewCategoryGrp] = useState('admin')
   const [viewing, setViewing] = useState(null)
   const [voiding, setVoiding] = useState(null)    // { expense, reason }
+  const [payModal, setPayModal] = useState(null)  // { expense, paid_date, bank fields }
   const [confirm, setConfirm] = useState(null)    // { title, message, label, run }
   const [actionLoading, setActionLoading] = useState(false)
   const [attachBusy, setAttachBusy] = useState(false)
@@ -149,13 +151,13 @@ export function Expenses() {
   }
 
   // ---------- actions ----------
-  const doStatus = async (id, status, msg, voidReason) => {
+  const doStatus = async (id, status, msg, voidReason, opts) => {
     setActionLoading(true)
-    const r = await window.api.expenses.updateStatus(id, status, user?.id, voidReason)
+    const r = await window.api.expenses.updateStatus(id, status, user?.id, voidReason, opts)
     setActionLoading(false)
     if (!r.success) { toast.error(r.error); return }
     toast.success(msg)
-    setConfirm(null); setViewing(null); setVoiding(null)
+    setConfirm(null); setViewing(null); setVoiding(null); setPayModal(null)
     load()
   }
 
@@ -169,11 +171,20 @@ export function Expenses() {
     load()
   }
 
-  const askPaid = (e) => setConfirm({
-    title: 'Mark as paid?',
-    message: `${e.expense_number} (${currency}${Number(e.amount).toFixed(2)}) will be marked paid.`,
-    label: 'Mark Paid',
-    run: () => doStatus(e.id, 'paid', 'Expense marked paid'),
+  // Mark Paid = capture the day the money left + transfer refs at pay
+  // time — not a blind status flip. Prefills anything already recorded.
+  const askPaid = (e) => setPayModal({
+    expense: e, paid_date: today,
+    bank_account: e.bank_account || '', ifsc: e.ifsc || '',
+    upi_id: e.upi_id || '', txn_ref: e.txn_ref || '',
+  })
+
+  const confirmPaid = () => doStatus(payModal.expense.id, 'paid', 'Expense marked paid', '', {
+    paid_date: payModal.paid_date,
+    bank_account: payModal.bank_account,
+    ifsc: payModal.ifsc,
+    upi_id: payModal.upi_id,
+    txn_ref: payModal.txn_ref,
   })
 
   const askDelete = (e) => setConfirm({
@@ -191,6 +202,8 @@ export function Expenses() {
     amount: String(e.amount), payment_method: e.payment_method,
     status: e.status, bill_ref: e.bill_ref || '', notes: e.notes || '',
     attachment_path: e.attachment_path || '',
+    bank_account: e.bank_account || '', ifsc: e.ifsc || '',
+    upi_id: e.upi_id || '', txn_ref: e.txn_ref || '',
   })
 
   const saveForm = async () => {
@@ -211,6 +224,10 @@ export function Expenses() {
       bill_ref: form.bill_ref.trim(),
       notes: form.notes.trim(),
       attachment_path: form.attachment_path,
+      bank_account: form.bank_account?.trim() || '',
+      ifsc: form.ifsc?.trim() || '',
+      upi_id: form.upi_id?.trim() || '',
+      txn_ref: form.txn_ref?.trim() || '',
       created_by: user?.id,
     }
     const r = form.id
@@ -345,20 +362,22 @@ export function Expenses() {
       ['Total', `${currency}${filteredTotal.toFixed(2)}`],
     ],
     head: [
-      { label: 'EXP #' }, { label: 'Date' }, { label: 'Category' }, { label: 'Payee' },
-      { label: 'Bill Ref' }, { label: 'Amount', right: true }, { label: 'Method' }, { label: 'Status' },
+      { label: 'EXP #' }, { label: 'Date' }, { label: 'Paid On' }, { label: 'Category' }, { label: 'Payee' },
+      { label: 'Bill Ref' }, { label: 'Txn / UTR' }, { label: 'Amount', right: true }, { label: 'Method' }, { label: 'Status' },
     ],
     rows: filtered.map(e => [
       e.expense_number,
       e.expense_date || '—',
+      e.status === 'paid' ? (e.paid_date || '—') : '—',
       e.category_name || '—',
       e.payee || e.supplier_name || '—',
       e.bill_ref || '—',
+      e.txn_ref || '—',
       `${currency}${Number(e.amount).toFixed(2)}`,
       e.payment_method.toUpperCase(),
       e.status,
     ]),
-    foot: [['Total', '', '', '', '', `${currency}${filteredTotal.toFixed(2)}`, '', '']],
+    foot: [['Total', '', '', '', '', '', '', `${currency}${filteredTotal.toFixed(2)}`, '', '']],
   })
 
   // ---------- row actions ----------
@@ -641,7 +660,10 @@ export function Expenses() {
                       <td className="px-3 py-2.5">
                         <span className="text-[12.5px] font-bold text-rose-700 font-mono">{e.expense_number}</span>
                       </td>
-                      <td className="px-3 py-2.5 text-xs text-gray-500 whitespace-nowrap">{e.expense_date || '—'}</td>
+                      <td className="px-3 py-2.5 text-xs text-gray-500 whitespace-nowrap">
+                        {e.expense_date || '—'}
+                        {e.status === 'paid' && e.paid_date && <div className="text-[9px] font-bold text-emerald-600">paid {e.paid_date}</div>}
+                      </td>
                       <td className="px-3 py-2.5">
                         <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">{e.category_name || '—'}</span>
                       </td>
@@ -754,6 +776,28 @@ export function Expenses() {
               )}
             </div>
 
+            {/* Transfer details — bank/UPI/card payments leave an audit trail */}
+            {['bank', 'upi', 'card'].includes(form.payment_method) && (
+              <div className="grid grid-cols-2 gap-3 p-3 bg-sky-50/60 border border-sky-100 rounded-xl">
+                {form.payment_method === 'bank' && (<>
+                  <Input label="Account No." value={form.bank_account}
+                    onChange={e => setForm(f => ({ ...f, bank_account: e.target.value }))}
+                    placeholder="Payee account number" />
+                  <Input label="IFSC" value={form.ifsc} maxLength={11}
+                    onChange={e => setForm(f => ({ ...f, ifsc: e.target.value.toUpperCase() }))}
+                    placeholder="e.g. SBIN0001234" />
+                </>)}
+                {['bank', 'upi'].includes(form.payment_method) && (
+                  <Input label="UPI ID" value={form.upi_id}
+                    onChange={e => setForm(f => ({ ...f, upi_id: e.target.value }))}
+                    placeholder="payee@bank (if used)" />
+                )}
+                <Input label={form.payment_method === 'card' ? 'Card / Txn Ref' : 'UTR / Txn Ref'} value={form.txn_ref}
+                  onChange={e => setForm(f => ({ ...f, txn_ref: e.target.value }))}
+                  placeholder="Transfer reference no." />
+              </div>
+            )}
+
             <div>
               <label className="text-sm font-semibold text-gray-700 block mb-1.5">Status</label>
               <div className="flex gap-1.5">
@@ -824,9 +868,14 @@ export function Expenses() {
                 <div className="text-lg font-extrabold text-rose-700 tabular-nums">{currency}{Number(viewing.amount).toFixed(2)}</div></div>
               <div><span className="text-[10px] font-bold text-gray-400 uppercase">Date</span><div className="font-bold">{viewing.expense_date}</div></div>
               <div><span className="text-[10px] font-bold text-gray-400 uppercase">Method</span><div><PaymentBadge method={viewing.payment_method} /></div></div>
+              <div><span className="text-[10px] font-bold text-gray-400 uppercase">Paid On</span><div className="font-bold">{viewing.paid_date || '—'}</div></div>
               <div><span className="text-[10px] font-bold text-gray-400 uppercase">Payee</span><div className="font-bold">{viewing.payee || '—'}</div></div>
               <div><span className="text-[10px] font-bold text-gray-400 uppercase">Supplier</span><div className="font-bold">{viewing.supplier_name || '—'}</div></div>
               <div><span className="text-[10px] font-bold text-gray-400 uppercase">Bill Ref</span><div className="font-bold font-mono">{viewing.bill_ref || '—'}</div></div>
+              {viewing.bank_account && <div><span className="text-[10px] font-bold text-gray-400 uppercase">Account</span><div className="font-bold font-mono">{viewing.bank_account}</div></div>}
+              {viewing.ifsc && <div><span className="text-[10px] font-bold text-gray-400 uppercase">IFSC</span><div className="font-bold font-mono">{viewing.ifsc}</div></div>}
+              {viewing.upi_id && <div><span className="text-[10px] font-bold text-gray-400 uppercase">UPI ID</span><div className="font-bold font-mono">{viewing.upi_id}</div></div>}
+              {viewing.txn_ref && <div><span className="text-[10px] font-bold text-gray-400 uppercase">Txn / UTR Ref</span><div className="font-bold font-mono">{viewing.txn_ref}</div></div>}
               <div><span className="text-[10px] font-bold text-gray-400 uppercase">Recorded By</span><div className="font-semibold">{viewing.created_by_name || '—'} · {(viewing.created_at || '').slice(0, 16)}</div></div>
               {viewing.shift_id && <div><span className="text-[10px] font-bold text-gray-400 uppercase">Shift</span><div className="font-semibold">#{viewing.shift_id} (till cash)</div></div>}
               {viewing.notes && <div className="col-span-3"><span className="text-[10px] font-bold text-gray-400 uppercase">Notes</span><div className="font-semibold text-gray-700">{viewing.notes}</div></div>}
@@ -882,6 +931,41 @@ export function Expenses() {
             <Textarea label="Reason (required)" rows={2} value={voiding.reason}
               onChange={e => setVoiding(v => ({ ...v, reason: e.target.value }))}
               placeholder="e.g. entered twice, wrong amount…" autoFocus />
+          </div>
+        )}
+      </Modal>
+
+      {/* ============ MARK PAID MODAL — pay date + transfer refs ============ */}
+      <Modal isOpen={!!payModal} onClose={() => setPayModal(null)} onEnter={confirmPaid} size="sm"
+        title={`Mark ${payModal?.expense?.expense_number || ''} as paid`}
+        footer={<>
+          <Button variant="secondary" onClick={() => setPayModal(null)}>{t('common.cancel')}</Button>
+          <Button onClick={confirmPaid} disabled={actionLoading || !payModal?.paid_date} loading={actionLoading}>Mark Paid</Button>
+        </>}
+      >
+        {payModal && (
+          <div className="space-y-3">
+            <p className="text-sm text-gray-600">
+              {currency}{Number(payModal.expense.amount).toFixed(2)} to <b>{payModal.expense.payee || payModal.expense.supplier_name}</b> via {payModal.expense.payment_method.toUpperCase()}.
+            </p>
+            <Input label="Paid on (money left on)" type="date" value={payModal.paid_date}
+              onChange={e => setPayModal(p => ({ ...p, paid_date: e.target.value }))} autoFocus />
+            {payModal.expense.payment_method === 'bank' && (
+              <div className="grid grid-cols-2 gap-3">
+                <Input label="Account No." value={payModal.bank_account}
+                  onChange={e => setPayModal(p => ({ ...p, bank_account: e.target.value }))} />
+                <Input label="IFSC" value={payModal.ifsc} maxLength={11}
+                  onChange={e => setPayModal(p => ({ ...p, ifsc: e.target.value.toUpperCase() }))} />
+              </div>
+            )}
+            {['bank', 'upi'].includes(payModal.expense.payment_method) && (
+              <Input label="UPI ID" value={payModal.upi_id}
+                onChange={e => setPayModal(p => ({ ...p, upi_id: e.target.value }))} placeholder="payee@bank (if used)" />
+            )}
+            {payModal.expense.payment_method !== 'cash' && (
+              <Input label={payModal.expense.payment_method === 'card' ? 'Card / Txn Ref' : 'UTR / Txn Ref'} value={payModal.txn_ref}
+                onChange={e => setPayModal(p => ({ ...p, txn_ref: e.target.value }))} placeholder="Transfer reference no." />
+            )}
           </div>
         )}
       </Modal>

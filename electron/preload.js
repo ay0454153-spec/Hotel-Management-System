@@ -451,7 +451,7 @@ contextBridge.exposeInMainWorld('api', {
     addCategory: (name, grp) => invoke('expenses:addCategory', name, grp),
     create: (data) => invoke('expenses:create', data),
     update: (id, data) => invoke('expenses:update', id, data),
-    updateStatus: (id, status, userId, voidReason) => invoke('expenses:updateStatus', id, status, userId, voidReason),
+    updateStatus: (id, status, userId, voidReason, opts) => invoke('expenses:updateStatus', id, status, userId, voidReason, opts),
     delete: (id) => invoke('expenses:delete', id),
     getSummary: (filters) => invoke('expenses:getSummary', filters),
     pickAttachment: (expenseId) => invoke('expenses:pickAttachment', expenseId),
