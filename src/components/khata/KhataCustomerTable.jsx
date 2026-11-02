@@ -85,7 +85,7 @@ export function KhataCustomerTable({ rows, currency, onView, onCollect, onEdit, 
                       <User className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
                       <span className="font-semibold text-gray-900">{r.customer || r.name}</span>
                       {r.legacy && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 font-medium">Legacy</span>
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 font-medium">Legacy</span>
                       )}
                     </div>
                   </td>

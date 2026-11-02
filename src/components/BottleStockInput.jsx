@@ -18,7 +18,7 @@ export function BottleStockInput({ bottleSizeMl, caseSize, full, openMl, onChang
   const mlChips = [30, 60, 90, 120, 150].filter(m => m < size)
   const addBottles = (n) => onChange({ full: String(fullN + n), openMl })
   const rowRef = useRef(null)
-  const lbl = 'block text-[10px] font-extrabold uppercase tracking-wide text-gray-600 mb-1'
+  const lbl = 'block text-[11px] font-extrabold uppercase tracking-wide text-gray-600 mb-1'
   return (
     <div className={compact ? '' : 'col-span-2'}>
       <label className="block text-xs font-semibold text-gray-700 mb-1.5">{label}</label>
@@ -52,7 +52,7 @@ export function BottleStockInput({ bottleSizeMl, caseSize, full, openMl, onChang
       </div>
       {/* Bottle chips — additive ("received 1 case + 2 loose" = +case, +1, +1) */}
       <div className="flex gap-1.5 mt-2 flex-wrap items-center">
-        <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Add:</span>
+        <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wide">Add:</span>
         {bottleChips.map(n => (
           <button
             key={n}
@@ -67,16 +67,16 @@ export function BottleStockInput({ bottleSizeMl, caseSize, full, openMl, onChang
         <button
           type="button"
           onClick={() => onChange({ full: '', openMl })}
-          className="px-2 py-1 text-[10px] font-bold rounded-md border bg-white text-gray-400 border-gray-200 hover:border-gray-400 hover:text-gray-600"
+          className="px-2 py-1 text-[11px] font-bold rounded-md border bg-white text-gray-400 border-gray-200 hover:border-gray-400 hover:text-gray-600"
         >clear</button>
       </div>
       {mlChips.length > 0 && (
         <div className="flex gap-1.5 mt-1.5 flex-wrap items-center">
-          <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Open:</span>
+          <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wide">Open:</span>
           <button
             type="button"
             onClick={() => onChange({ full, openMl: '' })}
-            className={`px-2 py-1 text-[10px] font-bold rounded-md border transition-all ${!openN ? 'bg-gray-700 text-white border-gray-700' : 'bg-white text-gray-500 border-gray-200 hover:border-gray-400'}`}
+            className={`px-2 py-1 text-[11px] font-bold rounded-md border transition-all ${!openN ? 'bg-gray-700 text-white border-gray-700' : 'bg-white text-gray-500 border-gray-200 hover:border-gray-400'}`}
           >
             No open bottle
           </button>
@@ -85,7 +85,7 @@ export function BottleStockInput({ bottleSizeMl, caseSize, full, openMl, onChang
               key={m}
               type="button"
               onClick={() => onChange({ full, openMl: String(m) })}
-              className={`px-2 py-1 text-[10px] font-bold rounded-md border transition-all ${openN === m ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-500 border-gray-200 hover:border-amber-300'}`}
+              className={`px-2 py-1 text-[11px] font-bold rounded-md border transition-all ${openN === m ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-500 border-gray-200 hover:border-amber-300'}`}
             >
               {m}ml left
             </button>

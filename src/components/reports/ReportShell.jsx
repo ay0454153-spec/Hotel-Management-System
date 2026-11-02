@@ -136,7 +136,7 @@ export function ReportShell({
           className="flex items-center gap-1.5 text-sm font-semibold text-gray-500 hover:text-amber-600 transition-colors"
         >
           <ArrowLeft className="w-4 h-4" /> All Reports
-          <kbd className="ml-1 text-[9px] font-bold text-gray-400 border border-gray-200 rounded px-1 py-0.5 bg-gray-50">ESC</kbd>
+          <kbd className="ml-1 text-[10px] font-bold text-gray-400 border border-gray-200 rounded px-1 py-0.5 bg-gray-50">ESC</kbd>
         </button>
         {(actions || doc) && (
           <div className="flex items-center gap-2">
@@ -159,7 +159,7 @@ export function ReportShell({
           <div className="flex flex-wrap gap-2 mb-4">
             {stats.map(s => (
               <div key={s.label} className="px-3 py-1.5 bg-gray-50 border border-gray-200 rounded-lg min-w-[90px]">
-                <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">{s.label}</div>
+                <div className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide">{s.label}</div>
                 <div className={`text-sm font-bold ${s.tone === 'good' ? 'text-emerald-600' : s.tone === 'bad' ? 'text-red-600' : 'text-gray-900'}`}>{s.value}</div>
               </div>
             ))}

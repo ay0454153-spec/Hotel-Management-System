@@ -283,7 +283,7 @@ export function EodPanel({ onBack }) {
         <span className="text-[11px] font-extrabold uppercase tracking-wide text-amber-800">
           Open tables — {fmtC(carriedTotal, currency)} on tabs
         </span>
-        <span className="text-[10px] font-semibold text-amber-600">no action = carries open</span>
+        <span className="text-[11px] font-semibold text-amber-600">no action = carries open</span>
       </div>
       {carriedOrders.map(o => {
         const ageH = Math.max(0, (Date.now() - new Date(String(o.created_at).replace(' ', 'T'))) / 3600000)
@@ -293,8 +293,8 @@ export function EodPanel({ onBack }) {
             <div className="min-w-0">
               <div className="font-bold text-gray-900 flex items-center gap-1.5">
                 {o.table_label || `#${o.id}`}
-                {carried && <span className="text-[9px] font-extrabold text-violet-700 bg-violet-100 px-1 rounded">CARRIED</span>}
-                <span className={`text-[9px] font-extrabold px-1 rounded ${o.status === 'billed' ? 'text-red-700 bg-red-100' : o.status === 'held' ? 'text-amber-700 bg-amber-100' : 'text-emerald-700 bg-emerald-100'}`}>
+                {carried && <span className="text-[10px] font-extrabold text-violet-700 bg-violet-100 px-1 rounded">CARRIED</span>}
+                <span className={`text-[10px] font-extrabold px-1 rounded ${o.status === 'billed' ? 'text-red-700 bg-red-100' : o.status === 'held' ? 'text-amber-700 bg-amber-100' : 'text-emerald-700 bg-emerald-100'}`}>
                   {o.status === 'billed' ? 'BILLED' : o.status === 'held' ? 'HELD' : 'OPEN'}
                 </span>
               </div>
@@ -308,14 +308,14 @@ export function EodPanel({ onBack }) {
                 <button
                   onClick={() => openAtPos(o)}
                   title="Unpaid bill — collect at POS"
-                  className="px-2 py-1 text-[10px] font-extrabold text-white bg-emerald-600 rounded hover:bg-emerald-700">
+                  className="px-2 py-1 text-[11px] font-extrabold text-white bg-emerald-600 rounded hover:bg-emerald-700">
                   Collect
                 </button>
               ) : (
                 <button
                   onClick={() => autoBillOrder(o)}
                   disabled={billBusy === o.id}
-                  className="px-2 py-1 text-[10px] font-extrabold text-white bg-amber-600 rounded hover:bg-amber-700 disabled:opacity-50">
+                  className="px-2 py-1 text-[11px] font-extrabold text-white bg-amber-600 rounded hover:bg-amber-700 disabled:opacity-50">
                   {billBusy === o.id ? '…' : 'Auto-bill'}
                 </button>
               )}
@@ -533,7 +533,7 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
           {showLiveShift && (
             <div className="rounded-xl border-2 border-amber-300 bg-gradient-to-r from-amber-50 to-orange-50 px-5 py-3.5 flex items-center gap-5">
               <div>
-                <div className="text-[10px] font-extrabold uppercase tracking-widest text-amber-700">Cash in drawer — now</div>
+                <div className="text-[11px] font-extrabold uppercase tracking-widest text-amber-700">Cash in drawer — now</div>
                 <div className="text-2xl font-extrabold tabular-nums text-amber-800 leading-tight">{fmtC(expectedDrawer, currency)}</div>
               </div>
               <div className="text-[11px] font-semibold text-amber-700/80 leading-snug border-l border-amber-200 pl-4">
@@ -593,7 +593,7 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                   )}
                   {settledSessions.length > 0 && (
                     <div className="mt-3 pt-3 border-t border-amber-100 space-y-2">
-                      <div className="text-[10px] font-bold text-gray-500 uppercase">Settled earlier on this date</div>
+                      <div className="text-[11px] font-bold text-gray-500 uppercase">Settled earlier on this date</div>
                       {settledSessions.map(s => (
                         <div key={s.id} className="flex justify-between text-xs text-gray-600">
                           <span>{fmtWhen(s.opening_time)} → {fmtWhen(s.closing_time)} · {s.closed_by_name || '—'}</span>
@@ -699,7 +699,7 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                     first launch / reset, settles auto-start the next shift. */}
                 {eodDate === today && (
                   <div className="pt-3 border-t border-amber-100">
-                    <div className="text-[10px] font-bold text-gray-500 uppercase mb-2">Start a shift</div>
+                    <div className="text-[11px] font-bold text-gray-500 uppercase mb-2">Start a shift</div>
                     <div className="flex items-end gap-2">
                       <div className="flex-1">
                         <label className="block text-[11px] text-gray-500 mb-0.5">Opening float (₹)</label>
@@ -711,7 +711,7 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                         {dayBusy ? 'Starting…' : 'Start Shift'}
                       </Button>
                     </div>
-                    <p className="text-[10px] text-gray-400 mt-1.5">Prefilled from the cash carried in the drawer — editable.</p>
+                    <p className="text-[11px] text-gray-400 mt-1.5">Prefilled from the cash carried in the drawer — editable.</p>
                   </div>
                 )}
               </div>
@@ -743,22 +743,22 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
 
             {showCashOut && eodDate === today && (
               <div className="mb-3 pb-3 border-b border-gray-200">
-                <div className="text-[10px] font-bold text-gray-500 uppercase mb-2">
+                <div className="text-[11px] font-bold text-gray-500 uppercase mb-2">
                   {coCategory === 'Owner Transfer' ? 'Transfer cash to owner' : 'Cash out from drawer'}
                 </div>
                 <div className="flex items-end gap-2">
                 <div className="flex-1">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase">Payee</label>
+                  <label className="text-[11px] font-bold text-gray-500 uppercase">Payee</label>
                   <input value={coPayee} onChange={e => setCoPayee(e.target.value)} placeholder="Owner"
                     className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-sm focus:border-amber-400 outline-none" />
                 </div>
                 <div className="w-28">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase">Amount ₹</label>
+                  <label className="text-[11px] font-bold text-gray-500 uppercase">Amount ₹</label>
                   <input type="number" value={coAmount} onChange={e => setCoAmount(e.target.value)} placeholder="0"
                     className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-sm font-bold tabular-nums focus:border-amber-400 outline-none" />
                 </div>
                 <div className="flex-1">
-                  <label className="text-[10px] font-bold text-gray-500 uppercase">Note</label>
+                  <label className="text-[11px] font-bold text-gray-500 uppercase">Note</label>
                   <input value={coNote} onChange={e => setCoNote(e.target.value)} placeholder="Reason (optional)"
                     className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-sm focus:border-amber-400 outline-none" />
                 </div>
@@ -857,7 +857,7 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                 <span className="text-[11px] font-extrabold uppercase tracking-wide text-rose-800">
                   Unpaid billed — {fmtC(unpaidTotal, currency)} never collected
                 </span>
-                <span className="text-[10px] font-semibold text-rose-500">not in any sales total — collect or void</span>
+                <span className="text-[11px] font-semibold text-rose-500">not in any sales total — collect or void</span>
               </div>
               {unpaidBills.map(b => (
                 <div key={b.id} className="flex items-center justify-between gap-2 px-3 py-2 border-t border-rose-100 text-xs">
@@ -872,13 +872,13 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                       <button key={m} type="button" disabled={unpaidBusy === b.id}
                         onClick={() => collectUnpaid(b, m)}
                         title={`Collect ${fmtC(b.grand_total, currency)} as ${m.toUpperCase()}`}
-                        className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase border bg-white text-gray-500 border-gray-200 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-40">
+                        className="px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase border bg-white text-gray-500 border-gray-200 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-40">
                         {m}
                       </button>
                     ))}
                     <button type="button" onClick={() => { setVoidAsk(b); setVoidPin(''); setVoidReason('') }}
                       title="Void this bill — needs the owner PIN"
-                      className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase border bg-rose-100 text-rose-600 border-rose-200 hover:bg-rose-200">
+                      className="px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase border bg-rose-100 text-rose-600 border-rose-200 hover:bg-rose-200">
                       Void
                     </button>
                   </span>
@@ -900,7 +900,7 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                     ✓ Looks right
                   </button>
                 )}
-                <span className="text-[10px] text-gray-400">
+                <span className="text-[11px] text-gray-400">
                   {canFixMethods ? 'Tap a bill → pick what it was actually paid by · note goes in the log' : 'Method fixes are owner-only'}
                 </span>
               </div>
@@ -933,10 +933,10 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                         {b.table_number ? <span className="text-gray-400">T-{b.table_number}</span> : null}
                         <span className="text-gray-400">{String(b.paid_at || '').slice(11, 16)}</span>
                         {b.khata_status === 'pending' && (
-                          <span className="text-[9px] font-extrabold uppercase bg-rose-100 text-rose-600 rounded px-1 py-0.5">khata</span>
+                          <span className="text-[10px] font-extrabold uppercase bg-rose-100 text-rose-600 rounded px-1 py-0.5">khata</span>
                         )}
                         {corrections[b.id] && (
-                          <span className="text-[9px] font-bold text-amber-600"
+                          <span className="text-[10px] font-bold text-amber-600"
                             title={`${corrections[b.id].old_method} → ${corrections[b.id].new_method} by ${corrections[b.id].corrected_by_name || 'system'}${corrections[b.id].reason ? ` — ${corrections[b.id].reason}` : ''}`}>
                             ✎ was {corrections[b.id].old_method}{corrections[b.id].reason ? ` · ${corrections[b.id].reason}` : ''}
                           </span>
@@ -944,18 +944,18 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                       </span>
                       <span className="flex items-center gap-2 shrink-0">
                         <span className="tabular-nums font-bold text-gray-900">{fmtC(b.grand_total, currency)}</span>
-                        <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase bg-gray-100 text-gray-600 border border-gray-200">{b.payment_method}</span>
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase bg-gray-100 text-gray-600 border border-gray-200">{b.payment_method}</span>
                       </span>
                     </button>
                     {fixRow === b.id && canFixMethods && (
                       <div className="mt-1.5 mb-1 ml-1 p-2.5 bg-amber-50 border border-amber-200 rounded-lg space-y-2">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wide">Actually paid by:</span>
+                          <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Actually paid by:</span>
                           {['cash', 'card', 'upi'].map(m2 => (
                             <button key={m2} type="button" disabled={fixBusy === b.id}
                               onClick={() => m2 !== b.payment_method && correctMethod(b, m2)}
                               title={m2 === b.payment_method ? 'current method' : `Mark as ${m2.toUpperCase()}`}
-                              className={`px-2 py-1 rounded text-[10px] font-extrabold uppercase border transition-colors disabled:opacity-40 ${
+                              className={`px-2 py-1 rounded text-[11px] font-extrabold uppercase border transition-colors disabled:opacity-40 ${
                                 m2 === b.payment_method ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-500 border-gray-200 hover:border-amber-400 hover:text-amber-700'}`}>
                               {m2}
                             </button>
@@ -1102,7 +1102,7 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-bold text-amber-900">Standalone bar tickets — {eodData.standaloneBots.length} unbilled</h3>
-                <span className="text-[10px] font-semibold text-amber-600">poured stock, no sale — add to a bill or confirm spillage</span>
+                <span className="text-[11px] font-semibold text-amber-600">poured stock, no sale — add to a bill or confirm spillage</span>
               </div>
               <div className="space-y-1.5">
                 {eodData.standaloneBots.map((t) => (
@@ -1124,7 +1124,7 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
             <div className="bg-rose-50 border border-rose-200 rounded-xl p-4">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-bold text-rose-900">Negative stock — {negativeStock.length} item{negativeStock.length !== 1 ? 's' : ''} below zero</h3>
-                <span className="text-[10px] font-semibold text-rose-500">stock drifted past zero — reconcile in Bar Stock / Kitchen Stock</span>
+                <span className="text-[11px] font-semibold text-rose-500">stock drifted past zero — reconcile in Bar Stock / Kitchen Stock</span>
               </div>
               <div className="space-y-1.5">
                 {negativeStock.map((s) => (

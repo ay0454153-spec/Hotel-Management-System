@@ -147,7 +147,7 @@ export function BarOrders() {
                   <div>
                     <div className="text-[15px] font-extrabold text-gray-900 tracking-tight">
                       {bill.bill_number}
-                      <span className="ml-2 bg-sky-100 text-sky-700 text-[9px] font-extrabold px-1.5 py-0.5 rounded">TICKET</span>
+                      <span className="ml-2 bg-sky-100 text-sky-700 text-[10px] font-extrabold px-1.5 py-0.5 rounded">TICKET</span>
                     </div>
                     <div className="text-xs text-gray-500 mt-0.5 flex items-center gap-1.5">
                       <Armchair className="w-3.5 h-3.5 text-gray-400" />
@@ -156,7 +156,7 @@ export function BarOrders() {
                       <span>{bill.floor_name}</span>
                     </div>
                   </div>
-                  <span className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${TICKET_STYLE[bill.status] || TICKET_STYLE.new}`}>
+                  <span className={`text-[11px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${TICKET_STYLE[bill.status] || TICKET_STYLE.new}`}>
                     {bill.status}
                   </span>
                 </div>
@@ -169,7 +169,7 @@ export function BarOrders() {
                           <Wine className="w-3.5 h-3.5 text-gray-400" />
                           {item.item_name}
                           {item.peg_size_ml && (
-                            <span className="text-[10px] text-gray-500 ml-0.5 bg-gray-100 px-1 py-0.5 rounded">
+                            <span className="text-[11px] text-gray-500 ml-0.5 bg-gray-100 px-1 py-0.5 rounded">
                               {item.peg_size_ml}ml
                             </span>
                           )}
@@ -191,7 +191,7 @@ export function BarOrders() {
                     <div className="text-[15px] font-extrabold text-gray-900 tracking-tight">
                       {bill.bill_number}
                       {Number(bill.is_voided) ? (
-                        <span className="ml-2 bg-rose-100 text-rose-700 text-[9px] font-extrabold px-1.5 py-0.5 rounded">VOIDED</span>
+                        <span className="ml-2 bg-rose-100 text-rose-700 text-[10px] font-extrabold px-1.5 py-0.5 rounded">VOIDED</span>
                       ) : null}
                     </div>
                     <div className="text-xs text-gray-500 mt-0.5 flex items-center gap-1.5">
@@ -205,10 +205,10 @@ export function BarOrders() {
                         <User className="w-3.5 h-3.5" />
                         {bill.khata_customer_name}
                         {bill.khata_status === 'pending' && (
-                          <span className="bg-red-100 text-red-600 text-[9px] font-extrabold px-1.5 py-0.5 rounded ml-1">UNPAID</span>
+                          <span className="bg-red-100 text-red-600 text-[10px] font-extrabold px-1.5 py-0.5 rounded ml-1">UNPAID</span>
                         )}
                         {bill.khata_status === 'collected' && (
-                          <span className="bg-emerald-100 text-emerald-700 text-[9px] font-extrabold px-1.5 py-0.5 rounded ml-1">COLLECTED</span>
+                          <span className="bg-emerald-100 text-emerald-700 text-[10px] font-extrabold px-1.5 py-0.5 rounded ml-1">COLLECTED</span>
                         )}
                       </div>
                     )}
@@ -231,7 +231,7 @@ export function BarOrders() {
                           <Wine className="w-3.5 h-3.5 text-gray-400" />
                           {item.item_name}
                           {item.peg_size_ml && (
-                            <span className="text-[10px] text-gray-500 ml-0.5 bg-gray-100 px-1 py-0.5 rounded">
+                            <span className="text-[11px] text-gray-500 ml-0.5 bg-gray-100 px-1 py-0.5 rounded">
                               {item.peg_size_ml}ml
                             </span>
                           )}

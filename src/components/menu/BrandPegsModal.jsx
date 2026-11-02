@@ -180,10 +180,10 @@ export function BrandPegsModal({ label, rows, inventoryItems, onClose, onToggle,
                 title="Peg size — type a new ml, then ✓ / Enter saves"
                 className="w-16 px-1.5 py-1 text-xs font-extrabold text-violet-800 bg-violet-50 border border-violet-100 rounded-lg text-center focus:outline-none focus:ring-1 focus:ring-violet-400"
               />
-              <span className="ml-1 text-[10px] font-bold text-violet-400">ml</span>
+              <span className="ml-1 text-[11px] font-bold text-violet-400">ml</span>
             </span>
           ) : (
-            <span className="w-16 text-center px-1 py-1 rounded-lg bg-amber-100 text-amber-800 text-[10px] font-extrabold uppercase flex-shrink-0">Bottle</span>
+            <span className="w-16 text-center px-1 py-1 rounded-lg bg-amber-100 text-amber-800 text-[11px] font-extrabold uppercase flex-shrink-0">Bottle</span>
           )}
           {isPeg && d && Number(d.ml) !== Number(item.peg_size_ml) && (
             <button onClick={() => saveMl(item)} title="Save new size"
@@ -228,11 +228,11 @@ export function BrandPegsModal({ label, rows, inventoryItems, onClose, onToggle,
         </div>
         {isPeg && (item.inventory_item_id ? relinks.length > 1 : relinks.length > 0) && (
           <div className="flex items-center gap-1.5 mt-1.5">
-            <span className="text-[9px] font-extrabold text-gray-400 uppercase tracking-wide flex-shrink-0">Pours from</span>
+            <span className="text-[10px] font-extrabold text-gray-400 uppercase tracking-wide flex-shrink-0">Pours from</span>
             <select
               value={item.inventory_item_id || ''}
               onChange={e => relink(item, e.target.value)}
-              className="flex-1 min-w-0 px-1.5 py-0.5 text-[10px] font-bold border border-gray-200 rounded-lg bg-white outline-none focus:ring-1 focus:ring-violet-400"
+              className="flex-1 min-w-0 px-1.5 py-0.5 text-[11px] font-bold border border-gray-200 rounded-lg bg-white outline-none focus:ring-1 focus:ring-violet-400"
             >
               {!item.inventory_item_id && <option value="">— pick bottle —</option>}
               {relinks.map(bi => (
@@ -284,17 +284,17 @@ export function BrandPegsModal({ label, rows, inventoryItems, onClose, onToggle,
               {/* Source bottle — POS name + excise name + live counter stock */}
               <div className="flex items-center justify-between gap-2 px-3 py-2 bg-violet-50/70 border-b border-violet-100">
                 <div className="min-w-0 flex items-baseline gap-1.5 flex-wrap">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-violet-600">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-violet-600">
                     From {invName(inv)}
                   </span>
                   {inv.name !== invName(inv) && (
-                    <span className="text-[10px] font-bold text-violet-400/80" title="Excise / legal name">({inv.name})</span>
+                    <span className="text-[11px] font-bold text-violet-400/80" title="Excise / legal name">({inv.name})</span>
                   )}
                   {inv.bottle_size_ml ? (
-                    <span className="text-[10px] font-bold text-violet-400">· {inv.bottle_size_ml}ml</span>
+                    <span className="text-[11px] font-bold text-violet-400">· {inv.bottle_size_ml}ml</span>
                   ) : null}
                 </div>
-                <span className={`text-[10px] font-extrabold flex-shrink-0 ${stock <= 0 ? 'text-red-600' : stock <= 5 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                <span className={`text-[11px] font-extrabold flex-shrink-0 ${stock <= 0 ? 'text-red-600' : stock <= 5 ? 'text-amber-600' : 'text-emerald-600'}`}>
                   {Number.isInteger(stock) ? stock : stock.toFixed(2)} in stock
                 </span>
               </div>
@@ -319,7 +319,7 @@ export function BrandPegsModal({ label, rows, inventoryItems, onClose, onToggle,
                       >
                         {invName(s)}
                         <span className="tabular-nums font-semibold opacity-80">{(Number(s.counter_stock) || 0).toFixed(1)}btl</span>
-                        {draining && <span className="text-[8px] font-black uppercase text-amber-600">next</span>}
+                        {draining && <span className="text-[9px] font-black uppercase text-amber-600">next</span>}
                       </span>
                     )
                   })}
@@ -330,7 +330,7 @@ export function BrandPegsModal({ label, rows, inventoryItems, onClose, onToggle,
               <div className="divide-y divide-gray-50">
                 {rowsHere.map(item => renderRow(item))}
                 {rowsHere.length === 0 && (
-                  <div className="px-3 py-2 text-[10px] font-semibold text-gray-400">No sizes on this bottle yet — add one below.</div>
+                  <div className="px-3 py-2 text-[11px] font-semibold text-gray-400">No sizes on this bottle yet — add one below.</div>
                 )}
               </div>
 
@@ -344,7 +344,7 @@ export function BrandPegsModal({ label, rows, inventoryItems, onClose, onToggle,
                   className="w-16 px-1.5 py-1 text-xs font-bold border border-gray-300 rounded-lg text-center focus:outline-none focus:ring-1 focus:ring-violet-400"
                   placeholder="ml"
                 />
-                <span className="text-[10px] font-bold text-gray-400">ml</span>
+                <span className="text-[11px] font-bold text-gray-400">ml</span>
                 <input
                   type="number" min="0" step="0.01"
                   value={addDrafts[inv.id]?.price || ''}
@@ -356,7 +356,7 @@ export function BrandPegsModal({ label, rows, inventoryItems, onClose, onToggle,
                 <button
                   onClick={() => addPeg(inv)}
                   title="Add this size to this bottle"
-                  className="h-7 px-2.5 flex-shrink-0 rounded-lg bg-violet-500 hover:bg-violet-600 text-white text-[10px] font-extrabold flex items-center gap-1"
+                  className="h-7 px-2.5 flex-shrink-0 rounded-lg bg-violet-500 hover:bg-violet-600 text-white text-[11px] font-extrabold flex items-center gap-1"
                 >
                   <Plus className="w-3.5 h-3.5" /> ADD
                 </button>
@@ -368,7 +368,7 @@ export function BrandPegsModal({ label, rows, inventoryItems, onClose, onToggle,
         {(rows || []).length === 0 && allSections.length === 0 && (
           <div className="px-3 py-6 text-center text-sm text-gray-400">No peg/ml rows for this brand.</div>
         )}
-        <p className="text-[10px] font-semibold text-gray-400">
+        <p className="text-[11px] font-semibold text-gray-400">
           Every size drains the bottle in its section header — the same bottles POS shows. Edit ml or price inline, 'Pours from' relinks a size to another bottle, and the bottom row adds a new size. Changes land on POS &amp; Bar Stock immediately.
         </p>
       </div>

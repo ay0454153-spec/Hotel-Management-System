@@ -434,17 +434,17 @@ export function Expenses() {
               { label: 'Cash Out Today', value: summary?.cash_today, cls: 'bg-violet-50 border-violet-200 text-violet-700' },
             ].map(c => (
               <div key={c.label} className={`px-3 py-2 rounded-lg border ${c.cls}`}>
-                <div className="text-[9px] font-extrabold uppercase tracking-wider opacity-80">{c.label}</div>
+                <div className="text-[10px] font-extrabold uppercase tracking-wider opacity-80">{c.label}</div>
                 <div className="text-sm font-extrabold tabular-nums">{currency}{Number(c.value || 0).toFixed(2)}</div>
               </div>
             ))}
             <div className="px-3 py-2 rounded-lg border bg-slate-50 border-slate-200 text-slate-600">
-              <div className="text-[9px] font-extrabold uppercase tracking-wider opacity-80">Entries</div>
+              <div className="text-[10px] font-extrabold uppercase tracking-wider opacity-80">Entries</div>
               <div className="text-sm font-extrabold tabular-nums">{summary?.count ?? '—'}</div>
             </div>
             {drawerNow != null && (
               <div className="px-3 py-2 rounded-lg border bg-emerald-50 border-emerald-200 text-emerald-700" title="Opening float + cash sales − cash expenses (open shift)">
-                <div className="text-[9px] font-extrabold uppercase tracking-wider opacity-80">Drawer now</div>
+                <div className="text-[10px] font-extrabold uppercase tracking-wider opacity-80">Drawer now</div>
                 <div className="text-sm font-extrabold tabular-nums">{currency}{Number(drawerNow).toFixed(2)}</div>
               </div>
             )}
@@ -456,15 +456,15 @@ export function Expenses() {
               className="w-full flex items-center gap-2 px-4 py-2.5 text-left">
               <Users className="w-4 h-4 text-rose-500" />
               <span className="text-xs font-extrabold text-gray-700 uppercase tracking-wider">Staff</span>
-              <span className="text-[10px] font-bold text-gray-400">{staffList.filter(s => s.is_active).length} people</span>
+              <span className="text-[11px] font-bold text-gray-400">{staffList.filter(s => s.is_active).length} people</span>
               <span className="flex-1" />
               {!isCashier && (
                 <span onClick={(ev) => { ev.stopPropagation(); setStaffForm(emptyStaffForm()) }}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-extrabold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 cursor-pointer">
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-extrabold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 cursor-pointer">
                   <UserPlus className="w-3 h-3" /> Add Staff
                 </span>
               )}
-              <span className="text-[10px] text-gray-400">{showStaff ? '▲' : '▼'}</span>
+              <span className="text-[11px] text-gray-400">{showStaff ? '▲' : '▼'}</span>
             </button>
             {showStaff && (
               <div className="px-4 pb-3 flex flex-wrap gap-2">
@@ -489,10 +489,10 @@ export function Expenses() {
                       </span>
                       <span>
                         <span className="block text-xs font-extrabold text-gray-800">{s.name}
-                          {s.role_label && <span className="ml-1 text-[9px] font-bold text-gray-400 uppercase">{s.role_label}</span>}
-                          {isDaily && <span className="ml-1 text-[9px] font-black text-sky-500 uppercase">daily</span>}
+                          {s.role_label && <span className="ml-1 text-[10px] font-bold text-gray-400 uppercase">{s.role_label}</span>}
+                          {isDaily && <span className="ml-1 text-[10px] font-black text-sky-500 uppercase">daily</span>}
                         </span>
-                        <span className="block text-[10px] font-bold tabular-nums">
+                        <span className="block text-[11px] font-bold tabular-nums">
                           {isDaily ? (
                             <><span className="text-sky-600">{currency}{rate}/day · {days}d</span>
                             {due > 0 ? <span className="text-rose-600"> · {currency}{due} due</span> : earned > 0 ? <span className="text-emerald-600"> · paid</span> : null}</>
@@ -530,17 +530,17 @@ export function Expenses() {
               className="w-full flex items-center gap-2 px-4 py-2.5 text-left">
               <Repeat className="w-4 h-4 text-violet-500" />
               <span className="text-xs font-extrabold text-gray-700 uppercase tracking-wider">Regular expenses</span>
-              <span className="text-[10px] font-bold text-gray-400">
+              <span className="text-[11px] font-bold text-gray-400">
                 {templates.filter(t => t.is_active && !t.posted).length} due · {templates.filter(t => t.is_active && t.posted).length} posted
               </span>
               <span className="flex-1" />
               {!isCashier && (
                 <span onClick={(ev) => { ev.stopPropagation(); setTplForm(emptyTplForm()) }}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-extrabold text-violet-700 bg-violet-50 border border-violet-200 hover:bg-violet-100 cursor-pointer">
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-extrabold text-violet-700 bg-violet-50 border border-violet-200 hover:bg-violet-100 cursor-pointer">
                   <Plus className="w-3 h-3" /> Add Regular
                 </span>
               )}
-              <span className="text-[10px] text-gray-400">{showRegular ? '▲' : '▼'}</span>
+              <span className="text-[11px] text-gray-400">{showRegular ? '▲' : '▼'}</span>
             </button>
             {showRegular && (
               <div className="px-4 pb-3 flex flex-wrap gap-2">
@@ -555,16 +555,16 @@ export function Expenses() {
                     {t.posted ? <CheckCircle2 className="w-4 h-4 text-emerald-500 flex-shrink-0" /> : <Clock className="w-4 h-4 text-violet-500 flex-shrink-0" />}
                     <div>
                       <div className="text-xs font-extrabold text-gray-800">{t.name}</div>
-                      <div className="text-[10px] font-semibold text-gray-400">
+                      <div className="text-[11px] font-semibold text-gray-400">
                         {t.amount > 0 ? `${currency}${Number(t.amount).toFixed(0)} · ` : ''}{t.recur}{t.recur === 'monthly' ? ` · day ${t.day_of_month}` : ''}
                         {t.category_name ? ` · ${t.category_name}` : ''}
                       </div>
                     </div>
                     {t.is_active && !t.posted && (
                       <button onClick={() => setPostingTpl({ tpl: t, amount: t.amount > 0 ? String(t.amount) : '', method: 'cash' })}
-                        className="ml-1 px-2 py-1 rounded-lg text-[10px] font-extrabold text-white bg-violet-600 hover:bg-violet-700">Post</button>
+                        className="ml-1 px-2 py-1 rounded-lg text-[11px] font-extrabold text-white bg-violet-600 hover:bg-violet-700">Post</button>
                     )}
-                    {t.posted && <span className="ml-1 text-[9px] font-extrabold text-emerald-600 uppercase">Done</span>}
+                    {t.posted && <span className="ml-1 text-[10px] font-extrabold text-emerald-600 uppercase">Done</span>}
                     {!isCashier && (
                       <button onClick={() => toggleTpl(t)} title={t.is_active ? 'Pause' : 'Resume'}
                         className="p-1 rounded text-gray-300 hover:text-gray-600 hover:bg-gray-100">
@@ -588,7 +588,7 @@ export function Expenses() {
             <div className="flex items-center gap-1">
               {['all', 'recorded', 'pending', 'paid', 'void'].map(s => (
                 <button key={s} onClick={() => setStatusFilter(s)}
-                  className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${
                     statusFilter === s ? 'bg-amber-500 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
                   {s === 'all' ? 'All' : s.charAt(0).toUpperCase() + s.slice(1)}
                 </button>
@@ -629,8 +629,8 @@ export function Expenses() {
             )}
             <span className="flex-1" />
             <div className="flex items-center gap-1.5">
-              <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200">{filtered.length} ENTR{filtered.length !== 1 ? 'IES' : 'Y'}</span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">{currency}{filteredTotal.toFixed(2)}</span>
+              <span className="px-2 py-0.5 rounded text-[11px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200">{filtered.length} ENTR{filtered.length !== 1 ? 'IES' : 'Y'}</span>
+              <span className="px-2 py-0.5 rounded text-[11px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">{currency}{filteredTotal.toFixed(2)}</span>
             </div>
           </div>
 
@@ -649,7 +649,7 @@ export function Expenses() {
                 <thead>
                   <tr className="bg-slate-700 text-white">
                     {['EXP #', 'Date', 'Category', 'Payee', 'Bill Ref', 'Amount', 'Method', 'Status', ''].map((h, i) => (
-                      <th key={i} className={`px-3 py-2.5 text-[10px] font-extrabold uppercase tracking-wider sticky top-0 bg-slate-700 z-10 ${h === 'Amount' ? 'text-right' : 'text-left'}`}>{h}</th>
+                      <th key={i} className={`px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider sticky top-0 bg-slate-700 z-10 ${h === 'Amount' ? 'text-right' : 'text-left'}`}>{h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -661,15 +661,15 @@ export function Expenses() {
                       </td>
                       <td className="px-3 py-2.5 text-xs text-gray-500 whitespace-nowrap">
                         {e.expense_date || '—'}
-                        {e.status === 'paid' && e.paid_date && <div className="text-[9px] font-bold text-emerald-600">paid {e.paid_date}</div>}
+                        {e.status === 'paid' && e.paid_date && <div className="text-[10px] font-bold text-emerald-600">paid {e.paid_date}</div>}
                       </td>
                       <td className="px-3 py-2.5">
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">{e.category_name || '—'}</span>
+                        <span className="px-1.5 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-700">{e.category_name || '—'}</span>
                       </td>
                       <td className="px-3 py-2.5 text-xs font-semibold text-gray-800">
                         {e.payee || e.staff_name || e.supplier_name || '—'}
-                        {e.staff_name && <div className="text-[9px] font-extrabold text-rose-500 uppercase">staff{e.staff_role ? ` · ${e.staff_role}` : ''}</div>}
-                        {e.notes && <div className="text-[10px] font-normal text-gray-400 truncate max-w-[180px]">{e.notes}</div>}
+                        {e.staff_name && <div className="text-[10px] font-extrabold text-rose-500 uppercase">staff{e.staff_role ? ` · ${e.staff_role}` : ''}</div>}
+                        {e.notes && <div className="text-[11px] font-normal text-gray-400 truncate max-w-[180px]">{e.notes}</div>}
                       </td>
                       <td className="px-3 py-2.5 text-xs font-mono text-gray-600">{e.bill_ref || '—'}</td>
                       <td className="px-3 py-2.5 text-right text-xs font-extrabold text-gray-900 tabular-nums">
@@ -712,10 +712,10 @@ export function Expenses() {
                   {newCategory.trim() && (<>
                     <select value={newCategoryGrp} onChange={e => setNewCategoryGrp(e.target.value)}
                       title="Category group"
-                      className="text-[10px] font-bold border border-gray-200 rounded-lg px-1.5 py-1 bg-white focus:outline-none focus:border-amber-400">
+                      className="text-[11px] font-bold border border-gray-200 rounded-lg px-1.5 py-1 bg-white focus:outline-none focus:border-amber-400">
                       {GROUPS.map(g => <option key={g} value={g}>{g}</option>)}
                     </select>
-                    <button onClick={addCategory} className="text-[10px] font-extrabold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 hover:bg-amber-100">Add</button>
+                    <button onClick={addCategory} className="text-[11px] font-extrabold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 hover:bg-amber-100">Add</button>
                   </>)}
                 </div>
               </div>
@@ -746,7 +746,7 @@ export function Expenses() {
                 <Input label={`Amount (${currency})`} type="number" min="0" step="0.01" value={form.amount}
                   onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} autoFocus />
                 {Number(form.amount) > 10000 && form.payment_method === 'cash' && (
-                  <p className="flex items-center gap-1 text-[10px] font-semibold text-amber-700 mt-1">
+                  <p className="flex items-center gap-1 text-[11px] font-semibold text-amber-700 mt-1">
                     <AlertTriangle className="w-3 h-3" /> Cash &gt; ₹10,000/day to one payee isn't IT-deductible (40A(3))
                   </p>
                 )}
@@ -769,7 +769,7 @@ export function Expenses() {
                 ))}
               </div>
               {form.payment_method === 'cash' && (
-                <p className="text-[10px] text-violet-600 font-semibold mt-1.5">
+                <p className="text-[11px] text-violet-600 font-semibold mt-1.5">
                   Cash expenses auto-link to the open shift and reduce day-close expected cash.
                 </p>
               )}
@@ -824,10 +824,10 @@ export function Expenses() {
                   <span className="text-xs font-semibold text-violet-800 truncate flex-1">{form.attachment_path}</span>
                   {form.id && (
                     <button onClick={() => openAttachment(form.attachment_path)}
-                      className="text-[10px] font-extrabold text-violet-700 hover:text-violet-900">Open</button>
+                      className="text-[11px] font-extrabold text-violet-700 hover:text-violet-900">Open</button>
                   )}
                   <button onClick={() => setForm(f => ({ ...f, attachment_path: '' }))}
-                    className="text-[10px] font-extrabold text-red-500 hover:text-red-700">Remove</button>
+                    className="text-[11px] font-extrabold text-red-500 hover:text-red-700">Remove</button>
                 </div>
               ) : (
                 <button type="button" onClick={() => pickAttachment(form.id || null)} disabled={attachBusy}
@@ -863,21 +863,21 @@ export function Expenses() {
         {viewing && (
           <div className="space-y-4">
             <div className="grid grid-cols-3 gap-3 text-sm">
-              <div><span className="text-[10px] font-bold text-gray-400 uppercase">Amount</span>
+              <div><span className="text-[11px] font-bold text-gray-400 uppercase">Amount</span>
                 <div className="text-lg font-extrabold text-rose-700 tabular-nums">{currency}{Number(viewing.amount).toFixed(2)}</div></div>
-              <div><span className="text-[10px] font-bold text-gray-400 uppercase">Date</span><div className="font-bold">{viewing.expense_date}</div></div>
-              <div><span className="text-[10px] font-bold text-gray-400 uppercase">Method</span><div><PaymentBadge method={viewing.payment_method} /></div></div>
-              <div><span className="text-[10px] font-bold text-gray-400 uppercase">Paid On</span><div className="font-bold">{viewing.paid_date || '—'}</div></div>
-              <div><span className="text-[10px] font-bold text-gray-400 uppercase">Payee</span><div className="font-bold">{viewing.payee || '—'}</div></div>
-              <div><span className="text-[10px] font-bold text-gray-400 uppercase">Supplier</span><div className="font-bold">{viewing.supplier_name || '—'}</div></div>
-              <div><span className="text-[10px] font-bold text-gray-400 uppercase">Bill Ref</span><div className="font-bold font-mono">{viewing.bill_ref || '—'}</div></div>
-              {viewing.bank_account && <div><span className="text-[10px] font-bold text-gray-400 uppercase">Account</span><div className="font-bold font-mono">{viewing.bank_account}</div></div>}
-              {viewing.ifsc && <div><span className="text-[10px] font-bold text-gray-400 uppercase">IFSC</span><div className="font-bold font-mono">{viewing.ifsc}</div></div>}
-              {viewing.upi_id && <div><span className="text-[10px] font-bold text-gray-400 uppercase">UPI ID</span><div className="font-bold font-mono">{viewing.upi_id}</div></div>}
-              {viewing.txn_ref && <div><span className="text-[10px] font-bold text-gray-400 uppercase">Txn / UTR Ref</span><div className="font-bold font-mono">{viewing.txn_ref}</div></div>}
-              <div><span className="text-[10px] font-bold text-gray-400 uppercase">Recorded By</span><div className="font-semibold">{viewing.created_by_name || '—'} · {(viewing.created_at || '').slice(0, 16)}</div></div>
-              {viewing.shift_id && <div><span className="text-[10px] font-bold text-gray-400 uppercase">Shift</span><div className="font-semibold">#{viewing.shift_id} (till cash)</div></div>}
-              {viewing.notes && <div className="col-span-3"><span className="text-[10px] font-bold text-gray-400 uppercase">Notes</span><div className="font-semibold text-gray-700">{viewing.notes}</div></div>}
+              <div><span className="text-[11px] font-bold text-gray-400 uppercase">Date</span><div className="font-bold">{viewing.expense_date}</div></div>
+              <div><span className="text-[11px] font-bold text-gray-400 uppercase">Method</span><div><PaymentBadge method={viewing.payment_method} /></div></div>
+              <div><span className="text-[11px] font-bold text-gray-400 uppercase">Paid On</span><div className="font-bold">{viewing.paid_date || '—'}</div></div>
+              <div><span className="text-[11px] font-bold text-gray-400 uppercase">Payee</span><div className="font-bold">{viewing.payee || '—'}</div></div>
+              <div><span className="text-[11px] font-bold text-gray-400 uppercase">Supplier</span><div className="font-bold">{viewing.supplier_name || '—'}</div></div>
+              <div><span className="text-[11px] font-bold text-gray-400 uppercase">Bill Ref</span><div className="font-bold font-mono">{viewing.bill_ref || '—'}</div></div>
+              {viewing.bank_account && <div><span className="text-[11px] font-bold text-gray-400 uppercase">Account</span><div className="font-bold font-mono">{viewing.bank_account}</div></div>}
+              {viewing.ifsc && <div><span className="text-[11px] font-bold text-gray-400 uppercase">IFSC</span><div className="font-bold font-mono">{viewing.ifsc}</div></div>}
+              {viewing.upi_id && <div><span className="text-[11px] font-bold text-gray-400 uppercase">UPI ID</span><div className="font-bold font-mono">{viewing.upi_id}</div></div>}
+              {viewing.txn_ref && <div><span className="text-[11px] font-bold text-gray-400 uppercase">Txn / UTR Ref</span><div className="font-bold font-mono">{viewing.txn_ref}</div></div>}
+              <div><span className="text-[11px] font-bold text-gray-400 uppercase">Recorded By</span><div className="font-semibold">{viewing.created_by_name || '—'} · {(viewing.created_at || '').slice(0, 16)}</div></div>
+              {viewing.shift_id && <div><span className="text-[11px] font-bold text-gray-400 uppercase">Shift</span><div className="font-semibold">#{viewing.shift_id} (till cash)</div></div>}
+              {viewing.notes && <div className="col-span-3"><span className="text-[11px] font-bold text-gray-400 uppercase">Notes</span><div className="font-semibold text-gray-700">{viewing.notes}</div></div>}
             </div>
 
             {viewing.status === 'void' && (
@@ -986,7 +986,7 @@ export function Expenses() {
               <div className="flex flex-wrap gap-1.5 mb-1.5">
                 {STAFF_ROLES.map(r => (
                   <button key={r} type="button" onClick={() => setStaffForm(f => ({ ...f, role_label: r }))}
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition-colors ${
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ${
                       staffForm.role_label === r ? 'bg-rose-500 border-rose-500 text-white' : 'bg-white border-gray-200 text-gray-500 hover:border-rose-300'}`}>
                     {r}
                   </button>
@@ -1012,8 +1012,8 @@ export function Expenses() {
                 ))}
               </div>
               {(staffForm.pay_type || 'monthly') === 'daily'
-                ? <p className="text-[10px] font-semibold text-sky-600 mt-1">Mark days worked (✓ on the staff chip) — the salary sheet earns rate × days.</p>
-                : <p className="text-[10px] font-semibold text-gray-400 mt-1">Accrues day-wise; pro-rated automatically from join date.</p>}
+                ? <p className="text-[11px] font-semibold text-sky-600 mt-1">Mark days worked (✓ on the staff chip) — the salary sheet earns rate × days.</p>
+                : <p className="text-[11px] font-semibold text-gray-400 mt-1">Accrues day-wise; pro-rated automatically from join date.</p>}
             </div>
             {(staffForm.pay_type || 'monthly') === 'monthly' ? (
               <div>
@@ -1021,7 +1021,7 @@ export function Expenses() {
                   onChange={e => setStaffForm(f => ({ ...f, monthly_salary: e.target.value }))}
                   placeholder="0 = no fixed salary" />
                 {Number(staffForm.monthly_salary) > 0 && (
-                  <p className="text-[10px] font-semibold text-violet-600 mt-1">
+                  <p className="text-[11px] font-semibold text-violet-600 mt-1">
                     A monthly salary entry will appear in the Regular expenses checklist automatically.
                   </p>
                 )}
@@ -1122,8 +1122,8 @@ export function Expenses() {
                 ))}
               </div>
               {(postingTpl.method || 'cash') === 'cash'
-                ? <p className="text-[10px] text-amber-600 mt-1">Comes out of today's cash drawer.</p>
-                : <p className="text-[10px] text-sky-600 mt-1">Paid outside the drawer — does not touch cash.</p>}
+                ? <p className="text-[11px] text-amber-600 mt-1">Comes out of today's cash drawer.</p>
+                : <p className="text-[11px] text-sky-600 mt-1">Paid outside the drawer — does not touch cash.</p>}
             </div>
           </div>
         )}

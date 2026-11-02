@@ -178,7 +178,7 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
                 {dn(selectedItem)}{selectedItem.is_liquor && selectedItem.bottle_size_ml ? ` · ${selectedItem.bottle_size_ml}ml` : ''}
               </span>
               <button type="button" onClick={clearItem} title="Clear — typed text becomes a custom item"
-                className="text-[10px] font-bold text-gray-400 hover:text-red-500 ml-2 flex-shrink-0">✕</button>
+                className="text-[11px] font-bold text-gray-400 hover:text-red-500 ml-2 flex-shrink-0">✕</button>
             </div>
           ) : (
             <div className="relative">
@@ -211,11 +211,11 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
                   {/* Recent purchases — one-click chips when nothing typed yet. */}
                   {!iq && recentItems.length > 0 && (
                     <div className="px-2 py-1.5 bg-gray-50/60">
-                      <div className="text-[9px] font-extrabold text-gray-400 uppercase tracking-wider mb-1">Recently purchased — click to fill</div>
+                      <div className="text-[10px] font-extrabold text-gray-400 uppercase tracking-wider mb-1">Recently purchased — click to fill</div>
                       <div className="flex flex-wrap gap-1">
                         {recentItems.map(item => (
                           <button type="button" key={item.id} onClick={() => pickItem(item)}
-                            className={`px-2 py-1 rounded-full border text-[10px] font-bold transition-colors ${isBar ? 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100' : 'bg-sky-50 border-sky-200 text-sky-700 hover:bg-sky-100'}`}>
+                            className={`px-2 py-1 rounded-full border text-[11px] font-bold transition-colors ${isBar ? 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100' : 'bg-sky-50 border-sky-200 text-sky-700 hover:bg-sky-100'}`}>
                             {dn(item)}{item.is_liquor && item.bottle_size_ml ? ` ${item.bottle_size_ml}ml` : ''}
                           </button>
                         ))}
@@ -232,7 +232,7 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
                         <span className="text-xs font-medium text-gray-900 truncate">
                           {dn(item)}{item.is_liquor && item.bottle_size_ml ? ` · ${item.bottle_size_ml}ml` : ''}
                         </span>
-                        <span className="text-[10px] text-gray-400 whitespace-nowrap">
+                        <span className="text-[11px] text-gray-400 whitespace-nowrap">
                           {item.category ? `${item.category} · ` : ''}store {item.store_stock ?? 0}{lr ? ` · last ${currency}${Number(lr.rate).toFixed(0)}` : ''}
                         </span>
                       </button>
@@ -252,7 +252,7 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
           {/* Selected-item context: brand/size, store stock (posting target),
               last purchase rate, menu price — informational only. */}
           {selectedItem && (
-            <div className="flex items-center gap-3 mt-1 text-[10px] flex-wrap">
+            <div className="flex items-center gap-3 mt-1 text-[11px] flex-wrap">
               <span className="text-gray-500">{selectedItem.category || '—'} · {sizeLabel}</span>
               <span className="text-gray-500">Store: <span className="font-bold text-gray-800">{selectedItem.store_stock ?? 0}</span></span>
               <span className="text-gray-400">Counter: {selectedItem.counter_stock ?? 0}</span>
@@ -278,7 +278,7 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
           <input ref={rateRef} type="number" min="0" step="any" className={`${inputCls} bg-indigo-50/40 border-indigo-200`}
             placeholder="total ÷ qty" value={entry.rate} onChange={onRate} onFocus={selectOnFocus} onKeyDown={enterTo(taxRef)} />
           {rateAnomaly && (
-            <div className="absolute top-full left-0 mt-0.5 z-10 whitespace-nowrap text-[10px] font-bold text-amber-700 flex items-center gap-1 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
+            <div className="absolute top-full left-0 mt-0.5 z-10 whitespace-nowrap text-[11px] font-bold text-amber-700 flex items-center gap-1 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
               <AlertTriangle className="w-3 h-3" /> differs from last {currency}{Number(lastRate.rate).toFixed(2)}
             </div>
           )}
@@ -297,7 +297,7 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
         )}
 
         <div className="text-right flex-shrink-0">
-          <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider">Line Total{tx > 0 ? ' incl.tax' : ''}</div>
+          <div className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">Line Total{tx > 0 ? ' incl.tax' : ''}</div>
           <div className="text-base font-extrabold text-gray-900 tabular-nums leading-tight">{currency}{lineTotal.toFixed(2)}</div>
         </div>
         <button

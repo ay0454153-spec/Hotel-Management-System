@@ -147,7 +147,7 @@ function ReportCard({ icon: Icon, label, desc, badge, external, color, onClick }
         </div>
         <div className="flex items-center gap-1.5">
           {badge && (
-            <span className="text-[9px] font-extrabold font-mono text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded">{badge}</span>
+            <span className="text-[10px] font-extrabold font-mono text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded">{badge}</span>
           )}
           {external
             ? <ArrowUpRight className="w-4 h-4 text-gray-300 group-hover:text-amber-500 transition-colors" />
@@ -190,7 +190,7 @@ function GlanceStrip({ data, currency }) {
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
         {stats.map(s => (
           <div key={s.label} className="bg-white/5 border border-white/10 rounded-xl px-3 py-2.5">
-            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-gray-400">
               <s.icon className={`w-3 h-3 ${s.accent}`} /> {s.label}
             </div>
             <div className="text-lg font-extrabold mt-0.5">{s.value}</div>
@@ -255,7 +255,7 @@ export function Reports() {
                   <div className="flex items-center gap-2 mb-2.5">
                     <span className={`w-1 h-4 rounded-full ${c.bar}`} />
                     <h3 className="text-xs font-bold text-gray-600 uppercase tracking-widest">{group.title}</h3>
-                    <span className="text-[10px] font-semibold text-gray-400">{group.items.length}</span>
+                    <span className="text-[11px] font-semibold text-gray-400">{group.items.length}</span>
                   </div>
                   <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
                     {group.items.filter(item => !(item.nonTp && hideNonTp)).map(item => (

@@ -350,7 +350,7 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
     } catch (e) { toast.error(e.message) } finally { setBusy(null) }
   }
 
-  const headCell = 'text-left px-3 py-2 text-[10px] font-extrabold text-gray-500 uppercase tracking-wider sticky top-0 bg-gray-50 z-10'
+  const headCell = 'text-left px-3 py-2 text-[11px] font-extrabold text-gray-500 uppercase tracking-wider sticky top-0 bg-gray-50 z-10'
 
 
   const renderRow = (i) => {
@@ -364,7 +364,7 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
         </td>
         <td className="px-3 py-2">
           <div className="text-[13px] font-bold text-gray-900 leading-tight">{dn(i)}</div>
-          <div className="text-[10px] text-gray-400">{i.category}</div>
+          <div className="text-[11px] text-gray-400">{i.category}</div>
         </td>
         <td className="px-3 py-2 text-xs text-gray-500">{i.bottle_size_ml ? `${i.bottle_size_ml}ml` : '—'}</td>
         <td className="px-3 py-2 text-center"><span className="text-[13px] font-bold text-gray-700">{parOf(i)}</span></td>
@@ -398,7 +398,7 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
       <tr key={i.id} className={`${ordered ? 'bg-amber-50/40' : ''} hover:bg-gray-50`}>
         <td className="px-3 py-2">
           <div className="text-[13px] font-bold text-gray-900 leading-tight">{dn(i)}</div>
-          <div className="text-[10px] text-gray-400">{i.category}{Number(i.mrp) > 0 ? ` · MRP ₹${Number(i.mrp).toLocaleString('en-IN')}` : ''}</div>
+          <div className="text-[11px] text-gray-400">{i.category}{Number(i.mrp) > 0 ? ` · MRP ₹${Number(i.mrp).toLocaleString('en-IN')}` : ''}</div>
         </td>
         {pickSup === 'unassigned' && (
           <td className="px-3 py-2">
@@ -426,7 +426,7 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
               placeholder="0"
               title={cs > 0 ? `Order in cases — 1 case = ${cs} bottles` : 'Order in bottles'}
               className={`w-16 text-center text-[13px] font-extrabold rounded-md py-1 border outline-none focus:border-amber-500 ${ordered ? 'text-amber-700 border-amber-300 bg-amber-50' : 'text-gray-500 border-gray-200'}`} />
-            <span className="text-[10px] font-bold text-gray-400 w-7 text-left">{cs > 0 ? 'cs' : 'btl'}</span>
+            <span className="text-[11px] font-bold text-gray-400 w-7 text-left">{cs > 0 ? 'cs' : 'btl'}</span>
           </div>
         </td>
         <td className="px-3 py-2 text-center text-[12px] font-bold text-gray-600">
@@ -611,7 +611,7 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
         ) : (
           <div className="grid grid-cols-2 gap-4 items-start">
             <div className="bg-gray-50 rounded-xl p-4 space-y-1.5 text-sm">
-              <div className="text-[10px] font-extrabold uppercase tracking-widest text-gray-500 mb-2">Order summary</div>
+              <div className="text-[11px] font-extrabold uppercase tracking-widest text-gray-500 mb-2">Order summary</div>
               <div className="flex justify-between"><span className="text-gray-600">Supplier</span><span className="font-bold text-gray-900">{pickSup === 'unassigned' ? 'Split by row picks' : supName(pickSup)}</span></div>
               <div className="flex justify-between"><span className="text-gray-600">Items</span><span className="font-bold text-gray-900">{sel.length}</span></div>
               <div className="flex justify-between"><span className="text-gray-600">Bottles</span><span className="font-bold tabular-nums text-gray-900">{totalNeed}</span></div>
@@ -625,32 +625,32 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
                 <input type="checkbox" checked={bill.excise_exempt}
                   onChange={e => setBill(b => ({ ...b, excise_exempt: e.target.checked }))}
                   className="w-4 h-4 accent-amber-500" />
-                No TP — direct / permit purchase <span className="text-[10px] font-semibold text-gray-400">(stays out of the excise register)</span>
+                No TP — direct / permit purchase <span className="text-[11px] font-semibold text-gray-400">(stays out of the excise register)</span>
               </label>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[10px] font-extrabold uppercase text-gray-500 mb-0.5">TP No</label>
+                  <label className="block text-[11px] font-extrabold uppercase text-gray-500 mb-0.5">TP No</label>
                   <input value={bill.tp_number} disabled={bill.excise_exempt}
                     onChange={e => setBill(b => ({ ...b, tp_number: e.target.value }))}
                     placeholder="e.g. 123456"
                     className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-sm font-bold focus:border-amber-500 outline-none disabled:bg-gray-50 disabled:text-gray-300" />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-extrabold uppercase text-gray-500 mb-0.5">TP date</label>
+                  <label className="block text-[11px] font-extrabold uppercase text-gray-500 mb-0.5">TP date</label>
                   <input type="date" value={bill.tp_date} disabled={bill.excise_exempt}
                     onChange={e => setBill(b => ({ ...b, tp_date: e.target.value }))}
                     className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-sm font-bold focus:border-amber-500 outline-none disabled:bg-gray-50 disabled:text-gray-300" />
                 </div>
               </div>
               <div>
-                <label className="block text-[10px] font-extrabold uppercase text-gray-500 mb-0.5">Invoice no <span className="normal-case font-semibold text-gray-400">(optional)</span></label>
+                <label className="block text-[11px] font-extrabold uppercase text-gray-500 mb-0.5">Invoice no <span className="normal-case font-semibold text-gray-400">(optional)</span></label>
                 <input value={bill.invoice_number}
                   onChange={e => setBill(b => ({ ...b, invoice_number: e.target.value }))}
                   placeholder="Supplier's bill number, if given"
                   className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-sm font-bold focus:border-amber-500 outline-none" />
               </div>
               <div>
-                <label className="block text-[10px] font-extrabold uppercase text-gray-500 mb-0.5">Note</label>
+                <label className="block text-[11px] font-extrabold uppercase text-gray-500 mb-0.5">Note</label>
                 <input value={bill.notes}
                   onChange={e => setBill(b => ({ ...b, notes: e.target.value }))}
                   className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-sm focus:border-amber-500 outline-none" />
@@ -694,13 +694,13 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
         </>}>
         <div className="space-y-3">
           <div>
-            <label className="block text-[10px] font-extrabold uppercase text-gray-500 mb-0.5">Name</label>
+            <label className="block text-[11px] font-extrabold uppercase text-gray-500 mb-0.5">Name</label>
             <input autoFocus value={newSup.name} onChange={e => setNewSup(s => ({ ...s, name: e.target.value }))}
               placeholder="e.g. DVW Pvt Ltd"
               className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-bold focus:border-amber-500 outline-none" />
           </div>
           <div>
-            <label className="block text-[10px] font-extrabold uppercase text-gray-500 mb-0.5">Phone <span className="normal-case font-semibold text-gray-400">(optional)</span></label>
+            <label className="block text-[11px] font-extrabold uppercase text-gray-500 mb-0.5">Phone <span className="normal-case font-semibold text-gray-400">(optional)</span></label>
             <input value={newSup.phone} onChange={e => setNewSup(s => ({ ...s, phone: e.target.value }))}
               className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:border-amber-500 outline-none" />
           </div>

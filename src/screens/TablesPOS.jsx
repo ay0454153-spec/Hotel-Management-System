@@ -2492,22 +2492,22 @@ export function TablesPOS() {
         <div className="flex items-center gap-2 min-w-0">
           <span style={{ width: 8, height: 8, borderRadius: '50%', background: statusDot, flexShrink: 0 }} />
           <span className="font-bold text-sm text-gray-900">{table.table_number}</span>
-          <span className="text-[10px] text-gray-500 uppercase">{localStatus}</span>
+          <span className="text-[11px] text-gray-500 uppercase">{localStatus}</span>
           {derivedStatus === 'billing' && (
-            <span className="text-[9px] font-extrabold text-red-700 bg-red-100 border border-red-300 rounded px-1">BILL</span>
+            <span className="text-[10px] font-extrabold text-red-700 bg-red-100 border border-red-300 rounded px-1">BILL</span>
           )}
           {table.bill_requested ? (
-            <span className="text-[9px] font-extrabold text-amber-800 bg-amber-200 border border-amber-400 rounded px-1">BILL ASKED</span>
+            <span className="text-[10px] font-extrabold text-amber-800 bg-amber-200 border border-amber-400 rounded px-1">BILL ASKED</span>
           ) : null}
         </div>
         <div className="text-right flex-shrink-0">
           {itemCount > 0 ? (
             <>
-              <div className="text-[10px] font-semibold text-gray-500">{itemCount} ITEM{itemCount !== 1 ? 'S' : ''}</div>
+              <div className="text-[11px] font-semibold text-gray-500">{itemCount} ITEM{itemCount !== 1 ? 'S' : ''}</div>
               <div className="text-xs font-bold text-gray-900">{fmtPrice(table.current_bill, currency)}</div>
             </>
           ) : (
-            <span className="text-[10px] font-bold text-emerald-600">FREE</span>
+            <span className="text-[11px] font-bold text-emerald-600">FREE</span>
           )}
         </div>
       </div>
@@ -3097,7 +3097,7 @@ export function TablesPOS() {
             {/* QUICK BILL — takeaway / delivery (table-less orders) */}
             <div className="mb-3">
               <div className="flex items-center justify-between px-1 pb-1.5">
-                <span className="text-[10px] font-extrabold text-gray-500 uppercase tracking-wider">Quick Bill</span>
+                <span className="text-[11px] font-extrabold text-gray-500 uppercase tracking-wider">Quick Bill</span>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {[
@@ -3125,7 +3125,7 @@ export function TablesPOS() {
                         <Icon className="w-4 h-4" />
                         <span className="text-xs font-bold">{label}</span>
                       </div>
-                      <div className={`text-[10px] mt-1 font-semibold ${isActive || running ? 'text-white/85' : 'text-gray-400'}`}>
+                      <div className={`text-[11px] mt-1 font-semibold ${isActive || running ? 'text-white/85' : 'text-gray-400'}`}>
                         {running
                           ? `${qoCount} item${qoCount !== 1 ? 's' : ''} · ${fmtPrice(qoTotal, currency)}`
                           : 'New order'}
@@ -3152,8 +3152,8 @@ export function TablesPOS() {
                   <div key={area.name} className="mb-3">
                     {/* Area summary header */}
                     <div className="flex items-center justify-between px-1 pb-1.5">
-                      <span className="text-[10px] font-extrabold text-gray-500 uppercase tracking-wider">{area.name}</span>
-                      <span className="text-[10px] text-gray-400">
+                      <span className="text-[11px] font-extrabold text-gray-500 uppercase tracking-wider">{area.name}</span>
+                      <span className="text-[11px] text-gray-400">
                         {area.tables.length} tables
                         {area.running > 0 && ` · ${area.running} running ${fmtPrice(area.runningValue, currency)}`}
                       </span>
@@ -3373,7 +3373,7 @@ export function TablesPOS() {
                           <div key={family} className="rounded-2xl border border-gray-200 bg-white p-3 shadow-sm">
                             <div className="flex items-center justify-between mb-3">
                               <div>
-                                <div className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-[0.12em] border ${familyMeta.chip}`}>{family}</div>
+                                <div className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-black uppercase tracking-[0.12em] border ${familyMeta.chip}`}>{family}</div>
                                 <div className="text-[11px] text-gray-500 mt-1">{familyGroups ? Object.values(familyGroups).reduce((sum, items) => sum + items.length, 0) : 0} size options</div>
                               </div>
                             </div>
@@ -3393,13 +3393,13 @@ export function TablesPOS() {
                                   >
                                     <div className="min-w-0">
                                       <div className="font-bold text-gray-900 truncate" style={{ fontSize: '13px' }}>{brandName}</div>
-                                      <div className="text-[10px] text-gray-500 mt-0.5">
+                                      <div className="text-[11px] text-gray-500 mt-0.5">
                                         {sortedItems.length} size{sortedItems.length !== 1 ? 's' : ''} · from {fmtPrice(minPrice, currency)}
                                       </div>
                                     </div>
                                     <div className="flex items-center gap-2 flex-shrink-0">
                                       {inOrderCount > 0 && (
-                                        <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[10px] font-bold text-white">
+                                        <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[11px] font-bold text-white">
                                           {inOrderCount}
                                         </span>
                                       )}
@@ -3442,19 +3442,19 @@ export function TablesPOS() {
                               </div>
                             )}
                             {noPrice && (
-                              <div className="absolute top-2 right-2 bg-gray-700 text-white rounded px-1.5 py-0.5 text-[9px] font-extrabold tracking-wide">
+                              <div className="absolute top-2 right-2 bg-gray-700 text-white rounded px-1.5 py-0.5 text-[10px] font-extrabold tracking-wide">
                                 NO PRICE
                               </div>
                             )}
                             {noStock && !noPrice && (
-                              <div className="absolute top-2 right-2 bg-red-600 text-white rounded px-1.5 py-0.5 text-[9px] font-extrabold tracking-wide">
+                              <div className="absolute top-2 right-2 bg-red-600 text-white rounded px-1.5 py-0.5 text-[10px] font-extrabold tracking-wide">
                                 NO STOCK
                               </div>
                             )}
                             <div className="text-2xl mb-2">{item.category_icon || '🍽️'}</div>
                             <div className="text-sm font-bold text-gray-900 leading-tight mb-1 line-clamp-2" style={{ fontSize: '13px' }}>{item.name}</div>
                             {search && (
-                              <div className="text-[10px] text-gray-500 mb-1">{item.category_name}</div>
+                              <div className="text-[11px] text-gray-500 mb-1">{item.category_name}</div>
                             )}
                             {item.peg_size_ml && (
                               <span style={{ fontSize: '10px', color: '#6b7280', fontWeight: '600' }}>
@@ -3580,7 +3580,7 @@ export function TablesPOS() {
                         <div className="flex-1 min-w-0">
                           <div className="text-[13px] font-semibold text-gray-900 truncate">
                             {item.item_name}
-                            {item.line_key && <span className="ml-1 text-[9px] font-bold text-amber-600 bg-amber-50 border border-amber-200 rounded px-1 align-middle">custom</span>}
+                            {item.line_key && <span className="ml-1 text-[10px] font-bold text-amber-600 bg-amber-50 border border-amber-200 rounded px-1 align-middle">custom</span>}
                           </div>
                           {editingRateIdx === idx ? (
                             <input
@@ -3619,7 +3619,7 @@ export function TablesPOS() {
                                 : 'bg-gray-200 hover:bg-gray-300 text-gray-700'
                             }`}
                           >
-                            {confirmRemoveId === item.id ? <span className="text-[10px] font-bold">?</span> : <Minus className="w-4 h-4" />}
+                            {confirmRemoveId === item.id ? <span className="text-[11px] font-bold">?</span> : <Minus className="w-4 h-4" />}
                           </button>
                           <span className="text-[13px] font-bold w-6 text-center">{item.quantity}</span>
                           <button onClick={() => handleUpdateQty(item, 1)} className="w-9 h-9 flex items-center justify-center rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-700 transition-colors">
@@ -4083,7 +4083,7 @@ export function TablesPOS() {
                       <span className="font-semibold text-gray-800">{b.bill_number || `#${b.id || b.bill_id}`}</span>
                       <span className="text-gray-400">{b.paid_at ? String(b.paid_at).slice(0, 10) : (b.created_at ? String(b.created_at).slice(0, 10) : '')}</span>
                       <span className="font-bold text-gray-900">{fmtPrice(b.grand_total ?? b.outstanding ?? 0, currency)}</span>
-                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${b.khata_status === 'pending' ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                      <span className={`px-1.5 py-0.5 rounded text-[11px] font-bold ${b.khata_status === 'pending' ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}`}>
                         {b.khata_status === 'pending' ? 'KHATA' : (b.payment_method || 'paid').toUpperCase()}
                       </span>
                     </div>
@@ -4129,9 +4129,9 @@ export function TablesPOS() {
                     {item.peg_size_ml ? `${item.peg_size_ml}ml` : 'Bottle'}
                   </div>
                   {noPrice ? (
-                    <div className="text-[10px] font-bold mt-0.5 text-gray-500">NO PRICE</div>
+                    <div className="text-[11px] font-bold mt-0.5 text-gray-500">NO PRICE</div>
                   ) : left !== null && (
-                    <div className={`text-[10px] font-bold mt-0.5 ${outOfStock ? 'text-red-600' : left <= 5 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                    <div className={`text-[11px] font-bold mt-0.5 ${outOfStock ? 'text-red-600' : left <= 5 ? 'text-amber-600' : 'text-emerald-600'}`}>
                       {outOfStock ? 'OUT OF STOCK' : `${left} LEFT`}
                     </div>
                   )}
@@ -4139,7 +4139,7 @@ export function TablesPOS() {
                 <div className="flex items-center gap-2">
                   <span className={`text-sm font-extrabold ${noPrice ? 'text-gray-400' : 'text-amber-600'}`}>{fmtPrice(item.price, currency)}</span>
                   {inOrder && (
-                    <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[10px] font-bold text-white">
+                    <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[11px] font-bold text-white">
                       {inOrder.quantity}
                     </span>
                   )}
@@ -4639,7 +4639,7 @@ export function TablesPOS() {
                     <div key={s.id} className="py-3">
                       <div className="flex items-center justify-between">
                         <span className="text-sm font-bold text-gray-800">{s.shift_name || 'Shift'}</span>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${s.status === 'open' ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>{s.status || 'closed'}</span>
+                        <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${s.status === 'open' ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>{s.status || 'closed'}</span>
                       </div>
                       <div className="text-xs text-gray-500 mt-1">
                         Opened {s.opening_time ? String(s.opening_time).slice(0, 16) : '—'}{s.opened_by_name ? ` by ${s.opened_by_name}` : ''}

@@ -77,7 +77,7 @@ export function CustomerModal({
                 >
                   <span className="font-semibold text-gray-900">{c.name}</span>
                   {c.phone && <span className="ml-2 text-xs text-gray-500">{c.phone}</span>}
-                  {c.group_name && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-100 font-medium">{c.group_name}</span>}
+                  {c.group_name && <span className="ml-2 text-[11px] px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-100 font-medium">{c.group_name}</span>}
                 </button>
               ))}
             </div>
@@ -176,7 +176,7 @@ export function CustomerModal({
                     <span className="font-semibold text-gray-800">{b.bill_number || `#${b.id || b.bill_id}`}</span>
                     <span className="text-gray-400">{b.paid_at ? String(b.paid_at).slice(0, 10) : (b.created_at ? String(b.created_at).slice(0, 10) : '')}</span>
                     <span className="font-bold text-gray-900">{fmtPrice(b.grand_total ?? b.outstanding ?? 0, currency)}</span>
-                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${b.khata_status === 'pending' ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                    <span className={`px-1.5 py-0.5 rounded text-[11px] font-bold ${b.khata_status === 'pending' ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}`}>
                       {b.khata_status === 'pending' ? 'KHATA' : (b.payment_method || 'paid').toUpperCase()}
                     </span>
                   </div>

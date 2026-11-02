@@ -765,6 +765,277 @@ class BillingTransactionService extends BaseService {
       };
     });
   }
+
+  // Post-bill item resync — order_items is the live draft and post-bill cart
+  // edits (replaceItems/updateItem/removeItem/addItems) rebuild it. Without
+  // this, bills.subtotal/grand_total and bill_items stay frozen at bill time
+  // while the item list moves: the pay modal shows cart-total vs bill-remaining
+  // mismatch, VAT/excise attribute phantom sale lines, and a removed item's
+  // claimed stock never returns. Called INSIDE the caller's transaction
+  // (orders.js wraps the item mutation); everything here joins that tx.
+  //
+  // Contract: the LIVE (non-voided) bill always mirrors order_items —
+  // money, snapshots, and stock consumption all follow the current items.
+  // No-op when the order has no live bill. Returns { billId, grandTotal }
+  // or null.
+  resyncBillFromOrderItems(orderId) {
+    if (!orderId) return null;
+    const bill = this._one(
+      'SELECT * FROM bills WHERE order_id = ? AND COALESCE(is_voided,0) = 0 ORDER BY id DESC LIMIT 1',
+      [orderId]
+    );
+    if (!bill) return null;
+
+    const miHasLiquor = this._hasColumn('menu_items', 'is_liquor');
+    const invHasLiquor = this._hasColumn('inventory_items', 'is_liquor');
+
+    // Current items enriched for tax + stock resolution — the DB is the
+    // source of truth here (same fields generateBill derives from the
+    // renderer payload: category/is_liquor for tax, inv link + peg for stock).
+    const items = this._all(
+      `SELECT oi.id AS order_item_id, oi.menu_item_id, oi.item_name AS name,
+              oi.quantity, oi.unit_price,
+              mi.category_id, mi.inventory_item_id AS mi_inv_id, mi.peg_size_ml,
+              ${miHasLiquor ? 'mi.is_liquor' : 'NULL'} AS mi_liquor,
+              ${invHasLiquor ? 'inv.is_liquor' : 'NULL'} AS inv_liquor,
+              inv.bottle_size_ml AS inv_bottle_size
+       FROM order_items oi
+       LEFT JOIN menu_items mi ON mi.id = oi.menu_item_id
+       LEFT JOIN inventory_items inv ON inv.id = mi.inventory_item_id
+       WHERE oi.order_id = ?
+       ORDER BY oi.id`,
+      [orderId]
+    );
+    for (const it of items) {
+      it.is_liquor = !!(Number(it.mi_liquor) === 1 || Number(it.inv_liquor) === 1);
+      it.category_id = it.category_id || null;
+    }
+
+    // ---- Match existing snapshots to live lines -------------------------
+    // order_item_id is unstable (replaceItems re-inserts the whole list) so
+    // match by content first, id last. A matched line keeps its consumption
+    // when qty is unchanged — a price-only edit never touches stock.
+    const pool = this._all('SELECT * FROM bill_items WHERE bill_id = ? ORDER BY id', [bill.id]);
+    const take = (pred) => {
+      const i = pool.findIndex(pred);
+      return i >= 0 ? pool.splice(i, 1)[0] : null;
+    };
+    const removed = []; // snapshots leaving the bill → stock teardown
+    const added = [];   // order lines needing a snapshot + consumption
+    const keptPairs = [];
+
+    for (const item of items) {
+      const sameLine = (b) => Number(b.menu_item_id) === Number(item.menu_item_id)
+        && Number(b.quantity) === Number(item.quantity)
+        && Number(b.unit_price) === Number(item.unit_price);
+      let bi = take(b => b.order_item_id === item.order_item_id && sameLine(b));
+      if (!bi) bi = take(sameLine);
+      if (!bi) bi = take(b => b.order_item_id === item.order_item_id);
+      if (!bi && item.menu_item_id != null) {
+        bi = take(b => b.menu_item_id != null && Number(b.menu_item_id) === Number(item.menu_item_id));
+      }
+      if (!bi) { added.push(item); continue; }
+      if (Number(bi.quantity) !== Number(item.quantity)) {
+        // Qty changed — stock was claimed at the OLD qty, so this line is
+        // torn down and rebuilt at the new qty (stock stays exact).
+        removed.push(bi);
+        added.push(item);
+        continue;
+      }
+      keptPairs.push({ bi, item });
+    }
+    removed.push(...pool); // unmatched snapshots leave the bill
+
+    // Price/identity-only updates — repoint order_item_id (replaceItems
+    // rebuild created fresh ids) and restamp money/name. Stock untouched:
+    // qty is identical so consumption is still correct.
+    for (const { bi, item } of keptPairs) {
+      this._exec(
+        `UPDATE bill_items
+         SET order_item_id = ?, unit_price = ?, line_total = ?, item_name_snapshot = ?
+         WHERE id = ?`,
+        [item.order_item_id, item.unit_price, item.quantity * item.unit_price, item.name, bi.id]
+      );
+      // Carry the consumption audit stamp onto the new order_items row.
+      try {
+        this._exec(
+          'UPDATE order_items SET consumed_quantity = ?, consumed_at = ?, consumption_movement_id = ? WHERE id = ?',
+          [bi.consumed_quantity, bi.consumed_at, bi.consumption_movement_id, item.order_item_id]
+        );
+      } catch (_) { /* consumed_* cols absent on older schemas */ }
+    }
+
+    // ---- Teardown: lines leaving the bill return their stock ------------
+    // Every movement the line owns is reversed: claimed order pours, direct
+    // bill consumption, recipe ingredient outs. bill_item_id is detached so
+    // the delete leaves no dangling link; the reversal rows keep
+    // reference_type='bill' so excise still attributes the pair to the bill.
+    for (const bi of removed) {
+      const moves = this._all(
+        `SELECT id FROM stock_movements
+         WHERE is_reversal = 0
+           AND (bill_item_id = ? OR (reference_type = 'bill' AND reference_id = ? AND order_item_id = ?))`,
+        [bi.id, bi.bill_id, bi.order_item_id]
+      );
+      const seen = new Set();
+      for (const m of moves) {
+        if (seen.has(m.id)) continue;
+        seen.add(m.id);
+        try {
+          this.reversalService.reverseMovement(m.id, { referenceType: 'bill', referenceId: bi.bill_id });
+        } catch (_) { /* already reversed / non-reversible — detach anyway */ }
+        this._exec('UPDATE stock_movements SET bill_item_id = NULL WHERE id = ?', [m.id]);
+      }
+      // Legacy rows may not stamp bill_item_id on the stamped movement itself.
+      if (bi.consumption_movement_id && !seen.has(bi.consumption_movement_id)) {
+        try {
+          this.reversalService.reverseMovement(bi.consumption_movement_id, { referenceType: 'bill', referenceId: bi.bill_id });
+        } catch (_) { /* already reversed */ }
+        this._exec('UPDATE stock_movements SET bill_item_id = NULL WHERE id = ?', [bi.consumption_movement_id]);
+      }
+      this._exec('DELETE FROM bill_items WHERE id = ?', [bi.id]);
+    }
+
+    // ---- Rebuild: new/changed lines snapshot + consume ------------------
+    // Same sequence as generateBill: resolve the SKU, snapshot, then claim
+    // order pours first and consume only the shortfall. Stock failures are
+    // non-blocking (a sale never dies on a stock number).
+    for (const item of added) {
+      if (!Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0) continue;
+      let resolvedInvId = null;
+      let inv = null;
+      try {
+        inv = item.mi_inv_id ? this._getInventoryItem(item.mi_inv_id) : null;
+        resolvedInvId = this._resolvePegSource(inv, item.quantity, item.peg_size_ml, item.inv_bottle_size);
+      } catch (_) { /* unlinked/broken inventory ref — snapshot still records the line */ }
+      const billItemId = this.snapshotService.createSnapshot({
+        billId: bill.id,
+        orderItemId: item.order_item_id,
+        menuItemId: item.menu_item_id,
+        inventoryItemId: resolvedInvId,
+        itemNameSnapshot: item.name,
+        quantity: item.quantity,
+        unitPrice: item.unit_price,
+        discount: 0,
+        tax: 0,
+        lineTotal: item.quantity * item.unit_price,
+        pegSizeMl: item.peg_size_ml,
+        bottleSizeMl: item.inv_bottle_size || null
+      });
+      try {
+        if (resolvedInvId || this.consumptionService.hasRecipeForMenuItem(item.menu_item_id)) {
+          const claim = resolvedInvId
+            ? this.consumptionService.claimOrderPoursForBillItem(billItemId, orderId)
+            : { claimed: 0 };
+          if (!claim.claimed) this.consumptionService.consumeForBillItem(billItemId);
+        }
+      } catch (e) {
+        console.warn(`Bill resync consumption failed for bill item ${billItemId}: ${e.message}`);
+      }
+    }
+
+    // ---- Totals ----------------------------------------------------------
+    // Same math as generateBill (TaxService.compute), but the bill keeps the
+    // rates/discount it was issued with — a settings change later must never
+    // retro-reprice an existing bill.
+    const lineSum = (list) => list.reduce((s, i) => s + (Number(i.unit_price) || 0) * (Number(i.quantity) || 0), 0);
+    const subtotal = lineSum(items);
+    const foodSubtotal = lineSum(items.filter(i => !i.is_liquor));
+    const liquorSubtotal = lineSum(items.filter(i => i.is_liquor));
+
+    // Discount re-derived from the bill's own type/value: percent follows
+    // the new subtotal, fixed clamps into [0, subtotal].
+    const dtype = String(bill.discount_type || 'none');
+    const rawDisc = dtype === 'percent'
+      ? subtotal * (Number(bill.discount_value) || 0) / 100
+      : dtype === 'fixed'
+        ? Number(bill.discount_value) || 0
+        : Number(bill.discount_amount) || 0;
+    const discountAmount = Math.min(Math.max(rawDisc, 0), subtotal);
+
+    const foodPct = bill.food_gst_percent != null
+      ? Number(bill.food_gst_percent)
+      : (bill.gst_percent != null ? Number(bill.gst_percent) : this._setting('food_gst_percent', 5));
+    const liquorPct = bill.liquor_excise_percent != null
+      ? Number(bill.liquor_excise_percent)
+      : this._setting('liquor_gst_percent', 28);
+    const tax = this.taxService.compute(
+      items.map(i => ({
+        quantity: i.quantity,
+        unit_price: i.unit_price,
+        category_id: i.category_id,
+        is_liquor: i.is_liquor,
+      })),
+      { discountAmount, foodPct, liquorPct }
+    );
+    const grandTotal = (subtotal - discountAmount) + tax.total;
+
+    this._exec(
+      `UPDATE bills
+       SET subtotal = ?, food_subtotal = ?, liquor_subtotal = ?,
+           gst_amount = ?, food_gst_amount = ?, liquor_excise_amount = ?,
+           discount_amount = ?, grand_total = ?
+       WHERE id = ?`,
+      [subtotal, foodSubtotal, liquorSubtotal,
+       tax.food, tax.food, tax.liquor,
+       discountAmount, grandTotal, bill.id]
+    );
+    try {
+      if (this._hasColumn('bills', 'tax_profile_id')) {
+        this._exec('UPDATE bills SET tax_profile_id = ? WHERE id = ?', [tax.profileId ?? null, bill.id]);
+      }
+    } catch (_) { /* column absent */ }
+
+    // Leftover unclaimed pours (post-bill sends, or pours freed by a qty
+    // shrink) are released against the CURRENT items — claimed pours are
+    // invisible to reconcile by construction.
+    try {
+      const { reconcileOrderPours } = require('../../electron/utils/pourConsume');
+      reconcileOrderPours(this.db, orderId);
+    } catch (_) { /* util absent in stripped harnesses */ }
+
+    // ---- Settle edge -----------------------------------------------------
+    // A shrink can push recorded payments past the new total. Derived state
+    // already reads 'paid', but order/table stay 'billed'/'billing' and the
+    // pay button is gone — the table would strand. Close the loop the same
+    // way completePayment does (no new payment row — money already moved).
+    const order = this.orderService.getOrder(orderId);
+    const paidTotal = this.paymentService._totalCompleted(bill.id);
+    if (order && order.status === 'billed' && paidTotal >= grandTotal - 0.001) {
+      if (!bill.paid_at) {
+        this._exec("UPDATE bills SET paid_at = datetime('now','localtime') WHERE id = ?", [bill.id]);
+      }
+      if (this.orderService.isValidTransition(order.status, 'paid')) {
+        this.orderService.transition(order.id, 'paid');
+      } else {
+        this._exec(
+          "UPDATE orders SET status='paid', updated_at=datetime('now','localtime') WHERE id=?",
+          [order.id]
+        );
+      }
+      if (order.table_id) {
+        const next = this._one(
+          `SELECT status FROM orders
+           WHERE table_id = ? AND id != ? AND status IN ('open','held','billed')
+           ORDER BY created_at DESC LIMIT 1`,
+          [order.table_id, order.id]
+        );
+        const tableStatus = !next?.status
+          ? 'available'
+          : next.status === 'billed' ? 'billing' : 'occupied';
+        this._exec('UPDATE tables SET status = ? WHERE id = ?', [tableStatus, order.table_id]);
+        this._syncMergedMembers(order.table_id, tableStatus);
+      }
+    }
+
+    return {
+      billId: bill.id,
+      grandTotal,
+      itemCount: items.length,
+      removed: removed.length,
+      added: added.length
+    };
+  }
 }
 
 module.exports = { BillingTransactionService };

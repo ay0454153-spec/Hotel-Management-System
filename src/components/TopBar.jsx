@@ -426,7 +426,7 @@ export function TopBar({ title, subtitle, actions }) {
                       setStatsLoading(false)
                     }).catch(() => setStatsLoading(false))
                   }}
-                  className="px-2 py-0.5 rounded-lg border border-gray-200 bg-gray-50 text-[10px] font-semibold text-gray-500 hover:bg-gray-100 transition-colors"
+                  className="px-2 py-0.5 rounded-lg border border-gray-200 bg-gray-50 text-[11px] font-semibold text-gray-500 hover:bg-gray-100 transition-colors"
                 >↻ Refresh</button>
               </div>
               {statsLoading ? (
@@ -435,21 +435,21 @@ export function TopBar({ title, subtitle, actions }) {
                 <div className="flex flex-col gap-2">
                   <div className="bg-green-50 border border-green-200 rounded-xl p-3 flex justify-between items-center">
                     <div>
-                      <div className="text-[10px] text-gray-500 font-semibold">Total Sales</div>
+                      <div className="text-[11px] text-gray-500 font-semibold">Total Sales</div>
                       <div className="text-xl font-bold text-green-700 font-mono tabular-nums">₹{Number(quickStats.todayStats?.total_amount || 0).toLocaleString('en-IN')}</div>
                     </div>
                     <div className="text-right">
-                      <div className="text-[10px] text-gray-500 font-semibold">Bills</div>
+                      <div className="text-[11px] text-gray-500 font-semibold">Bills</div>
                       <div className="text-xl font-bold text-green-700 tabular-nums">{quickStats.todayStats?.bill_count || 0}</div>
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
                     <div className="bg-blue-50 border border-blue-200 rounded-lg p-2.5">
-                      <div className="text-[10px] text-gray-500 font-semibold mb-0.5">Cash Received</div>
+                      <div className="text-[11px] text-gray-500 font-semibold mb-0.5">Cash Received</div>
                       <div className="text-sm font-bold text-blue-700 font-mono tabular-nums">₹{Number(quickStats.todayStats?.cash_amount || 0).toLocaleString('en-IN')}</div>
                     </div>
                     <div className="bg-yellow-100 border border-yellow-300 rounded-lg p-2.5">
-                      <div className="text-[10px] text-gray-500 font-semibold mb-0.5">Khata Pending</div>
+                      <div className="text-[11px] text-gray-500 font-semibold mb-0.5">Khata Pending</div>
                       <div className="text-sm font-bold text-yellow-600 font-mono tabular-nums">₹{Number(quickStats.todayStats?.khata_amount || 0).toLocaleString('en-IN')}</div>
                     </div>
                   </div>
@@ -460,7 +460,7 @@ export function TopBar({ title, subtitle, actions }) {
                       { label: 'Bar Pending', value: quickStats.dashData?.pendingBar || 0, cls: 'bg-violet-100 border-violet-300 text-violet-600' },
                     ].map(stat => (
                       <div key={stat.label} className={`border rounded-lg p-2 text-center ${stat.cls}`}>
-                        <div className="text-[10px] text-gray-500 font-semibold mb-0.5">{stat.label}</div>
+                        <div className="text-[11px] text-gray-500 font-semibold mb-0.5">{stat.label}</div>
                         <div className="text-lg font-bold tabular-nums">{stat.value}</div>
                       </div>
                     ))}
@@ -471,7 +471,7 @@ export function TopBar({ title, subtitle, actions }) {
                       <span className="text-[13px] font-bold text-orange-700 font-mono tabular-nums">₹{Number(quickStats.dashData.khataPending).toLocaleString('en-IN')}</span>
                     </div>
                   )}
-                  <div className="text-[10px] text-gray-400 text-center mt-0.5">Live data — click refresh to update</div>
+                  <div className="text-[11px] text-gray-400 text-center mt-0.5">Live data — click refresh to update</div>
                 </div>
               ) : (
                 <div className="text-center py-5 text-gray-400 text-xs">Click refresh to load stats</div>

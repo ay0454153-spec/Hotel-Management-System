@@ -82,7 +82,7 @@ export function KhataGroupManager({ isOpen, onClose, groups, groupStats, onCreat
                       <td className="px-3 py-2.5 text-center text-gray-600">{g.customer_count ?? 0}</td>
                       <td className="px-3 py-2.5 text-right font-bold text-amber-600">{fmt(stat.outstanding)}</td>
                       <td className="px-3 py-2.5 text-center">
-                        <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${active ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>
+                        <span className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${active ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>
                           {active ? 'Active' : 'Inactive'}
                         </span>
                       </td>

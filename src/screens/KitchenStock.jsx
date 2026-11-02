@@ -387,7 +387,7 @@ export function KitchenStock() {
                       {fmtQty(item.current_stock, item.unit)}
                     </span>
                     {item.purchase_unit && item.conversion_qty > 0 && (
-                      <div className="text-[10px] font-bold text-gray-400 mt-0.5">1 {item.purchase_unit} = {item.conversion_qty} {item.unit}</div>
+                      <div className="text-[11px] font-bold text-gray-400 mt-0.5">1 {item.purchase_unit} = {item.conversion_qty} {item.unit}</div>
                     )}
                     </div>
                   </td>
@@ -437,7 +437,7 @@ export function KitchenStock() {
               <input type="number" min="0" step="0.01" placeholder="qty" value={form.conversion_qty} onChange={e => setForm(f=>({...f,conversion_qty:e.target.value}))} className="w-20 bg-white border border-gray-200 rounded-md px-2 py-1 text-sm outline-none" />
               <span className="text-xs font-semibold text-gray-500 whitespace-nowrap">{form.unit}</span>
             </div>
-            <p className="text-[10px] text-gray-400 mt-1">Recipes and purchases can then use the pack name — stock still counts in {form.unit}.</p>
+            <p className="text-[11px] text-gray-400 mt-1">Recipes and purchases can then use the pack name — stock still counts in {form.unit}.</p>
           </div>
           <Input label="Opening Stock" type="number" min="0" placeholder="0" value={form.current_stock} onChange={e => setForm(f=>({...f,current_stock:e.target.value}))} />
           <Input label="Min Stock Level" type="number" min="0" placeholder="0" value={form.min_stock_level} onChange={e => setForm(f=>({...f,min_stock_level:e.target.value}))} />

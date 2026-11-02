@@ -65,7 +65,7 @@ function TicketCard({ ticket, kind, onAdvance, onReprint }) {
             {ticket.floor_name && <span>· {ticket.floor_name}</span>}
           </div>
         </div>
-        <span className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${STATUS_STYLE[ticket.status] || STATUS_STYLE.new}`}>
+        <span className={`text-[11px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${STATUS_STYLE[ticket.status] || STATUS_STYLE.new}`}>
           {ticket.status}
         </span>
       </div>
@@ -80,10 +80,10 @@ function TicketCard({ ticket, kind, onAdvance, onReprint }) {
                   ? <UtensilsCrossed className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
                   : <Wine className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />}
                 <span className="truncate">{item.item_name}</span>
-                {item.peg_size && <span className="ml-1 text-[10px] text-gray-500 bg-gray-100 rounded px-1 flex-shrink-0">{item.peg_size}</span>}
+                {item.peg_size && <span className="ml-1 text-[11px] text-gray-500 bg-gray-100 rounded px-1 flex-shrink-0">{item.peg_size}</span>}
                 {overridden && (
                   <span
-                    className="ml-1 flex-shrink-0 text-[10px] font-extrabold text-rose-700 bg-rose-100 border border-rose-200 rounded px-1"
+                    className="ml-1 flex-shrink-0 text-[11px] font-extrabold text-rose-700 bg-rose-100 border border-rose-200 rounded px-1"
                     title={`Rate overridden: ${fmtPrice(item.original_price)} → ${fmtPrice(item.unit_price)} each`}
                   >
                     {fmtPrice(item.original_price)}→{fmtPrice(item.unit_price)}
@@ -497,7 +497,7 @@ export function ServiceBoard() {
             <Icon className="w-3.5 h-3.5" />
             {label}
             {count !== null && count > 0 && (
-              <span className="ml-1 min-w-[18px] h-[18px] px-1 bg-red-500 rounded-full flex items-center justify-center text-[10px] font-bold text-white">
+              <span className="ml-1 min-w-[18px] h-[18px] px-1 bg-red-500 rounded-full flex items-center justify-center text-[11px] font-bold text-white">
                 {count}
               </span>
             )}
@@ -686,15 +686,15 @@ export function ServiceBoard() {
                             <td className="px-4 py-2.5 text-[13px] font-extrabold text-gray-900">
                               {bill.bill_number}
                               {bill.isTicket && (
-                                <span className={`ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-extrabold align-middle ${bill.ticket_kind === 'kot' ? 'bg-orange-100 text-orange-700' : 'bg-purple-100 text-purple-700'}`}>
+                                <span className={`ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-extrabold align-middle ${bill.ticket_kind === 'kot' ? 'bg-orange-100 text-orange-700' : 'bg-purple-100 text-purple-700'}`}>
                                   {bill.ticket_kind === 'kot' ? 'KOT' : 'BOT'}
                                 </span>
                               )}
                               {bill.isTicket && bill.linked_bill_number && (
-                                <span className="block text-[9px] font-bold text-gray-400">billed → {bill.linked_bill_number}</span>
+                                <span className="block text-[10px] font-bold text-gray-400">billed → {bill.linked_bill_number}</span>
                               )}
                               {!bill.isTicket && bill.linkedTickets?.length > 0 && (
-                                <span className="block text-[9px] font-bold">
+                                <span className="block text-[10px] font-bold">
                                   {bill.linkedTickets.map((lt, i) => (
                                     <span key={i}>
                                       {i > 0 && <span className="text-gray-300"> · </span>}
@@ -704,13 +704,13 @@ export function ServiceBoard() {
                                 </span>
                               )}
                               {Number(bill.is_voided) ? (
-                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-gray-200 text-gray-500 text-[9px] font-extrabold align-middle" title="Bill voided">VOID</span>
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-gray-200 text-gray-500 text-[10px] font-extrabold align-middle" title="Bill voided">VOID</span>
                               ) : null}
                               {isOwner && rcCount > 0 && (
-                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[9px] font-extrabold align-middle" title={`${rcCount} hand-priced line${rcCount !== 1 ? 's' : ''}`}>RC×{rcCount}</span>
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-extrabold align-middle" title={`${rcCount} hand-priced line${rcCount !== 1 ? 's' : ''}`}>RC×{rcCount}</span>
                               )}
                               {isOwner && disc > 0 && (
-                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-extrabold align-middle" title={`Discount −${fmtPrice(disc)}${bill.discount_type && bill.discount_type !== 'none' ? ` (${bill.discount_type})` : ''}`}>D</span>
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px] font-extrabold align-middle" title={`Discount −${fmtPrice(disc)}${bill.discount_type && bill.discount_type !== 'none' ? ` (${bill.discount_type})` : ''}`}>D</span>
                               )}
                             </td>
                             <td className="px-4 py-2.5 text-xs text-gray-600 whitespace-nowrap">
@@ -723,8 +723,8 @@ export function ServiceBoard() {
                               {bill.khata_customer_name ? (
                                 <span className="inline-flex items-center gap-1.5 font-semibold text-orange-700">
                                   <User className="w-3 h-3" />{bill.khata_customer_name}
-                                  {bill.khata_status === 'pending' && <span className="bg-red-100 text-red-600 text-[9px] font-extrabold px-1.5 py-0.5 rounded">UNPAID</span>}
-                                  {bill.khata_status === 'collected' && <span className="bg-emerald-100 text-emerald-700 text-[9px] font-extrabold px-1.5 py-0.5 rounded">COLLECTED</span>}
+                                  {bill.khata_status === 'pending' && <span className="bg-red-100 text-red-600 text-[10px] font-extrabold px-1.5 py-0.5 rounded">UNPAID</span>}
+                                  {bill.khata_status === 'collected' && <span className="bg-emerald-100 text-emerald-700 text-[10px] font-extrabold px-1.5 py-0.5 rounded">COLLECTED</span>}
                                 </span>
                               ) : <span className="text-gray-300">—</span>}
                             </td>
@@ -736,7 +736,7 @@ export function ServiceBoard() {
                             </td>
                             <td className="px-4 py-2.5">
                               {bill.isTicket ? (
-                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase border ${STATUS_STYLE[bill.status] || STATUS_STYLE.delivered}`}>{bill.status}</span>
+                                <span className={`px-1.5 py-0.5 rounded text-[11px] font-extrabold uppercase border ${STATUS_STYLE[bill.status] || STATUS_STYLE.delivered}`}>{bill.status}</span>
                               ) : (
                                 <PaymentBadge method={bill.payment_method} khataStatus={bill.khata_status} customerName={bill.khata_customer_name} />
                               )}
@@ -807,7 +807,7 @@ export function ServiceBoard() {
                       <span className="text-gray-700">
                         {ovr && <span className="text-rose-500 font-extrabold" title={`Rate changed — was ${fmtPrice(item.original_price)}, charged ${fmtPrice(item.unit_price)}`}>* </span>}
                         {item.item_name} <span className="text-gray-400">×{item.quantity}</span>
-                        {ovr && <span className="ml-1.5 text-[10px] font-bold text-rose-500"><s className="opacity-60">{fmtPrice(item.original_price)}</s>→{fmtPrice(item.unit_price)}</span>}
+                        {ovr && <span className="ml-1.5 text-[11px] font-bold text-rose-500"><s className="opacity-60">{fmtPrice(item.original_price)}</s>→{fmtPrice(item.unit_price)}</span>}
                       </span>
                       <span className="font-semibold text-gray-800">{fmtPrice(item.line_total ?? (item.quantity * item.unit_price))}</span>
                     </div>
@@ -818,7 +818,7 @@ export function ServiceBoard() {
               {/* Totals — tickets have no bill money yet: status + link + est. */}
               {viewBill.isTicket ? (
                 <div className="border-t border-gray-200 pt-2 space-y-1">
-                  <div className="flex justify-between text-xs text-gray-600"><span>Status</span><span className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase border ${STATUS_STYLE[viewBill.status] || STATUS_STYLE.delivered}`}>{viewBill.status}</span></div>
+                  <div className="flex justify-between text-xs text-gray-600"><span>Status</span><span className={`px-1.5 py-0.5 rounded text-[11px] font-extrabold uppercase border ${STATUS_STYLE[viewBill.status] || STATUS_STYLE.delivered}`}>{viewBill.status}</span></div>
                   <div className="flex justify-between text-xs text-gray-600"><span>Bill</span><span>{viewBill.linked_bill_number || '— not billed yet'}</span></div>
                   <div className="flex justify-between text-xs font-semibold text-gray-800 pt-1 border-t border-gray-100"><span>Est. total</span><span>{fmtPrice((viewBill.items || []).reduce((s, i) => s + (i.quantity || 0) * (i.unit_price || 0), 0))}</span></div>
                 </div>

@@ -111,7 +111,7 @@ export function StockCellEdit({
         <div className="flex items-start justify-between gap-2 mb-2">
           <div className="min-w-0">
             <div className="text-[13px] font-extrabold text-gray-900 truncate">{title}</div>
-            <div className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">
+            <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wide">
               {fieldLabel} · now {currentText}
             </div>
           </div>
@@ -144,7 +144,7 @@ export function StockCellEdit({
 
         {showTpNo && (
           <div className="mt-2.5">
-            <label className="block text-[10px] font-extrabold text-gray-500 uppercase tracking-wide mb-1">
+            <label className="block text-[11px] font-extrabold text-gray-500 uppercase tracking-wide mb-1">
               TP no <span className="font-normal normal-case text-gray-400">(optional — recorded in purchase history)</span>
             </label>
             <Input
@@ -158,7 +158,7 @@ export function StockCellEdit({
         {poolEnabled && (
           <div className="mt-2.5">
             <div className="flex items-center gap-2">
-              <span className="text-[10px] font-extrabold text-gray-500 uppercase tracking-wide">Count as</span>
+              <span className="text-[11px] font-extrabold text-gray-500 uppercase tracking-wide">Count as</span>
               <div className="flex flex-1 rounded-lg border border-gray-300 overflow-hidden text-[11px] font-extrabold">
                 <button
                   type="button"

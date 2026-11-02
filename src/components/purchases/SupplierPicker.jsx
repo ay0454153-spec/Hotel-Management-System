@@ -84,7 +84,7 @@ export const SupplierPicker = forwardRef(function SupplierPicker(
                     className="text-gray-400 hover:text-amber-600 transition-colors"><Pencil className="w-3 h-3" /></button>
                 )}
                 <button type="button" onClick={clear} title="Change supplier"
-                  className="text-[10px] font-bold text-gray-400 hover:text-red-500">✕</button>
+                  className="text-[11px] font-bold text-gray-400 hover:text-red-500">✕</button>
               </span>}
         </div>
       </div>
@@ -119,7 +119,7 @@ export const SupplierPicker = forwardRef(function SupplierPicker(
               onClick={() => pick(s)}
               className={`w-full text-left px-3 py-1.5 flex items-center justify-between gap-2 ${i === hi ? 'bg-amber-50' : ''}`}>
               <span className="text-xs font-medium text-gray-900 truncate">{s.name}</span>
-              <span className="text-[10px] text-gray-400 whitespace-nowrap font-mono">
+              <span className="text-[11px] text-gray-400 whitespace-nowrap font-mono">
                 {s.scm_party_code || ''}{s.district ? ` · ${s.district}` : ''}
               </span>
             </button>

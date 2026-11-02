@@ -188,11 +188,11 @@ export function ContextSwitcher({
         {/* Drawer header */}
         <div className="sticky top-0 bg-white flex items-center justify-between px-3 py-2 border-b border-gray-200">
           <div className="flex items-center gap-2">
-            <div className="text-[10px] font-black uppercase tracking-wider text-gray-500">
+            <div className="text-[11px] font-black uppercase tracking-wider text-gray-500">
               Tables
             </div>
             {open && (
-              <div className="text-[9px] font-bold text-gray-400">
+              <div className="text-[10px] font-bold text-gray-400">
                 type number · Enter switch · arrows move · Esc
               </div>
             )}
@@ -210,7 +210,7 @@ export function ContextSwitcher({
           {/* Tables — grouped by floor, small tiles with status color */}
           {floors.map(([floor, list]) => (
             <div key={floor}>
-              <div className="text-[9px] font-black uppercase tracking-wider text-gray-400 mb-1">{floor}</div>
+              <div className="text-[10px] font-black uppercase tracking-wider text-gray-400 mb-1">{floor}</div>
               <div className="flex flex-wrap gap-1">
                 {list.map((t) => {
                   const idx = flatTables.indexOf(t)
@@ -224,7 +224,7 @@ export function ContextSwitcher({
                     >
                       <span className="text-[12px] font-extrabold leading-none" style={{ color: textColor(t) }}>{t.table_number}</span>
                       {mergedCount[t.id] > 0 && (
-                        <span className="absolute -top-1 -right-1 text-[8px] font-black bg-indigo-600 text-white rounded-full min-w-[14px] h-[14px] px-0.5 flex items-center justify-center">
+                        <span className="absolute -top-1 -right-1 text-[9px] font-black bg-indigo-600 text-white rounded-full min-w-[14px] h-[14px] px-0.5 flex items-center justify-center">
                           +{mergedCount[t.id]}
                         </span>
                       )}

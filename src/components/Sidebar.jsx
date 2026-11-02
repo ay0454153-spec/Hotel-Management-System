@@ -76,7 +76,7 @@ export function Sidebar() {
       <nav className="flex-1 overflow-y-auto px-2 py-3">
         {navItems.map(group => (
           <div key={group.group} className="mb-4">
-            <div className="px-3 pb-1 text-[10px] font-bold text-gray-400 uppercase tracking-widest">{t(group.group)}</div>
+            <div className="px-3 pb-1 text-[11px] font-bold text-gray-400 uppercase tracking-widest">{t(group.group)}</div>
             {group.items.map(item => {
               if (item.roles && !item.roles.includes(user?.role)) return null
               return (
@@ -114,7 +114,7 @@ export function Sidebar() {
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-xs font-bold text-gray-900 truncate">{user?.name}</div>
-            <div className="text-[10px] text-gray-500 capitalize">{user?.role}</div>
+            <div className="text-[11px] text-gray-500 capitalize">{user?.role}</div>
           </div>
         </div>
         <button

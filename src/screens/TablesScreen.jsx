@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { Plus, RefreshCw, Grid3X3, List, History, Search, Pencil, ArrowLeftRight, Trash2, RotateCcw, AlertTriangle, ArrowUp, ArrowDown, LayoutGrid, Merge } from 'lucide-react'
+import { Plus, RefreshCw, Grid3X3, List, History, Search, Pencil, ArrowLeftRight, Trash2, RotateCcw, AlertTriangle, LayoutGrid, Merge, GripVertical } from 'lucide-react'
+import { useDragReorder } from '../hooks/useDragReorder'
+import { GripHandle } from '../components/shared/GripHandle'
 import { TopBar } from '../components/TopBar'
 import { Modal, ConfirmDialog } from '../components/Modal'
 import { PinConfirmModal } from '../components/PinConfirmModal'
@@ -101,7 +103,7 @@ export function TablesScreen() {
   // Per-area table sequence — settings key 'table_order' = { floorName: [ids] }.
   // Tables absent from the list fall back to naturalTableSort (appended last).
   const [tableOrder, setTableOrder] = useState({})
-  const [expandedAreas, setExpandedAreas] = useState({}) // Area Manager: which area's tables are open for reordering
+  const [selAreaIdx, setSelAreaIdx] = useState(0) // Area Manager: which area's tables show in the right pane
   const [newFloorCustom, setNewFloorCustom] = useState(false) // Add-table: "+ New area…" selected
   const [editFloorCustom, setEditFloorCustom] = useState(false) // Edit-table: same
   const [showAreaManager, setShowAreaManager] = useState(false)
@@ -782,31 +784,18 @@ export function TablesScreen() {
   // --- Area manager --------------------------------------------------------
   const openAreaManager = () => {
     setAreaDraft(areaGroups.map(g => ({ name: g.name, orig: g.name, count: g.tables.length, tables: g.tables })))
-    setExpandedAreas({})
+    setSelAreaIdx(0)
     setShowAreaManager(true)
   }
 
-  const moveArea = (idx, dir) => {
-    setAreaDraft(prev => {
-      const next = [...prev]
-      const j = idx + dir
-      if (j < 0 || j >= next.length) return prev
-      ;[next[idx], next[j]] = [next[j], next[idx]]
-      return next
-    })
-  }
-
-  const moveTableInDraft = (areaIdx, tblIdx, dir) => {
-    setAreaDraft(prev => {
-      const arr = [...(prev[areaIdx].tables || [])]
-      const j = tblIdx + dir
-      if (j < 0 || j >= arr.length) return prev
-      ;[arr[tblIdx], arr[j]] = [arr[j], arr[tblIdx]]
-      const next = [...prev]
-      next[areaIdx] = { ...next[areaIdx], tables: arr }
-      return next
-    })
-  }
+  // Drag reorder — areas reorder the draft list directly; tables reorder the
+  // SELECTED area's tables array via a functional updater on the same draft.
+  const areaDrag = useDragReorder(setAreaDraft)
+  const tblDrag = useDragReorder((fn) => setAreaDraft(prev => prev.map((a, i) =>
+    i === selAreaIdx ? { ...a, tables: fn(a.tables || []) } : a
+  )))
+  // Selected area — clamped so removing/adding rows can never point past the list.
+  const selArea = areaDraft.length ? areaDraft[Math.min(selAreaIdx, areaDraft.length - 1)] : null
 
   const renameAreaDraft = (idx, val) => {
     setAreaDraft(prev => prev.map((a, i) => i === idx ? { ...a, name: val } : a))
@@ -817,8 +806,10 @@ export function TablesScreen() {
   // tables can't be removed (self-heal would re-add them anyway).
   const addAreaDraft = () =>
     setAreaDraft(prev => [...prev, { name: '', orig: null, count: 0, isNew: true }])
-  const removeAreaDraft = (idx) =>
+  const removeAreaDraft = (idx) => {
     setAreaDraft(prev => prev.filter((_, i) => i !== idx))
+    if (idx <= selAreaIdx) setSelAreaIdx(s => Math.max(0, s - 1))
+  }
 
   const handleSaveAreas = async () => {
     const names = areaDraft.map(a => a.name.trim())
@@ -1336,10 +1327,10 @@ export function TablesScreen() {
                   : 'border-dashed border-gray-300 bg-gray-50 hover:bg-blue-50 hover:border-blue-300'
                   }`}
               >
-                <span className={`absolute top-1 left-1.5 w-3.5 h-3.5 rounded border-2 flex items-center justify-center text-[9px] font-black leading-none ${checked ? 'border-emerald-700 bg-emerald-600 text-white' : billed ? 'border-white/70 text-transparent' : 'border-gray-400 text-transparent'}`}>✓</span>
+                <span className={`absolute top-1 left-1.5 w-3.5 h-3.5 rounded border-2 flex items-center justify-center text-[10px] font-black leading-none ${checked ? 'border-emerald-700 bg-emerald-600 text-white' : billed ? 'border-white/70 text-transparent' : 'border-gray-400 text-transparent'}`}>✓</span>
                 <span className={`text-sm font-extrabold ${billed ? 'text-white' : 'text-gray-900'}`}>{t.table_number}</span>
                 <span className={`text-[11px] font-bold ${billed ? 'text-white/90' : 'text-gray-400'}`}>{hasContent ? fmtPrice(t.current_bill || cartTotal || 0, currency) : '—'}</span>
-                <span className={`text-[8px] font-extrabold rounded px-1.5 py-px ${billed ? 'text-yellow-900 bg-white/85' : hasContent ? 'text-blue-700 bg-blue-100' : 'text-gray-500 bg-gray-200'}`}>{billed ? 'BILL' : cartOnly ? 'CART' : hasContent ? 'ORDER' : 'FREE'}</span>
+                <span className={`text-[9px] font-extrabold rounded px-1.5 py-px ${billed ? 'text-yellow-900 bg-white/85' : hasContent ? 'text-blue-700 bg-blue-100' : 'text-gray-500 bg-gray-200'}`}>{billed ? 'BILL' : cartOnly ? 'CART' : hasContent ? 'ORDER' : 'FREE'}</span>
               </button>
             )
           })}
@@ -1439,12 +1430,14 @@ export function TablesScreen() {
         </Button>
       </Modal>
 
-      {/* Manage Areas modal — rename floors + set display sequence */}
+      {/* Manage Areas — left: areas (drag to reorder, rename inline, remove),
+          right: the selected area's tables in drag order. Same draft the save
+          flow always wrote to — handleSaveAreas is unchanged. */}
       <Modal
         isOpen={showAreaManager}
         onClose={() => setShowAreaManager(false)}
         title="Manage Areas"
-        size="sm"
+        size="lg"
         footer={
           <>
             <Button variant="secondary" onClick={() => setShowAreaManager(false)}>Cancel</Button>
@@ -1452,72 +1445,89 @@ export function TablesScreen() {
           </>
         }
       >
-        <div className="text-xs text-gray-500 mb-3 -mt-1">Rename, reorder, or add areas — tap an area's table count to arrange its tables too. An empty area shows on the tables screen until you remove it here.</div>
-        <div className="space-y-2">
-          {areaDraft.map((a, i) => (
-            <div key={i}>
-            <div className="flex items-center gap-2">
-              <input
-                value={a.name}
-                placeholder={a.isNew ? 'New area name…' : ''}
-                onChange={e => renameAreaDraft(i, e.target.value)}
-                className={`flex-1 px-2.5 py-1.5 text-[13px] font-semibold border rounded-lg focus:outline-none focus:border-amber-400 ${a.isNew ? 'border-amber-300 bg-amber-50/40' : 'border-gray-200'}`}
-              />
-              {a.isNew || !a.tables?.length ? (
-                <span className="text-[10px] text-gray-400 font-bold w-14 text-right flex-shrink-0">{a.isNew ? 'new' : `${a.count} tables`}</span>
-              ) : (
-                <button
-                  onClick={() => setExpandedAreas(p => ({ ...p, [i]: !p[i] }))}
-                  title="Show tables to reorder"
-                  className={`text-[10px] font-bold w-14 text-right flex-shrink-0 rounded px-1 py-0.5 transition-colors ${expandedAreas[i] ? 'bg-amber-100 text-amber-700' : 'text-gray-400 hover:text-amber-600 hover:bg-amber-50'}`}
-                >{a.count} ▾</button>
+        <p className="text-xs text-gray-500 mb-3 -mt-1 flex items-center gap-1">
+          Drag <GripVertical className="w-3.5 h-3.5 inline text-gray-400" /> to reorder ·
+          pick an area to arrange its tables · an empty area stays until you remove it
+        </p>
+        <div className="grid grid-cols-[1fr_1.15fr] gap-4">
+          {/* Areas list */}
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1.5">Areas</div>
+            <div className="space-y-1.5 max-h-[52vh] overflow-y-auto pr-1">
+              {areaDraft.map((a, i) => {
+                const isSel = i === selAreaIdx
+                return (
+                  <div
+                    key={i}
+                    onDragEnter={areaDrag.enter(i)}
+                    onDragOver={e => e.preventDefault()}
+                    onDragEnd={areaDrag.end}
+                    onClick={() => setSelAreaIdx(i)}
+                    className={`flex items-center gap-1.5 rounded-lg border px-1.5 py-1 cursor-pointer transition-colors ${
+                      areaDrag.dragIdx === i ? 'opacity-40' : ''
+                    } ${isSel ? 'border-amber-400 bg-amber-50/60' : 'border-gray-200 hover:border-amber-300'}`}
+                  >
+                    <GripHandle {...areaDrag.grip(i)} />
+                    <input
+                      value={a.name}
+                      placeholder={a.isNew ? 'New area name…' : ''}
+                      onChange={e => renameAreaDraft(i, e.target.value)}
+                      onClick={e => e.stopPropagation()}
+                      className="flex-1 min-w-0 px-1.5 py-1 text-sm font-semibold text-gray-800 bg-transparent border border-transparent rounded-md outline-none focus:border-amber-400 focus:bg-white"
+                    />
+                    <span className="text-xs font-bold text-gray-400 flex-shrink-0 px-1 tabular-nums">
+                      {a.isNew ? 'new' : a.count}
+                    </span>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); removeAreaDraft(i) }}
+                      disabled={a.count > 0}
+                      title={a.count > 0 ? 'Area has tables — move them to another area first' : 'Remove this area'}
+                      className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-25 transition-colors flex-shrink-0"
+                    ><Trash2 className="w-4 h-4" /></button>
+                  </div>
+                )
+              })}
+              {areaDraft.length === 0 && (
+                <div className="text-center text-gray-400 text-sm py-4">No areas yet — add one below</div>
               )}
-              <button
-                onClick={() => removeAreaDraft(i)}
-                disabled={a.count > 0}
-                title={a.count > 0 ? 'Area has tables — move them first' : 'Remove area'}
-                className="p-1.5 rounded-lg border border-gray-200 text-gray-400 hover:border-red-300 hover:text-red-600 disabled:opacity-30 transition-colors"
-              ><Trash2 className="w-3.5 h-3.5" /></button>
-              <button
-                onClick={() => moveArea(i, -1)}
-                disabled={i === 0}
-                className="p-1.5 rounded-lg border border-gray-200 text-gray-500 hover:border-amber-300 hover:text-amber-700 disabled:opacity-30 transition-colors"
-              ><ArrowUp className="w-3.5 h-3.5" /></button>
-              <button
-                onClick={() => moveArea(i, 1)}
-                disabled={i === areaDraft.length - 1}
-                className="p-1.5 rounded-lg border border-gray-200 text-gray-500 hover:border-amber-300 hover:text-amber-700 disabled:opacity-30 transition-colors"
-              ><ArrowDown className="w-3.5 h-3.5" /></button>
             </div>
-            {expandedAreas[i] && a.tables?.length > 0 && (
-              <div className="ml-7 space-y-1">
-                {a.tables.map((tb, ti) => (
-                  <div key={tb.id} className="flex items-center gap-2">
-                    <span className="flex-1 px-2 py-1 text-[12px] font-semibold text-gray-700 bg-gray-50 border border-gray-200 rounded-md">{tb.table_number}</span>
-                    <button
-                      onClick={() => moveTableInDraft(i, ti, -1)}
-                      disabled={ti === 0}
-                      className="p-1 rounded-md border border-gray-200 text-gray-500 hover:border-amber-300 hover:text-amber-700 disabled:opacity-30 transition-colors"
-                    ><ArrowUp className="w-3 h-3" /></button>
-                    <button
-                      onClick={() => moveTableInDraft(i, ti, 1)}
-                      disabled={ti === a.tables.length - 1}
-                      className="p-1 rounded-md border border-gray-200 text-gray-500 hover:border-amber-300 hover:text-amber-700 disabled:opacity-30 transition-colors"
-                    ><ArrowDown className="w-3 h-3" /></button>
+            <button
+              type="button"
+              onClick={addAreaDraft}
+              className="w-full mt-1.5 px-3 py-2 border border-dashed border-amber-300 text-amber-700 text-xs font-bold rounded-lg hover:bg-amber-50 transition-colors flex items-center justify-center gap-1.5"
+            ><Plus className="w-4 h-4" /> Add area</button>
+          </div>
+
+          {/* Tables of the selected area — drag to set the grid's order */}
+          <div className="min-w-0 border-l border-gray-100 pl-4">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1.5 truncate">
+              Tables{selArea?.name ? ` — ${selArea.name}` : ''}
+            </div>
+            {selArea?.tables?.length ? (
+              <div className="space-y-1.5 max-h-[52vh] overflow-y-auto pr-1">
+                {selArea.tables.map((tb, ti) => (
+                  <div
+                    key={tb.id}
+                    onDragEnter={tblDrag.enter(ti)}
+                    onDragOver={e => e.preventDefault()}
+                    onDragEnd={tblDrag.end}
+                    className={`flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-1.5 py-1 ${
+                      tblDrag.dragIdx === ti ? 'opacity-40' : ''
+                    }`}
+                  >
+                    <GripHandle {...tblDrag.grip(ti)} />
+                    <span className="flex-1 px-1.5 py-1 text-sm font-semibold text-gray-700">{tb.table_number}</span>
                   </div>
                 ))}
               </div>
+            ) : (
+              <div className="text-gray-400 text-xs px-1 py-4 leading-relaxed">
+                {areaDraft.length
+                  ? 'Select an area with tables to set their order in the grid.'
+                  : 'No tables to arrange.'}
+              </div>
             )}
           </div>
-          ))}
-          {areaDraft.length === 0 && (
-            <div className="text-center text-gray-400 text-[13px] py-4">No areas yet — add one below</div>
-          )}
-          <button
-            type="button"
-            onClick={addAreaDraft}
-            className="w-full px-3 py-1.5 border border-dashed border-amber-300 text-amber-700 text-[11px] font-bold rounded-lg hover:bg-amber-50 transition-colors flex items-center justify-center gap-1"
-          ><Plus className="w-3.5 h-3.5" /> Add area</button>
         </div>
       </Modal>
 

@@ -653,7 +653,7 @@ export function MenuItems() {
                               <button
                                 onClick={() => openPegBrand(row.key)}
                                 title="Peg/ml versions — price + which bottle it pours from"
-                                className="ml-2 px-1.5 py-0.5 rounded-md bg-violet-100 text-violet-700 hover:bg-violet-200 border border-violet-200 text-[9px] normal-case transition-colors"
+                                className="ml-2 px-1.5 py-0.5 rounded-md bg-violet-100 text-violet-700 hover:bg-violet-200 border border-violet-200 text-[10px] normal-case transition-colors"
                               >peg/ml</button>
                             )}
                           </td>
@@ -673,17 +673,17 @@ export function MenuItems() {
                             onClick={item.peg_size_ml ? () => openPegBrand(pegBrandKey(item) || `item-${item.id}`) : undefined}
                           >{item.name}</span>
                           {isBarItem(item)
-                            ? <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">BAR</span>
-                            : <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">KITCHEN</span>}
+                            ? <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">BAR</span>
+                            : <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">KITCHEN</span>}
                           {isOrphan(item) && (
-                            <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-red-100 text-red-700"
+                            <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-red-100 text-red-700"
                               title="No bottle linked — selling this deducts zero stock">
                               NO LINK
                             </span>
                           )}
                         </div>
                         {item.inventory_item_id && item.bottle_name && item.bottle_name !== item.name ? (
-                          <div className="text-[9px] font-semibold text-gray-400 mt-0.5 truncate max-w-xs" title="Linked stock item (excise name) — the bottle this row actually drains">
+                          <div className="text-[10px] font-semibold text-gray-400 mt-0.5 truncate max-w-xs" title="Linked stock item (excise name) — the bottle this row actually drains">
                             Stock: <span className="text-gray-500">{item.bottle_name}</span>
                           </div>
                         ) : null}

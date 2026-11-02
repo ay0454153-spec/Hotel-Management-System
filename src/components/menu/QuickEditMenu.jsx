@@ -151,7 +151,7 @@ export function QuickEditMenu({ item, categories, inventoryItems, onClose, onSav
         <Input label="Barcode" placeholder="scan / type" value={f.barcode} onChange={e => setF(p => ({ ...p, barcode: e.target.value }))} />
 
         <div className="col-span-2">
-          <span className="block text-[10px] font-black uppercase tracking-wider text-sky-600 mb-1">Area rates — blank charges base price</span>
+          <span className="block text-[11px] font-black uppercase tracking-wider text-sky-600 mb-1">Area rates — blank charges base price</span>
           <div className="grid grid-cols-3 gap-2">
             <Input label="AC ₹" type="number" min="0" step="0.01" placeholder="—" value={f.ac_price} onChange={e => setF(p => ({ ...p, ac_price: e.target.value }))} />
             <Input label="Hut ₹" type="number" min="0" step="0.01" placeholder="—" value={f.hut_price} onChange={e => setF(p => ({ ...p, hut_price: e.target.value }))} />
@@ -184,7 +184,7 @@ export function QuickEditMenu({ item, categories, inventoryItems, onClose, onSav
                 ? <Input label="Add NTP btl" type="number" min="0" step="0.01" placeholder="0" value={f.ntpAdd} onChange={e => setF(p => ({ ...p, ntpAdd: e.target.value }))} />
                 : <span />}
             </div>
-            <p className="text-[10px] text-gray-400 font-semibold mt-1.5">Adds land in store stock as real movements — TP with a no also files a purchase record.</p>
+            <p className="text-[11px] text-gray-400 font-semibold mt-1.5">Adds land in store stock as real movements — TP with a no also files a purchase record.</p>
           </div>
         )}
         {linked && isShell && (

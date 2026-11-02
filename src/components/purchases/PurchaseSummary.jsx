@@ -9,7 +9,7 @@ import { Save, CheckCircle } from 'lucide-react'
 export function PurchaseSummary({ lines, subtotal, taxAmount, form, onChange, currency, exciseExempt, invoiceTotal = '', onInvoiceTotalChange, onSaveDraft, onPost, saving, posting }) {
   const set = (key) => (e) => onChange(key, e.target.value)
   const inputCls = 'w-full text-xs bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 focus:border-amber-500 outline-none transition-colors disabled:bg-gray-100 disabled:text-gray-400'
-  const labelCls = 'block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1'
+  const labelCls = 'block text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-1'
 
   const totalQty = lines.reduce((s, l) => s + (parseFloat(l.quantity) || 0), 0)
   const stockItems = lines.filter(l => !!l.inventory_item_id).length
@@ -31,7 +31,7 @@ export function PurchaseSummary({ lines, subtotal, taxAmount, form, onChange, cu
 
   const stat = (label, value, cls = 'text-gray-900') => (
     <div className="px-2 py-1.5">
-      <div className="text-[9px] font-bold text-gray-500 uppercase tracking-wider">{label}</div>
+      <div className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">{label}</div>
       <div className={`text-sm font-extrabold tabular-nums ${cls}`}>{value}</div>
     </div>
   )
@@ -39,10 +39,10 @@ export function PurchaseSummary({ lines, subtotal, taxAmount, form, onChange, cu
   return (
     <section className="rounded-xl border-2 border-emerald-300 bg-white shadow-sm flex flex-col min-h-0 h-full overflow-hidden">
       <div className="flex items-center gap-2 px-3 py-2 bg-emerald-600 flex-shrink-0">
-        <span className="w-5 h-5 rounded-full bg-white/20 border border-white/40 flex items-center justify-center text-[10px] font-extrabold text-white">3</span>
+        <span className="w-5 h-5 rounded-full bg-white/20 border border-white/40 flex items-center justify-center text-[11px] font-extrabold text-white">3</span>
         <span className="text-xs font-extrabold text-white uppercase tracking-wider">Summary</span>
         <span className="flex-1" />
-        <span className="text-[10px] font-semibold text-emerald-100">draft — not posted</span>
+        <span className="text-[11px] font-semibold text-emerald-100">draft — not posted</span>
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto">
@@ -105,7 +105,7 @@ export function PurchaseSummary({ lines, subtotal, taxAmount, form, onChange, cu
       {/* Balance + primary actions — pinned to the rail bottom. */}
       <div className="flex-shrink-0 border-t border-gray-200 px-3 py-2.5 bg-gray-50/60">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Balance (total − paid)</span>
+          <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider">Balance (total − paid)</span>
           <span className={`text-lg font-extrabold tabular-nums ${balance > 0 ? 'text-red-600' : 'text-emerald-700'}`}>
             {currency}{balance.toFixed(2)}
           </span>

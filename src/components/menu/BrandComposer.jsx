@@ -192,9 +192,9 @@ export function BrandComposer({ isOpen, onClose, categories = [], liquorInv = []
                   <input type="checkbox" checked={b.on} onChange={e => patchBottle(b.id, { on: e.target.checked })}
                     className="w-3.5 h-3.5 accent-amber-500" />
                   <span className="text-xs font-bold text-gray-900">{b.name}</span>
-                  <span className="text-[10px] font-bold text-gray-400">{b.sizeMl ? `${b.sizeMl}ml` : ''}</span>
+                  <span className="text-[11px] font-bold text-gray-400">{b.sizeMl ? `${b.sizeMl}ml` : ''}</span>
                   {b.sellSealed !== 'exists' && (
-                    <label className="ml-auto flex items-center gap-1.5 text-[10px] font-bold text-gray-500 cursor-pointer">
+                    <label className="ml-auto flex items-center gap-1.5 text-[11px] font-bold text-gray-500 cursor-pointer">
                       <input type="checkbox" checked={b.sellSealed === true}
                         onChange={e => patchBottle(b.id, { sellSealed: e.target.checked })}
                         className="w-3 h-3 accent-amber-500" />
@@ -207,7 +207,7 @@ export function BrandComposer({ isOpen, onClose, categories = [], liquorInv = []
                       )}
                     </label>
                   )}
-                  {b.sellSealed === 'exists' && <span className="ml-auto text-[10px] font-bold text-emerald-600">sealed ✓</span>}
+                  {b.sellSealed === 'exists' && <span className="ml-auto text-[11px] font-bold text-emerald-600">sealed ✓</span>}
                 </div>
                 {b.on && (
                   <div className="flex flex-wrap items-center gap-1.5 mt-2 ml-5">
@@ -217,7 +217,7 @@ export function BrandComposer({ isOpen, onClose, categories = [], liquorInv = []
                       return (
                         <div key={ml} className="flex items-center gap-1">
                           <button type="button" disabled={exists} onClick={() => togglePeg(b.id, ml)}
-                            className={`px-2 py-1 text-[10px] font-extrabold rounded-lg border transition-colors ${
+                            className={`px-2 py-1 text-[11px] font-extrabold rounded-lg border transition-colors ${
                               exists ? 'bg-emerald-50 text-emerald-600 border-emerald-200 cursor-default'
                               : cfg ? 'bg-amber-500 text-white border-amber-500'
                               : 'bg-white text-gray-500 border-gray-200 hover:border-amber-300'}`}>

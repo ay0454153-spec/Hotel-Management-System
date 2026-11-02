@@ -75,7 +75,7 @@ export function PurchaseItemsGrid({
 
   // --- presentational helpers ---
   const pill = (txt, cls) => (
-    <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-extrabold tracking-wide ${cls}`}>{txt}</span>
+    <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-extrabold tracking-wide ${cls}`}>{txt}</span>
   )
   const catPill = (l) => l.stock_type === 'bar'
     ? pill('LIQUOR', 'bg-amber-100 text-amber-700 border border-amber-200')
@@ -89,7 +89,7 @@ export function PurchaseItemsGrid({
       warn: 'bg-amber-50 text-amber-700 border-amber-300',
     }
     const label = { ready: '✓ READY', posted: '✓ POSTED', na: '— N/A', warn: '! ATTENTION' }[kind]
-    return <span className={`inline-block px-2 py-0.5 rounded border text-[10px] font-extrabold whitespace-nowrap ${map[kind]}`}>{label}</span>
+    return <span className={`inline-block px-2 py-0.5 rounded border text-[11px] font-extrabold whitespace-nowrap ${map[kind]}`}>{label}</span>
   }
 
   const itemIcon = (l) => {
@@ -111,31 +111,31 @@ export function PurchaseItemsGrid({
     <section className="rounded-lg border-2 border-slate-400 bg-white shadow-sm flex flex-col min-h-0 h-full">
       {/* ===== Header — title + type toggle + badges + compact actions ===== */}
       <div className="flex items-center gap-2 px-3 py-2 border-b border-gray-200 bg-slate-800 rounded-t-md">
-        <span className="w-5 h-5 rounded-full bg-white/15 border border-white/30 flex items-center justify-center text-[10px] font-extrabold text-white">2</span>
+        <span className="w-5 h-5 rounded-full bg-white/15 border border-white/30 flex items-center justify-center text-[11px] font-extrabold text-white">2</span>
         <span className="text-[12px] font-bold text-white uppercase tracking-wider">Bill Items</span>
         {onTypeChange && (
           <div className="flex rounded-md border border-white/30 bg-white/10 overflow-hidden ml-1">
             <button type="button" onClick={() => onTypeChange('bar')}
-              className={`px-2.5 py-1 text-[10px] font-extrabold tracking-wide transition-colors ${isBar ? 'bg-amber-500 text-white' : 'text-slate-300 hover:bg-white/10'}`}>
+              className={`px-2.5 py-1 text-[11px] font-extrabold tracking-wide transition-colors ${isBar ? 'bg-amber-500 text-white' : 'text-slate-300 hover:bg-white/10'}`}>
               LIQUOR
             </button>
             <button type="button" onClick={() => onTypeChange('kitchen')}
-              className={`px-2.5 py-1 text-[10px] font-extrabold tracking-wide transition-colors ${!isBar ? 'bg-sky-500 text-white' : 'text-slate-300 hover:bg-white/10'}`}>
+              className={`px-2.5 py-1 text-[11px] font-extrabold tracking-wide transition-colors ${!isBar ? 'bg-sky-500 text-white' : 'text-slate-300 hover:bg-white/10'}`}>
               KITCHEN
             </button>
           </div>
         )}
         {lines.length > 0 && (
           <>
-            <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-slate-700 text-slate-200 border border-slate-600">{lines.length} ITEM{lines.length !== 1 ? 'S' : ''}</span>
-            <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-slate-700 text-slate-200 border border-slate-600">{totalQty} QTY</span>
-            <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-amber-500/90 text-white border border-amber-400">{fmt(billTotal)}</span>
+            <span className="px-2 py-0.5 rounded text-[11px] font-extrabold bg-slate-700 text-slate-200 border border-slate-600">{lines.length} ITEM{lines.length !== 1 ? 'S' : ''}</span>
+            <span className="px-2 py-0.5 rounded text-[11px] font-extrabold bg-slate-700 text-slate-200 border border-slate-600">{totalQty} QTY</span>
+            <span className="px-2 py-0.5 rounded text-[11px] font-extrabold bg-amber-500/90 text-white border border-amber-400">{fmt(billTotal)}</span>
           </>
         )}
         {onPasteLines && (
           <button type="button" onClick={onPasteLines}
             title="Paste bill lines from Excel — Name | Qty | Rate | [Total] | [Tax%] | [TP] | [MRP]"
-            className="ml-1 flex items-center gap-1 px-2 py-1 rounded text-[10px] font-extrabold tracking-wide text-emerald-200 bg-emerald-500/20 border border-emerald-400/40 hover:bg-emerald-500/30 transition-colors">
+            className="ml-1 flex items-center gap-1 px-2 py-1 rounded text-[11px] font-extrabold tracking-wide text-emerald-200 bg-emerald-500/20 border border-emerald-400/40 hover:bg-emerald-500/30 transition-colors">
             <ClipboardPaste className="w-3 h-3" /> PASTE LINES
           </button>
         )}
@@ -144,13 +144,13 @@ export function PurchaseItemsGrid({
           <div className="flex items-center gap-1">
             <button type="button" onClick={() => selIdx >= 0 && startEdit(selIdx)} disabled={selIdx < 0}
               title={selIdx >= 0 ? 'Edit selected line' : 'Select a row to edit'}
-              className="px-2 py-1 rounded text-[10px] font-bold text-slate-200 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">Edit</button>
+              className="px-2 py-1 rounded text-[11px] font-bold text-slate-200 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">Edit</button>
             <button type="button" onClick={() => selIdx >= 0 && onRemove(selIdx)} disabled={selIdx < 0}
               title={selIdx >= 0 ? 'Delete selected line' : 'Select a row to delete'}
-              className="px-2 py-1 rounded text-[10px] font-bold text-slate-200 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">Delete</button>
+              className="px-2 py-1 rounded text-[11px] font-bold text-slate-200 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">Delete</button>
             <button type="button" onClick={onClearAll}
               title="Remove all lines"
-              className="px-2 py-1 rounded text-[10px] font-bold text-red-300 hover:bg-red-500/20 transition-colors">Clear All</button>
+              className="px-2 py-1 rounded text-[11px] font-bold text-red-300 hover:bg-red-500/20 transition-colors">Clear All</button>
           </div>
         )}
       </div>
@@ -166,7 +166,7 @@ export function PurchaseItemsGrid({
           </div>
           <div className="text-[13px] font-semibold text-gray-600">No items added yet</div>
           <div className="text-[11px] text-gray-400 mt-1 max-w-xs">
-            Search a product above, enter <span className="font-semibold text-gray-500">Qty</span> + <span className="font-semibold text-gray-500">Total Price</span>, then press <kbd className="px-1 py-px bg-gray-100 border border-gray-300 rounded text-[10px] font-mono">Enter</kbd> to add the first item.
+            Search a product above, enter <span className="font-semibold text-gray-500">Qty</span> + <span className="font-semibold text-gray-500">Total Price</span>, then press <kbd className="px-1 py-px bg-gray-100 border border-gray-300 rounded text-[11px] font-mono">Enter</kbd> to add the first item.
           </div>
         </div>
       ) : (
@@ -175,7 +175,7 @@ export function PurchaseItemsGrid({
           <div ref={tableRef} className="flex-1 min-h-0 overflow-y-auto rounded-b-md">
             <table className="w-full text-xs border-collapse">
               <thead className="sticky top-0 z-10">
-                <tr className="bg-slate-100 border-b border-gray-300 text-[10px] font-bold text-slate-600 uppercase tracking-wider">
+                <tr className="bg-slate-100 border-b border-gray-300 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
                   <th className="px-2 py-2 text-left w-8">#</th>
                   <th className="px-2 py-2 text-left">Product</th>
                   <th className="px-2 py-2 text-center w-16">Qty</th>
@@ -227,7 +227,7 @@ export function PurchaseItemsGrid({
                               <span className="font-semibold text-gray-900 text-[12.5px] leading-tight truncate">{l.item_name}</span>
                               {catPill(l)}
                             </div>
-                            <div className="text-[10px] text-gray-400 leading-tight truncate">
+                            <div className="text-[11px] text-gray-400 leading-tight truncate">
                               {l.size_label ? <span className="font-semibold text-gray-500">{l.size_label}</span> : null}
                               {l.size_label && (l.scm_item_code || meta) ? ' · ' : ''}
                               {l.scm_item_code ? <span className="font-mono">{l.scm_item_code}</span> : null}
@@ -245,7 +245,7 @@ export function PurchaseItemsGrid({
                             value={draft.quantity} onChange={e => setDraft(d => ({ ...d, quantity: e.target.value }))} />
                         ) : (
                           <span className="font-bold text-gray-900 text-[13px] tabular-nums">{l.quantity}
-                            <span className="text-[10px] font-normal text-gray-400 ml-0.5">{l.unit}</span>
+                            <span className="text-[11px] font-normal text-gray-400 ml-0.5">{l.unit}</span>
                           </span>
                         )}
                       </td>
@@ -288,7 +288,7 @@ export function PurchaseItemsGrid({
                               className={`w-full text-right rounded px-1.5 py-1 transition-colors ${
                                 hasPrice
                                   ? 'font-extrabold text-[13px] text-amber-700 hover:bg-amber-50'
-                                  : 'text-[10px] font-extrabold text-amber-500 border border-dashed border-amber-300 hover:bg-amber-50'
+                                  : 'text-[11px] font-extrabold text-amber-500 border border-dashed border-amber-300 hover:bg-amber-50'
                               }`}
                               title={hasPrice ? 'Click to change menu price — saves to the item' : 'No menu price — click to add one (creates a sellable menu item)'}>
                               {hasPrice ? fmt(l.menu_price, 0) : '+ ADD'}
@@ -318,7 +318,7 @@ export function PurchaseItemsGrid({
                         ) : tpOk ? (
                           <div className="flex flex-col items-center gap-0.5">
                             {pill('✓ TP', 'bg-emerald-50 text-emerald-700 border border-emerald-200')}
-                            <span className="font-mono text-[10px] text-gray-600">{l.tp_no || 'header'}</span>
+                            <span className="font-mono text-[11px] text-gray-600">{l.tp_no || 'header'}</span>
                           </div>
                         ) : (
                           pill('— NO TP', 'bg-gray-50 text-gray-400 border border-gray-200')

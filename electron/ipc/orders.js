@@ -248,21 +248,39 @@ function registerOrdersHandlers() {
         }
       }
       const oiFlags = hasColumn(db, 'order_items', 'price_overridden');
-      const stmt = db.prepare(
-        `INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price, notes${oiFlags ? ', original_price, price_overridden' : ''}) VALUES (?, ?, ?, ?, ?, ?${oiFlags ? ', ?, ?' : ''})`
-      );
-      for (const item of items) {
-        const binds = [orderId, item.menu_item_id, item.name, item.quantity, item.unit_price, item.notes || ''];
-        if (oiFlags) { const rf = rateFlags(db, item); binds.push(rf.original, rf.flag); }
-        stmt.run(binds);
+      // Inserts + bill resync commit together — on a billed order, a resync
+      // failure must not leave orphan items against a stale bill.
+      db.run('BEGIN');
+      db._inTx = true;
+      let resynced = null;
+      try {
+        const stmt = db.prepare(
+          `INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price, notes${oiFlags ? ', original_price, price_overridden' : ''}) VALUES (?, ?, ?, ?, ?, ?${oiFlags ? ', ?, ?' : ''})`
+        );
+        for (const item of items) {
+          const binds = [orderId, item.menu_item_id, item.name, item.quantity, item.unit_price, item.notes || ''];
+          if (oiFlags) { const rf = rateFlags(db, item); binds.push(rf.original, rf.flag); }
+          stmt.run(binds);
+        }
+        stmt.free();
+        const updateStmt = db.prepare("UPDATE orders SET updated_at=datetime('now','localtime') WHERE id=?");
+        updateStmt.run([orderId]);
+        updateStmt.free();
+        bumpOrderRevision(db, orderId);
+        // Items added to a billed order must land on the live bill too.
+        const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
+        resynced = new BillingTransactionService(db).resyncBillFromOrderItems(orderId);
+        db.run('COMMIT');
+        db._inTx = false;
+      } catch (txErr) {
+        try { db.run('ROLLBACK'); } catch (_) {}
+        db._inTx = false;
+        throw txErr;
       }
-      stmt.free();
-      const updateStmt = db.prepare("UPDATE orders SET updated_at=datetime('now','localtime') WHERE id=?");
-      updateStmt.run([orderId]);
-      updateStmt.free();
-      bumpOrderRevision(db, orderId);
+      if (resynced) flushDbNow();
       saveDb();
       emitChanged('tables-changed'); // tile current_bill/item_count moved
+      emitChanged('service-changed');
       const out = { success: true, revision: getOrderRevision(db, orderId) };
       if (addIdemSvc) {
         try { addIdemSvc.storeResult(idempotency_key, out); } catch (_) {}
@@ -288,7 +306,8 @@ function registerOrdersHandlers() {
         return { success: false, error: 'Order not found' };
       }
 
-      if (hasRevision(db)) {
+      const hasRev = hasRevision(db);
+      if (hasRev) {
         const current = getOrderRevision(db, orderId);
         if (expectedRev == null) {
           return { success: false, code: 'REVISION_REQUIRED', revision: current, error: 'Order revision is required' };
@@ -338,7 +357,7 @@ function registerOrdersHandlers() {
           SET status = CASE
                 WHEN status IN ('held','billed','cancelled','paid','completed','settled','closed') THEN status
                 ELSE 'open' END,
-              revision = revision + 1,
+              ${hasRev ? 'revision = revision + 1,' : ''}
               updated_at = datetime('now','localtime')
           WHERE id = ?
         `);
@@ -356,14 +375,22 @@ function registerOrdersHandlers() {
           tableStmt.free();
         }
 
-        // Sent-then-shrunk drafts leak poured stock — reconcile releases the
-        // newest unclaimed pours so a qty-down is never consumption-without-sale.
-        if (!['billed', 'cancelled', 'paid'].includes(order.status)) {
+        // Billed order → the live bill must mirror the edited items (totals,
+        // snapshots, stock claims). resyncBillFromOrderItems also reconciles
+        // leftover unclaimed pours; without a live bill the plain reconcile
+        // runs for sent-then-shrunk drafts (qty-down never leaks stock).
+        let billResync = null;
+        if (order.status !== 'cancelled') {
+          const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
+          billResync = new BillingTransactionService(db).resyncBillFromOrderItems(orderId);
+        }
+        if (!billResync && !['billed', 'cancelled', 'paid'].includes(order.status)) {
           reconcileOrderPours(db, orderId);
         }
 
         db.run('COMMIT');
         db._inTx = false;
+        if (billResync) flushDbNow(); // bill money/stock moved — disk now, not the debounce
       } catch (txErr) {
         try { db.run('ROLLBACK'); } catch (_) {}
         db._inTx = false;
@@ -372,6 +399,7 @@ function registerOrdersHandlers() {
 
       saveDb();
       emitChanged('tables-changed');
+      emitChanged('service-changed');
       return { success: true, revision: getOrderRevision(db, orderId) };
     } catch (e) {
       return { success: false, error: e.message };
@@ -393,26 +421,43 @@ function registerOrdersHandlers() {
       owner.bind([itemId]);
       const ownerRow = owner.step() ? owner.getAsObject() : null;
       owner.free();
-      if (hasPrice) {
-        // Price write → restamp the override flag from the live menu/tier list.
-        const binds = [data.quantity, data.notes || '', Number(data.unit_price)];
-        if (oiFlags) {
-          const rf = rateFlags(db, { menu_item_id: ownerRow?.menu_item_id, unit_price: data.unit_price, original_price: data.original_price });
-          binds.push(rf.original, rf.flag);
+      // Update + resync/reconcile commit together — a billed-order resync
+      // failure must not leave the item change committed against a stale bill.
+      let resynced = null;
+      db.run('BEGIN');
+      db._inTx = true;
+      try {
+        if (hasPrice) {
+          // Price write → restamp the override flag from the live menu/tier list.
+          const binds = [data.quantity, data.notes || '', Number(data.unit_price)];
+          if (oiFlags) {
+            const rf = rateFlags(db, { menu_item_id: ownerRow?.menu_item_id, unit_price: data.unit_price, original_price: data.original_price });
+            binds.push(rf.original, rf.flag);
+          }
+          binds.push(itemId);
+          stmt.run(binds);
+        } else {
+          stmt.run([data.quantity, data.notes || '', itemId]);
         }
-        binds.push(itemId);
-        stmt.run(binds);
-      } else {
-        stmt.run([data.quantity, data.notes || '', itemId]);
+        stmt.free();
+        // Qty lowered below the poured amount → release the overshoot. On a
+        // billed order the resync owns stock + bill totals atomically.
+        if (ownerRow) {
+          const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
+          resynced = new BillingTransactionService(db).resyncBillFromOrderItems(ownerRow.order_id);
+          if (!resynced) reconcileOrderPours(db, ownerRow.order_id);
+          bumpOrderRevision(db, ownerRow.order_id);
+        }
+        db.run('COMMIT');
+        db._inTx = false;
+      } catch (txErr) {
+        try { db.run('ROLLBACK'); } catch (_) {}
+        db._inTx = false;
+        throw txErr;
       }
-      stmt.free();
-      // Qty lowered below the poured amount → release the overshoot.
-      if (ownerRow) {
-        reconcileOrderPours(db, ownerRow.order_id);
-        bumpOrderRevision(db, ownerRow.order_id);
-      }
-      saveDb();
+      if (resynced) flushDbNow(); else saveDb();
       emitChanged('tables-changed');
+      emitChanged('service-changed');
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -424,16 +469,34 @@ function registerOrdersHandlers() {
       owner.bind([itemId]);
       const ownerRow = owner.step() ? owner.getAsObject() : null;
       owner.free();
-      const stmt = db.prepare('DELETE FROM order_items WHERE id=?');
-      stmt.run([itemId]);
-      stmt.free();
-      // Removed line's pours return to stock — never consumed-without-sale.
-      if (ownerRow) {
-        reconcileOrderPours(db, ownerRow.order_id);
-        bumpOrderRevision(db, ownerRow.order_id);
+      // Delete + resync/reconcile commit together — a billed-order resync
+      // failure must not leave the line gone while the bill keeps charging it.
+      let resynced = null;
+      db.run('BEGIN');
+      db._inTx = true;
+      try {
+        const stmt = db.prepare('DELETE FROM order_items WHERE id=?');
+        stmt.run([itemId]);
+        stmt.free();
+        // Removed line's pours return to stock — never consumed-without-sale.
+        // On a billed order the resync also drops the bill_items snapshot and
+        // recomputes bill totals in the same tx.
+        if (ownerRow) {
+          const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
+          resynced = new BillingTransactionService(db).resyncBillFromOrderItems(ownerRow.order_id);
+          if (!resynced) reconcileOrderPours(db, ownerRow.order_id);
+          bumpOrderRevision(db, ownerRow.order_id);
+        }
+        db.run('COMMIT');
+        db._inTx = false;
+      } catch (txErr) {
+        try { db.run('ROLLBACK'); } catch (_) {}
+        db._inTx = false;
+        throw txErr;
       }
-      saveDb();
+      if (resynced) flushDbNow(); else saveDb();
       emitChanged('tables-changed');
+      emitChanged('service-changed');
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });

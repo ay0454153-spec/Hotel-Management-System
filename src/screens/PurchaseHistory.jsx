@@ -387,7 +387,7 @@ export function PurchaseHistory() {
             <div className="flex items-center gap-1">
               {['all', 'draft', 'confirmed', 'paid', 'cancelled'].map(s => (
                 <button key={s} onClick={() => setStatusFilter(s)}
-                  className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors ${
                     statusFilter === s ? 'bg-amber-500 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
                   {s === 'all' ? 'All' : s.charAt(0).toUpperCase() + s.slice(1)}
                 </button>
@@ -411,10 +411,10 @@ export function PurchaseHistory() {
             )}
             <span className="flex-1" />
             <div className="flex items-center gap-1.5">
-              <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200">{filtered.length} BILL{filtered.length !== 1 ? 'S' : ''}</span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">{currency}{totals.amount.toFixed(2)}</span>
+              <span className="px-2 py-0.5 rounded text-[11px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200">{filtered.length} BILL{filtered.length !== 1 ? 'S' : ''}</span>
+              <span className="px-2 py-0.5 rounded text-[11px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">{currency}{totals.amount.toFixed(2)}</span>
               {totals.amount - totals.paid > 0.005 && (
-                <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-red-50 text-red-600 border border-red-200">DUE {currency}{(totals.amount - totals.paid).toFixed(2)}</span>
+                <span className="px-2 py-0.5 rounded text-[11px] font-extrabold bg-red-50 text-red-600 border border-red-200">DUE {currency}{(totals.amount - totals.paid).toFixed(2)}</span>
               )}
             </div>
           </div>
@@ -434,16 +434,16 @@ export function PurchaseHistory() {
                   <span className="font-mono text-[12px] font-bold text-gray-900">
                     {p.tp_number || p.invoice_number || `PO-${String(p.id).padStart(4, '0')}`}
                   </span>
-                  {purchaseSource(p) === 'tp' && <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">TP</span>}
+                  {purchaseSource(p) === 'tp' && <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">TP</span>}
                   <span className="text-[12px] text-gray-600 truncate flex-1">{p.supplier_name || '—'}</span>
-                  <span className="text-[10px] font-bold text-gray-400 whitespace-nowrap">{p.item_count ?? '—'} items</span>
+                  <span className="text-[11px] font-bold text-gray-400 whitespace-nowrap">{p.item_count ?? '—'} items</span>
                   <span className="text-[12px] font-extrabold text-gray-900 tabular-nums whitespace-nowrap">{currency}{Number(p.total_amount || 0).toFixed(2)}</span>
                   <button onClick={() => openEdit(p)}
-                    className="text-[10px] font-extrabold text-sky-700 bg-sky-50 border border-sky-200 rounded-lg px-2 py-1 hover:bg-sky-100 transition-colors">
+                    className="text-[11px] font-extrabold text-sky-700 bg-sky-50 border border-sky-200 rounded-lg px-2 py-1 hover:bg-sky-100 transition-colors">
                     Review
                   </button>
                   <button onClick={() => askConfirm(p)}
-                    className="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1 hover:bg-emerald-100 transition-colors">
+                    className="text-[11px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1 hover:bg-emerald-100 transition-colors">
                     Confirm &amp; Post
                   </button>
                   <button onClick={() => askDelete(p)} title="Delete draft"
@@ -469,7 +469,7 @@ export function PurchaseHistory() {
                 <thead>
                   <tr className="bg-slate-700 text-white">
                     {['Invoice', 'TP No', 'Supplier', 'Date', 'Items', 'Total', 'Paid', 'Balance', 'Status', ''].map((h, i) => (
-                      <th key={i} className={`px-3 py-2.5 text-[10px] font-extrabold uppercase tracking-wider sticky top-0 bg-slate-700 z-10 ${['Total','Paid','Balance'].includes(h) ? 'text-right' : h === 'Items' ? 'text-center' : 'text-left'}`}>{h}</th>
+                      <th key={i} className={`px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider sticky top-0 bg-slate-700 z-10 ${['Total','Paid','Balance'].includes(h) ? 'text-right' : h === 'Items' ? 'text-center' : 'text-left'}`}>{h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -482,12 +482,12 @@ export function PurchaseHistory() {
                         <td className="px-3 py-2.5">
                           <div className="flex items-center gap-1.5">
                             <span className="text-[12.5px] font-bold text-gray-900 font-mono">{p.invoice_number || `PO-${String(p.id).padStart(4, '0')}`}</span>
-                            {purchaseSource(p) === 'tp' && <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">TP</span>}
+                            {purchaseSource(p) === 'tp' && <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">TP</span>}
                           </div>
                         </td>
                         <td className="px-3 py-2.5">
                           {p.excise_exempt
-                            ? <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">DIRECT</span>
+                            ? <span className="px-1.5 py-0.5 rounded text-[11px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">DIRECT</span>
                             : <span className="text-xs font-semibold text-gray-700 font-mono">{p.tp_number || '—'}</span>}
                         </td>
                         <td className="px-3 py-2.5 text-xs font-semibold text-gray-800">{p.supplier_name || '—'}</td>
@@ -540,14 +540,14 @@ export function PurchaseHistory() {
         {viewing && (
           <div className="space-y-4">
             <div className="grid grid-cols-4 gap-3 text-sm">
-              <div><span className="text-[10px] font-bold text-gray-400 uppercase">{t('purchases.supplier')}</span><div className="font-bold">{viewing.supplier_name || '—'}</div></div>
-              <div><span className="text-[10px] font-bold text-gray-400 uppercase">TP No</span><div className="font-bold font-mono">{viewing.tp_number || '—'}</div></div>
-              <div><span className="text-[10px] font-bold text-gray-400 uppercase">TP Date</span><div className="font-bold">{viewing.tp_date || '—'}</div></div>
-              <div><span className="text-[10px] font-bold text-gray-400 uppercase">Bill Date</span><div className="font-bold">{viewing.invoice_date || '—'}</div></div>
-              {viewing.manual_tp_no && <div><span className="text-[10px] font-bold text-gray-400 uppercase">Manual TP</span><div className="font-bold font-mono">{viewing.manual_tp_no}</div></div>}
-              {viewing.inward_no && <div><span className="text-[10px] font-bold text-gray-400 uppercase">Inward</span><div className="font-bold">{viewing.inward_no}{viewing.inward_date ? ` · ${viewing.inward_date}` : ''}</div></div>}
-              {viewing.transporter_name && <div><span className="text-[10px] font-bold text-gray-400 uppercase">Transporter</span><div className="font-bold">{viewing.transporter_name}{viewing.vehicle_no ? ` · ${viewing.vehicle_no}` : ''}</div></div>}
-              {viewing.notes && <div className="col-span-2"><span className="text-[10px] font-bold text-gray-400 uppercase">Remark</span><div className="font-semibold text-gray-700">{viewing.notes}</div></div>}
+              <div><span className="text-[11px] font-bold text-gray-400 uppercase">{t('purchases.supplier')}</span><div className="font-bold">{viewing.supplier_name || '—'}</div></div>
+              <div><span className="text-[11px] font-bold text-gray-400 uppercase">TP No</span><div className="font-bold font-mono">{viewing.tp_number || '—'}</div></div>
+              <div><span className="text-[11px] font-bold text-gray-400 uppercase">TP Date</span><div className="font-bold">{viewing.tp_date || '—'}</div></div>
+              <div><span className="text-[11px] font-bold text-gray-400 uppercase">Bill Date</span><div className="font-bold">{viewing.invoice_date || '—'}</div></div>
+              {viewing.manual_tp_no && <div><span className="text-[11px] font-bold text-gray-400 uppercase">Manual TP</span><div className="font-bold font-mono">{viewing.manual_tp_no}</div></div>}
+              {viewing.inward_no && <div><span className="text-[11px] font-bold text-gray-400 uppercase">Inward</span><div className="font-bold">{viewing.inward_no}{viewing.inward_date ? ` · ${viewing.inward_date}` : ''}</div></div>}
+              {viewing.transporter_name && <div><span className="text-[11px] font-bold text-gray-400 uppercase">Transporter</span><div className="font-bold">{viewing.transporter_name}{viewing.vehicle_no ? ` · ${viewing.vehicle_no}` : ''}</div></div>}
+              {viewing.notes && <div className="col-span-2"><span className="text-[11px] font-bold text-gray-400 uppercase">Remark</span><div className="font-semibold text-gray-700">{viewing.notes}</div></div>}
             </div>
 
             {viewing.status === 'confirmed' || viewing.status === 'paid' ? (
@@ -567,7 +567,7 @@ export function PurchaseHistory() {
             <div className="rounded-lg border border-gray-200 overflow-hidden">
               <table className="w-full text-xs">
                 <thead>
-                  <tr className="bg-gray-50 border-b border-gray-200 text-[10px] font-bold text-gray-500 uppercase tracking-wider">
+                  <tr className="bg-gray-50 border-b border-gray-200 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
                     <th className="px-3 py-2 text-left w-8">#</th>
                     <th className="px-3 py-2 text-left">{t('purchases.item')}</th>
                     {viewing.status === 'draft' && <th className="px-3 py-2 text-right w-16">Ordered</th>}
@@ -593,7 +593,7 @@ export function PurchaseHistory() {
                           <td className="px-3 py-2 text-right font-bold text-gray-500 tabular-nums">
                             {ordered}
                             {Number(item.case_size || item.item_case_size || item.item_conversion_qty) > 0 && ordered > 0 && (
-                              <span className="block text-[9px] font-semibold text-gray-400">{+(ordered / (item.case_size || item.item_case_size || item.item_conversion_qty)).toFixed(2)} cs</span>
+                              <span className="block text-[10px] font-semibold text-gray-400">{+(ordered / (item.case_size || item.item_case_size || item.item_conversion_qty)).toFixed(2)} cs</span>
                             )}
                           </td>
                         )}
@@ -603,7 +603,7 @@ export function PurchaseHistory() {
                               onChange={e => setRecv(r => ({ ...r, [item.id ?? i]: e.target.value }))}
                               className="w-16 text-right font-bold border border-gray-200 rounded px-1.5 py-0.5 outline-none focus:border-amber-500" />
                           ) : (
-                            <>{item.quantity} <span className="text-[10px] font-normal text-gray-400">{item.unit}</span></>
+                            <>{item.quantity} <span className="text-[11px] font-normal text-gray-400">{item.unit}</span></>
                           )}
                         </td>
                         {isDraft && (

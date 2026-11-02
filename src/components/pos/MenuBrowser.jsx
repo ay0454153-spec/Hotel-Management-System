@@ -99,14 +99,14 @@ export function MenuBrowser({
       }`}
     >
       <span className="text-base leading-none">{g.icon}</span>
-      <span className="text-[9px] font-bold text-gray-400 mt-0.5">{g.count}</span>
+      <span className="text-[10px] font-bold text-gray-400 mt-0.5">{g.count}</span>
     </button>
   )
 
   const renderSectionHeader = (label, tint, count) => (
-    <div className={`px-2.5 pt-2.5 pb-1.5 text-[10px] font-extrabold uppercase tracking-[0.15em] border-t border-gray-100 mt-1 flex items-center justify-between ${tint}`}>
+    <div className={`px-2.5 pt-2.5 pb-1.5 text-[11px] font-extrabold uppercase tracking-[0.15em] border-t border-gray-100 mt-1 flex items-center justify-between ${tint}`}>
       <span>{label}</span>
-      {count != null && <span className="text-[10px] font-bold opacity-70">{count}</span>}
+      {count != null && <span className="text-[11px] font-bold opacity-70">{count}</span>}
     </div>
   )
 
@@ -137,7 +137,7 @@ export function MenuBrowser({
   const layoutToggle = (
     <button
       onClick={toggleLayout}
-      className="flex items-center gap-1.5 pl-1.5 pr-2 h-[24px] rounded-full text-[10px] font-black uppercase tracking-wider border transition-colors bg-white text-slate-500 border-slate-300 hover:border-slate-400"
+      className="flex items-center gap-1.5 pl-1.5 pr-2 h-[24px] rounded-full text-[11px] font-black uppercase tracking-wider border transition-colors bg-white text-slate-500 border-slate-300 hover:border-slate-400"
       title={boardLayout ? 'Switch to brand tiles' : 'Switch to price board'}
     >
       {boardLayout ? <Grid3X3 className="w-3 h-3" /> : <Table className="w-3 h-3" />}
@@ -241,7 +241,7 @@ export function MenuBrowser({
           </div>
         )}
         {(noPrice || noStock) && (
-          <div className={`h-[13px] mb-0.5 flex items-center justify-center rounded text-[8px] font-extrabold tracking-wide text-white ${inOrder ? 'pr-7' : ''} ${noPrice ? 'bg-gray-700' : 'bg-red-600'}`}>
+          <div className={`h-[13px] mb-0.5 flex items-center justify-center rounded text-[9px] font-extrabold tracking-wide text-white ${inOrder ? 'pr-7' : ''} ${noPrice ? 'bg-gray-700' : 'bg-red-600'}`}>
             {noPrice ? 'NO PRICE' : 'NO STOCK'}
           </div>
         )}
@@ -279,7 +279,7 @@ export function MenuBrowser({
               }`}
             >
               <Grid3X3 className="w-4 h-4 text-gray-600" />
-              <span className="text-[8px] font-bold text-gray-400 mt-0.5">{allMenuItems.filter(i => i.is_available).length}</span>
+              <span className="text-[9px] font-bold text-gray-400 mt-0.5">{allMenuItems.filter(i => i.is_available).length}</span>
             </button>
             {foodGroups.length > 0 && <div className="border-t border-emerald-100 my-1" />}
             {foodGroups.map(renderGroupButtonCollapsed)}
@@ -289,7 +289,7 @@ export function MenuBrowser({
         ) : (
           <>
             <div className="flex items-center justify-between px-2.5 pb-1">
-              <span className="text-[9px] font-extrabold uppercase tracking-[0.15em] text-gray-400">Categories</span>
+              <span className="text-[10px] font-extrabold uppercase tracking-[0.15em] text-gray-400">Categories</span>
               <button onClick={toggleRail} title="Collapse categories" className="text-gray-400 hover:text-amber-600">
                 <PanelLeftClose className="w-4 h-4" />
               </button>
@@ -375,7 +375,7 @@ export function MenuBrowser({
                         {item.category_name}
                       </span>
                     </span>
-                    {inOrder && <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[10px] font-bold text-white flex-shrink-0">{inOrder.quantity}</span>}
+                    {inOrder && <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0">{inOrder.quantity}</span>}
                     <span className={`text-[13px] font-extrabold flex-shrink-0 ${noPrice ? 'text-gray-400' : 'text-amber-600'}`}>{fmtPrice(item.price, currency)}</span>
                     {!noPrice && (
                       <input
@@ -406,7 +406,7 @@ export function MenuBrowser({
                   </button>
                 )
               })}
-              <div className="sticky bottom-0 px-3 py-1 text-[10px] font-semibold text-gray-400 text-center bg-gray-50 border-t border-gray-100">
+              <div className="sticky bottom-0 px-3 py-1 text-[11px] font-semibold text-gray-400 text-center bg-gray-50 border-t border-gray-100">
                 {displayedItems.length} item{displayedItems.length !== 1 ? 's' : ''} · Enter arms qty → Enter adds · ↑↓ pick · Esc list
               </div>
             </div>
@@ -424,7 +424,7 @@ export function MenuBrowser({
           </button>
           {optsOpen && (
             <div className="absolute right-0 top-full mt-1 z-40 bg-white border border-gray-200 rounded-lg shadow-xl w-[215px] py-1.5">
-              <div className="px-3 pb-1 text-[9px] font-extrabold uppercase tracking-[0.14em] text-gray-400">Search options</div>
+              <div className="px-3 pb-1 text-[10px] font-extrabold uppercase tracking-[0.14em] text-gray-400">Search options</div>
               <button
                 onClick={toggleDropdown}
                 className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
@@ -434,7 +434,7 @@ export function MenuBrowser({
                   <span className={`absolute top-0.5 w-3 h-3 rounded-full bg-white transition-all ${showDropdown ? 'left-3.5' : 'left-0.5'}`} />
                 </span>
               </button>
-              <div className="px-3 pt-1 pb-1 text-[9px] font-extrabold uppercase tracking-[0.14em] text-gray-400">Results layout</div>
+              <div className="px-3 pt-1 pb-1 text-[10px] font-extrabold uppercase tracking-[0.14em] text-gray-400">Results layout</div>
               <div className="flex gap-1 px-3 pb-1.5">
                 {[['list', 'List'], ['grid', 'Grid']].map(([k, l]) => (
                   <button
@@ -577,15 +577,15 @@ export function MenuBrowser({
                     <div className="flex-1 min-w-0">
                       <div className="text-[13px] font-bold text-gray-900 truncate">
                         {item.name}
-                        {item.peg_size_ml && !String(item.name).toLowerCase().includes(`${item.peg_size_ml}ml`) && <span className="ml-1.5 text-[10px] font-semibold text-gray-500">{item.peg_size_ml}ml</span>}
+                        {item.peg_size_ml && !String(item.name).toLowerCase().includes(`${item.peg_size_ml}ml`) && <span className="ml-1.5 text-[11px] font-semibold text-gray-500">{item.peg_size_ml}ml</span>}
                       </div>
-                      <div className="text-[10px] text-gray-500 truncate">{item.category_name}</div>
+                      <div className="text-[11px] text-gray-500 truncate">{item.category_name}</div>
                     </div>
                     {noPrice && (
-                      <span className="text-[9px] font-extrabold text-gray-500 bg-gray-100 rounded px-1.5 py-0.5 flex-shrink-0">NO PRICE</span>
+                      <span className="text-[10px] font-extrabold text-gray-500 bg-gray-100 rounded px-1.5 py-0.5 flex-shrink-0">NO PRICE</span>
                     )}
                     {noStock && !noPrice && (
-                      <span className="text-[9px] font-extrabold text-red-600 bg-red-50 rounded px-1.5 py-0.5 flex-shrink-0">NO STOCK</span>
+                      <span className="text-[10px] font-extrabold text-red-600 bg-red-50 rounded px-1.5 py-0.5 flex-shrink-0">NO STOCK</span>
                     )}
                     <div className={`text-[14px] font-extrabold flex-shrink-0 ${noPrice ? 'text-gray-400' : 'text-amber-600'}`}>{fmtPrice(item.price, currency)}</div>
                     {!noPrice && (
@@ -611,7 +611,7 @@ export function MenuBrowser({
                       />
                     )}
                     {inOrder && (
-                      <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[10px] font-bold text-white flex-shrink-0">
+                      <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0">
                         {inOrder.quantity}
                       </span>
                     )}
@@ -637,14 +637,14 @@ export function MenuBrowser({
             >
               {/* Board toolbar — sticky above the section bands */}
               <div className="sticky -top-2 z-20 -mx-2 -mt-2 px-3 pt-2 pb-1.5 bg-gray-50/95 backdrop-blur flex items-center justify-between">
-                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.14em]">
+                <div className="text-[11px] font-bold text-slate-400 uppercase tracking-[0.14em]">
                   Price board <span className="normal-case tracking-normal font-semibold text-slate-400/80">— tap a price to add · tap the name for stock &amp; details</span>
                 </div>
                 <div className="flex items-center gap-2">
                   {layoutToggle}
                   <button
                     onClick={toggleBottles}
-                    className={`flex items-center gap-1.5 pl-1.5 pr-2 h-[24px] rounded-full text-[10px] font-black uppercase tracking-wider border transition-colors ${
+                    className={`flex items-center gap-1.5 pl-1.5 pr-2 h-[24px] rounded-full text-[11px] font-black uppercase tracking-wider border transition-colors ${
                       showBottles ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-500 border-slate-300 hover:border-slate-400'
                     }`}
                     title={showBottles ? 'Hide full-bottle columns' : 'Show full-bottle columns'}
@@ -728,14 +728,14 @@ export function MenuBrowser({
                         {first ? (
                           <>
                             <span className="text-[12px] font-black uppercase tracking-[0.16em] text-white truncate">{sec.family}</span>
-                            <span className="text-[10px] font-bold text-white/70 bg-white/15 rounded px-1">{sec.rows.length}</span>
+                            <span className="text-[11px] font-bold text-white/70 bg-white/15 rounded px-1">{sec.rows.length}</span>
                           </>
                         ) : null}
                       </div>
                       {cols.map((c, ci) => (
                         <div key={c.key} className={`text-center leading-none ${ci === firstBtl && firstBtl > 0 ? 'border-l border-white/30' : ci > 0 ? 'border-l border-white/15' : ''}`}>
                           <div className="text-[13px] font-black text-white tabular-nums">{c.ml || 'BTL'}</div>
-                          <div className="text-[8px] font-bold uppercase tracking-wider text-white/60 mt-0.5">{c.kind === 'peg' ? 'ml' : 'btl'}</div>
+                          <div className="text-[9px] font-bold uppercase tracking-wider text-white/60 mt-0.5">{c.kind === 'peg' ? 'ml' : 'btl'}</div>
                         </div>
                       ))}
                     </div>
@@ -799,10 +799,10 @@ export function MenuBrowser({
                                 className={`relative flex-1 min-w-0 h-[34px] rounded-md border-2 px-1 text-center leading-none transition-all ${skin} ${pulsedItem === item.id ? 'btn-pulse-active' : ''}`}
                               >
                                 {qty > 0 && (
-                                  <span className="absolute -top-2 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-white text-emerald-700 border-2 border-emerald-600 text-[9px] font-black flex items-center justify-center shadow-sm">{qty}</span>
+                                  <span className="absolute -top-2 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-white text-emerald-700 border-2 border-emerald-600 text-[10px] font-black flex items-center justify-center shadow-sm">{qty}</span>
                                 )}
                                 {v && (
-                                  <span className={`absolute -top-1.5 -left-1 px-1 h-[13px] rounded text-[8px] font-black leading-[13px] ${qty > 0 ? 'bg-white text-emerald-700' : VARIANT_CLS[v]}`}>{v}</span>
+                                  <span className={`absolute -top-1.5 -left-1 px-1 h-[13px] rounded text-[9px] font-black leading-[13px] ${qty > 0 ? 'bg-white text-emerald-700' : VARIANT_CLS[v]}`}>{v}</span>
                                 )}
                                 <span className="text-[13.5px] font-extrabold tabular-nums">
                                   {noPrice ? '—' : priceLabel(item.price)}
@@ -837,7 +837,7 @@ export function MenuBrowser({
                                 <span className="min-w-0 flex items-center gap-1">
                                   <span className="block text-[13px] font-bold text-slate-900 truncate">{g.label}</span>
                                   {hotBrandKeys?.has(g.key) && (
-                                    <span className="flex-shrink-0 text-[8px] font-black tracking-wider text-amber-700 bg-amber-100 border border-amber-300 rounded px-1 py-px">HOT</span>
+                                    <span className="flex-shrink-0 text-[9px] font-black tracking-wider text-amber-700 bg-amber-100 border border-amber-300 rounded px-1 py-px">HOT</span>
                                   )}
                                 </span>
                               </div>
@@ -856,7 +856,7 @@ export function MenuBrowser({
                                           <button
                                             onClick={(e) => { e.stopPropagation(); onOpenVariation?.({ brandName: g.label, items: g.items, bottles: g.bottles }) }}
                                             title={`${list.length - 1} more variant(s) — tap for all`}
-                                            className="absolute -bottom-1 -right-1 min-w-[15px] h-[15px] px-0.5 rounded-full bg-slate-700 text-white text-[8px] font-black flex items-center justify-center shadow"
+                                            className="absolute -bottom-1 -right-1 min-w-[15px] h-[15px] px-0.5 rounded-full bg-slate-700 text-white text-[9px] font-black flex items-center justify-center shadow"
                                           >+{list.length - 1}</button>
                                         )}
                                       </div>
@@ -877,7 +877,7 @@ export function MenuBrowser({
                   board so arrow-nav indexes stay continuous. */}
               {flatItems.length > 0 && (
                 <div className="flex items-center gap-2 pt-1">
-                  <span className="text-[10px] font-extrabold uppercase tracking-[0.15em] text-emerald-600">🍽️ Food & others</span>
+                  <span className="text-[11px] font-extrabold uppercase tracking-[0.15em] text-emerald-600">🍽️ Food & others</span>
                   <div className="flex-1 border-t border-emerald-100" />
                 </div>
               )}
@@ -897,7 +897,7 @@ export function MenuBrowser({
             >
               {/* Slim toolbar — mirrors the board's; layout switch lives here */}
               <div className="sticky -top-2 z-20 -mx-2 -mt-2 px-3 pt-2 pb-1.5 bg-gray-50/95 backdrop-blur flex items-center justify-between">
-                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.14em]">
+                <div className="text-[11px] font-bold text-slate-400 uppercase tracking-[0.14em]">
                   Brand tiles <span className="normal-case tracking-normal font-semibold text-slate-400/80">— tap a size to add · tap the name for stock &amp; details</span>
                 </div>
                 {layoutToggle}
@@ -980,12 +980,12 @@ export function MenuBrowser({
                       className={`relative flex-1 min-w-[44px] rounded-md border-2 px-1.5 py-1.5 text-center leading-none transition-colors ${skin} ${pulsedItem === item.id ? 'btn-pulse-active' : ''}`}
                     >
                       {qty > 0 && (
-                        <span className="absolute -top-1.5 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-white text-emerald-700 border border-emerald-500 text-[8px] font-extrabold flex items-center justify-center shadow-sm">{qty}</span>
+                        <span className="absolute -top-1.5 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-white text-emerald-700 border border-emerald-500 text-[9px] font-extrabold flex items-center justify-center shadow-sm">{qty}</span>
                       )}
                       <div className="text-[12px] font-extrabold truncate">
                         {pre && <span className={`mr-0.5 font-extrabold ${preCls}`}>{pre}</span>}{ml}
                       </div>
-                      <div className={`text-[10px] font-bold mt-px ${noPrice || out ? 'opacity-60' : 'opacity-90'}`}>
+                      <div className={`text-[11px] font-bold mt-px ${noPrice || out ? 'opacity-60' : 'opacity-90'}`}>
                         {noPrice ? '—' : fmtPrice(item.price, currency).replace(/^[^\d]*/, '')}
                       </div>
                     </button>
@@ -1007,7 +1007,7 @@ export function MenuBrowser({
                     <div className="font-bold text-gray-900 leading-tight text-[13px] line-clamp-2 mb-1.5 pr-1">
                       {g.label}
                       {hotBrandKeys?.has(g.key) && (
-                        <span className="ml-1 align-middle text-[8px] font-black tracking-wider text-amber-700 bg-amber-100 border border-amber-300 rounded px-1 py-px">HOT</span>
+                        <span className="ml-1 align-middle text-[9px] font-black tracking-wider text-amber-700 bg-amber-100 border border-amber-300 rounded px-1 py-px">HOT</span>
                       )}
                     </div>
                     {pegChips.length > 0 && (
@@ -1025,7 +1025,7 @@ export function MenuBrowser({
                   same grid so arrow-nav indexes stay continuous. */}
               {flatItems.length > 0 && (
                 <div style={{ gridColumn: '1 / -1' }} className="flex items-center gap-2 pt-2 pb-0.5">
-                  <span className="text-[10px] font-extrabold uppercase tracking-[0.15em] text-emerald-600">🍽️ Food & others</span>
+                  <span className="text-[11px] font-extrabold uppercase tracking-[0.15em] text-emerald-600">🍽️ Food & others</span>
                   <div className="flex-1 border-t border-emerald-100" />
                 </div>
               )}

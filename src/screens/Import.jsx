@@ -41,8 +41,8 @@ function Stat({ label, value, tone = 'gray' }) {
 }
 
 function MatchBadge({ match, extra }) {
-  if (match) return <span className="text-[10px] font-bold text-green-700 bg-green-100 px-1.5 py-0.5 rounded">✓ {match.by === 'name' ? 'name' : match.by}</span>
-  return <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">{extra || 'new'}</span>
+  if (match) return <span className="text-[11px] font-bold text-green-700 bg-green-100 px-1.5 py-0.5 rounded">✓ {match.by === 'name' ? 'name' : match.by}</span>
+  return <span className="text-[11px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">{extra || 'new'}</span>
 }
 
 export function Import() {
@@ -202,7 +202,7 @@ export function Import() {
                           <td className="px-3 py-2 text-right text-gray-900">₹{it.purchase_price}</td>
                           <td className="px-3 py-2">
                             <MatchBadge match={it.match} extra={it.duplicate_in_file ? 'dup' : 'new'} />
-                            {!it.active && <span className="ml-1 text-[10px] text-gray-400">inactive</span>}
+                            {!it.active && <span className="ml-1 text-[11px] text-gray-400">inactive</span>}
                           </td>
                         </>
                       ) : (

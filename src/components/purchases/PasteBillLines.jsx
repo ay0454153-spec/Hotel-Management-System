@@ -291,7 +291,7 @@ export function PasteBillLines({ isOpen, onClose, items = [], currency = '₹', 
                         <XCircle className="w-3.5 h-3.5 text-gray-300 inline" />
                       ) : (
                         <button onClick={() => setRow(r.idx, { skip: !r.skip })}
-                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                          className={`text-[11px] font-bold px-1.5 py-0.5 rounded border ${
                             r.skip ? 'bg-gray-100 text-gray-500 border-gray-300' : 'bg-white text-gray-400 border-gray-200 hover:border-gray-400'
                           }`}>
                           {r.skip ? 'skipped' : 'skip'}

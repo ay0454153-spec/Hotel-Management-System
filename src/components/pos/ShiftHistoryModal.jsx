@@ -22,7 +22,7 @@ export function ShiftHistoryModal({ isOpen, onClose, shiftHistory, loading }) {
             <div key={s.id} className="py-3">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-bold text-gray-800">{s.shift_name || 'Shift'}</span>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${s.status === 'open' ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>{s.status || 'closed'}</span>
+                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${s.status === 'open' ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>{s.status || 'closed'}</span>
               </div>
               <div className="text-xs text-gray-500 mt-1">
                 Opened {s.opening_time ? String(s.opening_time).slice(0, 16) : '—'}{s.opened_by_name ? ` by ${s.opened_by_name}` : ''}

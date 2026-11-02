@@ -42,7 +42,7 @@ function relTime(ts, now) {
 const newSizeRow = (size = 750) => ({ size_ml: String(size), scm: '', sale_price: '', mrp: '', cost: '', tp_qty: '', ntp_qty: '', case_size: '' })
 
 function HealthBadge({ item }) {
-  const base = 'inline-block text-[10px] font-extrabold px-2.5 py-1 rounded-full uppercase tracking-wide border'
+  const base = 'inline-block text-[11px] font-extrabold px-2.5 py-1 rounded-full uppercase tracking-wide border'
   if (item.store_stock < 0 || item.counter_stock < 0) return <span className={`${base} bg-red-100 text-red-700 border-red-300`}>Negative</span>
   if (item.current_stock <= 0) return <span className={`${base} bg-red-600 text-white border-red-600`}>Out of Stock</span>
   if (item.current_stock <= item.min_stock_level) return <span className={`${base} bg-red-100 text-red-700 border-red-300`}>Critical</span>
@@ -1433,7 +1433,7 @@ export function BarStock() {
           {/* Display unit — bottles / physical ml / cases. Pure view switch;
               stored data and exports stay in bottles. */}
           <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-extrabold text-gray-400 uppercase tracking-wide">Show</span>
+            <span className="text-[11px] font-extrabold text-gray-400 uppercase tracking-wide">Show</span>
             <div className="flex rounded-lg border border-gray-300 overflow-hidden bg-white">
               {[['btl','Btl'],['ml','ml'],['cs','Cases']].map(([k, label]) => (
                 <button key={k} onClick={() => setUnitMode(k)}
@@ -1498,7 +1498,7 @@ export function BarStock() {
           <div className="min-w-0">
             <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Bottles · {items.length} items</div>
             <div className={`text-2xl font-extrabold tabular-nums leading-tight ${totalBottles < 0 ? 'text-red-600' : 'text-gray-900'}`}>{totalBottles.toFixed(2)} <span className="text-sm font-bold text-gray-400">btl</span></div>
-            <div className="text-[10px] font-semibold text-gray-400">
+            <div className="text-[11px] font-semibold text-gray-400">
               store {storeBottles.toFixed(1)} · counter {counterBottles.toFixed(1)}
               {unitMode === 'ml' && ` · ${Math.round(items.reduce((s, i) => s + (Number(i.current_stock) || 0) * (Number(i.bottle_size_ml) || 750), 0)).toLocaleString('en-IN')} ml total`}
             </div>
@@ -1511,7 +1511,7 @@ export function BarStock() {
           <div className="min-w-0">
             <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Estimated Value</div>
             <div className={`text-2xl font-extrabold tabular-nums leading-tight ${totalValue < 0 ? 'text-red-600' : 'text-gray-900'}`}>{currency}{totalValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</div>
-            <div className="text-[10px] font-semibold text-gray-400">at cost price</div>
+            <div className="text-[11px] font-semibold text-gray-400">at cost price</div>
           </div>
         </div>
         <button
@@ -1525,7 +1525,7 @@ export function BarStock() {
           <div className="min-w-0">
             <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Below Minimum</div>
             <div className={`text-2xl font-extrabold leading-tight ${lowStockCount > 0 ? 'text-red-600' : 'text-gray-900'}`}>{lowStockCount} <span className="text-sm font-bold text-gray-500">items</span></div>
-            <div className="text-[10px] font-semibold text-gray-400">with a min level set</div>
+            <div className="text-[11px] font-semibold text-gray-400">with a min level set</div>
           </div>
         </button>
         <button
@@ -1539,7 +1539,7 @@ export function BarStock() {
           <div className="min-w-0">
             <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Below Par</div>
             <div className={`text-2xl font-extrabold leading-tight ${belowParCount > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>{belowParCount} <span className="text-sm font-bold text-gray-500">items</span></div>
-            <div className="text-[10px] font-semibold text-gray-400">{counterEmptyCount} counter empty</div>
+            <div className="text-[11px] font-semibold text-gray-400">{counterEmptyCount} counter empty</div>
           </div>
         </button>
       </div>
@@ -1633,8 +1633,8 @@ export function BarStock() {
                       <div className="flex items-center gap-2">
                         <span className={`text-slate-500 text-[11px] font-black inline-block transition-transform ${groupOpen ? '' : '-rotate-90'}`}>▼</span>
                         <span className="text-[12px] font-extrabold text-slate-800">{g.label}</span>
-                        <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 uppercase">{g.skuCount} SKU{g.skuCount !== 1 ? 's' : ''}</span>
-                        {g.noScm > 0 && <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-red-100 text-red-700 uppercase">NO SCM ×{g.noScm}</span>}
+                        <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 uppercase">{g.skuCount} SKU{g.skuCount !== 1 ? 's' : ''}</span>
+                        {g.noScm > 0 && <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-red-100 text-red-700 uppercase">NO SCM ×{g.noScm}</span>}
                         <span className="ml-auto text-[11px] font-bold text-slate-500 tabular-nums">store {g.totals.store.toFixed(0)} · counter {g.totals.counter.toFixed(0)} · total {g.totals.total.toFixed(0)}</span>
                       </div>
                     </td>
@@ -1658,13 +1658,13 @@ export function BarStock() {
                       ? 'border-amber-400'
                       : 'border-emerald-500'
                   }`}>
-                    <div className="text-[15px] font-bold text-gray-900">{item.name}{item.is_parent_brand ? <span className="ml-1.5 px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 text-[9px] font-extrabold uppercase align-middle" title={`Brand — ${childrenOf(item.id).length} sub-brand${childrenOf(item.id).length !== 1 ? 's' : ''} · stock = combined`}>Brand</span> : null}{item.parent_item_id ? <span className="ml-1.5 px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[9px] font-extrabold uppercase align-middle" title={`Sub-brand of ${parentNameOf(item.parent_item_id)}`}>Sub</span> : null}</div>
+                    <div className="text-[15px] font-bold text-gray-900">{item.name}{item.is_parent_brand ? <span className="ml-1.5 px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 text-[10px] font-extrabold uppercase align-middle" title={`Brand — ${childrenOf(item.id).length} sub-brand${childrenOf(item.id).length !== 1 ? 's' : ''} · stock = combined`}>Brand</span> : null}{item.parent_item_id ? <span className="ml-1.5 px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[10px] font-extrabold uppercase align-middle" title={`Sub-brand of ${parentNameOf(item.parent_item_id)}`}>Sub</span> : null}</div>
                     {(item.display_name || '').trim() && item.display_name.trim() !== item.name ? (
-                      <div className="text-[9px] font-semibold text-gray-400 mt-0.5 truncate" title="Operator short name — used on stock screens & pickers">
+                      <div className="text-[10px] font-semibold text-gray-400 mt-0.5 truncate" title="Operator short name — used on stock screens & pickers">
                         POS: <span className="text-gray-500">{item.display_name.trim()}</span>
                       </div>
                     ) : null}
-                    <div className="text-[10px] font-semibold text-gray-400 mt-0.5">
+                    <div className="text-[11px] font-semibold text-gray-400 mt-0.5">
                       {item.category} · {item.bottle_size_ml}ml{item.excise_class ? ` · ${item.excise_class}` : ''}{item.origin ? ` · ${String(item.origin).toUpperCase()}` : ''}{item.case_size ? ` · cs ${item.case_size}` : ''}{item.scm_item_code ? ` · ${item.scm_item_code}` : ''}{(item.mrp_price ?? item.mrp) != null ? ` · MRP ₹${Number(item.mrp_price ?? item.mrp).toLocaleString('en-IN')}` : ''}
                       {(() => {
                         const mrp = Number(item.mrp_price ?? item.mrp) || 0
@@ -1672,19 +1672,19 @@ export function BarStock() {
                         if (!(mrp > 0 && sale > 0) || Math.abs(sale - mrp) < 0.005) return null
                         const d = sale - mrp
                         return (
-                          <span className="ml-1 px-1 py-px rounded bg-rose-100 text-rose-700 text-[8px] font-extrabold align-middle"
+                          <span className="ml-1 px-1 py-px rounded bg-rose-100 text-rose-700 text-[9px] font-extrabold align-middle"
                             title={`Counter sells at ₹${sale.toLocaleString('en-IN')} — ${d > 0 ? '+' : '−'}₹${Math.abs(d).toLocaleString('en-IN')} vs MRP tier`}>
                             ≠ ₹{sale.toLocaleString('en-IN')}
                           </span>
                         )
                       })()}
-                      {!item.is_parent_brand && !(item.scm_item_code || '').trim() && <span className="ml-1 px-1 py-px rounded bg-red-100 text-red-600 text-[8px] font-extrabold uppercase">NO SCM</span>}
+                      {!item.is_parent_brand && !(item.scm_item_code || '').trim() && <span className="ml-1 px-1 py-px rounded bg-red-100 text-red-600 text-[9px] font-extrabold uppercase">NO SCM</span>}
                     </div>
                     {item.purchase_unit && Number(item.conversion_qty) > 0 && (
-                      <div className="text-[10px] font-bold text-gray-400 mt-0.5">1 {item.purchase_unit} = {item.conversion_qty} btl</div>
+                      <div className="text-[11px] font-bold text-gray-400 mt-0.5">1 {item.purchase_unit} = {item.conversion_qty} btl</div>
                     )}
                     {pours[item.id] && (pours[item.id].pegs.length > 0 || pours[item.id].sealed > 0) && (
-                      <div className="text-[9px] font-bold text-violet-500 mt-0.5 tracking-wide">
+                      <div className="text-[10px] font-bold text-violet-500 mt-0.5 tracking-wide">
                         {pours[item.id].pegs.map(p => {
                           // Real menu price wins; unpriced rows derive from the
                           // bottle's counter rate (same ₹/ml, cost floor).
@@ -1714,7 +1714,7 @@ export function BarStock() {
                       </div>
                     )}
                     {(() => { const mr = sealedRowOf(item); return mr ? (
-                      <div className="text-[9px] font-semibold text-gray-400 mt-0.5 truncate" title="Menu row name — what POS chips & bills print">
+                      <div className="text-[10px] font-semibold text-gray-400 mt-0.5 truncate" title="Menu row name — what POS chips & bills print">
                         Menu: <span className="text-gray-500">{mr.name}</span>
                       </div>
                     ) : null })()}
@@ -1726,7 +1726,7 @@ export function BarStock() {
                       <span className={`font-mono text-[17px] font-extrabold tabular-nums ${item.store_stock < 0 ? 'text-red-600' : item.store_stock === 0 ? 'text-gray-400' : 'text-sky-700'}`}>
                         {f.main}
                       </span>
-                      <div className="text-[9px] font-bold text-gray-400">
+                      <div className="text-[10px] font-bold text-gray-400">
                         {item.store_stock < 0 ? <span className="text-red-500">NEGATIVE</span> : f.unit}
                         {f.sub && ` · ${f.sub}`}
                         {unitMode === 'btl' && item.store_stock > 0 && (() => { const s = splitBottleStock(item.store_stock, item.bottle_size_ml); return s.openMl > 0 ? ` · +${s.openMl}ml open` : null })()}
@@ -1747,7 +1747,7 @@ export function BarStock() {
                             <span className={`font-mono text-[17px] font-extrabold tabular-nums ${tone === 'neg' ? 'text-red-600' : tone === 'warn' ? 'text-amber-600' : 'text-emerald-700'}`}>
                               {f.main}
                             </span>
-                            <div className="text-[9px] font-bold text-gray-400">
+                            <div className="text-[10px] font-bold text-gray-400">
                               {item.counter_stock < 0 ? <span className="text-red-500">NEGATIVE</span> : item.counter_stock === 0 ? 'empty' : f.unit}{par > 0 ? ` / par ${par} btl` : ''}
                               {f.sub && ` · ${f.sub}`}
                               {unitMode === 'btl' && item.counter_stock > 0 && (() => { const s = splitBottleStock(item.counter_stock, item.bottle_size_ml); return s.openMl > 0 ? ` · +${s.openMl}ml` : null })()}
@@ -1771,7 +1771,7 @@ export function BarStock() {
                       <span className={`font-mono text-[17px] font-extrabold tabular-nums ${item.current_stock < 0 ? 'text-red-600' : item.current_stock === 0 ? 'text-gray-400' : 'text-gray-900'}`}>
                         {f.main}
                       </span>
-                      <div className="text-[9px] font-bold text-gray-400">
+                      <div className="text-[10px] font-bold text-gray-400">
                         {item.current_stock < 0 ? <span className="text-red-500">NEGATIVE</span> : f.unit}
                         {f.sub && ` · ${f.sub}`}
                         {unitMode === 'btl' && item.current_stock > 0 && (() => { const s = splitBottleStock(item.current_stock, item.bottle_size_ml); return s.openMl > 0 ? ` · +${s.openMl}ml open` : null })()}
@@ -1787,7 +1787,7 @@ export function BarStock() {
                       return (
                         <div className="mt-1.5 w-36">
                           {/* Proportional TP/NTP split bar */}
-                          <div className="flex h-4 rounded-md overflow-hidden border border-gray-300 text-[9px] font-extrabold" title={`TP ${tpQ.toFixed(2)} · NTP ${ntpQ.toFixed(2)}`}>
+                          <div className="flex h-4 rounded-md overflow-hidden border border-gray-300 text-[10px] font-extrabold" title={`TP ${tpQ.toFixed(2)} · NTP ${ntpQ.toFixed(2)}`}>
                             {tpQ > 0.0005 && (
                               <div className="bg-indigo-200 text-indigo-900 flex items-center justify-center px-1 truncate" style={{ width: `${tpPct}%` }}>TP {tpQ.toFixed(1)}</div>
                             )}
@@ -1797,7 +1797,7 @@ export function BarStock() {
                           </div>
                           {/* Per-brand sell-order switch — flips which pool
                               drains first, writes a dated marker movement. */}
-                          <div className="mt-1 flex rounded-md overflow-hidden border border-gray-300 text-[10px] font-extrabold">
+                          <div className="mt-1 flex rounded-md overflow-hidden border border-gray-300 text-[11px] font-extrabold">
                             <button
                               onClick={() => !isTp || togglePoolPriority(item)}
                               title={!isTp ? 'Active — sales drain non-TP (direct) stock first' : 'Switch: sales drain non-TP stock first'}
@@ -1816,7 +1816,7 @@ export function BarStock() {
                   <td className="px-4 py-2.5">
                     <HealthBadge item={item} />
                     {Number(item.min_stock_level) > 0 && (
-                      <div className="text-[9px] font-bold text-gray-400 mt-0.5">min {item.min_stock_level}</div>
+                      <div className="text-[10px] font-bold text-gray-400 mt-0.5">min {item.min_stock_level}</div>
                     )}
                   </td>
                   <td className="px-5 py-3.5">
@@ -1912,7 +1912,7 @@ export function BarStock() {
             </label>
           )}
           {editItem && !editItem.is_parent_brand && form.is_parent_brand && (
-            <div className="col-span-2 -mt-2 px-1 text-[10px] font-semibold text-violet-600">
+            <div className="col-span-2 -mt-2 px-1 text-[11px] font-semibold text-violet-600">
               Converts to a display-only brand — its stock must be 0 first. Add its sub-brands in the rows below.
             </div>
           )}
@@ -1925,12 +1925,12 @@ export function BarStock() {
           {(form.is_parent_brand || subMulti) && (
             <div className="col-span-2 rounded-xl border border-violet-200 bg-violet-50/40 p-2.5">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-extrabold text-violet-700 uppercase tracking-wider flex items-center gap-1.5"><Layers className="w-3.5 h-3.5" /> {subMulti ? `Sub-brands — inherit ${parseInt(form.bottle_size_ml) || 750}ml · ${form.category} · ${form.excise_class || 'excise'} from the brand` : 'Sub-brands — SKUs that hold the stock'}</span>
+                <span className="text-[11px] font-extrabold text-violet-700 uppercase tracking-wider flex items-center gap-1.5"><Layers className="w-3.5 h-3.5" /> {subMulti ? `Sub-brands — inherit ${parseInt(form.bottle_size_ml) || 750}ml · ${form.category} · ${form.excise_class || 'excise'} from the brand` : 'Sub-brands — SKUs that hold the stock'}</span>
                 <button type="button" onClick={() => setForm(f => ({ ...f, sub_rows: [...(f.sub_rows || []), { name: '', tp_qty: '', ntp_qty: '', tp_no: '', scm: '', sale_price: '', mrp: '' }] }))}
                   className="text-[11px] font-extrabold text-violet-600 hover:text-violet-800 underline underline-offset-2">+ Add row</button>
               </div>
               {(form.sub_rows || []).length === 0 ? (
-                <div className="text-[10px] font-semibold text-violet-500 px-1 pb-1">No sub-brands yet — add rows here or later via + Sub on the brand's row.</div>
+                <div className="text-[11px] font-semibold text-violet-500 px-1 pb-1">No sub-brands yet — add rows here or later via + Sub on the brand's row.</div>
               ) : (
                 <div className="space-y-1.5">
                   {/* 2-line cards — each field gets real width. Line 1 carries
@@ -1956,33 +1956,33 @@ export function BarStock() {
                           price side by side. */}
                       <div className="grid grid-cols-6 gap-2 mt-2.5">
                         <label>
-                          <span className="block text-[9px] font-black uppercase tracking-wider text-indigo-500 mb-1">TP btl</span>
+                          <span className="block text-[10px] font-black uppercase tracking-wider text-indigo-500 mb-1">TP btl</span>
                           <input type="number" min="0" step="0.01" placeholder="0" value={row.tp_qty}
                             onChange={e => setForm(f => { const r = [...f.sub_rows]; r[i] = { ...r[i], tp_qty: e.target.value }; return { ...f, sub_rows: r } })}
                             className="w-full bg-indigo-50/50 border border-indigo-200 rounded-lg px-2 py-2 text-[13px] font-bold text-center outline-none focus:border-indigo-500" title="TP — excise-tracked bottles" />
                         </label>
                         {!hideNonTp ? (
                           <label>
-                            <span className="block text-[9px] font-black uppercase tracking-wider text-rose-500 mb-1">NTP btl</span>
+                            <span className="block text-[10px] font-black uppercase tracking-wider text-rose-500 mb-1">NTP btl</span>
                             <input type="number" min="0" step="0.01" placeholder="0" value={row.ntp_qty}
                               onChange={e => setForm(f => { const r = [...f.sub_rows]; r[i] = { ...r[i], ntp_qty: e.target.value }; return { ...f, sub_rows: r } })}
                               className="w-full bg-rose-50/50 border border-rose-200 rounded-lg px-2 py-2 text-[13px] font-bold text-center outline-none focus:border-rose-500" title="NTP — direct bottles (not in excise)" />
                           </label>
                         ) : <div />}
                         <label className={parseFloat(row.tp_qty) > 0 ? '' : 'opacity-40'}>
-                          <span className="block text-[9px] font-black uppercase tracking-wider text-indigo-400 mb-1">TP no · bill</span>
+                          <span className="block text-[10px] font-black uppercase tracking-wider text-indigo-400 mb-1">TP no · bill</span>
                           <input type="text" placeholder="optional" value={row.tp_no}
                             onChange={e => setForm(f => { const r = [...f.sub_rows]; r[i] = { ...r[i], tp_no: e.target.value }; return { ...f, sub_rows: r } })}
                             className="w-full bg-white border border-gray-300 rounded-lg px-2 py-2 text-xs outline-none focus:border-indigo-400" />
                         </label>
                         <label>
-                          <span className="block text-[9px] font-black uppercase tracking-wider text-slate-500 mb-1">MRP ₹</span>
+                          <span className="block text-[10px] font-black uppercase tracking-wider text-slate-500 mb-1">MRP ₹</span>
                           <input type="number" min="0" step="0.01" placeholder="0" value={row.mrp || ''}
                             onChange={e => setForm(f => { const r = [...f.sub_rows]; r[i] = { ...r[i], mrp: e.target.value }; return { ...f, sub_rows: r } })}
                             className="w-full bg-slate-50 border border-slate-300 rounded-lg px-2 py-2 text-[13px] font-bold text-center outline-none focus:border-slate-500" title="Printed bottle MRP — saved to inventory + menu 'mrp' tier" />
                         </label>
                         <label className="col-span-2">
-                          <span className="block text-[9px] font-black uppercase tracking-wider text-amber-600 mb-1">Bottle sale ₹</span>
+                          <span className="block text-[10px] font-black uppercase tracking-wider text-amber-600 mb-1">Bottle sale ₹</span>
                           <input type="number" min="0" step="0.01" placeholder="0" value={row.sale_price}
                             onChange={e => setForm(f => { const r = [...f.sub_rows]; r[i] = { ...r[i], sale_price: e.target.value }; return { ...f, sub_rows: r } })}
                             className="w-full bg-amber-50 border border-amber-300 rounded-lg px-2 py-2 text-[13px] font-bold text-center outline-none focus:border-amber-500" title="Bottle sale price — blank = not on menu yet" />
@@ -2073,7 +2073,7 @@ export function BarStock() {
                   }}
                   className="w-16 px-2 py-1 text-[11px] font-bold border border-indigo-300 rounded-lg outline-none focus:border-indigo-500" />
               </div>
-              <div className="grid grid-cols-[62px_1fr_66px_66px_66px_56px_56px_52px_18px] gap-1.5 px-0.5 text-[9px] font-black uppercase tracking-wider text-indigo-400">
+              <div className="grid grid-cols-[62px_1fr_66px_66px_66px_56px_56px_52px_18px] gap-1.5 px-0.5 text-[10px] font-black uppercase tracking-wider text-indigo-400">
                 <span>Size ml</span><span>SCM code</span><span>Price ₹</span><span>MRP ₹</span><span>Rate ₹</span><span>TP btl</span><span>{hideNonTp ? '' : 'NTP'}</span><span>Case</span><span></span>
               </div>
               {sizeRows.map((r, i) => (
@@ -2104,7 +2104,7 @@ export function BarStock() {
                 <input type="text" placeholder="TP no (optional) — one purchase record for all rows" value={form.opening_tp_no || ''}
                   onChange={e => setForm(f => ({ ...f, opening_tp_no: e.target.value }))}
                   className="flex-1 px-2 py-1.5 text-xs border border-gray-200 rounded-md outline-none focus:border-indigo-400" />
-                <span className="text-[10px] font-bold text-indigo-500 whitespace-nowrap">
+                <span className="text-[11px] font-bold text-indigo-500 whitespace-nowrap">
                   {sizeRowsFilled.length} SKU{sizeRowsFilled.length !== 1 ? 's' : ''} → {baseNameOf(form.name) || 'Brand'} ·Xml
                 </span>
               </div>
@@ -2144,7 +2144,7 @@ export function BarStock() {
               <input type="number" min="0" step="0.01" placeholder="qty" value={form.conversion_qty || ''} onChange={e => setForm(f=>({...f,conversion_qty:e.target.value}))} className="w-20 bg-white border border-gray-200 rounded-md px-2 py-1 text-sm outline-none" />
               <span className="text-xs font-semibold text-gray-500 whitespace-nowrap">bottles</span>
             </div>
-            <p className="text-[10px] text-gray-400 mt-1">Purchases and recipes can then use the pack name — stock still counts in bottles. Tip: match this to the case size.</p>
+            <p className="text-[11px] text-gray-400 mt-1">Purchases and recipes can then use the pack name — stock still counts in bottles. Tip: match this to the case size.</p>
           </div>
           )}
           {/* Stock — a brand shell holds no stock (every drop lives on the
@@ -2153,7 +2153,7 @@ export function BarStock() {
           {form.is_parent_brand && (
             <div className="col-span-2 mt-1 flex items-center gap-2 border-y border-gray-100 py-2">
               <span className="text-[11px] font-extrabold text-gray-400 uppercase tracking-wider shrink-0">Stock</span>
-              <span className="text-[10px] font-semibold text-violet-600">— brand holds no stock; it lives on each sub-brand</span>
+              <span className="text-[11px] font-semibold text-violet-600">— brand holds no stock; it lives on each sub-brand</span>
             </div>
           )}
           {!form.is_parent_brand && !batchUI && !subMulti && (<>
@@ -2223,7 +2223,7 @@ export function BarStock() {
           {!batchUI && !subMulti && (<>
           <div className="col-span-2 -mb-2 mt-1 text-[11px] font-extrabold text-gray-400 uppercase tracking-wider border-b border-gray-100 pb-1">Pricing</div>
           {form.is_parent_brand && (
-            <div className="col-span-2 -mt-1 px-1 text-[10px] font-semibold text-violet-600">Brand sells nothing itself — peg prices go in the ladder below; bottle prices live on each sub-brand.</div>
+            <div className="col-span-2 -mt-1 px-1 text-[11px] font-semibold text-violet-600">Brand sells nothing itself — peg prices go in the ladder below; bottle prices live on each sub-brand.</div>
           )}
           <Input label="Sale Price (₹) — what customers pay" type="number" min="0" step="0.01" placeholder="0.00" value={form.sale_price} disabled={!!form.is_parent_brand} onChange={e => setForm(f=>({...f,sale_price:e.target.value}))} />
           <Input label="MRP (₹) — permit / wholesale bills" type="number" min="0" step="0.01" placeholder="0.00" value={form.mrp} disabled={!!form.is_parent_brand} onChange={e => setForm(f => {
@@ -2240,7 +2240,7 @@ export function BarStock() {
                 {parseFloat(form.sale_price) > 0 && ` · margin ₹${Math.round(parseFloat(form.sale_price) - parseFloat(form.cost_per_unit))} (${Math.round((parseFloat(form.sale_price) - parseFloat(form.cost_per_unit)) / parseFloat(form.sale_price) * 100)}%)`}
               </span>
             )}
-            <span className="text-[10px] text-gray-400 ml-auto">Ticked sizes become POS chips — ≤180 pour, &gt;180 bottle</span>
+            <span className="text-[11px] text-gray-400 ml-auto">Ticked sizes become POS chips — ≤180 pour, &gt;180 bottle</span>
           </div>
           {/* Commission type/value stay on the item silently — they feed the
               legacy price-suggestion fallback when no bottle rate is set and
@@ -2254,13 +2254,13 @@ export function BarStock() {
               <label className="text-xs font-semibold text-gray-700">Sell as — menu rows for this bottle</label>
               {canScaleFrom60 && (
                 <button type="button" onClick={scaleLadderFrom60}
-                  className="text-[10px] font-bold text-violet-600 hover:text-violet-800 underline underline-offset-2">
+                  className="text-[11px] font-bold text-violet-600 hover:text-violet-800 underline underline-offset-2">
                   Scale other sizes like 60ml (₹{Math.round(rate60)})
                 </button>
               )}
             </div>
             <div className="rounded-xl border border-gray-200 overflow-hidden">
-              <div className="grid grid-cols-[26px_48px_56px_1fr_80px_52px_52px_52px] items-center gap-1.5 px-3 py-1.5 bg-gray-50 border-b border-gray-200 text-[9px] font-black uppercase tracking-wider text-gray-400">
+              <div className="grid grid-cols-[26px_48px_56px_1fr_80px_52px_52px_52px] items-center gap-1.5 px-3 py-1.5 bg-gray-50 border-b border-gray-200 text-[10px] font-black uppercase tracking-wider text-gray-400">
                 <span>Sell</span><span>Size</span><span>Sugg ₹</span><span>Menu row</span><span>Price ₹</span><span className="text-sky-500">AC</span><span className="text-sky-500">Hut</span><span className="text-sky-500">Pcl</span>
               </div>
               {/* Same split the POS board uses: ≤180 = pour column, >180 = bottle column.
@@ -2269,13 +2269,13 @@ export function BarStock() {
                   1:1 on a sub-brand SKU). */}
               {!form.parent_item_id ? (
                 <>
-                  <div className="px-3 py-1 bg-violet-50/70 border-b border-gray-100 text-[9px] font-black uppercase tracking-wider text-violet-500">Pours — peg columns</div>
+                  <div className="px-3 py-1 bg-violet-50/70 border-b border-gray-100 text-[10px] font-black uppercase tracking-wider text-violet-500">Pours — peg columns</div>
                   {pourSizes.map(ladderRow)}
                 </>
               ) : (
-                <div className="px-3 py-2 text-[10px] font-semibold text-sky-600 bg-sky-50/50">Pours — ticked on the brand; this sub-brand sells the sealed bottle only</div>
+                <div className="px-3 py-2 text-[11px] font-semibold text-sky-600 bg-sky-50/50">Pours — ticked on the brand; this sub-brand sells the sealed bottle only</div>
               )}
-              <div className="px-3 py-1 bg-amber-50/70 border-b border-gray-100 text-[9px] font-black uppercase tracking-wider text-amber-600">Bottles — bottle columns</div>
+              <div className="px-3 py-1 bg-amber-50/70 border-b border-gray-100 text-[10px] font-black uppercase tracking-wider text-amber-600">Bottles — bottle columns</div>
               {/* Bottle serve rows + the sealed row at its ascending ml spot */}
               {(() => {
                 const bml = parseInt(form.bottle_size_ml) || 0
@@ -2305,7 +2305,7 @@ export function BarStock() {
                     ))}
                   </div>
                   ) : (
-                  <div className="px-3 py-2 text-[10px] font-semibold text-violet-500">Sealed bottles sell on sub-brands — the brand itself stays display-only</div>
+                  <div className="px-3 py-2 text-[11px] font-semibold text-violet-500">Sealed bottles sell on sub-brands — the brand itself stays display-only</div>
                   )}
                   {after.map(ladderRow)}
                 </>)
@@ -2322,7 +2322,7 @@ export function BarStock() {
                 className="w-20 px-2 py-1 text-xs border border-gray-200 rounded-md outline-none focus:border-violet-400" />
               <button type="button"
                 onClick={() => { if (Number(form.pegCustom) > 0) { togglePeg(Number(form.pegCustom)); setForm(f => ({ ...f, pegCustom: '' })) } }}
-                className="text-[10px] font-bold text-violet-600 hover:text-violet-800 underline underline-offset-2">
+                className="text-[11px] font-bold text-violet-600 hover:text-violet-800 underline underline-offset-2">
                 Add size
               </button>
             </div>
@@ -2339,7 +2339,7 @@ export function BarStock() {
                 value={form.menu_name || ''}
                 onChange={e => setForm(f => ({ ...f, menu_name: e.target.value }))}
               />
-              <p className="text-[10px] font-semibold text-gray-400 mt-1 px-1">
+              <p className="text-[11px] font-semibold text-gray-400 mt-1 px-1">
                 Renames the sealed menu row; peg rows titled "name + ml" follow along.
               </p>
             </div>
@@ -2362,7 +2362,7 @@ export function BarStock() {
           </Select>
           <div>
             <Input label="SCM Item Code" placeholder={form.is_parent_brand ? 'Brand carries no SCM code' : 'e.g., SCMLS0019503'} disabled={!!form.is_parent_brand} value={form.is_parent_brand ? '' : (form.scm_item_code || '')} onChange={e => setForm(f=>({...f,scm_item_code:e.target.value}))} />
-            {form.is_parent_brand && <p className="text-[10px] text-violet-600 font-semibold mt-1 px-1">Each sub-brand carries its own SCM code.</p>}
+            {form.is_parent_brand && <p className="text-[11px] text-violet-600 font-semibold mt-1 px-1">Each sub-brand carries its own SCM code.</p>}
           </div>
           </>)}
           {/* Per-brand sell order — moved here from the table row so the
@@ -2675,7 +2675,7 @@ export function BarStock() {
                 <div key={m.id || i} className="flex items-center justify-between py-2 text-xs">
                   <div>
                     <span className="font-bold text-gray-800 capitalize">{(m.movement_type || m.type || '').replace(/_/g, ' ')}</span>
-                    {m.reference_type === 'auto' && <span className="ml-1 text-[9px] font-extrabold text-amber-700 bg-amber-100 border border-amber-200 rounded px-1 py-0.5">AUTO</span>}
+                    {m.reference_type === 'auto' && <span className="ml-1 text-[10px] font-extrabold text-amber-700 bg-amber-100 border border-amber-200 rounded px-1 py-0.5">AUTO</span>}
                     {(() => {
                       const rsn = String(m.reason || '').toLowerCase()
                       const labels = {
@@ -2695,10 +2695,10 @@ export function BarStock() {
                         stock_zero_reset: ['Zeroed', 'bg-red-50 text-red-600 border-red-200'],
                       }
                       const lb = labels[rsn]
-                      return lb ? <span className={`ml-1 text-[9px] font-extrabold border rounded px-1 py-0.5 ${lb[1]}`}>{lb[0]}</span> : null
+                      return lb ? <span className={`ml-1 text-[10px] font-extrabold border rounded px-1 py-0.5 ${lb[1]}`}>{lb[0]}</span> : null
                     })()}
                     {m.notes && <span className="text-gray-400 ml-2">{m.notes}</span>}
-                    <div className="text-[10px] text-gray-400">{m.created_at ? String(m.created_at).slice(0, 16) : ''}{m.created_by_name ? ` · ${m.created_by_name}` : ''}</div>
+                    <div className="text-[11px] text-gray-400">{m.created_at ? String(m.created_at).slice(0, 16) : ''}{m.created_by_name ? ` · ${m.created_by_name}` : ''}</div>
                   </div>
                   <span className={`font-bold ${['in','return_to_store','purchase'].includes(m.movement_type) ? 'text-emerald-600' : 'text-red-500'}`}>
                     {['in','return_to_store','purchase'].includes(m.movement_type) ? '+' : '−'}{Math.abs(Number(m.quantity) || 0)}
@@ -2727,7 +2727,7 @@ export function BarStock() {
                 top: flip ? rowMenu.y - h - 4 : Math.min(rowMenu.y, window.innerHeight - h - 8),
               }
             })()}>
-            <div className="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-gray-400 truncate border-b border-gray-100 mb-1">
+            <div className="px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-gray-400 truncate border-b border-gray-100 mb-1">
               {dn(rowMenu.item)}
             </div>
             <button onClick={() => { const it = rowMenu.item; setRowMenu(null); openEdit(it) }}
@@ -2846,7 +2846,7 @@ export function BarStock() {
               <Input label="" value={transferForm.notes} placeholder="Notes (optional)" className="!mb-0 flex-1 mr-3"
                 onChange={e => setTransferForm(f => ({ ...f, notes: e.target.value }))} />
               <div className="text-right whitespace-nowrap">
-                <div className="text-[10px] font-bold text-gray-400 uppercase">Total</div>
+                <div className="text-[11px] font-bold text-gray-400 uppercase">Total</div>
                 <div className="text-sm font-extrabold text-gray-900">{trfTotalQty} btl · ₹{trfTotalAmt.toFixed(0)}</div>
               </div>
             </div>

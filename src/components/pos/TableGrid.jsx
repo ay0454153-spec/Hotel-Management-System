@@ -221,18 +221,18 @@ export function TableGrid({
         <div className="flex items-center gap-2 min-w-0">
           <span style={{ width: 8, height: 8, borderRadius: '50%', background: statusDot, flexShrink: 0 }} />
           <span className="font-bold text-sm text-gray-900">{table.table_number}</span>
-          <span className="text-[10px] text-gray-500 uppercase">{localStatus}</span>
+          <span className="text-[11px] text-gray-500 uppercase">{localStatus}</span>
           {derivedStatus === 'billing' && (
-            <span className="text-[9px] font-extrabold text-red-700 bg-red-100 border border-red-300 rounded px-1">BILL</span>
+            <span className="text-[10px] font-extrabold text-red-700 bg-red-100 border border-red-300 rounded px-1">BILL</span>
           )}
           {rowStale && (
-            <span className="text-[9px] font-extrabold text-amber-800 bg-amber-100 border border-amber-300 rounded px-1" title="Order open over 12h — forgotten order?">⚠ STALE</span>
+            <span className="text-[10px] font-extrabold text-amber-800 bg-amber-100 border border-amber-300 rounded px-1" title="Order open over 12h — forgotten order?">⚠ STALE</span>
           )}
           {Number(table.active_order_count) > 1 && (
-            <span className="text-[9px] font-extrabold text-white bg-violet-600 rounded px-1">×{table.active_order_count}</span>
+            <span className="text-[10px] font-extrabold text-white bg-violet-600 rounded px-1">×{table.active_order_count}</span>
           )}
           {(table.merged_into || (table.merged_members || []).length > 0) && (
-            <span className="text-[9px] font-extrabold text-white bg-teal-700 rounded px-1">
+            <span className="text-[10px] font-extrabold text-white bg-teal-700 rounded px-1">
               {table.merged_into
                 ? `→ ${table.host_table_number || 'MERGED'}`
                 : `+ ${table.merged_members.map(m => m.table_number).join(' + ')}`}
@@ -243,11 +243,11 @@ export function TableGrid({
           <div className="text-right">
             {itemCount > 0 ? (
               <>
-                <div className="text-[10px] font-semibold text-gray-500">{itemCount} ITEM{itemCount !== 1 ? 'S' : ''}</div>
+                <div className="text-[11px] font-semibold text-gray-500">{itemCount} ITEM{itemCount !== 1 ? 'S' : ''}</div>
                 <div className="text-xs font-bold text-gray-900">{fmtPrice(table.current_bill, currency)}</div>
               </>
             ) : (
-              <span className="text-[10px] font-bold text-emerald-600">FREE</span>
+              <span className="text-[11px] font-bold text-emerald-600">FREE</span>
             )}
           </div>
           <button
@@ -268,7 +268,7 @@ export function TableGrid({
       {/* QUICK BILL — takeaway / delivery (table-less orders) */}
       <div className="mb-3">
         <div className="flex items-center justify-between px-1 pb-1.5">
-          <span className="text-[10px] font-extrabold text-gray-500 uppercase tracking-wider">Quick Bill</span>
+          <span className="text-[11px] font-extrabold text-gray-500 uppercase tracking-wider">Quick Bill</span>
         </div>
         <div className="grid grid-cols-2 gap-2">
           {[
@@ -300,7 +300,7 @@ export function TableGrid({
                   <Icon className="w-4 h-4" />
                   <span className="text-xs font-bold">{label}</span>
                 </div>
-                <div className={`text-[10px] mt-1 font-semibold ${isActive || running ? 'text-white/85' : idleSub}`}>
+                <div className={`text-[11px] mt-1 font-semibold ${isActive || running ? 'text-white/85' : idleSub}`}>
                   {running
                     ? `${qoCount} item${qoCount !== 1 ? 's' : ''} · ${fmtPrice(qoTotal, currency)}`
                     : 'New order'}
@@ -324,8 +324,8 @@ export function TableGrid({
             <div key={area.name} className="mb-3">
               {/* Area summary header */}
               <div className="flex items-center justify-between px-1 pb-1.5">
-                <span className="text-[10px] font-extrabold text-gray-500 uppercase tracking-wider">{area.name}</span>
-                <span className="text-[10px] text-gray-400">
+                <span className="text-[11px] font-extrabold text-gray-500 uppercase tracking-wider">{area.name}</span>
+                <span className="text-[11px] text-gray-400">
                   {area.tables.length} tables
                   {area.running > 0 && ` · ${area.running} running ${fmtPrice(area.runningValue, currency)}`}
                 </span>

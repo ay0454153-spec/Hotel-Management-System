@@ -14,7 +14,7 @@ export function PaymentBadge({ method, khataStatus, customerName }) {
   // Khata-pending bills arrive as method='cash' + khata_status='pending'
   if (method === 'cash' && khataStatus === 'pending') {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold bg-orange-50 text-orange-700 border-orange-200">
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold bg-orange-50 text-orange-700 border-orange-200">
         <BookOpen className="w-3 h-3" />
         KHATA{customerName ? ` — ${customerName}` : ''}
       </span>
@@ -24,7 +24,7 @@ export function PaymentBadge({ method, khataStatus, customerName }) {
   // plain CASH and are indistinguishable from real cash bills in history.
   if (khataStatus === 'collected') {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold bg-emerald-50 text-emerald-700 border-emerald-200">
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold bg-emerald-50 text-emerald-700 border-emerald-200">
         <BookOpen className="w-3 h-3" />
         KHATA ✓{customerName ? ` — ${customerName}` : ''}
       </span>
@@ -33,7 +33,7 @@ export function PaymentBadge({ method, khataStatus, customerName }) {
   const v = VARIANTS[method]
   const Icon = v?.icon
   return (
-    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold ${v ? v.cls : 'bg-gray-50 text-gray-600 border-gray-200'}`}>
+    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold ${v ? v.cls : 'bg-gray-50 text-gray-600 border-gray-200'}`}>
       {Icon && <Icon className="w-3 h-3" />}
       {v ? v.label : (method || '—').toUpperCase()}
     </span>

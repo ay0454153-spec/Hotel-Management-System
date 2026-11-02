@@ -230,7 +230,7 @@ export function EBillModal({ billId, onClose, currency }) {
             )}
             <div className="flex justify-between items-center pt-1">
               <span className="text-gray-500">Status</span>
-              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${stateBadge.cls}`}>
+              <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${stateBadge.cls}`}>
                 {stateBadge.label}
               </span>
             </div>

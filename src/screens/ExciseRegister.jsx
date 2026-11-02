@@ -555,7 +555,7 @@ export function ExciseRegister() {
                 tot.closing[s] += r.buckets.closing[s] || 0
               }))
               const span = 2 + grid.length * 4
-              const thCls = 'px-1 py-1.5 text-[10px] font-bold text-gray-600 border border-gray-200 text-center'
+              const thCls = 'px-1 py-1.5 text-[11px] font-bold text-gray-600 border border-gray-200 text-center'
               const tdCls = 'px-1 py-1 text-[11px] font-mono text-gray-800 border border-gray-100 text-right'
               return (
                 <div key={sec.key} className="bg-white border border-gray-200 rounded-xl overflow-hidden">
@@ -593,11 +593,11 @@ export function ExciseRegister() {
                                     <span className="w-8 h-1.5 bg-gray-200 rounded-full overflow-hidden inline-block">
                                       <span className="block h-full bg-amber-500" style={{ width: `${Math.min(100, row.pending_fraction * 100)}%` }} />
                                     </span>
-                                    <span className="text-[9px] font-bold text-amber-600">{(row.pending_fraction * 100).toFixed(0)}%</span>
+                                    <span className="text-[10px] font-bold text-amber-600">{(row.pending_fraction * 100).toFixed(0)}%</span>
                                   </span>
                                 )}
                               </td>
-                              <td className={`${tdCls} text-center font-sans text-[10px]`}>
+                              <td className={`${tdCls} text-center font-sans text-[11px]`}>
                                 {[...new Set(row.purchase_details.map(p => (p.tp_number || '').trim()).filter(Boolean))].join(' / ') || '---'}
                               </td>
                               {grid.map((s, i) => <td key={`o${s}`} className={tdCls + (i === 0 ? SEP : '') + zeroCls(row.buckets.opening[s])}>{fmtCell(row.buckets.opening[s])}</td>)}
@@ -606,7 +606,7 @@ export function ExciseRegister() {
                                 <td key={`s${s}`} className={tdCls + (i === 0 ? SEP : '') + zeroCls(row.buckets.sales[s])}>
                                   {fmtCell(row.buckets.sales[s])}
                                   {s === sizeCol && row.pending_fraction > 0.0005 && (
-                                    <div className="text-[9px] leading-tight text-amber-600 font-sans font-bold no-print" title="Poured but bottle not finished — counts when it reaches 100%">
+                                    <div className="text-[10px] leading-tight text-amber-600 font-sans font-bold no-print" title="Poured but bottle not finished — counts when it reaches 100%">
                                       +{fmtCell(row.pending_fraction)} open
                                     </div>
                                   )}
@@ -616,7 +616,7 @@ export function ExciseRegister() {
                                 <td key={`c${s}`} className={tdCls + (i === 0 ? SEP : '') + zeroCls(row.buckets.closing[s])}>
                                   {fmtCell(row.buckets.closing[s])}
                                   {s === sizeCol && row.pending_fraction > 0.0005 && (
-                                    <div className="text-[9px] leading-tight text-gray-400 font-sans no-print" title="Physical bottles + open bottle counted as 1">
+                                    <div className="text-[10px] leading-tight text-gray-400 font-sans no-print" title="Physical bottles + open bottle counted as 1">
                                       {fmtCell(row.closing_stock - row.pending_fraction)}+{fmtCell(row.pending_fraction)}
                                     </div>
                                   )}
@@ -624,7 +624,7 @@ export function ExciseRegister() {
                               ))}
                             </tr>
                             {row.closing_stock < 0 && (
-                              <tr className="bg-red-50"><td colSpan={span} className="px-3 py-1 text-[10px] font-bold text-red-700">⚠️ {t('excise.varianceWarning')}</td></tr>
+                              <tr className="bg-red-50"><td colSpan={span} className="px-3 py-1 text-[11px] font-bold text-red-700">⚠️ {t('excise.varianceWarning')}</td></tr>
                             )}
                             {row.sales_breakdown.length > 0 && (
                               <tr className="no-print">
@@ -752,7 +752,7 @@ export function ExciseRegister() {
                               <td className="px-4 py-3 text-sm text-right font-mono">{row.total_purchased.toFixed(3)}</td>
                               <td className="px-4 py-3 text-sm text-right font-mono">{row.total_sold.toFixed(3)}</td>
                               <td className="px-4 py-3 text-sm text-right font-mono font-bold">{Math.max(0, row.closing_stock).toFixed(3)}{row.closing_stock < 0 && (
-                                <span className="block text-[10px] font-bold text-red-600 mt-0.5">⚠️ Variance</span>
+                                <span className="block text-[11px] font-bold text-red-600 mt-0.5">⚠️ Variance</span>
                               )}</td>
                             </tr>
                           </React.Fragment>
@@ -836,7 +836,7 @@ export function ExciseRegister() {
                 s.span++
                 if (c.size) s.sizes.push(c.size)
               })
-              const thCls = 'px-1 py-1.5 text-[10px] font-bold text-gray-600 border border-gray-200 text-center'
+              const thCls = 'px-1 py-1.5 text-[11px] font-bold text-gray-600 border border-gray-200 text-center'
               const tdCls = 'px-1 py-1.5 text-[11px] font-mono text-gray-800 border border-gray-100 text-right'
               return (
                 <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
@@ -915,7 +915,7 @@ export function ExciseRegister() {
                 <div className="bg-white border border-gray-200 rounded-xl p-6 text-center text-sm text-gray-400">{t('excise.noLiquorItems')}</div>
               ) : chataiData.sections.map(sec => {
                 const grid = sec.sizes
-                const thCls = 'px-1 py-1.5 text-[10px] font-bold text-gray-600 border border-gray-200 text-center'
+                const thCls = 'px-1 py-1.5 text-[11px] font-bold text-gray-600 border border-gray-200 text-center'
                 const tdCls = 'px-1 py-1 text-[11px] font-mono text-gray-800 border border-gray-100 text-right'
                 return (
                   <div key={sec.key} className="bg-white border border-gray-200 rounded-xl overflow-hidden">
@@ -942,14 +942,14 @@ export function ExciseRegister() {
                             <React.Fragment key={d.date}>
                               <tr>
                                 <td className={`${tdCls} text-left font-sans font-medium sticky left-0 z-10 bg-white`}>{fmtChataiDate(d.date)}</td>
-                                <td className={`${tdCls} text-center font-sans text-[10px]`}>{d.tp || '—'}</td>
+                                <td className={`${tdCls} text-center font-sans text-[11px]`}>{d.tp || '—'}</td>
                                 {grid.map((s, i) => <td key={`o${s}`} className={tdCls + (i === 0 ? SEP : '') + zeroCls(d.opening[s])}>{fmtCell(d.opening[s])}</td>)}
                                 {grid.map((s, i) => <td key={`r${s}`} className={tdCls + (i === 0 ? SEP : '') + zeroCls(d.receipts[s])}>{fmtCell(d.receipts[s])}</td>)}
                                 {grid.map((s, i) => <td key={`s${s}`} className={tdCls + (i === 0 ? SEP : '') + zeroCls(d.sales[s])}>{fmtCell(d.sales[s])}</td>)}
                                 {grid.map((s, i) => <td key={`c${s}`} className={tdCls + (i === 0 ? SEP : '') + zeroCls(d.closing[s])}>{fmtCell(d.closing[s])}</td>)}
                               </tr>
                               <tr>
-                                <td className={`${tdCls} text-left font-sans text-[10px] text-gray-500 sticky left-0 z-10 bg-white`}>Bulk Litres</td>
+                                <td className={`${tdCls} text-left font-sans text-[11px] text-gray-500 sticky left-0 z-10 bg-white`}>Bulk Litres</td>
                                 <td className={tdCls}></td>
                                 {grid.map((s, i) => <td key={`bo${s}`} className={tdCls + (i === 0 ? SEP : '')}></td>)}
                                 {grid.map((s, i) => <td key={`br${s}`} className={tdCls + (i === 0 ? SEP : '')}></td>)}
@@ -1008,7 +1008,7 @@ export function ExciseRegister() {
                   {scmPreview.rows.map(r => (
                     <tr key={r.code}>
                       <td className="px-3 py-2 font-mono">{r.code}</td>
-                      <td className="px-3 py-2">{r.brand}{!r.label_verbatim && <span className="ml-1 text-[10px] text-amber-600 font-semibold">(our name)</span>}</td>
+                      <td className="px-3 py-2">{r.brand}{!r.label_verbatim && <span className="ml-1 text-[11px] text-amber-600 font-semibold">(our name)</span>}</td>
                       <td className="px-3 py-2">{r.size_label}</td>
                       <td className="px-3 py-2 text-right font-semibold tabular-nums">{r.sold_bottles}</td>
                     </tr>

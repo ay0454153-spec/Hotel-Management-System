@@ -39,13 +39,27 @@ function registerPurchasesHandlers() {
     return suppliers;
   });
 
+  // Supplier columns present on every v92+ DB but absent on divergent-
+  // lineage restores — build the write dynamically so CRUD never crashes
+  // on a foreign-stamped DB, only the missing field is dropped.
+  const SUPPLIER_COLS = [
+    ['name', d => d.name],
+    ['phone', d => d.phone || ''],
+    ['email', d => d.email || ''],
+    ['address', d => d.address || ''],
+    ['gstin', d => d.gstin || ''],
+    ['scm_party_code', d => d.scm_party_code || null],
+    ['district', d => d.district || null],
+  ];
+
   ipcMain.handle('purchases:addSupplier', (_, data) => {
     const db = getDb();
     try {
+      const cols = SUPPLIER_COLS.filter(([c]) => c === 'name' || hasColumnCheck(db, 'suppliers', c));
       const stmt = db.prepare(
-        'INSERT INTO suppliers (name, phone, email, address, gstin, scm_party_code, district) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        `INSERT INTO suppliers (${cols.map(([c]) => c).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`
       );
-      stmt.run([data.name, data.phone || '', data.email || '', data.address || '', data.gstin || '', data.scm_party_code || null, data.district || null]);
+      stmt.run(cols.map(([, v]) => v(data)));
       const id = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       stmt.free();
       saveDb();
@@ -56,10 +70,11 @@ function registerPurchasesHandlers() {
   ipcMain.handle('purchases:updateSupplier', (_, id, data) => {
     const db = getDb();
     try {
+      const cols = SUPPLIER_COLS.filter(([c]) => c === 'name' || hasColumnCheck(db, 'suppliers', c));
       const stmt = db.prepare(
-        'UPDATE suppliers SET name=?, phone=?, email=?, address=?, gstin=?, scm_party_code=?, district=? WHERE id=?'
+        `UPDATE suppliers SET ${cols.map(([c]) => `${c}=?`).join(', ')} WHERE id=?`
       );
-      stmt.run([data.name, data.phone || '', data.email || '', data.address || '', data.gstin || '', data.scm_party_code || null, data.district || null, id]);
+      stmt.run([...cols.map(([, v]) => v(data)), id]);
       stmt.free();
       saveDb();
       return { success: true };
@@ -159,8 +174,10 @@ function registerPurchasesHandlers() {
 
   ipcMain.handle('purchases:getById', (_, id) => {
     const db = getDb();
+    const phoneSel = hasColumnCheck(db, 'suppliers', 'phone')
+      ? 's.phone' : "''";
     const purchaseStmt = db.prepare(`
-      SELECT p.*, s.name as supplier_name, s.phone as supplier_phone, s.gstin as supplier_gstin
+      SELECT p.*, s.name as supplier_name, ${phoneSel} as supplier_phone, s.gstin as supplier_gstin
       FROM purchases p LEFT JOIN suppliers s ON p.supplier_id=s.id WHERE p.id=?
     `);
     purchaseStmt.bind([id]);

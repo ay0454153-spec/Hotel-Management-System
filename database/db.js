@@ -1889,6 +1889,25 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         try { db.run('CREATE INDEX IF NOT EXISTS idx_audit_events_created ON audit_events(created_at)') } catch (e) {}
       }
     },
+    {
+      version: 92,
+      description: 'suppliers.phone/email + purchase_items.ordered_qty — columns the code always wrote but schema never created',
+      up: (db) => {
+        // supplier CRUD (purchases:addSupplier/updateSupplier) wrote
+        // phone+email from day one; they only existed on seed lineage DBs.
+        if (!hasColumn(db, 'suppliers', 'phone')) {
+          db.run("ALTER TABLE suppliers ADD COLUMN phone TEXT DEFAULT ''")
+        }
+        if (!hasColumn(db, 'suppliers', 'email')) {
+          db.run("ALTER TABLE suppliers ADD COLUMN email TEXT DEFAULT ''")
+        }
+        // ordered vs received qty — StockPullModal godown POs send this; the
+        // guarded insert fell through to the no-column branch and dropped it.
+        if (!hasColumn(db, 'purchase_items', 'ordered_qty')) {
+          db.run('ALTER TABLE purchase_items ADD COLUMN ordered_qty REAL DEFAULT NULL')
+        }
+      }
+    },
     ...phase10Migrations  // LAST — v90+ must apply after all existing lineage stamps
   ]
 

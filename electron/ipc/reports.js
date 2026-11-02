@@ -643,7 +643,7 @@ function registerReportsHandlers() {
       if (!hasColumn(db, 'bill_items', 'price_overridden')
           || !hasColumn(db, 'bill_items', 'original_price')) return [];
       const stmt = db.prepare(`
-        SELECT bi.id, bi.item_name, bi.quantity,
+        SELECT bi.id, bi.item_name_snapshot as item_name, bi.quantity,
           bi.original_price, bi.unit_price,
           (bi.unit_price - bi.original_price) * bi.quantity as line_diff,
           b.bill_number, COALESCE(b.paid_at, b.billed_at) as paid_at,

@@ -845,7 +845,7 @@ export function Purchases() {
                 Bills
               </Button>
               {drafts.length > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center shadow-sm"
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[11px] font-extrabold flex items-center justify-center shadow-sm"
                   title={`${drafts.length} draft purchase(s) awaiting review`}>
                   {drafts.length}
                 </span>
@@ -876,20 +876,20 @@ export function Purchases() {
                   {viewing.invoice_number || `PO-${String(viewing.id).padStart(4, '0')}`}
                 </span>
                 <StatusBadge status={viewing.status} />
-                {purchaseSource(viewing) === 'tp' && <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">TP IMPORT</span>}
-                {viewing.excise_exempt ? <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">DIRECT — no excise</span> : null}
+                {purchaseSource(viewing) === 'tp' && <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">TP IMPORT</span>}
+                {viewing.excise_exempt ? <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">DIRECT — no excise</span> : null}
                 <span className="flex-1" />
-                <span className="text-[10px] text-gray-400 font-semibold">viewing saved purchase — read only</span>
+                <span className="text-[11px] text-gray-400 font-semibold">viewing saved purchase — read only</span>
               </div>
               <div className="grid grid-cols-4 gap-3 text-sm">
-                <div><span className="text-[10px] font-bold text-gray-400 uppercase">{t('purchases.supplier')}</span><div className="font-bold">{viewing.supplier_name}</div></div>
-                <div><span className="text-[10px] font-bold text-gray-400 uppercase">TP No</span><div className="font-bold font-mono">{viewing.tp_number || '—'}</div></div>
-                <div><span className="text-[10px] font-bold text-gray-400 uppercase">TP Date</span><div className="font-bold">{viewing.tp_date || '—'}</div></div>
-                <div><span className="text-[10px] font-bold text-gray-400 uppercase">Bill Date</span><div className="font-bold">{viewing.invoice_date || '—'}</div></div>
-                {viewing.manual_tp_no && <div><span className="text-[10px] font-bold text-gray-400 uppercase">Manual TP</span><div className="font-bold font-mono">{viewing.manual_tp_no}</div></div>}
-                {viewing.inward_no && <div><span className="text-[10px] font-bold text-gray-400 uppercase">Inward</span><div className="font-bold">{viewing.inward_no}{viewing.inward_date ? ` · ${viewing.inward_date}` : ''}</div></div>}
-                {viewing.transporter_name && <div><span className="text-[10px] font-bold text-gray-400 uppercase">Transporter</span><div className="font-bold">{viewing.transporter_name}{viewing.vehicle_no ? ` · ${viewing.vehicle_no}` : ''}</div></div>}
-                {viewing.notes && <div className="col-span-2"><span className="text-[10px] font-bold text-gray-400 uppercase">Remark</span><div className="font-semibold text-gray-700">{viewing.notes}</div></div>}
+                <div><span className="text-[11px] font-bold text-gray-400 uppercase">{t('purchases.supplier')}</span><div className="font-bold">{viewing.supplier_name}</div></div>
+                <div><span className="text-[11px] font-bold text-gray-400 uppercase">TP No</span><div className="font-bold font-mono">{viewing.tp_number || '—'}</div></div>
+                <div><span className="text-[11px] font-bold text-gray-400 uppercase">TP Date</span><div className="font-bold">{viewing.tp_date || '—'}</div></div>
+                <div><span className="text-[11px] font-bold text-gray-400 uppercase">Bill Date</span><div className="font-bold">{viewing.invoice_date || '—'}</div></div>
+                {viewing.manual_tp_no && <div><span className="text-[11px] font-bold text-gray-400 uppercase">Manual TP</span><div className="font-bold font-mono">{viewing.manual_tp_no}</div></div>}
+                {viewing.inward_no && <div><span className="text-[11px] font-bold text-gray-400 uppercase">Inward</span><div className="font-bold">{viewing.inward_no}{viewing.inward_date ? ` · ${viewing.inward_date}` : ''}</div></div>}
+                {viewing.transporter_name && <div><span className="text-[11px] font-bold text-gray-400 uppercase">Transporter</span><div className="font-bold">{viewing.transporter_name}{viewing.vehicle_no ? ` · ${viewing.vehicle_no}` : ''}</div></div>}
+                {viewing.notes && <div className="col-span-2"><span className="text-[11px] font-bold text-gray-400 uppercase">Remark</span><div className="font-semibold text-gray-700">{viewing.notes}</div></div>}
               </div>
             </div>
 
@@ -911,7 +911,7 @@ export function Purchases() {
             <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
               <table className="w-full text-xs">
                 <thead>
-                  <tr className="bg-gray-50 border-b border-gray-200 text-[10px] font-bold text-gray-500 uppercase tracking-wider">
+                  <tr className="bg-gray-50 border-b border-gray-200 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
                     <th className="px-3 py-2 text-left w-8">#</th>
                     <th className="px-3 py-2 text-left">{t('purchases.item')}</th>
                     <th className="px-3 py-2 text-right w-16">{t('purchases.qty')}</th>
@@ -925,7 +925,7 @@ export function Purchases() {
                     <tr key={i}>
                       <td className="px-3 py-2 text-gray-400 font-mono">{i + 1}</td>
                       <td className="px-3 py-2 font-semibold text-gray-900">{item.item_name}</td>
-                      <td className="px-3 py-2 text-right font-bold tabular-nums">{item.quantity} <span className="text-[10px] font-normal text-gray-400">{item.unit}</span></td>
+                      <td className="px-3 py-2 text-right font-bold tabular-nums">{item.quantity} <span className="text-[11px] font-normal text-gray-400">{item.unit}</span></td>
                       <td className="px-3 py-2 text-right tabular-nums">{currency}{Number(item.rate).toFixed(2)}</td>
                       <td className="px-3 py-2 text-right font-mono text-[11px]">{item.tp_no || '—'}</td>
                       <td className="px-3 py-2 text-right font-extrabold tabular-nums">{currency}{Number(item.total_amount).toFixed(2)}</td>
@@ -948,9 +948,9 @@ export function Purchases() {
             {editingId && (
               <div className="flex items-center gap-2 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2">
                 <span className="text-[11px] font-extrabold text-sky-800 uppercase tracking-wider">Editing draft bill {form.invoice_number || `PO-${String(editingId).padStart(4, '0')}`}</span>
-                <span className="text-[10px] font-semibold text-sky-600">— {String(form.notes || '').includes('TP import') ? 'TP import — review items, then Confirm & Post. ' : ''}changes save to the same bill, not a new one</span>
+                <span className="text-[11px] font-semibold text-sky-600">— {String(form.notes || '').includes('TP import') ? 'TP import — review items, then Confirm & Post. ' : ''}changes save to the same bill, not a new one</span>
                 <span className="flex-1" />
-                <button onClick={handleNewBill} className="text-[10px] font-bold text-sky-700 hover:text-sky-900 underline">Discard &amp; new bill</button>
+                <button onClick={handleNewBill} className="text-[11px] font-bold text-sky-700 hover:text-sky-900 underline">Discard &amp; new bill</button>
               </div>
             )}
             <PurchaseHeader
@@ -1059,7 +1059,7 @@ export function Purchases() {
           <div className="absolute inset-y-0 right-0 w-[620px] max-w-full bg-white border-l border-gray-200 shadow-2xl flex flex-col" onClick={e => e.stopPropagation()}>
             <div className="flex items-center gap-2 px-4 py-3 border-b border-gray-100">
               <span className="text-sm font-extrabold text-gray-900">Purchase Bills</span>
-              <span className="text-[10px] font-bold text-gray-400 bg-gray-100 rounded-full px-2 py-0.5">{filteredPurchases.length}</span>
+              <span className="text-[11px] font-bold text-gray-400 bg-gray-100 rounded-full px-2 py-0.5">{filteredPurchases.length}</span>
               <span className="flex-1" />
               <button onClick={() => setShowBills(false)} className="text-gray-400 hover:text-gray-600 text-lg leading-none px-1">✕</button>
             </div>
@@ -1079,7 +1079,7 @@ export function Purchases() {
                   <button
                     key={s}
                     onClick={() => setStatusFilter(s)}
-                    className={`px-2 py-1 rounded-full text-[10px] font-bold transition-colors ${
+                    className={`px-2 py-1 rounded-full text-[11px] font-bold transition-colors ${
                       statusFilter === s ? 'bg-amber-500 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
                     }`}
                   >
@@ -1122,7 +1122,7 @@ export function Purchases() {
                   <thead>
                     <tr className="bg-gray-50 border-b border-gray-200">
                       {[t('purchases.invoiceNo'), 'TP No', t('purchases.supplier'), t('purchases.date'), t('purchases.total'), t('purchases.status')].map(h => (
-                        <th key={h} className={`px-4 py-2.5 text-[10px] font-bold text-gray-500 uppercase tracking-wider sticky top-0 bg-gray-50 z-10 ${h === t('purchases.total') ? 'text-right' : 'text-left'}`}>{h}</th>
+                        <th key={h} className={`px-4 py-2.5 text-[11px] font-bold text-gray-500 uppercase tracking-wider sticky top-0 bg-gray-50 z-10 ${h === t('purchases.total') ? 'text-right' : 'text-left'}`}>{h}</th>
                       ))}
                     </tr>
                   </thead>
@@ -1134,12 +1134,12 @@ export function Purchases() {
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-1.5">
                             <span className="text-sm font-bold text-gray-900 font-mono">{p.invoice_number || `PO-${String(p.id).padStart(4, '0')}`}</span>
-                            {purchaseSource(p) === 'tp' && <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">TP</span>}
+                            {purchaseSource(p) === 'tp' && <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">TP</span>}
                           </div>
                         </td>
                         <td className="px-4 py-3">
                           {p.excise_exempt
-                            ? <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">DIRECT</span>
+                            ? <span className="px-1.5 py-0.5 rounded text-[11px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">DIRECT</span>
                             : <span className="text-sm font-semibold text-gray-700 font-mono">{p.tp_number || '—'}</span>}
                         </td>
                         <td className="px-4 py-3 text-sm text-gray-700">{p.supplier_name}</td>
@@ -1268,12 +1268,12 @@ export function Purchases() {
                       <span className="text-xs font-bold text-gray-900 font-mono">{p.auto_tp_no || '(no TP no)'}</span>
                       <span className="text-[11px] text-gray-500">{p.tp_date}</span>
                       {isDup && (
-                        <span className="text-[10px] font-extrabold text-red-700 bg-red-100 border border-red-200 px-1.5 py-0.5 rounded">
+                        <span className="text-[11px] font-extrabold text-red-700 bg-red-100 border border-red-200 px-1.5 py-0.5 rounded">
                           DUPLICATE — already imported as purchase #{p.duplicate.purchase_id} ({p.duplicate.status})
                         </span>
                       )}
                       {!isDup && p.tp_warning && (
-                        <span className="text-[10px] font-extrabold text-amber-700 bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded"
+                        <span className="text-[11px] font-extrabold text-amber-700 bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded"
                           title="TP digits partially match an existing purchase — verify this is not the same TP entered in short form">
                           SIMILAR TP — matches purchase #{p.tp_warning.purchase_id} (TP {p.tp_warning.tp_number}, {p.tp_warning.status})
                         </span>
@@ -1282,20 +1282,20 @@ export function Purchases() {
                     <div className="flex items-center gap-2">
                       <span className="text-xs text-gray-600 truncate max-w-[220px]">{p.party_name}</span>
                       {supplierResolved
-                        ? <span className="text-[10px] font-bold text-green-700 bg-green-100 px-1.5 py-0.5 rounded whitespace-nowrap">✓ {(p._supplier || p.supplier_match).name} · {(p._supplier ? 'manual' : p.supplier_match.by)}</span>
-                        : <span className="text-[10px] font-bold text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded whitespace-nowrap">NEW SUPPLIER{p.scm_party_code ? ` · ${p.scm_party_code}` : ''}</span>}
+                        ? <span className="text-[11px] font-bold text-green-700 bg-green-100 px-1.5 py-0.5 rounded whitespace-nowrap">✓ {(p._supplier || p.supplier_match).name} · {(p._supplier ? 'manual' : p.supplier_match.by)}</span>
+                        : <span className="text-[11px] font-bold text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded whitespace-nowrap">NEW SUPPLIER{p.scm_party_code ? ` · ${p.scm_party_code}` : ''}</span>}
                       {supplierResolved && p.scm_party_code && !suppliers.find(s => s.id === supplierResolved.id)?.scm_party_code && (
-                        <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100 px-1.5 py-0.5 rounded whitespace-nowrap" title={`SCM party code ${p.scm_party_code} will be saved to this supplier`}>+SCM</span>
+                        <span className="text-[11px] font-bold text-indigo-700 bg-indigo-100 px-1.5 py-0.5 rounded whitespace-nowrap" title={`SCM party code ${p.scm_party_code} will be saved to this supplier`}>+SCM</span>
                       )}
                       {!isDup && !p._skip && (
                         <button onClick={() => { setTpMatchDialog({ type: 'supplier', pi }); setTpMatchSearch('') }}
-                          className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 px-1.5 py-0.5 rounded hover:bg-indigo-50">
+                          className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 px-1.5 py-0.5 rounded hover:bg-indigo-50">
                           {supplierResolved ? 'Change' : 'Select'}
                         </button>
                       )}
                       {!isDup && (
                         <button onClick={() => updateTpPurchase(pi, { _skip: !p._skip })}
-                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${p._skip ? 'text-gray-600 hover:bg-gray-100' : 'text-gray-400 hover:text-red-600 hover:bg-red-50'}`}>
+                          className={`text-[11px] font-bold px-1.5 py-0.5 rounded ${p._skip ? 'text-gray-600 hover:bg-gray-100' : 'text-gray-400 hover:text-red-600 hover:bg-red-50'}`}>
                           {p._skip ? 'Restore' : 'Skip TP'}
                         </button>
                       )}
@@ -1326,13 +1326,13 @@ export function Purchases() {
                             <td className="px-3 py-1.5">
                               <div className="font-medium text-gray-900">{l.item_name || <span className="text-red-500 italic">missing</span>}</div>
                               {l.scm_item_code && (
-                                <div className="text-[10px] text-gray-400 font-mono flex items-center gap-1">
+                                <div className="text-[11px] text-gray-400 font-mono flex items-center gap-1">
                                   {l.scm_item_code}
                                   {lineGetsScm && <span className="font-extrabold text-indigo-700 bg-indigo-100 px-1 py-px rounded" title="SCM code will be saved to the matched item">+SAVE</span>}
                                 </div>
                               )}
-                              {res === 'match' && effMatch && <div className="text-[10px] text-emerald-600">→ {effMatch.name}</div>}
-                              {!qtyOk && <div className="text-[10px] text-red-500 font-semibold">Quantity must be greater than zero — skip this row or correct the source data</div>}
+                              {res === 'match' && effMatch && <div className="text-[11px] text-emerald-600">→ {effMatch.name}</div>}
+                              {!qtyOk && <div className="text-[11px] text-red-500 font-semibold">Quantity must be greater than zero — skip this row or correct the source data</div>}
                             </td>
                             <td className="px-3 py-1.5 text-gray-600">{l.size || '—'}</td>
                             <td className="px-3 py-1.5 text-gray-900 font-semibold">{l.quantity}</td>
@@ -1352,26 +1352,26 @@ export function Purchases() {
                                 <div className="flex items-center gap-1">
                                   {qtyOk && (l.status === 'ambiguous' || l.status === 'size_mismatch' || l.status === 'new' || l.status === 'matched') && !l._skip && (
                                     <button onClick={() => { setTpMatchDialog({ type: 'item', pi, li }); setTpMatchSearch('') }}
-                                      className="text-[10px] font-bold text-indigo-600 hover:bg-indigo-50 px-1.5 py-0.5 rounded" title="Match to an existing item">
+                                      className="text-[11px] font-bold text-indigo-600 hover:bg-indigo-50 px-1.5 py-0.5 rounded" title="Match to an existing item">
                                       {l.status === 'new' ? 'Match' : 'Rematch'}
                                     </button>
                                   )}
                                   {qtyOk && (l.status === 'size_mismatch' || l.status === 'ambiguous') && !l._skip && (
                                     <button onClick={() => updateTpLine(pi, li, { _decision: 'accept' })}
-                                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${l._decision === 'accept' ? 'text-emerald-700 bg-emerald-100' : 'text-emerald-600 hover:bg-emerald-50'}`}
+                                      className={`text-[11px] font-bold px-1.5 py-0.5 rounded ${l._decision === 'accept' ? 'text-emerald-700 bg-emerald-100' : 'text-emerald-600 hover:bg-emerald-50'}`}
                                       title={`Use ${l.match?.name} anyway`}>
                                       Use match
                                     </button>
                                   )}
                                   {qtyOk && (l.status === 'size_mismatch' || l.status === 'ambiguous' || l.status === 'missing_data') && !l._skip && String(l.item_name || '').trim() && (
                                     <button onClick={() => updateTpLine(pi, li, { _decision: 'create', _match: null })}
-                                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${l._decision === 'create' ? 'text-blue-700 bg-blue-100' : 'text-blue-600 hover:bg-blue-50'}`}>
+                                      className={`text-[11px] font-bold px-1.5 py-0.5 rounded ${l._decision === 'create' ? 'text-blue-700 bg-blue-100' : 'text-blue-600 hover:bg-blue-50'}`}>
                                       Create new
                                     </button>
                                   )}
                                   {!l._skip
-                                    ? <button onClick={() => updateTpLine(pi, li, { _skip: true })} className="text-[10px] font-bold text-gray-400 hover:text-red-600 hover:bg-red-50 px-1.5 py-0.5 rounded">Skip</button>
-                                    : <button onClick={() => updateTpLine(pi, li, { _skip: false })} className="text-[10px] font-bold text-gray-600 hover:bg-gray-100 px-1.5 py-0.5 rounded">Restore</button>}
+                                    ? <button onClick={() => updateTpLine(pi, li, { _skip: true })} className="text-[11px] font-bold text-gray-400 hover:text-red-600 hover:bg-red-50 px-1.5 py-0.5 rounded">Skip</button>
+                                    : <button onClick={() => updateTpLine(pi, li, { _skip: false })} className="text-[11px] font-bold text-gray-600 hover:bg-gray-100 px-1.5 py-0.5 rounded">Restore</button>}
                                 </div>
                               )}
                             </td>
@@ -1414,8 +1414,8 @@ export function Purchases() {
               <div key={c.purchase_id} className="flex items-center gap-3 border border-gray-200 rounded-lg px-3 py-2">
                 <span className="font-mono text-sm font-bold text-gray-900">{c.auto_tp_no || `PO-${c.purchase_id}`}</span>
                 <span className="text-xs text-gray-600 truncate flex-1">{c.supplier_name || '—'}</span>
-                <span className="text-[10px] font-bold text-gray-500 bg-gray-100 rounded-full px-2 py-0.5 whitespace-nowrap">{c.lines} lines</span>
-                {c.est_value > 0 && <span className="text-[10px] font-bold text-gray-400 whitespace-nowrap">≈ {currency}{c.est_value.toFixed(0)} MRP</span>}
+                <span className="text-[11px] font-bold text-gray-500 bg-gray-100 rounded-full px-2 py-0.5 whitespace-nowrap">{c.lines} lines</span>
+                {c.est_value > 0 && <span className="text-[11px] font-bold text-gray-400 whitespace-nowrap">≈ {currency}{c.est_value.toFixed(0)} MRP</span>}
                 <button onClick={() => openDraftById(c.purchase_id)}
                   className="text-[11px] font-extrabold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1 hover:bg-amber-100 transition-colors whitespace-nowrap">
                   Review &amp; Post
@@ -1429,7 +1429,7 @@ export function Purchases() {
               <div key={`sk-${i}`} className="flex items-center gap-3 border border-gray-100 rounded-lg px-3 py-1.5 opacity-60">
                 <span className="font-mono text-[12px] font-semibold text-gray-500">{s.auto_tp_no || '—'}</span>
                 <span className="text-[11px] text-gray-500 truncate flex-1">{s.party_name || ''}</span>
-                <span className="text-[10px] font-bold text-gray-500">skipped</span>
+                <span className="text-[11px] font-bold text-gray-500">skipped</span>
               </div>
             ))}
           </div>
@@ -1464,7 +1464,7 @@ export function Purchases() {
                     <button key={s.id} onClick={() => { updateTpPurchase(tpMatchDialog.pi, { _supplier: { id: s.id, name: s.name } }); setTpMatchDialog(null) }}
                       className="w-full text-left px-3 py-2 hover:bg-amber-50 flex items-center justify-between">
                       <span className="text-sm font-medium text-gray-900">{s.name}</span>
-                      <span className="text-[10px] text-gray-400 font-mono">{s.scm_party_code || ''}</span>
+                      <span className="text-[11px] text-gray-400 font-mono">{s.scm_party_code || ''}</span>
                     </button>
                   ))
               ) : (
@@ -1479,7 +1479,7 @@ export function Purchases() {
                     <button key={i.id} onClick={() => { updateTpLine(tpMatchDialog.pi, tpMatchDialog.li, { _match: { id: i.id, name: i.name, bottle_size_ml: i.bottle_size_ml, store_stock: i.store_stock, counter_stock: i.counter_stock, by: 'manual' }, _decision: null }); setTpMatchDialog(null) }}
                       className="w-full text-left px-3 py-2 hover:bg-amber-50 flex items-center justify-between gap-2">
                       <span className="text-sm font-medium text-gray-900 truncate">{i.name}</span>
-                      <span className="text-[10px] text-gray-400 whitespace-nowrap">
+                      <span className="text-[11px] text-gray-400 whitespace-nowrap">
                         {i.bottle_size_ml ? `${i.bottle_size_ml}ml` : ''}{i.scm_item_code ? ` · ${i.scm_item_code}` : ''} · store {i.store_stock ?? 0}
                       </span>
                     </button>
@@ -1571,7 +1571,7 @@ const TP_CHIP_TONES = {
 
 function TpChip({ label, tone = 'gray', title }) {
   return (
-    <span title={title || ''} className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${TP_CHIP_TONES[tone]}`}>
+    <span title={title || ''} className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold border ${TP_CHIP_TONES[tone]}`}>
       {label}
     </span>
   )
@@ -1597,7 +1597,7 @@ const TP_STATUS_LABEL = {
 
 function TpStatusPill({ status, reason }) {
   return (
-    <span title={reason || ''} className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold whitespace-nowrap ${TP_STATUS_STYLE[status] || TP_STATUS_STYLE.missing_data}`}>
+    <span title={reason || ''} className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold whitespace-nowrap ${TP_STATUS_STYLE[status] || TP_STATUS_STYLE.missing_data}`}>
       {TP_STATUS_LABEL[status] || status}
     </span>
   )

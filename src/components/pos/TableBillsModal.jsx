@@ -57,7 +57,7 @@ export function TableBillsModal({ isOpen, onClose, tableNumber, orders, onOpenOr
                   <span className="text-sm font-bold text-gray-900 truncate">
                     {o.bill_id ? o.bill_number : `Order — ${o.order_status === 'held' ? 'Held' : 'Open'}`}
                   </span>
-                  <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${badge.cls}`}>
+                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${badge.cls}`}>
                     {badge.label}
                   </span>
                 </div>

@@ -159,7 +159,7 @@ export function ItemSalesPanel({ onBack }) {
             <Td>{i + 1}</Td>
             <Td>{r.item_name}</Td>
             <Td>
-              <span className="px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 text-[10px] font-bold uppercase tracking-wide whitespace-nowrap">
+              <span className="px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 text-[11px] font-bold uppercase tracking-wide whitespace-nowrap">
                 {r.category || '—'}
               </span>
             </Td>
@@ -715,7 +715,7 @@ export function BrandSalesPanel({ onBack }) {
             <React.Fragment key={i}>
               {showSeg && (
                 <tr className="bg-violet-50/60">
-                  <td colSpan={6} className="py-1.5 pr-3 text-[10px] font-extrabold uppercase tracking-widest text-violet-700">
+                  <td colSpan={6} className="py-1.5 pr-3 text-[11px] font-extrabold uppercase tracking-widest text-violet-700">
                     {g.size ? `${g.size} ml` : 'Other size'}
                   </td>
                 </tr>
@@ -902,13 +902,13 @@ export function PurchaseRegisterPanel({ onBack }) {
               <Td>{p.invoice_number || '—'}</Td>
               <Td>
                 {p.tp_number
-                  ? <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-[10px] font-bold whitespace-nowrap">{p.tp_number}</span>
+                  ? <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-[11px] font-bold whitespace-nowrap">{p.tp_number}</span>
                   : '—'}
               </Td>
               <Td>{p.supplier_name || '—'}</Td>
               <Td right>{p.item_count ?? '—'}</Td>
               <Td>
-                <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide whitespace-nowrap ${PREG_STATUS_STYLE[p.status] || 'bg-gray-100 text-gray-600'}`}>
+                <span className={`px-1.5 py-0.5 rounded text-[11px] font-bold uppercase tracking-wide whitespace-nowrap ${PREG_STATUS_STYLE[p.status] || 'bg-gray-100 text-gray-600'}`}>
                   {p.status}
                 </span>
               </Td>
@@ -1306,10 +1306,10 @@ export function TransfersPanel({ onBack }) {
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2">
             {byReceiver.map(r => (
               <div key={r.receiver_name} className="border border-violet-200 bg-violet-50/60 rounded-lg px-3 py-2">
-                <div className="text-[10px] font-bold text-violet-600 uppercase tracking-wide truncate">{r.receiver_name}</div>
+                <div className="text-[11px] font-bold text-violet-600 uppercase tracking-wide truncate">{r.receiver_name}</div>
                 <div className="flex items-baseline justify-between">
                   <span className="text-sm font-extrabold text-gray-900 tabular-nums">{fmtC(r.total_amount, currency)}</span>
-                  <span className="text-[10px] font-bold text-gray-400">{r.transfers} trf · {r.total_qty} btl</span>
+                  <span className="text-[11px] font-bold text-gray-400">{r.transfers} trf · {r.total_qty} btl</span>
                 </div>
               </div>
             ))}
@@ -1344,7 +1344,7 @@ export function TransfersPanel({ onBack }) {
               <Td right>{t.total_qty}</Td>
               <Td>{(t.payment_method || '').toUpperCase()}</Td>
               <Td>
-                <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded ${t.status === 'cancelled' ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-600'}`}>
+                <span className={`text-[11px] font-extrabold px-1.5 py-0.5 rounded ${t.status === 'cancelled' ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-600'}`}>
                   {t.status}
                 </span>
               </Td>
@@ -1355,7 +1355,7 @@ export function TransfersPanel({ onBack }) {
                 <td colSpan={8} className="px-4 py-2">
                   <table className="w-full text-[11px]">
                     <thead>
-                      <tr className="text-gray-400 uppercase text-[9px] tracking-wider">
+                      <tr className="text-gray-400 uppercase text-[10px] tracking-wider">
                         <th className="text-left py-1">Item</th><th className="text-left">SCM</th>
                         <th className="text-right">Qty</th><th className="text-right">Rate</th><th className="text-right">Amount</th>
                       </tr>
@@ -1679,10 +1679,10 @@ export function ExpensesPanel({ onBack, initialTab = 'register' }) {
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2">
             {byCategory.map(([name, amt]) => (
               <div key={name} className="border border-rose-200 bg-rose-50/60 rounded-lg px-3 py-2">
-                <div className="text-[10px] font-bold text-rose-600 uppercase tracking-wide truncate">{name}</div>
+                <div className="text-[11px] font-bold text-rose-600 uppercase tracking-wide truncate">{name}</div>
                 <div className="flex items-baseline justify-between">
                   <span className="text-sm font-extrabold text-gray-900 tabular-nums">{fmtC(amt, currency)}</span>
-                  <span className="text-[10px] font-bold text-gray-400">{total ? `${(amt / total * 100).toFixed(0)}%` : ''}</span>
+                  <span className="text-[11px] font-bold text-gray-400">{total ? `${(amt / total * 100).toFixed(0)}%` : ''}</span>
                 </div>
               </div>
             ))}
@@ -1784,7 +1784,7 @@ export function ExpensesPanel({ onBack, initialTab = 'register' }) {
             const due = Math.max(0, r.earned - r.salary - r.advance)
             return (
               <tr key={r.id ?? r.name} className="border-b border-gray-100 last:border-0">
-                <Td bold>{r.name}{!r.linked && <span className="ml-1 text-[9px] font-bold text-gray-400 uppercase">unlinked</span>}{r.isDaily && <span className="ml-1 text-[9px] font-black text-sky-500 uppercase">daily</span>}</Td>
+                <Td bold>{r.name}{!r.linked && <span className="ml-1 text-[10px] font-bold text-gray-400 uppercase">unlinked</span>}{r.isDaily && <span className="ml-1 text-[10px] font-black text-sky-500 uppercase">daily</span>}</Td>
                 <Td>{r.role || '—'}</Td>
                 <Td right>{r.days || '—'}</Td>
                 <Td right>{r.isDaily ? `${fmtC(r.rate, currency)}/d` : r.monthly ? fmtC(r.monthly, currency) : '—'}</Td>
@@ -1818,15 +1818,15 @@ export function ExpensesPanel({ onBack, initialTab = 'register' }) {
             <tr className="bg-rose-50/60">
               <Td bold>{fmtDate(g.d)}</Td>
               <Td /><Td /><Td />
-              <Td><span className="text-[9px] font-extrabold text-rose-500 uppercase">{g.list.length} payout{g.list.length === 1 ? '' : 's'}</span></Td>
+              <Td><span className="text-[10px] font-extrabold text-rose-500 uppercase">{g.list.length} payout{g.list.length === 1 ? '' : 's'}</span></Td>
               <Td right bold>{fmtC(g.total, currency)}</Td>
             </tr>
             {g.list.map(e => (
               <tr key={e.id} className="border-b border-gray-100 last:border-0">
                 <Td />
                 <Td><span className="font-mono text-[11px] font-bold text-rose-700">{e.expense_number}</span></Td>
-                <Td bold>{e.staff_name || e.payee || '—'}{e.staff_role ? <span className="ml-1 text-[9px] font-bold text-gray-400">{e.staff_role}</span> : null}</Td>
-                <Td><span className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase ${payType(e) === 'salary' ? 'bg-violet-100 text-violet-700' : payType(e) === 'advance' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'}`}>{payType(e)}</span></Td>
+                <Td bold>{e.staff_name || e.payee || '—'}{e.staff_role ? <span className="ml-1 text-[10px] font-bold text-gray-400">{e.staff_role}</span> : null}</Td>
+                <Td><span className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase ${payType(e) === 'salary' ? 'bg-violet-100 text-violet-700' : payType(e) === 'advance' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'}`}>{payType(e)}</span></Td>
                 <Td>{e.category_name || '—'}</Td>
                 <Td right bold>{fmtC(e.amount, currency)}</Td>
               </tr>
@@ -1915,7 +1915,7 @@ export function KhataOutstandingPanel({ onBack }) {
         }>
         {groups.map((g, i) => (
           <tr key={i} className="border-b border-gray-100 last:border-0">
-            <Td bold>{g.customer}{!g.linked && <span className="ml-1.5 text-[9px] font-bold text-gray-400 uppercase">name only</span>}</Td>
+            <Td bold>{g.customer}{!g.linked && <span className="ml-1.5 text-[10px] font-bold text-gray-400 uppercase">name only</span>}</Td>
             <Td>{g.group_name || '—'}</Td>
             <Td right>{g.bill_count}</Td>
             <Td>{g.oldest_bill ? fmtDate(g.oldest_bill) : '—'}</Td>
@@ -1980,7 +1980,7 @@ export function KhataCollectionsPanel({ onBack }) {
             <Td>{fmtDateTime(p.completed_at)}</Td>
             <Td>{p.bill_number}</Td>
             <Td bold>{p.cust_name || p.khata_customer_name || '—'}</Td>
-            <Td><span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 text-[10px] font-bold uppercase">{(p.method || '—').toUpperCase()}</span></Td>
+            <Td><span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 text-[11px] font-bold uppercase">{(p.method || '—').toUpperCase()}</span></Td>
             <Td>{p.collected_by_name || '—'}</Td>
             <Td right bold>{fmtC(p.amount, currency)}</Td>
           </tr>
@@ -2178,7 +2178,7 @@ export function StockMovementPanel({ onBack }) {
             <tr key={i} className="border-b border-gray-100 last:border-0">
               <Td className="whitespace-nowrap">{fmtDateTime(m.created_at)}</Td>
               <Td bold>{m.item_name || `#${m.inventory_item_id}`}</Td>
-              <Td><span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${out ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-600'}`}>{MV_LABEL[m.movement_type] || m.movement_type}</span></Td>
+              <Td><span className={`px-1.5 py-0.5 rounded text-[11px] font-bold uppercase ${out ? 'bg-red-50 text-red-600' : 'bg-emerald-50 text-emerald-600'}`}>{MV_LABEL[m.movement_type] || m.movement_type}</span></Td>
               <Td right bold className={out ? 'text-red-600' : 'text-emerald-700'}>{out ? '−' : '+'}{+m.quantity}</Td>
               <Td className="text-gray-500">{m.reason || '—'}</Td>
               <Td>{m.created_by_name || '—'}</Td>
@@ -2303,7 +2303,7 @@ export function VatPanel({ onBack }) {
               <div key={g.cls} className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-gray-700">{g.cls}</span>
-                  <span className="text-[10px] font-bold text-amber-600">{g.rate}%</span>
+                  <span className="text-[11px] font-bold text-amber-600">{g.rate}%</span>
                 </div>
                 <div className="mt-1 flex items-baseline justify-between text-[11px] text-gray-500">
                   <span>Taxable</span><span className="font-semibold text-gray-700">{fmtC(g.taxable, currency)}</span>
@@ -2312,7 +2312,7 @@ export function VatPanel({ onBack }) {
                   <span>VAT</span><span className="font-bold text-gray-900">{fmtC(g.vat, currency)}</span>
                 </div>
                 {g.missing > 0 && (
-                  <div className="mt-1 text-[10px] font-bold text-amber-600">{g.missing} line{g.missing > 1 ? 's' : ''} missing MRP</div>
+                  <div className="mt-1 text-[11px] font-bold text-amber-600">{g.missing} line{g.missing > 1 ? 's' : ''} missing MRP</div>
                 )}
               </div>
             ))}
@@ -2338,13 +2338,13 @@ export function VatPanel({ onBack }) {
                 <span className="flex items-center gap-1.5">
                   {r.item_name}
                   {r.mrp_missing === 1 && (
-                    <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-bold uppercase" title="No MRP on SKU — billed price used">No MRP</span>
+                    <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px] font-bold uppercase" title="No MRP on SKU — billed price used">No MRP</span>
                   )}
                   {r.partial === 1 && (
-                    <span className="px-1 py-0.5 rounded bg-sky-100 text-sky-700 text-[9px] font-bold uppercase" title="Line was partly sold from non-TP stock — only the TP share counts">TP share</span>
+                    <span className="px-1 py-0.5 rounded bg-sky-100 text-sky-700 text-[10px] font-bold uppercase" title="Line was partly sold from non-TP stock — only the TP share counts">TP share</span>
                   )}
                   {r.unclassified === 1 && (
-                    <span className="px-1 py-0.5 rounded bg-rose-100 text-rose-700 text-[9px] font-bold uppercase" title="No excise class on SKU — reported at 50%; set class in Bar Stock">No Class</span>
+                    <span className="px-1 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold uppercase" title="No excise class on SKU — reported at 50%; set class in Bar Stock">No Class</span>
                   )}
                 </span>
               </Td>
@@ -2461,7 +2461,7 @@ export function TpSalesPanel({ onBack }) {
               <span className="flex items-center gap-1.5">
                 {r.item_name}
                 {r.unk_qty > 0 && (
-                  <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-bold uppercase" title="Sale line has no stock movement — source unknown">Unknown {q3(r.unk_qty)}</span>
+                  <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px] font-bold uppercase" title="Sale line has no stock movement — source unknown">Unknown {q3(r.unk_qty)}</span>
                 )}
               </span>
             </Td>

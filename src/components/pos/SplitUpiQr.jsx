@@ -34,7 +34,7 @@ export function SplitUpiQr({ billId, amount, currency }) {
         {qr?.dataUrl ? (
           <img src={qr.dataUrl} alt="UPI QR" className="w-40 h-40 rounded bg-white p-1 border border-gray-200 shrink-0" />
         ) : (
-          <div className="w-40 h-40 rounded bg-white border border-gray-200 shrink-0 flex items-center justify-center text-[10px] text-gray-400 text-center px-1.5">
+          <div className="w-40 h-40 rounded bg-white border border-gray-200 shrink-0 flex items-center justify-center text-[11px] text-gray-400 text-center px-1.5">
             {qr?.error ? 'QR unavailable' : 'Generating QR…'}
           </div>
         )}
@@ -42,17 +42,17 @@ export function SplitUpiQr({ billId, amount, currency }) {
           <div className="text-[12px] font-bold text-indigo-800">Scan to pay {fmtPrice(Number(amount), currency)}</div>
           {qr?.dataUrl ? (
             <>
-              <div className="text-[10px] text-gray-500 mt-0.5">Verify in the UPI app before confirming</div>
-              {qr.upiId && <div className="text-[10px] text-gray-400 mt-0.5 truncate">{qr.upiId}</div>}
+              <div className="text-[11px] text-gray-500 mt-0.5">Verify in the UPI app before confirming</div>
+              {qr.upiId && <div className="text-[11px] text-gray-400 mt-0.5 truncate">{qr.upiId}</div>}
             </>
           ) : notConfigured ? (
-            <div className="text-[10px] font-semibold text-amber-700 mt-0.5">
+            <div className="text-[11px] font-semibold text-amber-700 mt-0.5">
               UPI ID not configured — set it in Settings → UPI &amp; eBill
             </div>
           ) : qr?.error ? (
-            <div className="text-[10px] font-semibold text-red-600 mt-0.5">{qr.error}</div>
+            <div className="text-[11px] font-semibold text-red-600 mt-0.5">{qr.error}</div>
           ) : (
-            <div className="text-[10px] text-gray-500 mt-0.5">Verify in the UPI app before confirming</div>
+            <div className="text-[11px] text-gray-500 mt-0.5">Verify in the UPI app before confirming</div>
           )}
         </div>
       </div>

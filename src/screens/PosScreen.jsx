@@ -1191,8 +1191,15 @@ export function PosScreen() {
       if (riRes && riRes.success === false) {
         console.error('Order sync failed:', riRes.error)
         toast.error(`Order sync failed: ${riRes.error}`)
-      } else if (riRes && riRes.success && riRes.revision != null) {
-        orderRevRef.current[currentOrderId] = riRes.revision
+      } else {
+        if (riRes && riRes.success && riRes.revision != null) {
+          orderRevRef.current[currentOrderId] = riRes.revision
+        }
+        if (generatedBillId) {
+          // Billed-order edits resync the bill server-side — pull the fresh
+          // remaining so the status chip/pay modal never show the old total.
+          refreshBillPayments(generatedBillId)
+        }
       }
     }, 150)
 
@@ -2678,12 +2685,12 @@ export function PosScreen() {
                 <span className="w-2 h-2 rounded-full bg-violet-500 inline-block" title="" />
               )}
               {secondBill && (
-                <span className="text-[9px] font-extrabold text-white bg-violet-600 rounded px-1.5 py-0.5 tracking-wide">
+                <span className="text-[10px] font-extrabold text-white bg-violet-600 rounded px-1.5 py-0.5 tracking-wide">
                   2ND BILL — SEPARATE
                 </span>
               )}
               {mergedMembers.length > 0 && (
-                <span className="text-[9px] font-extrabold text-white bg-teal-700 rounded px-1.5 py-0.5 tracking-wide">
+                <span className="text-[10px] font-extrabold text-white bg-teal-700 rounded px-1.5 py-0.5 tracking-wide">
                   MERGED · ONE BILL
                 </span>
               )}
@@ -2709,7 +2716,7 @@ export function PosScreen() {
           >
             <Grid3X3 size={13} strokeWidth={2.5} />
             Tables
-            <kbd className="text-[8px] font-black bg-white/70 text-amber-700 border border-amber-200 rounded px-1 leading-4">F3</kbd>
+            <kbd className="text-[9px] font-black bg-white/70 text-amber-700 border border-amber-200 rounded px-1 leading-4">F3</kbd>
           </button>
           {selectedTable?.order_created_at && (
             <div className="text-[11px] text-amber-800 bg-amber-100 border border-amber-200 px-2.5 py-1.5 rounded-lg font-bold whitespace-nowrap">
@@ -2814,8 +2821,8 @@ export function PosScreen() {
                         title={o.customer_name || undefined}
                       >
                         <span className="text-[11px] font-extrabold text-gray-900 whitespace-nowrap">{o.bill_number || `Bill ${i + 1}`}</span>
-                        {Number(amount) > 0 && <span className="text-[10px] font-bold text-gray-500 tabular-nums">{fmtPrice(amount, currency)}</span>}
-                        <span className={`text-[8px] font-black tracking-wide ${st[1]}`}>{st[0]}</span>
+                        {Number(amount) > 0 && <span className="text-[11px] font-bold text-gray-500 tabular-nums">{fmtPrice(amount, currency)}</span>}
+                        <span className={`text-[9px] font-black tracking-wide ${st[1]}`}>{st[0]}</span>
                       </button>
                     )
                   })}
@@ -3088,7 +3095,7 @@ export function PosScreen() {
                         <button
                           key={m.id}
                           onClick={() => updateSplit(i, 'method', m.id)}
-                          className={`px-2 py-1.5 rounded-lg text-[10px] font-extrabold uppercase border ${row.method === m.id ? m.on : m.off}`}
+                          className={`px-2 py-1.5 rounded-lg text-[11px] font-extrabold uppercase border ${row.method === m.id ? m.on : m.off}`}
                         >
                           {m.label}
                         </button>
@@ -3216,7 +3223,7 @@ export function PosScreen() {
               top: Math.min(tileMenu.y, window.innerHeight - 220),
             }}
           >
-            <div className="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-gray-400 truncate">
+            <div className="px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-gray-400 truncate">
               {tileMenu.food ? tileMenu.food.name : tileMenu.item ? tileMenu.item.name : tileMenu.group.label}
             </div>
             {/* Change price — the popup locks to the exact row/chip clicked;
@@ -3317,7 +3324,7 @@ export function PosScreen() {
               top: Math.min(cartLineMenu.y, window.innerHeight - 100),
             }}
           >
-            <div className="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-gray-400 truncate">
+            <div className="px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-gray-400 truncate">
               {cartLineMenu.item.item_name || 'Custom line'}
             </div>
             <button
@@ -3346,7 +3353,7 @@ export function PosScreen() {
               top: Math.min(addPegModal.y, window.innerHeight - 260),
             }}
           >
-            <div className="text-[10px] font-extrabold uppercase tracking-wider text-gray-400 truncate mb-2">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-gray-400 truncate mb-2">
               Add peg — {addPegModal.group.label}
             </div>
             {((addPegModal.bottles || addPegModal.group.bottles) || []).length > 1 && (
@@ -3370,7 +3377,7 @@ export function PosScreen() {
                 placeholder="ml"
                 className="w-20 px-2 py-1.5 text-xs font-bold border border-gray-300 rounded-lg text-center focus:outline-none focus:ring-1 focus:ring-amber-400"
               />
-              <span className="text-[10px] font-bold text-gray-400">ml</span>
+              <span className="text-[11px] font-bold text-gray-400">ml</span>
               <input
                 type="number" min="0" step="0.01"
                 value={addPegPrice}
@@ -3402,7 +3409,7 @@ export function PosScreen() {
             }}
           >
             <div className="text-xs font-bold text-gray-900 leading-tight mb-0.5 line-clamp-2">{priceOverride.item.name}</div>
-            <div className="text-[10px] text-gray-500 mb-2">
+            <div className="text-[11px] text-gray-500 mb-2">
               Menu price: {priceOverride.item.price > 0 ? fmtPrice(priceOverride.item.price, currency) : '—'}
             </div>
             {/* Multi-size brand → pick which size this price change hits */}
@@ -3464,7 +3471,7 @@ export function PosScreen() {
                 Esc
               </button>
             </div>
-            <div className="text-[9px] text-gray-400 mt-1.5 text-center">
+            <div className="text-[10px] text-gray-400 mt-1.5 text-center">
               {canEditMenu ? 'Apply = this bill · Set Menu Price = permanent' : 'Apply = this bill only'}
             </div>
           </div>

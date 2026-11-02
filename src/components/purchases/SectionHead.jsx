@@ -5,7 +5,7 @@ import React from 'react'
 export function SectionHead({ step, title, hint, right }) {
   return (
     <div className="flex items-center gap-2.5 mb-2">
-      <span className="w-5 h-5 rounded-md bg-gray-800 text-white text-[10px] font-bold flex items-center justify-center flex-shrink-0">
+      <span className="w-5 h-5 rounded-md bg-gray-800 text-white text-[11px] font-bold flex items-center justify-center flex-shrink-0">
         {step}
       </span>
       <span className="text-sm font-bold text-gray-800 uppercase tracking-wide">{title}</span>

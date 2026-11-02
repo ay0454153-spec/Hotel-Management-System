@@ -288,7 +288,7 @@ export function Backup() {
               </p>
             </div>
             {cycle?.enabled && (
-              <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-1 rounded-full ${cycle.due ? 'bg-amber-100 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
+              <span className={`text-[11px] font-extrabold uppercase tracking-wider px-2 py-1 rounded-full ${cycle.due ? 'bg-amber-100 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
                 {cycle.due ? 'Cycle due' : 'Scheduled'}
               </span>
             )}
@@ -405,7 +405,7 @@ export function Backup() {
                           <span className={`text-[11px] font-extrabold ${info?.count ? 'text-red-600' : 'text-gray-400'}`}>{info?.count ?? 0}</span>
                         </div>
                         <div className="text-[11px] text-gray-500 mt-0.5">{s.desc}</div>
-                        {info?.detail && <div className="text-[10px] text-gray-400 mt-0.5 truncate" title={info.detail}>{info.detail}</div>}
+                        {info?.detail && <div className="text-[11px] text-gray-400 mt-0.5 truncate" title={info.detail}>{info.detail}</div>}
                       </div>
                     </label>
                   )

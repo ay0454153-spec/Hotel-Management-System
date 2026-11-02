@@ -531,11 +531,11 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
                             <tr key={it.id} className="border-t border-gray-100 hover:bg-gray-50/60">
                               <td className={`${cell} font-medium text-gray-900`}>{dn(it)}</td>
                               <td className={`${cell} w-24`}>
-                                <span className="inline-block px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 text-[10px] font-bold">
+                                <span className="inline-block px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 text-[11px] font-bold">
                                   {Number(it.bottle_size_ml) ? `${it.bottle_size_ml}ml` : (it.unit || 'qty')}
                                 </span>
                                 {(Number(it.case_size) || Number(it.conversion_qty)) > 0 && (
-                                  <span className="ml-1 inline-block px-1.5 py-0.5 rounded bg-violet-50 text-violet-600 text-[10px] font-bold" title={it.purchase_unit || 'case'}>
+                                  <span className="ml-1 inline-block px-1.5 py-0.5 rounded bg-violet-50 text-violet-600 text-[11px] font-bold" title={it.purchase_unit || 'case'}>
                                     c={Number(it.case_size) || Number(it.conversion_qty)}
                                   </span>
                                 )}
@@ -689,7 +689,7 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
                   All NTP — direct
                 </button>
               </div>
-              <span className="text-[10px] text-gray-500">TP + NTP boxes always add back to the row total · open ml → NTP</span>
+              <span className="text-[11px] text-gray-500">TP + NTP boxes always add back to the row total · open ml → NTP</span>
             </div>
           )}
 
@@ -796,7 +796,7 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
                                   onChange={e => setSplit(r.idx, 'tp', e.target.value)}
                                   className="w-12 px-1 py-1 text-right text-[11px] font-bold border rounded outline-none tabular-nums bg-indigo-50 text-indigo-700 border-indigo-200 focus:border-indigo-500"
                                 />
-                                <span className="text-gray-300 text-[10px]">/</span>
+                                <span className="text-gray-300 text-[11px]">/</span>
                                 <input
                                   type="number" min="0" step="1"
                                   value={r.ntp ?? ''}
@@ -808,7 +808,7 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
                                 />
                               </div>
                               {bar && Number(r.openMl) > 0 && (
-                                <div className="text-[9px] font-bold text-rose-500 mt-0.5">+{r.openMl}ml → NTP</div>
+                                <div className="text-[10px] font-bold text-rose-500 mt-0.5">+{r.openMl}ml → NTP</div>
                               )}
                             </td>
                           )}
@@ -817,7 +817,7 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
                               <XCircle className="w-3.5 h-3.5 text-gray-300 inline" />
                             ) : (
                               <button onClick={() => setRow(r.idx, { skip: !r.skip })}
-                                className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                                className={`text-[11px] font-bold px-1.5 py-0.5 rounded border ${
                                   r.skip ? 'bg-gray-100 text-gray-500 border-gray-300' : 'bg-white text-gray-400 border-gray-200 hover:border-gray-400'
                                 }`}>
                                 {r.skip ? 'skipped' : 'skip'}

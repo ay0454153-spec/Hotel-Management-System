@@ -229,7 +229,7 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
           {canEdit && (
             <button
               onClick={() => setEditMode(v => !v)}
-              className={`flex items-center gap-1 text-[10px] font-extrabold px-2 py-1 rounded-lg transition-colors ${
+              className={`flex items-center gap-1 text-[11px] font-extrabold px-2 py-1 rounded-lg transition-colors ${
                 editMode ? 'bg-amber-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
               }`}
             >
@@ -249,11 +249,11 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
               {/* Source-bottle header — name + live counter stock */}
               {(b.name || b.stock != null) && (
                 <div className="flex items-center justify-between px-1 pb-1">
-                  <span className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-gray-500">
+                  <span className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-gray-500">
                     {b.name ? `From ${b.name}` : 'Pours'}
                   </span>
                   {b.stock != null && (
-                    <span className={`text-[10px] font-extrabold ${b.stock <= 0 ? 'text-red-600' : b.stock <= 5 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                    <span className={`text-[11px] font-extrabold ${b.stock <= 0 ? 'text-red-600' : b.stock <= 5 ? 'text-amber-600' : 'text-emerald-600'}`}>
                       {Number(b.stock).toFixed(Number.isInteger(Number(b.stock)) ? 0 : 2)} in stock
                     </span>
                   )}
@@ -282,10 +282,10 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                               className="w-16 px-1.5 py-1 text-xs font-bold border border-gray-300 rounded text-center focus:outline-none focus:ring-1 focus:ring-amber-400"
                               placeholder="ml"
                             />
-                            <span className="text-[10px] font-bold text-gray-400">ml</span>
+                            <span className="text-[11px] font-bold text-gray-400">ml</span>
                           </>
                         ) : (
-                          <span className="w-16 text-center text-[10px] font-extrabold text-gray-400 uppercase">Bottle</span>
+                          <span className="w-16 text-center text-[11px] font-extrabold text-gray-400 uppercase">Bottle</span>
                         )}
                         <input
                           type="number" min="0" step="0.01" value={d.price}
@@ -312,11 +312,11 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                       {/* Pours-from relink — second line, full bottle names */}
                       {brandBottles.length > 1 && (
                         <div className="flex items-center gap-1.5 mt-1">
-                          <span className="text-[9px] font-extrabold text-gray-400 uppercase tracking-wide flex-shrink-0">Pours from</span>
+                          <span className="text-[10px] font-extrabold text-gray-400 uppercase tracking-wide flex-shrink-0">Pours from</span>
                           <select
                             value={item.inventory_item_id || ''}
                             onChange={e => relink(item, e.target.value)}
-                            className="flex-1 min-w-0 px-1.5 py-0.5 text-[10px] font-bold border border-gray-300 rounded bg-white outline-none focus:ring-1 focus:ring-amber-400"
+                            className="flex-1 min-w-0 px-1.5 py-0.5 text-[11px] font-bold border border-gray-300 rounded bg-white outline-none focus:ring-1 focus:ring-amber-400"
                           >
                             {!item.inventory_item_id && <option value="">— pick bottle —</option>}
                             {brandBottles.map(bi => (
@@ -345,7 +345,7 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                   >
                       <div className="flex items-center gap-2 text-left">
                         {shortcut && (
-                          <span className="w-4 h-4 flex-shrink-0 rounded bg-gray-100 text-gray-500 text-[9px] font-extrabold flex items-center justify-center">
+                          <span className="w-4 h-4 flex-shrink-0 rounded bg-gray-100 text-gray-500 text-[10px] font-extrabold flex items-center justify-center">
                             {shortcut}
                           </span>
                         )}
@@ -353,13 +353,13 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                           <div className="text-sm font-bold text-gray-900">
                             {item.peg_size_ml ? `${item.peg_size_ml}ml` : 'Bottle'}
                             {dupMl.has(item.peg_size_ml) && (b.sizeMl || b.name) && (
-                              <span className="ml-1.5 text-[9px] font-semibold text-gray-400">· from {b.sizeMl ? `${b.sizeMl}ml` : b.name}</span>
+                              <span className="ml-1.5 text-[10px] font-semibold text-gray-400">· from {b.sizeMl ? `${b.sizeMl}ml` : b.name}</span>
                             )}
                           </div>
                           {noPrice ? (
-                            <div className="text-[10px] font-bold mt-0.5 text-gray-500">NO PRICE</div>
+                            <div className="text-[11px] font-bold mt-0.5 text-gray-500">NO PRICE</div>
                           ) : left !== null && (
-                            <div className={`text-[10px] font-bold mt-0.5 ${outOfStock ? 'text-red-600' : left <= 5 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                            <div className={`text-[11px] font-bold mt-0.5 ${outOfStock ? 'text-red-600' : left <= 5 ? 'text-amber-600' : 'text-emerald-600'}`}>
                               {outOfStock ? `NEG ${left} — sells anyway` : `${left} LEFT`}
                             </div>
                           )}
@@ -368,7 +368,7 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                       <div className="flex items-center gap-2">
                         <span className={`text-sm font-extrabold ${noPrice ? 'text-gray-400' : 'text-amber-600'}`}>{fmtPrice(item.price, currency)}</span>
                         {inOrder && (
-                          <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[10px] font-bold text-white">
+                          <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[11px] font-bold text-white">
                             {inOrder.quantity}
                           </span>
                         )}
@@ -410,7 +410,7 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                       className="w-16 px-1.5 py-1 text-xs font-bold border border-gray-300 rounded text-center focus:outline-none focus:ring-1 focus:ring-amber-400"
                       placeholder="ml"
                     />
-                    <span className="text-[10px] font-bold text-gray-400">ml</span>
+                    <span className="text-[11px] font-bold text-gray-400">ml</span>
                     <input
                       type="number" min="0" step="0.01"
                       value={addDrafts[b.id]?.price || ''}
@@ -422,7 +422,7 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                     <button
                       onClick={() => addPeg(b)}
                       title="Add this size"
-                      className="h-7 px-2 flex-shrink-0 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-extrabold flex items-center gap-1"
+                      className="h-7 px-2 flex-shrink-0 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-extrabold flex items-center gap-1"
                     >
                       <Plus className="w-3.5 h-3.5" /> ADD
                     </button>

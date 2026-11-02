@@ -245,7 +245,7 @@ export default function AboutDialog({ onClose }) {
                 <EyeOff className={`w-4 h-4 shrink-0 ${modeHidden ? 'text-slate-700' : 'text-gray-400'}`} />
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-gray-700 leading-tight">Hide direct (No-TP) purchases</div>
-                  <div className={`text-[10px] font-bold ${modeHidden ? 'text-slate-700' : 'text-emerald-600'}`}>
+                  <div className={`text-[11px] font-bold ${modeHidden ? 'text-slate-700' : 'text-emerald-600'}`}>
                     {modeHidden ? 'ON — purchases hidden' : 'OFF — purchases visible'}
                   </div>
                 </div>
@@ -264,7 +264,7 @@ export default function AboutDialog({ onClose }) {
                 <Wine className={`w-4 h-4 shrink-0 ${altVisible ? 'text-violet-700' : 'text-gray-400'}`} />
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-gray-700 leading-tight">Private billing</div>
-                  <div className={`text-[10px] font-bold ${altVisible ? 'text-violet-700' : 'text-emerald-600'}`}>
+                  <div className={`text-[11px] font-bold ${altVisible ? 'text-violet-700' : 'text-emerald-600'}`}>
                     {altVisible ? 'ON — private register visible' : 'OFF — hidden'}
                   </div>
                 </div>

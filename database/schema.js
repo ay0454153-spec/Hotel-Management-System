@@ -296,6 +296,8 @@ CREATE TABLE IF NOT EXISTS stock_transfer_items (
 CREATE TABLE IF NOT EXISTS suppliers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
+  phone TEXT DEFAULT '',
+  email TEXT DEFAULT '',
   address TEXT DEFAULT '',
   gstin TEXT DEFAULT '',
   scm_party_code TEXT DEFAULT NULL,
@@ -342,6 +344,7 @@ CREATE TABLE IF NOT EXISTS purchase_items (
   inventory_item_id INTEGER REFERENCES inventory_items(id) ON DELETE SET NULL,
   item_name TEXT NOT NULL,
   quantity REAL NOT NULL DEFAULT 1,
+  ordered_qty REAL DEFAULT NULL,
   unit TEXT DEFAULT 'units',
   rate REAL NOT NULL DEFAULT 0,
   tax_percent REAL DEFAULT 0,
