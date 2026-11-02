@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Plus, Minus, Trash2, CreditCard, Banknote, Smartphone, Tag, Search, Pause, Printer, Grid3X3, RefreshCw, Users, Clock, GripVertical, Settings, BookOpen, Play, Square, X, AlertTriangle, CheckCircle, Calculator, ArrowLeftRight, TrendingUp, Wine, Save, List, ShoppingBag, Bike, User, Send, History } from 'lucide-react'
 import { EmptyState } from '../components/EmptyState'
 import { Modal, ConfirmDialog } from '../components/Modal'
+import { PinConfirmModal } from '../components/PinConfirmModal'
 import { TableBillsModal } from '../components/pos/TableBillsModal'
 import { Button } from '../components/shared/Button'
 import { useCartStore } from '../store/cartStore'
@@ -349,7 +350,13 @@ export function TablesPOS() {
   const newOrderIntentRef = useRef(false) // explicit '+ New Order' intent → allow_additional
   const newOrderForTableRef = useRef(null) // table id a '+ New Bill' intent was issued for (survives restore)
   const [confirmRegenerateBill, setConfirmRegenerateBill] = useState(false)
+  const [regenBusy, setRegenBusy] = useState(false)
+  const [regenPinErr, setRegenPinErr] = useState('')
   const [deletingTable, setDeletingTable] = useState(false)
+  const [delPinErr, setDelPinErr] = useState('')
+  const [mergePinTarget, setMergePinTarget] = useState(null) // table — merge pin modal
+  const [mergePinErr, setMergePinErr] = useState('')
+  const [mergePinBusy, setMergePinBusy] = useState(false)
   const [resettingTable, setResettingTable] = useState(false)
 
   // Resizing state
@@ -1712,14 +1719,22 @@ export function TablesPOS() {
     } catch (e) { toast.error(e.message) }
   }
 
-  const handleRegenerateBill = async () => {
+  const handleRegenerateBill = async (pin) => {
     if (!generatedBillId) return
-
-    const cancelRes = await window.api.billing.cancelBill(generatedBillId)
+    setRegenBusy(true)
+    let cancelRes
+    try {
+      cancelRes = await window.api.billing.cancelBill(generatedBillId, { pin, reason: 'regenerate bill' })
+    } catch (e) {
+      cancelRes = { success: false, error: 'Void failed: ' + (e?.message || e) }
+    }
+    setRegenBusy(false)
     if (!cancelRes?.success) {
-      toast.error(cancelRes?.error || 'Failed to void existing bill')
+      setRegenPinErr(cancelRes?.error || 'Failed to void existing bill')
       return
     }
+    setRegenPinErr('')
+    setConfirmRegenerateBill(false)
 
     billedToastShownRef.current.delete(generatedBillId)
     setGeneratedBillId(null)
@@ -2060,11 +2075,13 @@ export function TablesPOS() {
     }
   }
 
-  const handleDeleteTable = async () => {
+  const handleDeleteTable = async (pin) => {
     if (!confirmDeleteTable) return
     setDeletingTable(true)
-    const r = await window.api.tables.delete(confirmDeleteTable.id)
+    const r = await window.api.tables.delete(confirmDeleteTable.id, pin)
     setDeletingTable(false)
+    if (!r?.success) { setDelPinErr(r?.error || 'Delete failed'); return }
+    setDelPinErr('')
     setConfirmDeleteTable(null)
     if (r.success) {
       toast.success('Table deleted')
@@ -2161,7 +2178,7 @@ export function TablesPOS() {
   // single fresh bill on the target table with the combined items — so
   // stock is consumed exactly once and the audit trail keeps both voided
   // bills. Bills with recorded payments can't be voided → merge blocked.
-  const handleMergeTable = async (targetTable) => {
+  const handleMergeTable = async (targetTable, pin) => {
     const src = mergeSource
     if (!src || !targetTable) return
     if (targetTable.id === src.id) { setMergeSource(null); return }
@@ -2170,10 +2187,13 @@ export function TablesPOS() {
       const tgtBill = await window.api.billing.getBilledOrder(targetTable.id)
       if (!srcBill?.id) { toast.error(`${src.table_number} has no generated bill to merge`); return }
       if (!tgtBill?.id) { toast.error(`${targetTable.table_number} has no generated bill`); return }
-
-      const c1 = await window.api.billing.cancelBill(srcBill.id)
-      if (!c1?.success) { toast.error(c1?.error || `Could not void ${src.table_number} bill`); return }
-      const c2 = await window.api.billing.cancelBill(tgtBill.id)
+      // Merge voids BOTH bills — owner PIN collected once via PinConfirmModal,
+      // passed to each cancelBill so both voids land on the audit feed.
+      if (!pin) { setMergePinTarget(targetTable); return }
+      setMergePinTarget(null); setMergePinErr('')
+      const c1 = await window.api.billing.cancelBill(srcBill.id, { pin, reason: `merge → ${targetTable.table_number}` })
+      if (!c1?.success) { setMergePinErr(c1?.error || `Could not void ${src.table_number} bill`); setMergePinTarget(targetTable); return }
+      const c2 = await window.api.billing.cancelBill(tgtBill.id, { pin, reason: `merge ← ${src.table_number}` })
       if (!c2?.success) { toast.error(c2?.error || `Could not void ${targetTable.table_number} bill`); return }
 
       const mergedItems = [...(tgtBill.items || []), ...(srcBill.items || [])]
@@ -4972,30 +4992,40 @@ export function TablesPOS() {
         currency={currency}
       />
 
-      {/* Confirm: Regenerate Bill */}
-      <ConfirmDialog
+      {/* Owner PIN — regen voids the bill */}
+      <PinConfirmModal
         isOpen={confirmRegenerateBill}
-        onClose={() => setConfirmRegenerateBill(false)}
-        onConfirm={async () => {
-          setConfirmRegenerateBill(false)
-          await handleRegenerateBill()
-        }}
+        onClose={() => { setConfirmRegenerateBill(false); setRegenPinErr('') }}
+        onSubmit={handleRegenerateBill}
+        busy={regenBusy}
+        error={regenPinErr}
         title="Regenerate Bill?"
-        message="This will void the current bill and let you create a new one with all current items."
-        confirmLabel="Regenerate"
-        confirmVariant="primary"
+        message="This will void the current bill — logged with your PIN — and let you create a new one with all current items."
+        confirmLabel="Void & Regenerate"
       />
 
-      {/* Confirm: Delete Table */}
-      <ConfirmDialog
+      {/* Confirm: Delete Table — owner PIN */}
+      <PinConfirmModal
         isOpen={!!confirmDeleteTable}
-        onClose={() => setConfirmDeleteTable(null)}
-        onConfirm={handleDeleteTable}
+        onClose={() => { setConfirmDeleteTable(null); setDelPinErr('') }}
+        onSubmit={handleDeleteTable}
+        busy={deletingTable}
+        error={delPinErr}
         title={`Delete ${confirmDeleteTable?.table_number}?`}
-        message="This action cannot be undone."
+        message="This action cannot be undone — it is logged with your PIN."
         confirmLabel="Delete Table"
-        confirmVariant="danger"
-        loading={deletingTable}
+      />
+
+      {/* Owner PIN — merge voids both bills */}
+      <PinConfirmModal
+        isOpen={!!mergePinTarget}
+        onClose={() => { setMergePinTarget(null); setMergePinErr('') }}
+        onSubmit={async (p) => { setMergePinBusy(true); await handleMergeTable(mergePinTarget, p); setMergePinBusy(false) }}
+        busy={mergePinBusy}
+        error={mergePinErr}
+        title="Merge tables with bills?"
+        message="Merging voids the bills on both tables — each void is logged with your PIN — then creates one combined bill."
+        confirmLabel="Void Bills & Merge"
       />
 
       {/* Bill complete — share actions (post-commit, non-blocking) */}

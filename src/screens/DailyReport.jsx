@@ -1,0 +1,950 @@
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import { useNavigate } from 'react-router-dom'
+import {
+  ChevronLeft, ChevronRight, Calendar, Search, Printer, Download,
+  FileSpreadsheet, ClipboardCheck, Lock, LockOpen, Settings2,
+  CheckCircle2, AlertTriangle, RefreshCw, BookOpenCheck, X, FileText,
+} from 'lucide-react'
+import { TopBar } from '../components/TopBar'
+import { Button, IconButton } from '../components/shared/Button'
+import { Modal, ConfirmDialog } from '../components/Modal'
+import { EmptyState } from '../components/EmptyState'
+import { useToast } from '../components/Toast'
+import { useAuthStore } from '../store/authStore'
+import { useT } from '../hooks/useT'
+
+// Local calendar date — toISOString() is UTC and rolls back a day pre-05:30 IST.
+const localDateStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const todayStr = () => localDateStr(new Date())
+const shiftDate = (date, days) => {
+  const d = new Date(`${date}T00:00:00`)
+  d.setDate(d.getDate() + days)
+  return localDateStr(d)
+}
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const fmtDate = (v) => {
+  const d = new Date(`${v}T00:00:00`)
+  if (Number.isNaN(d.getTime())) return v
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`
+}
+const EPS = 0.0005
+const nz = (v) => Math.abs(Number(v) || 0) >= EPS
+const num = (v) => {
+  const n = Number(v || 0)
+  if (!Number.isFinite(n)) return '0'
+  const r = Math.round(n)
+  return Math.abs(n - r) < 0.001 ? String(r) : n.toFixed(3).replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '$1')
+}
+const dim = (v) => (nz(v) ? '' : 'text-gray-300')
+const money = (v) => `₹${num(v)}`
+// Zero shows as a blank cell — the eye should land on numbers that moved.
+const zb = (v) => (nz(v) ? num(v) : '')
+
+// Count grammar (mirrors services/register/DailyRegisterService.parseCountInput):
+//   9 | 9+420 | 2c | 2c+3 | 2c+3+400   — bottles + open-bottle ml, c = case.
+function parseCount(raw, sizeMl, caseSize) {
+  const s = String(raw == null ? '' : raw).trim().toLowerCase().replace(/\s+/g, '')
+  if (!s) return { ok: false, empty: true }
+  const size = Number(sizeMl) || 1
+  const parts = s.split('+')
+  if (parts.length > 3) return { ok: false }
+  const hasCase = parts[0].endsWith('c')
+  let full = 0; let openMl = 0
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i]
+    const isCase = p.endsWith('c')
+    const numStr = isCase ? p.slice(0, -1) : p
+    if (!/^\d+(\.\d+)?$/.test(numStr)) return { ok: false }
+    const n = parseFloat(numStr)
+    if (isCase) {
+      if (i !== 0 || !(Number(caseSize) > 0)) return { ok: false }
+      full += n * (Number(caseSize) || 0)
+    } else if ((hasCase ? i === 1 : i === 0)) {
+      full += n
+    } else {
+      if (n >= size) return { ok: false }
+      openMl = n
+    }
+  }
+  return { ok: true, total: full + openMl / size }
+}
+const splitOf = (total, sizeMl) => {
+  const size = Number(sizeMl) || 1
+  const n = Number(total) || 0
+  const full = Math.floor(n + 1e-9)
+  return { full, openMl: Math.round((n - full) * size) }
+}
+const splitText = (total, sizeMl) => {
+  const s = splitOf(total, sizeMl)
+  return s.openMl > 0 ? `${s.full} + ${s.openMl}ml` : `${s.full}`
+}
+
+const STATUS = {
+  draft: { label: 'Draft', cls: 'bg-gray-100 text-gray-600 border-gray-200' },
+  verified: { label: 'Verified', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
+  closed: { label: 'Closed', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  stale: { label: 'Stale — data changed', cls: 'bg-red-50 text-red-600 border-red-200' },
+}
+
+const VARIANCE_REASONS = ['Breakage', 'Complimentary', 'Staff', 'Theft-missing', 'Spillage', 'Stock error', 'Other']
+
+// ---------------------------------------------------------------------------
+// CountCell — the signature cell. Empty Enter fills the system value; typed
+// Enter saves; a nonzero variance opens the reason step; Esc reverts.
+// ---------------------------------------------------------------------------
+function CountCell({ row, locked, onSave, inputRef, onNav }) {
+  const [text, setText] = useState('')
+  const [state, setState] = useState('idle') // idle | editing | error
+  const sys = row.closing_raw
+  const ver = row.verification
+
+  // Reflect the saved value whenever the server payload refreshes (but not mid-typing).
+  useEffect(() => {
+    if (state === 'editing') return
+    setText(ver ? splitText(ver.physical_closing, row.bottle_size_ml) : '')
+    setState('idle')
+  }, [ver ? ver.physical_closing : null, ver ? ver.status : null])
+
+  const sysSplit = splitOf(sys, row.bottle_size_ml)
+  const placeholder = row.sealed_only
+    ? `sys ${num(sys)}`
+    : sysSplit.openMl > 0 ? `sys ${sysSplit.full}+${sysSplit.openMl}` : `sys ${sysSplit.full}`
+  const sealedOnly = row.sealed_only
+  const hasVar = ver && nz(ver.variance)
+  const done = ver && (ver.status === 'verified' || ver.status === 'corrected')
+  const tone = locked
+    ? 'bg-gray-50 text-gray-500 border-gray-200'
+    : hasVar
+      ? 'border-red-300 bg-red-50 text-red-800'
+      : done
+        ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+        : ver
+          ? 'border-amber-300 bg-amber-50'
+          : 'border-gray-200 bg-white'
+
+  const commit = () => {
+    const parsed = parseCount(text, row.bottle_size_ml, row.case_size)
+    if (parsed.empty) {
+      // Empty Enter = "system is right". Clamp at 0 — a negative system
+      // closing means bad data, physical can't go below zero.
+      const v = Math.max(0, Number(sys) || 0)
+      setText(String(num(v))); onSave(row, v, ''); return
+    }
+    if (!parsed.ok || (sealedOnly && Math.abs(parsed.total - Math.round(parsed.total)) > EPS)) {
+      setState('error')
+      return
+    }
+    const physical = sealedOnly ? Math.round(parsed.total) : parsed.total
+    setState('idle')
+    onSave(row, physical, '')
+  }
+
+  return (
+    <input
+      ref={inputRef}
+      value={text}
+      disabled={locked}
+      spellCheck={false}
+      autoComplete="off"
+      placeholder={placeholder}
+      title={locked ? 'Day is locked' : `Full bottles + open ml — e.g. ${placeholder}`}
+      onFocus={(e) => { setState('editing'); e.target.select() }}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => { if (state !== 'editing') setState('idle') }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') { e.preventDefault(); commit() }
+        else if (e.key === 'ArrowDown') { e.preventDefault(); onNav?.(1) }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); onNav?.(-1) }
+        else if (e.key === 'Escape') { setText(ver ? splitText(ver.physical_closing, row.bottle_size_ml) : ''); setState('idle'); e.target.blur() }
+      }}
+      className={`w-24 text-right px-2 py-1.5 rounded-lg border text-xs font-semibold font-mono
+        outline-none focus:ring-1 focus:ring-amber-400 ${tone}
+        ${state === 'error' ? 'ring-1 ring-red-400 border-red-400' : ''}`}
+    />
+  )
+}
+
+// ---------------------------------------------------------------------------
+// ReasonModal — variance must carry a reason before it becomes a verified row.
+// ---------------------------------------------------------------------------
+function ReasonModal({ item, physical, system, onPick, onClose }) {
+  const variance = physical - system
+  return (
+    <Modal isOpen onClose={onClose} title="Variance reason" size="sm">
+      <div className="mb-4 text-sm text-gray-600">
+        <span className="font-semibold text-gray-900">{item.name}</span>
+        <span className="text-gray-400"> — physical {num(physical)} vs system {num(system)} </span>
+        <span className={`font-bold ${variance < 0 ? 'text-red-600' : 'text-emerald-600'}`}>
+          ({variance > 0 ? '+' : ''}{num(variance)})
+        </span>
+      </div>
+      <div className="space-y-2">
+        {VARIANCE_REASONS.map((r) => (
+          <button
+            key={r}
+            onClick={() => r === 'Other' ? null : onPick(r)}
+            className="w-full text-left px-4 py-2.5 border border-gray-200 rounded-xl text-sm font-semibold
+              text-gray-700 hover:border-amber-400 hover:bg-amber-50 transition-colors"
+          >
+            {r === 'Other' ? <OtherReason onPick={onPick} /> : r}
+          </button>
+        ))}
+      </div>
+    </Modal>
+  )
+}
+function OtherReason({ onPick }) {
+  const [v, setV] = useState('')
+  return (
+    <div className="flex gap-2 items-center" onClick={(e) => e.stopPropagation()}>
+      <input
+        value={v}
+        onChange={(e) => setV(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && v.trim()) onPick(v.trim()) }}
+        placeholder="Type reason…"
+        className="flex-1 px-3 py-1.5 border border-gray-200 rounded-lg text-sm outline-none focus:border-amber-400"
+      />
+      <button
+        onClick={() => v.trim() && onPick(v.trim())}
+        className="px-3 py-1.5 bg-amber-500 text-white rounded-lg text-xs font-bold"
+      >Save</button>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// CatalogueSetup — one-time "what do we track" checklist.
+// ---------------------------------------------------------------------------
+function CatalogueSetup({ onClose, onSaved }) {
+  const toast = useToast()
+  const [items, setItems] = useState(null)
+  const [sel, setSel] = useState(new Set())
+  const [expected, setExpected] = useState('')
+  const [search, setSearch] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    window.api.dailyRegister.suggestCatalog().then((r) => {
+      if (r?.success) {
+        setItems(r.items)
+        setSel(new Set(r.items.filter((i) => i.in_catalogue || i.preselected).map((i) => i.item_id)))
+        const inCat = r.items.filter((i) => i.in_catalogue).length
+        if (inCat) setExpected(String(inCat))
+      }
+    }).catch(() => toast.error('Failed to load products'))
+  }, [])
+
+  const filtered = (items || []).filter((i) =>
+    !search || `${i.name} ${i.category}`.toLowerCase().includes(search.toLowerCase()))
+
+  const toggle = (id) => setSel((s) => {
+    const n = new Set(s)
+    n.has(id) ? n.delete(id) : n.add(id)
+    return n
+  })
+
+  const save = async () => {
+    setSaving(true)
+    const res = await window.api.dailyRegister.saveCatalog({
+      itemIds: [...sel],
+      expectedCount: expected ? parseInt(expected, 10) : null,
+    })
+    setSaving(false)
+    if (res?.success) { toast.success(`Register tracking ${res.count} items`); onSaved() }
+    else toast.error((res?.errors || ['Save failed']).join('; '))
+  }
+
+  return (
+    <Modal isOpen onClose={onClose} title="Choose products to track" size="3xl"
+      footer={<>
+        <div className="mr-auto flex items-center gap-3">
+          <span className="text-xs text-gray-500">{sel.size} selected</span>
+          <input
+            value={expected}
+            onChange={(e) => setExpected(e.target.value.replace(/\D/g, ''))}
+            placeholder="Expected count"
+            className="w-28 px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs outline-none focus:border-amber-400"
+          />
+        </div>
+        <Button variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button onClick={save} loading={saving} disabled={!sel.size}>Save catalogue</Button>
+      </>}>
+      <div className="flex items-center gap-2 mb-3">
+        <div className="flex-1 relative">
+          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search product or category…"
+            className="w-full pl-9 pr-3 py-2 border border-gray-200 rounded-lg text-sm outline-none focus:border-amber-400"
+          />
+        </div>
+        <button
+          onClick={() => setSel(new Set(filtered.map((i) => i.item_id)))}
+          className="px-3 py-2 text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100"
+        >All</button>
+        <button
+          onClick={() => setSel(new Set())}
+          className="px-3 py-2 text-xs font-semibold text-gray-600 bg-gray-50 border border-gray-200 rounded-lg hover:bg-gray-100"
+        >None</button>
+      </div>
+      {!items ? (
+        <div className="py-10 text-center text-sm text-gray-400">Loading products…</div>
+      ) : (
+        <div className="max-h-[55vh] overflow-y-auto border border-gray-100 rounded-xl divide-y divide-gray-50">
+          {filtered.map((i) => (
+            <label key={i.item_id} className="flex items-center gap-3 px-4 py-2 hover:bg-gray-50 cursor-pointer">
+              <input type="checkbox" checked={sel.has(i.item_id)} onChange={() => toggle(i.item_id)}
+                className="w-4 h-4 accent-amber-500" />
+              <span className="flex-1 text-sm font-medium text-gray-800">{i.name}</span>
+              <span className="text-xs text-gray-400">{i.category} · {i.bottle_size_ml || '—'}ml</span>
+              {i.in_catalogue && <span className="text-[10px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">TRACKED</span>}
+            </label>
+          ))}
+        </div>
+      )}
+    </Modal>
+  )
+}
+
+// KPI tile — the five numbers the day book answers at a glance.
+function Kpi({ label, value, sub, accent, money: isMoney }) {
+  return (
+    <div className={`rounded-xl border px-4 py-2.5 ${accent ? 'bg-emerald-50/60 border-emerald-200' : 'bg-gray-50/60 border-gray-200'}`}>
+      <div className="text-[9px] font-extrabold tracking-widest text-gray-400 uppercase">{label}</div>
+      <div className={`mt-0.5 font-extrabold tabular-nums leading-tight ${isMoney ? 'text-lg text-gray-900' : 'text-xl text-gray-900'}`}>{value}</div>
+      <div className="text-[10px] text-gray-400 font-medium">{sub}</div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Main screen
+// ---------------------------------------------------------------------------
+export function DailyReport() {
+  const t = useT()
+  const toast = useToast()
+  const navigate = useNavigate()
+  const { user } = useAuthStore()
+  const isOwner = user?.role === 'owner'
+
+  const [date, setDate] = useState(todayStr())
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState('')
+  const [dates, setDates] = useState([])
+
+  // view filters
+  const [search, setSearch] = useState('')
+  const [category, setCategory] = useState('all')
+  const [segment, setSegment] = useState('all') // all | moved | discrepancies | needsCount
+  const [book, setBook] = useState('day')       // day (merged) | counter | godown | total — which stock book the grid shows
+  const [openBottles, setOpenBottles] = useState(false)
+  const [collapsed, setCollapsed] = useState({})
+
+  // flows
+  const [setupOpen, setSetupOpen] = useState(false)
+  const [reasonModal, setReasonModal] = useState(null) // {row, physical}
+  const [confirm, setConfirm] = useState(null)        // 'close' | 'reopen' | {fix: row}
+  const cellRefs = useRef({})
+  const reloadTimer = useRef(null)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      const rep = await window.api.dailyRegister.getReport(date)
+      setData(rep)
+    } catch (e) {
+      toast.error(e.message || 'Failed to load register')
+    }
+    setLoading(false)
+  }, [date])
+
+  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    window.api.dailyRegister.getDates?.().then((r) => r?.success && setDates(r.dates)).catch(() => {})
+  }, [])
+  // Cross-window refresh + writes nudge (debounced so rapid saves don't flicker).
+  useEffect(() => {
+    if (!window.api.dailyRegister?.onChanged) return undefined
+    return window.api.dailyRegister.onChanged(() => {
+      clearTimeout(reloadTimer.current)
+      reloadTimer.current = setTimeout(load, 400)
+    })
+  }, [load])
+
+  const status = data?.report_status || 'draft'
+  const locked = status === 'closed'
+  const items = data?.items || []
+  const warnings = data?.warnings || {}
+  const vs = data?.verification_summary || {}
+
+  const filtered = useMemo(() => items.filter((r) => {
+    if (category !== 'all' && r.category_key !== category) return false
+    if (search && !`${r.name} ${r.category}`.toLowerCase().includes(search.toLowerCase())) return false
+    if (openBottles && !(r.pending_fraction > EPS)) return false
+    if (segment === 'moved' && !(nz(r.received) || nz(r.sold_raw) || nz(r.breakage) || nz(r.other_out) || nz(r.c_in) || nz(r.c_ret))) return false
+    if (segment === 'discrepancies' && !(r.verification && nz(r.verification.variance))) return false
+    if (segment === 'needsCount' && r.verification && r.verification.status !== 'draft') return false
+    return true
+  }), [items, category, search, openBottles, segment])
+
+  // Preserve section ordering (already sorted server-side).
+  const bySection = useMemo(() => {
+    const map = new Map()
+    for (const r of filtered) {
+      if (!map.has(r.category_key)) map.set(r.category_key, [])
+      map.get(r.category_key).push(r)
+    }
+    return map
+  }, [filtered])
+  const sectionMeta = useMemo(() => new Map((data?.sections || []).map((s) => [s.key, s])), [data])
+
+  const firstUncounted = useMemo(
+    () => filtered.find((r) => !r.verification || r.verification.status === 'draft'),
+    [filtered],
+  )
+
+  const focusCell = (id) => cellRefs.current[id]?.focus()
+  const nextOf = (row, dir = 1) => {
+    const i = filtered.indexOf(row)
+    return filtered[i + dir] || null
+  }
+
+  // --- actions -------------------------------------------------------------
+  const saveCount = async (row, physical, reason) => {
+    const res = await window.api.dailyRegister.savePhysical({
+      date, itemId: row.item_id, physical, reason, userId: user?.id,
+    })
+    if (!res?.success) { toast.error(res?.error || 'Save failed'); load(); return }
+    if (Math.abs(res.variance) >= EPS) {
+      setReasonModal({ row, physical })
+      return
+    }
+    const nxt = nextOf(row)
+    if (nxt) focusCell(nxt.item_id)
+    load()
+  }
+
+  const pickReason = async (reason) => {
+    const { row, physical } = reasonModal
+    setReasonModal(null)
+    const res = await window.api.dailyRegister.savePhysical({
+      date, itemId: row.item_id, physical, reason, userId: user?.id,
+    })
+    if (!res?.success) toast.error(res?.error || 'Save failed')
+    else if (res.status === 'draft') toast.error(`Variance ${res.variance} saved — needs FIX or reason change`)
+    const nxt = nextOf(row)
+    if (nxt) focusCell(nxt.item_id)
+    load()
+  }
+
+  const fixVariance = async (row) => {
+    setBusy(`fix-${row.item_id}`)
+    const res = await window.api.dailyRegister.applyCorrection({
+      date, itemId: row.item_id, idempotencyKey: crypto.randomUUID(), userId: user?.id,
+    })
+    setBusy('')
+    setConfirm(null)
+    if (res?.success) toast.success(res.already_applied ? 'Correction already applied' : `Stock set to ${num(res.new_total)}`)
+    else toast.error(res?.error || 'Correction failed')
+    load()
+  }
+
+  const dayAction = async (action, label) => {
+    setBusy(action)
+    const res = await window.api.dailyRegister[action]({ date, userId: user?.id })
+    setBusy('')
+    if (res?.success) toast.success(`Day ${label}`)
+    else toast.error(res?.error || `${label} failed`)
+    load()
+  }
+
+  // Bulk accept — fills every UNCOUNTED row with the system closing.
+  // Rows a person counted keep their entered values; zero-variance rows land
+  // 'verified' and carry the user's id for the audit trail.
+  const countAll = async () => {
+    setBusy('countAll')
+    const res = await window.api.dailyRegister.countAllAsSystem({ date, userId: user?.id })
+    setBusy('')
+    if (res?.success === false) toast.error(res.error || 'Bulk count failed')
+    else toast.success(`${res.count} item(s) counted at system closing`)
+    load()
+  }
+
+  const doExport = async (kind) => {
+    setBusy(kind)
+    const res = await window.api.dailyRegister[kind](date)
+    setBusy('')
+    if (res && res.success === false) toast.error(res.error || 'Export failed')
+  }
+
+  // --- render helpers --------------------------------------------------------
+  const estCount = items.filter((r) => r.levels_estimated).length
+  const warnChips = []
+  if (book !== 'total' && estCount) warnChips.push(`${estCount} item(s) cross a manual stock-set — counter/godown split is approximate`)
+  if (warnings.unlinked_sales?.length) {
+    const qty = warnings.unlinked_sales.reduce((s, x) => s + x.qty_btl, 0)
+    warnChips.push(`${num(qty)} btl sold with no bill line — amount excluded (${warnings.unlinked_sales.length} items)`)
+  }
+  if (warnings.voided_bill_movements) warnChips.push(`${warnings.voided_bill_movements} movement(s) on voided bills — sold counted, amount excluded`)
+  if (warnings.opening_mismatches?.length) warnChips.push(`${warnings.opening_mismatches.length} opening(s) differ from last verified physical`)
+  if (warnings.catalogue_issues?.length) warnChips.push(`${warnings.catalogue_issues.length} catalogue item(s) need attention`)
+  if (warnings.count_mismatch) warnChips.push(`Catalogue ${warnings.count_mismatch.actual} ≠ expected ${warnings.count_mismatch.expected}`)
+  if (warnings.other_outs?.length) warnChips.push(`${warnings.other_outs.length} non-sale outward movement(s)`)
+
+  // Shared cell fragments — the physical count + variance work the same on
+  // every book (a count is premises-level; the counter book is where staff
+  // actually stand and count).
+  const itemCell = (r) => (
+    <td className="py-1.5 pr-2">
+      <div className="text-xs font-semibold text-gray-800 leading-tight">{r.name}</div>
+      <div className="text-[10px] text-gray-400">
+        {r.bottle_size_ml || '—'}ml{r.mrp ? ` · MRP ${money(r.mrp)}` : ''}
+        {r.pending_fraction > EPS ? <span className="text-amber-600 font-semibold"> · open ~{r.open_ml_est}ml</span> : ''}
+        {r.unlinked_sales > EPS ? <span className="text-red-500 font-semibold"> · {num(r.unlinked_sales)} unlinked</span> : ''}
+        {r.levels_estimated ? <span className="text-amber-500 font-semibold" title="Manual stock-set touched this item — counter/godown split is approximate"> · ~est</span> : ''}
+      </div>
+    </td>
+  )
+
+  const countCellEl = (r) => {
+    const ver = r.verification
+    return (
+      <td className="text-center py-1.5">
+        <CountCell
+          row={r}
+          locked={locked}
+          inputRef={(el) => { cellRefs.current[r.item_id] = el }}
+          onNav={(dir) => { const n = nextOf(r, dir); if (n) focusCell(n.item_id) }}
+          onSave={(row, phys) => saveCount(row, phys)}
+        />
+        {ver ? <div className="text-[9px] text-gray-400 mt-0.5">sys all {num(r.closing_raw)}</div> : null}
+      </td>
+    )
+  }
+
+  const varCellEl = (r) => {
+    const ver = r.verification
+    const hasVar = ver && nz(ver.variance)
+    return (
+      <td className="text-center py-1.5 w-24">
+        {!ver ? <span className="text-gray-200">—</span>
+          : hasVar ? (
+            <div className="flex items-center justify-center gap-1.5">
+              <span className="font-mono text-xs font-bold text-red-600">
+                {ver.variance > 0 ? '+' : ''}{num(ver.variance)}
+              </span>
+              {ver.status === 'corrected'
+                ? <span className="text-[9px] font-bold text-emerald-600">FIXED</span>
+                : !locked && (
+                  <button
+                    onClick={() => setConfirm({ fix: r })}
+                    disabled={busy === `fix-${r.item_id}`}
+                    className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-red-600 text-white hover:bg-red-700"
+                  >FIX</button>
+                )}
+            </div>
+          ) : (
+            <span className="text-[9px] font-bold text-emerald-600">✓</span>
+          )}
+        {ver?.reason ? <div className="text-[9px] text-gray-400 leading-tight">{ver.reason}</div> : null}
+      </td>
+    )
+  }
+
+  const rowCls = 'border-b border-gray-50 hover:bg-amber-50/30 transition-colors'
+  const numTd = 'text-right font-mono text-xs py-1.5'
+  const soldCell = (r) => (
+    <td className={`${numTd} ${dim(r.sold)}`}>
+      {num(r.sold)}
+      {r.poured_ml > 0 ? <div className="text-[10px] text-gray-400">{r.poured_ml}ml</div> : null}
+    </td>
+  )
+
+  // Day book — the merged register, one row per SKU tracking the whole
+  // journey: purchase → godown → counter → sale → count → money.
+  const renderDayRow = (r) => (
+    <tr key={r.item_id} className={rowCls}>
+      {itemCell(r)}
+      <td className={`${numTd} font-bold text-emerald-700`} title="Stock received into godown today (confirmed purchases + direct adds)">{zb(r.s_in)}</td>
+      <td className={`${numTd} font-semibold text-gray-600`} title="Godown level now">{zb(r.s_close)}</td>
+      <td className={`${numTd} font-semibold`} title="Counter opening this morning">{zb(r.c_open)}</td>
+      <td className={`${numTd} font-bold text-emerald-700`} title="Bottles pulled from godown to the counter today">
+        {zb(r.c_in)}
+        {r.c_pulls > 0 ? <div className="text-[9px] font-normal text-gray-400">×{r.c_pulls} pull{r.c_pulls > 1 ? 's' : ''}</div> : null}
+      </td>
+      <td className={`${numTd} font-bold ${(Number(r.c_close) || 0) < -EPS ? 'text-red-600' : 'text-gray-900'}`} title="Counter level now (whole bottles)">{zb(r.c_close)}</td>
+      <td className={`${numTd} font-bold text-gray-900`}>
+        {zb(r.sold)}
+        {r.poured_ml > 0 ? <div className="text-[10px] font-normal text-gray-400">{r.poured_ml}ml</div> : null}
+      </td>
+      <td className={`${numTd} font-semibold text-gray-500`} title="System closing — counter + godown, whole premises">{zb(r.closing)}</td>
+      {countCellEl(r)}
+      <td className="text-[10px] text-gray-500 py-1.5 pr-2 max-w-[110px]">
+        {r.rates?.length ? r.rates.map((x) => `${x.unit} ${money(x.rate)}×${num(x.units)}`).join(', ') : '—'}
+      </td>
+      <td className={`${numTd} font-semibold ${dim(r.amount)}`}>{zb(r.amount)}</td>
+      {varCellEl(r)}
+    </tr>
+  )
+
+  // Counter book — the shelf the barman runs: morning level, bottles pulled
+  // up from the godown today, sales + breakage out, returns back down.
+  const renderCounterRow = (r) => {
+    const outs = (Number(r.breakage) || 0) + (Number(r.other_out) || 0)
+    return (
+      <tr key={r.item_id} className={rowCls}>
+        {itemCell(r)}
+        <td className={`${numTd} ${dim(r.c_open)}`}>{num(r.c_open)}</td>
+        <td className={`${numTd} text-emerald-700 font-semibold ${dim(r.c_in)}`}>
+          {num(r.c_in)}
+          {r.c_pulls > 0 ? <div className="text-[9px] font-normal text-gray-400">×{r.c_pulls} pull{r.c_pulls > 1 ? 's' : ''}</div> : null}
+        </td>
+        {soldCell(r)}
+        <td className={`${numTd} ${dim(outs)}`}>{outs ? num(outs) : ''}</td>
+        <td className={`${numTd} ${dim(r.c_ret)}`}>{r.c_ret ? num(r.c_ret) : ''}</td>
+        <td className={`${numTd} font-bold text-gray-900 ${dim(r.c_close)}`}>{num(r.c_close)}</td>
+        {countCellEl(r)}
+        {varCellEl(r)}
+      </tr>
+    )
+  }
+
+  // Godown book — purchases land here; stock leaves only via pulls to the
+  // counter (returns come back). Read-only: counts happen on the counter.
+  const renderGodownRow = (r) => (
+    <tr key={r.item_id} className={rowCls}>
+      {itemCell(r)}
+      <td className={`${numTd} ${dim(r.s_open)}`}>{num(r.s_open)}</td>
+      <td className={`${numTd} text-emerald-700 font-semibold ${dim(r.s_in)}`}>
+        {num(r.s_in)}
+        {r.received_cases ? <div className="text-[10px] font-normal text-gray-400">{r.received_cases}</div> : null}
+      </td>
+      <td className={`${numTd} ${dim(r.c_in)}`}>{r.c_in ? num(r.c_in) : ''}</td>
+      <td className={`${numTd} ${dim(r.c_ret)}`}>{r.c_ret ? num(r.c_ret) : ''}</td>
+      <td className={`${numTd} font-bold text-gray-900 ${dim(r.s_close)}`}>{num(r.s_close)}</td>
+    </tr>
+  )
+
+  // Total book — premises-level stock & sales with the money columns.
+  const renderTotalRow = (r) => (
+    <tr key={r.item_id} className={rowCls}>
+      {itemCell(r)}
+      <td className={`${numTd} ${dim(r.opening)}`}>{num(r.opening)}</td>
+      <td className={`${numTd} ${dim(r.received)}`}>
+        {num(r.received)}
+        {r.received_cases ? <div className="text-[10px] text-gray-400">{r.received_cases}</div> : null}
+      </td>
+      {countCellEl(r)}
+      {soldCell(r)}
+      <td className={`${numTd} ${dim(r.amount)}`}>{nz(r.amount) ? num(r.amount) : ''}</td>
+      <td className="text-[10px] text-gray-500 py-1.5 pr-2 max-w-[130px]">
+        {r.rates?.length ? r.rates.map((x) => `${x.unit} ${money(x.rate)}×${num(x.units)}`).join(', ') : '—'}
+      </td>
+      {varCellEl(r)}
+    </tr>
+  )
+
+  const renderRow = book === 'day' ? renderDayRow : book === 'counter' ? renderCounterRow : book === 'godown' ? renderGodownRow : renderTotalRow
+
+  // Per-book column headers + per-section/total sums computed client-side
+  // from the filtered rows (server subtotals are premises-level only).
+  const sumOf = (rows, key) => rows.reduce((s, r) => s + (Number(r[key]) || 0), 0)
+  const BOOK_COLS = {
+    day: ['Item', 'Purchase', 'Godown', 'Ctr Op', 'Ctr Recv', 'Ctr Cl', 'Sold', 'Sys', 'Count all', 'Rate', 'Amount', 'Var'],
+    counter: ['Item', 'Open', 'From Godown', 'Sold', 'Brk/Out', 'Returned', 'Closing', 'Count all', 'Variance'],
+    godown: ['Item', 'Open', 'Purchased', 'To Counter', 'From Counter', 'Closing'],
+    total: ['Item', 'Opening', 'Received', 'Count all', 'Sold', 'Amount', 'Rate', 'Variance'],
+  }
+  const CENTER_COLS = new Set(['Closing', 'Counted', 'Variance', 'Var', 'Count all'])
+  const secLine = (rows) => book === 'day'
+    ? `P ${num(sumOf(rows, 's_in'))} · G ${num(sumOf(rows, 's_close'))} · O ${num(sumOf(rows, 'c_open'))} · +${num(sumOf(rows, 'c_in'))} · S ${num(sumOf(rows, 'sold'))} · ${money(sumOf(rows, 'amount'))}`
+    : book === 'counter'
+      ? `O ${num(sumOf(rows, 'c_open'))} · +${num(sumOf(rows, 'c_in'))} · S ${num(sumOf(rows, 'sold'))} · C ${num(sumOf(rows, 'c_close'))}`
+      : book === 'godown'
+        ? `O ${num(sumOf(rows, 's_open'))} · +${num(sumOf(rows, 's_in'))} · →ctr ${num(sumOf(rows, 'c_in'))} · C ${num(sumOf(rows, 's_close'))}`
+        : `O ${num(sumOf(rows, 'opening'))} · R ${num(sumOf(rows, 'received'))} · S ${num(sumOf(rows, 'sold'))} · C ${num(sumOf(rows, 'closing'))} · ${money(sumOf(rows, 'amount'))}`
+  // One value per column after Item — null = empty cell.
+  const secTotalCells = (rows) => ({
+    day: [sumOf(rows, 's_in'), sumOf(rows, 's_close'), sumOf(rows, 'c_open'), sumOf(rows, 'c_in'), sumOf(rows, 'c_close'), sumOf(rows, 'sold'), sumOf(rows, 'closing'), null, null, sumOf(rows, 'amount'), null],
+    counter: [sumOf(rows, 'c_open'), sumOf(rows, 'c_in'), sumOf(rows, 'sold'), sumOf(rows, 'breakage') + sumOf(rows, 'other_out'), sumOf(rows, 'c_ret'), sumOf(rows, 'c_close'), null, null],
+    godown: [sumOf(rows, 's_open'), sumOf(rows, 's_in'), sumOf(rows, 'c_in'), sumOf(rows, 'c_ret'), sumOf(rows, 's_close')],
+    total: [sumOf(rows, 'opening'), sumOf(rows, 'received'), sumOf(rows, 'closing'), sumOf(rows, 'sold'), sumOf(rows, 'amount'), null, null],
+  })[book]
+
+  // --- views -----------------------------------------------------------------
+  if (data?.status === 'setup_required') {
+    return (
+      <div className="h-full flex flex-col bg-gray-50">
+        <TopBar title="Daily Bar Register" subtitle="Set up once — track every bottle, every day" />
+        <div className="flex-1 flex items-center justify-center p-8">
+          <div className="bg-white border border-gray-200 rounded-2xl p-10 max-w-md text-center shadow-sm">
+            <BookOpenCheck className="w-12 h-12 text-amber-500 mx-auto mb-4" />
+            <h2 className="text-lg font-bold text-gray-900 mb-2">Set up the Daily Register</h2>
+            <p className="text-sm text-gray-500 mb-6">
+              Pick the products this register tracks. We pre-selected everything with
+              stock, menu rows or movement history — adjust and save once.
+            </p>
+            <Button icon={Settings2} onClick={() => setSetupOpen(true)}>Choose products to track</Button>
+            <div className="text-xs text-gray-400 mt-3">{data.suggested_count} sellable bar items found</div>
+          </div>
+        </div>
+        {setupOpen && <CatalogueSetup onClose={() => setSetupOpen(false)} onSaved={() => { setSetupOpen(false); load() }} />}
+      </div>
+    )
+  }
+
+  return (
+    <div className="h-full flex flex-col bg-gray-50">
+      <TopBar
+        title="Daily Bar Register"
+        subtitle={`Physical stock & sales day book · ${fmtDate(date)}`}
+        actions={<>
+          <Button variant="secondary" size="sm" icon={Printer} loading={busy === 'print'} onClick={() => doExport('print')} disabled={!items.length}>Print</Button>
+          <Button variant="secondary" size="sm" icon={Download} loading={busy === 'exportPDF'} onClick={() => doExport('exportPDF')} disabled={!items.length}>PDF</Button>
+          <Button variant="secondary" size="sm" icon={FileSpreadsheet} loading={busy === 'exportXlsx'} onClick={() => doExport('exportXlsx')} disabled={!items.length}>Excel</Button>
+          <Button variant="secondary" size="sm" icon={FileText} loading={busy === 'exportCsv'} onClick={() => doExport('exportCsv')} disabled={!items.length}>CSV</Button>
+        </>}
+      />
+
+      {/* Control strip: date nav + status + day actions */}
+      <div className="bg-white border-b border-gray-200 px-6 py-3 flex items-center gap-3 flex-wrap">
+        <div className="flex items-center gap-1">
+          <IconButton icon={ChevronLeft} onClick={() => setDate(shiftDate(date, -1))} />
+          <div className="flex items-center gap-1.5 px-3 py-1.5 border border-gray-200 rounded-lg">
+            <Calendar className="w-3.5 h-3.5 text-gray-400" />
+            <input
+              type="date" value={date}
+              onChange={(e) => e.target.value && setDate(e.target.value)}
+              className="text-sm font-semibold outline-none bg-transparent"
+            />
+          </div>
+          <IconButton icon={ChevronRight} onClick={() => setDate(shiftDate(date, 1))} />
+          <Button variant="ghost" size="sm" onClick={() => setDate(todayStr())}>Today</Button>
+        </div>
+
+        <span className={`px-3 py-1 rounded-full border text-xs font-bold ${STATUS[status]?.cls || STATUS.draft.cls}`}>
+          {STATUS[status]?.label || status}
+        </span>
+        <span className="text-xs text-gray-500">
+          {vs.verified + vs.corrected || 0} verified · {vs.pending || 0} pending · {vs.variance_count || 0} variance
+          {warnings.uncounted ? ` · ${warnings.uncounted} uncounted` : ''}
+        </span>
+        {firstUncounted && !locked && (
+          <button
+            onClick={() => focusCell(firstUncounted.item_id)}
+            className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1 hover:bg-amber-100"
+          >Next uncounted →</button>
+        )}
+        {warnings.uncounted > 0 && !locked && (
+          <button
+            onClick={() => setConfirm('countAll')}
+            className="text-xs font-semibold text-gray-600 bg-gray-100 border border-gray-200 rounded-lg px-2.5 py-1 hover:bg-gray-200"
+            title="Fill every uncounted row with the system closing (counter + godown). Rows you already counted are untouched."
+          >Count rest = sys</button>
+        )}
+
+        <div className="ml-auto flex items-center gap-2">
+          <Button variant="ghost" size="sm" icon={Settings2} onClick={() => setSetupOpen(true)}>Catalogue</Button>
+          {status === 'draft' || status === 'stale' ? (
+            <Button size="sm" icon={ClipboardCheck} loading={busy === 'verifyDay'} onClick={() => dayAction('verifyDay', 'verified')}>
+              {status === 'stale' ? 'Re-verify' : 'Verify day'}
+            </Button>
+          ) : null}
+          {status === 'verified' && (
+            <Button size="sm" variant="blue" icon={Lock} loading={busy === 'closeDay'} onClick={() => setConfirm('close')}>
+              Close day
+            </Button>
+          )}
+          {status === 'closed' && isOwner && (
+            <Button size="sm" variant="danger" icon={LockOpen} loading={busy === 'reopenDay'} onClick={() => setConfirm('reopen')}>
+              Reopen
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Day KPI strip — the five numbers the register answers */}
+      <div className="bg-white border-b border-gray-200 px-6 py-3 grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+        <Kpi label="Opening" value={num(sumOf(items, 'opening'))} sub={`counter ${num(sumOf(items, 'c_open'))}`} />
+        <Kpi label="Received" value={num(sumOf(items, 's_in'))} sub="bottles into godown" accent />
+        <Kpi label="Sold" value={num(sumOf(items, 'sold'))} sub="whole bottles" />
+        <Kpi label="Closing" value={num(sumOf(items, 'closing'))} sub={`counter ${num(sumOf(items, 'c_close'))}`} />
+        <Kpi label="Sales Amount" value={money(sumOf(items, 'amount'))} sub="billed value" money />
+      </div>
+
+      {/* Warnings banner */}
+      {warnChips.length > 0 && (
+        <div className="bg-amber-50 border-b border-amber-200 px-6 py-2 flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 text-amber-600 mt-0.5 flex-shrink-0" />
+          <div className="text-xs text-amber-800 leading-relaxed">{warnChips.join(' · ')}</div>
+        </div>
+      )}
+
+      {/* Filter strip */}
+      <div className="px-6 pt-3 flex items-center gap-2 flex-wrap">
+        <div className="flex bg-white border border-gray-200 rounded-lg overflow-hidden">
+          {[['day', 'Day Book'], ['counter', 'Counter'], ['godown', 'Godown'], ['total', 'Total + ₹']].map(([k, l]) => (
+            <button
+              key={k}
+              onClick={() => setBook(k)}
+              title={k === 'day' ? 'The full register — purchase → godown → counter → sale → count → amount'
+                : k === 'counter' ? 'The barman\'s shelf — pulls from godown, sales, day-close counts'
+                : k === 'godown' ? 'Store room — purchases in, issues to counter, returns back'
+                : 'Whole-premises stock + billed amount'}
+              className={`px-3 py-1.5 text-xs font-bold transition-colors ${book === k ? 'bg-emerald-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}
+            >{l}</button>
+          ))}
+        </div>
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input
+            value={search} onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search product…"
+            className="pl-8 pr-3 py-1.5 border border-gray-200 rounded-lg text-xs w-44 outline-none focus:border-amber-400 bg-white"
+          />
+        </div>
+        <select
+          value={category} onChange={(e) => setCategory(e.target.value)}
+          className="px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs bg-white outline-none focus:border-amber-400"
+        >
+          <option value="all">All categories</option>
+          {(data?.sections || []).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+        </select>
+        <div className="flex bg-white border border-gray-200 rounded-lg overflow-hidden">
+          {[['all', 'All'], ['moved', 'Moved'], ['discrepancies', 'Discrepancies'], ['needsCount', 'Needs count']].map(([k, l]) => (
+            <button
+              key={k}
+              onClick={() => setSegment(k)}
+              className={`px-3 py-1.5 text-xs font-semibold transition-colors ${segment === k ? 'bg-amber-500 text-white' : 'text-gray-600 hover:bg-gray-50'}`}
+            >{l}</button>
+          ))}
+        </div>
+        <button
+          onClick={() => setOpenBottles((v) => !v)}
+          className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${openBottles ? 'bg-violet-100 border-violet-300 text-violet-700' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`}
+        >Open bottles</button>
+        <div className="ml-auto">
+          <IconButton icon={RefreshCw} onClick={load} title="Refresh" />
+        </div>
+      </div>
+
+      {/* Register table */}
+      <div className="flex-1 overflow-auto px-6 py-3">
+        {loading && !items.length ? (
+          <div className="py-16 text-center text-sm text-gray-400">Loading register…</div>
+        ) : !filtered.length ? (
+          <EmptyState title="No rows match" message="Clear the search or filters." />
+        ) : (
+          <table className="w-full bg-white border border-gray-200 rounded-xl overflow-hidden">
+            <thead className="sticky top-0 bg-gray-50 z-10">
+              <tr className="border-b border-gray-200 text-[10px] uppercase tracking-wider text-gray-500">
+                {BOOK_COLS[book].map((h, i) => (
+                  <th
+                    key={h}
+                    className={`py-2 font-bold ${i === 0 ? 'text-left px-2' : h === 'Rate' ? 'text-left pl-2' : CENTER_COLS.has(h) ? 'text-center' : 'text-right'}`}
+                  >{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {[...bySection.entries()].map(([key, rows]) => {
+                const sec = sectionMeta.get(key) || { label: key, subtotal: {} }
+                const isCollapsed = collapsed[key]
+                return (
+                  <React.Fragment key={key}>
+                    <tr
+                      onClick={() => setCollapsed((c) => ({ ...c, [key]: !c[key] }))}
+                      className="bg-gray-100 cursor-pointer select-none"
+                    >
+                      <td colSpan={BOOK_COLS[book].length} className="px-2 py-1.5">
+                        <div className="flex items-center gap-2">
+                          <ChevronRight className={`w-3.5 h-3.5 text-gray-500 transition-transform ${isCollapsed ? '' : 'rotate-90'}`} />
+                          <span className="text-[11px] font-extrabold tracking-wider text-gray-700 uppercase">{sec.label}</span>
+                          <span className="text-[10px] text-gray-400">{rows.length} items</span>
+                          {isCollapsed ? (
+                            <span className="ml-auto text-[10px] font-semibold text-gray-500">
+                              {secLine(rows)}
+                            </span>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                    {!isCollapsed && rows.map(renderRow)}
+                    {!isCollapsed && (
+                      <tr className="bg-gray-50/70 border-b border-gray-200 text-[10px] font-bold text-gray-500">
+                        <td className="px-2 py-1">Section total</td>
+                        {secTotalCells(rows).map((v, i) => (
+                          <td key={i} className="text-right font-mono">{v == null ? '' : num(v)}</td>
+                        ))}
+                      </tr>
+                    )}
+                  </React.Fragment>
+                )
+              })}
+            </tbody>
+            <tfoot>
+              <tr className="bg-white border-t-2 border-gray-300 text-xs font-extrabold text-gray-800">
+                <td className="px-2 py-2">TOTAL</td>
+                {secTotalCells(items).map((v, i) => (
+                  <td key={i} className="text-right font-mono">{v == null ? '' : ((book === 'day' && i === 9) || (book === 'total' && i === 4) ? money(v) : num(v))}</td>
+                ))}
+              </tr>
+            </tfoot>
+          </table>
+        )}
+      </div>
+
+      {/* Modals */}
+      {setupOpen && <CatalogueSetup onClose={() => setSetupOpen(false)} onSaved={() => { setSetupOpen(false); load() }} />}
+      {reasonModal && (
+        <ReasonModal
+          item={reasonModal.row}
+          physical={reasonModal.physical}
+          system={reasonModal.row.closing_raw}
+          onPick={pickReason}
+          onClose={() => setReasonModal(null)}
+        />
+      )}
+      <ConfirmDialog
+        isOpen={confirm === 'close'}
+        onClose={() => setConfirm(null)}
+        onConfirm={() => { setConfirm(null); dayAction('closeDay', 'closed') }}
+        title="Close this day?"
+        message="The register is locked and the fingerprint is stored. Only the owner can reopen it."
+        confirmLabel="Close day"
+        confirmVariant="primary"
+      />
+      <ConfirmDialog
+        isOpen={confirm === 'reopen'}
+        onClose={() => setConfirm(null)}
+        onConfirm={() => { setConfirm(null); dayAction('reopenDay', 'reopened') }}
+        title="Reopen this day?"
+        message="The day drops back to draft. You'll need to verify and close it again."
+        confirmLabel="Reopen"
+      />
+      <ConfirmDialog
+        isOpen={!!confirm?.fix}
+        onClose={() => setConfirm(null)}
+        onConfirm={() => fixVariance(confirm.fix)}
+        title="Apply correction?"
+        message={`${confirm?.fix?.name}: set system stock to physical ${num(confirm?.fix?.verification?.physical_closing)} — writes an audited adjustment movement.`
+          + ((confirm?.fix?.verification?.physical_closing ?? 0) < (Number(confirm?.fix?.c_close) || 0)
+            ? ' ⚠ The count is below the counter level alone — it looks like a counter-only count. Applying it will also reset the godown stock for this item.'
+            : '')}
+        confirmLabel="Apply fix"
+        loading={busy.startsWith('fix-')}
+      />
+      <ConfirmDialog
+        isOpen={confirm === 'countAll'}
+        onClose={() => setConfirm(null)}
+        onConfirm={() => { setConfirm(null); countAll() }}
+        title="Count uncounted rows at system level?"
+        message={`Fills ${warnings.uncounted} uncounted item(s) with the system closing (counter + godown, whole premises). Rows already counted are untouched.`}
+        confirmLabel="Count rest = sys"
+        loading={busy === 'countAll'}
+      />
+    </div>
+  )
+}

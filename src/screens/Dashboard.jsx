@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   IndianRupee, Receipt, Grid3X3, Package, ChefHat, Wine,
-  TrendingUp, AlertTriangle, RefreshCw, BookOpen
+  TrendingUp, AlertTriangle, RefreshCw, BookOpen, History
 } from 'lucide-react'
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -38,6 +38,8 @@ export function Dashboard() {
   const t = useT()
   const [data, setData] = useState(null)
   const [waiting, setWaiting] = useState({ kitchen: 0, bar: 0 })
+  // Owner activity feed — gated destructive actions from audit_events (v91+).
+  const [auditRows, setAuditRows] = useState([])
   const [loading, setLoading] = useState(true)
   const [cycleDue, setCycleDue] = useState(false)
   const refreshInFlightRef = useRef(false)
@@ -62,6 +64,11 @@ export function Dashboard() {
         ])
         const active = (list) => (Array.isArray(list) ? list : []).filter(x => !['delivered', 'served'].includes(x.status)).length
         setWaiting({ kitchen: active(kots), bar: active(bars) })
+      } catch { /* non-fatal */ }
+      // Audit feed — [] on pre-v91 schemas; panel hides itself then.
+      try {
+        const ar = await window.api.audit?.getRecent?.(25)
+        setAuditRows(Array.isArray(ar) ? ar : [])
       } catch { /* non-fatal */ }
       if (showSpinner) setLoading(false)
       refreshInFlightRef.current = false
@@ -198,6 +205,47 @@ export function Dashboard() {
             </div>
           </div>
         )}
+
+        {/* WHAT CHANGED TODAY — owner-visible feed of gated destructive actions */}
+        {(() => {
+          const todayKey = format(new Date(), 'yyyy-MM-dd')
+          const rows = auditRows.filter(r => String(r.created_at || '').startsWith(todayKey))
+          if (!rows.length) return null
+          const ACTION_LABELS = {
+            bill_void: 'voided bill',
+            stock_zero: 'zeroed stock',
+            item_delete: 'deleted item',
+            table_delete: 'deleted table',
+            expense_delete: 'deleted expense',
+          }
+          return (
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">What changed today</div>
+              <div className="bg-white border border-gray-200 rounded-xl shadow-sm divide-y divide-gray-100">
+                {rows.slice(0, 8).map(r => (
+                  <div key={r.id} className="flex items-center gap-2.5 px-4 py-2.5">
+                    <History className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
+                    <span className="text-[11px] font-semibold text-gray-400 tabular-nums w-12 flex-shrink-0">
+                      {String(r.created_at || '').slice(11, 16)}
+                    </span>
+                    <span className="text-xs text-gray-700">
+                      <span className="font-semibold">{r.actor_name || 'Owner'}</span>
+                      {' '}{ACTION_LABELS[r.action] || String(r.action || '').replace(/_/g, ' ')}
+                      {r.entity_label ? <span className="font-semibold"> {r.entity_label}</span> : null}
+                      {r.detail ? <span className="text-gray-400"> · {r.detail}</span> : null}
+                    </span>
+                    {r.amount != null && (
+                      <span className="ml-auto text-xs font-bold text-gray-500 tabular-nums">{fmtCurrency(r.amount, currency)}</span>
+                    )}
+                  </div>
+                ))}
+                {rows.length > 8 && (
+                  <div className="px-4 py-2 text-[11px] text-gray-400">+{rows.length - 8} more today</div>
+                )}
+              </div>
+            </div>
+          )
+        })()}
 
         {/* QUICK ACTIONS */}
         <div>

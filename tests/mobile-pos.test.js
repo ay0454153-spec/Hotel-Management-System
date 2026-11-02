@@ -84,6 +84,7 @@ function freshDb() {
   const ownerHash = bcrypt.hashSync('ownerpw', 4);
   db.run(`INSERT INTO users (id, name,email,password_hash,role) VALUES (1,'Own','own@t.com',?,'owner'), (2,'Wait','wait@t.com',?,'cashier')`, [ownerHash, bcrypt.hashSync('waitpw', 4)]);
   db.run("UPDATE users SET pin='1234' WHERE id=2");
+  db.run("UPDATE users SET pin='4321' WHERE id=1"); // owner PIN — gated ops (bill void) need it
   currentDb = db;
   return db;
 }
@@ -629,7 +630,7 @@ describe('Mobile waiter PWA + LAN contract', () => {
       items: [{ menu_item_id: null, name: 'Paneer', quantity: 1, unit_price: 100 }],
       subtotal: 100, payment_method: 'cash', idempotency_key: 'cancel-bill-1',
     }, false], tok);
-    const r = await invoke('billing:cancelBill', [bill.body.billId], tok);
+    const r = await invoke('billing:cancelBill', [bill.body.billId, { pin: '4321' }], tok);
     expect(r.body.success).toBe(true);
     const ord = one(currentDb, 'SELECT status FROM orders WHERE id=?', [mk.body.orderId]);
     expect(ord.status).toBe('cancelled');

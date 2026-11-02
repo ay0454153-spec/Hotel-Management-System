@@ -4,6 +4,7 @@ import { formatDistanceToNow, parseISO } from 'date-fns'
 import { Grid3X3, ArrowLeft, Plus } from 'lucide-react'
 import { EmptyState } from '../components/EmptyState'
 import { Modal, ConfirmDialog } from '../components/Modal'
+import { PinConfirmModal } from '../components/PinConfirmModal'
 import { Button } from '../components/shared/Button'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
@@ -337,6 +338,8 @@ export function PosScreen() {
     return () => window.removeEventListener('shift-changed', loadShift)
   }, [loadShift])
   const [confirmRegenerateBill, setConfirmRegenerateBill] = useState(false)
+  const [regenBusy, setRegenBusy] = useState(false)
+  const [regenPinErr, setRegenPinErr] = useState('')
   // Right-click → temporary price override popup: { item, x, y } | null
   const [priceOverride, setPriceOverride] = useState(null)
   const [priceOverrideValue, setPriceOverrideValue] = useState('')
@@ -2432,14 +2435,22 @@ export function PosScreen() {
     } catch (e) { toast.error(e.message) }
   }
 
-  const handleRegenerateBill = async () => {
+  const handleRegenerateBill = async (pin) => {
     if (!generatedBillId) return
-
-    const cancelRes = await window.api.billing.cancelBill(generatedBillId)
+    setRegenBusy(true)
+    let cancelRes
+    try {
+      cancelRes = await window.api.billing.cancelBill(generatedBillId, { pin, reason: 'regenerate bill' })
+    } catch (e) {
+      cancelRes = { success: false, error: 'Void failed: ' + (e?.message || e) }
+    }
+    setRegenBusy(false)
     if (!cancelRes?.success) {
-      toast.error(cancelRes?.error || 'Failed to void existing bill')
+      setRegenPinErr(cancelRes?.error || 'Failed to void existing bill')
       return
     }
+    setRegenPinErr('')
+    setConfirmRegenerateBill(false)
 
     billedToastShownRef.current.delete(generatedBillId)
     billIdemKeyRef.current = null // voided — the next bill is a new attempt

@@ -66,7 +66,7 @@ describe('Phase 8 Payment + Khata', () => {
   }
 
   function seed(db, { store = 50, counter = 20 } = {}) {
-    db.run("INSERT OR IGNORE INTO users (id, name, email, password_hash, role) VALUES (1, 'Admin', 'a@t.com', 'h', 'owner')");
+    db.run("INSERT OR REPLACE INTO users (id, name, email, password_hash, role, pin) VALUES (1, 'Admin', 'a@t.com', 'h', 'owner', '1111')");
     db.run("INSERT OR REPLACE INTO tables (id, table_number, floor_name, status) VALUES (900, 'T900', 'G', 'available')");
     db.run("INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, is_liquor, bottle_size_ml) VALUES ('P8 Whisky', 'Liquor', ?, ?, ?, 'bottles', 1, 750)",
       [store + counter, store, counter]);
@@ -224,7 +224,7 @@ describe('Phase 8 Payment + Khata', () => {
       const { foodInvId } = seed(db);
       const orderId = setupOrder(db);
       const res = makeBill(db, orderId, [foodItem(foodInvId)], 'p8-k');
-      await invoke('billing:cancelBill', res.billId);
+      await invoke('billing:cancelBill', res.billId, { pin: '1111' });
       const payRes = await invoke('billing:completePayment', res.billId, 'cash', null);
       expect(payRes.success).toBe(false);
       expect(payRes.code).toBe('ALREADY_CANCELLED');
@@ -324,7 +324,7 @@ describe('Phase 8 Payment + Khata', () => {
       // Case 1: pending khata, no collection, order still 'billed' -> cancel removes outstanding
       const orderId1 = setupOrder(db);
       const b1 = makeBill(db, orderId1, [foodItem(foodInvId, 10)], 'p8-t1', { paymentMethod: 'khata', khataCustomerName: 'Suresh' });
-      const cancelRes = await invoke('billing:cancelBill', b1.billId);
+      const cancelRes = await invoke('billing:cancelBill', b1.billId, { pin: '1111' });
       expect(cancelRes.success).toBe(true);
       const bill = one(db, 'SELECT khata_status, is_voided FROM bills WHERE id=?', [b1.billId]);
       expect(bill.khata_status).toBe('cancelled');
@@ -335,7 +335,7 @@ describe('Phase 8 Payment + Khata', () => {
       // Case 2: finalized khata with partial collection -> cancel rejected (BILL_HAS_PAYMENTS)
       const b2 = await makeKhataBill(db, foodInvId, 10, 'Mahesh', 'p8-t2');
       await invoke('billing:collectKhata', b2.billId, 1, 'cash', 400);
-      const cancel2 = await invoke('billing:cancelBill', b2.billId);
+      const cancel2 = await invoke('billing:cancelBill', b2.billId, { pin: '1111' });
       expect(cancel2.success).toBe(false);
       expect(cancel2.code).toBe('BILL_HAS_PAYMENTS');
       expect(one(db, 'SELECT khata_status FROM bills WHERE id=?', [b2.billId]).khata_status).toBe('pending');
@@ -361,7 +361,7 @@ describe('Phase 8 Payment + Khata', () => {
       const orderId = setupOrder(db);
       const res = makeBill(db, orderId, [foodItem(foodInvId)], 'p8-v');
       await invoke('billing:completePayment', res.billId, 'cash', null);
-      const cancelRes = await invoke('billing:cancelBill', res.billId);
+      const cancelRes = await invoke('billing:cancelBill', res.billId, { pin: '1111' });
       expect(cancelRes.success).toBe(false);
       // paid order + completed payment row -> BILL_HAS_PAYMENTS or INVALID_STATE_TRANSITION
       expect(['BILL_HAS_PAYMENTS', 'INVALID_STATE_TRANSITION']).toContain(cancelRes.code);

@@ -8,6 +8,7 @@ import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
 import { Modal, ConfirmDialog } from '../components/Modal'
+import { PinConfirmModal } from '../components/PinConfirmModal'
 import { Input, Select, Textarea } from '../components/shared/Input'
 import { Badge } from '../components/shared/Badge'
 import { PaymentBadge } from '../components/shared/PaymentBadge'
@@ -92,7 +93,9 @@ export function Expenses() {
   const [viewing, setViewing] = useState(null)
   const [voiding, setVoiding] = useState(null)    // { expense, reason }
   const [payModal, setPayModal] = useState(null)  // { expense, paid_date, bank fields }
-  const [confirm, setConfirm] = useState(null)    // { title, message, label, run }
+  const [confirm, setConfirm] = useState(null)      // { title, message, label, run }
+  const [delTarget, setDelTarget] = useState(null)  // expense — delete runs via PinConfirmModal
+  const [delPinErr, setDelPinErr] = useState('')
   const [actionLoading, setActionLoading] = useState(false)
   const [attachBusy, setAttachBusy] = useState(false)
 
@@ -161,13 +164,14 @@ export function Expenses() {
     load()
   }
 
-  const doDelete = async (id) => {
+  const doDelete = async (id, pin) => {
     setActionLoading(true)
-    const r = await window.api.expenses.delete(id)
+    const r = await window.api.expenses.delete(id, pin)
     setActionLoading(false)
-    if (!r.success) { toast.error(r.error); return }
+    if (!r.success) { setDelPinErr(r.error || 'Delete failed'); return }
+    setDelPinErr('')
     toast.success('Expense deleted')
-    setConfirm(null); setViewing(null)
+    setDelTarget(null); setViewing(null)
     load()
   }
 
@@ -187,12 +191,7 @@ export function Expenses() {
     txn_ref: payModal.txn_ref,
   })
 
-  const askDelete = (e) => setConfirm({
-    title: 'Delete this expense?',
-    message: `${e.expense_number} will be permanently removed. Use Void to keep an audit trail.`,
-    label: 'Delete',
-    run: () => doDelete(e.id),
-  })
+  const askDelete = (e) => { setDelPinErr(''); setDelTarget(e) }
 
   const canEdit = (e) => e.status === 'recorded' || e.status === 'pending'
 
@@ -1133,6 +1132,13 @@ export function Expenses() {
       {/* ============ CONFIRM DIALOG ============ */}
       <ConfirmDialog isOpen={!!confirm} onClose={() => setConfirm(null)} onConfirm={confirm?.run}
         title={confirm?.title} message={confirm?.message} confirmLabel={confirm?.label} loading={actionLoading} />
+
+      {/* Delete is destructive — owner PIN, logged to the audit feed */}
+      <PinConfirmModal isOpen={!!delTarget} onClose={() => { setDelTarget(null); setDelPinErr('') }}
+        onSubmit={(pin) => doDelete(delTarget.id, pin)} busy={actionLoading} error={delPinErr}
+        title={`Delete ${delTarget?.expense_number}?`}
+        message="This expense will be permanently removed — logged with your PIN. Use Void to keep an audit trail."
+        confirmLabel="Delete" />
     </div>
   )
 }

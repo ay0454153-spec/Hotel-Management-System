@@ -25,6 +25,7 @@ import { Backup } from './screens/Backup'
 import { MenuItems } from './screens/MenuItems'
 import { Recipes } from './screens/Recipes'
 import { ExciseRegister } from './screens/ExciseRegister'
+import { DailyReport } from './screens/DailyReport'
 import { Khata } from './screens/Khata'
 import { Import } from './screens/Import'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -333,6 +334,7 @@ function AppLoader() {
           <Route path="settings" element={guarded(['owner'], <Settings />)} />
           <Route path="backup" element={guarded(['owner'], <Backup />)} />
           <Route path="excise" element={guarded(['owner','manager'], <ExciseRegister />)} />
+          <Route path="daily-report" element={guarded(['owner','manager'], <DailyReport />)} />
           <Route path="support" element={<ErrorBoundary><ContactSupport /></ErrorBoundary>} />
           <Route path="diagnostics" element={guarded(['owner','manager'], <Diagnostics />)} />
           <Route path="documentation" element={<ErrorBoundary><Documentation /></ErrorBoundary>} />

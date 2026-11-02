@@ -4,6 +4,7 @@ import { TopBar } from '../components/TopBar'
 import { Button, IconButton } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
 import { Modal, ConfirmDialog } from '../components/Modal'
+import { PinConfirmModal } from '../components/PinConfirmModal'
 import { Input, Select } from '../components/shared/Input'
 import { Badge } from '../components/shared/Badge'
 import { useToast } from '../components/Toast'
@@ -50,6 +51,7 @@ export function KitchenStock() {
   const [showOpening, setShowOpening] = useState(false)
   const [zeroing, setZeroing] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [pinErr, setPinErr] = useState('')
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', quantity: '', notes: '' })
   const [form, setForm] = useState({ name: '', display_name: '', category: 'Vegetables', current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false, purchase_unit: '', conversion_qty: '' })
   // Operator-facing name — display_name wins, falls back to the legal name.
@@ -119,19 +121,21 @@ export function KitchenStock() {
     load()
   }
 
-  const handleDelete = async () => {
+  const handleDelete = async (pin) => {
     setDeleting(true)
-    const r = await window.api.inventory.delete(deleteTarget.id)
+    const r = await window.api.inventory.delete(deleteTarget.id, pin)
     setDeleting(false)
-    if (!r.success) { toast.error(r.error); return }
+    if (!r.success) { setPinErr(r.error); return }
+    setPinErr('')
     toast.success('Item deleted'); setDeleteTarget(null); load()
   }
 
-  const handleZeroAll = async () => {
+  const handleZeroAll = async (pin) => {
     setZeroing(true)
-    const r = await window.api.inventory.zeroAll('kitchen', user?.id)
+    const r = await window.api.inventory.zeroAll('kitchen', user?.id, pin)
     setZeroing(false)
-    if (!r.success) { toast.error(r.error); return }
+    if (!r.success) { setPinErr(r.error); return }
+    setPinErr('')
     toast.success(`Stock zeroed for ${r.count} item${r.count !== 1 ? 's' : ''}`)
     setShowZeroConfirm(false)
     load()
@@ -469,13 +473,13 @@ export function KitchenStock() {
         </div>
       </Modal>
 
-      <ConfirmDialog isOpen={!!deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={handleDelete} loading={deleting}
-        title="Delete Kitchen Item" message={`Are you sure you want to delete "${dn(deleteTarget)}"? This action cannot be undone.`}
+      <PinConfirmModal isOpen={!!deleteTarget} onClose={() => { setDeleteTarget(null); setPinErr('') }} onSubmit={handleDelete} busy={deleting} error={pinErr}
+        title="Delete Kitchen Item" message={`Permanently delete "${dn(deleteTarget)}"? Owner PIN required.`} confirmLabel="Delete"
       />
 
       <OpeningStockImport isOpen={showOpening} onClose={() => setShowOpening(false)} scope="kitchen" items={items} onApplied={() => load()} />
-      <ConfirmDialog isOpen={showZeroConfirm} onClose={() => setShowZeroConfirm(false)} onConfirm={handleZeroAll} loading={zeroing}
-        title="Zero All Kitchen Stock" message="Set stock to 0 for EVERY kitchen item? Sales history is kept — only stock levels reset. This cannot be undone."
+      <PinConfirmModal isOpen={showZeroConfirm} onClose={() => { setShowZeroConfirm(false); setPinErr('') }} onSubmit={handleZeroAll} busy={zeroing} error={pinErr}
+        title="Zero All Kitchen Stock" message="Set stock to 0 for EVERY kitchen item? Sales history is kept — only stock levels reset. This cannot be undone. Owner PIN required." confirmLabel="Zero Stock"
       />
 
       {/* Inline cell editor — click the Stock number */}

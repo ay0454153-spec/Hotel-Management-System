@@ -65,7 +65,7 @@ describe('Phase 7 Bill Cancellation + Stock Reversal', () => {
   }
 
   function seed(db, { store = 50, counter = 20 } = {}) {
-    db.run("INSERT OR IGNORE INTO users (id, name, email, password_hash, role) VALUES (1, 'Admin', 'a@t.com', 'h', 'owner')");
+    db.run("INSERT OR REPLACE INTO users (id, name, email, password_hash, role, pin) VALUES (1, 'Admin', 'a@t.com', 'h', 'owner', '1111')");
     db.run("INSERT OR REPLACE INTO tables (id, table_number, floor_name, status) VALUES (900, 'T900', 'G', 'available')");
     db.run("INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, is_liquor, bottle_size_ml) VALUES ('P7 Whisky', 'Liquor', ?, ?, ?, 'bottles', 1, 750)",
       [store + counter, store, counter]);
@@ -285,7 +285,7 @@ describe('Phase 7 Bill Cancellation + Stock Reversal', () => {
       const { foodInvId } = seed(db);
       const orderId = setupOrder(db);
       const res = makeBill(db, orderId, [foodItem(foodInvId)], 'p7-p');
-      const cancelRes = await invoke('billing:cancelBill', res.billId);
+      const cancelRes = await invoke('billing:cancelBill', res.billId, { pin: '1111' });
       expect(cancelRes.success).toBe(true);
       expect(cancelRes.reversedMovements).toBe(1);
       expect(getItem(db, foodInvId).counter_stock).toBe(20);
@@ -399,7 +399,7 @@ describe('Phase 7 Bill Cancellation + Stock Reversal', () => {
       expect(getItem(db, liquorInvId).counter_stock).toBeCloseTo(9.84, 6);
       expect(billMovs(db, res.billId).length).toBe(1);
 
-      const cancelRes = await invoke('billing:cancelBill', res.billId);
+      const cancelRes = await invoke('billing:cancelBill', res.billId, { pin: '1111' });
       expect(cancelRes.success).toBe(true);
       expect(getItem(db, liquorInvId).counter_stock).toBeCloseTo(10, 6);
 
@@ -413,7 +413,7 @@ describe('Phase 7 Bill Cancellation + Stock Reversal', () => {
 
       // Second cancel via IPC — rejected, no new movements
       const movCount = all(db, 'SELECT * FROM stock_movements').length;
-      const again = await invoke('billing:cancelBill', res.billId);
+      const again = await invoke('billing:cancelBill', res.billId, { pin: '1111' });
       expect(again.success).toBe(false);
       expect(again.code).toBe('ALREADY_CANCELLED');
       expect(all(db, 'SELECT * FROM stock_movements').length).toBe(movCount);

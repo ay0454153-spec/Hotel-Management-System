@@ -3,6 +3,8 @@ const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { openingPourCorrection, getStockPools, invalidateStockPools } = require('../../services/excise/ExciseReportService');
 const { altVisible, ALT_REASON } = require('../utils/ledger');
+const { requireOwnerPin } = require('../utils/pinGuard');
+const { writeAudit } = require('../utils/audit');
 
 // Owner-only visibility mode (settings.hide_non_tp). Read-only presentation
 // filter — never mutates data, never affects excise math.
@@ -502,9 +504,11 @@ function registerInventoryHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
-  ipcMain.handle('inventory:delete', (_, id) => {
+  ipcMain.handle('inventory:delete', (_, id, pin) => {
     const db = getDb();
     try {
+      const gate = requireOwnerPin(db, pin, 'item_delete');
+      if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
       // A brand shell can't be deleted while sub-brands still point at it.
       if (invHasParentCols(db)) {
         const kids = one(db, 'SELECT COUNT(*) AS c FROM inventory_items WHERE parent_item_id = ?', [id]);
@@ -536,6 +540,11 @@ function registerInventoryHandlers() {
       const stmt = db.prepare('DELETE FROM inventory_items WHERE id=?');
       stmt.run([id]);
       stmt.free();
+      writeAudit(db, {
+        actorId: gate.owner.id, actorName: gate.owner.name,
+        action: 'item_delete', entityType: 'inventory_item', entityId: id,
+        entityLabel: it.name,
+      });
       saveDb();
       invalidateStockPools();
       return { success: true, unlinked };
@@ -802,10 +811,12 @@ function registerInventoryHandlers() {
   // per affected item keeps the audit trail; excise treats these as
   // 'adjustment' kind (excluded from opening math — closing derives from
   // live current_stock, so registers stay consistent).
-  ipcMain.handle('inventory:zeroAll', (_, scope, userId) => {
+  ipcMain.handle('inventory:zeroAll', (_, scope, userId, pin) => {
     const db = getDb();
     const isLiquor = scope === 'bar' ? 1 : 0;
     try {
+      const gate = requireOwnerPin(db, pin, 'stock_zero');
+      if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
       const items = [];
       const stmt = db.prepare(
         'SELECT id, name, store_stock, counter_stock FROM inventory_items WHERE is_liquor = ? AND (current_stock <> 0 OR store_stock <> 0 OR counter_stock <> 0)'
@@ -825,7 +836,7 @@ function registerInventoryHandlers() {
         );
         for (const it of items) {
           const cleared = Math.abs((Number(it.store_stock) || 0) + (Number(it.counter_stock) || 0));
-          moveStmt.run([it.id, cleared, `Zero All Stock — was store=${it.store_stock}, counter=${it.counter_stock}`, userId || null]);
+          moveStmt.run([it.id, cleared, `Zero All Stock — was store=${it.store_stock}, counter=${it.counter_stock}`, userId || gate.owner.id]);
           zeroStmt.run([it.id]);
         }
         moveStmt.free();
@@ -835,6 +846,12 @@ function registerInventoryHandlers() {
         try { db.run('ROLLBACK'); } catch (_) {}
         throw inner;
       }
+      writeAudit(db, {
+        actorId: gate.owner.id, actorName: gate.owner.name,
+        action: 'stock_zero', entityType: 'inventory', entityId: null,
+        entityLabel: scope === 'bar' ? 'Bar stock' : 'Kitchen stock',
+        detail: `${items.length} item(s) zeroed`,
+      });
       saveDb();
       invalidateStockPools();
       return { success: true, count: items.length };

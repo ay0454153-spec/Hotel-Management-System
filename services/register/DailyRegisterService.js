@@ -1,0 +1,1051 @@
+// services/register/DailyRegisterService.js
+// Daily Bar Register — physical stock & sales day book.
+//
+// One row per approved liquor SKU per business date:
+//   Opening | Received | Closing | Sold | Amount | Rate | Physical | Variance
+//
+// PHYSICAL TRUTH, NOT EXCISE TRUTH. This is the internal ops book: NTP/exempt
+// stock and NTP-sourced sales count, because the shelf doesn't care about
+// pools. The Excise Register (services/excise) stays the statutory-filtered
+// document. We reuse buildExciseDataset ONLY for movement classification
+// (reversal-pair exclusion, kind tagging) and closingAt for backward physical
+// replay — the exempt/exempt_out fields on movements are deliberately ignored.
+//
+// Stock columns are whole-bottle by movement date (client convention: an open
+// bottle counts as 1). Amount is billed value allocated by movement-date share
+// of each bill line — a pour at 23:58 counts on that date even if paid later.
+//
+// Lifecycle per date: draft → verified → closed → (stale | reopened→stale).
+// Verification fingerprint (FNV-1a over every movement row for catalogue items
+// + each item's current_stock) detects any data change after verify/close.
+const excise = require('../excise/ExciseReportService');
+
+const EPS = 0.0005;
+const VALID_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+// Bar-category ordering — how the counter is actually organized.
+const CATEGORY_ORDER = [
+  'whisky', 'scotch', 'vodka', 'rum', 'gin', 'brandy',
+  'wine', 'wines', 'strong beer', 'mild beer', 'beer', 'breezer', 'liqueur',
+];
+const categoryKeyOf = (cat) => String(cat || '').trim().toLowerCase() || 'other';
+const categoryRank = (key) => {
+  const i = CATEGORY_ORDER.indexOf(key);
+  return i >= 0 ? i : CATEGORY_ORDER.length;
+};
+const categoryLabel = (key) =>
+  key === 'other' ? 'Other' : key.replace(/\b\w/g, (c) => c.toUpperCase());
+
+// ---------------------------------------------------------------------------
+// sql.js helpers — ALWAYS step() before getAsObject() ({} bug class), and
+// never bind undefined.
+// ---------------------------------------------------------------------------
+function all(db, sql, params = []) {
+  const stmt = db.prepare(sql);
+  stmt.bind(params);
+  const rows = [];
+  while (stmt.step()) rows.push(stmt.getAsObject());
+  stmt.free();
+  return rows;
+}
+function one(db, sql, params = []) {
+  const stmt = db.prepare(sql);
+  stmt.bind(params);
+  const row = stmt.step() ? stmt.getAsObject() : null;
+  stmt.free();
+  return row;
+}
+const round3 = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
+
+function hasColumn(db, table, col) {
+  return all(db, `SELECT name FROM pragma_table_info('${table}')`).some((r) => r.name === col);
+}
+function hasTable(db, name) {
+  return !!one(db, `SELECT name FROM sqlite_master WHERE type='table' AND name=?`, [name]);
+}
+// SELECT list with NULL placeholders for columns a schema doesn't have —
+// keeps queries legal on minimal/test schemas.
+function colList(db, table, cols) {
+  return cols.map((c) => (hasColumn(db, table, c) ? `i.${c}` : `NULL AS ${c}`)).join(', ');
+}
+
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// 32-bit FNV-1a — cheap, deterministic, plenty for change detection.
+function fnv1a(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return ('0000000' + h.toString(16)).slice(-8);
+}
+
+// ---------------------------------------------------------------------------
+// Physical math (private — the exported excise variants subtract exempt pools)
+// ---------------------------------------------------------------------------
+function wholeBottles(v, pending) {
+  const n = Number(v) || 0;
+  const w = n >= 0 ? Math.ceil(n - 1e-9) : -Math.ceil(-n - 1e-9);
+  return w < 0 ? w : Math.max(w, pending > 0.0005 ? 1 : 0);
+}
+
+// Cumulative sold ml up to date — FULL quantity (exempt_out NOT subtracted).
+// stock_zero_reset wipes the pour baseline, same as the excise ledger.
+function cumSaleMlPhysical(movs, sizeMl, date) {
+  let ml = 0;
+  for (const m of movs) {
+    if (m.move_date > date) break;
+    if (m.kind === 'sale' || m.kind === 'opening_pour') {
+      ml += Math.round(m.quantity * sizeMl);
+    } else if (m.kind === 'adjustment'
+      && (m.reason || '').toString().trim().toLowerCase() === 'stock_zero_reset') {
+      ml = 0;
+    }
+  }
+  return ml;
+}
+
+// Day buckets in physical units — receipts count ALL 'in' movements.
+function physicalBuckets(dayMovs) {
+  const b = {
+    receipts: 0, received_tp: 0, received_direct: 0,
+    sales_raw: 0, breakage: 0, other_out: 0,
+    counter_in: 0, counter_out_ret: 0, pull_count: 0,
+    transfer_count: 0, adjustment_count: 0,
+  };
+  for (const m of dayMovs) {
+    if (m.kind === 'receipt') {
+      b.receipts += m.quantity;
+      if (m.reference_type === 'purchase' && !m.exempt) b.received_tp += m.quantity;
+      else b.received_direct += m.quantity;
+    } else if (m.kind === 'sale') {
+      b.sales_raw += m.quantity;
+    } else if (m.kind === 'breakage') {
+      b.breakage += m.quantity;
+    } else if (m.kind === 'other_out') {
+      b.other_out += m.quantity;
+    } else if (m.kind === 'transfer') {
+      b.transfer_count += 1;
+      if (m.movement_type === 'issue_to_counter') {
+        b.counter_in += m.quantity;
+        b.pull_count += 1;
+      } else if (m.movement_type === 'return_to_store') {
+        b.counter_out_ret += m.quantity;
+      }
+    } else if (m.kind === 'adjustment') {
+      b.adjustment_count += 1;
+    }
+  }
+  return b;
+}
+
+// Counter/godown levels at a date — backward replay from the LIVE bucket
+// columns, same trick closingAt uses for premises stock.
+//   'in'                credits the godown   → store +=
+//   'issue_to_counter'  store→counter        → store -=, counter +=
+//   'return_to_store'   counter→store        → counter -=, store +=
+//   'out'               debits the counter first — the app's own attribution
+//                       (liquor outs are counter pours; manual outs clamp
+//                       counter-first in inventory:adjust)
+// 'adjustment'/'opening_pour' are bucketless — the replay can't decompose
+// them, so est=true flags rows whose levels pass over one. Reversal pairs
+// are already excluded upstream, so a reversed pull nets to zero.
+function bucketAt(item, movs, target, estBase) {
+  let c = Number(item.counter_stock) || 0;
+  let s = Number(item.store_stock) || 0;
+  let est = !estBase;
+  for (let i = movs.length - 1; i >= 0; i--) {
+    const m = movs[i];
+    if (m.move_date <= target) continue;
+    const q = Number(m.quantity) || 0;
+    if (m.movement_type === 'issue_to_counter') { c -= q; s += q; }
+    else if (m.movement_type === 'return_to_store') { c += q; s -= q; }
+    else if (m.movement_type === 'in') { s -= q; }
+    else if (m.movement_type === 'out') { c += q; }
+    else est = true;
+    // A past bucket level below zero means either live stock is negative or
+    // the bucket attribution above was wrong for a movement (e.g. an 'out'
+    // that actually drew from the godown) — either way, don't trust it.
+    if (c < -EPS || s < -EPS) est = true;
+  }
+  return { c, s, est };
+}
+
+// ---------------------------------------------------------------------------
+// Count grammar — '9' | '9+420' | '2c' | '2c+3' | '2c+3+400'
+// (bottles + open-bottle ml, cases × case_size). Single source of truth —
+// the screen imports this too.
+// ---------------------------------------------------------------------------
+function parseCountInput(raw, bottleSizeMl, caseSize) {
+  const s = String(raw == null ? '' : raw).trim().toLowerCase().replace(/\s+/g, '');
+  if (!s) return { ok: false, empty: true };
+  const size = Number(bottleSizeMl) || 1;
+  const parts = s.split('+');
+  if (parts.length > 3) return { ok: false };
+  const hasCase = parts[0].endsWith('c');
+  let full = 0, openMl = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    const isCase = p.endsWith('c');
+    const numStr = isCase ? p.slice(0, -1) : p;
+    if (!/^\d+(\.\d+)?$/.test(numStr)) return { ok: false };
+    const num = parseFloat(numStr);
+    if (isCase) {
+      if (i !== 0 || !(Number(caseSize) > 0)) return { ok: false };
+      full += num * (Number(caseSize) || 0);
+    } else if ((hasCase ? i === 1 : i === 0)) {
+      full += num; // bottles
+    } else {
+      if (num >= size) return { ok: false }; // open-bottle ml must be < size
+      openMl = num;
+    }
+  }
+  return { ok: true, full, openMl, total: full + openMl / size };
+}
+
+function formatCountSplit(total, bottleSizeMl) {
+  const size = Number(bottleSizeMl) || 1;
+  const n = Number(total) || 0;
+  const full = Math.floor(n + 1e-9);
+  const openMl = Math.round((n - full) * size);
+  return { full, openMl };
+}
+
+// ---------------------------------------------------------------------------
+// Fingerprint — every movement row (incl. reversal pairs) for catalogue items
+// + each item's current_stock. Any insert/relink/reason edit/stock set flips it.
+// ---------------------------------------------------------------------------
+function fingerprintDataset(ds, itemIds, itemMap) {
+  const set = new Set(itemIds);
+  const rows = [];
+  for (const m of [...ds.movements, ...ds.excluded]) {
+    if (!set.has(m.inventory_item_id)) continue;
+    rows.push([m.id, `${m.id}|${m.inventory_item_id}|${m.movement_type}|${m.quantity}`
+      + `|${m.reference_type || ''}|${m.reference_id == null ? '' : m.reference_id}`
+      + `|${m.bill_item_id == null ? '' : m.bill_item_id}|${m.is_reversal || 0}`
+      + `|${m.related_movement_id == null ? '' : m.related_movement_id}`
+      + `|${m.reason || ''}|${m.move_date}`]);
+  }
+  rows.sort((a, b) => a[0] - b[0]);
+  const stocks = [...set].map((id) => `${id}:${itemMap.get(id) ? itemMap.get(id).current_stock : ''}`).sort();
+  return fnv1a(rows.map((r) => r[1]).join(';') + '|' + stocks.join(';'));
+}
+
+// ---------------------------------------------------------------------------
+// Catalogue
+// ---------------------------------------------------------------------------
+const SELLABLE_WHERE = 'i.is_liquor = 1 AND COALESCE(i.is_parent_brand, 0) = 0';
+
+function suggestCatalog(db) {
+  const hasMenuLink = hasTable(db, 'menu_items') && hasColumn(db, 'menu_items', 'inventory_item_id');
+  const sealedSql = hasMenuLink
+    ? `(SELECT COUNT(*) FROM menu_items mi WHERE mi.inventory_item_id = i.id AND mi.peg_size_ml IS NULL)`
+    : '0';
+  const anySql = hasMenuLink
+    ? `(SELECT COUNT(*) FROM menu_items mi WHERE mi.inventory_item_id = i.id)`
+    : '0';
+  const items = all(db, `
+    SELECT i.id AS item_id, ${colList(db, 'inventory_items',
+      ['name', 'display_name', 'category', 'bottle_size_ml', 'mrp', 'excise_class', 'current_stock', 'case_size'])},
+      ${sealedSql} AS sealed_menu_rows, ${anySql} AS any_menu_rows,
+      (SELECT COUNT(*) FROM stock_movements sm WHERE sm.inventory_item_id = i.id) AS movement_count,
+      d.id AS catalogue_row_id
+    FROM inventory_items i
+    LEFT JOIN daily_register_items d ON d.inventory_item_id = i.id
+    WHERE ${SELLABLE_WHERE}
+    ORDER BY i.name
+  `);
+  for (const it of items) {
+    it.legal_name = it.name;
+    it.name = (it.display_name || '').trim() || it.name;
+    it.in_catalogue = it.catalogue_row_id != null;
+    // Deepali has zero sealed menu rows — fall back to any linked menu row,
+    // stock, or movement history so pre-tick still finds the working set.
+    it.preselected = !!(it.in_catalogue || it.sealed_menu_rows > 0 || it.any_menu_rows > 0
+      || Math.abs(Number(it.current_stock) || 0) > EPS || it.movement_count > 0);
+  }
+  return { success: true, items };
+}
+
+function getCatalog(db) {
+  const rows = all(db, `
+    SELECT d.id AS catalogue_id, d.sort_order, d.active, d.inventory_item_id AS item_id,
+      ${colList(db, 'inventory_items',
+        ['name', 'display_name', 'category', 'bottle_size_ml', 'mrp', 'excise_class',
+         'current_stock', 'store_stock', 'counter_stock',
+         'is_liquor', 'is_parent_brand', 'case_size', 'conversion_qty'])}
+    FROM daily_register_items d
+    LEFT JOIN inventory_items i ON i.id = d.inventory_item_id
+    ORDER BY d.active DESC, d.sort_order, i.name
+  `);
+  for (const r of rows) {
+    r.legal_name = r.name || '(deleted item)';
+    r.name = r.item_id == null ? r.legal_name : ((r.display_name || '').trim() || r.name);
+    r.issues = [];
+    if (r.item_id == null) r.issues.push('missing_item');
+    else if (!r.is_liquor) r.issues.push('not_liquor');
+    else if (r.is_parent_brand) r.issues.push('parent_shell');
+    else if (!(Number(r.bottle_size_ml) > 0)) r.issues.push('no_size');
+  }
+  const expected = one(db, "SELECT value FROM settings WHERE key='daily_register_expected_count'");
+  const expectedCount = expected ? parseInt(expected.value, 10) || null : null;
+  const activeCount = rows.filter((r) => r.active === 1).length;
+  return {
+    success: true,
+    configured: activeCount > 0,
+    count: activeCount,
+    expected_count: expectedCount,
+    count_mismatch: expectedCount != null && expectedCount !== activeCount,
+    items: rows,
+  };
+}
+
+function saveCatalog(db, { itemIds, expectedCount, userId } = {}) {
+  if (!Array.isArray(itemIds) || itemIds.length === 0) {
+    return { success: false, errors: ['Pick at least one product for the register'] };
+  }
+  const errors = [];
+  const seen = new Set();
+  for (const id of itemIds) {
+    if (seen.has(id)) { errors.push(`Duplicate item ${id}`); continue; }
+    seen.add(id);
+    const it = one(db, `SELECT id, is_liquor, ${hasColumn(db, 'inventory_items', 'is_parent_brand') ? 'is_parent_brand' : '0 AS is_parent_brand'} FROM inventory_items WHERE id = ?`, [id]);
+    if (!it) { errors.push(`Item ${id} not found`); continue; }
+    if (!it.is_liquor) errors.push(`"${it.id}" is not a bar item`);
+    if (it.is_parent_brand) errors.push(`"${it.id}" is a parent-brand shell (no stock)`);
+  }
+  if (errors.length) return { success: false, errors };
+
+  db.run('BEGIN IMMEDIATE');
+  try {
+    db.run('DELETE FROM daily_register_items');
+    const ins = db.prepare(`INSERT INTO daily_register_items
+      (inventory_item_id, sort_order, active, created_by) VALUES (?, ?, 1, ?)`);
+    itemIds.forEach((id, i) => ins.run([id, i, userId || null]));
+    ins.free();
+    if (expectedCount != null) {
+      db.run(`INSERT OR REPLACE INTO settings (key, value, updated_at)
+              VALUES ('daily_register_expected_count', ?, datetime('now','localtime'))`,
+        [String(parseInt(expectedCount, 10) || 0)]);
+    }
+    db.run('COMMIT');
+  } catch (e) {
+    db.run('ROLLBACK');
+    return { success: false, errors: [e.message] };
+  }
+  return { success: true, count: itemIds.length };
+}
+
+// ---------------------------------------------------------------------------
+// Bill-money join — amount/rates per catalogue item for one date.
+// ---------------------------------------------------------------------------
+function moneyByItem(db, date, itemIds) {
+  const out = new Map();
+  if (!itemIds.length || !hasTable(db, 'bill_items')) return out;
+  const hasVoided = hasColumn(db, 'bills', 'is_voided');
+  const placeholders = itemIds.map(() => '?').join(',');
+  const lines = all(db, `
+    SELECT sm.id AS movement_id, sm.bill_item_id, sm.inventory_item_id, sm.quantity,
+           date(sm.created_at) AS move_date, bi.unit_price, bi.line_total, bi.quantity AS bi_qty, bi.peg_size_ml,
+           b.id AS bill_id, b.bill_number, ${hasVoided ? 'b.is_voided' : '0 AS is_voided'}
+    FROM stock_movements sm
+    JOIN bill_items bi ON sm.bill_item_id = bi.id
+    LEFT JOIN bills b ON bi.bill_id = b.id
+    WHERE sm.movement_type = 'out' AND sm.bill_item_id IS NOT NULL
+      AND sm.inventory_item_id IN (${placeholders})
+  `, itemIds);
+  // Midnight-split denominator: total movement qty per bill_item over ALL dates.
+  const biIds = [...new Set(lines.map((l) => l.bill_item_id))];
+  const denom = new Map();
+  if (biIds.length) {
+    const ph = biIds.map(() => '?').join(',');
+    for (const r of all(db, `SELECT bill_item_id, SUM(quantity) t FROM stock_movements
+                             WHERE bill_item_id IN (${ph}) GROUP BY bill_item_id`, biIds)) {
+      denom.set(r.bill_item_id, Number(r.t) || 0);
+    }
+  }
+  for (const l of lines) {
+    const d = denom.get(l.bill_item_id) || 0;
+    if (!(d > 0)) continue;
+    const share = l.quantity / d;
+    const e = out.get(l.inventory_item_id) || {
+      amount: 0, rateMap: new Map(), billIds: new Set(), voided: 0, pegged: false,
+    };
+    if (Number(l.is_voided)) {
+      if (l.move_date === date) e.voided += 1;
+    } else {
+      const units = (Number(l.bi_qty) || 0) * share;
+      const amount = (Number(l.line_total) || 0) * share;
+      if (l.move_date === date) {
+        e.amount += amount;
+        if (l.bill_id != null) e.billIds.add(l.bill_id);
+        const key = `${Number(l.unit_price) || 0}|${l.peg_size_ml == null ? 'bottle' : l.peg_size_ml}`;
+        const r = e.rateMap.get(key) || {
+          rate: Number(l.unit_price) || 0,
+          unit: l.peg_size_ml == null ? 'bottle' : `${l.peg_size_ml}ml`,
+          units: 0, amount: 0, lines: 0,
+        };
+        r.units += units; r.amount += amount; r.lines += 1;
+        e.rateMap.set(key, r);
+        if (l.peg_size_ml != null) e.pegged = true;
+      }
+    }
+    out.set(l.inventory_item_id, e);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// getReport — the whole day matrix + lifecycle state.
+// ---------------------------------------------------------------------------
+function buildDayReport(db, date) {
+  const cat = getCatalog(db);
+  if (!cat.configured) {
+    const suggested = all(db, `SELECT COUNT(*) AS c FROM inventory_items i WHERE ${SELLABLE_WHERE}`)[0];
+    return {
+      status: 'setup_required',
+      date,
+      suggested_count: suggested ? suggested.c : 0,
+      catalogue_count: 0,
+    };
+  }
+  const catalogue = cat.items.filter((r) => r.active === 1 && r.item_id != null);
+  const itemIds = catalogue.map((c) => c.item_id);
+
+  const ds = excise.buildExciseDataset(db);
+  const before = excise.dayBefore(date);
+  const money = moneyByItem(db, date, itemIds);
+  const excludedSet = new Set(ds.excluded.map((m) => m.id));
+  let excludedToday = 0;
+
+  // Schema without bucket columns keeps the book at 0s — everything est.
+  const estBase = hasColumn(db, 'inventory_items', 'counter_stock')
+    && hasColumn(db, 'inventory_items', 'store_stock');
+
+  const rows = catalogue.map((c) => {
+    const dsItem = ds.itemMap.get(c.item_id);
+    const movs = ds.byItem.get(c.item_id) || [];
+    const dayMovs = movs.filter((m) => m.move_date === date);
+    excludedToday += dayMovs.length
+      ? 0 : 0; // placeholder-free: counted from ds.excluded below
+    const sizeMl = Number(c.bottle_size_ml) || (dsItem ? dsItem.bottle_size_ml : 0) || 1;
+    const phys = physicalBuckets(dayMovs);
+
+    const cumTo = cumSaleMlPhysical(movs, sizeMl, date);
+    const cumBefore = cumSaleMlPhysical(movs, sizeMl, before);
+    const pending = (cumTo % sizeMl) / sizeMl;
+    const pendingBefore = (cumBefore % sizeMl) / sizeMl;
+
+    const closingRaw = dsItem ? excise.closingAt(ds, dsItem, date) : Number(c.current_stock) || 0;
+    const openingRaw = dsItem ? excise.closingAt(ds, dsItem, before) : closingRaw;
+    const soldWhole = Math.floor(cumTo / sizeMl) - Math.floor(cumBefore / sizeMl);
+
+    // Counter/godown books — same replay window as the premises numbers.
+    const lvlClose = bucketAt(c, movs, date, estBase);
+    const lvlOpen = bucketAt(c, movs, before, estBase);
+
+    const m = money.get(c.item_id) || { amount: 0, rateMap: new Map(), billIds: new Set(), voided: 0, pegged: false };
+    const rates = [...m.rateMap.values()];
+    const caseSize = Number(c.case_size) || 0;
+    const recv = phys.receipts;
+    const ver = one(db, `
+      SELECT id, system_closing, physical_closing, variance, reason, status,
+             correction_movement_id, verified_by, verified_at, approved_by, approved_at
+      FROM daily_stock_verifications
+      WHERE business_date = ? AND inventory_item_id = ?`, [date, c.item_id]);
+
+    const catKey = categoryKeyOf(c.category);
+    const soldPegged = m.pegged || (phys.sales_raw > 0 && Math.abs(phys.sales_raw - Math.round(phys.sales_raw)) > EPS);
+    const issues = [];
+    if (!c.is_liquor) issues.push('not_liquor');
+    if (c.is_parent_brand) issues.push('parent_shell');
+    if (!(Number(c.bottle_size_ml) > 0)) issues.push('no_size');
+
+    return {
+      item_id: c.item_id,
+      name: (c.display_name || '').trim() || c.name,
+      legal_name: c.name,
+      category: c.category || 'Other',
+      category_key: catKey,
+      bottle_size_ml: Number(c.bottle_size_ml) || null,
+      mrp: c.mrp,
+      excise_class: c.excise_class,
+      case_size: caseSize || null,
+      opening: wholeBottles(openingRaw, pendingBefore),
+      opening_raw: round3(openingRaw),
+      // Counter book — bottles pulled from godown today minus returns,
+      // sales + breakage + other outs. Open bottle lives at the counter,
+      // so the same wholeBottles convention applies.
+      c_open: wholeBottles(lvlOpen.c, pendingBefore),
+      c_open_raw: round3(lvlOpen.c),
+      c_in: round3(phys.counter_in),
+      c_pulls: phys.pull_count,
+      c_ret: round3(phys.counter_out_ret),
+      c_close: wholeBottles(lvlClose.c, pending),
+      c_close_raw: round3(lvlClose.c),
+      // Godown book — purchases + direct stock-sets in, pulls out, returns in.
+      s_open: round3(lvlOpen.s),
+      s_in: round3(phys.receipts),
+      s_close: round3(lvlClose.s),
+      levels_estimated: lvlClose.est || lvlOpen.est,
+      received: round3(recv),
+      received_tp: round3(phys.received_tp),
+      received_direct: round3(phys.received_direct),
+      received_cases: caseSize > 0 && recv > EPS
+        ? `${Math.floor(recv / caseSize + 1e-9)}c + ${round3(recv % caseSize)}` : '',
+      closing: wholeBottles(closingRaw, pending),
+      closing_raw: round3(closingRaw),
+      sold: soldWhole,
+      sold_raw: round3(phys.sales_raw),
+      poured_ml: soldPegged ? Math.round(phys.sales_raw * sizeMl) : 0,
+      pending_fraction: pending,
+      open_ml_est: Math.round(pending * sizeMl),
+      sealed_only: phys.sales_raw > EPS && !m.pegged
+        && Math.abs(phys.sales_raw - Math.round(phys.sales_raw)) < EPS && pending < EPS,
+      breakage: round3(phys.breakage),
+      other_out: round3(phys.other_out),
+      adjustment_count: phys.adjustment_count,
+      rates,
+      rate_mode: rates.length === 0 ? 'none' : rates.length === 1 ? 'single' : 'multiple',
+      amount: round3(m.amount),
+      bill_count: m.billIds.size,
+      unlinked_sales: round3(
+        dayMovs.filter((x) => x.kind === 'sale' && x.bill_item_id == null)
+          .reduce((s, x) => s + x.quantity, 0)),
+      voided_movements: m.voided,
+      verification: ver || null,
+      issues,
+      has_movements: movs.length > 0,
+    };
+  });
+
+  // Sort: category order → catalogue sort_order/name.
+  const orderMap = new Map(catalogue.map((c, i) => [c.item_id, i]));
+  rows.sort((a, b) =>
+    (categoryRank(a.category_key) - categoryRank(b.category_key))
+    || ((orderMap.get(a.item_id) || 0) - (orderMap.get(b.item_id) || 0)));
+
+  // Category sections + subtotals.
+  const sections = [];
+  const secMap = new Map();
+  for (const r of rows) {
+    let s = secMap.get(r.category_key);
+    if (!s) {
+      s = { key: r.category_key, label: categoryLabel(r.category_key), count: 0,
+            subtotal: { opening: 0, received: 0, sold: 0, closing: 0, amount: 0 } };
+      secMap.set(r.category_key, s);
+      sections.push(s);
+    }
+    s.count += 1;
+    s.subtotal.opening += r.opening;
+    s.subtotal.received += r.received;
+    s.subtotal.sold += r.sold;
+    s.subtotal.closing += r.closing;
+    s.subtotal.amount += r.amount;
+  }
+  for (const s of sections) {
+    s.subtotal.opening = round3(s.subtotal.opening);
+    s.subtotal.received = round3(s.subtotal.received);
+    s.subtotal.amount = round3(s.subtotal.amount);
+  }
+
+  // Verifications already on file.
+  const vers = all(db, `
+    SELECT inventory_item_id, status, physical_closing, business_date
+    FROM daily_stock_verifications WHERE business_date = ?`, [date]);
+  const vsum = {
+    total: rows.length, entered: vers.length,
+    verified: vers.filter((v) => v.status === 'verified').length,
+    corrected: vers.filter((v) => v.status === 'corrected').length,
+    pending: vers.filter((v) => v.status === 'draft').length,
+    variance_count: 0,
+  };
+  vsum.variance_count = rows.filter((r) =>
+    r.verification && Math.abs(r.verification.variance) >= EPS).length;
+
+  // Warnings.
+  const catalogueIssues = cat.items
+    .filter((r) => r.issues.length)
+    .map((r) => ({ item_id: r.item_id, name: r.name, types: r.issues }));
+  const unlinked = rows.filter((r) => r.unlinked_sales > EPS)
+    .map((r) => ({ item_id: r.item_id, name: r.name, qty_btl: r.unlinked_sales }));
+  const voidedCount = rows.reduce((s, r) => s + r.voided_movements, 0);
+  const adjCount = rows.reduce((s, r) => s + r.adjustment_count, 0);
+  const otherOuts = rows.filter((r) => r.other_out > EPS)
+    .map((r) => ({ item_id: r.item_id, name: r.name, qty: r.other_out }));
+  excludedToday = ds.excluded.filter((m) =>
+    itemIds.includes(m.inventory_item_id) && m.move_date === date).length;
+
+  // Opening vs last verified physical — the drift the register exists to catch.
+  const prevPhys = all(db, `
+    SELECT inventory_item_id, physical_closing, business_date FROM daily_stock_verifications v
+    WHERE business_date < ? AND status IN ('verified','corrected')
+      AND inventory_item_id IN (${itemIds.map(() => '?').join(',')})
+    ORDER BY business_date DESC`, [date, ...itemIds]);
+  const lastPhys = new Map();
+  for (const p of prevPhys) if (!lastPhys.has(p.inventory_item_id)) lastPhys.set(p.inventory_item_id, p);
+  const openingMismatches = rows
+    .filter((r) => lastPhys.has(r.item_id)
+      && Math.abs(lastPhys.get(r.item_id).physical_closing - r.opening_raw) > EPS)
+    .map((r) => ({
+      item_id: r.item_id, name: r.name,
+      computed_opening: r.opening_raw,
+      last_physical_closing: lastPhys.get(r.item_id).physical_closing,
+      verified_date: lastPhys.get(r.item_id).business_date,
+    }));
+
+  const hash = fingerprintDataset(ds, itemIds, ds.itemMap);
+  const report = one(db, `SELECT * FROM daily_register_reports WHERE business_date = ?`, [date]);
+  const totals = {
+    opening: rows.reduce((s, r) => s + r.opening, 0),
+    received: round3(rows.reduce((s, r) => s + r.received, 0)),
+    sold: rows.reduce((s, r) => s + r.sold, 0),
+    closing: rows.reduce((s, r) => s + r.closing, 0),
+    amount: round3(rows.reduce((s, r) => s + r.amount, 0)),
+    variance: round3(rows.reduce((s, r) => s + (r.verification ? r.verification.variance : 0), 0)),
+  };
+
+  return {
+    status: 'ok',
+    date,
+    items: rows,
+    sections,
+    totals,
+    warnings: {
+      catalogue_issues: catalogueIssues,
+      count_mismatch: cat.count_mismatch ? { expected: cat.expected_count, actual: cat.count } : null,
+      unlinked_sales: unlinked,
+      voided_bill_movements: voidedCount,
+      opening_mismatches: openingMismatches,
+      adjustments_on_day: adjCount,
+      other_outs: otherOuts,
+      excluded_movements: excludedToday,
+      opening_pour_unsupported: true,
+      uncounted: vsum.total - vsum.entered,
+    },
+    report_status: report ? report.status : 'draft',
+    report_row: report || null,
+    dataset_hash: hash,
+    verification_summary: vsum,
+    verified_by: report ? report.verified_by : null,
+    verified_at: report ? report.verified_at : null,
+    closed_by: report ? report.closed_by : null,
+    closed_at: report ? report.closed_at : null,
+    catalogue_count: cat.count,
+    expected_count: cat.expected_count,
+    count_mismatch: cat.count_mismatch,
+    generated_at: new Date().toISOString(),
+  };
+}
+
+function getReport(db, date) {
+  if (!VALID_DATE.test(String(date || ''))) {
+    return { status: 'error', error: 'Bad date — expected YYYY-MM-DD' };
+  }
+  const rep = buildDayReport(db, date);
+  if (rep.status !== 'ok') return rep;
+  // Lazy stale demotion — persisted so every window sees the same status.
+  const r = rep.report_row;
+  if (r && (r.status === 'verified' || r.status === 'closed') && r.dataset_hash !== rep.dataset_hash) {
+    db.run(`UPDATE daily_register_reports SET status='stale', updated_at=datetime('now','localtime')
+            WHERE business_date=?`, [date]);
+    rep.report_status = 'stale';
+    rep.stale = true;
+  } else {
+    rep.stale = rep.report_status === 'stale';
+  }
+  return rep;
+}
+
+// ---------------------------------------------------------------------------
+// Writes
+// ---------------------------------------------------------------------------
+function systemClosingFor(db, date, itemId) {
+  const ds = excise.buildExciseDataset(db);
+  const it = ds.itemMap.get(itemId);
+  if (!it) return null;
+  return excise.closingAt(ds, it, date);
+}
+
+function savePhysical(db, { date, itemId, physical, reason, userId } = {}) {
+  if (!VALID_DATE.test(String(date || ''))) return { success: false, error: 'Bad date' };
+  const n = Number(physical);
+  if (!Number.isFinite(n) || n < 0) return { success: false, error: 'Physical count must be a number ≥ 0' };
+  const inCat = one(db, `SELECT id FROM daily_register_items
+                         WHERE inventory_item_id = ? AND active = 1`, [itemId]);
+  if (!inCat) return { success: false, error: 'Item is not in the register catalogue' };
+
+  const system = systemClosingFor(db, date, itemId);
+  if (system == null) return { success: false, error: 'Item not found' };
+  const variance = round3(n - system);
+  const existing = one(db, `SELECT id, status, physical_closing FROM daily_stock_verifications
+                            WHERE business_date = ? AND inventory_item_id = ?`, [date, itemId]);
+  let status = Math.abs(variance) < EPS ? 'verified' : 'draft';
+  if (existing && existing.status === 'corrected'
+      && Math.abs(existing.physical_closing - n) < EPS) {
+    status = 'corrected'; // re-save of an applied fix — keep the trail
+  }
+  const now = "datetime('now','localtime')";
+  if (existing) {
+    db.run(`UPDATE daily_stock_verifications SET
+      system_closing=?, physical_closing=?, variance=?, reason=?, status=?,
+      verified_by=CASE WHEN ?='verified' THEN COALESCE(verified_by, ?) ELSE verified_by END,
+      verified_at=CASE WHEN ?='verified' THEN COALESCE(verified_at, datetime('now','localtime')) ELSE verified_at END,
+      updated_at=${now}
+      WHERE id=?`,
+      [round3(system), n, variance, String(reason || ''), status,
+       status, userId || null, status, existing.id]);
+  } else {
+    db.run(`INSERT INTO daily_stock_verifications
+      (business_date, inventory_item_id, system_closing, physical_closing, variance,
+       reason, status, verified_by, verified_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,CASE WHEN ?='verified' THEN datetime('now','localtime') ELSE NULL END,${now})`,
+      [date, itemId, round3(system), n, variance, String(reason || ''), status,
+       status === 'verified' ? (userId || null) : null, status]);
+  }
+  return { success: true, system_closing: round3(system), physical_closing: n, variance, status };
+}
+
+// Bulk "count = system" — writes a verification row at the system closing for
+// every catalogue item that has NO count yet on the date. Existing counts are
+// never touched, so the rows a person actually counted keep their truth. Each
+// row lands 'verified' (zero variance) and carries counted_by for the audit
+// trail — the day-level verify still requires the operator's own click.
+function countAllAsSystem(db, { date, userId } = {}) {
+  if (!VALID_DATE.test(String(date || ''))) return { success: false, error: 'Bad date' };
+  const cat = getCatalog(db);
+  if (!cat.configured) return { success: false, error: 'Set up the register catalogue first' };
+  const report = one(db, 'SELECT status FROM daily_register_reports WHERE business_date = ?', [date]);
+  if (report && report.status === 'closed') {
+    return { success: false, error: 'Day is closed — reopen it first (owner only)' };
+  }
+  const counted = new Set(
+    all(db, 'SELECT inventory_item_id AS id FROM daily_stock_verifications WHERE business_date = ?', [date])
+      .map((r) => r.id)
+  );
+  let n = 0;
+  db.run('BEGIN IMMEDIATE');
+  try {
+    for (const item of cat.items) {
+      if (counted.has(item.item_id)) continue;
+      const res = savePhysical(db, {
+        date, itemId: item.item_id,
+        physical: systemClosingFor(db, date, item.item_id),
+        userId,
+      });
+      if (res.success) n += 1;
+    }
+    db.run('COMMIT');
+  } catch (e) {
+    db.run('ROLLBACK');
+    return { success: false, error: e.message };
+  }
+  return { success: true, count: n };
+}
+
+function applyCorrection(db, { date, itemId, idempotencyKey, userId } = {}) {
+  if (!VALID_DATE.test(String(date || ''))) return { success: false, error: 'Bad date' };
+  if (!idempotencyKey) return { success: false, error: 'Missing idempotency key' };
+  const dup = one(db, `SELECT id, correction_movement_id FROM daily_stock_verifications
+                       WHERE idempotency_key = ?`, [idempotencyKey]);
+  if (dup) return { success: true, already_applied: true, movement_id: dup.correction_movement_id };
+
+  const report = one(db, `SELECT status FROM daily_register_reports WHERE business_date = ?`, [date]);
+  if (report && report.status === 'closed') {
+    return { success: false, error: 'Day is closed — reopen it first (owner only)' };
+  }
+  const ver = one(db, `SELECT * FROM daily_stock_verifications
+                       WHERE business_date = ? AND inventory_item_id = ?`, [date, itemId]);
+  if (!ver) return { success: false, error: 'No count saved for this item on this date' };
+  if (Math.abs(ver.variance) < EPS) return { success: false, error: 'No variance to correct' };
+  if (!String(ver.reason || '').trim()) return { success: false, error: 'Variance needs a reason first' };
+
+  const item = one(db, `SELECT id, ${colList(db, 'inventory_items', ['counter_stock'])}
+                        FROM inventory_items i WHERE i.id = ?`, [itemId]);
+  if (!item) return { success: false, error: 'Item not found' };
+  const physical = Number(ver.physical_closing);
+  const counter = Math.min(Number(item.counter_stock) || 0, physical); // counter can't exceed physical
+  const store = Math.max(0, physical - counter);                        // store gets the remainder
+
+  let movementId = null;
+  db.run('BEGIN IMMEDIATE');
+  try {
+    const updCols = hasColumn(db, 'inventory_items', 'store_stock')
+      ? `current_stock=?, counter_stock=?, store_stock=?`
+      : `current_stock=?`;
+    if (hasColumn(db, 'inventory_items', 'store_stock')) {
+      db.run(`UPDATE inventory_items SET ${updCols}${hasColumn(db, 'inventory_items', 'updated_at') ? ', updated_at=datetime(\'now\',\'localtime\')' : ''} WHERE id=?`,
+        [physical, counter, store, itemId]);
+    } else {
+      db.run(`UPDATE inventory_items SET ${updCols} WHERE id=?`, [physical, itemId]);
+    }
+    const ins = db.prepare(`INSERT INTO stock_movements
+      (inventory_item_id, movement_type, quantity, reference_type, reference_id, reason, notes, created_by, created_at)
+      VALUES (?, 'adjustment', ?, 'daily_register', ?, 'daily_register_correction', ?, ?, datetime('now','localtime'))`);
+    ins.run([itemId, physical, ver.id,
+      `Physical count ${physical} (sys ${ver.system_closing}) — ${String(ver.reason || '').slice(0, 120)}`,
+      userId || null]);
+    ins.free();
+    movementId = db.exec('SELECT last_insert_rowid() AS id')[0].values[0][0];
+    db.run(`UPDATE daily_stock_verifications SET
+      status='corrected', correction_movement_id=?, approved_by=?, approved_at=datetime('now','localtime'),
+      idempotency_key=?, updated_at=datetime('now','localtime')
+      WHERE id=?`, [movementId, userId || null, idempotencyKey, ver.id]);
+    db.run('COMMIT');
+  } catch (e) {
+    db.run('ROLLBACK');
+    return { success: false, error: e.message };
+  }
+  return { success: true, movement_id: movementId, new_total: physical, variance: ver.variance };
+}
+
+// Lifecycle: verifyDay | closeDay | reopenDay — hash always recomputed server-side.
+function setDayStatus(db, { date, action, userId } = {}) {
+  if (!VALID_DATE.test(String(date || ''))) return { success: false, error: 'Bad date' };
+  const rep = getReport(db, date);
+  if (rep.status === 'setup_required') return { success: false, error: 'Configure the register first' };
+  if (rep.status !== 'ok') return { success: false, error: rep.error || 'Report unavailable' };
+  const cur = rep.report_status;
+
+  if (action === 'verifyDay') {
+    if (!['draft', 'stale'].includes(cur)) return { success: false, error: `Cannot verify a ${cur} day` };
+    if (rep.warnings.catalogue_issues.length) {
+      return { success: false, error: 'Catalogue has issues — fix them before verifying' };
+    }
+    db.run('BEGIN IMMEDIATE');
+    try {
+      db.run(`INSERT INTO daily_register_reports (business_date, status, dataset_hash, verified_by, verified_at, updated_at)
+              VALUES (?, 'verified', ?, ?, datetime('now','localtime'), datetime('now','localtime'))
+              ON CONFLICT(business_date) DO UPDATE SET
+              status='verified', dataset_hash=excluded.dataset_hash,
+              verified_by=excluded.verified_by, verified_at=excluded.verified_at,
+              updated_at=datetime('now','localtime')`, [date, rep.dataset_hash, userId || null]);
+      db.run(`UPDATE daily_stock_verifications SET status='verified',
+              verified_by=COALESCE(verified_by, ?), verified_at=COALESCE(verified_at, datetime('now','localtime')),
+              updated_at=datetime('now','localtime')
+              WHERE business_date=? AND status='draft' AND ABS(variance) < ?`, [userId || null, date, EPS]);
+      db.run('COMMIT');
+    } catch (e) { db.run('ROLLBACK'); return { success: false, error: e.message }; }
+    return { success: true, status: 'verified', dataset_hash: rep.dataset_hash };
+  }
+
+  if (action === 'closeDay') {
+    if (cur !== 'verified') return { success: false, error: 'Verify the day before closing it' };
+    db.run(`UPDATE daily_register_reports SET status='closed', closed_by=?, closed_at=datetime('now','localtime'),
+            updated_at=datetime('now','localtime') WHERE business_date=?`, [userId || null, date]);
+    return { success: true, status: 'closed' };
+  }
+
+  if (action === 'reopenDay') {
+    if (cur !== 'closed') return { success: false, error: 'Only a closed day can be reopened' };
+    const role = one(db, `SELECT role FROM users WHERE id = ?`, [userId || -1]);
+    if (!role || role.role !== 'owner') {
+      return { success: false, error: 'Only the owner can reopen a closed day' };
+    }
+    db.run(`UPDATE daily_register_reports SET status='stale', updated_at=datetime('now','localtime')
+            WHERE business_date=?`, [date]);
+    return { success: true, status: 'stale' };
+  }
+
+  return { success: false, error: `Unknown action ${action}` };
+}
+
+function getHistory(db, date) {
+  if (!VALID_DATE.test(String(date || ''))) return { success: false, error: 'Bad date' };
+  const verifications = all(db, `
+    SELECT v.*, i.name AS item_name, i.display_name,
+           vu.name AS verified_by_name, au.name AS approved_by_name
+    FROM daily_stock_verifications v
+    JOIN inventory_items i ON i.id = v.inventory_item_id
+    LEFT JOIN users vu ON vu.id = v.verified_by
+    LEFT JOIN users au ON au.id = v.approved_by
+    WHERE v.business_date = ?
+    ORDER BY i.name`, [date]);
+  for (const v of verifications) {
+    v.item_name = (v.display_name || '').trim() || v.item_name;
+    delete v.display_name;
+  }
+  const report = one(db, `SELECT * FROM daily_register_reports WHERE business_date = ?`, [date]);
+  return { success: true, date, verifications, report: report || null };
+}
+
+function getDates(db) {
+  const hasCat = hasTable(db, 'daily_register_items');
+  const dates = all(db, `
+    SELECT business_date AS d FROM daily_stock_verifications
+    UNION SELECT business_date FROM daily_register_reports
+    ${hasCat ? `UNION SELECT DISTINCT date(created_at) FROM stock_movements
+      WHERE inventory_item_id IN (SELECT inventory_item_id FROM daily_register_items WHERE active=1)` : ''}
+    ORDER BY d DESC LIMIT 120
+  `).map((r) => r.d).filter(Boolean);
+  return { success: true, dates };
+}
+
+// ---------------------------------------------------------------------------
+// Print — A4 portrait, Times, bordered register look, blank-not-zero cells.
+// ---------------------------------------------------------------------------
+function esc(s) { return excise.escapeHtml(String(s == null ? '' : s)); }
+const blank0 = (v) => (Math.abs(Number(v) || 0) < 0.0005 ? '' : String(round3(v)));
+const blankInt = (v) => (Math.abs(Number(v) || 0) < 0.0005 ? '' : String(Math.round(v)));
+
+function rateText(r) {
+  if (!r.rates || !r.rates.length) return '—';
+  if (r.rates.length === 1) return `₹${round3(r.rates[0].rate)}`;
+  return r.rates.map((x) => `${x.unit} ₹${round3(x.rate)}×${round3(x.units)}`).join(', ');
+}
+
+function buildRegisterPdfHtml(meta, rep, date) {
+  const statusLine = rep.report_status.toUpperCase()
+    + (rep.verified_at ? ` · verified ${esc(rep.verified_at)}` : '')
+    + (rep.closed_at ? ` · closed ${esc(rep.closed_at)}` : '');
+  // Column sums over a row set — print totals are computed here because the
+  // payload's section subtotals are premises-only.
+  const sum = (rows, k) => round3(rows.reduce((s, r) => s + (Number(r[k]) || 0), 0));
+  let rowNo = 0;
+  const bodyRows = [];
+  for (const sec of rep.sections) {
+    const secRows = rep.items.filter((x) => x.category_key === sec.key);
+    bodyRows.push(`<tr class="sec"><td colspan="14">${esc(sec.label.toUpperCase())}</td></tr>`);
+    for (const r of secRows) {
+      rowNo += 1;
+      const v = r.verification;
+      const phys = v ? String(v.physical_closing) : '';
+      const vari = !v ? '' : (Math.abs(v.variance) < EPS ? '0' : (v.variance > 0 ? '+' : '') + round3(v.variance));
+      bodyRows.push(`<tr>
+        <td class="c">${rowNo}</td>
+        <td class="l">${esc(r.name)}</td>
+        <td class="c">${r.bottle_size_ml || ''}</td>
+        <td class="r">${blank0(r.s_in)}</td>
+        <td class="r">${blank0(r.s_close)}</td>
+        <td class="r">${blankInt(r.c_open)}</td>
+        <td class="r">${blank0(r.c_in)}</td>
+        <td class="r">${blank0(r.c_close)}</td>
+        <td class="r">${blankInt(r.sold)}</td>
+        <td class="r">${blankInt(r.closing)}</td>
+        <td class="r">${phys}</td>
+        <td class="r ${v && Math.abs(v.variance) >= EPS ? 'bad' : ''}">${vari}</td>
+        <td class="c sm">${esc(rateText(r))}</td>
+        <td class="r">${blank0(r.amount)}</td>
+      </tr>`);
+    }
+    bodyRows.push(`<tr class="sub"><td></td><td class="l">${esc(sec.label)} total</td><td></td>
+      <td class="r">${blank0(sum(secRows, 's_in'))}</td><td class="r">${blank0(sum(secRows, 's_close'))}</td>
+      <td class="r">${blankInt(sum(secRows, 'c_open'))}</td><td class="r">${blank0(sum(secRows, 'c_in'))}</td>
+      <td class="r">${blank0(sum(secRows, 'c_close'))}</td>
+      <td class="r">${blankInt(sum(secRows, 'sold'))}</td><td class="r">${blankInt(sum(secRows, 'closing'))}</td>
+      <td></td><td></td><td></td><td class="r">${blank0(sum(secRows, 'amount'))}</td></tr>`);
+  }
+  const t = rep.totals;
+  const all = rep.items;
+  const w = rep.warnings;
+  const notes = [];
+  if (w.unlinked_sales.length) notes.push(`${w.unlinked_sales.length} item(s) sold ${round3(w.unlinked_sales.reduce((s, x) => s + x.qty_btl, 0))} btl with no bill line — amount excluded.`);
+  if (w.voided_bill_movements) notes.push(`${w.voided_bill_movements} movement(s) belong to voided bills — sold counts, amount excluded.`);
+  if (w.opening_mismatches.length) notes.push(`${w.opening_mismatches.length} item(s) opened differently vs last verified physical closing.`);
+  if (w.opening_pour_unsupported) notes.push('Open-bottle pour estimates are derived from sale ml only (opening-pour seeds not supported on this schema).');
+
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+    @page { size: A4 portrait; margin: 10mm; }
+    body { font-family: 'Times New Roman', Times, serif; color: #111; font-size: 11px; }
+    .lic { border: 1.5px solid #000; padding: 6px 10px; margin-bottom: 8px; }
+    .lic .n { font-size: 15px; font-weight: bold; letter-spacing: .5px; }
+    h1 { font-size: 15px; text-align: center; margin: 8px 0 2px; letter-spacing: 1px; }
+    .sub { text-align: center; font-size: 12px; margin-bottom: 4px; }
+    .st { text-align: center; font-size: 10px; margin-bottom: 8px; font-weight: bold; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border: 1px solid #000; padding: 3px 4px; }
+    th { font-size: 10px; }
+    .c { text-align: center; } .r { text-align: right; } .l { text-align: left; }
+    .sm { font-size: 9px; } .bad { font-weight: bold; }
+    tr.sec td { background: #e8e8e8; font-weight: bold; font-size: 10px; letter-spacing: 1px; }
+    tr.sub td { background: #f4f4f4; font-weight: bold; font-size: 10px; }
+    tr.tot td { font-weight: bold; border-top: 2px solid #000; }
+    .notes { border: 1px solid #000; padding: 5px 8px; margin-top: 8px; font-size: 9.5px; }
+    .nb { margin-top: 8px; font-size: 9px; font-style: italic; }
+    .sig { display: flex; justify-content: space-between; margin-top: 34px; font-size: 11px; }
+    .sig div { width: 30%; border-top: 1px solid #000; text-align: center; padding-top: 4px; }
+    .ft { margin-top: 10px; font-size: 8.5px; color: #333; display: flex; justify-content: space-between; }
+  </style></head><body>
+    <div class="lic">
+      <div class="n">${esc(meta.restaurantName)}</div>
+      <div>Licence: ${esc(meta.licenceType)}${meta.licenceNumber ? ' · ' + esc(meta.licenceNumber) : ''}</div>
+      <div>${esc(meta.address)}${meta.district ? ' · ' + esc(meta.district) : ''}</div>
+    </div>
+    <h1>DAILY STOCK &amp; SALES REGISTER</h1>
+    <div class="sub">${esc(excise.fmtDate ? excise.fmtDate(date) : date)}</div>
+    <div class="st">${esc(statusLine)}</div>
+    <table>
+      <thead><tr>
+        <th>#</th><th>Item</th><th>Size</th><th>Purch</th><th>Godown</th><th>Ctr Op</th>
+        <th>Ctr Recv</th><th>Ctr Cl</th><th>Sold</th><th>Closing</th><th>Physical</th><th>Var</th>
+        <th>Rate ₹</th><th>Amount ₹</th>
+      </tr></thead>
+      <tbody>
+        ${bodyRows.join('\n')}
+        <tr class="tot"><td></td><td class="l">GRAND TOTAL</td><td></td>
+          <td class="r">${blank0(sum(all, 's_in'))}</td><td class="r">${blank0(sum(all, 's_close'))}</td>
+          <td class="r">${blankInt(sum(all, 'c_open'))}</td><td class="r">${blank0(sum(all, 'c_in'))}</td>
+          <td class="r">${blank0(sum(all, 'c_close'))}</td>
+          <td class="r">${blankInt(sum(all, 'sold'))}</td><td class="r">${blankInt(t.closing)}</td>
+          <td></td><td></td><td></td><td class="r">${blank0(t.amount)}</td></tr>
+      </tbody>
+    </table>
+    ${notes.length ? `<div class="notes"><b>Notes:</b> ${notes.map(esc).join(' ')}</div>` : ''}
+    <div class="nb">N.B. Quantities are physical stock by movement date (a pour at 23:58 counts
+      on that date even if billed later). Sales amount is billed value allocated by
+      movement-date share. Physical counts are entered verbatim.</div>
+    <div class="sig"><div>Stock Keeper</div><div>Manager</div><div>Licensee</div></div>
+    <div class="ft"><span>Generated ${esc(new Date().toLocaleString('en-IN'))}</span><span>hash ${esc(rep.dataset_hash)}</span></div>
+  </body></html>`;
+}
+
+// XLSX sheet rows — mirrors the print columns + Category + Status.
+function buildRegisterXlsxAoa(meta, rep, date) {
+  const aoa = [
+    [meta.restaurantName],
+    [`Licence: ${meta.licenceType}${meta.licenceNumber ? ' · ' + meta.licenceNumber : ''}`],
+    [`DAILY STOCK & SALES REGISTER — ${date} — ${rep.report_status.toUpperCase()}`],
+    [],
+    ['#', 'Category', 'Item', 'Size', 'Purch', 'Godown', 'Ctr Op', 'Ctr Recv',
+      'Ctr Cl', 'Sold', 'Closing', 'Physical', 'Variance', 'Rate ₹', 'Amount ₹', 'Count Status'],
+  ];
+  let i = 0;
+  for (const r of rep.items) {
+    i += 1;
+    aoa.push([i, categoryLabel(r.category_key), r.name, r.bottle_size_ml || '',
+      r.s_in, r.s_close, r.c_open, r.c_in, r.c_close, r.sold, r.closing,
+      r.verification ? r.verification.physical_closing : '',
+      r.verification ? r.verification.variance : '',
+      rateText(r), r.amount,
+      r.verification ? r.verification.status : '']);
+  }
+  const sum = (k) => round3(rep.items.reduce((s, r) => s + (Number(r[k]) || 0), 0));
+  aoa.push(['', '', 'GRAND TOTAL', '', sum('s_in'), sum('s_close'), sum('c_open'),
+    sum('c_in'), sum('c_close'), sum('sold'), rep.totals.closing, '', '', '', rep.totals.amount, '']);
+  return aoa;
+}
+
+// CSV — same grid as the XLSX sheet, serialized with a UTF-8 BOM so Excel
+// opens Marathi/₹ text correctly.
+function buildRegisterCsv(meta, rep, date) {
+  const aoa = buildRegisterXlsxAoa(meta, rep, date);
+  const cell = (v) => {
+    const s = v == null ? '' : String(v);
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return '﻿' + aoa.map((row) => row.map(cell).join(',')).join('\r\n');
+}
+
+module.exports = {
+  EPS, VALID_DATE, CATEGORY_ORDER, categoryKeyOf, categoryRank, categoryLabel,
+  fnv1a, wholeBottles, parseCountInput, formatCountSplit,
+  fingerprintDataset, physicalBuckets, cumSaleMlPhysical,
+  suggestCatalog, getCatalog, saveCatalog,
+  getReport, buildDayReport, systemClosingFor,
+  savePhysical, countAllAsSystem, applyCorrection, setDayStatus, getHistory, getDates,
+  buildRegisterPdfHtml, buildRegisterXlsxAoa, buildRegisterCsv,
+};

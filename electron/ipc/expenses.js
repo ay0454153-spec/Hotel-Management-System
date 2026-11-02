@@ -7,6 +7,8 @@
 const { ipcMain, dialog, shell, app, BrowserWindow } = require('electron');
 const { getDb, saveDb, getDbFilePath } = require('../../database/db');
 const { deniedFor } = require('../utils/guard');
+const { requireOwnerPin } = require('../utils/pinGuard');
+const { writeAudit } = require('../utils/audit');
 const { emitChanged } = require('../utils/events');
 const fs = require('fs');
 const path = require('path');
@@ -357,16 +359,24 @@ function registerExpensesHandlers() {
     }
   });
 
-  ipcMain.handle('expenses:delete', (_, id) => {
+  ipcMain.handle('expenses:delete', (_, id, pin) => {
     const deny = deniedFor('expenses:delete');
     if (deny) return deny;
     const db = getDb();
-    const row = oneRow(db, 'SELECT id, status, attachment_path FROM expenses WHERE id = ?', [id]);
+    const row = oneRow(db, 'SELECT id, status, attachment_path, expense_number, amount FROM expenses WHERE id = ?', [id]);
     if (!row) return { success: false, error: 'Expense not found' };
     if (row.status !== 'recorded') {
       return { success: false, error: 'Only recorded expenses can be deleted — use Void instead' };
     }
+    const gate = requireOwnerPin(db, pin, 'expense_delete');
+    if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
     try {
+      writeAudit(db, {
+        actorId: gate.owner.id, actorName: gate.owner.name,
+        action: 'expense_delete', entityType: 'expense', entityId: id,
+        entityLabel: row.expense_number || `#${id}`,
+        amount: row.amount,
+      });
       db.run('DELETE FROM expenses WHERE id = ?', [id]);
       persist();
       // Attachment file is left on disk (audit-safe) — cheap insurance.

@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight, ArrowLeft, ArrowUp, History, Search, Store, IndianRupee, ClipboardPaste, Info, Layers, ClipboardList, Package } from 'lucide-react'
+import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight, ArrowLeft, ArrowUp, History, Search, Store, IndianRupee, ClipboardPaste, Info, Layers, ClipboardList, Package, BookOpen } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
 import { Modal, ConfirmDialog } from '../components/Modal'
+import { PinConfirmModal } from '../components/PinConfirmModal'
 import { Input, Select } from '../components/shared/Input'
 import { useToast } from '../components/Toast'
 import { useAuthStore } from '../store/authStore'
@@ -110,6 +111,7 @@ export function BarStock() {
   // Fold the stat cards into a one-line strip once the table scrolls.
   const [compactHead, setCompactHead] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [pinErr, setPinErr] = useState('')
   const [pools, setPools] = useState({})
   // Vendor list for the preferred-supplier picker (godown order grouping).
   const [suppliers, setSuppliers] = useState([])
@@ -776,19 +778,21 @@ export function BarStock() {
     try { await doSave() } finally { saveBusyRef.current = false; setSaving(false) }
   }
 
-  const handleDelete = async () => {
+  const handleDelete = async (pin) => {
     setDeleting(true)
-    const r = await window.api.inventory.delete(deleteTarget.id)
+    const r = await window.api.inventory.delete(deleteTarget.id, pin)
     setDeleting(false)
-    if (!r.success) { toast.error(r.error); return }
+    if (!r.success) { setPinErr(r.error || 'Delete failed'); return }
+    setPinErr('')
     toast.success('Item deleted'); setDeleteTarget(null); load()
   }
 
-  const handleZeroAll = async () => {
+  const handleZeroAll = async (pin) => {
     setZeroing(true)
-    const r = await window.api.inventory.zeroAll('bar', user?.id)
+    const r = await window.api.inventory.zeroAll('bar', user?.id, pin)
     setZeroing(false)
-    if (!r.success) { toast.error(r.error); return }
+    if (!r.success) { setPinErr(r.error || 'Zero failed'); return }
+    setPinErr('')
     toast.success(`Stock zeroed for ${r.count} item${r.count !== 1 ? 's' : ''}`)
     setShowZeroConfirm(false)
     load()
@@ -1397,6 +1401,7 @@ export function BarStock() {
                 Updated {relTime(lastUpdated, nowTick)}
               </span>
             </div>
+            <Button variant="secondary" size="sm" icon={BookOpen} onClick={() => navigate('/daily-report')}>Daily Register</Button>
             <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => load()}>Refresh</Button>
             <Button size="sm" icon={Plus} onClick={() => { setEditItem(null); setForm(emptyForm); setCatNewMode(false); setBatchMode(false); setSizeRows([newSizeRow()]); setShowAdd(true) }}>Add Item</Button>
           </div>
@@ -2849,8 +2854,8 @@ export function BarStock() {
         </Modal>
       )}
 
-      <ConfirmDialog isOpen={!!deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={handleDelete} loading={deleting}
-        title="Delete Liquor Item" message={`Are you sure you want to delete "${dn(deleteTarget)}"? This action cannot be undone.`}
+      <PinConfirmModal isOpen={!!deleteTarget} onClose={() => { setDeleteTarget(null); setPinErr('') }} onSubmit={handleDelete} busy={deleting} error={pinErr}
+        title="Delete Liquor Item" message={`Permanently delete "${dn(deleteTarget)}"? Owner PIN required.`} confirmLabel="Delete"
       />
 
       <ConfirmDialog isOpen={showParConfirm} onClose={() => setShowParConfirm(false)} onConfirm={handleIssueAllToPar} loading={parIssuing}
@@ -2858,8 +2863,8 @@ export function BarStock() {
       />
 
       <OpeningStockImport isOpen={showOpening} onClose={() => setShowOpening(false)} scope="bar" items={items} onApplied={() => load()} />
-      <ConfirmDialog isOpen={showZeroConfirm} onClose={() => setShowZeroConfirm(false)} onConfirm={handleZeroAll} loading={zeroing}
-        title="Zero All Bar Stock" message="Set store, counter and current stock to 0 for EVERY liquor item? Sales history is kept — only stock levels reset. This cannot be undone."
+      <PinConfirmModal isOpen={showZeroConfirm} onClose={() => { setShowZeroConfirm(false); setPinErr('') }} onSubmit={handleZeroAll} busy={zeroing} error={pinErr}
+        title="Zero All Bar Stock" message="Set store, counter and current stock to 0 for EVERY liquor item? Sales history is kept — only stock levels reset. This cannot be undone. Owner PIN required." confirmLabel="Zero Stock"
       />
 
       {/* Inline cell editor — click any Store/Counter/Total number */}

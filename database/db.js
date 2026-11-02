@@ -11,6 +11,7 @@ const { MIGRATIONS: phase5Migrations } = require('./phase5_purchase_migrations')
 const { MIGRATIONS: phase6Migrations } = require('./phase6_billsequence_migrations');
 const { MIGRATIONS: phase7Migrations } = require('./phase7_customer_groups_migrations');
 const { MIGRATIONS: phase8Migrations } = require('./phase8_excise_exempt_migrations');
+const { MIGRATIONS: phase10Migrations } = require('./phase10_daily_register_migrations');
 
 let db = null;
 let SQL = null;
@@ -1865,7 +1866,30 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         db.run(`UPDATE expenses SET paid_date = date(updated_at)
                 WHERE status = 'paid' AND paid_date IS NULL AND updated_at IS NOT NULL`)
       }
-    }
+    },
+    {
+      // v91 deliberately — audit_events must land on every divergent lineage
+      // (some live clients carry their own 78-85 stamps; a lower number
+      // would be skipped there). Idempotent table + index only.
+      version: 91,
+      description: 'audit_events — append-only log of gated destructive actions for the owner activity feed',
+      up: (db) => {
+        db.run(`CREATE TABLE IF NOT EXISTS audit_events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+          actor_id INTEGER,
+          actor_name TEXT,
+          action TEXT NOT NULL,
+          entity_type TEXT,
+          entity_id INTEGER,
+          entity_label TEXT,
+          detail TEXT,
+          amount REAL
+        )`)
+        try { db.run('CREATE INDEX IF NOT EXISTS idx_audit_events_created ON audit_events(created_at)') } catch (e) {}
+      }
+    },
+    ...phase10Migrations  // LAST — v90+ must apply after all existing lineage stamps
   ]
 
   const currentVersion = getSchemaVersion(db)

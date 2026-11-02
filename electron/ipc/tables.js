@@ -2,7 +2,8 @@
 const { ipcMain } = require('electron');
 const { getDb, saveDb, flushDbNow } = require('../../database/db');
 const { visClause, hasLedger, hasColumn } = require('../utils/ledger');
-const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin } = require('../utils/pinGuard');
+const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, requireOwnerPin } = require('../utils/pinGuard');
+const { writeAudit } = require('../utils/audit');
 const { emitChanged } = require('../utils/events');
 
 function registerTablesHandlers() {
@@ -190,7 +191,7 @@ function registerTablesHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
-  ipcMain.handle('tables:delete', (_, id) => {
+  ipcMain.handle('tables:delete', (_, id, pin) => {
     const db = getDb();
     // Check no active orders — 'billed' included: a bill generated but not
     // yet paid is still outstanding money sitting on this table.
@@ -202,10 +203,21 @@ function registerTablesHandlers() {
     }
     activeStmt.free();
     if (active && active.id) return { success: false, error: 'Table has active orders' };
+    const gate = requireOwnerPin(db, pin, 'table_delete');
+    if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
     try {
+      const tq = db.prepare('SELECT table_number FROM tables WHERE id=?');
+      tq.bind([id]);
+      const tRow = tq.step() ? tq.getAsObject() : null;
+      tq.free();
       const stmt = db.prepare('DELETE FROM tables WHERE id=?');
       stmt.run([id]);
       stmt.free();
+      writeAudit(db, {
+        actorId: gate.owner.id, actorName: gate.owner.name,
+        action: 'table_delete', entityType: 'table', entityId: id,
+        entityLabel: tRow?.table_number || `#${id}`,
+      });
       saveDb();
       emitChanged('tables-changed');
       return { success: true };

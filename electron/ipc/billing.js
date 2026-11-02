@@ -3,7 +3,8 @@ const { ipcMain } = require('electron');
 const { getDb, saveDb, flushDbNow } = require('../../database/db');
 const { buildUpiUrl, buildUpiQrDataUrl } = require('../utils/upi');
 const { visClause, hasColumn } = require('../utils/ledger');
-const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin } = require('../utils/pinGuard');
+const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, requireOwnerPin } = require('../utils/pinGuard');
+const { writeAudit } = require('../utils/audit');
 const { emitChanged } = require('../utils/events');
 
 function registerBillingHandlers() {
@@ -1428,17 +1429,35 @@ function registerBillingHandlers() {
     }
   });
 
-  ipcMain.handle('billing:cancelBill', (_, billId) => {
+  ipcMain.handle('billing:cancelBill', (_, billId, opts = {}) => {
     const db = getDb();
     try {
+      const gate = requireOwnerPin(db, opts.pin, 'bill_void');
+      if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
       // Phase 7: atomic cancellation — reverses every bill OUT movement
       // (restoring counter stock), cancels the order, and releases the table.
       // All stock mutation flows through BillingTransactionService ->
       // ReversalService -> StockService. No direct stock writes here.
+      // Minimal row for the audit label — getBillData's customer/order
+      // joins can fail on slimmer schemas; number + total is all we need.
+      const bStmt = db.prepare('SELECT bill_number, grand_total FROM bills WHERE id=?');
+      bStmt.bind([billId]);
+      const billRow = bStmt.step() ? bStmt.getAsObject() : null;
+      bStmt.free();
       const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
       const billingTx = new BillingTransactionService(db);
-      const result = billingTx.cancelBill(billId);
+      const result = billingTx.cancelBill(billId, {
+        voidedBy: gate.owner.id,
+        voidReason: opts.reason ? String(opts.reason).slice(0, 200) : 'regenerate bill'
+      });
 
+      writeAudit(db, {
+        actorId: gate.owner.id, actorName: gate.owner.name,
+        action: 'bill_void', entityType: 'bill', entityId: billId,
+        entityLabel: billRow?.bill_number || `#${billId}`,
+        detail: opts.reason ? String(opts.reason).slice(0, 200) : 'regenerate bill',
+        amount: billRow?.grand_total,
+      });
       flushDbNow(); // cancellation rewrites money — persist immediately
       emitChanged('tables-changed');
       emitChanged('service-changed', { scope: 'bills' });
@@ -1475,6 +1494,18 @@ function registerBillingHandlers() {
         forceVoid: true,
         voidedBy: owner.id,
         voidReason: reason ? String(reason).slice(0, 200) : null
+      });
+
+      const vbStmt = db.prepare('SELECT bill_number, grand_total FROM bills WHERE id=?');
+      vbStmt.bind([billId]);
+      const voidBillRow = vbStmt.step() ? vbStmt.getAsObject() : null;
+      vbStmt.free();
+      writeAudit(db, {
+        actorId: owner.id, actorName: owner.name,
+        action: 'bill_void', entityType: 'bill', entityId: billId,
+        entityLabel: voidBillRow?.bill_number || `#${billId}`,
+        detail: reason ? String(reason).slice(0, 200) : null,
+        amount: voidBillRow?.grand_total,
       });
 
       if (reopen && result.orderId) {

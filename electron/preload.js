@@ -215,7 +215,7 @@ contextBridge.exposeInMainWorld('api', {
     getAll: () => invoke('tables:getAll'),
     add: (data) => invoke('tables:add', data),
     update: (id, data) => invoke('tables:update', id, data),
-    delete: (id) => invoke('tables:delete', id),
+    delete: (id, pin) => invoke('tables:delete', id, pin),
     setStatus: (id, status) => invoke('tables:setStatus', id, status),
     forceReset: (id, pin = null) => invoke('tables:forceReset', id, pin),
     onChanged: (callback) => onChangedRemote('tables-changed', callback),
@@ -249,7 +249,7 @@ contextBridge.exposeInMainWorld('api', {
   billing: {
     generateBill: (data, print = true) => invoke('billing:generateBill', data, print),
     completePayment: (billId, paymentMethod, khataCustomerName, khataCustomerId, amount = null, idempotencyKey = null) => invoke('billing:completePayment', billId, paymentMethod, khataCustomerName, khataCustomerId, amount, idempotencyKey),
-    cancelBill: (billId) => invoke('billing:cancelBill', billId),
+    cancelBill: (billId, opts) => invoke('billing:cancelBill', billId, opts),
     voidBill: (billId, pin, reason, reopen) => invoke('billing:voidBill', { billId, pin, reason, reopen }),
     getBill: (id) => invoke('billing:getBill', id),
     getRecent: (limit) => invoke('billing:getRecent', limit),
@@ -303,11 +303,11 @@ contextBridge.exposeInMainWorld('api', {
     add: (data) => invoke('inventory:add', data),
     addBatch: (data) => invoke('inventory:addBatch', data),
     update: (id, data) => invoke('inventory:update', id, data),
-    delete: (id) => invoke('inventory:delete', id),
+    delete: (id, pin) => invoke('inventory:delete', id, pin),
     adjust: (data) => invoke('inventory:adjust', data),
     setStock: (data) => invoke('inventory:setStock', data),
     setStockBulk: (rows, userId) => invoke('inventory:setStockBulk', rows, userId),
-    zeroAll: (scope, userId) => invoke('inventory:zeroAll', scope, userId),
+    zeroAll: (scope, userId, pin) => invoke('inventory:zeroAll', scope, userId, pin),
     getMovements: (itemId, limit) => invoke('inventory:getMovements', itemId, limit),
     getLowStockCount: () => invoke('inventory:getLowStockCount'),
     getCategories: () => invoke('inventory:getCategories'),
@@ -436,6 +436,34 @@ contextBridge.exposeInMainWorld('api', {
     exportScmSales: (date) => invoke('excise:exportScmSales', date),
   },
 
+  audit: {
+    getRecent: (limit) => ipcRenderer.invoke('audit:getRecent', limit),
+  },
+
+  dailyRegister: {
+    getReport: (date) => ipcRenderer.invoke('dailyRegister:getReport', date),
+    getDates: () => ipcRenderer.invoke('dailyRegister:getDates'),
+    getCatalog: () => ipcRenderer.invoke('dailyRegister:getCatalog'),
+    suggestCatalog: () => ipcRenderer.invoke('dailyRegister:suggestCatalog'),
+    saveCatalog: (payload) => ipcRenderer.invoke('dailyRegister:saveCatalog', payload),
+    getHistory: (date) => ipcRenderer.invoke('dailyRegister:getHistory', date),
+    savePhysical: (payload) => ipcRenderer.invoke('dailyRegister:savePhysical', payload),
+    countAllAsSystem: (payload) => ipcRenderer.invoke('dailyRegister:countAllAsSystem', payload),
+    applyCorrection: (payload) => ipcRenderer.invoke('dailyRegister:applyCorrection', payload),
+    verifyDay: (payload) => ipcRenderer.invoke('dailyRegister:verifyDay', payload),
+    closeDay: (payload) => ipcRenderer.invoke('dailyRegister:closeDay', payload),
+    reopenDay: (payload) => ipcRenderer.invoke('dailyRegister:reopenDay', payload),
+    print: (date) => ipcRenderer.invoke('dailyRegister:print', date),
+    exportPDF: (date) => ipcRenderer.invoke('dailyRegister:exportPDF', date),
+    exportXlsx: (date) => ipcRenderer.invoke('dailyRegister:exportXlsx', date),
+    exportCsv: (date) => ipcRenderer.invoke('dailyRegister:exportCsv', date),
+    onChanged: (callback) => {
+      const listener = () => callback();
+      ipcRenderer.on('daily-register-changed', listener);
+      return () => ipcRenderer.removeListener('daily-register-changed', listener);
+    },
+  },
+
   // Generic document export — descriptor → branded A4 PDF / OS print / CSV.
   docs: {
     pdf: (doc, fileName) => invoke('docs:pdf', doc, fileName),
@@ -452,7 +480,7 @@ contextBridge.exposeInMainWorld('api', {
     create: (data) => invoke('expenses:create', data),
     update: (id, data) => invoke('expenses:update', id, data),
     updateStatus: (id, status, userId, voidReason, opts) => invoke('expenses:updateStatus', id, status, userId, voidReason, opts),
-    delete: (id) => invoke('expenses:delete', id),
+    delete: (id, pin) => invoke('expenses:delete', id, pin),
     getSummary: (filters) => invoke('expenses:getSummary', filters),
     pickAttachment: (expenseId) => invoke('expenses:pickAttachment', expenseId),
     openAttachment: (fileName) => invoke('expenses:openAttachment', fileName),

@@ -305,6 +305,7 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
       const tag = format(new Date(), 'dd MMM')
       let created = 0
       const ids = []
+      const names = []
       for (const [sid, group] of groups) {
         const lines = group.map(i => ({
           inventory_item_id: i.id,
@@ -332,6 +333,7 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
         })
         if (!r?.success) throw new Error(r?.error || 'Draft create failed')
         created++; if (r.id) ids.push(r.id)
+        names.push(sid ? (suppliers.find(s => s.id === sid)?.name || `Supplier #${sid}`) : 'Unassigned')
       }
       // Learn the picks — a chosen supplier becomes the item's pinned vendor.
       for (const i of sel) {
@@ -341,7 +343,8 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
         }
       }
       setPoIds(ids)
-      toast.success(`${created} draft PO${created === 1 ? '' : 's'} created — review & confirm in Purchase History`)
+      const who = names.length ? ` — ${names.join(', ')}` : ''
+      toast.success(`${created} draft PO${created === 1 ? '' : 's'} created${who} · review & confirm in Purchase History`)
       setSent(true)
       onChanged?.()
     } catch (e) { toast.error(e.message) } finally { setBusy(null) }

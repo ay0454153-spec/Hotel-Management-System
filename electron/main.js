@@ -70,6 +70,8 @@ const { startBeacon, startListener, getActiveHosts } = require('./lan/beacon');
 handlerMap.install(ipcMain);
 const { initDb, closeDb, getDb, saveDb, getDbPath, discoverBackups, restoreFromBackup, resetDatabase } = require('../database/db');
 log('MAIN: db module required')
+const { registerDailyRegisterHandlers } = require('./ipc/dailyRegister');
+const { registerAuditHandlers } = require('./ipc/audit');
 const { registerLicenseHandlers } = require('./ipc/license');
 const { registerAuthHandlers } = require('./ipc/auth');
 const { registerMenuHandlers } = require('./ipc/menu');
@@ -308,6 +310,8 @@ function registerAllHandlers() {
   registerMaintenanceHandlers();
   registerLedgerHandlers();
   registerTransferHandlers();
+  registerDailyRegisterHandlers();
+  registerAuditHandlers();
   registerLanHandlers(ipcMain);
 }
 

@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { Plus, RefreshCw, Grid3X3, List, History, Search, Pencil, ArrowLeftRight, Trash2, RotateCcw, AlertTriangle, ArrowUp, ArrowDown, LayoutGrid, Merge } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Modal, ConfirmDialog } from '../components/Modal'
+import { PinConfirmModal } from '../components/PinConfirmModal'
 import { Button } from '../components/shared/Button'
 import { Input } from '../components/shared/Input'
 import { useSettingsStore } from '../store/settingsStore'
@@ -87,7 +88,10 @@ export function TablesScreen() {
   const [mergeChecked, setMergeChecked] = useState({}) // {tableId:true} — every member of the merge
   const [mergeHostId, setMergeHostId] = useState(null) // table that receives the combined bill
   const [merging, setMerging] = useState(false) // busy-lock while merge runs
+  const [mergePinPending, setMergePinPending] = useState(false) // PinConfirmModal — bill-level merge voids bills
+  const [mergePinErr, setMergePinErr] = useState('')
   const [deletingTable, setDeletingTable] = useState(false)
+  const [delPinErr, setDelPinErr] = useState('')
   const [resettingTable, setResettingTable] = useState(false)
 
   // Area (floor) management — rename + reorder. Order persists in settings
@@ -177,9 +181,7 @@ export function TablesScreen() {
       setActiveCartTables(new Set(getActiveCartTables()))
     }
     intervalRef.current = setInterval(() => { if (document.visibilityState === 'visible') sync() }, 15000)
-    const onVisible = () => { if (document.visibilityState === 'visible') sync() }
-    document.addEventListener('visibilitychange', onVisible)
-    return () => { clearInterval(intervalRef.current); document.removeEventListener('visibilitychange', onVisible) }
+    return () => clearInterval(intervalRef.current)
   }, [loadTables, loadTodayStats, loadLowCounterCount, loadQuickOrders])
 
   // Refresh on window focus (e.g., returning from PosScreen via OS focus)
@@ -300,11 +302,13 @@ export function TablesScreen() {
     }
   }
 
-  const handleDeleteTable = async () => {
+  const handleDeleteTable = async (pin) => {
     if (!confirmDeleteTable) return
     setDeletingTable(true)
-    const r = await window.api.tables.delete(confirmDeleteTable.id)
+    const r = await window.api.tables.delete(confirmDeleteTable.id, pin)
     setDeletingTable(false)
+    if (!r?.success) { setDelPinErr(r?.error || 'Delete failed'); return }
+    setDelPinErr('')
     setConfirmDeleteTable(null)
     if (r.success) {
       toast.success('Table deleted')
@@ -406,7 +410,8 @@ export function TablesScreen() {
   // zero changes. Multi-bill tables (2nd party) are fully captured via
   // billing:getTableBills + billing:getBillByOrder — getBilledOrder's LIMIT 1
   // would silently drop the older bills.
-  const handleMergeTables = async () => {
+  const handleMergeTables = async (pin) => {
+    if (typeof pin !== 'string' || !pin) pin = null // onClick passes the click event
     const host = tables.find(t => t.id === mergeHostId)
     const members = tables.filter(t => mergeChecked[t.id])
     if (!host || !mergeChecked[host.id] || members.length < 2 || merging) return
@@ -447,6 +452,11 @@ export function TablesScreen() {
 
       const hostSnap = snaps.find(s => s.table.id === host.id)
       const anyBills = snaps.some(s => s.bills.length > 0)
+      // Bill-level merge voids every member bill — collect the owner PIN
+      // once via PinConfirmModal; it is passed to each cancelBill so every
+      // void lands on the audit feed. First call validates the PIN.
+      if (anyBills && !pin) { setMergePinPending(true); return }
+      if (anyBills) { setMergePinPending(false); setMergePinErr('') }
       const memberNames = members.map(m => m.table_number).join('+')
       // Combined order value for the confirmation toast (bill path shows its
       // own computed grand total).
@@ -581,8 +591,8 @@ export function TablesScreen() {
       // Payments were preflighted above — every bill here is voidable.
       for (const s of snaps) {
         for (const b of s.bills) {
-          const c = await window.api.billing.cancelBill(b.id)
-          if (!c?.success) { toast.error(c?.error || `Could not void ${s.table.table_number} bill`); return }
+          const c = await window.api.billing.cancelBill(b.id, { pin, reason: `merge → ${host.table_number}` })
+          if (!c?.success) { setMergePinErr(c?.error || `Could not void ${s.table.table_number} bill`); setMergePinPending(true); return }
         }
       }
       // Items already captured — close leftover orders so the merged bill is
@@ -1358,16 +1368,28 @@ export function TablesScreen() {
         </div>
       </Modal>
 
-      {/* Confirm: Delete Table */}
-      <ConfirmDialog
+      {/* Confirm: Delete Table — destructive, owner PIN */}
+      <PinConfirmModal
         isOpen={!!confirmDeleteTable}
-        onClose={() => setConfirmDeleteTable(null)}
-        onConfirm={handleDeleteTable}
+        onClose={() => { setConfirmDeleteTable(null); setDelPinErr('') }}
+        onSubmit={handleDeleteTable}
+        busy={deletingTable}
+        error={delPinErr}
         title={`Delete ${confirmDeleteTable?.table_number}?`}
-        message="This action cannot be undone."
+        message="This action cannot be undone. Owner PIN required."
         confirmLabel="Delete Table"
-        confirmVariant="danger"
-        loading={deletingTable}
+      />
+
+      {/* Owner PIN — merge voids every member bill */}
+      <PinConfirmModal
+        isOpen={mergePinPending}
+        onClose={() => { setMergePinPending(false); setMergePinErr('') }}
+        onSubmit={(p) => handleMergeTables(p)}
+        busy={merging}
+        error={mergePinErr}
+        title="Merge tables with bills?"
+        message="Merging voids every open bill on these tables — each void is logged with your PIN — then creates one combined bill on the host."
+        confirmLabel="Void Bills & Merge"
       />
 
       {/* Confirm: Force Reset Table */}

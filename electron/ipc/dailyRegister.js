@@ -1,0 +1,188 @@
+// electron/ipc/dailyRegister.js
+// Thin IPC layer over services/register/DailyRegisterService.js — every rule
+// lives in the (electron-free, unit-testable) service; these handlers only
+// validate args, call the service, persist, and broadcast.
+const { ipcMain, BrowserWindow } = require('electron');
+const { getDb, saveDb, flushDbNow } = require('../../database/db');
+const svc = require('../../services/register/DailyRegisterService');
+const { invalidateStockPools, getExciseMeta } = require('../../services/excise/ExciseReportService');
+const { savePdfWithDialog, saveBufferWithDialog, previewHtml } = require('../utils/docExport');
+const { emitChanged } = require('../utils/events');
+const XLSX = require('xlsx');
+
+const VALID_DATE = svc.VALID_DATE;
+
+// Persist + notify after any successful write. Stock-affecting commits
+// (applyCorrection) flush NOW — same convention as kot/bar/billing stock
+// commits — and nudge BarStock via service-changed.
+function afterWrite(stockCommit = false) {
+  if (stockCommit) flushDbNow(); else saveDb();
+  invalidateStockPools();
+  emitChanged('daily-register-changed');
+  if (stockCommit) emitChanged('service-changed');
+}
+
+const bad = (msg) => ({ success: false, error: msg });
+const okDate = (d) => VALID_DATE.test(String(d || ''));
+
+function registerDailyRegisterHandlers() {
+  // --- reads -------------------------------------------------------------
+  ipcMain.handle('dailyRegister:getReport', (_, date) => {
+    try {
+      if (!okDate(date)) return { status: 'error', error: 'Bad date — expected YYYY-MM-DD' };
+      return svc.getReport(getDb(), date);
+    } catch (e) {
+      console.error('dailyRegister:getReport error:', e.message);
+      return { status: 'error', error: e.message };
+    }
+  });
+
+  ipcMain.handle('dailyRegister:getDates', () => {
+    try { return svc.getDates(getDb()); }
+    catch (e) { console.error('dailyRegister:getDates error:', e.message); return { success: false, error: e.message, dates: [] }; }
+  });
+
+  ipcMain.handle('dailyRegister:getCatalog', () => {
+    try { return svc.getCatalog(getDb()); }
+    catch (e) { console.error('dailyRegister:getCatalog error:', e.message); return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('dailyRegister:suggestCatalog', () => {
+    try { return svc.suggestCatalog(getDb()); }
+    catch (e) { console.error('dailyRegister:suggestCatalog error:', e.message); return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('dailyRegister:getHistory', (_, date) => {
+    try {
+      if (!okDate(date)) return bad('Bad date');
+      return svc.getHistory(getDb(), date);
+    } catch (e) { console.error('dailyRegister:getHistory error:', e.message); return bad(e.message); }
+  });
+
+  // --- writes ------------------------------------------------------------
+  ipcMain.handle('dailyRegister:saveCatalog', (_, payload) => {
+    const db = getDb();
+    try {
+      const res = svc.saveCatalog(db, payload || {});
+      if (res.success) afterWrite();
+      return res;
+    } catch (e) { console.error('dailyRegister:saveCatalog error:', e.message); return bad(e.message); }
+  });
+
+  ipcMain.handle('dailyRegister:savePhysical', (_, payload) => {
+    const db = getDb();
+    try {
+      const p = payload || {};
+      if (!okDate(p.date)) return bad('Bad date');
+      const res = svc.savePhysical(db, p);
+      if (res.success) afterWrite();
+      return res;
+    } catch (e) { console.error('dailyRegister:savePhysical error:', e.message); return bad(e.message); }
+  });
+
+  ipcMain.handle('dailyRegister:countAllAsSystem', (_, payload) => {
+    const db = getDb();
+    try {
+      const p = payload || {};
+      if (!okDate(p.date)) return bad('Bad date');
+      const res = svc.countAllAsSystem(db, p);
+      if (res.success) afterWrite();
+      return res;
+    } catch (e) { console.error('dailyRegister:countAllAsSystem error:', e.message); return bad(e.message); }
+  });
+
+  ipcMain.handle('dailyRegister:applyCorrection', (_, payload) => {
+    const db = getDb();
+    try {
+      const p = payload || {};
+      if (!okDate(p.date)) return bad('Bad date');
+      if (!p.idempotencyKey) return bad('Missing idempotency key');
+      const res = svc.applyCorrection(db, p);
+      if (res.success) afterWrite(true); // stock commit → flush now + BarStock refresh
+      return res;
+    } catch (e) { console.error('dailyRegister:applyCorrection error:', e.message); return bad(e.message); }
+  });
+
+  const dayAction = (action) => (_, payload) => {
+    const db = getDb();
+    try {
+      const p = payload || {};
+      if (!okDate(p.date)) return bad('Bad date');
+      const res = svc.setDayStatus(db, { date: p.date, action, userId: p.userId });
+      if (res.success) afterWrite();
+      return res;
+    } catch (e) { console.error(`dailyRegister:${action} error:`, e.message); return bad(e.message); }
+  };
+  ipcMain.handle('dailyRegister:verifyDay', dayAction('verifyDay'));
+  ipcMain.handle('dailyRegister:closeDay', dayAction('closeDay'));
+  ipcMain.handle('dailyRegister:reopenDay', dayAction('reopenDay'));
+
+  // --- output ------------------------------------------------------------
+  const reportOrError = (date) => {
+    if (!okDate(date)) return { err: 'Bad date — expected YYYY-MM-DD' };
+    const db = getDb();
+    const rep = svc.getReport(db, date);
+    if (rep.status !== 'ok') {
+      return { err: rep.status === 'setup_required' ? 'Configure the register first' : (rep.error || 'Report unavailable') };
+    }
+    return { rep, meta: getExciseMeta(db) };
+  };
+
+  ipcMain.handle('dailyRegister:print', async (_, date) => {
+    try {
+      const { rep, meta, err } = reportOrError(date);
+      if (err) return bad(err);
+      const html = svc.buildRegisterPdfHtml(meta, rep, date);
+      return await previewHtml(html, { landscape: false, title: 'Daily Bar Register — Print Preview' });
+    } catch (e) { console.error('dailyRegister:print error:', e.message); return bad(e.message); }
+  });
+
+  ipcMain.handle('dailyRegister:exportPDF', async (event, date) => {
+    try {
+      const { rep, meta, err } = reportOrError(date);
+      if (err) return bad(err);
+      const html = svc.buildRegisterPdfHtml(meta, rep, date);
+      const win = BrowserWindow.fromWebContents(event.sender);
+      return await savePdfWithDialog(win, html, {
+        title: 'Export Daily Bar Register PDF',
+        defaultName: `daily-register-${date}.pdf`,
+        pdfOptions: { landscape: false },
+      });
+    } catch (e) { console.error('dailyRegister:exportPDF error:', e.message); return bad(e.message); }
+  });
+
+  ipcMain.handle('dailyRegister:exportXlsx', async (event, date) => {
+    try {
+      const { rep, meta, err } = reportOrError(date);
+      if (err) return bad(err);
+      const aoa = svc.buildRegisterXlsxAoa(meta, rep, date);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), `Register ${date}`);
+      const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+      const win = BrowserWindow.fromWebContents(event.sender);
+      return await saveBufferWithDialog(win, buf, {
+        title: 'Export Daily Bar Register Excel',
+        defaultName: `daily-register-${date}.xlsx`,
+        ext: 'xlsx',
+        filterName: 'Excel Workbook',
+      });
+    } catch (e) { console.error('dailyRegister:exportXlsx error:', e.message); return bad(e.message); }
+  });
+
+  ipcMain.handle('dailyRegister:exportCsv', async (event, date) => {
+    try {
+      const { rep, meta, err } = reportOrError(date);
+      if (err) return bad(err);
+      const csv = svc.buildRegisterCsv(meta, rep, date);
+      const win = BrowserWindow.fromWebContents(event.sender);
+      return await saveBufferWithDialog(win, Buffer.from(csv, 'utf8'), {
+        title: 'Export Daily Bar Register CSV',
+        defaultName: `daily-register-${date}.csv`,
+        ext: 'csv',
+        filterName: 'CSV File',
+      });
+    } catch (e) { console.error('dailyRegister:exportCsv error:', e.message); return bad(e.message); }
+  });
+}
+
+module.exports = { registerDailyRegisterHandlers };
