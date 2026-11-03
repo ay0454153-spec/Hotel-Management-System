@@ -1040,6 +1040,258 @@ function buildRegisterCsv(meta, rep, date) {
   return '﻿' + aoa.map((row) => row.map(cell).join(',')).join('\r\n');
 }
 
+// ---------------------------------------------------------------------------
+// Missed sale from Daily Register — brand → peg/bottle menu → real bill.
+// Rush-hour sales that never hit the POS leave stock short at count time;
+// FIX only writes an adjustment. This path creates a paid takeaway bill so
+// sold/amount/revenue match the shelf.
+// ---------------------------------------------------------------------------
+function getItemSaleOptions(db, itemId) {
+  const id = Number(itemId);
+  if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'Bad item', options: [] };
+  if (!hasTable(db, 'menu_items') || !hasColumn(db, 'menu_items', 'inventory_item_id')) {
+    return { success: false, error: 'Menu not linked to stock', options: [] };
+  }
+  const inv = one(db, `SELECT id, name, display_name, bottle_size_ml, current_stock
+                       FROM inventory_items WHERE id = ?`, [id]);
+  if (!inv) return { success: false, error: 'Item not found', options: [] };
+  const availCol = hasColumn(db, 'menu_items', 'is_available') ? 'AND COALESCE(mi.is_available, 1) = 1' : '';
+  const options = all(db, `
+    SELECT mi.id AS menu_item_id, mi.name, mi.price,
+           mi.peg_size_ml, mi.inventory_item_id,
+           ii.bottle_size_ml
+    FROM menu_items mi
+    JOIN inventory_items ii ON ii.id = mi.inventory_item_id
+    WHERE mi.inventory_item_id = ? ${availCol}
+    ORDER BY CASE WHEN mi.peg_size_ml IS NULL THEN 1 ELSE 0 END,
+             mi.peg_size_ml ASC, mi.price ASC`, [id]);
+  return {
+    success: true,
+    item: {
+      id: inv.id,
+      name: (inv.display_name || '').trim() || inv.name,
+      bottle_size_ml: inv.bottle_size_ml,
+      current_stock: inv.current_stock,
+    },
+    options: options.map((o) => ({
+      menu_item_id: o.menu_item_id,
+      name: o.name,
+      price: Number(o.price) || 0,
+      peg_size_ml: o.peg_size_ml == null ? null : Number(o.peg_size_ml),
+      bottle_size_ml: o.bottle_size_ml == null ? null : Number(o.bottle_size_ml),
+      inventory_item_id: o.inventory_item_id,
+      unit_label: o.peg_size_ml == null
+        ? (o.bottle_size_ml ? `Bottle (${o.bottle_size_ml}ml)` : 'Bottle')
+        : `${o.peg_size_ml}ml peg`,
+    })),
+  };
+}
+
+function getItemDayBills(db, date, itemId) {
+  if (!VALID_DATE.test(String(date || ''))) return { success: false, error: 'Bad date', bills: [] };
+  const id = Number(itemId);
+  if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'Bad item', bills: [] };
+  if (!hasTable(db, 'bill_items')) return { success: true, bills: [] };
+  const hasVoided = hasColumn(db, 'bills', 'is_voided');
+  // Prefer movement-date attribution (same as moneyByItem) so midnight-split
+  // and register Sold stay consistent; fall back to paid_at/created_at.
+  let bills = [];
+  if (hasTable(db, 'stock_movements')) {
+    bills = all(db, `
+      SELECT b.id, b.bill_number, b.grand_total, b.paid_at, b.payment_method,
+             ${hasVoided ? 'COALESCE(b.is_voided,0)' : '0'} AS is_voided,
+             SUM(bi.quantity * (sm.quantity / NULLIF(denom.t, 0))) AS units,
+             SUM(bi.line_total * (sm.quantity / NULLIF(denom.t, 0))) AS amount,
+             GROUP_CONCAT(DISTINCT CASE
+               WHEN bi.peg_size_ml IS NULL THEN 'Btl'
+               ELSE bi.peg_size_ml || 'ml' END) AS sizes
+      FROM stock_movements sm
+      JOIN bill_items bi ON bi.id = sm.bill_item_id
+      JOIN bills b ON b.id = bi.bill_id
+      JOIN (
+        SELECT bill_item_id, SUM(quantity) AS t FROM stock_movements
+        WHERE bill_item_id IS NOT NULL GROUP BY bill_item_id
+      ) denom ON denom.bill_item_id = sm.bill_item_id
+      WHERE sm.movement_type = 'out' AND sm.bill_item_id IS NOT NULL
+        AND bi.inventory_item_id = ?
+        AND date(sm.created_at) = ?
+      GROUP BY b.id
+      ORDER BY b.id DESC`, [id, date]);
+  }
+  if (!bills.length) {
+    bills = all(db, `
+      SELECT b.id, b.bill_number, b.grand_total, b.paid_at, b.payment_method,
+             ${hasVoided ? 'COALESCE(b.is_voided,0)' : '0'} AS is_voided,
+             SUM(bi.quantity) AS units,
+             SUM(bi.line_total) AS amount,
+             GROUP_CONCAT(DISTINCT CASE
+               WHEN bi.peg_size_ml IS NULL THEN 'Btl'
+               ELSE bi.peg_size_ml || 'ml' END) AS sizes
+      FROM bills b
+      JOIN bill_items bi ON bi.bill_id = b.id
+      WHERE bi.inventory_item_id = ?
+        AND date(COALESCE(b.paid_at, b.created_at)) = ?
+      GROUP BY b.id
+      ORDER BY b.id DESC`, [id, date]);
+  }
+  return {
+    success: true,
+    bills: bills.map((b) => ({
+      id: b.id,
+      bill_number: b.bill_number,
+      grand_total: Number(b.grand_total) || 0,
+      paid_at: b.paid_at,
+      payment_method: b.payment_method,
+      is_voided: Number(b.is_voided) || 0,
+      units: round3(b.units),
+      amount: round3(b.amount),
+      sizes: b.sizes || '',
+    })),
+  };
+}
+
+// Retarget stock/bill timestamps onto the register business date so Sold and
+// Amount land on the day being counted (not "now" if the clerk is catching up).
+function stampMissedSaleToDate(db, billId, orderId, date) {
+  const ts = `${date} 21:30:00`;
+  const biIds = all(db, 'SELECT id FROM bill_items WHERE bill_id = ?', [billId]).map((r) => r.id);
+  if (biIds.length && hasTable(db, 'stock_movements')) {
+    const ph = biIds.map(() => '?').join(',');
+    db.run(`UPDATE stock_movements SET created_at = ? WHERE bill_item_id IN (${ph})`, [ts, ...biIds]);
+  }
+  if (hasColumn(db, 'bills', 'paid_at')) {
+    db.run(`UPDATE bills SET paid_at = ? WHERE id = ?`, [ts, billId]);
+  }
+  if (hasColumn(db, 'bills', 'created_at')) {
+    db.run(`UPDATE bills SET created_at = ? WHERE id = ?`, [ts, billId]);
+  }
+  if (orderId && hasTable(db, 'orders')) {
+    if (hasColumn(db, 'orders', 'created_at')) {
+      db.run(`UPDATE orders SET created_at = ? WHERE id = ?`, [ts, orderId]);
+    }
+    if (hasColumn(db, 'orders', 'updated_at')) {
+      db.run(`UPDATE orders SET updated_at = ? WHERE id = ?`, [ts, orderId]);
+    }
+  }
+}
+
+function createMissedSale(db, {
+  date, itemId, lines, userId = null, paymentMethod = 'cash',
+} = {}) {
+  if (!VALID_DATE.test(String(date || ''))) return { success: false, error: 'Bad date' };
+  const id = Number(itemId);
+  if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'Bad item' };
+  if (!Array.isArray(lines) || !lines.length) {
+    return { success: false, error: 'Pick at least one peg or bottle' };
+  }
+
+  const report = one(db, 'SELECT status FROM daily_register_reports WHERE business_date = ?', [date]);
+  if (report && report.status === 'closed') {
+    return { success: false, error: 'Day is closed — reopen it first (owner only)' };
+  }
+
+  const opts = getItemSaleOptions(db, id);
+  if (!opts.success) return { success: false, error: opts.error || 'No menu sizes' };
+  if (!opts.options.length) {
+    return { success: false, error: 'No menu peg/bottle linked to this brand — add sizes in Menu first' };
+  }
+  const byMenu = new Map(opts.options.map((o) => [o.menu_item_id, o]));
+
+  const billItems = [];
+  for (const line of lines) {
+    const mid = Number(line.menu_item_id);
+    const qty = Number(line.quantity);
+    if (!Number.isFinite(mid) || !byMenu.has(mid)) {
+      return { success: false, error: 'Unknown menu size for this brand' };
+    }
+    if (!Number.isFinite(qty) || qty <= 0 || qty > 999) {
+      return { success: false, error: 'Quantity must be between 1 and 999' };
+    }
+    const o = byMenu.get(mid);
+    billItems.push({
+      menu_item_id: o.menu_item_id,
+      name: o.name,
+      quantity: qty,
+      unit_price: o.price,
+      inventory_item_id: o.inventory_item_id,
+      peg_size_ml: o.peg_size_ml,
+      bottle_size_ml: o.bottle_size_ml,
+      is_liquor: true,
+    });
+  }
+
+  const method = ['cash', 'upi', 'card', 'khata'].includes(String(paymentMethod || '').toLowerCase())
+    ? String(paymentMethod).toLowerCase()
+    : 'cash';
+
+  // Fresh takeaway order — never reuse an open POS quick-order cart.
+  const hasOrderType = hasColumn(db, 'orders', 'order_type');
+  const hasNotes = hasColumn(db, 'orders', 'notes');
+  const note = `Missed sale · Daily Register · ${opts.item.name} · ${date}`;
+  let orderId;
+  try {
+    if (hasOrderType && hasNotes) {
+      db.run(
+        `INSERT INTO orders (table_id, user_id, status, order_type, notes, created_at, updated_at)
+         VALUES (NULL, ?, 'open', 'takeaway', ?, datetime('now','localtime'), datetime('now','localtime'))`,
+        [userId || null, note],
+      );
+    } else if (hasOrderType) {
+      db.run(
+        `INSERT INTO orders (table_id, user_id, status, order_type, created_at, updated_at)
+         VALUES (NULL, ?, 'open', 'takeaway', datetime('now','localtime'), datetime('now','localtime'))`,
+        [userId || null],
+      );
+    } else {
+      db.run(
+        `INSERT INTO orders (table_id, user_id, status, created_at, updated_at)
+         VALUES (NULL, ?, 'open', datetime('now','localtime'), datetime('now','localtime'))`,
+        [userId || null],
+      );
+    }
+    orderId = db.exec('SELECT last_insert_rowid() AS id')[0].values[0][0];
+  } catch (e) {
+    return { success: false, error: e.message || 'Could not open order' };
+  }
+
+  const { BillingTransactionService } = require('../commercial/BillingTransactionService');
+  const billing = new BillingTransactionService(db);
+  let result;
+  try {
+    result = billing.generateBill({
+      orderId,
+      tableId: null,
+      userId: userId || null,
+      items: billItems,
+      paymentMethod: method,
+      createdBy: userId || null,
+      idempotencyKey: `missed-sale-${date}-${id}-${orderId}-${Date.now()}`,
+    });
+    billing.completePayment({
+      billId: result.billId,
+      paymentMethod: method,
+      collectedBy: userId || null,
+      amount: result.grandTotal,
+      idempotencyKey: `missed-pay-${result.billId}`,
+    });
+    stampMissedSaleToDate(db, result.billId, result.orderId || orderId, date);
+  } catch (e) {
+    try {
+      db.run(`UPDATE orders SET status='cancelled', updated_at=datetime('now','localtime') WHERE id=? AND status='open'`, [orderId]);
+    } catch (_) { /* best-effort */ }
+    return { success: false, error: e.message || 'Bill failed' };
+  }
+
+  return {
+    success: true,
+    billId: result.billId,
+    billNumber: result.billNumber,
+    orderId: result.orderId || orderId,
+    grandTotal: result.grandTotal,
+    item: opts.item.name,
+  };
+}
+
 module.exports = {
   EPS, VALID_DATE, CATEGORY_ORDER, categoryKeyOf, categoryRank, categoryLabel,
   fnv1a, wholeBottles, parseCountInput, formatCountSplit,
@@ -1048,4 +1300,5 @@ module.exports = {
   getReport, buildDayReport, systemClosingFor,
   savePhysical, countAllAsSystem, applyCorrection, setDayStatus, getHistory, getDates,
   buildRegisterPdfHtml, buildRegisterXlsxAoa, buildRegisterCsv,
+  getItemSaleOptions, getItemDayBills, createMissedSale, stampMissedSaleToDate,
 };

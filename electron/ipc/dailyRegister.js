@@ -103,6 +103,41 @@ function registerDailyRegisterHandlers() {
     } catch (e) { console.error('dailyRegister:applyCorrection error:', e.message); return bad(e.message); }
   });
 
+  // Missed sale — brand → peg/bottle bill from the register (stock + revenue).
+  ipcMain.handle('dailyRegister:getItemSaleOptions', (_, itemId) => {
+    try {
+      return svc.getItemSaleOptions(getDb(), itemId);
+    } catch (e) {
+      console.error('dailyRegister:getItemSaleOptions error:', e.message);
+      return { success: false, error: e.message, options: [] };
+    }
+  });
+
+  ipcMain.handle('dailyRegister:getItemDayBills', (_, payload) => {
+    try {
+      const p = payload || {};
+      if (!okDate(p.date)) return { success: false, error: 'Bad date', bills: [] };
+      return svc.getItemDayBills(getDb(), p.date, p.itemId);
+    } catch (e) {
+      console.error('dailyRegister:getItemDayBills error:', e.message);
+      return { success: false, error: e.message, bills: [] };
+    }
+  });
+
+  ipcMain.handle('dailyRegister:createMissedSale', (_, payload) => {
+    const db = getDb();
+    try {
+      const p = payload || {};
+      if (!okDate(p.date)) return bad('Bad date');
+      const res = svc.createMissedSale(db, p);
+      if (res.success) afterWrite(true); // stock + money commit
+      return res;
+    } catch (e) {
+      console.error('dailyRegister:createMissedSale error:', e.message);
+      return bad(e.message);
+    }
+  });
+
   const dayAction = (action) => (_, payload) => {
     const db = getDb();
     try {

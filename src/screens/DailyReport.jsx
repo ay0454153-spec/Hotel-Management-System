@@ -307,6 +307,160 @@ function CatalogueSetup({ onClose, onSaved }) {
   )
 }
 
+// Missed-sale modal — same-screen brand → peg/bottle bill so Sold + revenue
+// catch up when a rush order never hit the POS. Prefer this over FIX when
+// the shortfall is unpaid pours (FIX only adjusts stock, no bill).
+function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
+  const toast = useToast()
+  const [options, setOptions] = useState(null)
+  const [bills, setBills] = useState([])
+  const [qty, setQty] = useState({})
+  const [pay, setPay] = useState('cash')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    ;(async () => {
+      try {
+        const [optRes, billRes] = await Promise.all([
+          window.api.dailyRegister.getItemSaleOptions(row.item_id),
+          window.api.dailyRegister.getItemDayBills({ date, itemId: row.item_id }),
+        ])
+        if (!alive) return
+        if (!optRes?.success) setErr(optRes?.error || 'Could not load menu sizes')
+        setOptions(optRes?.options || [])
+        setBills(billRes?.bills || [])
+        const init = {}
+        for (const o of (optRes?.options || [])) init[o.menu_item_id] = ''
+        setQty(init)
+      } catch (e) {
+        if (alive) setErr(e.message || 'Load failed')
+      }
+    })()
+    return () => { alive = false }
+  }, [row.item_id, date])
+
+  const lines = (options || [])
+    .map((o) => ({ menu_item_id: o.menu_item_id, quantity: parseFloat(qty[o.menu_item_id]), meta: o }))
+    .filter((l) => Number.isFinite(l.quantity) && l.quantity > 0)
+
+  const preview = lines.reduce((s, l) => s + l.quantity * (l.meta.price || 0), 0)
+
+  const submit = async () => {
+    if (locked) return
+    if (!lines.length) { setErr('Enter quantity for at least one size'); return }
+    setBusy(true); setErr('')
+    try {
+      const res = await window.api.dailyRegister.createMissedSale({
+        date,
+        itemId: row.item_id,
+        lines: lines.map(({ menu_item_id, quantity }) => ({ menu_item_id, quantity })),
+        userId,
+        paymentMethod: pay,
+      })
+      if (!res?.success) { setErr(res?.error || 'Bill failed'); setBusy(false); return }
+      toast.success(`Bill ${res.billNumber} · ${money(res.grandTotal)}`)
+      onSaved?.(res)
+    } catch (e) {
+      setErr(e.message || 'Bill failed')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      isOpen
+      onClose={onClose}
+      title={`Bill — ${row.name}`}
+      size="lg"
+      footer={(
+        <div className="flex items-center justify-between gap-3 w-full">
+          <div className="text-xs text-gray-500">
+            {lines.length ? <>Est. {money(preview)} · tax added on bill</> : 'Pick peg or bottle qty'}
+          </div>
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+            <Button onClick={submit} disabled={busy || locked || !lines.length} loading={busy}>
+              Create bill
+            </Button>
+          </div>
+        </div>
+      )}
+    >
+      <div className="space-y-4">
+        <p className="text-sm text-gray-600">
+          Sale missed in the rush? Create a paid bill here — stock Sold and revenue update.
+          Use FIX only when stock is wrong for non-sale reasons (breakage, theft, count error).
+        </p>
+        {err ? <div className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{err}</div> : null}
+        {options == null ? (
+          <div className="py-6 text-center text-sm text-gray-400">Loading sizes…</div>
+        ) : options.length === 0 ? (
+          <div className="py-4 text-sm text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3">
+            No menu peg/bottle linked to this brand. Add sizes under Menu first.
+          </div>
+        ) : (
+          <div className="border border-gray-100 rounded-xl divide-y divide-gray-50 overflow-hidden">
+            {options.map((o) => (
+              <div key={o.menu_item_id} className="flex items-center gap-3 px-3 py-2.5">
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-semibold text-gray-800">{o.unit_label}</div>
+                  <div className="text-[11px] text-gray-400 truncate">{o.name}</div>
+                </div>
+                <div className="text-sm font-mono font-semibold text-gray-700 w-16 text-right">{money(o.price)}</div>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  inputMode="numeric"
+                  disabled={locked || busy}
+                  value={qty[o.menu_item_id] ?? ''}
+                  onChange={(e) => setQty((q) => ({ ...q, [o.menu_item_id]: e.target.value }))}
+                  placeholder="0"
+                  className="w-16 px-2 py-1.5 text-sm font-mono text-right border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400"
+                />
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-extrabold tracking-wider text-gray-400 uppercase">Pay</span>
+          {['cash', 'upi', 'card'].map((m) => (
+            <button
+              key={m}
+              type="button"
+              disabled={locked || busy}
+              onClick={() => setPay(m)}
+              className={`px-2.5 py-1 text-xs font-bold rounded-lg border ${
+                pay === m ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-600 border-gray-200'
+              }`}
+            >{m.toUpperCase()}</button>
+          ))}
+        </div>
+        <div>
+          <div className="text-[11px] font-extrabold tracking-wider text-gray-400 uppercase mb-1.5">
+            Today&apos;s bills for this brand
+          </div>
+          {!bills.length ? (
+            <div className="text-xs text-gray-400 py-2">No bills attributed yet on {fmtDate(date)}.</div>
+          ) : (
+            <div className="max-h-36 overflow-y-auto border border-gray-100 rounded-xl divide-y divide-gray-50">
+              {bills.map((b) => (
+                <div key={b.id} className={`flex items-center gap-2 px-3 py-1.5 text-xs ${b.is_voided ? 'opacity-50 line-through' : ''}`}>
+                  <span className="font-mono font-semibold text-gray-700">{b.bill_number}</span>
+                  <span className="text-gray-400">{b.sizes}</span>
+                  <span className="ml-auto font-mono text-gray-800">{money(b.amount || b.grand_total)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
 // KPI tile — the five numbers the day book answers at a glance.
 function Kpi({ label, value, sub, accent, money: isMoney }) {
   return (
@@ -346,6 +500,7 @@ export function DailyReport() {
   const [setupOpen, setSetupOpen] = useState(false)
   const [reasonModal, setReasonModal] = useState(null) // {row, physical}
   const [confirm, setConfirm] = useState(null)        // 'close' | 'reopen' | {fix: row}
+  const [missedBill, setMissedBill] = useState(null)  // row → MissedBillModal
   const cellRefs = useRef({})
   const reloadTimer = useRef(null)
 
@@ -527,27 +682,45 @@ export function DailyReport() {
   const varCellEl = (r) => {
     const ver = r.verification
     const hasVar = ver && nz(ver.variance)
+    // BILL always available when unlocked — catch missed pours even before count.
+    const billBtn = !locked ? (
+      <button
+        type="button"
+        onClick={() => setMissedBill(r)}
+        title="Create missed sale bill (peg / bottle)"
+        className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-600 text-white hover:bg-amber-700"
+      >BILL</button>
+    ) : null
     return (
-      <td className="text-center py-1.5 w-24">
-        {!ver ? <span className="text-gray-200">—</span>
-          : hasVar ? (
-            <div className="flex items-center justify-center gap-1.5">
-              <span className="font-mono text-xs font-bold text-red-600">
-                {ver.variance > 0 ? '+' : ''}{num(ver.variance)}
-              </span>
-              {ver.status === 'corrected'
-                ? <span className="text-[10px] font-bold text-emerald-600">FIXED</span>
-                : !locked && (
-                  <button
-                    onClick={() => setConfirm({ fix: r })}
-                    disabled={busy === `fix-${r.item_id}`}
-                    className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-red-600 text-white hover:bg-red-700"
-                  >FIX</button>
-                )}
-            </div>
-          ) : (
+      <td className="text-center py-1.5 w-28">
+        {!ver ? (
+          <div className="flex items-center justify-center gap-1.5">
+            <span className="text-gray-200">—</span>
+            {billBtn}
+          </div>
+        ) : hasVar ? (
+          <div className="flex items-center justify-center gap-1.5 flex-wrap">
+            <span className="font-mono text-xs font-bold text-red-600">
+              {ver.variance > 0 ? '+' : ''}{num(ver.variance)}
+            </span>
+            {ver.status === 'corrected'
+              ? <span className="text-[10px] font-bold text-emerald-600">FIXED</span>
+              : !locked && (
+                <button
+                  type="button"
+                  onClick={() => setConfirm({ fix: r })}
+                  disabled={busy === `fix-${r.item_id}`}
+                  className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-red-600 text-white hover:bg-red-700"
+                >FIX</button>
+              )}
+            {billBtn}
+          </div>
+        ) : (
+          <div className="flex items-center justify-center gap-1.5">
             <span className="text-[10px] font-bold text-emerald-600">✓</span>
-          )}
+            {billBtn}
+          </div>
+        )}
         {ver?.reason ? <div className="text-[10px] text-gray-400 leading-tight">{ver.reason}</div> : null}
       </td>
     )
@@ -898,6 +1071,16 @@ export function DailyReport() {
 
       {/* Modals */}
       {setupOpen && <CatalogueSetup onClose={() => setSetupOpen(false)} onSaved={() => { setSetupOpen(false); load() }} />}
+      {missedBill && (
+        <MissedBillModal
+          row={missedBill}
+          date={date}
+          userId={user?.id}
+          locked={locked}
+          onClose={() => setMissedBill(null)}
+          onSaved={() => { setMissedBill(null); load() }}
+        />
+      )}
       {reasonModal && (
         <ReasonModal
           item={reasonModal.row}

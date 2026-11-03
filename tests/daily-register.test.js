@@ -406,3 +406,41 @@ describe('history, dates, print', () => {
     expect(svc.setDayStatus(db, { date: 'x', action: 'verifyDay' }).success).toBe(false);
   });
 });
+
+describe('missed sale from register', () => {
+  it('lists peg and bottle menu options for a brand', () => {
+    const { db, id } = configuredDb();
+    db.run(`INSERT INTO categories (name) VALUES ('Whisky')`);
+    const catId = lastId(db);
+    db.run(`INSERT INTO menu_items (name, price, category_id, inventory_item_id, peg_size_ml)
+            VALUES (?,?,?,?,?)`, ['60 ML', 150, catId, id, 60]);
+    db.run(`INSERT INTO menu_items (name, price, category_id, inventory_item_id, peg_size_ml)
+            VALUES (?,?,?,?,?)`, ['BOTTLE', 1200, catId, id, null]);
+    const res = svc.getItemSaleOptions(db, id);
+    expect(res.success).toBe(true);
+    expect(res.options.map((o) => o.peg_size_ml)).toEqual([60, null]);
+    expect(res.options[0].unit_label).toContain('60');
+    expect(res.options[1].unit_label).toMatch(/Bottle/i);
+  });
+
+  it('lists day bills attributed via stock movements', () => {
+    const { db, id } = configuredDb();
+    const bi = billLine(db, { itemId: id, qty: 2, unitPrice: 150, peg: 60 });
+    mov(db, id, { qty: 0.16, billItemId: bi, at: `${D2} 18:00:00` });
+    const res = svc.getItemDayBills(db, D2, id);
+    expect(res.success).toBe(true);
+    expect(res.bills.length).toBe(1);
+    expect(res.bills[0].bill_number).toMatch(/^B-T/);
+  });
+
+  it('createMissedSale blocked when day is closed', () => {
+    const { db, id } = configuredDb();
+    db.run(`INSERT INTO daily_register_reports (business_date, status, dataset_hash)
+            VALUES (?, 'closed', 'x')`, [D2]);
+    const res = svc.createMissedSale(db, {
+      date: D2, itemId: id, lines: [{ menu_item_id: 1, quantity: 1 }], userId: 1,
+    });
+    expect(res.success).toBe(false);
+    expect(res.error).toMatch(/closed/i);
+  });
+});
