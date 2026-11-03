@@ -146,9 +146,30 @@ export function TableGrid({
               borderRadius: '4px',
               marginTop: '3px',
               marginLeft: '4px',
-              letterSpacing: '0.05em',
             }}>
-              BILL REQ
+              BILL
+            </span>
+          )}
+          {table.waiter_name && (
+            <span
+              title={table.waiter_name}
+              style={{
+              display: 'inline-block',
+              background: localStatus === 'available' ? '#dbeafe' : 'rgba(59, 130, 246, 0.3)',
+              color: localStatus === 'available' ? '#1e40af' : '#bfdbfe',
+              fontSize: '9px',
+              fontWeight: '700',
+              padding: '2px 6px',
+              borderRadius: '4px',
+              marginTop: '3px',
+              marginLeft: '4px',
+              maxWidth: '72px',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              verticalAlign: 'middle',
+            }}>
+              {table.waiter_name.slice(0, 10)}
             </span>
           )}
           {Number(table.active_order_count) > 1 && (

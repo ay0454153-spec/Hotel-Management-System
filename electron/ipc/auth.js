@@ -110,6 +110,15 @@ function registerAuthHandlers() {
     if (!valid) return { success: false, error: 'Invalid email or password' };
 
     const sessionUser = { id: user.id, name: user.name, email: user.email, role: user.role };
+    try {
+      const { hasColumn } = require('../utils/ledger');
+      if (hasColumn(db, 'staff', 'user_id')) {
+        const st = db.prepare('SELECT id FROM staff WHERE user_id=? AND is_active=1 LIMIT 1');
+        st.bind([user.id]);
+        if (st.step()) sessionUser.staff_id = st.getAsObject().id;
+        st.free();
+      }
+    } catch (_) { /* staff link optional */ }
     setActor(sessionUser);
     return { success: true, user: sessionUser };
   });
@@ -146,6 +155,15 @@ function registerAuthHandlers() {
     pinThrottleReset(scope);
 
     const sessionUser = { id: user.id, name: user.name, email: user.email, role: user.role };
+    try {
+      const { hasColumn } = require('../utils/ledger');
+      if (hasColumn(db, 'staff', 'user_id')) {
+        const st = db.prepare('SELECT id FROM staff WHERE user_id=? AND is_active=1 LIMIT 1');
+        st.bind([user.id]);
+        if (st.step()) sessionUser.staff_id = st.getAsObject().id;
+        st.free();
+      }
+    } catch (_) { /* staff link optional */ }
     setActor(sessionUser);
     return { success: true, user: sessionUser };
   });

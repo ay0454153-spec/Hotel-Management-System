@@ -53,7 +53,7 @@ const emptyForm = () => ({
 
 const GROUPS = ['staff', 'kitchen', 'premises', 'admin', 'finance']
 const STAFF_ROLES = ['Cook', 'Waiter', 'Cleaner', 'Helper', 'Driver', 'Manager']
-const emptyStaffForm = () => ({ id: null, name: '', role_label: '', phone: '', joined_on: '', pay_type: 'monthly', monthly_salary: '', daily_rate: '', is_active: 1 })
+const emptyStaffForm = () => ({ id: null, name: '', role_label: '', phone: '', joined_on: '', pay_type: 'monthly', monthly_salary: '', daily_rate: '', is_active: 1, user_id: '' })
 const emptyTplForm = () => ({ name: '', category_id: '', staff_id: '', payee: '', amount: '', recur: 'monthly', day_of_month: '1' })
 
 export function Expenses() {
@@ -69,6 +69,7 @@ export function Expenses() {
   const [suppliers, setSuppliers] = useState([])
   const [summary, setSummary] = useState(null)
   const [staffList, setStaffList] = useState([])
+  const [loginUsers, setLoginUsers] = useState([])
   const [templates, setTemplates] = useState([])
   const [drawerNow, setDrawerNow] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -112,6 +113,13 @@ export function Expenses() {
       ])
       setExpenses(e); setCategories(c); setSuppliers(s); setSummary(sum)
       setStaffList(st || []); setTemplates(tp || [])
+      // users:getAll is owner/manager only — don't fail Expenses for cashiers
+      try {
+        const users = await window.api.users?.getAll?.()
+        setLoginUsers((users || []).filter(u => u.is_active !== 0))
+      } catch (_) {
+        setLoginUsers([])
+      }
       // Live drawer figure — same inputs as EOD (float + cash sales − cash out).
       try {
         const sh = await window.api.shifts.getCurrent()
@@ -291,6 +299,7 @@ export function Expenses() {
       monthly_salary: staffForm.pay_type === 'daily' ? 0 : (parseFloat(staffForm.monthly_salary) || 0),
       daily_rate: staffForm.pay_type === 'daily' ? (parseFloat(staffForm.daily_rate) || 0) : 0,
       is_active: staffForm.is_active ? 1 : 0,
+      user_id: staffForm.user_id ? Number(staffForm.user_id) : null,
     }
     const r = staffForm.id
       ? await window.api.staff.update(staffForm.id, payload)
@@ -512,7 +521,7 @@ export function Expenses() {
                         </span>
                       )}
                       {!isCashier && (
-                        <span onClick={(ev) => { ev.stopPropagation(); setStaffForm({ id: s.id, name: s.name, role_label: s.role_label || '', phone: s.phone || '', joined_on: s.joined_on || '', pay_type: s.pay_type || 'monthly', monthly_salary: String(s.monthly_salary || ''), daily_rate: String(s.daily_rate || ''), is_active: s.is_active }) }}
+                        <span onClick={(ev) => { ev.stopPropagation(); setStaffForm({ id: s.id, name: s.name, role_label: s.role_label || '', phone: s.phone || '', joined_on: s.joined_on || '', pay_type: s.pay_type || 'monthly', monthly_salary: String(s.monthly_salary || ''), daily_rate: String(s.daily_rate || ''), is_active: s.is_active, user_id: s.user_id ? String(s.user_id) : '' }) }}
                           className="p-1 rounded text-gray-300 hover:text-sky-600 hover:bg-sky-50 cursor-pointer" title="Edit staff">
                           <Pencil className="w-3 h-3" />
                         </span>
@@ -1033,6 +1042,18 @@ export function Expenses() {
                   placeholder="₹ per day worked" />
               </div>
             )}
+            <Select
+              label="Link to login user (optional)"
+              value={staffForm.user_id || ''}
+              onChange={e => setStaffForm(f => ({ ...f, user_id: e.target.value }))}
+            >
+              <option value="">No linked user</option>
+              {loginUsers
+                .filter(u => u.role === 'waiter' || String(u.id) === String(staffForm.user_id))
+                .map(u => (
+                  <option key={u.id} value={u.id}>{u.name} ({u.role})</option>
+                ))}
+            </Select>
             {staffForm.id && (
               <label className="flex items-center gap-2 text-xs font-semibold text-gray-600 cursor-pointer">
                 <input type="checkbox" checked={!!staffForm.is_active} onChange={e => setStaffForm(f => ({ ...f, is_active: e.target.checked ? 1 : 0 }))} />

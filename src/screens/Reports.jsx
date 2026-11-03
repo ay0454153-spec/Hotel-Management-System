@@ -4,7 +4,7 @@ import {
   BarChart2, Grid3X3, UtensilsCrossed, Receipt, IndianRupee, Clock,
   Wine, Box, History, ShoppingCart, Users, BookOpen, ChefHat, FileText,
   ChevronRight, CalendarDays, Percent, Wallet, ArrowUpRight,
-  AlertTriangle, Landmark
+  AlertTriangle, Landmark, CheckCircle
 } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { useT } from '../hooks/useT'
@@ -16,7 +16,7 @@ import {
   InventoryValuePanel, SupplierPurchasePanel, DiscountPanel, DirectPurchasesPanel,
   ExpensesPanel, TransfersPanel, PurchaseRegisterPanel, RateChangesPanel,
   AreaSalesPanel, KhataOutstandingPanel, KhataCollectionsPanel, CustomerHistoryPanel,
-  StockSnapshotPanel, StockMovementPanel, VatPanel, TpSalesPanel,
+  StockSnapshotPanel, StockMovementPanel, VatPanel, TpSalesPanel, WaiterPerformancePanel, TaskCompletionPanel,
 } from '../components/reports/panels'
 import { CategorySalesPanel } from '../components/reports/CategorySalesPanel'
 import { EodPanel } from '../components/reports/EodPanel'
@@ -49,6 +49,8 @@ const PANELS = {
   khataout: KhataOutstandingPanel,
   khatacol: KhataCollectionsPanel,
   custhist: CustomerHistoryPanel,
+  waiterperf: WaiterPerformancePanel,
+  taskcompletion: TaskCompletionPanel,
   expenses: (p) => <ExpensesPanel {...p} initialTab="register" />,
   expdaily: (p) => <ExpensesPanel {...p} initialTab="daily" />,
   expmonthly: (p) => <ExpensesPanel {...p} initialTab="monthly" />,
@@ -101,6 +103,8 @@ const GROUPS = [
     { to: '/bar', icon: Wine, label: 'Live Bar', desc: 'Opens the live bar queue screen' },
     { to: '/history', icon: History, label: 'Kitchen & Bar History', desc: 'Opens the order history screen' },
     { key: 'shift', icon: Clock, label: 'Shift History', desc: 'Past shifts, sales & cash variance' },
+    { key: 'waiterperf', icon: Users, label: 'Waiter Performance', desc: 'Sales and order metrics by waiter' },
+    { key: 'taskcompletion', icon: CheckCircle, label: 'Task Completion', desc: 'Waiter task completion rates' },
   ]},
   { title: 'Financial', items: [
     { key: 'eod', icon: IndianRupee, label: 'Daily Collection', desc: 'End-of-day totals & payments' },

@@ -287,7 +287,7 @@ function startSse() {
     es = new EventSource(state.host + '/api/events' + (state.token ? '?token=' + encodeURIComponent(state.token) : ''));
     es.onopen = () => { state.sseOk = true; setOnlineFlag(true); drainOutbox(); };
     es.onerror = () => { state.sseOk = false; setOnlineFlag(false); };
-    for (const ev of ['tables-changed', 'service-changed', 'menu-changed', 'ledger-changed']) {
+    for (const ev of ['tables-changed', 'service-changed', 'menu-changed', 'ledger-changed', 'waiter-tasks-changed']) {
       es.addEventListener(ev, (e) => onRemoteChange(ev, e));
     }
     // Targeted ping: only the owning waiter's phone buzzes for their table.
@@ -325,6 +325,23 @@ function onRemoteChange(ev, e) {
   // Expense writes don't touch a waiter screen — skip the refetch entirely.
   if (scope === 'expenses') return;
   if (ev === 'service-changed' && (!scope || scope === 'tickets')) checkReadyTickets();
+  if (ev === 'waiter-tasks-changed') {
+    refreshMyTasks().then(() => {
+      const open = (state.myTasks || []).filter(t => t.status === 'pending' || t.status === 'in_progress').length;
+      if (open) {
+        toast(open + ' open task' + (open > 1 ? 's' : ''), 'ok');
+        if (navigator.vibrate) { try { navigator.vibrate([80, 40, 80]); } catch (_) {} }
+      }
+      const route = (location.hash || '').split('?')[0];
+      if (route === '#tasks') renderMyTasks();
+      else if (document.querySelector('.tabbar')) {
+        // Repaint chrome so the Tasks badge updates without leaving the screen.
+        const tab = document.querySelector('.tabbar');
+        if (tab) tab.outerHTML = tabBar(route === '#activity' ? 'activity' : route === '#bills' ? 'bills' : route === '#profile' ? 'profile' : route === '#tasks' ? 'tasks' : 'tables');
+      }
+    }).catch(() => {});
+    return;
+  }
   requestRefresh();
 }
 
@@ -386,6 +403,7 @@ function route() {
   if (h === '#bills') { renderBills(); return; }
   if (h === '#activity') { renderActivity(); return; }
   if (h === '#profile') { renderProfile(); return; }
+  if (h === '#tasks') { renderMyTasks(); return; }
   if ((m = h.match(/^#review\/(\d+)$/))) { renderReview(Number(m[1]), null); return; }
   if ((m = h.match(/^#review\/(\d+)\/o(\d+)$/))) { renderReview(Number(m[1]), Number(m[2])); return; }
   if ((m = h.match(/^#orders\/(\d+)$/))) { renderOrderPicker(Number(m[1])); return; }
@@ -486,13 +504,16 @@ function actionbar(innerHtml) { return `<div class="actionbar">${innerHtml}</div
 function tabBar(active) {
   const tabs = [
     ['tables', 'Tables', 'grid', '#tables'],
+    ['tasks', 'Tasks', 'bell', '#tasks'],
     ['activity', 'Activity', 'list', '#activity'],
     ...(canPay() ? [['bills', 'Bills', 'bill', '#bills']] : []),
     ['profile', 'Profile', 'user', '#profile'],
   ];
   const unsent = Object.values(state.drafts).filter(d => draftLinesOf(d).length).length;
+  const openTasks = (state.myTasks || []).filter(t => t.status === 'pending' || t.status === 'in_progress').length;
   return `<nav class="tabbar">` + tabs.map(([id, label, icon, hash]) => {
-    const badge = id === 'tables' && unsent ? unsent : null;
+    const badge = id === 'tables' && unsent ? unsent
+      : (id === 'tasks' && openTasks ? openTasks : null);
     return `<button type="button" class="tab${active === id ? ' is-on' : ''}" onclick="nav('${hash}')">
       <span class="tab-ico">${ic(icon)}${badge ? `<i class="tab-badge">${badge}</i>` : ''}</span><span>${label}</span></button>`;
   }).join('') + `</nav>`;
@@ -702,6 +723,7 @@ function renderPinLogin(id, name, role) {
         state.token = r.token; state.user = r.user;
         lsSet(LS.token, r.token); lsSet(LS.user, r.user);
         loadDraftsFor();
+        refreshMyTasks().catch(() => {});
         pin = ''; startSse(); nav('#tables');
       } else {
         document.getElementById('pin-err').textContent = (r && r.error) || 'Incorrect PIN';
@@ -735,6 +757,7 @@ window.doPwLogin = async function () {
       state.token = r.token; state.user = r.user;
       lsSet(LS.token, r.token); lsSet(LS.user, r.user);
       loadDraftsFor();
+      refreshMyTasks().catch(() => {});
       startSse(); nav('#tables');
     } else err.textContent = (r && r.error) || 'Login failed';
   } catch (e) { err.textContent = e.message || 'Host unreachable'; }
@@ -1560,7 +1583,7 @@ async function sendDraftInner(tableId, orderId, allowNew) {
     const key = idemKey('oc', 't' + tableId);
     // allowNew = explicit '+ New order' on an occupied table — the only path
     // that may bypass the host's single-active-order guard.
-    ops.push({ channel: 'orders:create', args: [{ table_id: tableId || null, order_type: tableId ? 'dine_in' : (state.quickType || 'takeaway'), allow_additional: !!allowNew, items: batch.lines.map(d => ({ menu_item_id: d.menu_item_id, name: d.name, quantity: d.quantity, unit_price: d.unit_price, notes: d.notes || '' })), idempotency_key: key }], label: 'Create order', batch });
+    ops.push({ channel: 'orders:create', args: [{ table_id: tableId || null, served_by: state.user?.id, order_type: tableId ? 'dine_in' : (state.quickType || 'takeaway'), allow_additional: !!allowNew, items: batch.lines.map(d => ({ menu_item_id: d.menu_item_id, name: d.name, quantity: d.quantity, unit_price: d.unit_price, notes: d.notes || '' })), idempotency_key: key }], label: 'Create order', batch });
   } else {
     const key = idemKey('ai', 'o' + orderId);
     ops.push({ channel: 'orders:addItems', args: [orderId, batch.lines.map(d => ({ menu_item_id: d.menu_item_id, name: d.name, quantity: d.quantity, unit_price: d.unit_price, notes: d.notes || '' })), key], label: 'Add items', batch });
@@ -2010,6 +2033,106 @@ async function renderActivity() {
     : emptyBox('printer', 'No tickets yet today', 'Kitchen and bar tickets you send will show up here.'),
     { tab: 'activity', refresh: true, sub: 'Today · this venue' });
 }
+
+// ---------- my tasks (waiter) ----------
+const TASK_TYPE_LABELS = {
+  serve: 'Serve Table',
+  take_order: 'Take Order',
+  clear_table: 'Clear Table',
+  deliver_food: 'Deliver Food',
+  deliver_drinks: 'Deliver Drinks',
+  other: 'Other',
+};
+
+async function refreshMyTasks() {
+  if (!state.user?.id) { state.myTasks = []; return; }
+  try {
+    const tasks = await invoke('waiterTasks:list', [state.user.id, null]);
+    state.myTasks = Array.isArray(tasks) ? tasks : [];
+    state.fetchedAt = Date.now();
+  } catch (_) {
+    state.myTasks = state.myTasks || [];
+  }
+}
+
+const TASK_STATUS_LABELS = {
+  pending: 'Pending',
+  in_progress: 'In progress',
+  completed: 'Done',
+  cancelled: 'Cancelled',
+};
+
+async function renderMyTasks() {
+  if (!state.token) { nav('#login'); return; }
+  mountApp('My Tasks', '<div class="loading">Loading…</div>', { tab: 'tasks', refresh: true, sub: 'Assigned to you' });
+  await refreshMyTasks();
+  const tasks = state.myTasks || [];
+  const open = tasks.filter(t => t.status === 'pending' || t.status === 'in_progress');
+  const done = tasks.filter(t => t.status === 'completed' || t.status === 'cancelled').slice(0, 20);
+  const card = (t) => `
+    <div class="card" style="margin-bottom:10px">
+      <div class="billrow"><b>${esc(TASK_TYPE_LABELS[t.task_type] || t.task_type)}</b><span class="pillx pillx-${t.status === 'completed' ? 'ok' : t.status === 'cancelled' ? 'bad' : t.status === 'in_progress' ? 'info' : 'warn'}"><i></i>${esc(TASK_STATUS_LABELS[t.status] || t.status)}</span></div>
+      ${t.table_number ? `<div class="muted small" style="margin-top:4px">${ic('grid')} Table ${esc(String(t.table_number))}${t.floor_name ? ' · ' + esc(t.floor_name) : ''}</div>` : ''}
+      ${t.description ? `<div class="small" style="margin-top:4px">${esc(t.description)}</div>` : ''}
+      <div class="muted small" style="margin-top:6px">${ic('clock')} ${esc(String(t.assigned_at || '').replace('T', ' ').slice(0, 16))}</div>
+      ${t.status === 'pending' ? `<div style="margin-top:10px;display:flex;gap:8px">
+        <button class="btn ghost grow" onclick="startTask(${t.id})">Start</button>
+        <button class="btn primary grow" onclick="completeTask(${t.id})">Complete</button>
+      </div>` : ''}
+      ${t.status === 'in_progress' ? `<div style="margin-top:10px">
+        <button class="btn primary block" onclick="completeTask(${t.id})">Complete</button>
+      </div>` : ''}
+    </div>`;
+  const body = open.length === 0 && done.length === 0
+    ? emptyBox('bell', 'No tasks yet', 'When a manager assigns you a task it will show here.')
+    : `${open.length ? open.map(card).join('') : emptyBox('check', 'All clear', 'No open tasks right now.')}
+       ${done.length ? `<div class="sect-h" style="margin:14px 0 8px"><h2>Recent</h2></div>${done.map(card).join('')}` : ''}`;
+  mountApp('My Tasks', body, { tab: 'tasks', refresh: true, sub: `${open.length} open` });
+}
+function queueTaskOp(channel, args, label) {
+  state.outbox.push({ channel, args, label, at: Date.now() });
+  saveOutbox();
+  toast(label + ' — will sync when online', 'ok');
+  // Optimistic local status so the card updates immediately.
+  const id = args[0];
+  const nextStatus = channel === 'waiterTasks:complete' ? 'completed'
+    : (args[1] && args[1].status) || null;
+  if (nextStatus && Array.isArray(state.myTasks)) {
+    state.myTasks = state.myTasks.map(t => t.id === id
+      ? { ...t, status: nextStatus, completed_at: nextStatus === 'completed' ? new Date().toISOString() : t.completed_at }
+      : t);
+  }
+  drainOutbox();
+}
+window.startTask = async function (taskId) {
+  if (!state.online) {
+    queueTaskOp('waiterTasks:update', [taskId, { status: 'in_progress' }], 'Start task');
+    renderMyTasks();
+    return;
+  }
+  try {
+    const r = await invoke('waiterTasks:update', [taskId, { status: 'in_progress' }]);
+    if (r && r.success === false) toast(r.error || 'Could not start', 'err');
+  } catch (e) {
+    queueTaskOp('waiterTasks:update', [taskId, { status: 'in_progress' }], 'Start task');
+  }
+  renderMyTasks();
+};
+window.completeTask = async function (taskId) {
+  if (!state.online) {
+    queueTaskOp('waiterTasks:complete', [taskId], 'Complete task');
+    renderMyTasks();
+    return;
+  }
+  try {
+    const r = await invoke('waiterTasks:complete', [taskId]);
+    if (r && r.success === false) toast(r.error || 'Could not complete', 'err');
+    else toast('Task completed', 'ok');
+  } catch (e) {
+    queueTaskOp('waiterTasks:complete', [taskId], 'Complete task');
+  }
+  renderMyTasks();
+};
 
 // ---------- profile ----------
 async function renderProfile() {

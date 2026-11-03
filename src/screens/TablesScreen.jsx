@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { Plus, RefreshCw, Grid3X3, List, History, Search, Pencil, ArrowLeftRight, Trash2, RotateCcw, AlertTriangle, LayoutGrid, Merge, GripVertical } from 'lucide-react'
+import { Plus, RefreshCw, Grid3X3, List, History, Search, Pencil, ArrowLeftRight, Trash2, RotateCcw, AlertTriangle, LayoutGrid, Merge, GripVertical, Users } from 'lucide-react'
 import { useDragReorder } from '../hooks/useDragReorder'
 import { GripHandle } from '../components/shared/GripHandle'
 import { TopBar } from '../components/TopBar'
@@ -95,6 +95,9 @@ export function TablesScreen() {
   const [deletingTable, setDeletingTable] = useState(false)
   const [delPinErr, setDelPinErr] = useState('')
   const [resettingTable, setResettingTable] = useState(false)
+  const [showWaiterModal, setShowWaiterModal] = useState(false)
+  const [waiterModalTable, setWaiterModalTable] = useState(null)
+  const [waiters, setWaiters] = useState([])
 
   // Area (floor) management — rename + reorder. Order persists in settings
   // key 'floor_order' as a JSON array of floor names.
@@ -166,14 +169,27 @@ export function TablesScreen() {
     }
   }, [])
 
+  // Load waiters for assignment
+  const loadWaiters = useCallback(async () => {
+    try {
+      const allUsers = await window.api.users.getAll()
+      // users:getAll returns is_active (0/1), not `active`
+      const waiterList = (allUsers || []).filter(u => u.role === 'waiter' && u.is_active)
+      setWaiters(waiterList)
+    } catch (e) {
+      console.error('Failed to load waiters:', e)
+      setWaiters([])
+    }
+  }, [])
+
   // Initial load
   useEffect(() => {
     const init = async () => {
-      await Promise.all([loadTables(), loadTodayStats(), loadLowCounterCount(), loadQuickOrders(), loadFloorOrder()])
+      await Promise.all([loadTables(), loadTodayStats(), loadLowCounterCount(), loadQuickOrders(), loadFloorOrder(), loadWaiters()])
       setLoading(false)
     }
     init()
-  }, [loadTables, loadTodayStats, loadLowCounterCount, loadQuickOrders])
+  }, [loadTables, loadTodayStats, loadLowCounterCount, loadQuickOrders, loadWaiters])
 
   // Real-time sync every 15 seconds — also re-mirrors the registry's
   // active-cart set so tiles reflect carts edited in PosScreen.
@@ -771,6 +787,29 @@ export function TablesScreen() {
     setContextMenu({ x: e.clientX, y: e.clientY, table })
   }
 
+  const openWaiterModal = (table) => {
+    setWaiterModalTable(table)
+    setShowWaiterModal(true)
+  }
+
+  const handleAssignWaiter = async (waiterId) => {
+    if (!waiterModalTable) return
+    try {
+      const result = await window.api.tables.setWaiter(waiterModalTable.id, waiterId)
+      if (result.success) {
+        toast.success('Waiter assigned successfully')
+        await loadTables()
+      } else {
+        toast.error(result.error || 'Failed to assign waiter')
+      }
+    } catch (e) {
+      toast.error('Failed to assign waiter')
+    } finally {
+      setShowWaiterModal(false)
+      setWaiterModalTable(null)
+    }
+  }
+
   const openAddTableModal = () => {
     setNewTableForm({
       table_number: '',
@@ -1159,6 +1198,17 @@ export function TablesScreen() {
             >
               <Pencil className="w-3.5 h-3.5 text-gray-500" /> Edit Table
             </div>
+            {(user?.role === 'owner' || user?.role === 'manager') && (
+              <div
+                onClick={() => {
+                  openWaiterModal(contextMenu.table)
+                  setContextMenu(null)
+                }}
+                className="px-4 py-2.5 text-[13px] text-blue-600 cursor-pointer flex items-center gap-2 hover:bg-blue-50 transition-colors border-t border-gray-200"
+              >
+                <Users className="w-3.5 h-3.5" /> Assign Waiter
+              </div>
+            )}
             {/* Shift works on any table that has anything — order, bill, or
                 even just an unsent cart. Truly empty tables have nothing to move. */}
             {!contextMenu.table.merged_into && (contextMenu.table.order_status || contextMenu.table.status === 'occupied' || contextMenu.table.status === 'billing' || tableHasCart(contextMenu.table.id)) && (
@@ -1428,6 +1478,51 @@ export function TablesScreen() {
         >
           {resettingTable ? 'Resetting…' : 'Refund Bill & Reset Table'}
         </Button>
+      </Modal>
+
+      {/* Waiter Assignment Modal */}
+      <Modal
+        isOpen={showWaiterModal}
+        onClose={() => setShowWaiterModal(false)}
+        title={`Assign Waiter — ${waiterModalTable?.table_number || ''}`}
+        size="sm"
+        footer={<Button variant="secondary" className="w-full" onClick={() => setShowWaiterModal(false)}>Cancel</Button>}
+      >
+        <div className="text-xs text-gray-500 mb-3 -mt-1">Select a waiter to assign to this table</div>
+        <div className="space-y-2 max-h-[300px] overflow-y-auto">
+          <button
+            onClick={() => handleAssignWaiter(null)}
+            className="w-full py-2.5 px-3 rounded-lg border border-gray-200 bg-gray-50 text-sm font-semibold text-gray-700 hover:bg-gray-100 transition-colors flex items-center gap-2"
+          >
+            <span className="w-6 h-6 rounded-full bg-gray-200 flex items-center justify-center text-xs font-bold text-gray-500">—</span>
+            Clear Waiter
+          </button>
+          {waiters.length === 0 ? (
+            <div className="text-center text-gray-400 text-[13px] py-4">
+              No active waiters available
+            </div>
+          ) : (
+            waiters.map(w => (
+              <button
+                key={w.id}
+                onClick={() => handleAssignWaiter(w.id)}
+                className={`w-full py-2.5 px-3 rounded-lg border transition-colors flex items-center gap-2 ${
+                  waiterModalTable?.current_waiter_id === w.id
+                    ? 'border-blue-500 bg-blue-50 text-blue-900'
+                    : 'border-gray-200 bg-white text-gray-700 hover:bg-blue-50 hover:border-blue-300'
+                }`}
+              >
+                <span className="w-6 h-6 rounded-full bg-blue-100 flex items-center justify-center text-xs font-bold text-blue-700">
+                  {w.name.charAt(0).toUpperCase()}
+                </span>
+                <span className="font-semibold">{w.name}</span>
+                {waiterModalTable?.current_waiter_id === w.id && (
+                  <span className="ml-auto text-xs font-bold text-blue-600">Assigned</span>
+                )}
+              </button>
+            ))
+          )}
+        </div>
       </Modal>
 
       {/* Manage Areas — left: areas (drag to reorder, rename inline, remove),

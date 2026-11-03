@@ -91,6 +91,7 @@ const { registerInventoryHandlers } = require('./ipc/inventory');
 const { registerPurchasesHandlers } = require('./ipc/purchases');
 const { registerExpensesHandlers } = require('./ipc/expenses');
 const { registerReportsHandlers } = require('./ipc/reports');
+const { registerWaiterTasksHandlers } = require('./ipc/waiterTasks');
 const { registerUsersHandlers } = require('./ipc/users');
 const { registerSettingsHandlers } = require('./ipc/settings');
 const { registerBackupHandlers } = require('./ipc/backup');
@@ -295,6 +296,7 @@ function registerAllHandlers() {
   registerExpensesHandlers();
   registerPurchasesHandlers();
   registerReportsHandlers();
+  registerWaiterTasksHandlers();
   registerUsersHandlers();
   registerSettingsHandlers();
   registerBackupHandlers();

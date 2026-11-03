@@ -473,10 +473,15 @@ function registerExpensesHandlers() {
     try {
       db.run('BEGIN IMMEDIATE');
       const payType = data.pay_type === 'daily' ? 'daily' : 'monthly';
-      const st = db.prepare(`INSERT INTO staff (name, role_label, phone, joined_on, monthly_salary, pay_type, daily_rate)
-        VALUES (?, ?, ?, ?, ?, ?, ?)`);
+      const userId = data.user_id ? Number(data.user_id) : null;
+      if (userId) {
+        const taken = oneRow(db, 'SELECT id, name FROM staff WHERE user_id = ? AND is_active = 1', [userId]);
+        if (taken) return { success: false, error: `Login user already linked to ${taken.name}` };
+      }
+      const st = db.prepare(`INSERT INTO staff (name, role_label, phone, joined_on, monthly_salary, pay_type, daily_rate, user_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
       st.run([name, String(data.role_label || '').trim(), String(data.phone || '').trim(),
-        String(data.joined_on || ''), round2(data.monthly_salary), payType, round2(data.daily_rate)]);
+        String(data.joined_on || ''), round2(data.monthly_salary), payType, round2(data.daily_rate), userId]);
       st.free();
       const id = oneRow(db, 'SELECT last_insert_rowid() AS id').id;
       const salary = round2(data.monthly_salary);
@@ -502,11 +507,21 @@ function registerExpensesHandlers() {
     try {
       db.run('BEGIN IMMEDIATE');
       const payType = pick('pay_type') === 'daily' ? 'daily' : 'monthly';
+      const userId = data.user_id !== undefined
+        ? (data.user_id ? Number(data.user_id) : null)
+        : (row.user_id || null);
+      if (userId) {
+        const taken = oneRow(db, 'SELECT id, name FROM staff WHERE user_id = ? AND is_active = 1 AND id != ?', [userId, id]);
+        if (taken) {
+          try { db.run('ROLLBACK'); } catch (_) {}
+          return { success: false, error: `Login user already linked to ${taken.name}` };
+        }
+      }
       db.run(`UPDATE staff SET name = ?, role_label = ?, phone = ?, joined_on = ?,
-        monthly_salary = ?, pay_type = ?, daily_rate = ?, is_active = ?, updated_at = datetime('now','localtime') WHERE id = ?`,
+        monthly_salary = ?, pay_type = ?, daily_rate = ?, is_active = ?, user_id = ?, updated_at = datetime('now','localtime') WHERE id = ?`,
         [String(pick('name')).trim(), String(pick('role_label') || '').trim(), String(pick('phone') || '').trim(),
          String(pick('joined_on') || ''), round2(pick('monthly_salary')), payType, round2(pick('daily_rate')),
-         pick('is_active') ? 1 : 0, id]);
+         pick('is_active') ? 1 : 0, userId, id]);
       // Keep the auto salary template in sync — rename + re-amount, or
       // create it late if a salary was added after the staff record.
       const salary = round2(pick('monthly_salary'));

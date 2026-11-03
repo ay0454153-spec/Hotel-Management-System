@@ -110,6 +110,13 @@ const OPS = {
   'tables:unmerge':        { lan: true,  roles: OM },
   'tables:renameFloor':    { lan: true,  roles: OM },
   'tables:forceReset':     { lan: true,  roles: OM }, // PIN verified inside handler
+  'tables:setWaiter':      { lan: true,  roles: OM },
+
+  // --- waiter tasks ---
+  'waiterTasks:assign':    { lan: true,  roles: OM },
+  'waiterTasks:list':      { lan: true,  roles: WSTAFF },
+  'waiterTasks:update':    { lan: true,  roles: WSTAFF },
+  'waiterTasks:complete':  { lan: true,  roles: WSTAFF },
 
   // --- menu ---
   'menu:getCategories':    { lan: true,  roles: null },
@@ -250,6 +257,9 @@ const OPS = {
   'reports:inventoryValue': { lan: true, roles: OM },
   'reports:liquorMargin':  { lan: true,  roles: OM },
   'reports:exportCSV':     { lan: true,  roles: OMC },
+  'reports:vat':           { lan: true,  roles: OMC },
+  'reports:tpSales':       { lan: true,  roles: OMC },
+  'reports:waiterPayments': { lan: true, roles: OMC },
   'ledger:altSummary':     { lan: true,  roles: OM },
   'tax:listProfiles':      { lan: true,  roles: OM },
   'tax:compute':           { lan: true,  roles: null },

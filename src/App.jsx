@@ -18,6 +18,7 @@ import { KitchenStock } from './screens/KitchenStock'
 import { Purchases } from './screens/Purchases'
 import { PurchaseHistory } from './screens/PurchaseHistory'
 import { Expenses } from './screens/Expenses'
+import { TaskAssignment } from './screens/TaskAssignment'
 import { Reports } from './screens/Reports'
 import { Users } from './screens/Users'
 import { Settings } from './screens/Settings'
@@ -326,6 +327,7 @@ function AppLoader() {
           <Route path="purchase-history" element={guarded(['owner','manager'], <PurchaseHistory />)} />
           <Route path="purchases" element={guarded(['owner','manager'], <Purchases />)} />
           <Route path="expenses" element={guarded(['owner','manager','cashier'], <Expenses />)} />
+          <Route path="tasks" element={guarded(['owner','manager'], <TaskAssignment />)} />
           <Route path="reports" element={guarded(['owner','manager','cashier'], <Reports />)} />
           <Route path="import" element={guarded(['owner','manager'], <Import />)} />
           <Route path="recipes" element={guarded(['owner','manager'], <Recipes />)} />

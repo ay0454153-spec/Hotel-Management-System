@@ -1908,7 +1908,71 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         }
       }
     },
-    ...phase10Migrations  // LAST — v90+ must apply after all existing lineage stamps
+    ...phase10Migrations,  // LAST — v90+ must apply after all existing lineage stamps
+    {
+      version: 93,
+      description: 'Add served_by field to orders for waiter tracking',
+      up: (db) => {
+        if (!hasColumn(db, 'orders', 'served_by')) {
+          db.run('ALTER TABLE orders ADD COLUMN served_by INTEGER REFERENCES users(id) ON DELETE SET NULL');
+        }
+        db.run('CREATE INDEX IF NOT EXISTS idx_orders_served_by ON orders(served_by)');
+      }
+    },
+    {
+      version: 94,
+      description: 'Add current_waiter_id field to tables for table-wise waiter assignment',
+      up: (db) => {
+        if (!hasColumn(db, 'tables', 'current_waiter_id')) {
+          db.run('ALTER TABLE tables ADD COLUMN current_waiter_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
+        }
+        db.run('CREATE INDEX IF NOT EXISTS idx_tables_current_waiter ON tables(current_waiter_id)');
+      }
+    },
+    {
+      version: 95,
+      description: 'Create waiter_tasks table for task assignment',
+      up: (db) => {
+        db.run(`
+          CREATE TABLE IF NOT EXISTS waiter_tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            waiter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            table_id INTEGER REFERENCES tables(id) ON DELETE SET NULL,
+            task_type TEXT NOT NULL CHECK(task_type IN ('serve','take_order','clear_table','deliver_food','deliver_drinks','other')),
+            description TEXT DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','in_progress','completed','cancelled')),
+            assigned_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            assigned_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+            completed_at TEXT,
+            notes TEXT DEFAULT ''
+          )
+        `);
+        db.run('CREATE INDEX IF NOT EXISTS idx_waiter_tasks_waiter ON waiter_tasks(waiter_id)');
+        db.run('CREATE INDEX IF NOT EXISTS idx_waiter_tasks_status ON waiter_tasks(status)');
+        db.run('CREATE INDEX IF NOT EXISTS idx_waiter_tasks_table ON waiter_tasks(table_id)');
+        try { db.run('CREATE INDEX IF NOT EXISTS idx_waiter_tasks_assigned ON waiter_tasks(assigned_at)') } catch (_) {}
+      }
+    },
+    {
+      version: 96,
+      description: 'Unique staff.user_id so waiter salary join cannot double sales',
+      up: (db) => {
+        if (!hasColumn(db, 'staff', 'user_id')) return;
+        // Keep the oldest staff row per linked user; clear duplicates.
+        try {
+          db.run(`
+            UPDATE staff SET user_id = NULL
+            WHERE user_id IS NOT NULL
+              AND id NOT IN (
+                SELECT MIN(id) FROM staff WHERE user_id IS NOT NULL GROUP BY user_id
+              )
+          `);
+        } catch (_) { /* ignore */ }
+        try {
+          db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_staff_user_id_unique ON staff(user_id) WHERE user_id IS NOT NULL');
+        } catch (_) { /* older SQLite without partial unique — best-effort */ }
+      }
+    },
   ]
 
   const currentVersion = getSchemaVersion(db)

@@ -2478,3 +2478,176 @@ export function TpSalesPanel({ onBack }) {
     </ReportShell>
   )
 }
+
+// ---------- Waiter Performance ----------
+function fmtWaiterPay(r, currency) {
+  if (r.pay_type === 'daily' && r.daily_rate) return `${fmtC(r.daily_rate, currency)}/day`
+  if (r.monthly_salary) return `${fmtC(r.monthly_salary, currency)}/mo`
+  return '—'
+}
+
+export function WaiterPerformancePanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const [range, setRange] = useState(defaultRange())
+  const [waiterFilter, setWaiterFilter] = useState('')
+  const [waiterOptions, setWaiterOptions] = useState([])
+  // Keep full waiter list for the filter dropdown even after filtering rows.
+  useEffect(() => {
+    let live = true
+    window.api.reports.waiterPayments(range.start, range.end, null)
+      .then(d => {
+        if (!live) return
+        const opts = (Array.isArray(d) ? d : [])
+          .filter(r => r.waiter_id)
+          .map(r => ({ id: r.waiter_id, name: r.waiter_name || '—' }))
+        setWaiterOptions(opts)
+      })
+      .catch(() => { if (live) setWaiterOptions([]) })
+    return () => { live = false }
+  }, [range])
+  const { data, loading, error } = useReport(
+    () => window.api.reports.waiterPayments(range.start, range.end, waiterFilter || null),
+    [range, waiterFilter])
+  const rows = Array.isArray(data) ? data : []
+
+  const tot = rows.reduce((a, r) => ({
+    orders: a.orders + (r.order_count || 0),
+    tables: a.tables + (r.tables_served || 0),
+    sales: a.sales + (r.total_sales || 0),
+  }), { orders: 0, tables: 0, sales: 0 })
+
+  const head = [
+    { label: 'Waiter' },
+    { label: 'Orders', right: true },
+    { label: 'Tables Served', right: true },
+    { label: 'Avg Order Value', right: true },
+    { label: 'Total Sales', right: true },
+    { label: 'Pay rate', right: true },
+  ]
+
+  const doc = reportDoc({
+    title: 'Waiter Performance', subtitle: 'Billed sales by waiter (bill date). Pay rate = configured salary.',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    head,
+    rows: rows.map((r) => [
+      r.waiter_name || '—',
+      r.order_count,
+      r.tables_served,
+      fmtC(r.avg_order_value, currency),
+      fmtC(r.total_sales, currency),
+      fmtWaiterPay(r, currency),
+    ]),
+    foot: [['Total', tot.orders, tot.tables, '', fmtC(tot.sales, currency), '']],
+  })
+
+  return (
+    <ReportShell title="Waiter Performance" description="Billed sales attributed to each waiter (by bill date). Pay rate is configured salary, not period payouts."
+      onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      stats={[
+        { label: 'Total Sales', value: fmtC(tot.sales, currency) },
+        { label: 'Total Orders', value: tot.orders },
+        { label: 'Tables Served', value: tot.tables },
+      ]}
+      emptyText="No waiter sales data in this range"
+      filters={
+        <div className="flex flex-wrap gap-2 items-center">
+          <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          <select
+            value={waiterFilter}
+            onChange={e => setWaiterFilter(e.target.value)}
+            className="px-2.5 py-1.5 text-xs border border-gray-200 rounded-lg bg-white"
+          >
+            <option value="">All Waiters</option>
+            {waiterOptions.map(r => (
+              <option key={r.id} value={r.id}>{r.name}</option>
+            ))}
+          </select>
+        </div>
+      }
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
+      <ReportTable
+        head={head}
+        footer={
+          <tfoot>
+            <tr className="border-t-2 border-gray-200">
+              <Td bold>Total</Td>
+              <Td right bold>{tot.orders}</Td>
+              <Td right bold>{tot.tables}</Td>
+              <Td />
+              <Td right bold>{fmtC(tot.sales, currency)}</Td>
+              <Td />
+            </tr>
+          </tfoot>
+        }>
+        {rows.map((r, i) => (
+          <tr key={i} className="border-b border-gray-100 last:border-0">
+            <Td bold>{r.waiter_name || '—'}</Td>
+            <Td right>{r.order_count}</Td>
+            <Td right>{r.tables_served}</Td>
+            <Td right>{fmtC(r.avg_order_value, currency)}</Td>
+            <Td right bold>{fmtC(r.total_sales, currency)}</Td>
+            <Td right>{fmtWaiterPay(r, currency)}</Td>
+          </tr>
+        ))}
+      </ReportTable>
+    </ReportShell>
+  )
+}
+
+// ---------- Task Completion ----------
+export function TaskCompletionPanel({ onBack }) {
+  const [range, setRange] = useState(defaultRange())
+  const { data, loading, error } = useReport(
+    () => window.api.waiterTasks.list(null, null, range.start, range.end),
+    [range])
+  const tasks = Array.isArray(data) ? data : []
+
+  const byWaiter = tasks.reduce((acc, t) => {
+    const key = t.waiter_id || t.waiter_name || 'unknown'
+    if (!acc[key]) acc[key] = { name: t.waiter_name || '—', total: 0, completed: 0, pending: 0, cancelled: 0 }
+    acc[key].total++
+    if (t.status === 'completed') acc[key].completed++
+    else if (t.status === 'cancelled') acc[key].cancelled++
+    else if (t.status === 'pending' || t.status === 'in_progress') acc[key].pending++
+    return acc
+  }, {})
+  const rows = Object.values(byWaiter)
+  // Completion rate excludes cancelled from the denominator.
+  const rateOf = (w) => {
+    const denom = w.total - (w.cancelled || 0)
+    return denom > 0 ? Math.round(w.completed / denom * 100) : 0
+  }
+
+  const doc = reportDoc({
+    title: 'Task Completion', subtitle: 'Task completion by waiter',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    head: [{ label: 'Waiter' }, { label: 'Total', right: true }, { label: 'Completed', right: true }, { label: 'Open', right: true }, { label: 'Rate', right: true }],
+    rows: rows.map(w => [w.name, w.total, w.completed, w.pending, `${rateOf(w)}%`]),
+  })
+
+  return (
+    <ReportShell title="Task Completion" description="Task completion by waiter"
+      onBack={onBack} loading={loading} error={error} isEmpty={tasks.length === 0}
+      stats={[
+        { label: 'Total Tasks', value: tasks.length },
+        { label: 'Completed', value: tasks.filter(t => t.status === 'completed').length },
+        { label: 'Open', value: tasks.filter(t => t.status === 'pending' || t.status === 'in_progress').length },
+      ]}
+      filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
+      emptyText="No tasks in this range"
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
+      <ReportTable
+        head={[{ label: 'Waiter' }, { label: 'Total', right: true }, { label: 'Completed', right: true }, { label: 'Open', right: true }, { label: 'Rate', right: true }]}>
+        {rows.map((w, i) => (
+          <tr key={i} className="border-b border-gray-100 last:border-0">
+            <Td bold>{w.name}</Td>
+            <Td right>{w.total}</Td>
+            <Td right>{w.completed}</Td>
+            <Td right>{w.pending}</Td>
+            <Td right>{rateOf(w)}%</Td>
+          </tr>
+        ))}
+      </ReportTable>
+    </ReportShell>
+  )
+}

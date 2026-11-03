@@ -217,6 +217,7 @@ contextBridge.exposeInMainWorld('api', {
     update: (id, data) => invoke('tables:update', id, data),
     delete: (id, pin) => invoke('tables:delete', id, pin),
     setStatus: (id, status) => invoke('tables:setStatus', id, status),
+    setWaiter: (tableId, waiterId) => invoke('tables:setWaiter', tableId, waiterId),
     forceReset: (id, pin = null) => invoke('tables:forceReset', id, pin),
     onChanged: (callback) => onChangedRemote('tables-changed', callback),
     mergeGroup: (hostId, memberIds) => invoke('tables:mergeGroup', hostId, memberIds),
@@ -234,7 +235,7 @@ contextBridge.exposeInMainWorld('api', {
     addItems: (orderId, items) => invoke('orders:addItems', orderId, items),
     // expectedRev is the order's revision at last read — the host rejects the
     // write when the order changed underneath us (ORDER_REVISION_CONFLICT).
-    replaceItems: (orderId, items, expectedRev = null) => invoke('orders:replaceItems', orderId, items, expectedRev),
+    replaceItems: (orderId, items, expectedRev = null, served_by = null) => invoke('orders:replaceItems', orderId, items, expectedRev, served_by),
     updateItem: (itemId, data) => invoke('orders:updateItem', itemId, data),
     removeItem: (itemId) => invoke('orders:removeItem', itemId),
     hold: (orderId) => invoke('orders:hold', orderId),
@@ -359,6 +360,16 @@ contextBridge.exposeInMainWorld('api', {
     rateChanges: (start, end) => invoke('reports:rateChanges', start, end),
     vat: (start, end, basis) => invoke('reports:vat', start, end, basis),
     tpSales: (start, end) => invoke('reports:tpSales', start, end),
+    waiterPayments: (start, end, waiterId = null) => invoke('reports:waiterPayments', start, end, waiterId),
+  },
+
+  waiterTasks: {
+    assign: (data) => invoke('waiterTasks:assign', data),
+    list: (waiterId = null, status = null, startDate = null, endDate = null) =>
+      invoke('waiterTasks:list', waiterId, status, startDate, endDate),
+    update: (taskId, data) => invoke('waiterTasks:update', taskId, data),
+    complete: (taskId) => invoke('waiterTasks:complete', taskId),
+    onChanged: (callback) => onChangedRemote('waiter-tasks-changed', callback),
   },
 
   users: {

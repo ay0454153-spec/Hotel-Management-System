@@ -15,8 +15,13 @@ function registerTablesHandlers() {
       ? `COALESCE((SELECT MAX(br.bill_requested_at IS NOT NULL) FROM orders br
            WHERE br.table_id = t.id AND br.status IN ('open','held')), 0)`
       : '0';
+    const hasWaiterCol = hasColumn(db, 'tables', 'current_waiter_id');
+    // t.* already carries current_waiter_id when the column exists — only join name.
+    const waiterSelect = hasWaiterCol ? 'w.name as waiter_name,' : 'NULL as waiter_name,';
+    const waiterJoin = hasWaiterCol ? 'LEFT JOIN users w ON w.id = t.current_waiter_id' : '';
     const stmt = db.prepare(`
       SELECT t.*,
+        ${waiterSelect}
         o.id as active_order_id,
         o.status as order_status,
         o.created_at as order_created_at,
@@ -37,6 +42,7 @@ function registerTablesHandlers() {
          WHERE o2.table_id = t.id
            AND o2.status IN ('open','held','billed')) as active_order_count
       FROM tables t
+      ${waiterJoin}
       LEFT JOIN orders o ON o.id = (
         SELECT id FROM orders
         WHERE table_id = t.id
@@ -77,10 +83,26 @@ function registerTablesHandlers() {
         : hostIds.has(row.id) ? 'occupied' : 'available';
 
       if (row.status !== projectedStatus) {
-        const updateStmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
-        updateStmt.run([projectedStatus, row.id]);
-        updateStmt.free();
+        if (projectedStatus === 'available' && hasWaiterCol) {
+          const updateStmt = db.prepare('UPDATE tables SET status=?, current_waiter_id=NULL WHERE id=?');
+          updateStmt.run([projectedStatus, row.id]);
+          updateStmt.free();
+          row.current_waiter_id = null;
+          row.waiter_name = null;
+        } else {
+          const updateStmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
+          updateStmt.run([projectedStatus, row.id]);
+          updateStmt.free();
+        }
         row.status = projectedStatus;
+        changed = true;
+      } else if (projectedStatus === 'available' && hasWaiterCol && row.current_waiter_id) {
+        // Table already free but waiter name stuck from a prior sitting.
+        const clear = db.prepare('UPDATE tables SET current_waiter_id=NULL WHERE id=?');
+        clear.run([row.id]);
+        clear.free();
+        row.current_waiter_id = null;
+        row.waiter_name = null;
         changed = true;
       }
     }
@@ -92,9 +114,17 @@ function registerTablesHandlers() {
       if (!row.merged_into) continue;
       const host = byId.get(row.merged_into);
       if (!host) {
-        const rel = db.prepare('UPDATE tables SET merged_into=NULL, status=? WHERE id=?');
-        rel.run(['available', row.id]);
-        rel.free();
+        if (hasWaiterCol) {
+          const rel = db.prepare('UPDATE tables SET merged_into=NULL, status=?, current_waiter_id=NULL WHERE id=?');
+          rel.run(['available', row.id]);
+          rel.free();
+          row.current_waiter_id = null;
+          row.waiter_name = null;
+        } else {
+          const rel = db.prepare('UPDATE tables SET merged_into=NULL, status=? WHERE id=?');
+          rel.run(['available', row.id]);
+          rel.free();
+        }
         row.merged_into = null;
         row.status = 'available';
         changed = true;
@@ -242,6 +272,49 @@ function registerTablesHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
+  ipcMain.handle('tables:setWaiter', (_, tableId, waiterId) => {
+    const db = getDb();
+    try {
+      if (!hasColumn(db, 'tables', 'current_waiter_id')) {
+        return { success: false, error: 'Waiter assignment not supported on this database version' };
+      }
+      const wid = waiterId === null || waiterId === undefined || waiterId === '' ? null : Number(waiterId);
+      if (wid !== null) {
+        const waiterStmt = db.prepare("SELECT id FROM users WHERE id=? AND role='waiter' AND is_active=1");
+        waiterStmt.bind([wid]);
+        const waiter = waiterStmt.step() ? waiterStmt.getAsObject() : null;
+        waiterStmt.free();
+        if (!waiter) {
+          return { success: false, error: 'Invalid or inactive waiter user' };
+        }
+      }
+      db.run('BEGIN');
+      db._inTx = true;
+      try {
+        const stmt = db.prepare('UPDATE tables SET current_waiter_id=? WHERE id=?');
+        stmt.run([wid, tableId]);
+        stmt.free();
+        // Keep live order attribution in sync with the floor assignment.
+        if (hasColumn(db, 'orders', 'served_by')) {
+          const os = db.prepare(
+            "UPDATE orders SET served_by=?, updated_at=datetime('now','localtime') WHERE table_id=? AND status IN ('open','held','billed')"
+          );
+          os.run([wid, tableId]);
+          os.free();
+        }
+        db.run('COMMIT');
+        db._inTx = false;
+      } catch (txErr) {
+        try { db.run('ROLLBACK'); } catch (_) {}
+        db._inTx = false;
+        throw txErr;
+      }
+      saveDb();
+      emitChanged('tables-changed');
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
   ipcMain.handle('tables:forceReset', async (_, id, pin = null) => {
     const db = getDb();
     try {
@@ -349,15 +422,22 @@ function registerTablesHandlers() {
           cancelStmt.free();
         }
 
-        // Reset table status to available
-        const tableStmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
-        tableStmt.run(['available', id]);
-        tableStmt.free();
-
-        // Dissolve any merge group this table belongs to (as host or member).
-        const rel = db.prepare("UPDATE tables SET merged_into=NULL, status='available' WHERE merged_into=? OR id=?");
-        rel.run([id, id]);
-        rel.free();
+        // Reset table status to available and clear waiter assignment
+        if (hasColumn(db, 'tables', 'current_waiter_id')) {
+          const tableStmt = db.prepare('UPDATE tables SET status=?, current_waiter_id=NULL WHERE id=?');
+          tableStmt.run(['available', id]);
+          tableStmt.free();
+          const rel = db.prepare("UPDATE tables SET merged_into=NULL, status='available', current_waiter_id=NULL WHERE merged_into=? OR id=?");
+          rel.run([id, id]);
+          rel.free();
+        } else {
+          const tableStmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
+          tableStmt.run(['available', id]);
+          tableStmt.free();
+          const rel = db.prepare("UPDATE tables SET merged_into=NULL, status='available' WHERE merged_into=? OR id=?");
+          rel.run([id, id]);
+          rel.free();
+        }
 
         db.run('COMMIT');
         db._inTx = false;

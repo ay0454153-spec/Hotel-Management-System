@@ -113,7 +113,36 @@ function registerOrdersHandlers() {
       const itemList = Array.isArray(items) ? items : [];
 
       const hasShiftCol = hasColumn(db, 'orders', 'opened_shift_id');
-      const cols = `(table_id, user_id, status, order_type, customer_name, customer_phone, delivery_address, customer_id, notes${orderHasLedger ? ', ledger' : ''}${hasShiftCol ? ', opened_shift_id' : ''})`;
+      const hasServedByCol = hasColumn(db, 'orders', 'served_by');
+      const hasWaiterCol = hasColumn(db, 'tables', 'current_waiter_id');
+      const cols = `(table_id, user_id${hasServedByCol ? ', served_by' : ''}, status, order_type, customer_name, customer_phone, delivery_address, customer_id, notes${orderHasLedger ? ', ledger' : ''}${hasShiftCol ? ', opened_shift_id' : ''})`;
+
+      // Resolve served_by: waiter actor > table assignee > validated waiter id.
+      // Never silently credit a cashier/manager as the waiter.
+      const resolveServedBy = () => {
+        if (!hasServedByCol) return null;
+        try {
+          const { getActor } = require('../utils/session');
+          const actor = getActor();
+          if (actor?.role === 'waiter' && actor.id) return Number(actor.id);
+        } catch (_) { /* session optional in scripts */ }
+        if (table_id && hasWaiterCol) {
+          const tw = db.prepare('SELECT current_waiter_id FROM tables WHERE id=?');
+          tw.bind([table_id]);
+          const row = tw.step() ? tw.getAsObject() : null;
+          tw.free();
+          if (row?.current_waiter_id) return Number(row.current_waiter_id);
+        }
+        const candidate = data?.served_by ? Number(data.served_by) : null;
+        if (candidate) {
+          const ws = db.prepare("SELECT id FROM users WHERE id=? AND role='waiter' AND is_active=1");
+          ws.bind([candidate]);
+          const ok = ws.step() ? ws.getAsObject() : null;
+          ws.free();
+          if (ok?.id) return Number(ok.id);
+        }
+        return null;
+      };
 
       // Atomic — order row + items + table status commit together. A throw
       // mid-loop must never leave a ghost 'open' order blocking the table.
@@ -121,10 +150,13 @@ function registerOrdersHandlers() {
       db._inTx = true;
       let orderId;
       try {
+        const served_by = resolveServedBy();
         const orderStmt = db.prepare(
-          `INSERT INTO orders ${cols} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?${orderHasLedger ? ', ?' : ''}${hasShiftCol ? ', ?' : ''})`
+          `INSERT INTO orders ${cols} VALUES (?, ?${hasServedByCol ? ', ?' : ''}, ?, ?, ?, ?, ?, ?, ?${orderHasLedger ? ', ?' : ''}${hasShiftCol ? ', ?' : ''})`
         );
-        const binds = [table_id || null, user_id, 'open', orderType, customer_name || null, customer_phone || null, delivery_address || null, data?.customer_id || null, notes || ''];
+        const binds = [table_id || null, user_id];
+        if (hasServedByCol) binds.push(served_by);
+        binds.push('open', orderType, customer_name || null, customer_phone || null, delivery_address || null, data?.customer_id || null, notes || '');
         if (orderHasLedger) binds.push(orderLedger);
         if (hasShiftCol) binds.push(shiftId);
         orderStmt.run(binds);
@@ -144,10 +176,17 @@ function registerOrdersHandlers() {
 
         // Update table status — never downgrade 'billing': an extra order on a
         // billed table must not flip the tile back to occupied-green.
+        // Stamp current_waiter_id only when served_by is a real waiter.
         if (table_id) {
-          const tableStmt = db.prepare("UPDATE tables SET status = CASE WHEN status='billing' THEN 'billing' ELSE 'occupied' END WHERE id=?");
-          tableStmt.run([table_id]);
-          tableStmt.free();
+          if (hasWaiterCol && served_by) {
+            const tableStmt = db.prepare("UPDATE tables SET status = CASE WHEN status='billing' THEN 'billing' ELSE 'occupied' END, current_waiter_id = COALESCE(current_waiter_id, ?) WHERE id=?");
+            tableStmt.run([served_by, table_id]);
+            tableStmt.free();
+          } else {
+            const tableStmt = db.prepare("UPDATE tables SET status = CASE WHEN status='billing' THEN 'billing' ELSE 'occupied' END WHERE id=?");
+            tableStmt.run([table_id]);
+            tableStmt.free();
+          }
         }
 
         db.run('COMMIT');
@@ -293,7 +332,7 @@ function registerOrdersHandlers() {
   // whole order. It must carry the revision the client last read so a stale
   // draft can never silently clobber items another writer added. expectedRev
   // is required whenever the schema has orders.revision (v60+).
-  ipcMain.handle('orders:replaceItems', (_, orderId, items, expectedRev = null) => {
+  ipcMain.handle('orders:replaceItems', (_, orderId, items, expectedRev = null, served_by = null) => {
     const db = getDb();
     try {
       const orderStmt = db.prepare('SELECT table_id, status FROM orders WHERE id=?');
@@ -352,16 +391,26 @@ function registerOrdersHandlers() {
           insertStmt.free();
         }
 
-        const updateStmt = db.prepare(`
+        const hasServedByCol = hasColumn(db, 'orders', 'served_by');
+        let updateSql = `
           UPDATE orders
           SET status = CASE
                 WHEN status IN ('held','billed','cancelled','paid','completed','settled','closed') THEN status
                 ELSE 'open' END,
               ${hasRev ? 'revision = revision + 1,' : ''}
               updated_at = datetime('now','localtime')
-          WHERE id = ?
-        `);
-        updateStmt.run([orderId]);
+        `;
+        const updateParams = [orderId];
+        
+        if (hasServedByCol && served_by !== null) {
+          updateSql += ', served_by = ?';
+          updateParams.unshift(served_by);
+        }
+        
+        updateSql += ' WHERE id = ?';
+        
+        const updateStmt = db.prepare(updateSql);
+        updateStmt.run(updateParams);
         updateStmt.free();
 
         if (order.table_id) {

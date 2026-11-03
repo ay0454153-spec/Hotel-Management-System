@@ -840,6 +840,72 @@ function registerReportsHandlers() {
       return [];
     }
   });
+
+  // Waiter performance report — sales and order metrics by waiter
+  ipcMain.handle('reports:waiterPayments', (_, startDate, endDate, waiterId = null) => {
+    const db = getDb();
+    try {
+      const { hasColumn } = require('../utils/ledger');
+      if (!hasColumn(db, 'orders', 'served_by')) return [];
+      const hasStaffUser = hasColumn(db, 'staff', 'user_id');
+
+      // Sales basis = non-void bills in the date range (paid_at preferred).
+      // One staff row per user via MIN(id) so duplicate links cannot double sales.
+      let sql = `
+        SELECT
+          u.id as waiter_id,
+          u.name as waiter_name,
+          ${hasStaffUser ? 's.monthly_salary, s.daily_rate, s.pay_type,' : 'NULL as monthly_salary, NULL as daily_rate, NULL as pay_type,'}
+          COUNT(DISTINCT o.id) as order_count,
+          COUNT(DISTINCT o.table_id) as tables_served,
+          COALESCE(SUM(b.grand_total), 0) as total_sales,
+          COALESCE(SUM(b.grand_total), 0) / NULLIF(COUNT(DISTINCT o.id), 0) as avg_order_value
+        FROM bills b
+        JOIN orders o ON o.id = b.order_id
+        LEFT JOIN users u ON o.served_by = u.id
+        ${hasStaffUser ? `LEFT JOIN staff s ON s.id = (
+            SELECT MIN(s2.id) FROM staff s2
+            WHERE s2.user_id = u.id AND s2.is_active = 1
+          )` : ''}
+        WHERE COALESCE(b.is_voided, 0) = 0
+          AND o.served_by IS NOT NULL
+          AND date(COALESCE(b.paid_at, o.updated_at, o.created_at)) BETWEEN date(?) AND date(?)
+      `;
+
+      const params = [startDate, endDate];
+
+      if (waiterId) {
+        sql += ' AND o.served_by = ?';
+        params.push(Number(waiterId));
+      }
+
+      sql += hasStaffUser
+        ? ' GROUP BY u.id, u.name, s.monthly_salary, s.daily_rate, s.pay_type ORDER BY total_sales DESC'
+        : ' GROUP BY u.id, u.name ORDER BY total_sales DESC';
+
+      const stmt = db.prepare(sql);
+      stmt.bind(params);
+      const rows = [];
+      while (stmt.step()) {
+        const row = stmt.getAsObject();
+        rows.push({
+          ...row,
+          order_count: Number(row.order_count) || 0,
+          tables_served: Number(row.tables_served) || 0,
+          total_sales: round2(Number(row.total_sales) || 0),
+          avg_order_value: round2(Number(row.avg_order_value) || 0),
+          monthly_salary: row.monthly_salary != null ? round2(Number(row.monthly_salary) || 0) : null,
+          daily_rate: row.daily_rate != null ? round2(Number(row.daily_rate) || 0) : null,
+          pay_type: row.pay_type || null,
+        });
+      }
+      stmt.free();
+      return rows;
+    } catch (e) {
+      console.error('reports:waiterPayments error:', e.message);
+      return [];
+    }
+  });
 }
 
 module.exports = { registerReportsHandlers };

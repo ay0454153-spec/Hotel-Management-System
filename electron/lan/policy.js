@@ -72,7 +72,12 @@ function applyActorArgs(channel, args, session) {
   if (rule.objKey) {
     const obj = out[i];
     if (obj && typeof obj === 'object') {
-      out[i] = { ...obj, [rule.objKey]: session.userId };
+      const next = { ...obj, [rule.objKey]: session.userId };
+      // Waiter sessions also force served_by — phones cannot spoof another waiter.
+      if (channel === 'orders:create' && session.role === 'waiter') {
+        next.served_by = session.userId;
+      }
+      out[i] = next;
     }
     return out;
   }
