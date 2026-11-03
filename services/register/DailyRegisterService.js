@@ -1119,6 +1119,9 @@ function getItemDayBills(db, date, itemId) {
       ORDER BY b.id DESC`, [id, date]);
   }
   if (!bills.length) {
+    const dateExpr = hasColumn(db, 'bills', 'created_at')
+      ? 'date(COALESCE(b.paid_at, b.created_at))'
+      : 'date(b.paid_at)';
     bills = all(db, `
       SELECT b.id, b.bill_number, b.grand_total, b.paid_at, b.payment_method,
              ${hasVoided ? 'COALESCE(b.is_voided,0)' : '0'} AS is_voided,
@@ -1130,7 +1133,7 @@ function getItemDayBills(db, date, itemId) {
       FROM bills b
       JOIN bill_items bi ON bi.bill_id = b.id
       WHERE bi.inventory_item_id = ?
-        AND date(COALESCE(b.paid_at, b.created_at)) = ?
+        AND ${dateExpr} = ?
       GROUP BY b.id
       ORDER BY b.id DESC`, [id, date]);
   }

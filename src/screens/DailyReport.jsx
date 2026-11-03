@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import {
   ChevronLeft, ChevronRight, Calendar, Search, Printer, Download,
   FileSpreadsheet, ClipboardCheck, Lock, LockOpen, Settings2,
-  CheckCircle2, AlertTriangle, RefreshCw, BookOpenCheck, X, FileText,
+  CheckCircle2, AlertTriangle, RefreshCw, BookOpenCheck, X, FileText, Receipt,
 } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button, IconButton } from '../components/shared/Button'
@@ -106,29 +106,28 @@ function CountCell({ row, locked, onSave, inputRef, onNav }) {
   }, [ver ? ver.physical_closing : null, ver ? ver.status : null])
 
   const sysSplit = splitOf(sys, row.bottle_size_ml)
-  const placeholder = row.sealed_only
-    ? `sys ${num(sys)}`
-    : sysSplit.openMl > 0 ? `sys ${sysSplit.full}+${sysSplit.openMl}` : `sys ${sysSplit.full}`
+  const expectedHint = row.sealed_only
+    ? num(sys)
+    : sysSplit.openMl > 0 ? `${sysSplit.full}+${sysSplit.openMl}` : String(sysSplit.full)
   const sealedOnly = row.sealed_only
   const hasVar = ver && nz(ver.variance)
   const done = ver && (ver.status === 'verified' || ver.status === 'corrected')
   const tone = locked
-    ? 'bg-gray-50 text-gray-500 border-gray-200'
+    ? 'bg-slate-50 text-slate-500 border-slate-200'
     : hasVar
-      ? 'border-red-300 bg-red-50 text-red-800'
+      ? 'border-rose-300 bg-rose-50 text-rose-900'
       : done
-        ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+        ? 'border-emerald-400/70 bg-emerald-50 text-emerald-900'
         : ver
-          ? 'border-amber-300 bg-amber-50'
-          : 'border-gray-200 bg-white'
+          ? 'border-amber-300 bg-amber-50 text-amber-950'
+          : 'border-slate-200 bg-white text-slate-900 shadow-sm'
 
   const commit = () => {
     const parsed = parseCount(text, row.bottle_size_ml, row.case_size)
     if (parsed.empty) {
-      // Empty Enter = "system is right". Clamp at 0 — a negative system
-      // closing means bad data, physical can't go below zero.
+      // Empty Enter = accept expected. Clamp at 0 — physical can't go below zero.
       const v = Math.max(0, Number(sys) || 0)
-      setText(String(num(v))); onSave(row, v, ''); return
+      setText(splitText(v, row.bottle_size_ml)); onSave(row, v, ''); return
     }
     if (!parsed.ok || (sealedOnly && Math.abs(parsed.total - Math.round(parsed.total)) > EPS)) {
       setState('error')
@@ -146,8 +145,10 @@ function CountCell({ row, locked, onSave, inputRef, onNav }) {
       disabled={locked}
       spellCheck={false}
       autoComplete="off"
-      placeholder={placeholder}
-      title={locked ? 'Day is locked' : `Full bottles + open ml — e.g. ${placeholder}`}
+      placeholder={ver ? '' : 'Count'}
+      title={locked
+        ? 'Day is locked'
+        : `Physical count (bottles + open ml). Expected ${expectedHint}. Enter empty to accept expected.`}
       onFocus={(e) => { setState('editing'); e.target.select() }}
       onChange={(e) => setText(e.target.value)}
       onBlur={() => { if (state !== 'editing') setState('idle') }}
@@ -157,9 +158,10 @@ function CountCell({ row, locked, onSave, inputRef, onNav }) {
         else if (e.key === 'ArrowUp') { e.preventDefault(); onNav?.(-1) }
         else if (e.key === 'Escape') { setText(ver ? splitText(ver.physical_closing, row.bottle_size_ml) : ''); setState('idle'); e.target.blur() }
       }}
-      className={`w-24 text-right px-2 py-1.5 rounded-lg border text-xs font-semibold font-mono
-        outline-none focus:ring-1 focus:ring-amber-400 ${tone}
-        ${state === 'error' ? 'ring-1 ring-red-400 border-red-400' : ''}`}
+      className={`w-[5.5rem] text-right px-2.5 py-1.5 rounded-md border text-[13px] font-semibold font-mono tracking-tight
+        outline-none focus:ring-2 focus:ring-amber-400/60 focus:border-amber-400 ${tone}
+        ${state === 'error' ? 'ring-2 ring-rose-400 border-rose-400' : ''}
+        placeholder:text-slate-300 placeholder:font-medium`}
     />
   )
 }
@@ -464,10 +466,14 @@ function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
 // KPI tile — the five numbers the day book answers at a glance.
 function Kpi({ label, value, sub, accent, money: isMoney }) {
   return (
-    <div className={`rounded-xl border px-4 py-2.5 ${accent ? 'bg-emerald-50/60 border-emerald-200' : 'bg-gray-50/60 border-gray-200'}`}>
-      <div className="text-[10px] font-extrabold tracking-widest text-gray-400 uppercase">{label}</div>
-      <div className={`mt-0.5 font-extrabold tabular-nums leading-tight ${isMoney ? 'text-lg text-gray-900' : 'text-xl text-gray-900'}`}>{value}</div>
-      <div className="text-[11px] text-gray-400 font-medium">{sub}</div>
+    <div className={`rounded-xl px-4 py-3 border ${
+      accent
+        ? 'bg-gradient-to-br from-emerald-50 to-white border-emerald-200/80'
+        : 'bg-white border-slate-200/80 shadow-[0_1px_0_rgba(15,23,42,0.04)]'
+    }`}>
+      <div className="text-[10px] font-bold tracking-[0.14em] text-slate-400 uppercase">{label}</div>
+      <div className={`mt-1 font-extrabold tabular-nums tracking-tight leading-none text-slate-900 ${isMoney ? 'text-lg' : 'text-[1.35rem]'}`}>{value}</div>
+      <div className="mt-1 text-[11px] text-slate-400 font-medium truncate">{sub}</div>
     </div>
   )
 }
@@ -652,82 +658,97 @@ export function DailyReport() {
   // every book (a count is premises-level; the counter book is where staff
   // actually stand and count).
   const itemCell = (r) => (
-    <td className="py-1.5 pr-2">
-      <div className="text-xs font-semibold text-gray-800 leading-tight">{r.name}</div>
-      <div className="text-[11px] text-gray-400">
+    <td className="py-2 pr-3 pl-3">
+      <div className="text-[13px] font-semibold text-slate-800 leading-snug tracking-tight">{r.name}</div>
+      <div className="text-[11px] text-slate-400 mt-0.5">
         {r.bottle_size_ml || '—'}ml{r.mrp ? ` · MRP ${money(r.mrp)}` : ''}
         {r.pending_fraction > EPS ? <span className="text-amber-600 font-semibold"> · open ~{r.open_ml_est}ml</span> : ''}
-        {r.unlinked_sales > EPS ? <span className="text-red-500 font-semibold"> · {num(r.unlinked_sales)} unlinked</span> : ''}
+        {r.unlinked_sales > EPS ? <span className="text-rose-500 font-semibold"> · {num(r.unlinked_sales)} unlinked</span> : ''}
         {r.levels_estimated ? <span className="text-amber-500 font-semibold" title="Manual stock-set touched this item — counter/godown split is approximate"> · ~est</span> : ''}
       </div>
     </td>
   )
 
-  const countCellEl = (r) => {
-    const ver = r.verification
+  const expectedCell = (r) => {
+    const s = splitOf(r.closing_raw, r.bottle_size_ml)
+    const label = r.sealed_only
+      ? num(r.closing_raw)
+      : s.openMl > 0 ? `${s.full}+${s.openMl}` : String(s.full)
     return (
-      <td className="text-center py-1.5">
-        <CountCell
-          row={r}
-          locked={locked}
-          inputRef={(el) => { cellRefs.current[r.item_id] = el }}
-          onNav={(dir) => { const n = nextOf(r, dir); if (n) focusCell(n.item_id) }}
-          onSave={(row, phys) => saveCount(row, phys)}
-        />
-        {ver ? <div className="text-[10px] text-gray-400 mt-0.5">sys all {num(r.closing_raw)}</div> : null}
-      </td>
+      <td
+        className="text-right font-mono text-[12px] py-2 text-slate-400 tabular-nums"
+        title="System expected closing (counter + godown)"
+      >{nz(r.closing_raw) || s.openMl ? label : '—'}</td>
     )
   }
+
+  const countCellEl = (r) => (
+    <td className="text-center py-2 bg-amber-50/40">
+      <CountCell
+        row={r}
+        locked={locked}
+        inputRef={(el) => { cellRefs.current[r.item_id] = el }}
+        onNav={(dir) => { const n = nextOf(r, dir); if (n) focusCell(n.item_id) }}
+        onSave={(row, phys) => saveCount(row, phys)}
+      />
+    </td>
+  )
 
   const varCellEl = (r) => {
     const ver = r.verification
     const hasVar = ver && nz(ver.variance)
-    // BILL always available when unlocked — catch missed pours even before count.
+    const short = hasVar && ver.variance < 0
+    // Always visible — shortfall gets stronger fill so missed sales stand out.
     const billBtn = !locked ? (
       <button
         type="button"
         onClick={() => setMissedBill(r)}
-        title="Create missed sale bill (peg / bottle)"
-        className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-600 text-white hover:bg-amber-700"
-      >BILL</button>
+        title="Missed sale — create peg/bottle bill"
+        className={`inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-md
+          ${short
+            ? 'bg-amber-500 text-white hover:bg-amber-600'
+            : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-500 hover:text-white hover:border-amber-500'}`}
+      >
+        <Receipt className="w-3 h-3" /> Bill
+      </button>
     ) : null
     return (
-      <td className="text-center py-1.5 w-28">
+      <td className="text-center py-2 w-28">
         {!ver ? (
           <div className="flex items-center justify-center gap-1.5">
-            <span className="text-gray-200">—</span>
+            <span className="text-slate-200 text-xs">—</span>
             {billBtn}
           </div>
         ) : hasVar ? (
           <div className="flex items-center justify-center gap-1.5 flex-wrap">
-            <span className="font-mono text-xs font-bold text-red-600">
+            <span className={`font-mono text-xs font-bold ${ver.variance < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
               {ver.variance > 0 ? '+' : ''}{num(ver.variance)}
             </span>
             {ver.status === 'corrected'
-              ? <span className="text-[10px] font-bold text-emerald-600">FIXED</span>
+              ? <span className="text-[10px] font-bold text-emerald-600 tracking-wide">FIXED</span>
               : !locked && (
                 <button
                   type="button"
                   onClick={() => setConfirm({ fix: r })}
                   disabled={busy === `fix-${r.item_id}`}
-                  className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-red-600 text-white hover:bg-red-700"
-                >FIX</button>
+                  className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-md bg-rose-600 text-white hover:bg-rose-700"
+                >Fix</button>
               )}
             {billBtn}
           </div>
         ) : (
           <div className="flex items-center justify-center gap-1.5">
-            <span className="text-[10px] font-bold text-emerald-600">✓</span>
+            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 text-[11px] font-bold">✓</span>
             {billBtn}
           </div>
         )}
-        {ver?.reason ? <div className="text-[10px] text-gray-400 leading-tight">{ver.reason}</div> : null}
+        {ver?.reason ? <div className="text-[10px] text-slate-400 leading-tight mt-0.5">{ver.reason}</div> : null}
       </td>
     )
   }
 
-  const rowCls = 'border-b border-gray-50 hover:bg-amber-50/30 transition-colors'
-  const numTd = 'text-right font-mono text-xs py-1.5'
+  const rowCls = 'group border-b border-slate-100/80 hover:bg-slate-50/80 transition-colors'
+  const numTd = 'text-right font-mono text-[12px] py-2 tabular-nums text-slate-700'
   const soldCell = (r) => (
     <td className={`${numTd} ${dim(r.sold)}`}>
       {num(r.sold)}
@@ -752,9 +773,9 @@ export function DailyReport() {
         {zb(r.sold)}
         {r.poured_ml > 0 ? <div className="text-[11px] font-normal text-gray-400">{r.poured_ml}ml</div> : null}
       </td>
-      <td className={`${numTd} font-semibold text-gray-500`} title="System closing — counter + godown, whole premises">{zb(r.closing)}</td>
+      {expectedCell(r)}
       {countCellEl(r)}
-      <td className="text-[11px] text-gray-500 py-1.5 pr-2 max-w-[110px]">
+      <td className="text-[11px] text-slate-400 py-2 pr-2 max-w-[110px]">
         {r.rates?.length ? r.rates.map((x) => `${x.unit} ${money(x.rate)}×${num(x.units)}`).join(', ') : '—'}
       </td>
       <td className={`${numTd} font-semibold ${dim(r.amount)}`}>{zb(r.amount)}</td>
@@ -825,12 +846,12 @@ export function DailyReport() {
   // from the filtered rows (server subtotals are premises-level only).
   const sumOf = (rows, key) => rows.reduce((s, r) => s + (Number(r[key]) || 0), 0)
   const BOOK_COLS = {
-    day: ['Item', 'Purchase', 'Godown', 'Ctr Op', 'Ctr Recv', 'Ctr Cl', 'Sold', 'Sys', 'Count all', 'Rate', 'Amount', 'Var'],
-    counter: ['Item', 'Open', 'From Godown', 'Sold', 'Brk/Out', 'Returned', 'Closing', 'Count all', 'Variance'],
+    day: ['Item', 'Purchase', 'Godown', 'Ctr Op', 'Ctr Recv', 'Ctr Cl', 'Sold', 'Expected', 'Physical', 'Rate', 'Amount', 'Var'],
+    counter: ['Item', 'Open', 'From Godown', 'Sold', 'Brk/Out', 'Returned', 'Closing', 'Physical', 'Variance'],
     godown: ['Item', 'Open', 'Purchased', 'To Counter', 'From Counter', 'Closing'],
-    total: ['Item', 'Opening', 'Received', 'Count all', 'Sold', 'Amount', 'Rate', 'Variance'],
+    total: ['Item', 'Opening', 'Received', 'Physical', 'Sold', 'Amount', 'Rate', 'Variance'],
   }
-  const CENTER_COLS = new Set(['Closing', 'Counted', 'Variance', 'Var', 'Count all'])
+  const CENTER_COLS = new Set(['Closing', 'Counted', 'Variance', 'Var', 'Physical', 'Expected'])
   const secLine = (rows) => book === 'day'
     ? `P ${num(sumOf(rows, 's_in'))} · G ${num(sumOf(rows, 's_close'))} · O ${num(sumOf(rows, 'c_open'))} · +${num(sumOf(rows, 'c_in'))} · S ${num(sumOf(rows, 'sold'))} · ${money(sumOf(rows, 'amount'))}`
     : book === 'counter'
@@ -869,7 +890,7 @@ export function DailyReport() {
   }
 
   return (
-    <div className="h-full flex flex-col bg-gray-50">
+    <div className="h-full flex flex-col bg-slate-100/80">
       <TopBar
         title="Daily Bar Register"
         subtitle={`Physical stock & sales day book · ${fmtDate(date)}`}
@@ -882,15 +903,15 @@ export function DailyReport() {
       />
 
       {/* Control strip: date nav + status + day actions */}
-      <div className="bg-white border-b border-gray-200 px-6 py-3 flex items-center gap-3 flex-wrap">
+      <div className="bg-white/90 backdrop-blur border-b border-slate-200/80 px-6 py-3 flex items-center gap-3 flex-wrap">
         <div className="flex items-center gap-1">
           <IconButton icon={ChevronLeft} onClick={() => setDate(shiftDate(date, -1))} />
-          <div className="flex items-center gap-1.5 px-3 py-1.5 border border-gray-200 rounded-lg">
-            <Calendar className="w-3.5 h-3.5 text-gray-400" />
+          <div className="flex items-center gap-1.5 px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50">
+            <Calendar className="w-3.5 h-3.5 text-slate-400" />
             <input
               type="date" value={date}
               onChange={(e) => e.target.value && setDate(e.target.value)}
-              className="text-sm font-semibold outline-none bg-transparent"
+              className="text-sm font-semibold outline-none bg-transparent text-slate-800"
             />
           </div>
           <IconButton icon={ChevronRight} onClick={() => setDate(shiftDate(date, 1))} />
@@ -900,22 +921,31 @@ export function DailyReport() {
         <span className={`px-3 py-1 rounded-full border text-xs font-bold ${STATUS[status]?.cls || STATUS.draft.cls}`}>
           {STATUS[status]?.label || status}
         </span>
-        <span className="text-xs text-gray-500">
-          {vs.verified + vs.corrected || 0} verified · {vs.pending || 0} pending · {vs.variance_count || 0} variance
-          {warnings.uncounted ? ` · ${warnings.uncounted} uncounted` : ''}
+        <span className="text-xs text-slate-500 tabular-nums">
+          <span className="font-semibold text-slate-700">{vs.verified + vs.corrected || 0}</span> verified
+          <span className="mx-1.5 text-slate-300">·</span>
+          <span className="font-semibold text-slate-700">{vs.pending || 0}</span> pending
+          <span className="mx-1.5 text-slate-300">·</span>
+          <span className={`font-semibold ${(vs.variance_count || 0) ? 'text-rose-600' : 'text-slate-700'}`}>{vs.variance_count || 0}</span> variance
+          {warnings.uncounted ? (
+            <>
+              <span className="mx-1.5 text-slate-300">·</span>
+              <span className="font-semibold text-amber-700">{warnings.uncounted}</span> uncounted
+            </>
+          ) : null}
         </span>
         {firstUncounted && !locked && (
           <button
             onClick={() => focusCell(firstUncounted.item_id)}
-            className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1 hover:bg-amber-100"
+            className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg px-2.5 py-1 hover:bg-amber-100"
           >Next uncounted →</button>
         )}
         {warnings.uncounted > 0 && !locked && (
           <button
             onClick={() => setConfirm('countAll')}
-            className="text-xs font-semibold text-gray-600 bg-gray-100 border border-gray-200 rounded-lg px-2.5 py-1 hover:bg-gray-200"
-            title="Fill every uncounted row with the system closing (counter + godown). Rows you already counted are untouched."
-          >Count rest = sys</button>
+            className="text-xs font-semibold text-slate-600 bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1 hover:bg-slate-200"
+            title="Fill every uncounted row with the expected closing. Rows you already counted are untouched."
+          >Accept remaining</button>
         )}
 
         <div className="ml-auto flex items-center gap-2">
@@ -939,7 +969,7 @@ export function DailyReport() {
       </div>
 
       {/* Day KPI strip — the five numbers the register answers */}
-      <div className="bg-white border-b border-gray-200 px-6 py-3 grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+      <div className="px-6 py-3 grid grid-cols-2 sm:grid-cols-5 gap-2.5 border-b border-slate-200/70 bg-gradient-to-b from-white to-slate-50/50">
         <Kpi label="Opening" value={num(sumOf(items, 'opening'))} sub={`counter ${num(sumOf(items, 'c_open'))}`} />
         <Kpi label="Received" value={num(sumOf(items, 's_in'))} sub="bottles into godown" accent />
         <Kpi label="Sold" value={num(sumOf(items, 'sold'))} sub="whole bottles" />
@@ -957,7 +987,7 @@ export function DailyReport() {
 
       {/* Filter strip */}
       <div className="px-6 pt-3 flex items-center gap-2 flex-wrap">
-        <div className="flex bg-white border border-gray-200 rounded-lg overflow-hidden">
+        <div className="flex bg-slate-900 rounded-lg overflow-hidden p-0.5 shadow-sm">
           {[['day', 'Day Book'], ['counter', 'Counter'], ['godown', 'Godown'], ['total', 'Total + ₹']].map(([k, l]) => (
             <button
               key={k}
@@ -966,37 +996,37 @@ export function DailyReport() {
                 : k === 'counter' ? 'The barman\'s shelf — pulls from godown, sales, day-close counts'
                 : k === 'godown' ? 'Store room — purchases in, issues to counter, returns back'
                 : 'Whole-premises stock + billed amount'}
-              className={`px-3 py-1.5 text-xs font-bold transition-colors ${book === k ? 'bg-emerald-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}
+              className={`px-3 py-1.5 text-xs font-bold rounded-md transition-colors ${book === k ? 'bg-amber-500 text-white shadow' : 'text-slate-400 hover:text-white'}`}
             >{l}</button>
           ))}
         </div>
         <div className="relative">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             value={search} onChange={(e) => setSearch(e.target.value)}
             placeholder="Search product…"
-            className="pl-8 pr-3 py-1.5 border border-gray-200 rounded-lg text-xs w-44 outline-none focus:border-amber-400 bg-white"
+            className="pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs w-44 outline-none focus:border-amber-400 bg-white shadow-sm"
           />
         </div>
         <select
           value={category} onChange={(e) => setCategory(e.target.value)}
-          className="px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs bg-white outline-none focus:border-amber-400"
+          className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs bg-white outline-none focus:border-amber-400 shadow-sm"
         >
           <option value="all">All categories</option>
           {(data?.sections || []).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
         </select>
-        <div className="flex bg-white border border-gray-200 rounded-lg overflow-hidden">
+        <div className="flex bg-white border border-slate-200 rounded-lg overflow-hidden shadow-sm">
           {[['all', 'All'], ['moved', 'Moved'], ['discrepancies', 'Discrepancies'], ['needsCount', 'Needs count']].map(([k, l]) => (
             <button
               key={k}
               onClick={() => setSegment(k)}
-              className={`px-3 py-1.5 text-xs font-semibold transition-colors ${segment === k ? 'bg-amber-500 text-white' : 'text-gray-600 hover:bg-gray-50'}`}
+              className={`px-3 py-1.5 text-xs font-semibold transition-colors ${segment === k ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
             >{l}</button>
           ))}
         </div>
         <button
           onClick={() => setOpenBottles((v) => !v)}
-          className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${openBottles ? 'bg-violet-100 border-violet-300 text-violet-700' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`}
+          className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors shadow-sm ${openBottles ? 'bg-violet-100 border-violet-300 text-violet-700' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}
         >Open bottles</button>
         <div className="ml-auto">
           <IconButton icon={RefreshCw} onClick={load} title="Refresh" />
@@ -1006,17 +1036,22 @@ export function DailyReport() {
       {/* Register table */}
       <div className="flex-1 overflow-auto px-6 py-3">
         {loading && !items.length ? (
-          <div className="py-16 text-center text-sm text-gray-400">Loading register…</div>
+          <div className="py-16 text-center text-sm text-slate-400">Loading register…</div>
         ) : !filtered.length ? (
           <EmptyState title="No rows match" message="Clear the search or filters." />
         ) : (
-          <table className="w-full bg-white border border-gray-200 rounded-xl overflow-hidden">
-            <thead className="sticky top-0 bg-gray-50 z-10">
-              <tr className="border-b border-gray-200 text-[11px] uppercase tracking-wider text-gray-500">
+          <table className="w-full bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-[0_8px_30px_rgba(15,23,42,0.04)]">
+            <thead className="sticky top-0 z-10">
+              <tr className="bg-slate-900 text-[10px] uppercase tracking-[0.12em] text-slate-400">
                 {BOOK_COLS[book].map((h, i) => (
                   <th
                     key={h}
-                    className={`py-2 font-bold ${i === 0 ? 'text-left px-2' : h === 'Rate' ? 'text-left pl-2' : CENTER_COLS.has(h) ? 'text-center' : 'text-right'}`}
+                    className={`py-2.5 font-bold ${
+                      i === 0 ? 'text-left px-3'
+                        : h === 'Rate' ? 'text-left pl-2'
+                        : CENTER_COLS.has(h) ? 'text-center'
+                        : 'text-right pr-2'
+                    } ${h === 'Physical' ? 'text-amber-400 bg-slate-800/80' : ''} ${h === 'Expected' ? 'text-slate-500' : ''}`}
                   >{h}</th>
                 ))}
               </tr>
@@ -1029,15 +1064,15 @@ export function DailyReport() {
                   <React.Fragment key={key}>
                     <tr
                       onClick={() => setCollapsed((c) => ({ ...c, [key]: !c[key] }))}
-                      className="bg-gray-100 cursor-pointer select-none"
+                      className="bg-slate-100/90 cursor-pointer select-none border-y border-slate-200/60"
                     >
-                      <td colSpan={BOOK_COLS[book].length} className="px-2 py-1.5">
+                      <td colSpan={BOOK_COLS[book].length} className="px-3 py-2">
                         <div className="flex items-center gap-2">
-                          <ChevronRight className={`w-3.5 h-3.5 text-gray-500 transition-transform ${isCollapsed ? '' : 'rotate-90'}`} />
-                          <span className="text-[11px] font-extrabold tracking-wider text-gray-700 uppercase">{sec.label}</span>
-                          <span className="text-[11px] text-gray-400">{rows.length} items</span>
+                          <ChevronRight className={`w-3.5 h-3.5 text-slate-500 transition-transform ${isCollapsed ? '' : 'rotate-90'}`} />
+                          <span className="text-[11px] font-extrabold tracking-[0.14em] text-slate-700 uppercase">{sec.label}</span>
+                          <span className="text-[11px] text-slate-400 tabular-nums">{rows.length} items</span>
                           {isCollapsed ? (
-                            <span className="ml-auto text-[11px] font-semibold text-gray-500">
+                            <span className="ml-auto text-[11px] font-semibold text-slate-500 tabular-nums">
                               {secLine(rows)}
                             </span>
                           ) : null}
@@ -1046,10 +1081,10 @@ export function DailyReport() {
                     </tr>
                     {!isCollapsed && rows.map(renderRow)}
                     {!isCollapsed && (
-                      <tr className="bg-gray-50/70 border-b border-gray-200 text-[11px] font-bold text-gray-500">
-                        <td className="px-2 py-1">Section total</td>
+                      <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold text-slate-500">
+                        <td className="px-3 py-1.5">Section total</td>
                         {secTotalCells(rows).map((v, i) => (
-                          <td key={i} className="text-right font-mono">{v == null ? '' : num(v)}</td>
+                          <td key={i} className="text-right font-mono tabular-nums pr-2">{v == null ? '' : num(v)}</td>
                         ))}
                       </tr>
                     )}
@@ -1058,10 +1093,10 @@ export function DailyReport() {
               })}
             </tbody>
             <tfoot>
-              <tr className="bg-white border-t-2 border-gray-300 text-xs font-extrabold text-gray-800">
-                <td className="px-2 py-2">TOTAL</td>
+              <tr className="bg-slate-900 text-xs font-extrabold text-white">
+                <td className="px-3 py-2.5">TOTAL</td>
                 {secTotalCells(items).map((v, i) => (
-                  <td key={i} className="text-right font-mono">{v == null ? '' : ((book === 'day' && i === 9) || (book === 'total' && i === 4) ? money(v) : num(v))}</td>
+                  <td key={i} className="text-right font-mono tabular-nums pr-2 text-slate-200">{v == null ? '' : ((book === 'day' && i === 9) || (book === 'total' && i === 4) ? money(v) : num(v))}</td>
                 ))}
               </tr>
             </tfoot>
@@ -1123,9 +1158,9 @@ export function DailyReport() {
         isOpen={confirm === 'countAll'}
         onClose={() => setConfirm(null)}
         onConfirm={() => { setConfirm(null); countAll() }}
-        title="Count uncounted rows at system level?"
-        message={`Fills ${warnings.uncounted} uncounted item(s) with the system closing (counter + godown, whole premises). Rows already counted are untouched.`}
-        confirmLabel="Count rest = sys"
+        title="Accept remaining as expected?"
+        message={`Fills ${warnings.uncounted} uncounted item(s) with the expected closing (counter + godown). Rows already counted are untouched.`}
+        confirmLabel="Accept remaining"
         loading={busy === 'countAll'}
       />
     </div>
