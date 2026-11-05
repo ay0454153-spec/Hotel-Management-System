@@ -255,6 +255,8 @@ CREATE TABLE IF NOT EXISTS stock_movements (
   related_movement_id INTEGER DEFAULT NULL,
   reversal_group_id TEXT DEFAULT NULL,
   notes TEXT DEFAULT '',
+  tp_number TEXT DEFAULT '',
+  tp_date TEXT DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL
 );

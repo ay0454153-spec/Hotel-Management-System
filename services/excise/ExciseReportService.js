@@ -219,6 +219,7 @@ function getExciseMeta(db) {
 // constant — never user input.
 function loadMovements(db, whereClause, params = []) {
   const exemptCol = hasColumn(db, 'purchases', 'excise_exempt');
+  const movTpCol = hasColumn(db, 'stock_movements', 'tp_number');
   return all(db, `
     SELECT sm.id, sm.inventory_item_id, sm.movement_type, sm.quantity,
            sm.reference_type, sm.reference_id, sm.reason,
@@ -226,7 +227,9 @@ function loadMovements(db, whereClause, params = []) {
            date(sm.created_at) AS move_date,
            sm.bill_item_id, sm.purchase_item_id,
            bi.peg_size_ml AS bill_peg_size_ml, bi.quantity AS bill_item_qty,
-           p.tp_number, p.invoice_number, p.tp_date,
+           ${movTpCol ? "COALESCE(NULLIF(p.tp_number,''), NULLIF(sm.tp_number,'')) AS tp_number" : 'p.tp_number'},
+           p.invoice_number,
+           ${movTpCol ? "COALESCE(NULLIF(p.tp_date,''), NULLIF(sm.tp_date,'')) AS tp_date" : 'p.tp_date'},
            ${exemptCol ? 'p.excise_exempt' : '0'} AS excise_exempt,
            s.name AS supplier_name
     FROM stock_movements sm

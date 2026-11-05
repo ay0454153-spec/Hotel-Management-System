@@ -11,7 +11,9 @@ import { Modal, ConfirmDialog } from '../components/Modal'
 import { EmptyState } from '../components/EmptyState'
 import { useToast } from '../components/Toast'
 import { useAuthStore } from '../store/authStore'
+import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
+import { PoolChips } from '../components/stock/PoolChips'
 
 // Local calendar date — toISOString() is UTC and rolls back a day pre-05:30 IST.
 const localDateStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -223,6 +225,7 @@ function CatalogueSetup({ onClose, onSaved }) {
   const [sel, setSel] = useState(new Set())
   const [expected, setExpected] = useState('')
   const [search, setSearch] = useState('')
+  const [tab, setTab] = useState('stock') // 'stock' | 'tracked' | 'all'
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -236,12 +239,50 @@ function CatalogueSetup({ onClose, onSaved }) {
     }).catch(() => toast.error('Failed to load products'))
   }, [])
 
-  const filtered = (items || []).filter((i) =>
-    !search || `${i.name} ${i.category}`.toLowerCase().includes(search.toLowerCase()))
+  const hasStock = (i) => nz(i.current_stock) || nz(i.counter_stock) || nz(i.store_stock)
+
+  const counts = useMemo(() => {
+    const list = items || []
+    return {
+      stock: list.filter((i) => hasStock(i)).length,
+      tracked: list.filter((i) => i.in_catalogue).length,
+      all: list.length,
+    }
+  }, [items])
+
+  const visible = useMemo(() => {
+    const q = search.toLowerCase()
+    return (items || []).filter((i) => {
+      if (tab === 'stock' && !hasStock(i)) return false
+      if (tab === 'tracked' && !i.in_catalogue) return false
+      return !q || `${i.name} ${i.category}`.toLowerCase().includes(q)
+    })
+  }, [items, tab, search])
+
+  // Group the visible rows by category — headers make a 400-row list scannable.
+  const groups = useMemo(() => {
+    const m = new Map()
+    for (const i of visible) {
+      const k = (i.category || 'Other').trim() || 'Other'
+      if (!m.has(k)) m.set(k, [])
+      m.get(k).push(i)
+    }
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+  }, [visible])
 
   const toggle = (id) => setSel((s) => {
     const n = new Set(s)
     n.has(id) ? n.delete(id) : n.add(id)
+    return n
+  })
+
+  // Replaces the tick set with exactly the stocked items — the working
+  // register. Tracked-but-empty leftovers get dropped, which is the point.
+  const selectStock = () => setSel(new Set((items || []).filter(hasStock).map((i) => i.item_id)))
+
+  const toggleGroup = (rows, on) => setSel((s) => {
+    const n = new Set(s)
+    for (const i of rows) on ? n.add(i.item_id) : n.delete(i.item_id)
     return n
   })
 
@@ -256,11 +297,21 @@ function CatalogueSetup({ onClose, onSaved }) {
     else toast.error((res?.errors || ['Save failed']).join('; '))
   }
 
+  const tabBtn = (key, label, n) => (
+    <button key={key} onClick={() => setTab(key)}
+      className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
+        tab === key
+          ? 'bg-amber-500 border-amber-500 text-white'
+          : 'bg-white border-gray-200 text-gray-600 hover:border-amber-300 hover:text-amber-700'
+      }`}
+    >{label} <span className={tab === key ? 'text-amber-100' : 'text-gray-400'}>{n}</span></button>
+  )
+
   return (
     <Modal isOpen onClose={onClose} title="Choose products to track" size="3xl"
       footer={<>
         <div className="mr-auto flex items-center gap-3">
-          <span className="text-xs text-gray-500">{sel.size} selected</span>
+          <span className="text-xs text-gray-500"><b className="text-gray-700">{sel.size}</b> selected</span>
           <input
             value={expected}
             onChange={(e) => setExpected(e.target.value.replace(/\D/g, ''))}
@@ -271,7 +322,7 @@ function CatalogueSetup({ onClose, onSaved }) {
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
         <Button onClick={save} loading={saving} disabled={!sel.size}>Save catalogue</Button>
       </>}>
-      <div className="flex items-center gap-2 mb-3">
+      <div className="flex items-center gap-2 mb-2">
         <div className="flex-1 relative">
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
@@ -281,28 +332,68 @@ function CatalogueSetup({ onClose, onSaved }) {
             className="w-full pl-9 pr-3 py-2 border border-gray-200 rounded-lg text-sm outline-none focus:border-amber-400"
           />
         </div>
+        <button onClick={selectStock}
+          className="px-3 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100"
+        >In stock</button>
         <button
-          onClick={() => setSel(new Set(filtered.map((i) => i.item_id)))}
+          onClick={() => setSel(new Set(visible.map((i) => i.item_id)))}
           className="px-3 py-2 text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100"
-        >All</button>
+        >All shown</button>
         <button
           onClick={() => setSel(new Set())}
           className="px-3 py-2 text-xs font-semibold text-gray-600 bg-gray-50 border border-gray-200 rounded-lg hover:bg-gray-100"
         >None</button>
       </div>
+      <div className="flex items-center gap-1.5 mb-3">
+        {tabBtn('stock', 'In stock', counts.stock)}
+        {tabBtn('tracked', 'Tracked', counts.tracked)}
+        {tabBtn('all', 'All items', counts.all)}
+        <span className="ml-auto text-[11px] text-gray-400">
+          {tab === 'stock' ? 'zero-stock items hidden' : `${visible.length} shown`}
+        </span>
+      </div>
       {!items ? (
         <div className="py-10 text-center text-sm text-gray-400">Loading products…</div>
+      ) : visible.length === 0 ? (
+        <div className="py-10 text-center text-sm text-gray-400">
+          {tab === 'stock' ? 'Nothing in stock — switch to “All items” to pick from the full list.' : 'No items match.'}
+        </div>
       ) : (
-        <div className="max-h-[55vh] overflow-y-auto border border-gray-100 rounded-xl divide-y divide-gray-50">
-          {filtered.map((i) => (
-            <label key={i.item_id} className="flex items-center gap-3 px-4 py-2 hover:bg-gray-50 cursor-pointer">
-              <input type="checkbox" checked={sel.has(i.item_id)} onChange={() => toggle(i.item_id)}
-                className="w-4 h-4 accent-amber-500" />
-              <span className="flex-1 text-sm font-medium text-gray-800">{i.name}</span>
-              <span className="text-xs text-gray-400">{i.category} · {i.bottle_size_ml || '—'}ml</span>
-              {i.in_catalogue && <span className="text-[11px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">TRACKED</span>}
-            </label>
-          ))}
+        <div className="max-h-[55vh] overflow-y-auto border border-gray-100 rounded-xl">
+          {groups.map(([cat, rows]) => {
+            const catSel = rows.filter((i) => sel.has(i.item_id)).length
+            return (
+              <div key={cat}>
+                <div className="sticky top-0 z-10 flex items-center gap-2 px-3 py-1.5 bg-gray-50 border-b border-gray-100">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-gray-500">{cat}</span>
+                  <span className="text-[11px] text-gray-400">{catSel}/{rows.length}</span>
+                  <button onClick={() => toggleGroup(rows, true)}
+                    className="ml-auto text-[11px] font-semibold text-amber-700 hover:underline">all</button>
+                  <button onClick={() => toggleGroup(rows, false)}
+                    className="text-[11px] font-semibold text-gray-400 hover:underline">none</button>
+                </div>
+                <div className="divide-y divide-gray-50">
+                  {rows.map((i) => (
+                    <label key={i.item_id} className="flex items-center gap-3 px-4 py-2 hover:bg-gray-50 cursor-pointer">
+                      <input type="checkbox" checked={sel.has(i.item_id)} onChange={() => toggle(i.item_id)}
+                        className="w-4 h-4 accent-amber-500" />
+                      <span className="flex-1 min-w-0 text-sm font-medium text-gray-800 truncate">{i.name}</span>
+                      <span className="text-xs text-gray-400 shrink-0">{i.bottle_size_ml || '—'}ml</span>
+                      {hasStock(i) ? (
+                        <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded shrink-0"
+                          title={`counter ${num(i.counter_stock)} · store ${num(i.store_stock)}`}>
+                          {num(i.current_stock)} btl
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-gray-300 shrink-0">no stock</span>
+                      )}
+                      {i.in_catalogue && <span className="text-[11px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded shrink-0">TRACKED</span>}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )
+          })}
         </div>
       )}
     </Modal>
@@ -335,6 +426,15 @@ function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
         setBills(billRes?.bills || [])
         const init = {}
         for (const o of (optRes?.options || [])) init[o.menu_item_id] = ''
+        // Pre-fill from the unlinked-sales shortfall: convert the missing
+        // bottles to the best-fit sale option (sealed first, else largest peg).
+        const gap = Number(row.unlinked_sales) || 0
+        const opts = optRes?.options || []
+        if (gap > EPS && opts.length) {
+          const sealed = opts.find((o) => !o.peg_size_ml) || opts[opts.length - 1]
+          const sizeMl = sealed.peg_size_ml || (row.bottle_size_ml || 750)
+          init[sealed.menu_item_id] = String(Math.max(1, Math.ceil(gap * (row.bottle_size_ml || 750) / sizeMl - EPS)))
+        }
         setQty(init)
       } catch (e) {
         if (alive) setErr(e.message || 'Load failed')
@@ -463,6 +563,208 @@ function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
   )
 }
 
+// ---------------------------------------------------------------------------
+// QuickReceiveModal — chalan arrived: bottles straight into godown from the
+// register row. TP = purchase-tracked stock, NTP = direct/exempt pool.
+// ---------------------------------------------------------------------------
+function QuickReceiveModal({ row, defaultPool, userId, onClose, onSaved }) {
+  const toast = useToast()
+  const [qty, setQty] = useState('')
+  const [pool, setPool] = useState(defaultPool === 'tp' ? 'tp' : 'ntp')
+  const [tpNo, setTpNo] = useState('')
+  const [tpDt, setTpDt] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const submit = async () => {
+    const q = parseFloat(qty)
+    if (!Number.isFinite(q) || q <= 0) { toast.error('Enter bottles received'); return }
+    setBusy(true)
+    const res = await window.api.dailyRegister.quickReceive({
+      itemId: row.item_id, qty: q, pool, tpNumber: tpNo, tpDate: tpDt, userId, note,
+    })
+    setBusy(false)
+    if (res?.success) { toast.success(`${num(q)} × ${row.name} → godown (${pool.toUpperCase()})`); onSaved() }
+    else toast.error(res?.error || 'Receive failed')
+  }
+
+  return (
+    <Modal isOpen onClose={onClose} title={`Receive — ${row.name}`} size="sm"
+      footer={<>
+        <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button onClick={submit} loading={busy}>Add to godown</Button>
+      </>}>
+      <div className="space-y-4">
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-extrabold tracking-wider text-gray-400 uppercase">Pool</span>
+          {[['tp', 'TP (excise-tracked)'], ['ntp', 'Non-TP (direct)']].map(([k, l]) => (
+            <button key={k} type="button" onClick={() => setPool(k)}
+              className={`px-3 py-1.5 text-xs font-bold rounded-lg border ${pool === k
+                ? k === 'tp' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-rose-600 text-white border-rose-600'
+                : 'bg-white text-gray-600 border-gray-200'}`}>{l}</button>
+          ))}
+        </div>
+        <div>
+          <div className="text-[11px] font-extrabold tracking-wider text-gray-400 uppercase mb-1.5">Bottles received</div>
+          <input
+            autoFocus type="number" min="0" step="any" value={qty}
+            onChange={(e) => setQty(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && submit()}
+            placeholder={row.case_size ? `${row.case_size} = one case` : '0'}
+            className="w-full px-3 py-2 border border-gray-200 rounded-lg text-lg font-mono font-bold text-right outline-none focus:border-amber-400"
+          />
+          {row.case_size ? <div className="text-[11px] text-gray-400 mt-1">case size {row.case_size} btl</div> : null}
+        </div>
+        {pool === 'tp' && (
+          <div>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                value={tpNo} onChange={(e) => setTpNo(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && submit()}
+                placeholder="TP number"
+                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono outline-none focus:border-indigo-400"
+              />
+              <input
+                type="date" value={tpDt} onChange={(e) => setTpDt(e.target.value)}
+                title="TP date"
+                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm outline-none focus:border-indigo-400"
+              />
+            </div>
+            {!tpNo.trim() && (
+              <div className="mt-1.5 text-[11px] font-bold text-amber-600">
+                No TP number — the excise register will show this receipt with a blank TP. Add it later via Purchases if needed.
+              </div>
+            )}
+          </div>
+        )}
+        <input
+          value={note} onChange={(e) => setNote(e.target.value)}
+          placeholder="Note (invoice/chalan ref — optional)"
+          className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm outline-none focus:border-amber-400"
+        />
+        <p className="text-[11px] text-gray-400">
+          Writes a stock-in movement to godown now. TP # saves on the movement
+          itself — it shows in the excise register's TP column even without a Purchases entry.
+        </p>
+      </div>
+    </Modal>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// RecordOutModal — non-sale outward write-off: breakage, leak, staff, sample.
+// ---------------------------------------------------------------------------
+const OUT_REASONS = [
+  ['breakage', 'Breakage'], ['wastage', 'Wastage'], ['damaged', 'Damaged'],
+  ['staff_drink', 'Staff drink'], ['sample', 'Sample/comp'], ['spoilage', 'Spoilage'], ['other', 'Other'],
+]
+function RecordOutModal({ row, userId, onClose, onSaved }) {
+  const toast = useToast()
+  const [qty, setQty] = useState('')
+  const [reason, setReason] = useState('breakage')
+  const [source, setSource] = useState('counter')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const submit = async () => {
+    const q = parseFloat(qty)
+    if (!Number.isFinite(q) || q <= 0) { toast.error('Enter the quantity out'); return }
+    setBusy(true)
+    const res = await window.api.dailyRegister.recordOut({
+      itemId: row.item_id, qty: q, reason, source, userId, note,
+    })
+    setBusy(false)
+    if (res?.success) { toast.success(`${num(q)} × ${row.name} out (${reason})`); onSaved() }
+    else toast.error(res?.error || 'Out failed')
+  }
+
+  return (
+    <Modal isOpen onClose={onClose} title={`Out — ${row.name}`} size="sm"
+      footer={<>
+        <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button variant="danger" onClick={submit} loading={busy}>Record out</Button>
+      </>}>
+      <div className="space-y-4">
+        <div>
+          <div className="text-[11px] font-extrabold tracking-wider text-gray-400 uppercase mb-1.5">Reason</div>
+          <div className="flex flex-wrap gap-1.5">
+            {OUT_REASONS.map(([k, l]) => (
+              <button key={k} type="button" onClick={() => setReason(k)}
+                className={`px-2.5 py-1 text-xs font-bold rounded-lg border ${reason === k ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-gray-600 border-gray-200'}`}>{l}</button>
+            ))}
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-extrabold tracking-wider text-gray-400 uppercase">From</span>
+          {[['counter', 'Counter'], ['store', 'Godown']].map(([k, l]) => (
+            <button key={k} type="button" onClick={() => setSource(k)}
+              className={`px-3 py-1.5 text-xs font-bold rounded-lg border ${source === k ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-600 border-gray-200'}`}>{l}</button>
+          ))}
+        </div>
+        <div>
+          <div className="text-[11px] font-extrabold tracking-wider text-gray-400 uppercase mb-1.5">Bottles out</div>
+          <input
+            autoFocus type="number" min="0" step="any" value={qty}
+            onChange={(e) => setQty(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && submit()}
+            placeholder="0"
+            className="w-full px-3 py-2 border border-gray-200 rounded-lg text-lg font-mono font-bold text-right outline-none focus:border-amber-400"
+          />
+        </div>
+        <input
+          value={note} onChange={(e) => setNote(e.target.value)}
+          placeholder="Note — what happened (optional)"
+          className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm outline-none focus:border-amber-400"
+        />
+      </div>
+    </Modal>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// VerifySheet — what verify actually stamps: pending counts, open variances,
+// unlinked sales. One honest look before the day is signed.
+// ---------------------------------------------------------------------------
+function VerifySheet({ items, warnings, busy, onConfirm, onClose }) {
+  const pending = items.filter((r) => !r.verification || r.verification.status === 'draft').length
+  const openVar = items.filter((r) => r.verification && nz(r.verification.variance) && r.verification.status === 'draft').length
+  const unlinked = warnings.unlinked_sales?.length || 0
+  const tpTotal = items.reduce((s, r) => s + (Number(r.tp_pool) || 0), 0)
+  const ntpTotal = items.reduce((s, r) => s + (Number(r.ntp_pool) || 0), 0)
+  return (
+    <Modal isOpen onClose={onClose} title="Verify this day?" size="sm"
+      footer={<>
+        <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button onClick={onConfirm} loading={busy} icon={ClipboardCheck}>Verify day</Button>
+      </>}>
+      <div className="space-y-3 text-sm">
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded-lg border border-gray-200 px-3 py-2">
+            <div className="text-[10px] font-extrabold tracking-widest text-gray-400 uppercase">Counted</div>
+            <div className="text-lg font-extrabold">{items.length - pending}<span className="text-xs text-gray-400 font-semibold">/{items.length}</span></div>
+          </div>
+          <div className={`rounded-lg border px-3 py-2 ${pending ? 'border-amber-200 bg-amber-50' : 'border-emerald-200 bg-emerald-50'}`}>
+            <div className="text-[10px] font-extrabold tracking-widest text-gray-400 uppercase">Pending counts</div>
+            <div className={`text-lg font-extrabold ${pending ? 'text-amber-700' : 'text-emerald-700'}`}>{pending}</div>
+          </div>
+          <div className={`rounded-lg border px-3 py-2 ${openVar ? 'border-red-200 bg-red-50' : 'border-emerald-200 bg-emerald-50'}`}>
+            <div className="text-[10px] font-extrabold tracking-widest text-gray-400 uppercase">Open variances</div>
+            <div className={`text-lg font-extrabold ${openVar ? 'text-red-700' : 'text-emerald-700'}`}>{openVar}</div>
+          </div>
+          <div className={`rounded-lg border px-3 py-2 ${unlinked ? 'border-amber-200 bg-amber-50' : 'border-gray-200'}`}>
+            <div className="text-[10px] font-extrabold tracking-widest text-gray-400 uppercase">Unlinked sales</div>
+            <div className={`text-lg font-extrabold ${unlinked ? 'text-amber-700' : ''}`}>{unlinked}</div>
+          </div>
+        </div>
+        <div className="text-xs text-gray-500 border-t border-gray-100 pt-2">
+          Closing pools — <span className="font-semibold text-indigo-700">TP {num(tpTotal)}</span> · <span className="font-semibold text-rose-600">Non-TP {num(ntpTotal)}</span> btl
+        </div>
+        {pending > 0 && <p className="text-xs text-amber-700">Uncounted rows verify at their system closing — “Count rest = sys” first if you want them counted properly.</p>}
+      </div>
+    </Modal>
+  )
+}
+
 // KPI tile — the five numbers the day book answers at a glance.
 function Kpi({ label, value, sub, accent, money: isMoney }) {
   return (
@@ -499,6 +801,10 @@ export function DailyReport() {
   const [category, setCategory] = useState('all')
   const [segment, setSegment] = useState('all') // all | moved | discrepancies | needsCount
   const [book, setBook] = useState('day')       // day (merged) | counter | godown | total — which stock book the grid shows
+  // Pool view filter — display-only: which pool holds stock end-of-day.
+  // tp = excise-tracked · ntp = direct purchase. Never alters the math.
+  const [poolSeg, setPoolSeg] = useState('all') // all | tp | ntp
+  const hideNonTp = useSettingsStore(s => s.getSetting('hide_non_tp')) === 'true'
   const [openBottles, setOpenBottles] = useState(false)
   const [collapsed, setCollapsed] = useState({})
 
@@ -507,6 +813,9 @@ export function DailyReport() {
   const [reasonModal, setReasonModal] = useState(null) // {row, physical}
   const [confirm, setConfirm] = useState(null)        // 'close' | 'reopen' | {fix: row}
   const [missedBill, setMissedBill] = useState(null)  // row → MissedBillModal
+  const [recvModal, setRecvModal] = useState(null)    // row → QuickReceiveModal
+  const [outModal, setOutModal] = useState(null)      // row → RecordOutModal
+  const [verifyOpen, setVerifyOpen] = useState(false)
   const cellRefs = useRef({})
   const reloadTimer = useRef(null)
 
@@ -534,6 +843,16 @@ export function DailyReport() {
     })
   }, [load])
 
+  // Live sync — a POS bill or Bar Stock commit elsewhere nudges the register
+  // too (service-changed fires on every stock/money commit).
+  useEffect(() => {
+    if (!window.api.service?.onChanged) return undefined
+    return window.api.service.onChanged(() => {
+      clearTimeout(reloadTimer.current)
+      reloadTimer.current = setTimeout(load, 400)
+    })
+  }, [load])
+
   const status = data?.report_status || 'draft'
   const locked = status === 'closed'
   const items = data?.items || []
@@ -544,11 +863,15 @@ export function DailyReport() {
     if (category !== 'all' && r.category_key !== category) return false
     if (search && !`${r.name} ${r.category}`.toLowerCase().includes(search.toLowerCase())) return false
     if (openBottles && !(r.pending_fraction > EPS)) return false
+    // Pool pills — strict separation: TP shows only rows with TP stock or
+    // TP activity today, NTP likewise. 'All' shows everything.
+    if (!hideNonTp && poolSeg === 'tp' && ![r.tp_pool, r.tp_open, r.tp_recv, r.tp_sold, r.tp_out].some(nz)) return false
+    if (!hideNonTp && poolSeg === 'ntp' && ![r.ntp_pool, r.ntp_open, r.ntp_recv, r.ntp_sold, r.ntp_out].some(nz)) return false
     if (segment === 'moved' && !(nz(r.received) || nz(r.sold_raw) || nz(r.breakage) || nz(r.other_out) || nz(r.c_in) || nz(r.c_ret))) return false
     if (segment === 'discrepancies' && !(r.verification && nz(r.verification.variance))) return false
     if (segment === 'needsCount' && r.verification && r.verification.status !== 'draft') return false
     return true
-  }), [items, category, search, openBottles, segment])
+  }), [items, category, search, openBottles, segment, poolSeg, hideNonTp])
 
   // Preserve section ordering (already sorted server-side).
   const bySection = useMemo(() => {
@@ -666,6 +989,7 @@ export function DailyReport() {
         {r.unlinked_sales > EPS ? <span className="text-rose-500 font-semibold"> · {num(r.unlinked_sales)} unlinked</span> : ''}
         {r.levels_estimated ? <span className="text-amber-500 font-semibold" title="Manual stock-set touched this item — counter/godown split is approximate"> · ~est</span> : ''}
       </div>
+      <PoolChips tp={r.tp_pool} ntp={r.ntp_pool} priority={r.sell_priority} hideNtp={hideNonTp} className="mt-0.5" />
     </td>
   )
 
@@ -712,12 +1036,29 @@ export function DailyReport() {
         <Receipt className="w-3 h-3" /> Bill
       </button>
     ) : null
+    // +R godown-in · +O write-off — inline row actions, pool-aware receive.
+    const recvBtn = !locked ? (
+      <button
+        type="button"
+        onClick={() => setRecvModal(r)}
+        title="Quick receive into godown (TP / Non-TP)"
+        className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-600 text-white hover:bg-emerald-700"
+      >+R</button>
+    ) : null
+    const outBtn = !locked ? (
+      <button
+        type="button"
+        onClick={() => setOutModal(r)}
+        title="Record breakage / other outward"
+        className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-rose-500 text-white hover:bg-rose-600"
+      >+O</button>
+    ) : null
     return (
       <td className="text-center py-2 w-28">
         {!ver ? (
           <div className="flex items-center justify-center gap-1.5">
             <span className="text-slate-200 text-xs">—</span>
-            {billBtn}
+            {billBtn}{recvBtn}{outBtn}
           </div>
         ) : hasVar ? (
           <div className="flex items-center justify-center gap-1.5 flex-wrap">
@@ -734,12 +1075,12 @@ export function DailyReport() {
                   className="text-[10px] font-extrabold px-1.5 py-0.5 rounded-md bg-rose-600 text-white hover:bg-rose-700"
                 >Fix</button>
               )}
-            {billBtn}
+            {billBtn}{recvBtn}{outBtn}
           </div>
         ) : (
           <div className="flex items-center justify-center gap-1.5">
             <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 text-[11px] font-bold">✓</span>
-            {billBtn}
+            {billBtn}{recvBtn}{outBtn}
           </div>
         )}
         {ver?.reason ? <div className="text-[10px] text-slate-400 leading-tight mt-0.5">{ver.reason}</div> : null}
@@ -758,28 +1099,46 @@ export function DailyReport() {
 
   // Day book — the merged register, one row per SKU tracking the whole
   // journey: purchase → godown → counter → sale → count → money.
+  // In TP/NTP view the numeric columns switch to that pool's share only —
+  // strict separation, nothing mixed.
+  const poolPfx = poolSeg === 'tp' ? 'tp' : 'ntp'
+  const poolView = book === 'day' && poolSeg !== 'all' && !hideNonTp
   const renderDayRow = (r) => (
     <tr key={r.item_id} className={rowCls}>
       {itemCell(r)}
-      <td className={`${numTd} font-bold text-emerald-700`} title="Stock received into godown today (confirmed purchases + direct adds)">{zb(r.s_in)}</td>
-      <td className={`${numTd} font-semibold text-gray-600`} title="Godown level now">{zb(r.s_close)}</td>
-      <td className={`${numTd} font-semibold`} title="Counter opening this morning">{zb(r.c_open)}</td>
-      <td className={`${numTd} font-bold text-emerald-700`} title="Bottles pulled from godown to the counter today">
-        {zb(r.c_in)}
-        {r.c_pulls > 0 ? <div className="text-[10px] font-normal text-gray-400">×{r.c_pulls} pull{r.c_pulls > 1 ? 's' : ''}</div> : null}
-      </td>
-      <td className={`${numTd} font-bold ${(Number(r.c_close) || 0) < -EPS ? 'text-red-600' : 'text-gray-900'}`} title="Counter level now (whole bottles)">{zb(r.c_close)}</td>
-      <td className={`${numTd} font-bold text-gray-900`}>
-        {zb(r.sold)}
-        {r.poured_ml > 0 ? <div className="text-[11px] font-normal text-gray-400">{r.poured_ml}ml</div> : null}
-      </td>
-      {expectedCell(r)}
-      {countCellEl(r)}
-      <td className="text-[11px] text-slate-400 py-2 pr-2 max-w-[110px]">
-        {r.rates?.length ? r.rates.map((x) => `${x.unit} ${money(x.rate)}×${num(x.units)}`).join(', ') : '—'}
-      </td>
-      <td className={`${numTd} font-semibold ${dim(r.amount)}`}>{zb(r.amount)}</td>
-      {varCellEl(r)}
+      {poolView ? (
+        <>
+          <td className={`${numTd} font-semibold`} title={`${poolSeg === 'tp' ? 'TP' : 'Non-TP'} opening`}>{zb(r[`${poolPfx}_open`])}</td>
+          <td className={`${numTd} font-bold text-emerald-700`} title={`${poolSeg === 'tp' ? 'TP (purchase) stock' : 'Non-TP (direct) stock'} received today`}>{zb(r[`${poolPfx}_recv`])}</td>
+          <td className={`${numTd} font-bold text-gray-900`} title={`Sold from the ${poolSeg === 'tp' ? 'TP' : 'Non-TP'} pool today`}>{zb(r[`${poolPfx}_sold`])}</td>
+          <td className={`${numTd} ${dim(r[`${poolPfx}_out`])}`} title={`Breakage/other outs from the ${poolSeg === 'tp' ? 'TP' : 'Non-TP'} pool`}>{zb(r[`${poolPfx}_out`])}</td>
+          <td className={`${numTd} font-bold ${(Number(r[`${poolPfx}_pool`]) || 0) < -EPS ? 'text-red-600' : 'text-gray-900'}`} title={`${poolSeg === 'tp' ? 'TP' : 'Non-TP'} stock on hand now`}>{zb(r[`${poolPfx}_pool`])}</td>
+          {countCellEl(r)}
+          {varCellEl(r)}
+        </>
+      ) : (
+        <>
+          <td className={`${numTd} font-bold text-emerald-700`} title="Stock received into godown today (confirmed purchases + direct adds)">{zb(r.s_in)}</td>
+          <td className={`${numTd} font-semibold text-gray-600`} title="Godown level now">{zb(r.s_close)}</td>
+          <td className={`${numTd} font-semibold`} title="Counter opening this morning">{zb(r.c_open)}</td>
+          <td className={`${numTd} font-bold text-emerald-700`} title="Bottles pulled from godown to the counter today">
+            {zb(r.c_in)}
+            {r.c_pulls > 0 ? <div className="text-[10px] font-normal text-gray-400">×{r.c_pulls} pull{r.c_pulls > 1 ? 's' : ''}</div> : null}
+          </td>
+          <td className={`${numTd} font-bold ${(Number(r.c_close) || 0) < -EPS ? 'text-red-600' : 'text-gray-900'}`} title="Counter level now (whole bottles)">{zb(r.c_close)}</td>
+          <td className={`${numTd} font-bold text-gray-900`}>
+            {zb(r.sold)}
+            {r.poured_ml > 0 ? <div className="text-[11px] font-normal text-gray-400">{r.poured_ml}ml</div> : null}
+          </td>
+          {expectedCell(r)}
+          {countCellEl(r)}
+          <td className="text-[11px] text-slate-400 py-2 pr-2 max-w-[110px]">
+            {r.rates?.length ? r.rates.map((x) => `${x.unit} ${money(x.rate)}×${num(x.units)}`).join(', ') : '—'}
+          </td>
+          <td className={`${numTd} font-semibold ${dim(r.amount)}`}>{zb(r.amount)}</td>
+          {varCellEl(r)}
+        </>
+      )}
     </tr>
   )
 
@@ -845,23 +1204,28 @@ export function DailyReport() {
   // Per-book column headers + per-section/total sums computed client-side
   // from the filtered rows (server subtotals are premises-level only).
   const sumOf = (rows, key) => rows.reduce((s, r) => s + (Number(r[key]) || 0), 0)
+  const POOL_COLS = ['Item', 'Open', 'Received', 'Sold', 'Outs', 'On hand', 'Physical', 'Var']
   const BOOK_COLS = {
-    day: ['Item', 'Purchase', 'Godown', 'Ctr Op', 'Ctr Recv', 'Ctr Cl', 'Sold', 'Expected', 'Physical', 'Rate', 'Amount', 'Var'],
+    day: poolView ? POOL_COLS : ['Item', 'Purchase', 'Godown', 'Ctr Op', 'Ctr Recv', 'Ctr Cl', 'Sold', 'Expected', 'Physical', 'Rate', 'Amount', 'Var'],
     counter: ['Item', 'Open', 'From Godown', 'Sold', 'Brk/Out', 'Returned', 'Closing', 'Physical', 'Variance'],
     godown: ['Item', 'Open', 'Purchased', 'To Counter', 'From Counter', 'Closing'],
     total: ['Item', 'Opening', 'Received', 'Physical', 'Sold', 'Amount', 'Rate', 'Variance'],
   }
-  const CENTER_COLS = new Set(['Closing', 'Counted', 'Variance', 'Var', 'Physical', 'Expected'])
-  const secLine = (rows) => book === 'day'
-    ? `P ${num(sumOf(rows, 's_in'))} · G ${num(sumOf(rows, 's_close'))} · O ${num(sumOf(rows, 'c_open'))} · +${num(sumOf(rows, 'c_in'))} · S ${num(sumOf(rows, 'sold'))} · ${money(sumOf(rows, 'amount'))}`
-    : book === 'counter'
-      ? `O ${num(sumOf(rows, 'c_open'))} · +${num(sumOf(rows, 'c_in'))} · S ${num(sumOf(rows, 'sold'))} · C ${num(sumOf(rows, 'c_close'))}`
-      : book === 'godown'
-        ? `O ${num(sumOf(rows, 's_open'))} · +${num(sumOf(rows, 's_in'))} · →ctr ${num(sumOf(rows, 'c_in'))} · C ${num(sumOf(rows, 's_close'))}`
-        : `O ${num(sumOf(rows, 'opening'))} · R ${num(sumOf(rows, 'received'))} · S ${num(sumOf(rows, 'sold'))} · C ${num(sumOf(rows, 'closing'))} · ${money(sumOf(rows, 'amount'))}`
+  const CENTER_COLS = new Set(['Closing', 'Counted', 'Variance', 'Var', 'Physical', 'Expected', 'On hand'])
+  const secLine = (rows) => poolView
+    ? `O ${num(sumOf(rows, `${poolPfx}_open`))} · +${num(sumOf(rows, `${poolPfx}_recv`))} · S ${num(sumOf(rows, `${poolPfx}_sold`))} · C ${num(sumOf(rows, `${poolPfx}_pool`))}`
+    : book === 'day'
+      ? `P ${num(sumOf(rows, 's_in'))} · G ${num(sumOf(rows, 's_close'))} · O ${num(sumOf(rows, 'c_open'))} · +${num(sumOf(rows, 'c_in'))} · S ${num(sumOf(rows, 'sold'))} · ${money(sumOf(rows, 'amount'))}`
+      : book === 'counter'
+        ? `O ${num(sumOf(rows, 'c_open'))} · +${num(sumOf(rows, 'c_in'))} · S ${num(sumOf(rows, 'sold'))} · C ${num(sumOf(rows, 'c_close'))}`
+        : book === 'godown'
+          ? `O ${num(sumOf(rows, 's_open'))} · +${num(sumOf(rows, 's_in'))} · →ctr ${num(sumOf(rows, 'c_in'))} · C ${num(sumOf(rows, 's_close'))}`
+          : `O ${num(sumOf(rows, 'opening'))} · R ${num(sumOf(rows, 'received'))} · S ${num(sumOf(rows, 'sold'))} · C ${num(sumOf(rows, 'closing'))} · ${money(sumOf(rows, 'amount'))}`
   // One value per column after Item — null = empty cell.
   const secTotalCells = (rows) => ({
-    day: [sumOf(rows, 's_in'), sumOf(rows, 's_close'), sumOf(rows, 'c_open'), sumOf(rows, 'c_in'), sumOf(rows, 'c_close'), sumOf(rows, 'sold'), sumOf(rows, 'closing'), null, null, sumOf(rows, 'amount'), null],
+    day: poolView
+      ? [sumOf(rows, `${poolPfx}_open`), sumOf(rows, `${poolPfx}_recv`), sumOf(rows, `${poolPfx}_sold`), sumOf(rows, `${poolPfx}_out`), sumOf(rows, `${poolPfx}_pool`), null, null]
+      : [sumOf(rows, 's_in'), sumOf(rows, 's_close'), sumOf(rows, 'c_open'), sumOf(rows, 'c_in'), sumOf(rows, 'c_close'), sumOf(rows, 'sold'), sumOf(rows, 'closing_raw'), null, null, sumOf(rows, 'amount'), null],
     counter: [sumOf(rows, 'c_open'), sumOf(rows, 'c_in'), sumOf(rows, 'sold'), sumOf(rows, 'breakage') + sumOf(rows, 'other_out'), sumOf(rows, 'c_ret'), sumOf(rows, 'c_close'), null, null],
     godown: [sumOf(rows, 's_open'), sumOf(rows, 's_in'), sumOf(rows, 'c_in'), sumOf(rows, 'c_ret'), sumOf(rows, 's_close')],
     total: [sumOf(rows, 'opening'), sumOf(rows, 'received'), sumOf(rows, 'closing'), sumOf(rows, 'sold'), sumOf(rows, 'amount'), null, null],
@@ -951,7 +1315,7 @@ export function DailyReport() {
         <div className="ml-auto flex items-center gap-2">
           <Button variant="ghost" size="sm" icon={Settings2} onClick={() => setSetupOpen(true)}>Catalogue</Button>
           {status === 'draft' || status === 'stale' ? (
-            <Button size="sm" icon={ClipboardCheck} loading={busy === 'verifyDay'} onClick={() => dayAction('verifyDay', 'verified')}>
+            <Button size="sm" icon={ClipboardCheck} loading={busy === 'verifyDay'} onClick={() => setVerifyOpen(true)}>
               {status === 'stale' ? 'Re-verify' : 'Verify day'}
             </Button>
           ) : null}
@@ -1024,6 +1388,20 @@ export function DailyReport() {
             >{l}</button>
           ))}
         </div>
+        {!hideNonTp && (
+          <div className="flex bg-white border border-gray-200 rounded-lg overflow-hidden" title="Filter by stock pool — TP = excise-tracked · Non-TP = direct purchase">
+            {[['all', 'All'], ['tp', 'TP'], ['ntp', 'Non-TP']].map(([k, l]) => (
+              <button
+                key={k}
+                onClick={() => setPoolSeg(k)}
+                className={`px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  poolSeg === k
+                    ? k === 'tp' ? 'bg-indigo-600 text-white' : k === 'ntp' ? 'bg-rose-600 text-white' : 'bg-gray-700 text-white'
+                    : 'text-gray-600 hover:bg-gray-50'}`}
+              >{l}</button>
+            ))}
+          </div>
+        )}
         <button
           onClick={() => setOpenBottles((v) => !v)}
           className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors shadow-sm ${openBottles ? 'bg-violet-100 border-violet-300 text-violet-700' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}
@@ -1123,6 +1501,32 @@ export function DailyReport() {
           system={reasonModal.row.closing_raw}
           onPick={pickReason}
           onClose={() => setReasonModal(null)}
+        />
+      )}
+      {recvModal && (
+        <QuickReceiveModal
+          row={recvModal}
+          defaultPool={poolSeg === 'all' ? 'ntp' : poolSeg}
+          userId={user?.id}
+          onClose={() => setRecvModal(null)}
+          onSaved={() => { setRecvModal(null); load() }}
+        />
+      )}
+      {outModal && (
+        <RecordOutModal
+          row={outModal}
+          userId={user?.id}
+          onClose={() => setOutModal(null)}
+          onSaved={() => { setOutModal(null); load() }}
+        />
+      )}
+      {verifyOpen && (
+        <VerifySheet
+          items={items}
+          warnings={warnings}
+          busy={busy === 'verifyDay'}
+          onClose={() => setVerifyOpen(false)}
+          onConfirm={() => { setVerifyOpen(false); dayAction('verifyDay', 'verified') }}
         />
       )}
       <ConfirmDialog

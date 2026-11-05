@@ -138,6 +138,26 @@ function registerDailyRegisterHandlers() {
     }
   });
 
+  // Quick receive — bottles into godown from the register row (TP vs NTP pool).
+  ipcMain.handle('dailyRegister:quickReceive', (_, payload) => {
+    const db = getDb();
+    try {
+      const res = svc.quickReceive(db, payload || {});
+      if (res.success) afterWrite(true); // stock commit → flush now + BarStock refresh
+      return res;
+    } catch (e) { console.error('dailyRegister:quickReceive error:', e.message); return bad(e.message); }
+  });
+
+  // Record out — breakage/leak/etc write-off from the register row.
+  ipcMain.handle('dailyRegister:recordOut', (_, payload) => {
+    const db = getDb();
+    try {
+      const res = svc.recordOut(db, payload || {});
+      if (res.success) afterWrite(true); // stock commit → flush now + BarStock refresh
+      return res;
+    } catch (e) { console.error('dailyRegister:recordOut error:', e.message); return bad(e.message); }
+  });
+
   const dayAction = (action) => (_, payload) => {
     const db = getDb();
     try {

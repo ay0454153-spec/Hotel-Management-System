@@ -461,6 +461,8 @@ contextBridge.exposeInMainWorld('api', {
     savePhysical: (payload) => ipcRenderer.invoke('dailyRegister:savePhysical', payload),
     countAllAsSystem: (payload) => ipcRenderer.invoke('dailyRegister:countAllAsSystem', payload),
     applyCorrection: (payload) => ipcRenderer.invoke('dailyRegister:applyCorrection', payload),
+    quickReceive: (payload) => ipcRenderer.invoke('dailyRegister:quickReceive', payload),
+    recordOut: (payload) => ipcRenderer.invoke('dailyRegister:recordOut', payload),
     getItemSaleOptions: (itemId) => ipcRenderer.invoke('dailyRegister:getItemSaleOptions', itemId),
     getItemDayBills: (payload) => ipcRenderer.invoke('dailyRegister:getItemDayBills', payload),
     createMissedSale: (payload) => ipcRenderer.invoke('dailyRegister:createMissedSale', payload),

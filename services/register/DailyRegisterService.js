@@ -250,7 +250,7 @@ function suggestCatalog(db) {
     : '0';
   const items = all(db, `
     SELECT i.id AS item_id, ${colList(db, 'inventory_items',
-      ['name', 'display_name', 'category', 'bottle_size_ml', 'mrp', 'excise_class', 'current_stock', 'case_size'])},
+      ['name', 'display_name', 'category', 'bottle_size_ml', 'mrp', 'excise_class', 'current_stock', 'store_stock', 'counter_stock', 'case_size'])},
       ${sealedSql} AS sealed_menu_rows, ${anySql} AS any_menu_rows,
       (SELECT COUNT(*) FROM stock_movements sm WHERE sm.inventory_item_id = i.id) AS movement_count,
       d.id AS catalogue_row_id
@@ -465,6 +465,38 @@ function buildDayReport(db, date) {
     if (c.is_parent_brand) issues.push('parent_shell');
     if (!(Number(c.bottle_size_ml) > 0)) issues.push('no_size');
 
+    // TP/NTP pool split — same replay as excise.exemptOnHand: poolAfter of
+    // the last movement <= date, capped at physical closing (negative pools
+    // stay negative — client rule). Priority = latest pool marker on or
+    // before the date, default 'ntp'. Per-pool day splits use m.exempt_out —
+    // the exact NTP portion the replay attributed to each 'out' movement.
+    let ntpPoolRaw = 0;
+    let ntpOpenRaw = 0;
+    let sellPri = 'ntp';
+    for (const mv of movs) {
+      if (mv.move_date > date) break;
+      if (mv.poolAfter != null) {
+        ntpPoolRaw = mv.poolAfter;
+        if (mv.move_date <= before) ntpOpenRaw = mv.poolAfter;
+      }
+      const rsn = (mv.reason || '').toString().trim().toLowerCase();
+      if (rsn === 'pool_tp_first') sellPri = 'tp';
+      else if (rsn === 'pool_ntp_first') sellPri = 'ntp';
+    }
+    const ntpPool = Math.min(ntpPoolRaw, Math.max(0, closingRaw));
+    const tpPool = Math.max(0, closingRaw - ntpPool);
+    const ntpOpen = Math.min(ntpOpenRaw, Math.max(0, openingRaw));
+    const tpOpen = Math.max(0, openingRaw - ntpOpen);
+    // Day outs by pool — NTP portion is m.exempt_out; the remainder is TP.
+    let ntpSoldRaw = 0;
+    let ntpOutRaw = 0;
+    for (const mv of dayMovs) {
+      const eo = Number(mv.exempt_out) || 0;
+      if (mv.kind === 'sale') ntpSoldRaw += eo;
+      else if (mv.kind === 'breakage' || mv.kind === 'other_out') ntpOutRaw += eo;
+    }
+    const dayOutRaw = phys.breakage + phys.other_out;
+
     return {
       item_id: c.item_id,
       name: (c.display_name || '').trim() || c.name,
@@ -520,6 +552,21 @@ function buildDayReport(db, date) {
       verification: ver || null,
       issues,
       has_movements: movs.length > 0,
+      // TP/NTP pool split at end of report date (display-only — never feeds
+      // fingerprint, verification or any stock math).
+      tp_pool: round3(tpPool),
+      ntp_pool: round3(ntpPool),
+      sell_priority: sellPri,
+      // Per-pool day splits — strict separation for the TP/NTP views.
+      // tp_* = premises total − ntp_* (everything non-exempt is excise-tracked).
+      tp_open: round3(tpOpen),
+      ntp_open: round3(ntpOpen),
+      tp_recv: round3(phys.received_tp),
+      ntp_recv: round3(phys.received_direct),
+      tp_sold: round3(phys.sales_raw - ntpSoldRaw),
+      ntp_sold: round3(ntpSoldRaw),
+      tp_out: round3(dayOutRaw - ntpOutRaw),
+      ntp_out: round3(ntpOutRaw),
     };
   });
 
@@ -629,6 +676,8 @@ function buildDayReport(db, date) {
     },
     report_status: report ? report.status : 'draft',
     report_row: report || null,
+    // Owner-only visibility mode — exports must not print NTP figures.
+    hide_non_tp: (one(db, "SELECT value FROM settings WHERE key='hide_non_tp'") || {}).value === 'true',
     dataset_hash: hash,
     verification_summary: vsum,
     verified_by: report ? report.verified_by : null,
@@ -801,6 +850,93 @@ function applyCorrection(db, { date, itemId, idempotencyKey, userId } = {}) {
     return { success: false, error: e.message };
   }
   return { success: true, movement_id: movementId, new_total: physical, variance: ver.variance };
+}
+
+// ---------------------------------------------------------------------------
+// quickReceive — chalan just arrived: bottles straight into godown from the
+// register row. pool 'tp' writes reference_type='purchase' so the excise
+// replay counts it as TP-tracked stock (received_tp); pool 'ntp' writes
+// 'daily_register' → exempt → NTP pool (received_direct). Movement-only by
+// design — TP numbers/invoices belong in the Purchases screen.
+// ---------------------------------------------------------------------------
+function quickReceive(db, { itemId, qty, pool = 'ntp', tpNumber = '', tpDate = '', userId, note = '' } = {}) {
+  const id = Number(itemId);
+  const q = Number(qty);
+  if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'Bad item' };
+  if (!Number.isFinite(q) || q <= 0) return { success: false, error: 'Quantity must be > 0' };
+  if (pool !== 'tp' && pool !== 'ntp') return { success: false, error: 'Pool must be tp or ntp' };
+  const item = one(db, 'SELECT id FROM inventory_items WHERE id = ?', [id]);
+  if (!item) return { success: false, error: 'Item not found' };
+  if (!hasColumn(db, 'inventory_items', 'store_stock')) {
+    return { success: false, error: 'Godown column missing on this schema' };
+  }
+  const refType = pool === 'tp' ? 'purchase' : 'daily_register';
+  const reason = pool === 'tp' ? 'quick_receive_tp' : 'quick_receive_ntp';
+  // TP metadata rides on the movement (migration v93) — the excise replay
+  // coalesces sm.tp_number when no purchases row backs the reference.
+  const hasTpNo = hasColumn(db, 'stock_movements', 'tp_number');
+  const tpNo = pool === 'tp' ? String(tpNumber || '').trim().slice(0, 40) : '';
+  const tpDt = pool === 'tp' ? String(tpDate || '').trim().slice(0, 20) : '';
+  db.run('BEGIN IMMEDIATE');
+  try {
+    db.run(`UPDATE inventory_items SET store_stock = COALESCE(store_stock,0) + ?,
+            current_stock = COALESCE(current_stock,0) + ?${hasColumn(db, 'inventory_items', 'updated_at') ? ", updated_at=datetime('now','localtime')" : ''} WHERE id = ?`,
+      [q, q, id]);
+    const ins = hasTpNo
+      ? db.prepare(`INSERT INTO stock_movements
+        (inventory_item_id, movement_type, quantity, reference_type, reference_id, reason, notes, tp_number, tp_date, created_by, created_at)
+        VALUES (?, 'in', ?, ?, NULL, ?, ?, ?, ?, ?, datetime('now','localtime'))`)
+      : db.prepare(`INSERT INTO stock_movements
+        (inventory_item_id, movement_type, quantity, reference_type, reference_id, reason, notes, created_by, created_at)
+        VALUES (?, 'in', ?, ?, NULL, ?, ?, ?, datetime('now','localtime'))`);
+    if (hasTpNo) ins.run([id, q, refType, reason, String(note || '').slice(0, 200), tpNo, tpDt, userId || null]);
+    else ins.run([id, q, refType, reason, String(note || '').slice(0, 200), userId || null]);
+    ins.free();
+    const movementId = db.exec('SELECT last_insert_rowid() AS id')[0].values[0][0];
+    db.run('COMMIT');
+    return { success: true, movement_id: movementId, qty: q, pool };
+  } catch (e) {
+    db.run('ROLLBACK');
+    return { success: false, error: e.message };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// recordOut — non-sale outward write-off from the register row (breakage,
+// leak, staff drink, sample…). Reasons matching the excise BREAKAGE set
+// classify as 'breakage'; anything else is 'other_out' — the pool replay
+// attributes the NTP portion automatically via exempt_out. Stock may go
+// negative (client rule — a count correction never blocks).
+// ---------------------------------------------------------------------------
+function recordOut(db, { itemId, qty, reason = 'breakage', source = 'counter', userId, note = '' } = {}) {
+  const id = Number(itemId);
+  const q = Number(qty);
+  if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'Bad item' };
+  if (!Number.isFinite(q) || q <= 0) return { success: false, error: 'Quantity must be > 0' };
+  const rsn = String(reason || 'breakage').trim().toLowerCase() || 'breakage';
+  const src = source === 'store' ? 'store_stock' : 'counter_stock';
+  const item = one(db, 'SELECT id FROM inventory_items WHERE id = ?', [id]);
+  if (!item) return { success: false, error: 'Item not found' };
+  if (!hasColumn(db, 'inventory_items', src)) {
+    return { success: false, error: `${src} column missing on this schema` };
+  }
+  db.run('BEGIN IMMEDIATE');
+  try {
+    db.run(`UPDATE inventory_items SET ${src} = COALESCE(${src},0) - ?,
+            current_stock = COALESCE(current_stock,0) - ?${hasColumn(db, 'inventory_items', 'updated_at') ? ", updated_at=datetime('now','localtime')" : ''} WHERE id = ?`,
+      [q, q, id]);
+    const ins = db.prepare(`INSERT INTO stock_movements
+      (inventory_item_id, movement_type, quantity, reference_type, reference_id, reason, notes, created_by, created_at)
+      VALUES (?, 'out', ?, 'daily_register', NULL, ?, ?, ?, datetime('now','localtime'))`);
+    ins.run([id, q, rsn, `${source === 'store' ? 'godown' : 'counter'} out — ${String(note || '').slice(0, 160)}`, userId || null]);
+    ins.free();
+    const movementId = db.exec('SELECT last_insert_rowid() AS id')[0].values[0][0];
+    db.run('COMMIT');
+    return { success: true, movement_id: movementId, qty: q, reason: rsn, source };
+  } catch (e) {
+    db.run('ROLLBACK');
+    return { success: false, error: e.message };
+  }
 }
 
 // Lifecycle: verifyDay | closeDay | reopenDay — hash always recomputed server-side.
@@ -1011,8 +1147,15 @@ function buildRegisterXlsxAoa(meta, rep, date) {
     [`DAILY STOCK & SALES REGISTER — ${date} — ${rep.report_status.toUpperCase()}`],
     [],
     ['#', 'Category', 'Item', 'Size', 'Purch', 'Godown', 'Ctr Op', 'Ctr Recv',
-      'Ctr Cl', 'Sold', 'Closing', 'Physical', 'Variance', 'Rate ₹', 'Amount ₹', 'Count Status'],
+      'Ctr Cl', 'Sold', 'Closing', 'Physical', 'Variance', 'Rate ₹', 'Amount ₹', 'Count Status', 'Pool'],
   ];
+  const poolText = (r) => {
+    const tp = Number(r.tp_pool) || 0, ntp = Number(r.ntp_pool) || 0;
+    const parts = [];
+    if (Math.abs(tp) > EPS) parts.push(`TP ${round3(tp)}`);
+    if (Math.abs(ntp) > EPS) parts.push(`NTP ${round3(ntp)}`);
+    return parts.join(' / ');
+  };
   let i = 0;
   for (const r of rep.items) {
     i += 1;
@@ -1021,11 +1164,12 @@ function buildRegisterXlsxAoa(meta, rep, date) {
       r.verification ? r.verification.physical_closing : '',
       r.verification ? r.verification.variance : '',
       rateText(r), r.amount,
-      r.verification ? r.verification.status : '']);
+      r.verification ? r.verification.status : '',
+      poolText(r)]);
   }
   const sum = (k) => round3(rep.items.reduce((s, r) => s + (Number(r[k]) || 0), 0));
   aoa.push(['', '', 'GRAND TOTAL', '', sum('s_in'), sum('s_close'), sum('c_open'),
-    sum('c_in'), sum('c_close'), sum('sold'), rep.totals.closing, '', '', '', rep.totals.amount, '']);
+    sum('c_in'), sum('c_close'), sum('sold'), rep.totals.closing, '', '', '', rep.totals.amount, '', '']);
   return aoa;
 }
 
@@ -1302,6 +1446,7 @@ module.exports = {
   suggestCatalog, getCatalog, saveCatalog,
   getReport, buildDayReport, systemClosingFor,
   savePhysical, countAllAsSystem, applyCorrection, setDayStatus, getHistory, getDates,
+  quickReceive, recordOut,
   buildRegisterPdfHtml, buildRegisterXlsxAoa, buildRegisterCsv,
   getItemSaleOptions, getItemDayBills, createMissedSale, stampMissedSaleToDate,
 };

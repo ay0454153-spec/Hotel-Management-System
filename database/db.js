@@ -1973,6 +1973,21 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         } catch (_) { /* older SQLite without partial unique — best-effort */ }
       }
     },
+    // v97 — register quick-TP receipts record the transport-pass number on the
+    // movement itself; the excise replay COALESCEs it against purchases.tp_number.
+    // Numbered 97: sarovar's own lineage owns v93–v96 (waiter/staff features).
+    {
+      version: 97,
+      description: 'stock_movements.tp_number + tp_date for register quick-TP receipts',
+      up: (db) => {
+        if (!hasColumn(db, 'stock_movements', 'tp_number')) {
+          db.run("ALTER TABLE stock_movements ADD COLUMN tp_number TEXT DEFAULT ''")
+        }
+        if (!hasColumn(db, 'stock_movements', 'tp_date')) {
+          db.run("ALTER TABLE stock_movements ADD COLUMN tp_date TEXT DEFAULT ''")
+        }
+      }
+    },
   ]
 
   const currentVersion = getSchemaVersion(db)

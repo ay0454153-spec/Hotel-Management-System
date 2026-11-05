@@ -180,6 +180,89 @@ describe('day buckets + physical math', () => {
   });
 });
 
+describe('per-pool splits (TP / Non-TP strict separation)', () => {
+  it('tp_* + ntp_* reconcile to premises; NTP drains first, spill goes to TP', () => {
+    const { db, id } = configuredDb(); // stock 20
+    // Seed an NTP pool on D1 — a non-purchase receipt pools as exempt.
+    mov(db, id, { type: 'in', qty: 6, ref: 'daily_register', at: `${D1} 09:00:00` });
+    // D2: TP receipt 4, then two sales (1 + 6) that drain the NTP pool of 6.
+    mov(db, id, { type: 'in', qty: 4, ref: 'purchase', at: `${D2} 09:00:00` });
+    mov(db, id, { qty: 1, at: `${D2} 19:00:00` });
+    mov(db, id, { qty: 6, at: `${D2} 20:00:00` });
+    const r = svc.getReport(db, D2).items[0];
+    // Backward replay: closing = current_stock 20; opening D2 = 23
+    // (20 − net(D2 movs) = 20 − (4−7)), of which NTP 6, TP 17.
+    expect(r.ntp_open).toBe(6);
+    expect(r.tp_open).toBe(17);
+    // Receipts: purchase → TP only; D2 has no exempt receipt.
+    expect(r.tp_recv).toBe(4);
+    expect(r.ntp_recv).toBe(0);
+    // Sold 7 raw: NTP contributes exactly its pool (6), TP takes the rest (1).
+    expect(r.ntp_sold).toBe(6);
+    expect(r.tp_sold).toBe(1);
+    // Reconciliation: pool columns always sum back to the premises number.
+    expect(r.tp_open + r.ntp_open).toBeCloseTo(r.opening_raw, 6);
+    expect(r.tp_recv + r.ntp_recv).toBeCloseTo(r.received, 6);
+    expect(r.tp_sold + r.ntp_sold).toBeCloseTo(r.sold_raw, 6);
+    expect(r.tp_pool + r.ntp_pool).toBeCloseTo(r.closing_raw, 6);
+    // Closing pools: NTP 6−6 = 0 (spill leaves zero, not negative).
+    expect(r.ntp_pool).toBe(0);
+    expect(r.tp_pool).toBe(20);
+  });
+
+  it('tp-first priority drains TP; NTP stays untouched', () => {
+    const { db, id } = configuredDb();
+    mov(db, id, { type: 'in', qty: 6, ref: 'daily_register', at: `${D1} 09:00:00` });
+    mov(db, id, { type: 'adjustment', qty: 0, reason: 'pool_tp_first', at: `${D1} 10:00:00` });
+    mov(db, id, { qty: 3, at: `${D2} 20:00:00` });
+    const r = svc.getReport(db, D2).items[0];
+    expect(r.sell_priority).toBe('tp');
+    expect(r.ntp_sold).toBe(0);
+    expect(r.tp_sold).toBe(3);
+    expect(r.ntp_pool).toBe(6); // NTP untouched
+  });
+
+  it('recordOut: bucket decrement + breakage vs other_out classification', () => {
+    const { db, id } = configuredDb(); // counter 0, store 20
+    const today = new Date();
+    const d = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    expect(svc.recordOut(db, { itemId: id, qty: 1, reason: 'breakage', source: 'store' }).success).toBe(true);
+    expect(svc.recordOut(db, { itemId: id, qty: 2, reason: 'staff_drink', source: 'counter' }).success).toBe(true);
+    const it = one(db, `SELECT counter_stock, store_stock FROM inventory_items WHERE id=?`, [id]);
+    expect(it.store_stock).toBe(19);
+    expect(it.counter_stock).toBe(-2); // negative allowed — count correction fixes later
+    const r = svc.getReport(db, d).items[0];
+    expect(r.breakage).toBe(1);
+    expect(r.other_out).toBe(2);
+    expect(r.tp_out + r.ntp_out).toBeCloseTo(3, 6);
+    expect(svc.recordOut(db, { itemId: id, qty: 0, reason: 'breakage' }).success).toBe(false);
+    expect(svc.recordOut(db, { itemId: 9999, qty: 1, reason: 'breakage' }).success).toBe(false);
+  });
+
+  it('quickReceive: tp lands in received_tp, ntp in received_direct, godown grows', () => {
+    const { db, id } = configuredDb(); // store 20
+    const today = new Date();
+    const d = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const uid = addUser(db, 'manager'); // created_by is FK'd — use a real user
+    const r1 = svc.quickReceive(db, { itemId: id, qty: 4, pool: 'tp', tpNumber: 'TP-112233', tpDate: '2026-11-01', userId: uid, note: 'chalan' });
+    expect(r1.success).toBe(true);
+    const m1 = one(db, `SELECT reference_type, reason, tp_number, tp_date FROM stock_movements WHERE id=?`, [r1.movement_id]);
+    expect(m1.reference_type).toBe('purchase'); // purchase ref = TP-tracked
+    expect(m1.tp_number).toBe('TP-112233');
+    expect(m1.tp_date).toBe('2026-11-01');
+    const r2 = svc.quickReceive(db, { itemId: id, qty: 3, pool: 'ntp', userId: uid });
+    expect(r2.success).toBe(true);
+    const row = svc.getReport(db, d).items[0];
+    expect(row.received_tp).toBe(4);
+    expect(row.tp_recv).toBe(4);
+    expect(row.received_direct).toBe(3);
+    expect(row.ntp_recv).toBe(3);
+    expect(one(db, `SELECT store_stock FROM inventory_items WHERE id=?`, [id]).store_stock).toBe(27);
+    expect(svc.quickReceive(db, { itemId: id, qty: 1, pool: 'bogus' }).success).toBe(false);
+    expect(svc.quickReceive(db, { itemId: id, qty: -1, pool: 'tp' }).success).toBe(false);
+  });
+});
+
 describe('money join + rate/amount', () => {
   it('midnight split: one bill line over two days allocates amount by share', () => {
     const { db, id } = configuredDb();
