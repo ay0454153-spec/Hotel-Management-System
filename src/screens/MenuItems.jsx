@@ -14,6 +14,7 @@ import { useToast } from '../components/Toast'
 import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
 import { BottleStockInput, splitBottleStock, joinBottleStock } from '../components/BottleStockInput'
+import { PoolChips } from '../components/stock/PoolChips'
 
 // Compact stock editor for the inventory item a bar menu item is linked to —
 // lets the operator fix full bottles + open-bottle ml without leaving the
@@ -89,6 +90,9 @@ export function MenuItems() {
   const [catDeleting, setCatDeleting] = useState(false)
   const [form, setForm] = useState({ item_type: 'kitchen', category_id: '', name: '', description: '', price: '', is_available: true, inventory_item_id: '', peg_size_ml: '', barcode: '', short_code: '' })
   const [inventoryItems, setInventoryItems] = useState([])
+  // TP/NTP pools keyed by inventory_item_id — chips on linked bar rows only.
+  const [pools, setPools] = useState({})
+  const hideNonTp = useSettingsStore(s => s.getSetting('hide_non_tp')) === 'true'
   const [calculatedPrice, setCalculatedPrice] = useState(null)
   // Recipe editor
   const [recipeItem, setRecipeItem] = useState(null)
@@ -173,14 +177,18 @@ export function MenuItems() {
 
   const load = useCallback(async () => {
     setLoading(true)
-    const [cats, its, inv] = await Promise.all([
+    const [cats, its, inv, poolList] = await Promise.all([
       window.api.menu.getCategories(),
       window.api.menu.getItems(activeCat === 'all' ? undefined : activeCat),
       window.api.inventory.getAll(),
+      window.api.inventory.getStockPools().catch(() => []),
     ])
     setCategories(cats)
     setItems(its)
     setInventoryItems(inv)
+    const pm = {}
+    ;(Array.isArray(poolList) ? poolList : []).forEach(p => { pm[p.inventory_item_id] = p })
+    setPools(pm)
     setLoading(false)
   }, [activeCat])
 
@@ -687,6 +695,12 @@ export function MenuItems() {
                             Stock: <span className="text-gray-500">{item.bottle_name}</span>
                           </div>
                         ) : null}
+                        {item.inventory_item_id && pools[item.inventory_item_id] && (
+                          <div className="mt-0.5">
+                            <PoolChips tp={pools[item.inventory_item_id].tp} ntp={pools[item.inventory_item_id].non_tp}
+                              priority={pools[item.inventory_item_id].priority} hideNtp={hideNonTp} />
+                          </div>
+                        )}
                       </td>
                       <td className="px-5 py-3.5">
                         <span className="text-xs font-medium text-gray-600 bg-gray-100 px-2 py-1 rounded-lg">

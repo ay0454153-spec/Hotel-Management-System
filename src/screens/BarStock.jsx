@@ -71,6 +71,9 @@ export function BarStock() {
   // 'ml' (physical liquid), 'cs' (case_size / pack conversion).
   const [unitMode, setUnitMode] = useState('btl')
   const [filter, setFilter] = useState('all')
+  // Pool filter — which pool holds stock (tp = excise-tracked, ntp = direct).
+  // Display-only: pools come from the same replay as the excise register.
+  const [poolSeg, setPoolSeg] = useState('all')
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [showAdd, setShowAdd] = useState(false)
@@ -1256,12 +1259,34 @@ export function BarStock() {
   // so a new brand can be filed correctly without re-typing.
   const catOptions = [...new Set([...catList, ...Object.keys(EXCISE_SUGGEST).sort()])]
 
+  // Non-standard excise classes already in use — reusable in the class
+  // dropdown so operators pick the same token instead of re-typing variants.
+  const STANDARD_CLASSES = useMemo(() => new Set(['spirits', 'mml', 'wine', 'fermented', 'mild', 'bitters']), [])
+  const customClasses = useMemo(
+    () => [...new Set(items.map(i => String(i.excise_class || '').toLowerCase()).filter(c => c && !STANDARD_CLASSES.has(c)))].sort(),
+    [items, STANDARD_CLASSES]
+  )
+  const normClass = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+
+  // Pool quantities from the excise-pool replay map (keyed by inventory_item_id).
+  // Parent brand shells aggregate their sub-brands' pools — same rule as the
+  // stock columns above. Epsilon absorbs float dust from bottle-fraction math.
+  const POOL_EPS = 0.001
+  const poolQty = (i, k) => i.is_parent_brand
+    ? childrenOf(i.id).reduce((s, c) => s + (Number(pools[c.id]?.[k]) || 0), 0)
+    : (Number(pools[i.id]?.[k]) || 0)
+
   // Filtered list — shared by the table render and arrow-key nav.
   // Search matches brand, short name, category, SCM code and bottle size
   // ("750" or "750ml" both work).
   const filteredItems = displayItems.filter(i => {
     const q = search.trim().toLowerCase()
     if (q && !(`${i.name} ${i.display_name || ''} ${i.category} ${i.brand || ''} ${i.scm_item_code || ''} ${i.bottle_size_ml || ''}ml`.toLowerCase().includes(q))) return false
+    // Pool pills — items holding that pool right now. An item can hold both
+    // pools; it appears under TP and Non-TP alike. Hidden mode keeps the
+    // grid TP-only as before (no NTP UI at all).
+    if (!hideNonTp && poolSeg === 'tp' && !(poolQty(i, 'tp') > POOL_EPS)) return false
+    if (!hideNonTp && poolSeg === 'ntp' && !(poolQty(i, 'non_tp') > POOL_EPS)) return false
     return filter === 'all' || (filter === 'low' ? ((Number(i.min_stock_level) || 0) > 0 && i.current_stock <= i.min_stock_level) : filter === 'counterLow' ? ((Number(i.counter_par) || 0) > 0 && i.counter_stock < i.counter_par) : i.category === filter)
   })
 
@@ -1583,6 +1608,25 @@ export function BarStock() {
               title="Items below their counter par level"
               className={`px-3.5 py-1.5 text-xs font-bold rounded-full border transition-all ${filter==='counterLow' ? 'bg-amber-500 text-white border-amber-500 shadow-sm' : 'bg-white text-gray-600 border-gray-300 hover:border-amber-300 hover:text-amber-700'}`}
             >Below Par{belowParCount > 0 ? ` · ${belowParCount}` : ''}</button>
+            {!hideNonTp && (<>
+              <div className="w-px h-5 bg-gray-200" />
+              {[['all', 'All pools'], ['tp', 'TP'], ['ntp', 'Non-TP']].map(([k, l]) => {
+                const n = k === 'all' ? displayItems.length
+                  : displayItems.filter(i => poolQty(i, k === 'tp' ? 'tp' : 'non_tp') > POOL_EPS).length
+                return (
+                  <button key={k} onClick={() => setPoolSeg(k)}
+                    title={k === 'tp' ? 'Items holding excise-tracked (TP) stock'
+                      : k === 'ntp' ? 'Items holding direct-purchase (non-TP) stock' : 'Every item, both pools'}
+                    className={`px-3.5 py-1.5 text-xs font-bold rounded-full border transition-all ${
+                      poolSeg === k
+                        ? k === 'tp' ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                          : k === 'ntp' ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                          : 'bg-gray-700 text-white border-gray-700 shadow-sm'
+                        : 'bg-white text-gray-600 border-gray-300 hover:border-indigo-300 hover:text-indigo-700'}`}
+                  >{l} <span className="opacity-60">· {n}</span></button>
+                )
+              })}
+            </>)}
             <div className="w-px h-5 bg-gray-200" />
             {visibleCats.map(c => (
               <button key={c} onClick={() => setFilter(filter === c ? 'all' : c)}
@@ -1890,7 +1934,8 @@ export function BarStock() {
 
       {/* Counter pull list + godown purchase list — shared editable modal */}
       <StockPullModal mode={pullMode || 'counter'} isOpen={!!pullMode} onClose={() => setPullMode(null)}
-        items={realItems} user={user} dn={dn} onChanged={load} />
+        items={realItems} user={user} dn={dn} currency={currency} onChanged={load}
+        pools={pools} hideNtp={hideNonTp} />
 
       {/* Add/Edit modal */}
       <Modal isOpen={showAdd} onClose={() => { setShowAdd(false); setEditItem(null); setBatchMode(false) }} title={editItem ? 'Edit Liquor Item' : subMulti ? `Add Sub-brands — ${parentNameOf(Number(form.parent_item_id))}` : 'Add Liquor Item'} size={batchUI || form.is_parent_brand || subMulti ? '5xl' : '3xl'} onEnter={handleSave}

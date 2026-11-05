@@ -5,6 +5,7 @@ import { Modal } from '../Modal'
 import { Button } from '../shared/Button'
 import { useToast } from '../Toast'
 import { reportDoc } from '../../utils/reportDoc'
+import { PoolChips } from './PoolChips'
 import { format } from 'date-fns'
 
 // Header fields carried onto the godown draft — reset per supplier pass.
@@ -22,10 +23,12 @@ const emptyBill = () => ({ tp_number: '', tp_date: format(new Date(), 'yyyy-MM-d
 //
 // Both reuse the docs.* export pipeline (A4 PDF / OS print / thermal preview)
 // so the printed list matches the on-screen numbers exactly.
-export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, user, dn, currency = '₹', onChanged }) {
+export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, user, dn, currency = '₹', onChanged, pools = {}, hideNtp = false }) {
   const toast = useToast()
   const navigate = useNavigate()
   const godown = mode === 'godown'
+  const poolOf = (i) => pools[i.id] || {}
+  const chipsFor = (i) => <PoolChips tp={poolOf(i).tp} ntp={poolOf(i).non_tp} priority={poolOf(i).priority} hideNtp={hideNtp} />
 
   // ---- row model ----------------------------------------------------------
   // counter: par>0 && counter<par. godown: every real item (par editable).
@@ -365,6 +368,7 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
         <td className="px-3 py-2">
           <div className="text-[13px] font-bold text-gray-900 leading-tight">{dn(i)}</div>
           <div className="text-[11px] text-gray-400">{i.category}</div>
+          {chipsFor(i)}
         </td>
         <td className="px-3 py-2 text-xs text-gray-500">{i.bottle_size_ml ? `${i.bottle_size_ml}ml` : '—'}</td>
         <td className="px-3 py-2 text-center"><span className="text-[13px] font-bold text-gray-700">{parOf(i)}</span></td>
@@ -399,6 +403,7 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
         <td className="px-3 py-2">
           <div className="text-[13px] font-bold text-gray-900 leading-tight">{dn(i)}</div>
           <div className="text-[11px] text-gray-400">{i.category}{Number(i.mrp) > 0 ? ` · MRP ₹${Number(i.mrp).toLocaleString('en-IN')}` : ''}</div>
+          {chipsFor(i)}
         </td>
         {pickSup === 'unassigned' && (
           <td className="px-3 py-2">
