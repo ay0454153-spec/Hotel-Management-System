@@ -615,7 +615,9 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   onWindowResumed: (callback) => {
-    ipcRenderer.on('window-resumed-after-minimize', (event, data) => callback(data));
+    const handler = (event, data) => callback(data);
+    ipcRenderer.on('window-resumed-after-minimize', handler);
+    return () => ipcRenderer.removeListener('window-resumed-after-minimize', handler);
   },
 
   onShowAboutDialog: (callback) => {

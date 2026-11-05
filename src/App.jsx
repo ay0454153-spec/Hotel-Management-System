@@ -128,11 +128,9 @@ function AppShell() {
         setShowPinOverlay(true)
       }
       
-      window.api.onWindowResumed(handleWindowResumed)
-      
-      return () => {
-        // Cleanup listener if needed
-      }
+      const off = window.api.onWindowResumed?.(handleWindowResumed)
+
+      return () => { if (typeof off === 'function') off() }
     }
   }, [settings, user])
 

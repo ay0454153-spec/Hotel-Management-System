@@ -14,17 +14,20 @@ function registerCloudHandlers() {
 
   ipcMain.handle('cloud:pair', async (_, code) => {
     if (!actorHasRole('owner')) return OWNER_REQUIRED;
-    return agent.pair(code);
+    try { return await agent.pair(code); }
+    catch (e) { return { success: false, error: e.message }; }
   });
 
   ipcMain.handle('cloud:unpair', async () => {
     if (!actorHasRole('owner')) return OWNER_REQUIRED;
-    return agent.unpair();
+    try { return await agent.unpair(); }
+    catch (e) { return { success: false, error: e.message }; }
   });
 
   ipcMain.handle('cloud:setEnabled', async (_, on) => {
     if (!actorHasRole('owner')) return OWNER_REQUIRED;
-    return agent.enable(!!on);
+    try { return await agent.enable(!!on); }
+    catch (e) { return { success: false, error: e.message }; }
   });
 }
 
