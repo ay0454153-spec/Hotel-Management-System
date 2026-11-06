@@ -712,7 +712,7 @@ function registerReportsHandlers() {
       SELECT
         bi.id AS bill_item_id,
         bi.item_name_snapshot AS item_name,
-        bi.quantity, bi.line_total, bi.peg_size_ml,
+        bi.quantity, bi.line_total, bi.peg_size_ml, b.paid_at AS sold_at,
         ii.id AS inventory_item_id, ii.name AS brand_name, ${mrpExpr} AS mrp,
         ${hasClass ? 'ii.excise_class' : 'NULL'} AS excise_class,
         ${hasScm ? 'ii.scm_item_code' : 'NULL'} AS scm_item_code
@@ -780,6 +780,7 @@ function registerReportsHandlers() {
         }
         const vat = sale * rate / (100 + rate);
         rows.push({
+          inventory_item_id: r.inventory_item_id, sold_at: r.sold_at,
           item_name: r.item_name, brand_name: r.brand_name,
           scm_item_code: r.scm_item_code || null,
           excise_class: excise, vat_class: cls, vat_rate: rate,

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
-import { UtensilsCrossed, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, Search, ClipboardPaste } from 'lucide-react'
+import { UtensilsCrossed, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, Search, ClipboardPaste, ShoppingBasket, X } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button, IconButton } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -14,6 +14,7 @@ import { useT } from '../hooks/useT'
 import { fmtQty } from '../utils/units'
 import { OpeningStockImport } from '../components/stock/OpeningStockImport'
 import { StockCellEdit } from '../components/stock/StockCellEdit'
+import { ROW_BAND } from '../utils/rowNav'
 import { ExportMenu } from '../components/reports/ExportMenu'
 import { reportDoc } from '../utils/reportDoc'
 import { format } from 'date-fns'
@@ -51,7 +52,24 @@ export function KitchenStock() {
   const [showOpening, setShowOpening] = useState(false)
   const [zeroing, setZeroing] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [pinErr, setPinErr] = useState('')
+  // Menu-linked dish shadows (food sold, never stocked) stay hidden unless
+  // the operator asks for them — raw materials + countable goods are the list.
+  const [showLinked, setShowLinked] = useState(false)
+  // Daily kitchen buy — one action: stock in + expense booked.
+  const [buyOpen, setBuyOpen] = useState(false)
+  const [buyBusy, setBuyBusy] = useState(false)
+  const [expCats, setExpCats] = useState([])
+  // Quick-add — minimal new-material popup inside the buy flow (name, unit,
+  // rate). The full Add Kitchen Item form stays for catalogue editing.
+  const [newMatOpen, setNewMatOpen] = useState(false)
+  const [newMatBusy, setNewMatBusy] = useState(false)
+  const [newMat, setNewMat] = useState({ name: '', unit: 'Kg', rate: '', category: '' })
+  const localTodayStr = () => new Date().toLocaleDateString('en-CA')
+  const [buyForm, setBuyForm] = useState({ payee: 'Bazaar', payment_method: 'cash', category_id: '', date: '' })
+  const emptyBuyLine = () => ({ inventory_item_id: '', quantity: '', amount: '' })
+  const [buyLines, setBuyLines] = useState([emptyBuyLine()])
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', quantity: '', notes: '' })
   const [form, setForm] = useState({ name: '', display_name: '', category: 'Vegetables', current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false, purchase_unit: '', conversion_qty: '' })
   // Operator-facing name — display_name wins, falls back to the legal name.
@@ -70,7 +88,8 @@ export function KitchenStock() {
       setItems(inv)
       // Pills derived from the kitchen items themselves — the shared
       // getCategories IPC has no scope filter and leaks liquor categories in.
-      const cats = [...new Set(inv.map(i => i.category || 'General'))].filter(c => c !== 'General').sort()
+      // Menu-linked dish shadows are excluded so 'Food' never wins the row.
+      const cats = [...new Set(inv.filter(i => !(i.dish_link > 0)).map(i => i.category || 'General'))].filter(c => c !== 'General').sort()
       setCategories(['all', ...cats])
     } finally {
       if (showSpinner) setLoading(false)
@@ -94,31 +113,37 @@ export function KitchenStock() {
 
   const handleSave = async () => {
     if (!form.name.trim()) { toast.error('Item name is required'); return }
-    const data = { 
-      ...form, 
-      current_stock: parseFloat(form.current_stock) || 0, 
-      min_stock_level: parseFloat(form.min_stock_level) || 0, 
-      cost_per_unit: parseFloat(form.cost_per_unit) || 0,
-      is_liquor: false,
-      // Pack bridge: stock stays in the base unit; purchase_unit +
-      // conversion_qty let recipes/purchases expressed per-pack resolve
-      // (1 Packet = 500 gm), same pattern as bottel→ML on liquor items.
-      purchase_unit: (form.purchase_unit || '').trim() || null,
-      consumption_unit: (form.purchase_unit || '').trim() && parseFloat(form.conversion_qty) > 0 ? form.unit : null,
-      conversion_qty: (form.purchase_unit || '').trim() ? (parseFloat(form.conversion_qty) || null) : null,
-    }
-    if (editItem) {
-      const r = await window.api.inventory.update(editItem.id, data)
-      if (!r.success) { toast.error(r.error); return }
-      toast.success('Item updated')
-    } else {
-      const r = await window.api.inventory.add(data)
-      if (!r.success) { toast.error(r.error); return }
-      toast.success('Item added')
-    }
-    setShowAdd(false); setEditItem(null)
-    setForm({ name: '', category: 'Vegetables', current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false, purchase_unit: '', conversion_qty: '' })
-    load()
+    if (saving) return
+    setSaving(true)
+    try {
+      const data = {
+        ...form,
+        current_stock: parseFloat(form.current_stock) || 0,
+        min_stock_level: parseFloat(form.min_stock_level) || 0,
+        cost_per_unit: parseFloat(form.cost_per_unit) || 0,
+        is_liquor: false,
+        // Pack bridge: stock stays in the base unit; purchase_unit +
+        // conversion_qty let recipes/purchases expressed per-pack resolve
+        // (1 Packet = 500 gm), same pattern as bottel→ML on liquor items.
+        purchase_unit: (form.purchase_unit || '').trim() || null,
+        consumption_unit: (form.purchase_unit || '').trim() && parseFloat(form.conversion_qty) > 0 ? form.unit : null,
+        conversion_qty: (form.purchase_unit || '').trim() ? (parseFloat(form.conversion_qty) || null) : null,
+      }
+      if (editItem) {
+        const r = await window.api.inventory.update(editItem.id, data)
+        if (!r.success) { toast.error(r.error); return }
+        toast.success('Item updated')
+      } else {
+        const r = await window.api.inventory.add(data)
+        if (!r.success) { toast.error(r.error); return }
+        toast.success('Item added')
+        // Inside Daily Buy: land the new material straight into the open line.
+        if (buyOpen && r.id) pickItemIntoBuyLine(r.id)
+      }
+      setShowAdd(false); setEditItem(null)
+      setForm({ name: '', category: 'Vegetables', current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false, purchase_unit: '', conversion_qty: '' })
+      await load()
+    } catch (e) { toast.error(e.message) } finally { setSaving(false) }
   }
 
   const handleDelete = async (pin) => {
@@ -155,17 +180,133 @@ export function KitchenStock() {
     setAdjustForm({ movement_type: 'in', quantity: '', notes: '' }); load()
   }
 
+  // ---- Daily kitchen buy ----
+  const openBuy = async () => {
+    setBuyLines([emptyBuyLine()])
+    setBuyForm({ payee: 'Bazaar', payment_method: 'cash', category_id: '', date: localTodayStr() })
+    setBuyOpen(true)
+    if (expCats.length === 0) {
+      try {
+        const cats = await window.api.expenses.getCategories()
+        setExpCats(Array.isArray(cats) ? cats : [])
+      } catch (_) { setExpCats([]) }
+    }
+  }
+
+  const setBuyLine = (i, patch) => setBuyLines(list => {
+    const l = [...list]; l[i] = { ...l[i], ...patch }; return l
+  })
+
+  // Pick an item: prefill Paid from the last known rate (qty×cost) when the
+  // operator hasn't typed an amount yet, and auto-append a fresh line when
+  // the LAST line gets its item — multi-item buys flow without "+ Add line".
+  const pickBuyItem = (i, id) => setBuyLines(list => {
+    const l = [...list]
+    const it = stockItems.find(x => x.id === Number(id))
+    const suggest = it && Number(l[i].quantity) > 0 && it.cost_per_unit > 0
+      ? (it.cost_per_unit * Number(l[i].quantity)).toFixed(0) : ''
+    l[i] = { ...l[i], inventory_item_id: id, amount: l[i].amount || suggest }
+    if (id && i === l.length - 1) l.push(emptyBuyLine())
+    return l
+  })
+
+  // Qty entry: fill the line total from the item's last rate when the amount
+  // is still empty — a suggestion, the operator can always overwrite.
+  const setBuyQty = (i, v) => setBuyLines(list => {
+    const l = [...list]
+    const it = stockItems.find(x => x.id === Number(l[i].inventory_item_id))
+    const suggest = !l[i].amount && it?.cost_per_unit > 0 && Number(v) > 0
+      ? (it.cost_per_unit * Number(v)).toFixed(0) : l[i].amount
+    l[i] = { ...l[i], quantity: v, amount: suggest }
+    return l
+  })
+
+  // Land a freshly created item into the last open line (or a new one).
+  const pickItemIntoBuyLine = (id) => setBuyLines(list => {
+    const l = [...list]
+    const nid = String(id)
+    const last = l.length - 1
+    if (l[last] && !l[last].inventory_item_id) l[last] = { ...l[last], inventory_item_id: nid }
+    else l.push({ ...emptyBuyLine(), inventory_item_id: nid })
+    return l
+  })
+
+  // Quick-add — creates the raw material with just enough to buy it
+  // (name, unit, rate). Anything deeper (packs, min level, recipe) is edited
+  // later from the main Add/Edit form.
+  const openNewMat = () => {
+    setNewMat({ name: '', unit: 'Kg', rate: '', category: '' })
+    setNewMatOpen(true)
+  }
+  const saveNewMat = async () => {
+    const name = newMat.name.trim()
+    if (!name) { toast.error('Item name is required'); return }
+    setNewMatBusy(true)
+    const r = await window.api.inventory.add({
+      name,
+      category: newMat.category.trim() || 'General',
+      unit: newMat.unit || 'Piece',
+      cost_per_unit: parseFloat(newMat.rate) || 0,
+      current_stock: 0,
+      min_stock_level: 0,
+      is_liquor: false,
+    })
+    setNewMatBusy(false)
+    if (!r?.success) { toast.error(r?.error || 'Could not add item'); return }
+    setNewMatOpen(false)
+    toast.success(`${name} added — fill qty & paid`)
+    pickItemIntoBuyLine(r.id)
+    await load()
+  }
+
+  const validBuyLines = buyLines.filter(l => l.inventory_item_id && Number(l.quantity) > 0 && Number(l.amount) > 0)
+  const buyTotal = buyLines.reduce((s, l) => s + (Number(l.amount) || 0), 0)
+
+  const handleBuyCommit = async () => {
+    if (validBuyLines.length === 0) { toast.error('Add at least one item with qty and amount'); return }
+    if (!buyForm.payee.trim()) { toast.error('Paid-to is required'); return }
+    setBuyBusy(true)
+    const r = await window.api.purchases.kitchenBuy({
+      payee: buyForm.payee.trim(),
+      payment_method: buyForm.payment_method,
+      category_id: buyForm.category_id || null,
+      expense_date: buyForm.date || localTodayStr(),
+      created_by: user?.id,
+      lines: validBuyLines.map(l => ({
+        inventory_item_id: Number(l.inventory_item_id),
+        item_name: dn(stockItems.find(i => i.id === Number(l.inventory_item_id))) || '',
+        quantity: Number(l.quantity),
+        amount: Number(l.amount),
+      })),
+    })
+    setBuyBusy(false)
+    if (!r?.success) { toast.error(r?.error || 'Buy failed'); return }
+    toast.success(`Stock in · ${r.expense_number} booked ${currency}${Number(r.total).toFixed(0)}`)
+    setBuyOpen(false)
+    load()
+  }
+
   // Click the stock number → quick set/add popover (no modal). Kitchen items
   // aren't excise-tracked so there's no pool pick — Set writes an absolute
   // adjustment (counter column preserved), Add writes an 'in' delta.
   const [cellEdit, setCellEdit] = useState(null)
   // Fold the stat cards into a one-line strip once the table scrolls.
   const [compactHead, setCompactHead] = useState(false)
-  const openCellEdit = (item, e) => {
-    const r = e.currentTarget.getBoundingClientRect()
+  const openCellEdit = (item, e) => openCellEditAt(item, e.currentTarget)
+  const openCellEditAt = (item, el) => {
+    const r = el.getBoundingClientRect()
     // anchorEl lets the popover follow the row on scroll (was snapshot mode:
     // any scroll closed it mid-entry) and 'top' enables flip-above placement.
-    setCellEdit({ item, anchor: { left: r.left, bottom: r.bottom, top: r.top }, anchorEl: e.currentTarget })
+    setCellEdit({ item, anchor: { left: r.left, bottom: r.bottom, top: r.top }, anchorEl: el })
+  }
+  // Enter on a highlighted row = the counting action — open the stock editor
+  // anchored to that row's stock cell (td index 2: Name, Category, Stock).
+  const openStockFor = (idx) => {
+    const item = filteredItems[idx]
+    if (!item) return
+    const cell = document.querySelector(`[data-row-idx="${idx}"]`)?.querySelectorAll('td')[2]
+    if (cell) openCellEditAt(item, cell)
+    else openEdit(item)
   }
   const applyCellEdit = async (mode, qty) => {
     const item = cellEdit.item
@@ -203,12 +344,18 @@ export function KitchenStock() {
     setShowAdd(true) 
   }
 
-  const totalItems = items.length
-  const totalValue = items.reduce((sum, i) => sum + ((i.current_stock || 0) * (i.cost_per_unit || 0)), 0)
-  const lowStockCount = items.filter(i => i.current_stock <= i.min_stock_level).length
+  // Stock list = raw materials + countable goods. dish_link rows are menu
+  // dishes (sellable shadows) — hidden by default, toggle to inspect.
+  const stockItems = items.filter(i => !(i.dish_link > 0))
+  const hiddenCount = items.length - stockItems.length
+  const visibleItems = showLinked ? items : stockItems
+
+  const totalItems = visibleItems.length
+  const totalValue = visibleItems.reduce((sum, i) => sum + ((i.current_stock || 0) * (i.cost_per_unit || 0)), 0)
+  const lowStockCount = visibleItems.filter(i => i.current_stock <= i.min_stock_level).length
 
   // Filtered list — shared by the table render and arrow-key nav
-  const filteredItems = items.filter(i => {
+  const filteredItems = visibleItems.filter(i => {
     const q = search.trim().toLowerCase()
     if (q && !(`${i.name} ${i.display_name || ''} ${i.category}`.toLowerCase().includes(q))) return false
     return filter === 'all' || (filter === 'low' ? i.current_stock <= i.min_stock_level : i.category === filter)
@@ -250,14 +397,14 @@ export function KitchenStock() {
   // own onKeyDown so arrows work while typing too. Modals block both.
   const [highlightedIdx, setHighlightedIdx] = useState(-1)
   useEffect(() => { setHighlightedIdx(-1) }, [search, filter])
-  const modalOpen = showAdd || editItem || showAdjust || deleteTarget || showZeroConfirm || showOpening || cellEdit
+  const modalOpen = showAdd || editItem || showAdjust || deleteTarget || showZeroConfirm || showOpening || cellEdit || buyOpen || newMatOpen
   const navSearchKey = (e) => {
     if (modalOpen) return
     if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filteredItems.length - 1)) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
     else if (e.key === 'Enter') {
       const idx = highlightedIdx < 0 ? 0 : highlightedIdx
-      if (filteredItems[idx]) { e.preventDefault(); openEdit(filteredItems[idx]) }
+      if (filteredItems[idx]) { e.preventDefault(); openStockFor(idx) }
     }
   }
   useEffect(() => {
@@ -267,7 +414,7 @@ export function KitchenStock() {
       if (modalOpen) return
       if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filteredItems.length - 1)) }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
-      else if (e.key === 'Enter' && highlightedIdx >= 0 && filteredItems[highlightedIdx]) { e.preventDefault(); openEdit(filteredItems[highlightedIdx]) }
+      else if (e.key === 'Enter' && highlightedIdx >= 0 && filteredItems[highlightedIdx]) { e.preventDefault(); openStockFor(highlightedIdx) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -293,6 +440,10 @@ export function KitchenStock() {
               <ClipboardPaste className="w-3.5 h-3.5" /> Opening Stock
             </button>
             <Button variant="danger" size="sm" icon={AlertTriangle} onClick={() => setShowZeroConfirm(true)}>Zero Stock</Button>
+            <button onClick={openBuy}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm shadow-emerald-200 transition-colors">
+              <ShoppingBasket className="w-3.5 h-3.5" /> Daily Buy
+            </button>
             <Button size="sm" icon={Plus} onClick={() => { setEditItem(null); setShowAdd(true) }}>Add Item</Button>
           </div>
         }
@@ -300,7 +451,7 @@ export function KitchenStock() {
 
       {/* Summary Cards — fold into a one-line strip once the table scrolls */}
       {compactHead ? (
-        <div className="px-6 py-1.5 bg-white border-b border-gray-200 flex items-center gap-4 text-[11px] font-bold text-gray-600 overflow-x-auto whitespace-nowrap">
+        <div onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY }} className="px-6 py-1.5 bg-white border-b border-gray-200 flex items-center gap-4 text-[11px] font-bold text-gray-600 overflow-x-auto whitespace-nowrap">
           <span className="text-emerald-700">{totalItems} items</span>
           <span className="text-amber-700">{currency}{totalValue.toFixed(2)}</span>
           <button onClick={() => setFilter('low')} title="Show low-stock items"
@@ -352,14 +503,21 @@ export function KitchenStock() {
             className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter===c ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
           >{c}</button>
         ))}
+        {hiddenCount > 0 && (
+          <label className="ml-auto flex items-center gap-1.5 text-[11px] font-semibold text-gray-500 cursor-pointer select-none"
+            title="Dishes linked to the menu — they're sold, never stocked">
+            <input type="checkbox" checked={showLinked} onChange={e => setShowLinked(e.target.checked)} className="w-3.5 h-3.5 accent-emerald-500" />
+            Show menu items ({hiddenCount})
+          </label>
+        )}
       </div>
 
-      <div className="flex-1 overflow-y-auto" onScroll={(e) => setCompactHead(e.currentTarget.scrollTop > 80)}>
+      <div className="flex-1 overflow-y-auto" style={{ scrollPaddingTop: 52, scrollPaddingBottom: 72 }} onScroll={(e) => setCompactHead(e.currentTarget.scrollTop > 80)}>
         {loading && items.length === 0 ? (
           <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
-        ) : items.length === 0 ? (
+        ) : stockItems.length === 0 ? (
           <div className="p-6">
-            <EmptyState icon={UtensilsCrossed} title="No kitchen items" description="Add your first kitchen ingredient to start tracking stock" action={() => setShowAdd(true)} actionLabel="Add Item" actionIcon={Plus} />
+            <EmptyState icon={UtensilsCrossed} title="No raw materials yet" description="Add ingredients (chicken, oil, masala…) or use Daily Buy to stock in and book the expense in one step" action={() => setShowAdd(true)} actionLabel="Add Item" actionIcon={Plus} />
           </div>
         ) : (
           <table className="w-full">
@@ -372,7 +530,7 @@ export function KitchenStock() {
             </thead>
             <tbody className="divide-y divide-gray-50">
               {filteredItems.map((item, idx) => (
-                <tr key={item.id} data-row-idx={idx} className={`transition-colors group ${idx === highlightedIdx ? 'ring-2 ring-inset ring-emerald-400 bg-emerald-50/60' : 'hover:bg-gray-50'}`}>
+                <tr key={item.id} data-row-idx={idx} onClick={() => setHighlightedIdx(idx)} className={`transition-colors group cursor-pointer ${idx === highlightedIdx ? ROW_BAND : 'hover:bg-gray-50'}`}>
                   <td className="px-5 py-3.5">
                     <div className="flex items-center gap-2">
                       <div className={`w-2 h-2 rounded-full flex-shrink-0 ${item.current_stock <= item.min_stock_level ? 'bg-red-500' : item.current_stock <= item.min_stock_level * 1.5 ? 'bg-orange-400' : 'bg-emerald-500'}`} />
@@ -409,9 +567,179 @@ export function KitchenStock() {
         )}
       </div>
 
-      {/* Add/Edit modal */}
+      {/* Adjust Stock modal */}
+      <Modal isOpen={!!showAdjust} onClose={() => setShowAdjust(null)} title={`Adjust Stock — ${dn(showAdjust)}`} size="sm"
+        footer={<><Button variant="secondary" onClick={() => setShowAdjust(null)}>Cancel</Button><Button onClick={handleAdjust}>Apply Adjustment</Button></>}
+      >
+        <div className="space-y-4">
+          <div className="bg-gray-50 rounded-xl p-3 text-sm">
+            Current Stock: <span className="font-bold">{fmtQty(showAdjust?.current_stock || 0, showAdjust?.unit)}</span>
+          </div>
+          <Select label="Movement Type" value={adjustForm.movement_type} onChange={e => setAdjustForm(f=>({...f,movement_type:e.target.value}))}>
+            <option value="in">Stock In</option>
+            <option value="out">Stock Out</option>
+            <option value="adjustment">Set Exact Count</option>
+          </Select>
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1.5">Quantity ({showAdjust?.unit || 'units'})</label>
+            <Input type="number" min="0" step="0.01" placeholder="0" value={adjustForm.quantity} onChange={e => setAdjustForm(f=>({...f,quantity:e.target.value}))} />
+          </div>
+          <Input label="Notes" placeholder="Reason for adjustment" value={adjustForm.notes} onChange={e => setAdjustForm(f=>({...f,notes:e.target.value}))} />
+        </div>
+      </Modal>
+
+      <PinConfirmModal isOpen={!!deleteTarget} onClose={() => { setDeleteTarget(null); setPinErr('') }} onSubmit={handleDelete} busy={deleting} error={pinErr}
+        title="Delete Kitchen Item" message={`Permanently delete "${dn(deleteTarget)}"? Owner PIN required.`} confirmLabel="Delete"
+      />
+
+      {/* Daily kitchen buy — stock in + expense out, one atomic step */}
+      <Modal isOpen={buyOpen} onClose={() => setBuyOpen(false)} title="Daily Kitchen Buy" size="lg"
+        footer={<>
+          <Button variant="secondary" onClick={() => setBuyOpen(false)}>Cancel</Button>
+          <Button onClick={handleBuyCommit} disabled={buyBusy || buyTotal <= 0}>
+            {buyBusy ? 'Saving…' : `Buy & Book ${buyTotal > 0 ? `${currency}${buyTotal.toFixed(0)}` : ''}`}
+          </Button>
+        </>}
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-gray-500">
+            Market purchases — stocks the items in <b>and</b> books the expense in one step.
+            Cash buys count against today's cash drawer automatically.
+          </p>
+
+          <div className="space-y-2">
+            {buyLines.map((l, i) => {
+              const it = stockItems.find(x => x.id === Number(l.inventory_item_id))
+              const rate = it && Number(l.amount) > 0 && Number(l.quantity) > 0 ? Number(l.amount) / Number(l.quantity) : null
+              const suggestAmt = it?.cost_per_unit > 0 && Number(l.quantity) > 0 ? (it.cost_per_unit * Number(l.quantity)).toFixed(0) : null
+              return (
+                <div key={i} className="grid grid-cols-[1fr_110px_120px_30px] gap-2 items-start">
+                  <div>
+                    <select
+                      value={l.inventory_item_id}
+                      onChange={e => pickBuyItem(i, e.target.value)}
+                      className="w-full px-2.5 py-2 text-sm border border-gray-200 rounded-lg bg-white outline-none focus:border-emerald-500"
+                    >
+                      <option value="">— pick item —</option>
+                      {stockItems.map(x => (
+                        <option key={x.id} value={x.id}>{dn(x)} · {fmtQty(x.current_stock || 0, x.unit)} left</option>
+                      ))}
+                    </select>
+                    {it && it.cost_per_unit > 0 && (
+                      <div className="text-[10px] text-gray-400 pl-1 mt-0.5">last {currency}{Number(it.cost_per_unit).toFixed(2)}/{it.unit || 'unit'}</div>
+                    )}
+                  </div>
+                  <input
+                    type="number" min="0" step="0.01"
+                    placeholder={it ? `Qty ${it.unit || ''}` : 'Qty'}
+                    value={l.quantity}
+                    onChange={e => setBuyQty(i, e.target.value)}
+                    className="px-2.5 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-emerald-500"
+                  />
+                  <div>
+                    <input
+                      type="number" min="0" step="0.01"
+                      placeholder={suggestAmt ? `≈ ${currency}${suggestAmt}` : `Paid ${currency}`}
+                      value={l.amount}
+                      onChange={e => setBuyLine(i, { amount: e.target.value })}
+                      className="w-full px-2.5 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-emerald-500"
+                    />
+                    {rate != null && (
+                      <div className="text-[10px] text-gray-400 pl-1 mt-0.5">= {currency}{rate.toFixed(2)}/{it.unit || 'unit'}</div>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => setBuyLines(list => list.length > 1 ? list.filter((_, j) => j !== i) : list)}
+                    title="Remove line"
+                    className={`mt-2 p-1 rounded-md ${buyLines.length > 1 ? 'text-gray-400 hover:text-red-500 hover:bg-red-50' : 'text-gray-200'}`}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )
+            })}
+            <div className="flex items-center gap-4 pt-0.5">
+              <button onClick={() => setBuyLines(list => [...list, emptyBuyLine()])}
+                className="text-xs font-bold text-emerald-600 hover:text-emerald-700">+ Add line</button>
+              <button onClick={openNewMat}
+                className="text-xs font-bold text-gray-500 hover:text-gray-700"
+                title="Create a new raw material — it lands straight in this buy">
+                + New item
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <Input label="Paid to" placeholder="e.g. Bazaar / vendor name" value={buyForm.payee}
+              onChange={e => setBuyForm(f => ({ ...f, payee: e.target.value }))} />
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1.5">Paid via</label>
+              <div className="flex gap-1.5">
+                {[['cash', 'Cash'], ['upi', 'UPI'], ['credit', 'Credit — pay later']].map(([k, l]) => (
+                  <button key={k} onClick={() => setBuyForm(f => ({ ...f, payment_method: k }))}
+                    className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-all ${buyForm.payment_method === k ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <Select label="Expense category" value={buyForm.category_id}
+              onChange={e => setBuyForm(f => ({ ...f, category_id: e.target.value }))}>
+              <option value="">Kitchen Provisions (default)</option>
+              {expCats.filter(c => c.grp === 'kitchen').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              {expCats.some(c => c.grp !== 'kitchen') && (
+                <optgroup label="Other">
+                  {expCats.filter(c => c.grp !== 'kitchen').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </optgroup>
+              )}
+            </Select>
+            <Input label="Date" type="date" value={buyForm.date}
+              onChange={e => setBuyForm(f => ({ ...f, date: e.target.value }))} />
+          </div>
+
+          <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 flex items-center justify-between">
+            <div className="text-xs font-semibold text-emerald-700">
+              {validBuyLines.length} item{validBuyLines.length !== 1 ? 's' : ''} → stock in · expense {buyForm.payment_method === 'credit' ? 'pending' : 'paid'}
+            </div>
+            <div className="text-lg font-bold text-emerald-900 tabular-nums">{currency}{buyTotal.toFixed(2)}</div>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Quick-add — compact new-material popup over the buy modal.
+          Rendered after it in the DOM so it stacks on top. */}
+      <Modal isOpen={newMatOpen} onClose={() => setNewMatOpen(false)} title="New raw material" size="sm" onEnter={saveNewMat}
+        footer={<>
+          <Button variant="secondary" onClick={() => setNewMatOpen(false)}>Cancel</Button>
+          <Button onClick={saveNewMat} disabled={newMatBusy}>{newMatBusy ? 'Adding…' : 'Add & Pick'}</Button>
+        </>}
+      >
+        <div className="space-y-3">
+          <Input label="Item name *" placeholder="e.g., Chicken, Mustard oil" value={newMat.name}
+            onChange={e => setNewMat(f => ({ ...f, name: e.target.value }))} />
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1.5">Unit</label>
+            <div className="flex gap-1.5 flex-wrap">
+              {['Kg', 'Grams', 'Liters', 'Pieces', 'Packets', 'Boxes'].map(u => (
+                <button key={u} onClick={() => setNewMat(f => ({ ...f, unit: u }))}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${newMat.unit === u ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
+                  {u}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Input label="Rate — ₹ per unit (optional)" type="number" min="0" step="0.01" placeholder="Last/expected price — pre-fills Paid"
+            value={newMat.rate} onChange={e => setNewMat(f => ({ ...f, rate: e.target.value }))} />
+          <Input label="Category (optional)" placeholder="e.g., Meat & Fish, Vegetables" value={newMat.category}
+            onChange={e => setNewMat(f => ({ ...f, category: e.target.value }))} />
+          <p className="text-[11px] text-gray-400">Lands straight into your buy line — add packs, min level etc. later from Edit.</p>
+        </div>
+      </Modal>
+
+      {/* Add/Edit modal — rendered AFTER the Daily Buy modal so "+ New item"
+          inside the buy flow stacks on top of it (same z-index, DOM order wins). */}
       <Modal isOpen={showAdd} onClose={() => { setShowAdd(false); setEditItem(null) }} title={editItem ? 'Edit Kitchen Item' : 'Add Kitchen Item'} size="lg" onEnter={handleSave}
-        footer={<><Button variant="secondary" onClick={() => { setShowAdd(false); setEditItem(null) }}>Cancel</Button><Button onClick={handleSave}>{editItem ? 'Save' : 'Add Item'}</Button></>}
+        footer={<><Button variant="secondary" onClick={() => { setShowAdd(false); setEditItem(null) }}>Cancel</Button><Button onClick={handleSave} loading={saving}>{editItem ? 'Save' : 'Add Item'}</Button></>}
       >
         <div className="grid grid-cols-2 gap-4">
           <div className="col-span-2"><Input label="Item Name *" placeholder="e.g., Tomatoes" value={form.name} onChange={e => setForm(f=>({...f,name:e.target.value}))} /></div>
@@ -452,32 +780,7 @@ export function KitchenStock() {
         </div>
       </Modal>
 
-      {/* Adjust Stock modal */}
-      <Modal isOpen={!!showAdjust} onClose={() => setShowAdjust(null)} title={`Adjust Stock — ${dn(showAdjust)}`} size="sm"
-        footer={<><Button variant="secondary" onClick={() => setShowAdjust(null)}>Cancel</Button><Button onClick={handleAdjust}>Apply Adjustment</Button></>}
-      >
-        <div className="space-y-4">
-          <div className="bg-gray-50 rounded-xl p-3 text-sm">
-            Current Stock: <span className="font-bold">{fmtQty(showAdjust?.current_stock || 0, showAdjust?.unit)}</span>
-          </div>
-          <Select label="Movement Type" value={adjustForm.movement_type} onChange={e => setAdjustForm(f=>({...f,movement_type:e.target.value}))}>
-            <option value="in">Stock In</option>
-            <option value="out">Stock Out</option>
-            <option value="adjustment">Set Exact Count</option>
-          </Select>
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1.5">Quantity ({showAdjust?.unit || 'units'})</label>
-            <Input type="number" min="0" step="0.01" placeholder="0" value={adjustForm.quantity} onChange={e => setAdjustForm(f=>({...f,quantity:e.target.value}))} />
-          </div>
-          <Input label="Notes" placeholder="Reason for adjustment" value={adjustForm.notes} onChange={e => setAdjustForm(f=>({...f,notes:e.target.value}))} />
-        </div>
-      </Modal>
-
-      <PinConfirmModal isOpen={!!deleteTarget} onClose={() => { setDeleteTarget(null); setPinErr('') }} onSubmit={handleDelete} busy={deleting} error={pinErr}
-        title="Delete Kitchen Item" message={`Permanently delete "${dn(deleteTarget)}"? Owner PIN required.`} confirmLabel="Delete"
-      />
-
-      <OpeningStockImport isOpen={showOpening} onClose={() => setShowOpening(false)} scope="kitchen" items={items} onApplied={() => load()} />
+      <OpeningStockImport isOpen={showOpening} onClose={() => setShowOpening(false)} scope="kitchen" items={stockItems} onApplied={() => load()} />
       <PinConfirmModal isOpen={showZeroConfirm} onClose={() => { setShowZeroConfirm(false); setPinErr('') }} onSubmit={handleZeroAll} busy={zeroing} error={pinErr}
         title="Zero All Kitchen Stock" message="Set stock to 0 for EVERY kitchen item? Sales history is kept — only stock levels reset. This cannot be undone. Owner PIN required." confirmLabel="Zero Stock"
       />

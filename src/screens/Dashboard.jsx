@@ -125,7 +125,7 @@ export function Dashboard() {
   )
 
   const kpis = [
-    { title: t('dashboard.todaySales'), value: fmtCurrency(data?.todaySales || 0, currency), icon: IndianRupee, iconBg: 'bg-amber-100', iconColor: 'text-amber-600', accentColor: 'border-t-amber-500', onClick: () => navigate('/reports'), subtitle: data?.khataPending > 0 ? `Cash: ${fmtCurrency(data?.todaySales - data?.khataPending, currency)}` : undefined },
+    { title: t('dashboard.todaySales'), value: fmtCurrency(data?.todaySales || 0, currency), icon: IndianRupee, iconBg: 'bg-amber-100', iconColor: 'text-amber-600', accentColor: 'border-t-amber-500', onClick: () => navigate('/reports'), subtitle: data?.khataPending > 0 ? `Excl. khata: ${fmtCurrency(data?.todaySales - data?.khataPending, currency)}` : undefined },
     { title: t('dashboard.todayOrders'), value: data?.todayOrders || 0, icon: Receipt, iconBg: 'bg-blue-100', iconColor: 'text-blue-600', accentColor: 'border-t-blue-500', onClick: () => navigate('/tables') },
     { title: t('dashboard.activeTables'), value: data?.activeTables || 0, icon: Grid3X3, iconBg: 'bg-orange-100', iconColor: 'text-orange-600', accentColor: 'border-t-orange-500', onClick: () => navigate('/tables') },
     {
@@ -181,7 +181,7 @@ export function Dashboard() {
         {/* TODAY SUMMARY */}
         <div>
           <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">Today</div>
-          <div className="grid grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {kpis.map(k => <KPICard key={k.title} {...k} />)}
           </div>
         </div>
@@ -263,7 +263,7 @@ export function Dashboard() {
         <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400 -mb-2">Analytics</div>
 
         {/* Charts row */}
-        <div className="grid grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Weekly Revenue */}
           <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm">
             <div className="flex items-center justify-between mb-4">
@@ -327,7 +327,7 @@ export function Dashboard() {
         </div>
 
         {/* Bottom row */}
-        <div className="grid grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Low Stock Alerts */}
           <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm">
             <div className="flex items-center justify-between mb-4">

@@ -15,6 +15,7 @@ import { useT } from '../hooks/useT'
 import { TableGrid } from '../components/pos/TableGrid'
 import { ShiftHistoryModal } from '../components/pos/ShiftHistoryModal'
 import { fmtPrice } from '../components/pos/posUtils'
+import { ClampedMenu } from '../components/ClampedMenu'
 import {
   _cartsByTable, _cartStartTime, _sentQtyByCart,
   getActiveCartTables, setActiveCartTables as setActiveCartTablesRegistry,
@@ -937,7 +938,7 @@ export function TablesScreen() {
 
           {/* Group filter tabs — driven by real floor_name data */}
           <div className="px-2 pt-2 border-b border-gray-100">
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-2">
+            <div onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY }} className="flex items-center gap-1.5 overflow-x-auto pb-2">
               <button
                 onClick={() => setActiveGroup('all')}
                 className={`px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors ${
@@ -1177,10 +1178,10 @@ export function TablesScreen() {
           onWheel={() => setContextMenu(null)}
           className="fixed inset-0 z-[9999]"
         >
-          <div
+          <ClampedMenu
+            x={contextMenu.x} y={contextMenu.y}
             onClick={(e) => e.stopPropagation()}
-            className="absolute bg-white rounded-lg shadow-xl min-w-[170px] overflow-hidden border border-gray-200"
-            style={{ left: contextMenu.x, top: contextMenu.y }}
+            className="bg-white rounded-lg shadow-xl min-w-[170px] overflow-hidden border border-gray-200"
           >
             <div
               onClick={async () => {
@@ -1296,7 +1297,7 @@ export function TablesScreen() {
             >
               <RotateCcw className="w-3.5 h-3.5" /> Force Reset
             </div>
-          </div>
+          </ClampedMenu>
         </div>
       )}
 

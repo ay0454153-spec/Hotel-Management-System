@@ -9,6 +9,8 @@ const { BillService } = require('./BillService');
 const { BillItemSnapshotService } = require('./BillItemSnapshotService');
 const { StockConsumptionService } = require('./StockConsumptionService');
 const { ReversalService } = require('./ReversalService');
+const { StockService } = require('../stock/StockService');
+const { invalidateStockPools } = require('../excise/ExciseReportService');
 const { PaymentService } = require('./PaymentService');
 const { IdempotencyService } = require('./IdempotencyService');
 const { resolvePegSource } = require('../stock/pegResolve');
@@ -30,6 +32,7 @@ class BillingTransactionService extends BaseService {
     this.orderService = new OrderService(db);
     this.billService = new BillService(db);
     this.snapshotService = new BillItemSnapshotService(db);
+    this.stockService = new StockService(db);
     this.consumptionService = new StockConsumptionService(db);
     this.reversalService = new ReversalService(db);
     this.paymentService = new PaymentService(db);
@@ -605,6 +608,181 @@ class BillingTransactionService extends BaseService {
         orderId: bill.order_id,
         reversedMovements: reversals.length,
         reversalIds: reversals.map(r => r.newMovementId),
+        tableStatus
+      };
+    });
+  }
+
+  // Un-void — restores a bill that was voided by mistake. The exact inverse
+  // of cancelBill, in one transaction:
+  //   1. Each original bill OUT movement was "reversed" by a sibling movement
+  //      (is_reversal=1, related_movement_id → original). We re-deduct stock
+  //      with a fresh out movement, then re-point BOTH rows so the ledger
+  //      reads: original live again, void-reversal + restore-reversal pair
+  //      cancelling each other. Nothing is deleted — full audit trail.
+  //   2. The synthetic 'refunded' payment rows cancelBill wrote (reference
+  //      'bill_void') flip to 'cancelled' — they stop subtracting from the
+  //      completed-payment total, so the bill is paid again.
+  //   3. Order returns to 'paid' (bill had paid_at) or 'billed' (khata
+  //      pending / unpaid), table status recomputed, khata 'cancelled'
+  //      flips back to 'pending', is_voided cleared.
+  // Guards: refuses when the order already has another live bill (voided
+  // then re-billed — restoring would double-charge), and when the bill's
+  // movement date sits inside a CLOSED daily register (reopen it first).
+  unvoidBill(billId, opts = {}) {
+    return this._inTransaction(() => {
+      const bill = this._one('SELECT * FROM bills WHERE id = ?', [billId]);
+      if (!bill) throw entityNotFound('Bill', billId);
+      if (!Number(bill.is_voided)) {
+        throw new CommercialDomainError('BILL_NOT_VOIDED', `Bill ${billId} is not voided`);
+      }
+
+      // Guard: another live bill on the same order = re-billed after void.
+      if (bill.order_id) {
+        const other = this._one(
+          'SELECT id FROM bills WHERE order_id = ? AND id != ? AND COALESCE(is_voided,0) = 0 LIMIT 1',
+          [bill.order_id, billId]
+        );
+        if (other) {
+          throw new CommercialDomainError(
+            'ORDER_REBILLED',
+            `Order already has live bill #${other.id} — cannot restore a voided bill on a re-billed order`
+          );
+        }
+      }
+
+      // Guard: restoring re-activates the original movements on THEIR date —
+      // never mutate a closed register day.
+      const moveDate = this._one(
+        `SELECT MIN(date(created_at)) AS d FROM stock_movements
+         WHERE reference_type = 'bill' AND reference_id = ?`,
+        [billId]
+      )?.d;
+      if (moveDate && this._hasTable('daily_register_reports')) {
+        const rep = this._one(
+          'SELECT status FROM daily_register_reports WHERE business_date = ?',
+          [moveDate]
+        );
+        if (rep && rep.status === 'closed') {
+          throw new CommercialDomainError(
+            'DAY_CLOSED',
+            `Day ${moveDate} is closed — reopen it first (owner only)`
+          );
+        }
+      }
+
+      // 1. Re-activate every original bill OUT movement.
+      const originals = this._all(
+        `SELECT * FROM stock_movements
+         WHERE reference_type = 'bill' AND reference_id = ? AND is_reversal = 0`,
+        [billId]
+      );
+      let restored = 0;
+      for (const m of originals) {
+        const rev = this._one(
+          `SELECT id FROM stock_movements
+           WHERE related_movement_id = ? AND is_reversal = 1
+           ORDER BY id DESC LIMIT 1`,
+          [m.id]
+        );
+        if (!rev) continue; // never voided at movement level — already live
+
+        // Re-deduct the same bucket the void restored to (liquor → counter,
+        // kitchen → store — mirrors ReversalService's bucket choice).
+        const inv = this._one('SELECT is_liquor FROM inventory_items WHERE id = ?', [m.inventory_item_id]);
+        const consume = (Number(inv && inv.is_liquor) === 1)
+          ? this.stockService.consumeFromCounter.bind(this.stockService)
+          : this.stockService.consumeFromStore.bind(this.stockService);
+        const res = consume({
+          inventoryItemId: m.inventory_item_id,
+          quantity: m.quantity,
+          referenceType: 'bill',
+          referenceId: billId,
+          orderItemId: m.order_item_id,
+          // bill_item_id stays NULL on purpose: the register money/denominator
+          // queries join sm.bill_item_id without is_reversal filters — linking
+          // it here would split the bill's amount across the unvoid date.
+          billItemId: null,
+          reason: 'bill_unvoid',
+          allowNegative: true
+        });
+
+        // Re-pair the ledger: the void-reversal and the restore-reversal
+        // cancel each other; the ORIGINAL movement is live again.
+        this._exec(
+          'UPDATE stock_movements SET related_movement_id = NULL WHERE id = ?',
+          [rev.id]
+        );
+        this._exec(
+          `UPDATE stock_movements SET is_reversal = 1, related_movement_id = ?, reason = 'bill_unvoid' WHERE id = ?`,
+          [rev.id, res.movementId]
+        );
+        restored++;
+      }
+
+      // 2. Neutralise the synthetic refund rows cancelBill wrote — the
+      // original 'completed' payments count again.
+      this._exec(
+        `UPDATE payments SET status = 'cancelled'
+         WHERE bill_id = ? AND status = 'refunded' AND reference = 'bill_void'`,
+        [billId]
+      );
+
+      // 3. Order + bill + table.
+      if (bill.order_id) {
+        const restoreStatus = bill.paid_at ? 'paid' : 'billed';
+        this._exec(
+          'UPDATE orders SET status = ?, updated_at = datetime(\'now\',\'localtime\') WHERE id = ?',
+          [restoreStatus, bill.order_id]
+        );
+        this._exec(
+          `INSERT INTO order_v2_status (order_id, status) VALUES (?, ?)
+           ON CONFLICT(order_id) DO UPDATE SET status = excluded.status, updated_at = datetime('now','localtime')`,
+          [bill.order_id, restoreStatus]
+        );
+      }
+
+      if (this._hasColumn('bills', 'voided_at')) {
+        this._exec(
+          `UPDATE bills
+           SET is_voided = 0,
+               khata_status = CASE WHEN khata_status = 'cancelled' THEN 'pending' ELSE khata_status END,
+               voided_by = NULL, voided_at = NULL, void_reason = NULL
+           WHERE id = ?`,
+          [billId]
+        );
+      } else {
+        this._exec(
+          `UPDATE bills
+           SET is_voided = 0,
+               khata_status = CASE WHEN khata_status = 'cancelled' THEN 'pending' ELSE khata_status END
+           WHERE id = ?`,
+          [billId]
+        );
+      }
+
+      let tableStatus = null;
+      const order = bill.order_id ? this.orderService.getOrder(bill.order_id) : null;
+      if (order && order.table_id) {
+        const next = this._one(
+          `SELECT status FROM orders
+           WHERE table_id = ? AND status IN ('open','held','billed')
+           ORDER BY created_at DESC LIMIT 1`,
+          [order.table_id]
+        );
+        tableStatus = !next?.status
+          ? 'available'
+          : next.status === 'billed' ? 'billing' : 'occupied';
+        this._exec('UPDATE tables SET status = ? WHERE id = ?', [tableStatus, order.table_id]);
+        this._syncMergedMembers(order.table_id, tableStatus);
+      }
+
+      invalidateStockPools();
+
+      return {
+        billId,
+        orderId: bill.order_id,
+        restoredMovements: restored,
         tableStatus
       };
     });

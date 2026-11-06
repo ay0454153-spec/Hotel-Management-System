@@ -73,10 +73,10 @@ function registerRecipeHandlers() {
     }
   });
 
-  ipcMain.handle('recipes:listAll', () => {
+  ipcMain.handle('recipes:listAll', (_, scope) => {
     const db = getDb();
     try {
-      return { success: true, items: new RecipeService(db).listAll() };
+      return { success: true, items: new RecipeService(db).listAll(scope) };
     } catch (e) {
       return { success: false, error: e.message };
     }

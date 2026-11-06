@@ -16,9 +16,29 @@ import { BottleStockInput, splitBottleStock, joinBottleStock } from '../componen
 import { caseSizeFor } from '../utils/units'
 import { OpeningStockImport } from '../components/stock/OpeningStockImport'
 import { StockCellEdit } from '../components/stock/StockCellEdit'
+import { ROW_BAND } from '../utils/rowNav'
 import { StockPullModal } from '../components/stock/StockPullModal'
 import { reportDoc } from '../utils/reportDoc'
 import { format } from 'date-fns'
+
+// Friendly labels for movement reasons — shared by the Stock History modal
+// badges and its export doc so printed audits match what the operator saw.
+const MOVEMENT_REASON_LABELS = {
+  pool_tp_first: ['Sell order → TP first', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
+  pool_ntp_first: ['Sell order → NTP first', 'bg-rose-50 text-rose-700 border-rose-200'],
+  opening_stock: ['Opening stock · TP', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
+  opening_stock_ntp: ['Opening stock · NTP', 'bg-rose-50 text-rose-700 border-rose-200'],
+  stock_set: ['Stock set', 'bg-gray-100 text-gray-600 border-gray-200'],
+  stock_set_ntp: ['Stock set · NTP', 'bg-rose-50 text-rose-700 border-rose-200'],
+  stock_set_tp: ['Stock set · TP', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
+  manual_set: ['Manual set', 'bg-gray-100 text-gray-600 border-gray-200'],
+  manual_in: ['Manual add', 'bg-emerald-50 text-emerald-700 border-emerald-200'],
+  manual_ntp_in: ['Manual add · NTP', 'bg-rose-50 text-rose-700 border-rose-200'],
+  manual_tp_in: ['Manual add · TP', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
+  transfer_out: ['Transfer out', 'bg-rose-50 text-rose-700 border-rose-200'],
+  transfer_in: ['Transfer return', 'bg-emerald-50 text-emerald-700 border-emerald-200'],
+  stock_zero_reset: ['Zeroed', 'bg-red-50 text-red-600 border-red-200'],
+}
 
 function healthText(item) {
   if (item.store_stock < 0 || item.counter_stock < 0) return 'Negative'
@@ -116,13 +136,16 @@ export function BarStock() {
   const [deleting, setDeleting] = useState(false)
   const [pinErr, setPinErr] = useState('')
   const [pools, setPools] = useState({})
+  // House default sell order (settings.pool_default_priority) — per-brand
+  // markers override it; the bulk toggle writes this key, not movements.
+  const [poolDefault, setPoolDefault] = useState('ntp')
   // Vendor list for the preferred-supplier picker (godown order grouping).
   const [suppliers, setSuppliers] = useState([])
   // Peg sizes each bottle pours (reverse of menu_items.inventory_item_id).
   const [pours, setPours] = useState({})
   const [menuRows, setMenuRows] = useState([])
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', stock_full: '', stock_open_ml: '', notes: '', supplier: '', invoice: '', reason: '', pool: 'tp', tp_no: '' })
-  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', case_size: '', purchase_unit: '', conversion_qty: '', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', sale_price: '', mrp: '', ac_price: '', hut_price: '', parcel_price: '', counter_par: '', counter_auto: false, store_par: '', preferred_supplier_id: '', pool_priority: 'ntp', stock_pool: 'tp', pegs: {}, pegCustom: '', bottle_on: true, bottle_was_on: true, is_parent_brand: false, parent_item_id: '', pour_priority: '', sub_rows: [], opening_tp_no: '', menu_name: '' }
+  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', case_size: '', purchase_unit: '', conversion_qty: '', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', sale_price: '', mrp: '', ac_price: '', hut_price: '', parcel_price: '', counter_par: '', counter_auto: false, store_par: '', preferred_supplier_id: '', stock_pool: 'tp', pegs: {}, pegCustom: '', bottle_on: true, bottle_was_on: true, is_parent_brand: false, parent_item_id: '', pour_priority: '', sub_rows: [], opening_tp_no: '', menu_name: '' }
   const [form, setForm] = useState(emptyForm)
   // 'counter' = morning pull list / 'godown' = purchase list — shared modal.
   const [pullMode, setPullMode] = useState(null)
@@ -177,13 +200,14 @@ export function BarStock() {
     if (showSpinner) setLoading(true)
 
     try {
-      const [inv, counter, poolList, menuRows, cats, sup] = await Promise.all([
+      const [inv, counter, poolList, menuRows, cats, sup, poolDef] = await Promise.all([
         window.api.inventory.getAll('liquor'),
         window.api.inventory.getCounterStatus(),
         window.api.inventory.getStockPools ? window.api.inventory.getStockPools() : Promise.resolve([]),
         light ? Promise.resolve(null) : (window.api.menu?.getItems ? window.api.menu.getItems() : Promise.resolve([])),
         barCatsRef.current ? Promise.resolve(null) : window.api.menu.getCategories().catch(() => []),
         window.api.purchases.getSuppliers().catch(() => []),
+        window.api.settings?.get ? window.api.settings.get('pool_default_priority').catch(() => null) : Promise.resolve(null),
       ])
       setItems(inv)
       setSuppliers(Array.isArray(sup) ? sup : [])
@@ -192,6 +216,7 @@ export function BarStock() {
       const poolMap = {}
       ;(Array.isArray(poolList) ? poolList : []).forEach(p => { poolMap[p.inventory_item_id] = p })
       setPools(poolMap)
+      if (poolDef != null) setPoolDefault(poolDef === 'tp' ? 'tp' : 'ntp')
       if (menuRows) {
         // Pour map: bottle → peg {ml, price} rows that drain it (sorted, deduped).
         const pourMap = {}
@@ -672,12 +697,6 @@ export function BarStock() {
         }
         if (!rnFail) toast.success(`Menu renamed → "${newMenuName}"`)
       }
-      // Sell-order override lives in the edit form now — apply on change only.
-      // Shells can't carry pool markers — order lives on each sub-brand.
-      if (!hideNonTp && !form.is_parent_brand && form.pool_priority && (pools[editItem.id]?.priority || 'ntp') !== form.pool_priority) {
-        const pr = await window.api.inventory.setPoolPriority(editItem.id, form.pool_priority, user?.id)
-        if (pr?.success === false) toast.warning(`Pool order not saved: ${pr.error || 'failed'}`)
-      }
       // Inline sub-brand rows — same one-shot flow as Add mode; parent is the
       // item being edited (shell after the update above).
       if (form.is_parent_brand) await createSubRows(editItem.id)
@@ -811,20 +830,41 @@ export function BarStock() {
       if (parts.length > 0) notes = notes ? `${notes} | ${parts.join(', ')}` : parts.join(', ')
     }
     // Pool pick (visible mode): TP → purchase receipt + optional TP no →
-    // purchase history; NTP → direct pool. Hidden mode forces TP — an
-    // unreferenced stock-in would otherwise land in the invisible pool.
-    const isTp = hideNonTp || adjustForm.pool === 'tp'
+    // purchase history; NTP → direct pool. Under a pool view the viewed
+    // pool is forced — an add on the NTP view IS NTP stock. Hidden mode
+    // forces TP — an unreferenced stock-in would land in the invisible pool.
+    const adjQty = joinBottleStock(adjustForm.stock_full, adjustForm.stock_open_ml, showAdjust.bottle_size_ml)
+    const isTp = poolView ? poolView === 'tp' : (hideNonTp || adjustForm.pool === 'tp')
     const tpNo = adjustForm.movement_type === 'in' && isTp ? (adjustForm.tp_no || '').trim() : ''
     if (tpNo) notes = notes ? `${notes} · TP ${tpNo}` : `TP ${tpNo}`
+    // Pool-view exact count: the typed figure is the VIEWED pool's count.
+    // NTP view → declare stock_set_ntp, physical columns untouched (TP
+    // recomputes from physical). TP view → physical = count + NTP (pool
+    // preserved, neutral reason; stock_set_tp would wipe the NTP pool).
+    // A TP-view 'out' with no reason picked drains TP only (clear_tp);
+    // the NTP view already drains exempt-first.
+    const adjReal = items.find(x => x.id === showAdjust.id) || showAdjust
+    const adjStore = Number(adjReal.store_stock) || 0
+    const adjCounter = Number(adjReal.counter_stock) || 0
+    const adjNtp = Math.max(0, ntpPoolOf(adjReal))
+    const poolSet = poolView && adjustForm.movement_type === 'adjustment'
+      ? (poolView === 'ntp'
+          ? { quantity: adjQty, reason: 'stock_set_ntp', store_stock: adjStore, counter_stock: adjCounter }
+          : { quantity: adjQty + adjNtp, reason: 'manual_set',
+              store_stock: Math.max(0, adjQty + adjNtp - adjCounter), counter_stock: adjCounter })
+      : {}
+    const reason = (adjustForm.movement_type === 'out' && !adjustForm.reason && poolView === 'tp' ? 'clear_tp' : adjustForm.reason)
+      || (adjustForm.movement_type === 'in' ? (isTp ? 'manual_tp_in' : 'manual_ntp_in') : null)
     const r = await window.api.inventory.adjust({
       inventory_item_id: showAdjust.id,
       movement_type: adjustForm.movement_type,
-      quantity: joinBottleStock(adjustForm.stock_full, adjustForm.stock_open_ml, showAdjust.bottle_size_ml),
+      quantity: adjQty,
       notes,
       created_by: user?.id,
       reference_type: adjustForm.movement_type === 'in' && isTp ? 'purchase' : undefined,
       tp_no: tpNo || undefined,
-      reason: adjustForm.reason || (adjustForm.movement_type === 'in' ? (isTp ? 'manual_tp_in' : 'manual_ntp_in') : null),
+      reason,
+      ...poolSet,
     })
     if (!r.success) { toast.error(r.error); return }
     toast.success('Stock adjusted'); setShowAdjust(null)
@@ -835,54 +875,90 @@ export function BarStock() {
   //   total  Set → absolute set (counter preserved, store gets remainder)
   //          Add → 'in' delta; TP = purchase receipt (excise-tracked),
   //          NTP = exempt receipt. Pool only exists when the split is on.
-  //   store  Add → 'in' (lands in store + total, exempt receipt — same as
-  //          the Adjust modal's Stock In)
+  //   store  Add → 'in' (lands in store + total). Pool pick offered in
+  //          visible mode like the total cell — TP = purchase receipt,
+  //          NTP = exempt receipt; hidden mode forces TP.
   //   counter/total-else Set/Add → absolute 'adjustment' on that column
   //          ('in' can't write counter directly).
-  const openCellEdit = (item, field, e) => {
-    const r = e.currentTarget.getBoundingClientRect()
+  const openCellEdit = (item, field, e) => openCellEditAt(item, field, e.currentTarget)
+  const openCellEditAt = (item, field, el) => {
+    const r = el.getBoundingClientRect()
     // `item` may be a displayed (TP-only) copy — recover the real row for the
     // backend write and keep the displayed qty for the popover's prefill.
     const real = items.find(x => x.id === item.id) || item
     const displayQty = Number(item[field === 'total' ? 'current_stock' : `${field}_stock`]) || 0
-    setCellEdit({ item: real, field, anchorEl: e.currentTarget, anchor: { left: r.left, bottom: r.bottom, top: r.top }, displayQty })
+    setCellEdit({ item: real, field, anchorEl: el, anchor: { left: r.left, bottom: r.bottom, top: r.top }, displayQty })
+  }
+  // Enter on a highlighted row = the counting action — open the Total stock
+  // editor anchored to that row's Total cell. Parent brands carry no own
+  // stock → fall back to the full edit modal.
+  const openTotalFor = (idx) => {
+    const item = orderedItems[idx]
+    if (!item) return
+    if (item.is_parent_brand) { openEdit(item); return }
+    const cell = document.querySelector(`[data-row-idx="${idx}"]`)?.querySelectorAll('td')[3]
+    if (cell) openCellEditAt(item, 'total', cell)
+    else openEdit(item)
   }
   const applyCellEdit = async (mode, qty, pool, tpNo) => {
     const { item, field } = cellEdit
     const counter = Number(item.counter_stock) || 0
     const store = Number(item.store_stock) || 0
-    const showPool = !hideNonTp
-    // Hidden-mode translation — the operator typed a TP-only figure; add the
-    // hidden pool back so the write preserves it.
-    const ntp = ntpOf(item)
-    const ntpStore = Math.min(store, ntp)
-    const ntpCounter = Math.max(0, ntp - store)
+    // Pool-view translation — the operator typed a figure in the VIEWED
+    // pool's space. showPool = the Count-as picker (All-pools view only);
+    // under a pool filter the view itself is the pool and effPool decides
+    // receipt tagging. delta translates a typed set back to physical
+    // ('all' view → delta is just the physical change).
+    const showPool = !hideNonTp && !poolView
+    const effPool = poolView || (showPool ? pool : 'tp')
+    const ntp = Math.max(0, ntpPoolOf(item))
+    const shownQty = cellEdit.displayQty || 0
+    const delta = qty - shownQty
     const tpTag = tpNo ? ` · TP ${tpNo}` : ''
+    const label = field === 'total' ? 'Total' : field === 'store' ? 'Store' : 'Counter'
     let payload
     if (mode === 'set') {
-      const realQty = hideNonTp
-        ? qty + (field === 'store' ? ntpStore : field === 'counter' ? ntpCounter : ntp)
-        : qty
-      const newStore = field === 'counter' ? store : field === 'total' ? Math.max(0, realQty - counter) : realQty
-      const newCounter = field === 'counter' ? realQty : counter
-      const label = field === 'total' ? 'Total' : field === 'store' ? 'Store' : 'Counter'
-      payload = {
-        inventory_item_id: item.id, movement_type: 'adjustment', quantity: realQty,
-        store_stock: newStore, counter_stock: newCounter,
-        reason: field === 'total' && showPool ? (pool === 'ntp' ? 'stock_set_ntp' : 'stock_set_tp') : 'manual_set',
-        notes: `${label} set to ${qty.toFixed(2)} btl`, created_by: user?.id,
+      if (poolView === 'ntp') {
+        // Typed figure IS the NTP quantity — declare the pool absolute.
+        // Total: physical columns untouched (TP recomputes from physical).
+        // Store/counter: physical column moves by the delta AND the pool
+        // grows by it, so the declared NTP figure is covered.
+        payload = {
+          inventory_item_id: item.id, movement_type: 'adjustment',
+          quantity: field === 'total' ? qty : ntp + delta,
+          store_stock: field === 'total' ? store : field === 'counter' ? store : store + delta,
+          counter_stock: field === 'counter' ? counter + delta : counter,
+          reason: 'stock_set_ntp',
+          notes: `${label} (NTP) ${shownQty.toFixed(2)} → ${qty.toFixed(2)} btl`, created_by: user?.id,
+        }
+      } else {
+        const realQty = (field === 'counter' ? counter : field === 'store' ? store : store + counter) + delta
+        const newStore = field === 'counter' ? store : field === 'total' ? Math.max(0, realQty - counter) : realQty
+        const newCounter = field === 'counter' ? realQty : counter
+        payload = {
+          inventory_item_id: item.id, movement_type: 'adjustment', quantity: realQty,
+          store_stock: newStore, counter_stock: newCounter,
+          reason: field === 'total' && showPool ? (pool === 'ntp' ? 'stock_set_ntp' : 'stock_set_tp') : 'manual_set',
+          notes: `${label} set to ${qty.toFixed(2)} btl`, created_by: user?.id,
+        }
       }
     } else {
       if (field === 'counter') {
         const newCounter = counter + qty
-        payload = {
-          inventory_item_id: item.id, movement_type: 'adjustment', quantity: qty,
-          store_stock: store, counter_stock: newCounter,
-          reason: 'manual_set', notes: `Counter +${qty.toFixed(2)} → ${newCounter.toFixed(2)} btl`, created_by: user?.id,
-        }
-      } else if ((field === 'total' && showPool && pool === 'tp') || (!showPool && (field === 'total' || field === 'store'))) {
-        // TP receipt — chosen in visible mode, forced in hidden mode (every
-        // displayed add is TP so the figure stays visible + bookable).
+        // NTP stock landing on the counter: adjustments can't bump the NTP
+        // pool by delta — declare the absolute (old pool + added qty) so the
+        // displayed NTP-counter figure actually grows. Other views stay a
+        // pool-neutral column write (TP absorbs it automatically).
+        payload = poolView === 'ntp'
+          ? { inventory_item_id: item.id, movement_type: 'adjustment', quantity: ntp + qty,
+              store_stock: store, counter_stock: newCounter, reason: 'stock_set_ntp',
+              notes: `Counter (NTP) +${qty.toFixed(2)} → ${newCounter.toFixed(2)} btl`, created_by: user?.id }
+          : { inventory_item_id: item.id, movement_type: 'adjustment', quantity: qty,
+              store_stock: store, counter_stock: newCounter, reason: 'manual_set',
+              notes: `Counter +${qty.toFixed(2)} → ${newCounter.toFixed(2)} btl`, created_by: user?.id }
+      } else if (effPool === 'tp') {
+        // TP receipt — picked in All view, forced under the TP view or
+        // hidden mode (every displayed add is TP → visible + bookable).
         payload = {
           inventory_item_id: item.id, movement_type: 'in', quantity: qty,
           reference_type: 'purchase', reason: 'manual_tp_in', tp_no: tpNo,
@@ -891,7 +967,7 @@ export function BarStock() {
       } else {
         payload = {
           inventory_item_id: item.id, movement_type: 'in', quantity: qty,
-          reason: field === 'total' && showPool ? 'manual_ntp_in' : 'manual_in',
+          reason: 'manual_ntp_in',
           notes: `Quick add ${qty.toFixed(2)} btl`, created_by: user?.id,
         }
       }
@@ -931,7 +1007,6 @@ export function BarStock() {
       conversion_qty: item.conversion_qty ?? '',
       sale_price: item.sale_price != null ? String(item.sale_price) : '',
       mrp: (item.mrp_price ?? item.mrp) != null ? String(item.mrp_price ?? item.mrp) : '',
-      pool_priority: pools[item.id]?.priority || 'ntp',
       stock_pool: 'tp',
       pegs: pegsForItem(item),
       pegCustom: '',
@@ -1093,19 +1168,21 @@ export function BarStock() {
     load()
   }
 
+  // House default — ONE settings write, not a marker per brand. Per-brand
+  // pills still write their own markers and override this default.
   const bulkSetPoolPriority = async (mode) => {
-    let changed = 0
-    for (const item of items) {
-      if ((pools[item.id]?.priority || 'ntp') === mode) continue
-      const r = await window.api.inventory.setPoolPriority(item.id, mode, user?.id)
-      if (r?.success) changed++
-    }
-    toast.success(`Sell order set to ${mode === 'tp' ? 'TP' : 'non-TP'} first for ${changed} brand${changed !== 1 ? 's' : ''}`)
+    const r = await window.api.settings.set('pool_default_priority', mode)
+    if (r?.success === false) { toast.error(r.error || 'Could not save sell order'); return }
+    setPoolDefault(mode === 'tp' ? 'tp' : 'ntp')
+    toast.success(`House sell order: sales drain ${mode === 'tp' ? 'TP (excise)' : 'non-TP (direct)'} stock first — per-brand flips still override`)
     load()
   }
 
-  const allTpFirst = items.length > 0 && items.every(i => (pools[i.id]?.priority || 'ntp') === 'tp')
-  const allNtpFirst = items.length > 0 && items.every(i => (pools[i.id]?.priority || 'ntp') === 'ntp')
+  const allTpFirst = poolDefault === 'tp'
+  const allNtpFirst = poolDefault === 'ntp'
+  // Brands whose own marker overrides the house default right now — the
+  // count shows next to the toggle so mixed states are never a surprise.
+  const poolOverrides = items.filter(i => !i.is_parent_brand && pools[i.id] && pools[i.id].priority !== poolDefault).length
 
   // Per-item stock movement audit log
   const openMovements = async (item) => {
@@ -1179,17 +1256,29 @@ export function BarStock() {
     }
   }
 
-  // --- Hidden-mode display math ------------------------------------------
-  // NTP is attributed to the STORE column first (direct purchases land in
-  // store via 'in' movements), overflow to counter — keeps displayed
-  // store + counter = total. Real numbers never change; only what renders.
-  const ntpOf = (i) => hideNonTp ? (Number(pools[i?.id]?.non_tp) || 0) : 0
+  // --- Pool-scoped display math ------------------------------------------
+  // The grid renders ONE pool's figures, never a fused view. NTP is
+  // attributed to the STORE column first (direct purchases land in store via
+  // 'in' movements), overflow to counter — keeps displayed
+  // store + counter = total in every view. Real numbers never change; only
+  // what renders. poolView: hide_non_tp forces 'tp'; otherwise the pool
+  // filter scopes cells — TP → TP stock, Non-TP → NTP stock, all → full.
+  const poolView = hideNonTp ? 'tp' : (poolSeg === 'tp' || poolSeg === 'ntp' ? poolSeg : null)
+  const ntpPoolOf = (i) => Number(pools[i?.id]?.non_tp) || 0
+  const ntpOf = (i) => hideNonTp ? ntpPoolOf(i) : 0
   const visItem = (i) => {
-    const ntp = ntpOf(i)
+    if (!poolView) return i
+    const s = Number(i.store_stock) || 0
+    const c = Number(i.counter_stock) || 0
     // Negative stock is a data-error flag — never mask it behind display math.
-    if (!ntp || (Number(i.store_stock) < 0 || Number(i.counter_stock) < 0)) return i
-    const vs = Math.max(0, (Number(i.store_stock) || 0) - ntp)
-    const vc = Math.max(0, (Number(i.counter_stock) || 0) - Math.max(0, ntp - (Number(i.store_stock) || 0)))
+    if (s < 0 || c < 0) return i
+    const ntp = Math.max(0, ntpPoolOf(i))
+    const ntpS = Math.min(ntp, s)
+    const ntpC = Math.min(Math.max(0, ntp - s), c)
+    if (poolView === 'ntp') return { ...i, store_stock: ntpS, counter_stock: ntpC, current_stock: ntpS + ntpC }
+    if (!ntp) return i
+    const vs = s - ntpS
+    const vc = c - ntpC
     return { ...i, store_stock: vs, counter_stock: vc, current_stock: vs + vc }
   }
   // Brand shells aggregate their sub-brands' stock for display; they hold
@@ -1202,16 +1291,16 @@ export function BarStock() {
   }, [items])
   const childrenOf = (id) => byParent[id] || []
   const parentNameOf = (id) => dn(items.find(i => i.id === id)) || `#${id}`
-  const baseItems = hideNonTp ? items.map(visItem) : items
+  const baseItems = poolView ? items.map(visItem) : items
   const displayItems = baseItems.map(i => i.is_parent_brand
     ? { ...i,
-        store_stock: childrenOf(i.id).reduce((s, c) => s + (Number(c.store_stock) || 0), 0),
-        counter_stock: childrenOf(i.id).reduce((s, c) => s + (Number(c.counter_stock) || 0), 0),
-        current_stock: childrenOf(i.id).reduce((s, c) => s + (Number(c.current_stock) || 0), 0) }
+        store_stock: childrenOf(i.id).reduce((s, c) => s + (Number(visItem(c).store_stock) || 0), 0),
+        counter_stock: childrenOf(i.id).reduce((s, c) => s + (Number(visItem(c).counter_stock) || 0), 0),
+        current_stock: childrenOf(i.id).reduce((s, c) => s + (Number(visItem(c).current_stock) || 0), 0) }
     : i)
 
-  // Totals for stat cards (always over the FULL stock — hidden NTP is only a
-  // display gate on the grid, not on the business numbers). Shells excluded
+  // Stat cards follow the displayed (view-scoped) stock — under a pool
+  // filter they total the viewed pool, matching the grid. Shells excluded
   // so the aggregate doesn't double-count their sub-brands.
   const realItems = displayItems.filter(i => !i.is_parent_brand)
   const totalBottles = realItems.reduce((sum, i) => sum + (i.current_stock || 0), 0)
@@ -1317,7 +1406,11 @@ export function BarStock() {
     }), { store: 0, counter: 0, total: 0 })
     g.noScm = g.items.filter(i => !i.is_parent_brand && !(i.scm_item_code || '').trim()).length
   }
-  const orderedItems = [...groupByKey.values()].flatMap(g => g.items)
+  // Groups render in strict label order — same alphabetical sequence the
+  // POS brand grid and the daily register use.
+  const orderedItems = [...groupByKey.values()]
+    .sort((a, b) => a.label.localeCompare(b.label))
+    .flatMap(g => g.items)
   const [collapsed, setCollapsed] = useState(() => new Set())
   const toggleGroup = (k) => setCollapsed(s => {
     const n = new Set(s)
@@ -1366,12 +1459,13 @@ export function BarStock() {
       ['Entries', movements.length],
     ],
     head: [
-      { label: 'Type' }, { label: 'Qty', right: true }, { label: 'Notes' },
+      { label: 'Type' }, { label: 'Qty', right: true }, { label: 'Reason' }, { label: 'Notes' },
       { label: 'Date' }, { label: 'By' },
     ],
     rows: movements.map(m => [
       (m.movement_type || m.type || '').replace(/_/g, ' '),
       `${['in', 'return_to_store', 'purchase'].includes(m.movement_type) ? '+' : '-'}${Math.abs(Number(m.quantity) || 0)}`,
+      MOVEMENT_REASON_LABELS[String(m.reason || '').toLowerCase()]?.[0] || (m.reason || '—'),
       m.notes || '—',
       m.created_at ? String(m.created_at).slice(0, 16) : '—',
       m.created_by_name || '—',
@@ -1390,7 +1484,7 @@ export function BarStock() {
     else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
     else if (e.key === 'Enter') {
       const idx = highlightedIdx < 0 ? 0 : highlightedIdx
-      if (orderedItems[idx]) { e.preventDefault(); openEdit(orderedItems[idx]) }
+      if (orderedItems[idx]) { e.preventDefault(); openTotalFor(idx) }
     }
   }
   useEffect(() => {
@@ -1401,7 +1495,7 @@ export function BarStock() {
       if (e.key === '/') { e.preventDefault(); searchRef.current?.focus(); return }
       if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, orderedItems.length - 1)) }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlightedIdx(i => Math.max(i - 1, 0)) }
-      else if (e.key === 'Enter' && highlightedIdx >= 0 && orderedItems[highlightedIdx]) { e.preventDefault(); openEdit(orderedItems[highlightedIdx]) }
+      else if (e.key === 'Enter' && highlightedIdx >= 0 && orderedItems[highlightedIdx]) { e.preventDefault(); openTotalFor(highlightedIdx) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -1443,11 +1537,15 @@ export function BarStock() {
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shadow-sm shadow-violet-200 transition-colors">
             <ClipboardPaste className="w-3.5 h-3.5" /> Opening Stock
           </button>
-          <button onClick={openTransfer}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm shadow-rose-200 transition-colors"
-            title="Move NTP stock to another hotel — internal sale order, priced lines">
-            <ArrowRight className="w-3.5 h-3.5" /> Transfer Out
-          </button>
+          {/* Transfer Out is an NTP-only operation (transfer_out drains the
+              exempt pool entirely) — it must not exist in hidden mode. */}
+          {!hideNonTp && (
+            <button onClick={openTransfer}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm shadow-rose-200 transition-colors"
+              title="Move NTP stock to another hotel — internal sale order, priced lines">
+              <ArrowRight className="w-3.5 h-3.5" /> Transfer Out
+            </button>
+          )}
           {belowParCount > 0 && (
             <Button size="sm" icon={ArrowUp} onClick={() => setShowParConfirm(true)}
               title="Top every below-par brand up to its counter level — whole bottles from store">
@@ -1479,20 +1577,26 @@ export function BarStock() {
           {!hideNonTp && (
             <div className="ml-auto flex items-center gap-2">
               <Info className="w-3.5 h-3.5 text-gray-400 cursor-help"
-                aria-label="TP = excise-tracked stock · NTP = direct purchase, never in excise · Sell order = which pool drains first on sale" />
+                aria-label="TP = excise-tracked stock · NTP = direct purchase, never in excise · Sell first = house default pool order; the row pill overrides per brand" />
               <span className="text-[11px] font-extrabold text-gray-500 uppercase tracking-wide">Sell first</span>
               <div className="flex rounded-lg border border-gray-300 overflow-hidden bg-white shadow-sm">
                 <button
                   onClick={() => bulkSetPoolPriority('ntp')}
-                  title="All brands: sales consume non-TP (direct purchase) stock first"
+                  title="House default: unmarked brands drain non-TP (direct purchase) stock first"
                   className={`px-3 py-1.5 text-[11px] font-extrabold transition-colors ${allNtpFirst ? 'bg-rose-600 text-white' : 'text-rose-700 hover:bg-rose-50'}`}
                 >NTP first</button>
                 <button
                   onClick={() => bulkSetPoolPriority('tp')}
-                  title="All brands: sales consume TP (excise-tracked) stock first"
+                  title="House default: unmarked brands drain TP (excise-tracked) stock first"
                   className={`px-3 py-1.5 text-[11px] font-extrabold border-l border-gray-300 transition-colors ${allTpFirst ? 'bg-indigo-600 text-white' : 'text-indigo-700 hover:bg-indigo-50'}`}
                 >TP first</button>
               </div>
+              {poolOverrides > 0 && (
+                <span className="text-[10px] font-extrabold text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2 py-0.5"
+                  title={`${poolOverrides} brand${poolOverrides !== 1 ? 's have' : ' has'} their own sell order — flip via the row pill`}>
+                  {poolOverrides} override{poolOverrides !== 1 ? 's' : ''}
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -1504,7 +1608,7 @@ export function BarStock() {
           Once the table scrolls they fold into the compact strip. */}
       {compactHead ? (
         <div className="px-6 pt-3 pb-3">
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-1.5 flex items-center gap-4 text-[11px] font-bold text-gray-600 overflow-x-auto whitespace-nowrap">
+          <div onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY }} className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-1.5 flex items-center gap-4 text-[11px] font-bold text-gray-600 overflow-x-auto whitespace-nowrap">
             <span className="text-indigo-700">{items.length} items · {totalBottles.toFixed(2)} btl</span>
             <span className="text-gray-400 font-medium">store {storeBottles.toFixed(1)} · counter {counterBottles.toFixed(1)}</span>
             <span className={totalValue < 0 ? 'text-red-600' : 'text-amber-700'}>{currency}{totalValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
@@ -1610,20 +1714,27 @@ export function BarStock() {
             >Below Par{belowParCount > 0 ? ` · ${belowParCount}` : ''}</button>
             {!hideNonTp && (<>
               <div className="w-px h-5 bg-gray-200" />
-              {[['all', 'All pools'], ['tp', 'TP'], ['ntp', 'Non-TP']].map(([k, l]) => {
+              {[['all', 'All pools', 'bg-gray-400'], ['tp', 'TP · excise', 'bg-indigo-500'], ['ntp', 'Non-TP · direct', 'bg-rose-500']].map(([k, l, dot]) => {
                 const n = k === 'all' ? displayItems.length
                   : displayItems.filter(i => poolQty(i, k === 'tp' ? 'tp' : 'non_tp') > POOL_EPS).length
+                const active = poolSeg === k
                 return (
                   <button key={k} onClick={() => setPoolSeg(k)}
-                    title={k === 'tp' ? 'Items holding excise-tracked (TP) stock'
-                      : k === 'ntp' ? 'Items holding direct-purchase (non-TP) stock' : 'Every item, both pools'}
-                    className={`px-3.5 py-1.5 text-xs font-bold rounded-full border transition-all ${
-                      poolSeg === k
+                    title={k === 'tp' ? 'Only excise-tracked (TP) stock — grid, pills and edits all show TP'
+                      : k === 'ntp' ? 'Only direct-purchase (non-TP) stock — grid, pills and edits all show NTP'
+                      : 'Every item, both pools at full physical counts'}
+                    className={`px-3.5 py-1.5 text-xs font-bold rounded-full border transition-all inline-flex items-center gap-1.5 ${
+                      active
                         ? k === 'tp' ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
                           : k === 'ntp' ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
                           : 'bg-gray-700 text-white border-gray-700 shadow-sm'
-                        : 'bg-white text-gray-600 border-gray-300 hover:border-indigo-300 hover:text-indigo-700'}`}
-                  >{l} <span className="opacity-60">· {n}</span></button>
+                        : k === 'tp' ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                          : k === 'ntp' ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                          : 'bg-white text-gray-600 border-gray-300 hover:border-gray-400'}`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-white/80' : dot}`} />
+                    {l} <span className="opacity-60">· {n}</span>
+                  </button>
                 )
               })}
             </>)}
@@ -1642,7 +1753,7 @@ export function BarStock() {
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto px-6 pb-6" onScroll={(e) => setCompactHead(e.currentTarget.scrollTop > 80)}>
+      <div className="flex-1 overflow-auto px-6 pb-6" style={{ scrollPaddingTop: 52, scrollPaddingBottom: 72 }} onScroll={(e) => setCompactHead(e.currentTarget.scrollTop > 80)}>
         {loading && items.length === 0 ? (
           <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
         ) : items.length === 0 ? (
@@ -1686,9 +1797,10 @@ export function BarStock() {
                 )}
                 {groupOpen && (
                 <tr key={item.id} data-row-idx={idx}
+                  onClick={() => setHighlightedIdx(idx)}
                   onContextMenu={(e) => { e.preventDefault(); setRowMenu({ x: e.clientX, y: e.clientY, item }) }}
-                  className={`transition-colors group ${
-                  idx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/60' :
+                  className={`transition-colors group cursor-pointer ${
+                  idx === highlightedIdx ? ROW_BAND :
                   item.current_stock <= 0 && !(item.store_stock < 0 || item.counter_stock < 0)
                     ? 'opacity-70 hover:bg-slate-50'
                     : 'hover:bg-slate-50'
@@ -1825,43 +1937,45 @@ export function BarStock() {
                     {!hideNonTp && pools[item.id] && item.current_stock > 0 && (() => {
                       const tpQ = Number(pools[item.id].tp) || 0
                       const ntpQ = Number(pools[item.id].non_tp) || 0
-                      const tot = tpQ + ntpQ
-                      const tpPct = tot > 0 ? (tpQ / tot) * 100 : 100
                       const isTp = pools[item.id].priority === 'tp'
+                      // Single rounded pill — pool tag · qty · sell-status in
+                      // one line. ONE pool only: filter-scoped, else the pool
+                      // this brand drains. Negative out-of-scope NTP flips it
+                      // to the amber warning — anomalies stay visible.
+                      const shownPool = poolSeg === 'tp' || poolSeg === 'ntp' ? poolSeg : (isTp ? 'tp' : 'ntp')
+                      const shownQ = shownPool === 'tp' ? tpQ : ntpQ
+                      const shownDrains = (shownPool === 'tp') === isTp
+                      const ntpAlarm = shownPool !== 'ntp' && ntpQ < 0
+                      // ONE rounded pill — pool tag · qty · status inline.
+                      // Filled pool color = this pool sells; tinted = idle;
+                      // amber = negative out-of-scope NTP warning. Click flips
+                      // the per-brand sell-priority.
+                      const pillCls = ntpAlarm
+                        ? 'bg-amber-50 border-amber-300 text-amber-700'
+                        : shownDrains
+                          ? (shownPool === 'tp' ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm' : 'bg-rose-600 border-rose-600 text-white shadow-sm')
+                          : (shownPool === 'tp' ? 'bg-indigo-50 border-indigo-200 text-indigo-600' : 'bg-rose-50 border-rose-200 text-rose-600')
+                      const tagCls = ntpAlarm ? 'text-amber-500'
+                        : shownDrains ? 'text-white/75'
+                        : shownPool === 'tp' ? 'text-indigo-400' : 'text-rose-400'
+                      const statusText = ntpAlarm ? `⚠ NTP ${ntpQ.toFixed(1)}` : shownDrains ? 'selling' : 'idle'
                       return (
-                        <div className="mt-1.5 w-36">
-                          {/* Proportional TP/NTP split bar */}
-                          <div className="flex h-4 rounded-md overflow-hidden border border-gray-300 text-[10px] font-extrabold" title={`TP ${tpQ.toFixed(2)} · NTP ${ntpQ.toFixed(2)}`}>
-                            {tpQ > 0.0005 && (
-                              <div className="bg-indigo-200 text-indigo-900 flex items-center justify-center px-1 truncate" style={{ width: `${tpPct}%` }}>TP {tpQ.toFixed(1)}</div>
-                            )}
-                            {ntpQ > 0.0005 && (
-                              <div className="bg-rose-200 text-rose-900 flex items-center justify-center px-1 truncate" style={{ width: `${100 - tpPct}%` }}>NTP {ntpQ.toFixed(1)}</div>
-                            )}
-                          </div>
-                          {/* Per-brand sell-order switch — flips which pool
-                              drains first, writes a dated marker movement. */}
-                          <div className="mt-1 flex rounded-md overflow-hidden border border-gray-300 text-[11px] font-extrabold">
-                            <button
-                              onClick={() => !isTp || togglePoolPriority(item)}
-                              title={!isTp ? 'Active — sales drain non-TP (direct) stock first' : 'Switch: sales drain non-TP stock first'}
-                              className={`flex-1 py-1 transition-colors ${!isTp ? 'bg-rose-600 text-white' : 'bg-rose-50 text-rose-700 hover:bg-rose-100'}`}
-                            >NTP first</button>
-                            <button
-                              onClick={() => isTp || togglePoolPriority(item)}
-                              title={isTp ? 'Active — sales drain TP (excise) stock first' : 'Switch: sales drain TP stock first'}
-                              className={`flex-1 py-1 border-l border-gray-300 transition-colors ${isTp ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'}`}
-                            >TP first</button>
-                          </div>
-                        </div>
+                        <button
+                          onClick={() => togglePoolPriority(item)}
+                          title={ntpAlarm
+                            ? `NTP pool went negative — sales over-attributed to non-TP, needs audit · TP ${tpQ.toFixed(2)} · NTP ${ntpQ.toFixed(2)}`
+                            : `${isTp ? 'TP (excise)' : 'NTP (direct)'} stock drains first — click to flip this brand · TP ${tpQ.toFixed(2)} · NTP ${ntpQ.toFixed(2)}`}
+                          className={`mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-extrabold whitespace-nowrap leading-none cursor-pointer hover:shadow-sm transition-all ${pillCls}`}
+                        >
+                          <span className="opacity-70">{shownPool === 'tp' ? 'TP' : 'NTP'}</span>
+                          <span className="tabular-nums">{shownQ.toFixed(1)}</span>
+                          <span className={`text-[8.5px] font-bold uppercase tracking-wider ${tagCls}`}>{statusText}</span>
+                        </button>
                       )
                     })()}
                   </td>
                   <td className="px-4 py-2.5">
                     <HealthBadge item={item} />
-                    {Number(item.min_stock_level) > 0 && (
-                      <div className="text-[10px] font-bold text-gray-400 mt-0.5">min {item.min_stock_level}</div>
-                    )}
                   </td>
                   <td className="px-5 py-3.5">
                     <div className="flex items-center gap-1.5">
@@ -1905,7 +2019,7 @@ export function BarStock() {
                           className="w-8 h-8 rounded-lg flex items-center justify-center bg-indigo-100 text-indigo-700 hover:bg-indigo-600 hover:text-white transition-colors">
                           <History className="w-4 h-4" />
                         </button>
-                        <button onClick={() => setShowAdjust(item)} title="Adjust Stock"
+                        <button onClick={() => { setAdjustForm(f => ({ ...f, pool: poolView || 'tp' })); setShowAdjust(item) }} title="Adjust Stock"
                           className="w-8 h-8 rounded-lg flex items-center justify-center bg-sky-100 text-sky-700 hover:bg-sky-600 hover:text-white transition-colors">
                           <ArrowUpDown className="w-4 h-4" />
                         </button>
@@ -2410,23 +2524,6 @@ export function BarStock() {
             {form.is_parent_brand && <p className="text-[11px] text-violet-600 font-semibold mt-1 px-1">Each sub-brand carries its own SCM code.</p>}
           </div>
           </>)}
-          {/* Per-brand sell order — moved here from the table row so the
-              grid stays readable; still one click to flip per brand. */}
-          {editItem && !hideNonTp && !form.is_parent_brand && (
-            <div className="col-span-2">
-              <label className="block text-xs font-semibold text-gray-700 mb-1.5">Sell order — which pool drains first on sale</label>
-              <div className="flex gap-2">
-                <button type="button" onClick={() => setForm(f => ({ ...f, pool_priority: 'ntp' }))}
-                  className={`flex-1 px-3 py-2 text-xs font-bold rounded-lg border transition-all ${form.pool_priority !== 'tp' ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
-                  NTP first — direct stock
-                </button>
-                <button type="button" onClick={() => setForm(f => ({ ...f, pool_priority: 'tp' }))}
-                  className={`flex-1 px-3 py-2 text-xs font-bold rounded-lg border transition-all ${form.pool_priority === 'tp' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
-                  TP first — excise stock
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       </Modal>
 
@@ -2454,7 +2551,7 @@ export function BarStock() {
           />
           {adjustForm.movement_type === 'in' && (
             <>
-              {!hideNonTp && (
+              {!hideNonTp && !poolView && (
                 <Select label="Count as" value={adjustForm.pool || 'tp'} onChange={e => setAdjustForm(f=>({...f,pool:e.target.value}))}>
                   <option value="tp">TP — excise-tracked stock</option>
                   <option value="ntp">NTP — direct stock (not in excise)</option>
@@ -2467,9 +2564,10 @@ export function BarStock() {
               <Input label="Invoice Number (optional)" placeholder="Invoice #" value={adjustForm.invoice} onChange={e => setAdjustForm(f=>({...f,invoice:e.target.value}))} />
             </>
           )}
-          {(adjustForm.movement_type === 'out' || adjustForm.movement_type === 'adjustment') && (
+          {((adjustForm.movement_type === 'out') || (adjustForm.movement_type === 'adjustment' && !poolView)) && (
             <Select label="Reason (excise)" value={adjustForm.reason || ''} onChange={e => setAdjustForm(f=>({...f,reason:e.target.value}))}>
               <option value="">— General —</option>
+              {poolView === 'tp' && <option value="clear_tp">TP stock only (drain excise)</option>}
               <option value="breakage">Breakage</option>
               <option value="uttage">Uttage / Wastage</option>
               <option value="correction">Stock Correction</option>
@@ -2503,30 +2601,20 @@ export function BarStock() {
             </>
           }
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div style={{
-              background: '#eff6ff',
-              border: '1.5px solid #2563eb',
-              borderRadius: '8px',
-              padding: '10px 12px',
-              fontSize: '12px',
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                <span style={{ color: '#6b7280' }}>Store stock:</span>
-                <span style={{ fontWeight: '700', color: '#111827' }}>
-                  {showIssueModal.store_stock.toFixed(2)} bottles
-                </span>
+          <div className="flex flex-col gap-4">
+            <div className="bg-blue-50 border-[1.5px] border-blue-600 rounded-lg px-3 py-2.5 text-xs">
+              <div className="flex justify-between mb-1">
+                <span className="text-gray-500">Store stock:</span>
+                <span className="font-bold text-gray-900">{showIssueModal.store_stock.toFixed(2)} bottles</span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: '#6b7280' }}>Counter stock:</span>
-                <span style={{ fontWeight: '700', color: '#111827' }}>
-                  {showIssueModal.counter_stock.toFixed(2)} bottles
-                </span>
+              <div className="flex justify-between">
+                <span className="text-gray-500">Counter stock:</span>
+                <span className="font-bold text-gray-900">{showIssueModal.counter_stock.toFixed(2)} bottles</span>
               </div>
               {parN > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
-                  <span style={{ color: '#6b7280' }}>Counter par:</span>
-                  <span style={{ fontWeight: '700', color: toPar > 0 ? '#b45309' : '#15803d' }}>
+                <div className="flex justify-between mt-1">
+                  <span className="text-gray-500">Counter par:</span>
+                  <span className={`font-bold ${toPar > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
                     {parN} bottles{toPar > 0 ? ` — issue ${toPar}` : ' · at par'}
                   </span>
                 </div>
@@ -2535,32 +2623,27 @@ export function BarStock() {
 
             {/* Par setter — always visible so the rule is discoverable right
                 where stock gets issued; blank = manual only. */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', padding: '7px 10px' }}>
-              <span style={{ fontSize: '11px', fontWeight: 700, color: '#92400e', whiteSpace: 'nowrap' }}>Counter par</span>
+            <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+              <span className="text-[11px] font-bold text-amber-800 whitespace-nowrap">Counter par</span>
               <input
                 type="number" min="0" step="1" value={parDraft} placeholder="—"
                 onChange={e => setParDraft(e.target.value)}
-                style={{ width: '54px', padding: '3px 6px', fontSize: '12px', fontWeight: 700, border: '1px solid #e5e7eb', borderRadius: '6px', textAlign: 'center', outline: 'none' }}
+                className="w-14 px-1.5 py-0.5 text-xs font-bold border border-gray-200 rounded-md text-center outline-none"
               />
-              <span style={{ fontSize: '10px', color: '#6b7280' }}>btl</span>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: 600, color: '#78350f', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+              <span className="text-[10px] text-gray-500">btl</span>
+              <label className="flex items-center gap-1 text-[11px] font-semibold text-amber-800 cursor-pointer whitespace-nowrap">
                 <input type="checkbox" checked={parAutoDraft} disabled={!(Number(parDraft) > 0)}
-                  onChange={e => setParAutoDraft(e.target.checked)} style={{ accentColor: '#f59e0b' }} />
+                  onChange={e => setParAutoDraft(e.target.checked)} className="accent-amber-500" />
                 auto-reload
               </label>
               <button type="button" onClick={saveCounterPar}
-                style={{ marginLeft: 'auto', padding: '4px 12px', fontSize: '11px', fontWeight: 800, borderRadius: '6px', border: 'none', background: '#f59e0b', color: '#fff', cursor: 'pointer' }}>
+                className="ml-auto px-3 py-1 text-[11px] font-extrabold rounded-md bg-amber-500 text-white hover:bg-amber-600 transition-colors">
                 Set
               </button>
             </div>
 
             <div>
-              <label style={{
-                display: 'block', fontSize: '12px',
-                fontWeight: '600', color: '#374151', marginBottom: '6px'
-              }}>
-                Bottles to issue to counter *
-              </label>
+              <label className="block text-xs font-semibold text-gray-700 mb-1.5">Bottles to issue to counter *</label>
               <input
                 type="number"
                 min="0.5"
@@ -2569,58 +2652,44 @@ export function BarStock() {
                 placeholder="e.g. 6"
                 value={issueQty}
                 onChange={e => setIssueQty(e.target.value)}
-                style={{
-                  width: '100%', padding: '9px 12px',
-                  border: '1.5px solid #e5e7eb', borderRadius: '8px',
-                  fontSize: '14px', fontFamily: 'inherit', outline: 'none',
-                }}
+                className="w-full px-3 py-2 border-[1.5px] border-gray-200 rounded-lg text-sm outline-none focus:border-amber-400"
                 autoFocus
               />
               {parseFloat(issueQty) > showIssueModal.store_stock && (
-                <p style={{ fontSize: '11px', color: '#dc2626', marginTop: '4px' }}>
-                  ⚠️ Cannot exceed store stock of{' '}
-                  {showIssueModal.store_stock.toFixed(2)} bottles
+                <p className="text-[11px] text-red-600 mt-1">
+                  ⚠️ Cannot exceed store stock of {showIssueModal.store_stock.toFixed(2)} bottles
                 </p>
               )}
-              <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
+              <div className="flex gap-1.5 mt-2 flex-wrap">
                 {[1, 2, 4].map(n => (
                   <button key={n} type="button" onClick={() => setIssueQty(String(n))}
-                    style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 700, borderRadius: '999px', border: '1px solid #e5e7eb', background: issueQty === String(n) ? '#f59e0b' : '#fff', color: issueQty === String(n) ? '#fff' : '#374151' }}>{n}</button>
+                    className={`px-2.5 py-1 text-[11px] font-bold rounded-full border transition-colors ${issueQty === String(n) ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-700 border-gray-200 hover:border-gray-300'}`}>{n}</button>
                 ))}
                 {(Number(showIssueModal.case_size) || Number(showIssueModal.conversion_qty)) > 0 && (
                   <button type="button" onClick={() => setIssueQty(String(Number(showIssueModal.case_size) || Number(showIssueModal.conversion_qty)))}
                     title={`One ${showIssueModal.purchase_unit || 'case'} = ${Number(showIssueModal.case_size) || Number(showIssueModal.conversion_qty)} bottles`}
-                    style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 700, borderRadius: '999px', border: '1px solid #ddd6fe', background: '#f5f3ff', color: '#6d28d9' }}>+case ({Number(showIssueModal.case_size) || Number(showIssueModal.conversion_qty)})</button>
+                    className="px-2.5 py-1 text-[11px] font-bold rounded-full border border-violet-200 bg-violet-50 text-violet-700">+case ({Number(showIssueModal.case_size) || Number(showIssueModal.conversion_qty)})</button>
                 )}
                 {toPar > 0 && (
                   <button type="button" onClick={() => setIssueQty(String(toPar))}
-                    style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 800, borderRadius: '999px', border: '1px solid #f59e0b', background: '#fef3c7', color: '#b45309' }}>To par · {toPar}</button>
+                    className="px-2.5 py-1 text-[11px] font-extrabold rounded-full border border-amber-500 bg-amber-100 text-amber-700">To par · {toPar}</button>
                 )}
               </div>
               {parseFloat(issueQty) > 0 && (
-                <p style={{ fontSize: '10px', color: '#9ca3af', marginTop: '4px' }}>
+                <p className="text-[10px] text-gray-400 mt-1">
                   = {Math.round(parseFloat(issueQty) * (Number(showIssueModal.bottle_size_ml) || 750)).toLocaleString('en-IN')} ml
                 </p>
               )}
             </div>
 
             <div>
-              <label style={{
-                display: 'block', fontSize: '12px',
-                fontWeight: '600', color: '#374151', marginBottom: '6px'
-              }}>
-                Notes (optional)
-              </label>
+              <label className="block text-xs font-semibold text-gray-700 mb-1.5">Notes (optional)</label>
               <input
                 type="text"
                 placeholder="e.g. Evening shift issue"
                 value={issueNotes}
                 onChange={e => setIssueNotes(e.target.value)}
-                style={{
-                  width: '100%', padding: '9px 12px',
-                  border: '1.5px solid #e5e7eb', borderRadius: '8px',
-                  fontSize: '13px', fontFamily: 'inherit', outline: 'none',
-                }}
+                className="w-full px-3 py-2 border-[1.5px] border-gray-200 rounded-lg text-[13px] outline-none focus:border-amber-400"
               />
             </div>
           </div>
@@ -2642,56 +2711,52 @@ export function BarStock() {
             </>
           }
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div style={{ background: '#ecfdf5', border: '1.5px solid #059669', borderRadius: '8px', padding: '10px 12px', fontSize: '12px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                <span style={{ color: '#6b7280' }}>Counter stock:</span>
-                <span style={{ fontWeight: '700', color: '#111827' }}>{showReturnModal.counter_stock.toFixed(2)} bottles</span>
+          <div className="flex flex-col gap-4">
+            <div className="bg-emerald-50 border-[1.5px] border-emerald-600 rounded-lg px-3 py-2.5 text-xs">
+              <div className="flex justify-between mb-1">
+                <span className="text-gray-500">Counter stock:</span>
+                <span className="font-bold text-gray-900">{showReturnModal.counter_stock.toFixed(2)} bottles</span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: '#6b7280' }}>Store stock:</span>
-                <span style={{ fontWeight: '700', color: '#111827' }}>{showReturnModal.store_stock.toFixed(2)} bottles</span>
+              <div className="flex justify-between">
+                <span className="text-gray-500">Store stock:</span>
+                <span className="font-bold text-gray-900">{showReturnModal.store_stock.toFixed(2)} bottles</span>
               </div>
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#374151', marginBottom: '6px' }}>
-                Bottles to return to store *
-              </label>
+              <label className="block text-xs font-semibold text-gray-700 mb-1.5">Bottles to return to store *</label>
               <input
                 type="number" min="0.5" step="0.5" max={showReturnModal.counter_stock}
                 placeholder="e.g. 3" value={returnQty} onChange={e => setReturnQty(e.target.value)}
-                style={{ width: '100%', padding: '9px 12px', border: '1.5px solid #e5e7eb', borderRadius: '8px', fontSize: '14px', fontFamily: 'inherit', outline: 'none' }}
+                className="w-full px-3 py-2 border-[1.5px] border-gray-200 rounded-lg text-sm outline-none focus:border-emerald-400"
                 autoFocus
               />
               {parseFloat(returnQty) > showReturnModal.counter_stock && (
-                <p style={{ fontSize: '11px', color: '#dc2626', marginTop: '4px' }}>
+                <p className="text-[11px] text-red-600 mt-1">
                   ⚠️ Cannot exceed counter stock of {showReturnModal.counter_stock.toFixed(2)} bottles
                 </p>
               )}
-              <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
+              <div className="flex gap-1.5 mt-2 flex-wrap">
                 {[1, 2, 4].map(n => (
                   <button key={n} type="button" onClick={() => setReturnQty(String(n))}
-                    style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 700, borderRadius: '999px', border: '1px solid #e5e7eb', background: returnQty === String(n) ? '#059669' : '#fff', color: returnQty === String(n) ? '#fff' : '#374151' }}>{n}</button>
+                    className={`px-2.5 py-1 text-[11px] font-bold rounded-full border transition-colors ${returnQty === String(n) ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-gray-700 border-gray-200 hover:border-gray-300'}`}>{n}</button>
                 ))}
                 {(Number(showReturnModal.case_size) || Number(showReturnModal.conversion_qty)) > 0 && (
                   <button type="button" onClick={() => setReturnQty(String(Number(showReturnModal.case_size) || Number(showReturnModal.conversion_qty)))}
                     title={`One ${showReturnModal.purchase_unit || 'case'} = ${Number(showReturnModal.case_size) || Number(showReturnModal.conversion_qty)} bottles`}
-                    style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 700, borderRadius: '999px', border: '1px solid #ddd6fe', background: '#f5f3ff', color: '#6d28d9' }}>+case ({Number(showReturnModal.case_size) || Number(showReturnModal.conversion_qty)})</button>
+                    className="px-2.5 py-1 text-[11px] font-bold rounded-full border border-violet-200 bg-violet-50 text-violet-700">+case ({Number(showReturnModal.case_size) || Number(showReturnModal.conversion_qty)})</button>
                 )}
               </div>
               {parseFloat(returnQty) > 0 && (
-                <p style={{ fontSize: '10px', color: '#9ca3af', marginTop: '4px' }}>
+                <p className="text-[10px] text-gray-400 mt-1">
                   = {Math.round(parseFloat(returnQty) * (Number(showReturnModal.bottle_size_ml) || 750)).toLocaleString('en-IN')} ml
                 </p>
               )}
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#374151', marginBottom: '6px' }}>
-                Notes (optional)
-              </label>
+              <label className="block text-xs font-semibold text-gray-700 mb-1.5">Notes (optional)</label>
               <input
                 type="text" placeholder="e.g. End of day return" value={returnNotes} onChange={e => setReturnNotes(e.target.value)}
-                style={{ width: '100%', padding: '9px 12px', border: '1.5px solid #e5e7eb', borderRadius: '8px', fontSize: '13px', fontFamily: 'inherit', outline: 'none' }}
+                className="w-full px-3 py-2 border-[1.5px] border-gray-200 rounded-lg text-[13px] outline-none focus:border-emerald-400"
               />
             </div>
           </div>
@@ -2723,23 +2788,7 @@ export function BarStock() {
                     {m.reference_type === 'auto' && <span className="ml-1 text-[10px] font-extrabold text-amber-700 bg-amber-100 border border-amber-200 rounded px-1 py-0.5">AUTO</span>}
                     {(() => {
                       const rsn = String(m.reason || '').toLowerCase()
-                      const labels = {
-                        pool_tp_first: ['Sell order → TP first', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
-                        pool_ntp_first: ['Sell order → NTP first', 'bg-rose-50 text-rose-700 border-rose-200'],
-                        opening_stock: ['Opening stock · TP', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
-                        opening_stock_ntp: ['Opening stock · NTP', 'bg-rose-50 text-rose-700 border-rose-200'],
-                        stock_set: ['Stock set', 'bg-gray-100 text-gray-600 border-gray-200'],
-                        stock_set_ntp: ['Stock set · NTP', 'bg-rose-50 text-rose-700 border-rose-200'],
-                        stock_set_tp: ['Stock set · TP', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
-                        manual_set: ['Manual set', 'bg-gray-100 text-gray-600 border-gray-200'],
-                        manual_in: ['Manual add', 'bg-emerald-50 text-emerald-700 border-emerald-200'],
-                        manual_ntp_in: ['Manual add · NTP', 'bg-rose-50 text-rose-700 border-rose-200'],
-                        manual_tp_in: ['Manual add · TP', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
-                        transfer_out: ['Transfer out', 'bg-rose-50 text-rose-700 border-rose-200'],
-                        transfer_in: ['Transfer return', 'bg-emerald-50 text-emerald-700 border-emerald-200'],
-                        stock_zero_reset: ['Zeroed', 'bg-red-50 text-red-600 border-red-200'],
-                      }
-                      const lb = labels[rsn]
+                      const lb = MOVEMENT_REASON_LABELS[rsn]
                       return lb ? <span className={`ml-1 text-[10px] font-extrabold border rounded px-1 py-0.5 ${lb[1]}`}>{lb[0]}</span> : null
                     })()}
                     {m.notes && <span className="text-gray-400 ml-2">{m.notes}</span>}
@@ -2786,11 +2835,13 @@ export function BarStock() {
                 <Layers className="w-3.5 h-3.5" /> Create Sub-Brand
               </button>
             )}
-            <button onClick={() => { const it = rowMenu.item; setRowMenu(null); openTransfer(it) }}
-              className="w-full text-left px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-2"
-              title="Open Transfer Out with this item pre-picked">
-              <ArrowRight className="w-3.5 h-3.5" /> Transfer Stock
-            </button>
+            {!hideNonTp && (
+              <button onClick={() => { const it = rowMenu.item; setRowMenu(null); openTransfer(it) }}
+                className="w-full text-left px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 flex items-center gap-2"
+                title="Open Transfer Out with this item pre-picked">
+                <ArrowRight className="w-3.5 h-3.5" /> Transfer Stock
+              </button>
+            )}
           </div>
         </>
       )}
@@ -2923,8 +2974,9 @@ export function BarStock() {
           initialQty={cellEdit.displayQty || 0}
           bottleSizeMl={cellEdit.item.bottle_size_ml}
           caseSize={cellEdit.item.case_size || cellEdit.item.conversion_qty}
-          poolEnabled={cellEdit.field === 'total' && !hideNonTp}
-          tpNoEnabled={cellEdit.field === 'total' || (hideNonTp && cellEdit.field === 'store')}
+          poolEnabled={!poolView && (cellEdit.field === 'total' || cellEdit.field === 'store')}
+          poolSetEnabled={!poolView && cellEdit.field === 'total'}
+          tpNoEnabled={(cellEdit.field === 'total' || cellEdit.field === 'store') && poolView !== 'ntp'}
           onApply={applyCellEdit}
           onClose={() => setCellEdit(null)}
         />

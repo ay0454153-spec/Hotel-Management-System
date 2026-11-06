@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { Plus, Check, Clock, X } from 'lucide-react'
+import { Plus, Check, Clock, X, UserPlus, Users, ClipboardList, LayoutGrid } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { Badge } from '../components/shared/Badge'
@@ -31,15 +31,26 @@ const emptyForm = () => ({
   notes: '',
 })
 
+const emptyWaiterForm = () => ({ name: '', pin: '', email: '', password: '' })
+
+const AVATAR_COLORS = ['bg-blue-500', 'bg-violet-500', 'bg-emerald-500', 'bg-orange-500', 'bg-pink-500', 'bg-cyan-500']
+
 export function TaskAssignment() {
   const toast = useToast()
   const [tasks, setTasks] = useState([])
   const [waiters, setWaiters] = useState([])
   const [tables, setTables] = useState([])
   const [showAssign, setShowAssign] = useState(false)
+  const [showWaiter, setShowWaiter] = useState(false)
+  const [showTables, setShowTables] = useState(false)
+  const [tableSel, setTableSel] = useState({ waiter_id: '', table_ids: [] })
+  const [savingTables, setSavingTables] = useState(false)
   const [filterStatus, setFilterStatus] = useState('')
+  const [filterWaiter, setFilterWaiter] = useState('')
   const [form, setForm] = useState(emptyForm())
+  const [waiterForm, setWaiterForm] = useState(emptyWaiterForm())
   const [saving, setSaving] = useState(false)
+  const [savingWaiter, setSavingWaiter] = useState(false)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -83,6 +94,49 @@ export function TaskAssignment() {
     }
   }
 
+  const handleAddWaiter = async () => {
+    const name = waiterForm.name.trim()
+    if (!name) { toast.error('Waiter name is required'); return }
+    if (waiterForm.pin && !/^\d{4}$/.test(waiterForm.pin)) { toast.error('PIN must be exactly 4 digits'); return }
+    // users:add requires email + password — auto-fill sensible defaults so a
+    // floor manager can add a waiter with just a name (and optional PIN).
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.+|\.+$/g, '') || 'waiter'
+    const email = waiterForm.email.trim() || `${slug}@waiter.local`
+    const password = waiterForm.password || waiterForm.pin || 'waiter123'
+    setSavingWaiter(true)
+    try {
+      const r = await window.api.users.add({ name, email, password, role: 'waiter', pin: waiterForm.pin || null })
+      if (!r?.success) { toast.error(r?.error || 'Failed to add waiter'); return }
+      toast.success(`Waiter "${name}" added`)
+      setShowWaiter(false)
+      setWaiterForm(emptyWaiterForm())
+      loadWaiters()
+    } finally {
+      setSavingWaiter(false)
+    }
+  }
+
+  const openTableAssign = () => {
+    setTableSel({ waiter_id: waiters[0]?.id ? String(waiters[0].id) : '', table_ids: [] })
+    setShowTables(true)
+  }
+
+  const handleAssignTables = async () => {
+    if (!tableSel.waiter_id) { toast.error('Please select a waiter'); return }
+    if (!tableSel.table_ids.length) { toast.error('Select at least one table'); return }
+    setSavingTables(true)
+    try {
+      const r = await window.api.tables.assignWaiter(tableSel.table_ids.map(Number), Number(tableSel.waiter_id))
+      if (!r?.success) { toast.error(r?.error || 'Failed to assign tables'); return }
+      const w = waiters.find(x => String(x.id) === tableSel.waiter_id)
+      toast.success(`${r.assigned} table${r.assigned === 1 ? '' : 's'} assigned to ${w?.name || 'waiter'}`)
+      setShowTables(false)
+      loadTables()
+    } finally {
+      setSavingTables(false)
+    }
+  }
+
   const handleAssign = async () => {
     if (!form.waiter_id) { toast.error('Please select a waiter'); return }
     if (!form.task_type) { toast.error('Please select a task type'); return }
@@ -120,27 +174,94 @@ export function TaskAssignment() {
       <TopBar
         title="Task Assignment"
         subtitle="Assign and track waiter tasks"
-        actions={<Button size="sm" icon={Plus} onClick={() => setShowAssign(true)}>Assign Task</Button>}
+        actions={
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="secondary" icon={UserPlus} onClick={() => setShowWaiter(true)}>Add Waiter</Button>
+            <Button size="sm" variant="secondary" icon={LayoutGrid} onClick={openTableAssign}>Assign Tables</Button>
+            <Button size="sm" icon={Plus} onClick={() => setShowAssign(true)}>Assign Task</Button>
+          </div>
+        }
       />
       <div className="px-6 pt-4 bg-white border-b border-gray-200 pb-3">
-        <div className="flex gap-2 max-w-xs">
-          <Select value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>
-            <option value="">All Status</option>
-            <option value="pending">Pending</option>
-            <option value="in_progress">In Progress</option>
-            <option value="completed">Completed</option>
-            <option value="cancelled">Cancelled</option>
-          </Select>
+        <div className="flex items-center gap-3 flex-wrap">
+          <div className="max-w-xs">
+            <Select value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>
+              <option value="">All Status</option>
+              <option value="pending">Pending</option>
+              <option value="in_progress">In Progress</option>
+              <option value="completed">Completed</option>
+              <option value="cancelled">Cancelled</option>
+            </Select>
+          </div>
+          {/* Waiter roster — horizontal chips, click to filter tasks by waiter */}
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setFilterWaiter('')}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                !filterWaiter ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-600 border-gray-300 hover:border-gray-400'
+              }`}
+            >
+              All Waiters
+            </button>
+            {waiters.map((w, i) => {
+              const open = tasks.filter(t => t.waiter_id === w.id && (t.status === 'pending' || t.status === 'in_progress')).length
+              const tableCount = tables.filter(t => t.current_waiter_id === w.id).length
+              const active = String(w.id) === filterWaiter
+              return (
+                <button
+                  key={w.id}
+                  type="button"
+                  onClick={() => setFilterWaiter(active ? '' : String(w.id))}
+                  className={`flex items-center gap-1.5 pl-1 pr-3 py-1 rounded-full border transition-colors ${
+                    active ? 'bg-blue-50 border-blue-400 text-blue-800' : 'bg-white border-gray-300 text-gray-700 hover:border-gray-400'
+                  }`}
+                >
+                  <span className={`w-6 h-6 rounded-full text-[10px] font-bold text-white flex items-center justify-center ${AVATAR_COLORS[i % AVATAR_COLORS.length]}`}>
+                    {(w.name || '?').slice(0, 2).toUpperCase()}
+                  </span>
+                  <span className="text-xs font-semibold">{w.name}</span>
+                  {tableCount > 0 && <span className="text-[10px] font-bold bg-blue-100 text-blue-800 rounded-full px-1.5" title="Assigned tables">{tableCount} tbl</span>}
+                  {open > 0 && <span className="text-[10px] font-bold bg-amber-100 text-amber-800 rounded-full px-1.5" title="Open tasks">{open}</span>}
+                </button>
+              )
+            })}
+            <button
+              type="button"
+              onClick={() => setShowWaiter(true)}
+              className="flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold border border-dashed border-gray-300 text-gray-500 hover:text-blue-600 hover:border-blue-400"
+            >
+              <UserPlus className="w-3.5 h-3.5" /> Add Waiter
+            </button>
+          </div>
         </div>
       </div>
       <div className="flex-1 overflow-y-auto p-6">
         {loading ? (
           <div className="text-sm text-gray-400">Loading tasks…</div>
-        ) : tasks.length === 0 ? (
-          <div className="text-sm text-gray-400">No tasks yet — assign one to a waiter.</div>
-        ) : (
+        ) : waiters.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-16 text-center">
+            <div className="w-14 h-14 rounded-full bg-gray-100 flex items-center justify-center mb-3">
+              <Users className="w-7 h-7 text-gray-400" />
+            </div>
+            <div className="text-sm font-semibold text-gray-700">No waiters on the roster</div>
+            <div className="text-xs text-gray-400 mt-1 mb-4">Add your first waiter to start assigning tasks.</div>
+            <Button size="sm" icon={UserPlus} onClick={() => setShowWaiter(true)}>Add Waiter</Button>
+          </div>
+        ) : (() => {
+          const visible = filterWaiter ? tasks.filter(t => String(t.waiter_id) === filterWaiter) : tasks
+          return visible.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-16 text-center">
+              <div className="w-14 h-14 rounded-full bg-gray-100 flex items-center justify-center mb-3">
+                <ClipboardList className="w-7 h-7 text-gray-400" />
+              </div>
+              <div className="text-sm font-semibold text-gray-700">No tasks {filterWaiter ? 'for this waiter' : 'yet'}</div>
+              <div className="text-xs text-gray-400 mt-1 mb-4">Assign a task to get started.</div>
+              <Button size="sm" icon={Plus} onClick={() => setShowAssign(true)}>Assign Task</Button>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 gap-3 max-w-4xl">
-            {tasks.map(task => (
+            {visible.map(task => (
               <div key={task.id} className="bg-white border rounded-xl p-4 flex items-center gap-4">
                 <div className="w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white flex-shrink-0 bg-blue-500">
                   {(task.waiter_name || '?').slice(0, 2).toUpperCase()}
@@ -192,7 +313,8 @@ export function TaskAssignment() {
               </div>
             ))}
           </div>
-        )}
+          )
+        })()}
       </div>
 
       <Modal
@@ -217,7 +339,12 @@ export function TaskAssignment() {
             {waiters.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
           </Select>
           {waiters.length === 0 && (
-            <p className="text-xs text-amber-600 -mt-2">No active waiter users found. Add a user with role Waiter under Users first.</p>
+            <div className="flex items-center justify-between -mt-1 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2">
+              <p className="text-xs text-amber-700">No waiters yet.</p>
+              <button type="button" className="text-xs font-semibold text-blue-600 hover:underline" onClick={() => { setShowAssign(false); setShowWaiter(true); }}>
+                Add Waiter
+              </button>
+            </div>
           )}
           <Select
             label="Task Type *"
@@ -250,6 +377,115 @@ export function TaskAssignment() {
             value={form.notes}
             onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
           />
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={showWaiter}
+        onClose={() => setShowWaiter(false)}
+        title="Add Waiter"
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowWaiter(false)}>Cancel</Button>
+            <Button onClick={handleAddWaiter} loading={savingWaiter} icon={UserPlus}>Add Waiter</Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Input
+            label="Name *"
+            placeholder="e.g. Ravi"
+            value={waiterForm.name}
+            onChange={e => setWaiterForm(f => ({ ...f, name: e.target.value }))}
+            autoFocus
+          />
+          <Input
+            label="Login PIN (4 digits, optional)"
+            placeholder="1234"
+            inputMode="numeric"
+            maxLength={4}
+            value={waiterForm.pin}
+            onChange={e => setWaiterForm(f => ({ ...f, pin: e.target.value.replace(/\D/g, '').slice(0, 4) }))}
+          />
+          <Input
+            label="Email (optional)"
+            placeholder="auto-generated if blank"
+            type="email"
+            value={waiterForm.email}
+            onChange={e => setWaiterForm(f => ({ ...f, email: e.target.value }))}
+          />
+          <Input
+            label="Password (optional)"
+            placeholder="defaults to PIN or waiter123"
+            type="password"
+            value={waiterForm.password}
+            onChange={e => setWaiterForm(f => ({ ...f, password: e.target.value }))}
+          />
+          <p className="text-xs text-gray-400">
+            Just a name is enough — the waiter can be assigned tasks immediately. PIN lets them log in via the PIN screen.
+          </p>
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={showTables}
+        onClose={() => setShowTables(false)}
+        title="Assign Tables to Waiter"
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowTables(false)}>Cancel</Button>
+            <Button onClick={handleAssignTables} loading={savingTables} icon={LayoutGrid}>Assign {tableSel.table_ids.length ? `(${tableSel.table_ids.length})` : ''}</Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Select
+            label="Waiter *"
+            value={tableSel.waiter_id}
+            onChange={e => setTableSel(f => ({ ...f, waiter_id: e.target.value }))}
+          >
+            <option value="">Select Waiter</option>
+            {waiters.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+          </Select>
+          <div>
+            <div className="text-xs font-semibold text-gray-600 mb-2">Tables *</div>
+            <div className="max-h-64 overflow-y-auto border border-gray-200 rounded-lg divide-y">
+              {(() => {
+                const floors = [...new Set(tables.map(t => t.floor_name || 'Tables'))]
+                return floors.map(floor => (
+                  <div key={floor}>
+                    <div className="px-3 py-1.5 bg-gray-50 text-[11px] font-bold text-gray-500 uppercase tracking-wide sticky top-0">{floor}</div>
+                    {tables.filter(t => (t.floor_name || 'Tables') === floor).map(t => {
+                      const checked = tableSel.table_ids.includes(t.id)
+                      const owner = t.current_waiter_id ? waiters.find(w => w.id === t.current_waiter_id)?.name : null
+                      return (
+                        <label key={t.id} className="flex items-center gap-2.5 px-3 py-2 hover:bg-gray-50 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => setTableSel(f => ({
+                              ...f,
+                              table_ids: checked ? f.table_ids.filter(x => x !== t.id) : [...f.table_ids, t.id]
+                            }))}
+                            className="w-4 h-4 accent-blue-600"
+                          />
+                          <span className="text-sm font-medium text-gray-800 flex-1">{t.table_number}</span>
+                          {t.status !== 'available' && <span className="text-[10px] text-gray-400">{t.status}</span>}
+                          {owner && <span className="text-[10px] font-semibold text-gray-500">→ {owner}</span>}
+                        </label>
+                      )
+                    })}
+                  </div>
+                ))
+              })()}
+              {tables.length === 0 && <div className="px-3 py-4 text-xs text-gray-400">No tables configured.</div>}
+            </div>
+            <p className="text-xs text-gray-400 mt-1.5">
+              Selected tables become this waiter's section — their phone shows only these. Live orders follow the new waiter.
+            </p>
+          </div>
         </div>
       </Modal>
     </div>

@@ -15,6 +15,7 @@ import { useT } from '../hooks/useT'
 import { formatDistanceToNow, parseISO } from 'date-fns'
 import { normalizeIndianPhone, buildBillShareText, waMeUrl, smsUrl } from '../utils/billShare'
 import { mlLadderSort, chargePrice, tierForContext } from '../components/pos/posUtils'
+import { TILE_BAND } from '../utils/rowNav'
 import {
   _cartsByTable, _cartStartTime, _sentQtyByCart,
   getActiveCartTables, setActiveCartTables as setActiveCartTablesRegistry, _billedToastShown,
@@ -725,13 +726,13 @@ export function TablesPOS() {
 
   // Keep a ref in sync with latest state so the barcode listener (registered once) always reads fresh values
   useEffect(() => {
-    scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId, menuTiers, mrpMode, areaTier, barcodeEnabled: settings.barcode_scanner_enabled !== 'false' }
+    scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId, allMenuItems, menuTiers, mrpMode, areaTier, barcodeEnabled: settings.barcode_scanner_enabled !== 'false' }
   })
 
   // Barcode scanner listener (HID keyboard emulation) — registered ONCE, reads state via refs
   useEffect(() => {
     const handleKeyDown = async (e) => {
-      const { showPayModal, selectedTable, quickBill, localCart, generatedBillId, menuTiers, mrpMode, areaTier, barcodeEnabled } = scannerStateRef.current
+      const { showPayModal, selectedTable, quickBill, localCart, generatedBillId, allMenuItems, menuTiers, mrpMode, areaTier, barcodeEnabled } = scannerStateRef.current
       if (!barcodeEnabled) return
 
       // Skip if any modal is open
@@ -766,6 +767,17 @@ export function TablesPOS() {
                 return
               }
 
+              // A bottle EAN is shared by every pour variant in the family —
+              // scanning it opens the size picker instead of silently adding
+              // the 750ml bottle (the bartender almost always wants a peg).
+              const famItems = (allMenuItems || []).filter(i => i.is_available && i.barcode && String(i.barcode) === String(item.barcode))
+              if (famItems.length > 1) {
+                const sorted = [...famItems].sort((a, b) => (a.peg_size_ml || 0) - (b.peg_size_ml || 0))
+                setVariationModal({ brandName: getBrandName(item.name), family: item.liquor_family || item.category_name, items: sorted })
+                toast.success(`Scanned ${getBrandName(item.name)} — pick a size`)
+                setScannerActive(false)
+                return
+              }
               const existingItem = localCart.find(ci => ci.menu_item_id === item.id)
               if (existingItem) {
                 setLocalCart(prev => prev.map(ci =>
@@ -1109,7 +1121,11 @@ export function TablesPOS() {
         i.is_available && (
           i.name.toLowerCase().includes(searchTerm) ||
           i.category_name?.toLowerCase().includes(searchTerm) ||
-          i.liquor_family?.toLowerCase().includes(searchTerm)
+          i.liquor_family?.toLowerCase().includes(searchTerm) ||
+          i.short_code?.toLowerCase().includes(searchTerm) ||
+          // Typed/pasted EAN lands the whole pour family (variants share
+          // one barcode).
+          String(i.barcode || '').startsWith(searchTerm)
         )
       ))
     }
@@ -3270,7 +3286,7 @@ export function TablesPOS() {
               </div>
 
               {/* Category pills */}
-              <div className="px-3 py-2 bg-white border-b border-gray-200 overflow-x-auto" style={{ scrollBehavior: 'smooth', WebkitOverflowScrolling: 'touch', scrollSnapType: 'x mandatory' }}>
+              <div onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY }} className="px-3 py-2 bg-white border-b border-gray-200 overflow-x-auto" style={{ scrollBehavior: 'smooth', WebkitOverflowScrolling: 'touch', scrollSnapType: 'x mandatory' }}>
                 <div className="flex gap-2" style={{ gap: '6px' }}>
                   <button
                     onClick={() => setActiveCat('all')}
@@ -3304,7 +3320,7 @@ export function TablesPOS() {
                       <div className="text-[12px] text-gray-600">Pick whisky, rum, beer, or another family first</div>
                     </div>
                   </div>
-                  <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollBehavior: 'smooth', WebkitOverflowScrolling: 'touch' }}>
+                  <div onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY }} className="flex gap-2 overflow-x-auto pb-1" style={{ scrollBehavior: 'smooth', WebkitOverflowScrolling: 'touch' }}>
                     <button
                       onClick={() => setActiveLiquorFamily('all')}
                       className={`px-3 py-2 rounded-full text-[11px] font-bold whitespace-nowrap border transition-all ${activeLiquorFamily === 'all' ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-600 border-gray-200'}`}
@@ -3434,7 +3450,7 @@ export function TablesPOS() {
                               disabled
                                 ? 'opacity-50 cursor-not-allowed border-gray-200'
                                 : `cursor-pointer hover:shadow-md hover:-translate-y-0.5 ${inOrder ? 'border-l-4 border-l-emerald-500 border-gray-200' : 'border-gray-200 hover:border-amber-300'}`
-                            } ${highlighted ? 'ring-2 ring-amber-500 border-amber-500 shadow-md' : ''}`}
+                            } ${highlighted ? TILE_BAND : ''}`}
                           >
                             {inOrder && (
                               <div className="absolute -top-2 -right-2 w-6 h-6 bg-red-500 rounded-full flex items-center justify-center text-xs font-bold text-white">

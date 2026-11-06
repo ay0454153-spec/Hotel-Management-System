@@ -66,6 +66,26 @@ function dupKindExists(db, { name, category_id, peg_size_ml, inventory_item_id, 
   return hit;
 }
 
+// Barcode uniqueness is family-scoped: every pour variant of one bottle SKU
+// carries the same physical EAN (e.g. Teachers 50 750 → bottle + 30/60/90/180ml
+// all share it — the importer writes them that way). Rows sharing the same
+// inventory_item_id may repeat a barcode; any other holder blocks. Unlinked
+// items (no inventory_item_id) can never claim an already-used barcode —
+// findByBarcode must stay deterministic across families.
+function barcodeFamilyConflict(db, barcode, selfInvId, excludeId = null) {
+  const val = barcode == null ? '' : String(barcode).trim();
+  if (!val) return false;
+  const s = db.prepare(`SELECT DISTINCT inventory_item_id FROM menu_items WHERE barcode = ?${excludeId != null ? ' AND id != ?' : ''}`);
+  s.bind(excludeId != null ? [val, excludeId] : [val]);
+  let conflict = false;
+  while (s.step()) {
+    const r = s.getAsObject();
+    if (selfInvId == null || Number(r.inventory_item_id) !== Number(selfInvId)) { conflict = true; break; }
+  }
+  s.free();
+  return conflict;
+}
+
 function registerMenuHandlers() {
   // Categories
   ipcMain.handle('menu:getCategories', () => {
@@ -243,7 +263,7 @@ function registerMenuHandlers() {
         return hit;
       };
       if (codeDup('short_code', short_code)) return { success: false, error: `Short code "${short_code}" is already used` };
-      if (codeDup('barcode', barcode)) return { success: false, error: `Barcode "${barcode}" is already used` };
+      if (barcodeFamilyConflict(db, barcode, inventory_item_id || null)) return { success: false, error: `Barcode "${barcode}" is already used by another product` };
 
       const stmt = db.prepare(
         'INSERT INTO menu_items (category_id, name, description, price, is_available, inventory_item_id, peg_size_ml, barcode, short_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
@@ -312,7 +332,7 @@ function registerMenuHandlers() {
         return hit;
       };
       if (codeDup('short_code', pick('short_code'))) return { success: false, error: `Short code "${pick('short_code')}" is already used` };
-      if (codeDup('barcode', pick('barcode'))) return { success: false, error: `Barcode "${pick('barcode')}" is already used` };
+      if (barcodeFamilyConflict(db, pick('barcode'), pick('inventory_item_id') || null, Number(id))) return { success: false, error: `Barcode "${pick('barcode')}" is already used by another product` };
 
       const stmt = db.prepare(
         'UPDATE menu_items SET category_id=?, name=?, description=?, price=?, is_available=?, inventory_item_id=?, peg_size_ml=?, barcode=?, short_code=? WHERE id=?'

@@ -13,6 +13,7 @@ import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
 import { ExportMenu } from '../components/reports/ExportMenu'
 import { reportDoc } from '../utils/reportDoc'
+import { ROW_BAND } from '../utils/rowNav'
 import { format } from 'date-fns'
 
 // PURCHASE HISTORY — full-width bill manager. Every saved purchase listed with
@@ -373,7 +374,7 @@ export function PurchaseHistory() {
         }
       />
 
-      <div className="flex-1 overflow-y-auto p-4">
+      <div className="flex-1 overflow-y-auto p-4" style={{ scrollPaddingTop: 52, scrollPaddingBottom: 72 }}>
         <div className="max-w-7xl mx-auto space-y-3">
 
           {/* Filters */}
@@ -478,7 +479,7 @@ export function PurchaseHistory() {
                     const paid = Number(p.paid_amount) || 0
                     const bal = (Number(p.total_amount) || 0) - paid
                     return (
-                      <tr key={p.id} data-row-idx={nIdx} onClick={() => openView(p)} className={`cursor-pointer group ${nIdx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/70' : 'hover:bg-amber-50/40'}`}>
+                      <tr key={p.id} data-row-idx={nIdx} onClick={() => openView(p)} className={`cursor-pointer group ${nIdx === highlightedIdx ? ROW_BAND : 'hover:bg-amber-50/40'}`}>
                         <td className="px-3 py-2.5">
                           <div className="flex items-center gap-1.5">
                             <span className="text-[12.5px] font-bold text-gray-900 font-mono">{p.invoice_number || `PO-${String(p.id).padStart(4, '0')}`}</span>

@@ -2,6 +2,7 @@
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { PurchaseService } = require('../../services/commercial/PurchaseService');
+const { insertExpense } = require('./expenses');
 
 function hasExciseExemptCol(db) {
   const cols = db.exec('PRAGMA table_info(purchases)');
@@ -349,7 +350,128 @@ function registerPurchasesHandlers() {
       return { success: true, id: purchaseId };
     } catch (e) { return { success: false, error: e.message, code: e.code }; }
   });
+  // Daily kitchen buy — one operator action does ALL of: stock-in (purchase,
+  // auto-confirmed so movements post), money-out (linked expense row). The
+  // two ledgers can never disagree — either everything commits or nothing
+  // does. Kitchen items only; liquor buys stay on the TP/purchase path.
+  ipcMain.handle('purchases:kitchenBuy', (_, data) => {
+    const db = getDb();
+    const purchaseService = new PurchaseService(db);
+    const {
+      payee, payment_method, category_id, expense_date, created_by, notes,
+    } = data || {};
+    const lines = Array.isArray(data?.lines) ? data.lines : [];
+    const METHODS = ['cash', 'upi', 'card', 'bank', 'credit'];
+    try {
+      if (!String(payee || '').trim()) return { success: false, error: 'Payee is required (e.g. Bazaar)' };
+      if (!METHODS.includes(payment_method)) return { success: false, error: 'Invalid payment method' };
+      if (lines.length === 0) return { success: false, error: 'Add at least one item' };
+      for (const l of lines) {
+        if (!l.inventory_item_id) return { success: false, error: 'Every line needs an item' };
+        const q = Number(l.quantity), amt = Number(l.amount);
+        if (!(q > 0)) return { success: false, error: 'Every line needs a quantity' };
+        if (!(amt > 0)) return { success: false, error: 'Every line needs a paid amount' };
+      }
+      // Liquor must never come through here — kitchen scope is enforced
+      // server-side, not trusted from the screen.
+      const liqCheck = db.prepare(
+        `SELECT COUNT(*) AS c FROM inventory_items WHERE id IN (${lines.map(() => '?').join(',')}) AND is_liquor = 1`
+      );
+      liqCheck.bind(lines.map(l => Number(l.inventory_item_id)));
+      liqCheck.step();
+      const liqCount = liqCheck.getAsObject().c;
+      liqCheck.free();
+      if (liqCount > 0) return { success: false, error: 'Liquor items belong in Purchases, not a kitchen buy' };
 
+      const total = lines.reduce((s, l) => s + Number(l.amount), 0);
+      const localToday = () => new Date().toLocaleDateString('en-CA');
+      const dateStr = String(expense_date || '').slice(0, 10) || localToday();
+      // Category fallback: explicit pick → Kitchen Provisions → first kitchen cat.
+      const catId = Number(category_id) ||
+        db.exec("SELECT id FROM expense_categories WHERE lower(name)='kitchen provisions' LIMIT 1")[0]?.values[0]?.[0] ||
+        db.exec("SELECT id FROM expense_categories WHERE grp='kitchen' ORDER BY sort_order LIMIT 1")[0]?.values[0]?.[0] ||
+        null;
+
+      let purchaseId = null, expenseNumber = '';
+      db.run('BEGIN');
+      db._inTx = true;
+      try {
+        const pStmt = db.prepare(`
+          INSERT INTO purchases (supplier_id, invoice_number, tp_number, tp_date, invoice_date, due_date,
+            subtotal, tax_amount, total_amount, status, notes, created_by)
+          VALUES (NULL, '', '', '', ?, '', ?, 0, ?, 'draft', ?, ?)
+        `);
+        pStmt.run([dateStr, total, total, String(notes || `Kitchen buy — ${payee}`).trim(), created_by || null]);
+        purchaseId = db.exec('SELECT last_insert_rowid() as id')[0].values[0][0];
+        pStmt.free();
+        // Traceable bill number for Purchase History + the expense bill_ref.
+        const invNo = `KB-${purchaseId}`;
+        db.run('UPDATE purchases SET invoice_number = ? WHERE id = ?', [invNo, purchaseId]);
+
+        const orderedCol = hasColumnCheck(db, 'purchase_items', 'ordered_qty');
+        const iStmt = orderedCol
+          ? db.prepare(`
+            INSERT INTO purchase_items (purchase_id, inventory_item_id, item_name, quantity, unit, rate, tax_percent, total_amount, ordered_qty)
+            VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
+          `)
+          : db.prepare(`
+            INSERT INTO purchase_items (purchase_id, inventory_item_id, item_name, quantity, unit, rate, tax_percent, total_amount)
+            VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+          `);
+        const uStmt = db.prepare('SELECT unit, name FROM inventory_items WHERE id=?');
+        for (const l of lines) {
+          let unit = 'units', itemName = String(l.item_name || '').trim();
+          uStmt.bind([Number(l.inventory_item_id)]);
+          if (uStmt.step()) {
+            const r = uStmt.getAsObject();
+            if (r.unit) unit = r.unit;
+            if (!itemName) itemName = r.name;
+          }
+          uStmt.reset();
+          const q = Number(l.quantity), amt = Number(l.amount);
+          const rate = Math.round((amt / q) * 10000) / 10000;
+          const iParams = [purchaseId, Number(l.inventory_item_id), itemName, q, unit, rate, amt];
+          if (orderedCol) iParams.push(q);
+          iStmt.run(iParams);
+        }
+        iStmt.free();
+        uStmt.free();
+
+        // Stock in — same service path as a confirmed supplier bill.
+        purchaseService.confirmPurchase(purchaseId);
+
+        // Money out — 'pending' on credit (pay later), 'paid' otherwise.
+        const summary = lines.slice(0, 4)
+          .map(l => `${l.item_name || ''} ×${l.quantity}`.trim())
+          .join(', ') + (lines.length > 4 ? ` +${lines.length - 4} more` : '');
+        const exp = insertExpense(db, {
+          expense_date: dateStr,
+          category_id: catId,
+          payee: String(payee).trim(),
+          amount: total,
+          payment_method,
+          status: payment_method === 'credit' ? 'pending' : 'paid',
+          bill_ref: invNo,
+          notes: `Kitchen buy · ${summary}`,
+          purchase_id: purchaseId,
+          created_by: created_by || null,
+        });
+        expenseNumber = exp.expenseNumber;
+
+        db.run('COMMIT');
+        db._inTx = false;
+      } catch (inner) {
+        try { db.run('ROLLBACK'); } catch (_) {}
+        db._inTx = false;
+        throw inner;
+      }
+
+      saveDb();
+      return { success: true, id: purchaseId, expense_number: expenseNumber, total };
+    } catch (e) { return { success: false, error: e.message, code: e.code }; }
+  });
+
+  // 
   // Full edit of a DRAFT purchase — header fields + complete item
   // replacement, atomic via PurchaseService.updateDraft. Non-draft bills
   // are rejected by the service (stock already moved or reversed).

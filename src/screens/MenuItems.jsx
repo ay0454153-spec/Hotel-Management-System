@@ -15,6 +15,7 @@ import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
 import { BottleStockInput, splitBottleStock, joinBottleStock } from '../components/BottleStockInput'
 import { PoolChips } from '../components/stock/PoolChips'
+import { ROW_BAND } from '../utils/rowNav'
 
 // Compact stock editor for the inventory item a bar menu item is linked to —
 // lets the operator fix full bottles + open-bottle ml without leaving the
@@ -81,6 +82,7 @@ export function MenuItems() {
   const [quickEdit, setQuickEdit] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [deleting, setDeleting] = useState(false)
+  const [saving, setSaving] = useState(false)
   // Category management — same CRUD as Settings, surfaced here so the
   // operator doesn't have to leave the menu screen.
   const [showCatModal, setShowCatModal] = useState(false)
@@ -132,9 +134,10 @@ export function MenuItems() {
         const r = await window.api.menu.setPrice(Number(id), p)
         if (r.success) saved++
       }
-      toast.success(`Saved ${saved} price(s)`)
+      if (saved > 0) toast.success(`Saved ${saved} price(s)`)
+      else toast.info('No prices to save — enter at least one')
       setShowPricing(false)
-      load()
+      if (saved > 0) load()
     } catch (e) { toast.error(e.message) } finally { setPricingSaving(false) }
   }
 
@@ -365,33 +368,36 @@ export function MenuItems() {
   const handleSave = async () => {
     if (!form.name.trim()) { toast.error(t('menu.itemNameRequired')); return }
     if (!form.price || isNaN(parseFloat(form.price))) { toast.error(t('menu.validPriceRequired')); return }
+    if (saving) return
+    setSaving(true)
+    try {
+      const data = {
+        ...form,
+        category_id: form.category_id ? parseInt(form.category_id) : null,
+        price: parseFloat(form.price),
+        is_available: form.is_available,
+        inventory_item_id: form.inventory_item_id ? parseInt(form.inventory_item_id) : null,
+        peg_size_ml: form.peg_size_ml ? parseInt(form.peg_size_ml) : null,
+        barcode: form.barcode || null,
+        short_code: form.short_code || null,
+      }
 
-    const data = {
-      ...form,
-      category_id: form.category_id ? parseInt(form.category_id) : null,
-      price: parseFloat(form.price),
-      is_available: form.is_available,
-      inventory_item_id: form.inventory_item_id ? parseInt(form.inventory_item_id) : null,
-      peg_size_ml: form.peg_size_ml ? parseInt(form.peg_size_ml) : null,
-      barcode: form.barcode || null,
-      short_code: form.short_code || null,
-    }
+      if (editItem) {
+        const r = await window.api.menu.updateItem(editItem.id, data)
+        if (!r.success) { toast.error(r.error); return }
+        toast.success(t('menu.itemUpdated'))
+      } else {
+        const r = await window.api.menu.addItem(data)
+        if (!r.success) { toast.error(r.error); return }
+        toast.success(t('menu.itemAdded'))
+      }
 
-    if (editItem) {
-      const r = await window.api.menu.updateItem(editItem.id, data)
-      if (!r.success) { toast.error(r.error); return }
-      toast.success(t('menu.itemUpdated'))
-    } else {
-      const r = await window.api.menu.addItem(data)
-      if (!r.success) { toast.error(r.error); return }
-      toast.success(t('menu.itemAdded'))
-    }
-
-    setShowAdd(false)
-    setEditItem(null)
-    setForm({ item_type: 'kitchen', category_id: '', name: '', description: '', price: '', is_available: true, inventory_item_id: '', peg_size_ml: '', barcode: '', short_code: '' })
-    setCalculatedPrice(null)
-    load()
+      setShowAdd(false)
+      setEditItem(null)
+      setForm({ item_type: 'kitchen', category_id: '', name: '', description: '', price: '', is_available: true, inventory_item_id: '', peg_size_ml: '', barcode: '', short_code: '' })
+      setCalculatedPrice(null)
+      load()
+    } catch (e) { toast.error(e.message) } finally { setSaving(false) }
   }
 
   const handleDelete = async () => {
@@ -428,7 +434,9 @@ export function MenuItems() {
   const openEdit = (item) => {
     setEditItem(item)
     setForm({
-      item_type: item.is_liquor ? 'bar' : 'kitchen',
+      // Orphan bar rows have no inventory link (is_liquor NULL) — classify
+      // by category too so editing one doesn't silently flip it to kitchen.
+      item_type: isBarItem(item) ? 'bar' : 'kitchen',
       category_id: item.category_id ? String(item.category_id) : '',
       name: item.name,
       description: item.description || '',
@@ -616,7 +624,7 @@ export function MenuItems() {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto">
+          <div className="flex-1 overflow-y-auto" style={{ scrollPaddingTop: 52, scrollPaddingBottom: 72 }}>
             {loading ? (
               <div className="flex items-center justify-center h-48">
                 <div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" />
@@ -671,7 +679,7 @@ export function MenuItems() {
                     const item = row.item
                     const nIdx = navIdxById.get(item.id)
                     return (
-                    <tr key={item.id} data-row-idx={nIdx} className={`transition-colors group ${nIdx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/60' : 'hover:bg-gray-50'}`}>
+                    <tr key={item.id} data-row-idx={nIdx} className={`transition-colors group ${nIdx === highlightedIdx ? ROW_BAND : 'hover:bg-gray-50'}`}>
                       <td className="px-5 py-3.5">
                         <div className="flex items-center gap-2">
                           <span className="text-base">{item.category_icon || '🍽️'}</span>
@@ -717,7 +725,7 @@ export function MenuItems() {
                             type="number" min="0" step="0.01"
                             value={editingPriceValue}
                             onChange={e => setEditingPriceValue(e.target.value)}
-                            onBlur={() => saveInlinePrice(item)}
+                            onBlur={() => { if (editingPriceId === item.id) saveInlinePrice(item) }}
                             onKeyDown={e => {
                               if (e.key === 'Enter') saveInlinePrice(item)
                               if (e.key === 'Escape') setEditingPriceId(null)
@@ -806,7 +814,7 @@ export function MenuItems() {
         size="md"
         footer={
           <>
-            <Button variant="secondary" onClick={() => { setShowAdd(false); setEditItem(null) }}>{t('common.cancel')}</Button>
+            <Button variant="secondary"  loading={saving}onClick={() => { setShowAdd(false); setEditItem(null) }}>{t('common.cancel')}</Button>
             <Button onClick={handleSave}>{editItem ? t('common.save') : t('menu.addItem')}</Button>
           </>
         }
@@ -1052,7 +1060,6 @@ export function MenuItems() {
         </div>
       </Modal>
 
-      {/* 
       {/* Recipe editor modal */}
       <Modal
         isOpen={!!recipeItem}

@@ -4,6 +4,7 @@ const { getDb, saveDb } = require('../../database/db');
 const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin } = require('../utils/pinGuard');
 const { actorHasRole } = require('../utils/guard');
 const { emitChanged } = require('../utils/events');
+const { invalidateStockPools } = require('../../services/excise/ExciseReportService');
 
 // Keys the generic setters must never write — they are gated by their own
 // privileged channels (e.g. settings:setNonTpHidden verifies an owner PIN).
@@ -97,6 +98,9 @@ function registerSettingsHandlers() {
       stmt.run([key, String(value)]);
       stmt.free();
       saveDb();
+      // Sell-order default changed — the 30s pool/line caches replay with a
+      // stale default otherwise; every pool consumer refreshes immediately.
+      if (String(key) === 'pool_default_priority') invalidateStockPools();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -114,6 +118,8 @@ function registerSettingsHandlers() {
       }
       stmt.free();
       saveDb();
+      if (!skipped.includes('pool_default_priority') && Object.prototype.hasOwnProperty.call(pairs, 'pool_default_priority'))
+        invalidateStockPools();
       // Fail visibly when every requested key was refused — a silent no-op
       // reads as "saved" on the settings screen.
       if (skipped.length && Object.keys(pairs).every(k => skipped.includes(k))) {

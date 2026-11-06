@@ -5,6 +5,10 @@ import { useT } from '../hooks/useT'
 export function Modal({ isOpen, onClose, title, children, footer, size = 'md', className = '', onEnter }) {
   const sizes = { sm: 'max-w-sm', md: 'max-w-md', lg: 'max-w-lg', xl: 'max-w-xl', '2xl': 'max-w-2xl', '3xl': 'max-w-3xl', '5xl': 'max-w-5xl' }
   const dialogRef = useRef(null)
+  const titleId = useRef(`modal-title-${Math.random().toString(36).slice(2, 9)}`).current
+  // Backdrop-close only when the press STARTED on the backdrop — a
+  // text-selection drag that ends outside must not dismiss the dialog.
+  const backdropDown = useRef(false)
 
   useEffect(() => {
     if (!isOpen) return
@@ -68,24 +72,26 @@ export function Modal({ isOpen, onClose, title, children, footer, size = 'md', c
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ background: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(2px)' }}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
+      onMouseDown={(e) => { backdropDown.current = e.target === e.currentTarget }}
+      onClick={(e) => { if (e.target === e.currentTarget && backdropDown.current) onClose() }}
     >
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
         onKeyDown={handleKeyDown}
         className={`bg-white rounded-2xl shadow-2xl w-full ${sizes[size]} max-h-[90vh] flex flex-col animate-scaleIn ${className}`}
       >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 flex-shrink-0">
-          <h2 className="text-base font-bold text-gray-900">{title}</h2>
+          <h2 id={titleId} className="text-base font-bold text-gray-900">{title}</h2>
           <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors">
             <X className="w-4 h-4" />
           </button>
         </div>
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
+        <div className="flex-1 overflow-y-auto px-6 py-5" style={{ scrollPaddingTop: 56, scrollPaddingBottom: 56 }}>{children}</div>
         {/* Footer */}
         {footer && <div className="px-6 py-4 border-t border-gray-100 flex items-center justify-end gap-3 flex-shrink-0">{footer}</div>}
       </div>

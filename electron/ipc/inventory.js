@@ -88,11 +88,16 @@ function registerInventoryHandlers() {
     // sale_price = price of the linked whole-unit menu item (peg_size_ml IS NULL);
     // mrp_price = its 'mrp' tier in menu_item_prices (source of truth for
     // wholesale pricing; inventory_items.mrp is the mirrored copy).
+    // dish_link: non-liquor rows whose menu link is a kitchen-side dish
+    // (sellable shadow, not stockable material) — Kitchen Stock hides them;
+    // packaged goods linked to bar-side cats keep showing as real stock.
     let query = `SELECT ii.*,
       (SELECT m.id FROM menu_items m WHERE m.inventory_item_id = ii.id AND m.peg_size_ml IS NULL LIMIT 1) as menu_item_id,
       (SELECT m.price FROM menu_items m WHERE m.inventory_item_id = ii.id AND m.peg_size_ml IS NULL LIMIT 1) as sale_price,
       (SELECT p.price FROM menu_item_prices p JOIN menu_items m ON p.menu_item_id = m.id
-        WHERE m.inventory_item_id = ii.id AND m.peg_size_ml IS NULL AND p.tier = 'mrp' LIMIT 1) as mrp_price
+        WHERE m.inventory_item_id = ii.id AND m.peg_size_ml IS NULL AND p.tier = 'mrp' LIMIT 1) as mrp_price,
+      (SELECT COUNT(*) FROM menu_items m JOIN categories c ON c.id = m.category_id
+        WHERE m.inventory_item_id = ii.id AND COALESCE(c.item_type,'kitchen') <> 'bar') as dish_link
       FROM inventory_items ii`;
     const params = [];
     if (filter === 'low') {

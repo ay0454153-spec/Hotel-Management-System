@@ -222,9 +222,13 @@ class RecipeService extends BaseService {
   // recipes row; bar items expose their implicit recipe — the linked bottle
   // plus peg_size_ml — as a one-ingredient equivalent. Cost / preparable math
   // mirrors recipeCost / preparableQuantity / theoreticalConsumption exactly.
-  listAll() {
+  // scope: 'kitchen' | 'bar' | undefined(all). The Item Recipes screen is a
+  // kitchen tool — bar rows are implicit bottle links managed in Bar Stock.
+  listAll(scope) {
     // is_parent_brand lands at schema v50 — absent on older/minimal schemas.
     const hasParent = this._hasColumn('inventory_items', 'is_parent_brand');
+    const sideClause = scope === 'bar' ? "c.item_type = 'bar'"
+      : scope === 'kitchen' ? "COALESCE(c.item_type, 'kitchen') <> 'bar'" : null;
     const items = this._all(
       `SELECT m.id, m.name, m.price, m.is_available, m.category_id, m.description,
               m.barcode, m.short_code, m.inventory_item_id, m.peg_size_ml,
@@ -238,6 +242,7 @@ class RecipeService extends BaseService {
        LEFT JOIN categories c ON c.id = m.category_id
        LEFT JOIN recipes r ON r.menu_item_id = m.id AND r.is_active = 1
        LEFT JOIN inventory_items li ON li.id = m.inventory_item_id
+       ${sideClause ? `WHERE ${sideClause}` : ''}
        ORDER BY CASE WHEN c.item_type = 'bar' THEN 1 ELSE 0 END, c.name, m.name`
     );
 
@@ -256,6 +261,17 @@ class RecipeService extends BaseService {
 
     return items.map((m) => {
       const isBar = m.item_type === 'bar';
+      // Dish shadow self-link — the menu item's own inv row is a bookkeeping
+      // row that kitchen menu items point back at, not real stock. Same
+      // detection as inventory.getAll's dish_link. Stripped from the
+      // classification so dishes surface as recipe gaps ('none'), while
+      // links to real packaged goods still count as stock tracking.
+      const shadowLink = !isBar && !m.recipe_id && m.inventory_item_id
+        ? (this._one(`SELECT COUNT(*) AS c FROM menu_items mi
+            JOIN categories c ON c.id = mi.category_id
+            WHERE mi.inventory_item_id = ? AND COALESCE(c.item_type,'kitchen') <> 'bar'`,
+            [m.inventory_item_id])?.c || 0) > 0
+        : false;
       const out = {
         id: m.id, name: m.name, price: m.price, is_available: m.is_available,
         category_id: m.category_id, description: m.description,
@@ -264,6 +280,7 @@ class RecipeService extends BaseService {
         category: m.category || '—', item_type: m.item_type || 'kitchen',
         recipe_id: m.recipe_id || null,
         recipe_exempt: Number(m.recipe_exempt) || 0,
+        shadow_link: shadowLink,
         kind: 'none', ingredients: [], ingredient_count: 0,
         preparable: null, cost: null, cost_incomplete: false, unmatched: 0,
       };
@@ -313,9 +330,10 @@ class RecipeService extends BaseService {
           out.preparable = bad ? 0 : (max === Infinity ? 0 : max);
         }
         out.ingredients.forEach(i => delete i._pieceCost);
-      } else if (out.recipe_exempt) {
+      } else if (out.recipe_exempt && !shadowLink) {
         // Flagged "no stock tracking" — packaged goods, ready-serve items.
-        // Excluded from the No-Recipe gap count; still sells fine.
+        // A dish whose only "stock" is its own shadow row falls through to
+        // 'none' — the exempt flag can't mask a recipe gap.
         out.kind = 'exempt';
       } else if (isBar && m.inventory_item_id && m.linked_item) {
         out.kind = 'bottle';
@@ -348,10 +366,12 @@ class RecipeService extends BaseService {
         const cb = linkedCost;
         if (peg > 0 && bsz > 0 && cb > 0) out.cost = Number((peg * cb / bsz).toFixed(2));
         else out.cost_incomplete = true;
-      } else if (!isBar && m.inventory_item_id && m.linked_item) {
-        // Kitchen linked item — the dish/sellable consumes 1 unit of its own
-        // inventory row directly (consumeFromStore, no recipe row needed).
-        // Surface the link so the screen shows kitchen stock as the source.
+      } else if (!isBar && m.inventory_item_id && m.linked_item && !shadowLink) {
+        // Kitchen linked item — a sellable tied to a real stock row
+        // (packaged goods: cigarettes, bottled water, soda…). Consumes 1
+        // unit of the linked inventory directly, no recipe needed.
+        // Dishes whose link is their own shadow row don't reach here —
+        // they surface as 'none' (recipe gap) instead.
         out.kind = 'linked';
         const unit = m.linked_unit || 'pieces';
         const avail = Number(m.linked_store) || 0;
@@ -393,7 +413,6 @@ class RecipeService extends BaseService {
           quantity: ing.required_qty,
           referenceType,
           referenceId,
-          orderItemId,
           billItemId,
           allowNegative,
         });

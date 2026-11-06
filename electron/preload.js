@@ -218,6 +218,7 @@ contextBridge.exposeInMainWorld('api', {
     delete: (id, pin) => invoke('tables:delete', id, pin),
     setStatus: (id, status) => invoke('tables:setStatus', id, status),
     setWaiter: (tableId, waiterId) => invoke('tables:setWaiter', tableId, waiterId),
+    assignWaiter: (tableIds, waiterId) => invoke('tables:assignWaiter', tableIds, waiterId),
     forceReset: (id, pin = null) => invoke('tables:forceReset', id, pin),
     onChanged: (callback) => onChangedRemote('tables-changed', callback),
     mergeGroup: (hostId, memberIds) => invoke('tables:mergeGroup', hostId, memberIds),
@@ -252,6 +253,7 @@ contextBridge.exposeInMainWorld('api', {
     completePayment: (billId, paymentMethod, khataCustomerName, khataCustomerId, amount = null, idempotencyKey = null) => invoke('billing:completePayment', billId, paymentMethod, khataCustomerName, khataCustomerId, amount, idempotencyKey),
     cancelBill: (billId, opts) => invoke('billing:cancelBill', billId, opts),
     voidBill: (billId, pin, reason, reopen) => invoke('billing:voidBill', { billId, pin, reason, reopen }),
+    unvoidBill: (billId, pin, reason) => invoke('billing:unvoidBill', { billId, pin, reason }),
     getBill: (id) => invoke('billing:getBill', id),
     getRecent: (limit) => invoke('billing:getRecent', limit),
     getByDateRange: (start, end) => invoke('billing:getByDateRange', start, end),
@@ -341,6 +343,7 @@ contextBridge.exposeInMainWorld('api', {
     lastRates: () => invoke('purchases:lastRates'),
     soldSince: () => invoke('purchases:soldSince'),
     create: (data) => invoke('purchases:create', data),
+    kitchenBuy: (data) => invoke('purchases:kitchenBuy', data),
     update: (id, data) => invoke('purchases:update', id, data),
     updateStatus: (id, status, userId) => invoke('purchases:updateStatus', id, status, userId),
     updateTp: (id, tpNumber, tpDate) => invoke('purchases:updateTp', id, tpNumber, tpDate),
@@ -539,7 +542,7 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   recipes: {
-    listAll: () => invoke('recipes:listAll'),
+    listAll: (scope) => invoke('recipes:listAll', scope),
     getForMenuItem: (menuItemId) => invoke('recipes:getForMenuItem', menuItemId),
     upsert: (menuItemId, data) => invoke('recipes:upsert', menuItemId, data),
     setExempt: (menuItemId, exempt) => invoke('recipes:setExempt', menuItemId, exempt),

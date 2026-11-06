@@ -354,7 +354,7 @@ export function Khata() {
         }
       />
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div className="flex-1 overflow-y-auto p-4 space-y-4" style={{ scrollPaddingTop: 52, scrollPaddingBottom: 72 }}>
         <KhataSummary
           totalOutstanding={data?.totalPending || 0}
           openBills={data?.pendingCount || 0}
@@ -406,7 +406,7 @@ export function Khata() {
         {/* Customer table */}
         {empty ? (
           <div className="bg-white border border-gray-200 rounded-lg py-16">
-            <EmptyState icon={CheckCircle2} title="No customers yet" subtitle="Add a customer to start tracking Khata" />
+            <EmptyState icon={CheckCircle2} title="No customers yet" description="Add a customer to start tracking Khata" />
             <div className="flex justify-center mt-3">
               <Button size="sm" icon={UserPlus} onClick={() => setCustomerModal({ open: true, customer: null })}>Add Customer</Button>
             </div>
@@ -415,7 +415,7 @@ export function Khata() {
           <div className="bg-white border border-gray-200 rounded-lg py-16">
             <EmptyState icon={CheckCircle2}
               title={selectedGroup !== 'all' ? 'No customers in this group' : 'No matching customers'}
-              subtitle={selectedGroup !== 'all' ? 'Assign customers to this group or pick another filter' : 'Try a different search'} />
+              description={selectedGroup !== 'all' ? 'Assign customers to this group or pick another filter' : 'Try a different search'} />
           </div>
         ) : (
           <KhataCustomerTable

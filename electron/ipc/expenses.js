@@ -42,6 +42,13 @@ const hasAttachCols = (db) => {
   } catch (_) { return false; }
 };
 
+const hasPurchaseIdCol = (db) => {
+  try {
+    const info = db.exec('PRAGMA table_info(expenses)');
+    return info.length > 0 && info[0].values.some(r => r[1] === 'purchase_id');
+  } catch (_) { return false; }
+};
+
 function embedAttachment(db, expenseId, fileName) {
   if (!expenseId || !fileName || !hasAttachCols(db)) return;
   const full = path.join(attachmentsDir(), fileName);
@@ -116,6 +123,11 @@ function insertExpense(db, data) {
   ]);
   stmt.free();
   const id = oneRow(db, 'SELECT last_insert_rowid() AS id').id;
+  // purchase_id (v98) links a kitchen buy's money-out to its stock-in bill —
+  // set separately so the shared insert stays column-safe on older DBs.
+  if (data.purchase_id && hasPurchaseIdCol(db)) {
+    db.run('UPDATE expenses SET purchase_id = ? WHERE id = ?', [data.purchase_id, id]);
+  }
   return { id, expenseNumber };
 }
 
@@ -212,6 +224,7 @@ function registerExpensesHandlers() {
         upi_id: data.upi_id,
         txn_ref: data.txn_ref,
         paid_date: data.paid_date,
+        purchase_id: data.purchase_id || null,
       });
       // File picked before save (new-expense flow) — embed it into the row.
       if (data.attachment_path) embedAttachment(db, id, String(data.attachment_path).trim());
@@ -760,4 +773,4 @@ function registerExpensesHandlers() {
   } catch (e) { console.log('Expenses: attachment backfill skipped —', e.message); }
 }
 
-module.exports = { registerExpensesHandlers };
+module.exports = { registerExpensesHandlers, insertExpense };

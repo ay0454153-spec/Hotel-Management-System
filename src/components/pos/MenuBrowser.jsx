@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react'
 import { Plus, Search, Trash2, Grid3X3, Settings, PanelLeftClose, PanelLeftOpen, Wine, Table, SlidersHorizontal } from 'lucide-react'
 import { EmptyState } from '../EmptyState'
 import { fmtPrice, LIQUOR_FAMILY_ORDER, LIQUOR_FAMILY_META, FOOD_GROUP_DEFS, BAR_GROUP_DEFS, foodGroupCatIds, barGroupCatIds, isBarExtraCat } from './posUtils'
+import { TILE_BAND, INSET_BAND } from '../../utils/rowNav'
 
 // Menu browser — search, category pills, liquor family pills and
 // the item grid (normal + liquor family/brand grouped). Presentational only.
@@ -233,7 +234,7 @@ export function MenuBrowser({
           disabled
             ? 'opacity-50 cursor-not-allowed border-gray-200'
             : `cursor-pointer hover:border-amber-300 ${inOrder ? 'border-l-4 border-l-emerald-500 hover:border-l-emerald-500 border-gray-200' : item.is_liquor ? 'border-l-4 border-l-purple-300 border-gray-200' : 'border-gray-200'} ${noStock ? 'opacity-60' : ''}`
-        } ${highlighted ? 'ring-2 ring-amber-500 border-amber-500' : ''}`}
+        } ${highlighted ? TILE_BAND : ''}`}
       >
         {inOrder && (
           <div className="absolute top-1 right-1 w-6 h-6 bg-red-500 rounded-full flex items-center justify-center text-xs font-bold text-white">
@@ -347,7 +348,8 @@ export function MenuBrowser({
           {ddVisible && (
             <div
               data-menu-grid
-              className="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-gray-200 rounded-lg shadow-xl max-h-[336px] overflow-y-auto divide-y divide-gray-50"
+              className="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-gray-200 rounded-lg shadow-xl overflow-y-auto divide-y divide-gray-50"
+              style={{ maxHeight: 'min(336px, calc(100vh - 140px))' }}
             >
               {displayedItems.map((item, idx) => {
                 const inOrder = localCart.find(i => i.menu_item_id === item.id)
@@ -362,7 +364,7 @@ export function MenuBrowser({
                     onMouseDown={e => e.preventDefault()}
                     onClick={() => !noPrice && onAddToCart(item)}
                     onContextMenu={(e) => { e.preventDefault(); onItemRightClick?.(item, e.clientX, e.clientY) }}
-                    className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-left ${noPrice ? 'opacity-50 cursor-not-allowed' : 'hover:bg-amber-50'} ${armed ? 'bg-amber-50 ring-1 ring-inset ring-amber-400' : ''}`}
+                    className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-left ${noPrice ? 'opacity-50 cursor-not-allowed' : 'hover:bg-amber-50'} ${armed ? INSET_BAND : ''}`}
                   >
                     <span className="text-base leading-none flex-shrink-0">{item.category_icon || '🍽️'}</span>
                     <span className="flex-1 min-w-0">
@@ -462,7 +464,7 @@ export function MenuBrowser({
           <div className="mb-1.5 text-[11px] font-black uppercase tracking-[0.18em] text-gray-500">
             Liquor families <span className="normal-case tracking-normal font-semibold text-gray-400">— {activeLiquorFamily === 'all' && brandGroups ? 'tap to jump · double-tap to show only that family' : 'pick a family'}</span>
           </div>
-          <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollBehavior: 'smooth', WebkitOverflowScrolling: 'touch' }}>
+          <div onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY }} className="flex gap-2 overflow-x-auto pb-1" style={{ scrollBehavior: 'smooth', WebkitOverflowScrolling: 'touch' }}>
             <button
               onClick={() => onLiquorFamilyChange('all')}
               className={`px-3 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap border transition-all ${activeLiquorFamily === 'all' ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-600 border-gray-200'}`}
@@ -571,7 +573,7 @@ export function MenuBrowser({
                       disabled
                         ? 'opacity-50 cursor-not-allowed border-gray-200'
                         : `cursor-pointer hover:bg-amber-50 hover:border-amber-300 ${inOrder ? 'border-l-4 border-l-emerald-500 border-gray-200' : item.is_liquor ? 'border-l-4 border-l-purple-300 border-gray-200' : 'border-gray-200'} ${noStock ? 'opacity-60' : ''}`
-                    } ${highlighted ? 'ring-2 ring-amber-500 border-amber-500' : ''}`}
+                    } ${highlighted ? TILE_BAND : ''}`}
                   >
                     <div className="text-lg leading-none flex-shrink-0">{item.category_icon || '🍽️'}</div>
                     <div className="flex-1 min-w-0">
@@ -822,7 +824,7 @@ export function MenuBrowser({
                                 onBrandRightClick?.(g, g.items.length === 1 ? g.items[0] : null, e.clientX, e.clientY)
                               }}
                               className={`items-center transition-colors ${visualRow % 2 ? 'bg-slate-50/80' : 'bg-white'} ${
-                                highlighted ? 'ring-2 ring-inset ring-amber-500' : B.rowHover
+                                highlighted ? INSET_BAND : B.rowHover
                               } ${brandQty > 0 ? 'shadow-[inset_3px_0_0_0_#059669]' : ''} ${lastRow ? 'rounded-b-xl' : ''}`}
                               style={{ display: 'grid', gridTemplateColumns: template, columnGap: '4px', padding: '4px 10px', minHeight: '42px', borderBottom: lastRow ? 'none' : '1px solid #f1f5f9' }}
                             >
@@ -1001,7 +1003,7 @@ export function MenuBrowser({
                     }}
                     className={`bg-white border-2 rounded-lg p-2 text-left transition-colors relative flex flex-col border-gray-300 ${
                       allOut ? 'opacity-60' : ''
-                    } ${highlighted ? 'ring-2 ring-amber-500 border-amber-500' : 'hover:border-amber-400'}`}
+                    } ${highlighted ? TILE_BAND : 'hover:border-amber-400'}`}
                   >
                     {/* Inert brand name — edit is right-click only. */}
                     <div className="font-bold text-gray-900 leading-tight text-[13px] line-clamp-2 mb-1.5 pr-1">

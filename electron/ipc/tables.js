@@ -5,6 +5,7 @@ const { visClause, hasLedger, hasColumn } = require('../utils/ledger');
 const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, requireOwnerPin } = require('../utils/pinGuard');
 const { writeAudit } = require('../utils/audit');
 const { emitChanged } = require('../utils/events');
+const { getActor } = require('../utils/session');
 
 function registerTablesHandlers() {
   ipcMain.handle('tables:getAll', () => {
@@ -16,6 +17,14 @@ function registerTablesHandlers() {
            WHERE br.table_id = t.id AND br.status IN ('open','held')), 0)`
       : '0';
     const hasWaiterCol = hasColumn(db, 'tables', 'current_waiter_id');
+    // Waiter actors see ONLY their section — own tables plus members merged
+    // into them. Same code path serves the desktop app and the LAN PWA.
+    const scopeActor = getActor();
+    const scopeParams = [];
+    const waiterScope = (scopeActor?.role === 'waiter' && hasWaiterCol)
+      ? ' AND (t.current_waiter_id = ? OR t.merged_into IN (SELECT id FROM tables WHERE current_waiter_id = ?))'
+      : '';
+    if (waiterScope) { scopeParams.push(scopeActor.id, scopeActor.id); }
     // t.* already carries current_waiter_id when the column exists — only join name.
     const waiterSelect = hasWaiterCol ? 'w.name as waiter_name,' : 'NULL as waiter_name,';
     const waiterJoin = hasWaiterCol ? 'LEFT JOIN users w ON w.id = t.current_waiter_id' : '';
@@ -54,9 +63,10 @@ function registerTablesHandlers() {
         LIMIT 1
       )
       LEFT JOIN users ou ON ou.id = o.user_id
-      WHERE 1=1 ${visClause(db, 'tables', 't')}
+      WHERE 1=1 ${visClause(db, 'tables', 't')}${waiterScope}
       ORDER BY t.floor_name, t.table_number
     `);
+    if (scopeParams.length) stmt.bind(scopeParams);
     const rows = [];
     while (stmt.step()) {
       rows.push(stmt.getAsObject());
@@ -312,6 +322,53 @@ function registerTablesHandlers() {
       saveDb();
       emitChanged('tables-changed');
       return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // Bulk section assignment — one waiter, many tables, single commit + emit.
+  // Replaces N × tables:setWaiter round-trips from the roster UI.
+  ipcMain.handle('tables:assignWaiter', (_, tableIds, waiterId) => {
+    const db = getDb();
+    try {
+      if (!hasColumn(db, 'tables', 'current_waiter_id')) {
+        return { success: false, error: 'Waiter assignment not supported on this database version' };
+      }
+      const actor = getActor();
+      if (!actor || (actor.role !== 'owner' && actor.role !== 'manager')) {
+        return { success: false, error: 'Only owner/manager can assign tables' };
+      }
+      const ids = (Array.isArray(tableIds) ? tableIds : []).map(Number).filter(n => Number.isFinite(n) && n > 0);
+      const wid = waiterId === null || waiterId === undefined || waiterId === '' ? null : Number(waiterId);
+      if (wid !== null) {
+        const ws = db.prepare("SELECT id FROM users WHERE id=? AND role='waiter' AND is_active=1");
+        ws.bind([wid]);
+        const ok = ws.step();
+        ws.free();
+        if (!ok) return { success: false, error: 'Invalid or inactive waiter user' };
+      }
+      const setW = db.prepare('UPDATE tables SET current_waiter_id=? WHERE id=?');
+      const setServed = hasColumn(db, 'orders', 'served_by')
+        ? db.prepare("UPDATE orders SET served_by=?, updated_at=datetime('now','localtime') WHERE table_id=? AND status IN ('open','held','billed')")
+        : null;
+      db.run('BEGIN');
+      db._inTx = true;
+      try {
+        for (const tid of ids) {
+          setW.run([wid, tid]);
+          if (setServed) setServed.run([wid, tid]);
+        }
+        setW.free();
+        if (setServed) setServed.free();
+        db.run('COMMIT');
+        db._inTx = false;
+      } catch (txErr) {
+        try { db.run('ROLLBACK'); } catch (_) {}
+        db._inTx = false;
+        return { success: false, error: txErr.message };
+      }
+      saveDb();
+      emitChanged('tables-changed');
+      return { success: true, assigned: ids.length };
     } catch (e) { return { success: false, error: e.message }; }
   });
 

@@ -64,6 +64,17 @@ function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
+// House default sell order — which pool a sale drains when the brand has no
+// explicit marker. Written by the Bar Stock 'Sell first' toggle as a single
+// settings write (was: ~300 marker movements per flip). Per-brand markers
+// (pool_tp_first / pool_ntp_first) still override this default.
+function poolDefault(db) {
+  try {
+    const r = all(db, "SELECT value FROM settings WHERE key='pool_default_priority'");
+    return String(r[0]?.value || '').toLowerCase() === 'tp' ? 'tp' : 'ntp';
+  } catch (_) { return 'ntp'; }
+}
+
 function all(db, sql, params = []) {
   const stmt = db.prepare(sql);
   stmt.bind(params);
@@ -244,7 +255,7 @@ function loadMovements(db, whereClause, params = []) {
 // Shared movement classification — reversal-pair exclusion, kind tagging,
 // per-item grouping, and the exempt (no-TP) pool attribution pass. One code
 // path for the full dataset and the per-item slice so both replay identically.
-function annotateMovements(movements, reversedOriginalIds) {
+function annotateMovements(movements, reversedOriginalIds, defPri = 'ntp') {
   const effective = [];
   const excluded = [];
   for (const m of movements) {
@@ -288,7 +299,7 @@ function annotateMovements(movements, reversedOriginalIds) {
   // this movement. A stock_zero_reset adjustment wipes the pool too.
   for (const movs of byItem.values()) {
     let pool = 0;
-    let priority = 'ntp'; // default — exempt (no-TP) stock consumed first
+    let priority = defPri; // house default — explicit markers override from their timestamp on
     for (const m of movs) {
       const rsn = (m.reason || '').toString().trim().toLowerCase();
       if (m.kind === 'receipt' && m.exempt) {
@@ -356,7 +367,7 @@ function buildExciseItemSlice(db, itemId) {
       .map((r) => r.id)
   );
   const movements = loadMovements(db, 'sm.inventory_item_id = ?', [itemId]);
-  const { byItem } = annotateMovements(movements, reversedOriginalIds);
+  const { byItem } = annotateMovements(movements, reversedOriginalIds, poolDefault(db));
   return { itemMap, byItem };
 }
 
@@ -384,7 +395,7 @@ function buildExciseDataset(db) {
   );
 
   const movements = loadMovements(db, 'sm.inventory_item_id IN (SELECT id FROM inventory_items WHERE is_liquor = 1)');
-  const { effective, excluded, byItem } = annotateMovements(movements, reversedOriginalIds);
+  const { effective, excluded, byItem } = annotateMovements(movements, reversedOriginalIds, poolDefault(db));
 
   // Data-quality warnings (surfaced in UI + reports; never silently fixed)
   const unclassified = items.filter((i) => i.section.key === 'unclassified')
@@ -1216,11 +1227,15 @@ function getStockPools(db) {
     return poolsCache.data;
   }
   const ds = buildExciseDataset(db);
+  const defPri = poolDefault(db);
   const data = ds.items.map((item) => {
     const physical = Number(item.current_stock) || 0;
     const nonTp = Math.min(exemptOnHand(ds, item, '9999-12-31'), Math.max(0, physical));
-    const tp = Math.max(0, physical - nonTp);
-    let priority = 'ntp';
+    // nonTp can be negative (over-drained alt/transfer sales — a real data
+    // flag, kept visible); tp clamps against it so it can never exceed the
+    // bottles physically on hand.
+    const tp = Math.max(0, physical - Math.max(0, nonTp));
+    let priority = defPri;
     for (const m of ds.byItem.get(item.id) || []) {
       const r = (m.reason || '').toString().trim().toLowerCase();
       if (r === 'pool_tp_first') priority = 'tp';

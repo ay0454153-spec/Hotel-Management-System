@@ -4,18 +4,23 @@ import { BottleStockInput, splitBottleStock } from '../BottleStockInput'
 import { Input } from '../shared/Input'
 
 // Click-to-edit popover for stock table cells — the fast lane around the
-// full Adjust modal. Set = absolute write, +Add = delta. Pool pick (TP/NTP)
-// is bar-total-cell only; the caller decides via poolEnabled and interprets
-// the returned (mode, qty, pool) into the right movement semantics.
+// full Adjust modal. TWO explicit modes: Add stock (empty input — receiving
+// is the common intent, so it can never double the count by accident) and
+// Set count (prefilled — a recount is a small correction). Set shares the
+// input with Add only in shape, never in state. Pool pick (TP/NTP) labels
+// receipts on Add and pool declarations on Set (total cell only); the caller
+// interprets the returned (mode, qty, pool) into movement semantics.
 export function StockCellEdit({
   anchor, anchorEl, title, fieldLabel, currentText,
   bottleSizeMl, caseSize, unit,
   initialQty,
   poolEnabled = false,
+  poolSetEnabled = false,
   tpNoEnabled = false,
   onApply, onClose,
 }) {
   const isBottle = Boolean(bottleSizeMl)
+  const [mode, setMode] = useState('add') // 'add' | 'set'
   const [full, setFull] = useState('')
   const [openMl, setOpenMl] = useState('')
   const [qty, setQty] = useState('')
@@ -43,16 +48,22 @@ export function StockCellEdit({
     return () => ro.disconnect()
   }, [])
 
-  // Prefill the cell's current value — Set is usually a small correction.
-  useEffect(() => {
-    if (isBottle) {
-      const s = splitBottleStock(initialQty, bottleSizeMl)
-      setFull(s.full); setOpenMl(s.openMl)
+  // Mode switch — Add clears to an empty receipt line; Set prefills the
+  // current count so a recount is a small edit, not a retype.
+  const switchMode = (m) => {
+    if (m === mode) return
+    setMode(m)
+    if (m === 'set') {
+      if (isBottle) {
+        const s = splitBottleStock(initialQty, bottleSizeMl)
+        setFull(s.full); setOpenMl(s.openMl)
+      } else {
+        setQty(String(Number(initialQty) || ''))
+      }
     } else {
-      setQty(String(Number(initialQty) || ''))
+      setFull(''); setOpenMl(''); setQty('')
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }
 
   const value = isBottle
     ? (parseInt(full) || 0) + (parseFloat(openMl) || 0) / (Number(bottleSizeMl) || 750)
@@ -98,8 +109,17 @@ export function StockCellEdit({
     ? aboveTop // flip above the cell
     : Math.max(MARGIN, Math.min(belowTop, window.innerHeight - H - MARGIN))
 
-  const apply = (mode) => { if (valid) onApply(mode, value, pool, tpNo.trim() || undefined) }
-  const showTpNo = tpNoEnabled && (!poolEnabled || pool === 'tp')
+  const apply = (m) => { if (canApply) onApply(m, value, pool, tpNo.trim() || undefined) }
+  // Receipt fields live on Add only. The pool pick also stays on Set for the
+  // total cell (poolSetEnabled) — there it means "declare this count as pool
+  // X" (stock_set semantics), a real recount feature, not a receipt.
+  const showPool = poolEnabled && (mode === 'add' || poolSetEnabled)
+  const showTpNo = tpNoEnabled && mode === 'add' && (!showPool || pool === 'tp')
+  const current = Number(initialQty) || 0
+  const result = mode === 'add' ? current + value : value
+  const noChange = mode === 'set' && valid && Math.abs(value - current) < 1e-9
+  const canApply = valid && (mode === 'add' ? value > 0 : !noChange)
+  const unitSuffix = isBottle ? ' btl' : (unit ? ` ${unit}` : '')
 
   return (
     <>
@@ -120,6 +140,19 @@ export function StockCellEdit({
           </button>
         </div>
 
+        {/* Intent first — Add receives new stock (empty line), Set corrects
+            the count (prefilled). No shared input, no accidental doubles. */}
+        <div className="flex rounded-lg border border-gray-300 overflow-hidden mb-2.5 text-[11px] font-extrabold">
+          <button type="button" onClick={() => switchMode('add')}
+            className={`flex-1 py-1.5 transition-colors ${mode === 'add' ? 'bg-emerald-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>
+            + Add stock
+          </button>
+          <button type="button" onClick={() => switchMode('set')}
+            className={`flex-1 py-1.5 border-l border-gray-300 transition-colors ${mode === 'set' ? 'bg-slate-700 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>
+            Set count
+          </button>
+        </div>
+
         {isBottle ? (
           <BottleStockInput
             compact
@@ -136,8 +169,9 @@ export function StockCellEdit({
             </label>
             <Input
               type="number" min="0" step="any" autoFocus
+              placeholder={mode === 'add' ? 'e.g. 24' : undefined}
               value={qty} onChange={e => setQty(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') apply('set') }}
+              onKeyDown={e => { if (e.key === 'Enter') apply(mode) }}
             />
           </div>
         )}
@@ -150,12 +184,12 @@ export function StockCellEdit({
             <Input
               value={tpNo} onChange={e => setTpNo(e.target.value)}
               placeholder="e.g. TP-12345"
-              onKeyDown={e => { if (e.key === 'Enter') apply('add') }}
+              onKeyDown={e => { if (e.key === 'Enter') apply(mode) }}
             />
           </div>
         )}
 
-        {poolEnabled && (
+        {showPool && (
           <div className="mt-2.5">
             <div className="flex items-center gap-2">
               <span className="text-[11px] font-extrabold text-gray-500 uppercase tracking-wide">Count as</span>
@@ -163,13 +197,13 @@ export function StockCellEdit({
                 <button
                   type="button"
                   onClick={() => setPool('tp')}
-                  title="TP — excise-tracked stock (Add lands as a tracked receipt; Set declares all TP)"
+                  title={mode === 'add' ? 'TP — excise-tracked receipt' : 'TP — declare this count excise-tracked'}
                   className={`flex-1 py-1.5 transition-colors ${pool === 'tp' ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'}`}
                 >TP</button>
                 <button
                   type="button"
                   onClick={() => setPool('ntp')}
-                  title="NTP — direct stock, never in excise"
+                  title={mode === 'add' ? 'NTP — direct stock, never in excise' : 'NTP — declare this count direct'}
                   className={`flex-1 py-1.5 border-l border-gray-300 transition-colors ${pool === 'ntp' ? 'bg-rose-600 text-white' : 'bg-rose-50 text-rose-700 hover:bg-rose-100'}`}
                 >NTP</button>
               </div>
@@ -177,25 +211,27 @@ export function StockCellEdit({
           </div>
         )}
 
-        <div className="mt-3 flex gap-2">
-          <button
-            type="button"
-            disabled={!valid}
-            onClick={() => apply('set')}
-            className="flex-1 py-2 rounded-lg bg-slate-700 text-white text-[12px] font-extrabold hover:bg-slate-800 disabled:bg-gray-100 disabled:text-gray-400 transition-colors"
-          >
-            Set to {valid ? value.toFixed(2) : '—'}{isBottle ? ' btl' : ''}
-          </button>
-          <button
-            type="button"
-            disabled={!valid || value <= 0}
-            onClick={() => apply('add')}
-            title="Add on top of current stock"
-            className="flex-1 py-2 rounded-lg bg-emerald-600 text-white text-[12px] font-extrabold hover:bg-emerald-700 disabled:bg-gray-100 disabled:text-gray-400 transition-colors"
-          >
-            +Add {valid && value > 0 ? value.toFixed(2) : ''}{isBottle ? ' btl' : ''}
-          </button>
+        {/* Outcome before commitment — the operator sees where the count
+            lands, not just what they typed. */}
+        <div className="mt-3 mb-1.5 text-center text-[11px] font-bold text-gray-500">
+          {valid && !noChange ? (
+            <>{current.toFixed(2)} <span className="text-gray-300">→</span>{' '}
+              <span className={result < 0 ? 'text-red-600' : 'text-emerald-700'}>{result.toFixed(2)}{unitSuffix}</span>
+            </>
+          ) : noChange ? 'same as current — nothing to write' : <span className="text-gray-300">enter a quantity</span>}
         </div>
+        <button
+          type="button"
+          disabled={!canApply}
+          onClick={() => apply(mode)}
+          className={`w-full py-2 rounded-lg text-white text-[12px] font-extrabold disabled:bg-gray-100 disabled:text-gray-400 transition-colors ${
+            mode === 'add' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-slate-700 hover:bg-slate-800'
+          }`}
+        >
+          {mode === 'add'
+            ? `+Add ${valid && value > 0 ? value.toFixed(2) : '—'}${unitSuffix}`
+            : `Set to ${valid ? value.toFixed(2) : '—'}${unitSuffix}`}
+        </button>
       </div>
     </>
   )

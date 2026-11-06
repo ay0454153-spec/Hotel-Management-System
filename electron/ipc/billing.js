@@ -6,6 +6,40 @@ const { visClause, hasColumn } = require('../utils/ledger');
 const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, requireOwnerPin } = require('../utils/pinGuard');
 const { writeAudit } = require('../utils/audit');
 const { emitChanged } = require('../utils/events');
+const { getSaleLinePools } = require('../../services/excise/ExciseReportService');
+
+// Per-bill TP/NTP badge — aggregates the excise pool replay's per-line
+// attribution (getSaleLinePools: bill_item_id → {qty, ntp}) up to bill
+// level. 'tp' = all liquor lines TP-sourced, 'ntp' = all NTP, 'mixed' =
+// both, null = no attributed liquor lines (food-only bills stay unmarked).
+function billPoolLabel(db, billIds) {
+  const labels = new Map();
+  if (!billIds.length) return labels;
+  try {
+    const pools = getSaleLinePools(db);
+    const ph = billIds.map(() => '?').join(',');
+    const stmt = db.prepare(
+      `SELECT id, bill_id FROM bill_items WHERE bill_id IN (${ph})`
+    );
+    stmt.bind(billIds);
+    const agg = new Map(); // bill_id → {qty, ntp}
+    while (stmt.step()) {
+      const r = stmt.getAsObject();
+      const p = pools.get(r.id);
+      if (!p) continue;
+      const cur = agg.get(r.bill_id) || { qty: 0, ntp: 0 };
+      cur.qty += Number(p.qty) || 0;
+      cur.ntp += Number(p.ntp) || 0;
+      agg.set(r.bill_id, cur);
+    }
+    stmt.free();
+    for (const [bid, a] of agg) {
+      const tp = a.qty - a.ntp;
+      labels.set(bid, a.ntp > 0.0005 && tp > 0.0005 ? 'mixed' : a.ntp > 0.0005 ? 'ntp' : 'tp');
+    }
+  } catch (_) { /* pool replay unavailable — badges stay off */ }
+  return labels;
+}
 
 function registerBillingHandlers() {
   // Debug logging handler for frontend
@@ -278,9 +312,9 @@ function registerBillingHandlers() {
     if (!bill || !bill.id) return null;
 
     const itemsStmt = db.prepare(`
-      SELECT oi.item_name, oi.quantity, oi.unit_price, (oi.quantity * oi.unit_price) as total,
+      SELECT oi.id, oi.item_name, oi.quantity, oi.unit_price, (oi.quantity * oi.unit_price) as total,
         oi.original_price, oi.price_overridden
-      FROM order_items oi WHERE oi.order_id=?
+      FROM order_items oi WHERE oi.order_id=? ORDER BY oi.id
     `);
     itemsStmt.bind([bill.order_id]);
     const items = [];
@@ -289,6 +323,28 @@ function registerBillingHandlers() {
     }
     itemsStmt.free();
     bill.items = items;
+
+    // Per-line TP/NTP source — bill_items.order_item_id links the excise
+    // pool attribution back to the order lines shown in the bill view.
+    try {
+      const pools = getSaleLinePools(db);
+      const biStmt = db.prepare(
+        'SELECT id, order_item_id FROM bill_items WHERE bill_id = ?'
+      );
+      biStmt.bind([id]);
+      const linePool = new Map(); // order_item_id → 'tp'|'ntp'|'mixed'
+      while (biStmt.step()) {
+        const r = biStmt.getAsObject();
+        const p = pools.get(r.id);
+        if (!p) continue;
+        const ntp = Number(p.ntp) || 0, tp = (Number(p.qty) || 0) - ntp;
+        linePool.set(r.order_item_id,
+          ntp > 0.0005 && tp > 0.0005 ? 'mixed' : ntp > 0.0005 ? 'ntp' : 'tp');
+      }
+      biStmt.free();
+      items.forEach((it) => { it.pool = linePool.get(it.id) || null; });
+    } catch (_) { /* pools unavailable — lines stay unmarked */ }
+    bill.pool = billPoolLabel(db, [bill.id]).get(bill.id) || null;
 
     // Payments ledger — the authoritative split-payment breakdown.
     // paid_amount/remaining/payment_state are derived, never stored.
@@ -320,6 +376,8 @@ function registerBillingHandlers() {
   ipcMain.handle('billing:getRecent', (_, limit) => {
     const db = getDb();
     const stmt = db.prepare(`
+    const poolLabels = billPoolLabel(db, bills.map(b => b.id));
+    for (const b of bills) b.pool = poolLabels.get(b.id) || null;
       SELECT b.*, COALESCE(b.table_label, t.table_number) as table_number, u.name as cashier_name
       FROM bills b
       LEFT JOIN orders o ON b.order_id = o.id
@@ -1518,6 +1576,49 @@ function registerBillingHandlers() {
           db.prepare("UPDATE tables SET status='occupied' WHERE id=?").run([orow.table_id]);
         }
       }
+
+      flushDbNow();
+      emitChanged('tables-changed');
+      emitChanged('service-changed', { scope: 'bills' });
+      return { success: true, ...result };
+    } catch (e) {
+      return { success: false, error: e.message, code: e.code || null };
+    }
+  });
+
+  // Un-void a bill — inverse of billing:voidBill for owner mistakes. Same
+  // PIN gate + throttle + audit. cancelBill's synthetic 'refunded' rows are
+  // cancelled and every bill movement is re-activated (stock re-deducted).
+  ipcMain.handle('billing:unvoidBill', (_, { billId, pin, reason = null } = {}) => {
+    const db = getDb();
+    const scope = 'bill_unvoid';
+    try {
+      const lockedFor = pinThrottleCheck(scope);
+      if (lockedFor > 0) {
+        return { success: false, error: `Too many attempts. Try again in ${lockedFor}s`, lockedFor };
+      }
+      const owner = findOwnerByPin(db, pin);
+      if (!owner) {
+        pinThrottleFail(scope);
+        return { success: false, error: 'Incorrect PIN' };
+      }
+      pinThrottleReset(scope);
+
+      const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
+      const billingTx = new BillingTransactionService(db);
+      const result = billingTx.unvoidBill(billId);
+
+      const vbStmt = db.prepare('SELECT bill_number, grand_total FROM bills WHERE id=?');
+      vbStmt.bind([billId]);
+      const voidBillRow = vbStmt.step() ? vbStmt.getAsObject() : null;
+      vbStmt.free();
+      writeAudit(db, {
+        actorId: owner.id, actorName: owner.name,
+        action: 'bill_unvoid', entityType: 'bill', entityId: billId,
+        entityLabel: voidBillRow?.bill_number || `#${billId}`,
+        detail: reason ? String(reason).slice(0, 200) : null,
+        amount: voidBillRow?.grand_total,
+      });
 
       flushDbNow();
       emitChanged('tables-changed');

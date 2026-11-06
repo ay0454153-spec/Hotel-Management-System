@@ -1988,6 +1988,59 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         }
       }
     },
+    // v98 — kitchen money-flow: a kitchen purchase can book its expense row
+    // (expenses.purchase_id, traceable + never double-counted); split kitchen
+    // provision categories for meat/veg/grocery/dairy; and one-time data
+    // cleanup for the chandrapur seed lineage — junk self-referencing recipes
+    // (packaged good "consumes 250ml of itself") and bar bottle_size_ml junk
+    // stamped on piece-tracked kitchen items.
+    {
+      version: 98,
+      description: 'expenses.purchase_id + kitchen expense categories + recipe/bottle-size cleanup',
+      up: (db) => {
+        if (hasColumn(db, 'expenses', 'id') && !hasColumn(db, 'expenses', 'purchase_id')) {
+          db.run('ALTER TABLE expenses ADD COLUMN purchase_id INTEGER REFERENCES purchases(id) ON DELETE SET NULL')
+        }
+        if (hasColumn(db, 'expense_categories', 'name')) {
+          const cats = [
+            ['Kitchen Provisions', 1], ['Meat & Fish', 2],
+            ['Vegetables & Fruits', 3], ['Grocery & Dry Goods', 4], ['Dairy & Eggs', 5],
+          ]
+          for (const [name, off] of cats) {
+            db.run(
+              `INSERT INTO expense_categories (name, grp, sort_order)
+               SELECT ?, 'kitchen', (SELECT COALESCE(MAX(sort_order),0)+? FROM expense_categories)
+               WHERE NOT EXISTS (SELECT 1 FROM expense_categories WHERE lower(name) = lower(?))`,
+              [name, off, name]
+            )
+          }
+        }
+        // Self-recipes: a recipe whose ONLY ingredient links back to the menu
+        // item's own inventory row is a broken seed artifact — the direct
+        // inventory_item_id link already deducts 1 piece per sale. Ids are
+        // captured into a temp table first so the header delete can't be
+        // re-evaluated against an emptied ingredient set.
+        try {
+          db.run(`
+            CREATE TEMP TABLE _selfref_recipes AS
+            SELECT r.id FROM recipes r
+            JOIN menu_items m ON m.id = r.menu_item_id AND m.inventory_item_id IS NOT NULL
+            WHERE NOT EXISTS (
+              SELECT 1 FROM recipe_ingredients ri
+              WHERE ri.recipe_id = r.id AND COALESCE(ri.inventory_item_id, -1) <> m.inventory_item_id
+            )
+          `)
+          db.run('DELETE FROM recipe_ingredients WHERE recipe_id IN (SELECT id FROM _selfref_recipes)')
+          db.run('DELETE FROM recipes WHERE id IN (SELECT id FROM _selfref_recipes)')
+          db.run('DROP TABLE _selfref_recipes')
+        } catch (_) { /* recipes tables absent on minimal schemas */ }
+        // bottle_size_ml is a bar concept — junk 750ml stamps on piece-tracked
+        // kitchen items made the opening-stock grid show "750ml" badges.
+        try {
+          db.run('UPDATE inventory_items SET bottle_size_ml = NULL WHERE COALESCE(is_liquor,0) = 0')
+        } catch (_) {}
+      }
+    },
   ]
 
   const currentVersion = getSchemaVersion(db)

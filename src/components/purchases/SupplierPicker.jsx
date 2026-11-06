@@ -25,6 +25,12 @@ export const SupplierPicker = forwardRef(function SupplierPicker(
     return () => document.removeEventListener('mousedown', close)
   }, [])
 
+  // Arrowed highlight must stay inside the dropdown viewport.
+  useEffect(() => {
+    if (!open) return
+    boxRef.current?.querySelector(`[data-opt="${hi}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [hi, open])
+
   const selected = suppliers.find(s => s.id === parseInt(value))
 
   const q = query.trim().toLowerCase()
@@ -114,7 +120,7 @@ export const SupplierPicker = forwardRef(function SupplierPicker(
             </button>
           )}
           {results.map((s, i) => (
-            <button type="button" key={s.id}
+            <button type="button" key={s.id} data-opt={i}
               onMouseEnter={() => setHi(i)}
               onClick={() => pick(s)}
               className={`w-full text-left px-3 py-1.5 flex items-center justify-between gap-2 ${i === hi ? 'bg-amber-50' : ''}`}>

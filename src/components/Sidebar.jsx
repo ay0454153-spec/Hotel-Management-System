@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Receipt, Grid3X3, Wine,
   Package, ShoppingCart, BarChart2, Users, Settings,
   Database, LogOut, UtensilsCrossed, FileText, BookOpen, LifeBuoy,
-  Activity, Box, HelpCircle, Lock, Upload, ChefHat, History, Wallet,
+  Activity, Box, HelpCircle, Upload, ChefHat, History, Wallet,
   BookOpenCheck, ClipboardList,
 } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
@@ -104,7 +104,6 @@ export function Sidebar() {
                     <>
                       <item.icon className={`w-4 h-4 flex-shrink-0 ${isActive ? 'text-amber-400' : 'text-slate-500'}`} />
                       <span className="flex-1">{t(item.labelKey)}</span>
-                      {item.roles && user?.role !== 'owner' && <Lock className="w-3 h-3 text-slate-600" />}
                     </>
                   )}
                 </NavLink>

@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react'
 import { Eye, IndianRupee, MoreVertical, Pencil, FileText, MessageCircle, MessageSquare, BellRing, User } from 'lucide-react'
 import { parseISO, isValid } from 'date-fns'
 import { fmtDateTime } from '../../utils/datetime'
+import { ROW_BAND } from '../../utils/rowNav'
 
 function safeDate(v) {
   if (!v) return null
@@ -78,7 +79,7 @@ export function KhataCustomerTable({ rows, currency, onView, onCollect, onEdit, 
                   key={r.legacy ? `legacy-${r.customer}` : `cust-${r.id}`}
                   data-row-idx={rIdx}
                   onClick={() => onView(r)}
-                  className={`cursor-pointer transition-colors ${rIdx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/70' : 'hover:bg-amber-50/40'}`}
+                  className={`cursor-pointer transition-colors ${rIdx === highlightedIdx ? ROW_BAND : 'hover:bg-amber-50/40'}`}
                 >
                   <td className="px-4 py-2.5">
                     <div className="flex items-center gap-2">

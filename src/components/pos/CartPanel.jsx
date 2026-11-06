@@ -410,7 +410,7 @@ export function CartPanel({
           list keeps a height floor: this block never exceeds ~55% of the
           panel and the action zone scrolls internally if it overflows. */}
       {localCart.length > 0 && (
-        <div className="border-t border-gray-200 bg-gray-50 flex-shrink-0 flex flex-col">
+        <div className="border-t border-gray-200 bg-gray-50 max-h-[55%] min-h-0 flex flex-col">
         {/* Totals strip — fixed */}
         <div className="px-3 pt-2 pb-1.5 space-y-2 flex-shrink-0">
           {/* Customer details (quick bill only) */}
@@ -491,7 +491,7 @@ export function CartPanel({
 
         {/* Action zone — swaps by bill state; fixed footer, never scrolls.
             Items region above is the only scroll area in the cart. */}
-        <div className="px-3 pb-2.5 pt-1 space-y-1.5 flex-shrink-0">
+        <div className="px-3 pb-2.5 pt-1 space-y-1.5 flex-1 min-h-0 overflow-y-auto">
 
           {/* Method tiles — selectable pre-bill too, so choosing UPI before
               Generate Bill stamps payment_method='upi' and the printed receipt

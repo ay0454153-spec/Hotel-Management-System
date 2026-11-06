@@ -12,6 +12,7 @@ import { useAuthStore } from '../store/authStore'
 import { useT } from '../hooks/useT'
 import { ExportMenu } from '../components/reports/ExportMenu'
 import { reportDoc } from '../utils/reportDoc'
+import { ROW_BAND } from '../utils/rowNav'
 import { format, formatDistanceToNow, parseISO } from 'date-fns'
 
 function fmtPrice(n, sym = '₹') { return `${sym}${Number(n || 0).toFixed(2)}` }
@@ -436,21 +437,25 @@ export function ServiceBoard() {
     setViewBillLoading(false)
   }
 
-  // Owner bill void — PIN goes to the main process; renderer role is never
-  // trusted server-side. reopen=true puts the order back to 'open' for
-  // correction + rebill (the supported "edit a settled bill" path).
+  // Owner bill void / restore — PIN goes to the main process; renderer role
+  // is never trusted server-side. reopen=true puts the order back to 'open'
+  // for correction + rebill (the supported "edit a settled bill" path).
+  // unvoid=true restores a wrongly-voided bill — stock re-deducts, synthetic
+  // refund rows cancel, and the order returns to paid/billed.
   const confirmVoid = async () => {
     if (!voidAsk || voidBusy) return
     if (!/^\d{4}$/.test(voidPin)) { toast.error('Enter the 4-digit owner PIN'); return }
     setVoidBusy(true)
     try {
-      const r = await window.api.billing.voidBill(voidAsk.billId, voidPin, voidReason, voidAsk.reopen)
-      if (!r?.success) { toast.error(r?.error || 'Void failed'); return }
-      toast.success(voidAsk.reopen ? 'Bill voided — order reopened for editing' : 'Bill voided')
+      const r = voidAsk.unvoid
+        ? await window.api.billing.unvoidBill(voidAsk.billId, voidPin, voidReason)
+        : await window.api.billing.voidBill(voidAsk.billId, voidPin, voidReason, voidAsk.reopen)
+      if (!r?.success) { toast.error(r?.error || (voidAsk.unvoid ? 'Restore failed' : 'Void failed')); return }
+      toast.success(voidAsk.unvoid ? 'Bill restored' : voidAsk.reopen ? 'Bill voided — order reopened for editing' : 'Bill voided')
       setVoidAsk(null); setVoidPin(''); setVoidReason(''); setViewBill(null)
       load()
     } catch (e) {
-      toast.error(e?.message || 'Void failed')
+      toast.error(e?.message || (voidAsk.unvoid ? 'Restore failed' : 'Void failed'))
     } finally { setVoidBusy(false) }
   }
 
@@ -612,7 +617,7 @@ export function ServiceBoard() {
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto px-6 pb-6">
+      <div className="flex-1 overflow-y-auto px-6 pb-6" style={{ scrollPaddingTop: 52, scrollPaddingBottom: 72 }}>
         {loading ? (
           <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
         ) : tab === 'kitchen' ? (
@@ -678,7 +683,7 @@ export function ServiceBoard() {
                             data-row-idx={nIdx}
                             onClick={() => bill.isTicket ? setViewBill({ ...bill, isTicket: true }) : openBillDetails(bill.id)}
                             title={bill.isTicket ? 'Click to view ticket' : 'Click to view bill'}
-                            className={`border-b border-gray-100 cursor-pointer transition-colors ${Number(bill.is_voided) ? 'opacity-60' : ''} ${nIdx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/70' : bill.khata_status === 'pending' ? 'bg-red-50/50 hover:bg-red-50' : 'hover:bg-amber-50/60'}`}
+                            className={`border-b border-gray-100 cursor-pointer transition-colors ${Number(bill.is_voided) ? 'opacity-60' : ''} ${nIdx === highlightedIdx ? ROW_BAND : bill.khata_status === 'pending' ? 'bg-red-50/50 hover:bg-red-50' : 'hover:bg-amber-50/60'}`}
                           >
                             <td className={`px-4 py-2.5 text-xs font-semibold text-gray-500 tabular-nums border-l-4 ${bill.khata_status === 'pending' ? 'border-red-400' : 'border-transparent'}`}>
                               {bill.paid_at ? String(bill.paid_at).slice(11, 16) : '—'}
@@ -705,6 +710,12 @@ export function ServiceBoard() {
                               )}
                               {Number(bill.is_voided) ? (
                                 <span className="ml-1.5 px-1.5 py-0.5 rounded bg-gray-200 text-gray-500 text-[10px] font-extrabold align-middle" title="Bill voided">VOID</span>
+                              ) : null}
+                              {!bill.isTicket && bill.pool ? (
+                                <span
+                                  className={`ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-extrabold align-middle ${bill.pool === 'ntp' ? 'bg-purple-100 text-purple-700' : bill.pool === 'mixed' ? 'bg-indigo-100 text-indigo-700' : 'bg-teal-100 text-teal-700'}`}
+                                  title={bill.pool === 'ntp' ? 'All liquor lines sold from non-TP stock' : bill.pool === 'mixed' ? 'Liquor lines split across TP and non-TP stock' : 'All liquor lines sold from TP stock'}
+                                >{bill.pool.toUpperCase()}</span>
                               ) : null}
                               {isOwner && rcCount > 0 && (
                                 <span className="ml-1.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-extrabold align-middle" title={`${rcCount} hand-priced line${rcCount !== 1 ? 's' : ''}`}>RC×{rcCount}</span>
@@ -807,6 +818,12 @@ export function ServiceBoard() {
                       <span className="text-gray-700">
                         {ovr && <span className="text-rose-500 font-extrabold" title={`Rate changed — was ${fmtPrice(item.original_price)}, charged ${fmtPrice(item.unit_price)}`}>* </span>}
                         {item.item_name} <span className="text-gray-400">×{item.quantity}</span>
+                        {item.pool ? (
+                          <span
+                            className={`ml-1.5 px-1 py-0.5 rounded text-[9px] font-extrabold align-middle ${item.pool === 'ntp' ? 'bg-purple-100 text-purple-700' : item.pool === 'mixed' ? 'bg-indigo-100 text-indigo-700' : 'bg-teal-100 text-teal-700'}`}
+                            title={item.pool === 'ntp' ? 'Sold from non-TP stock' : item.pool === 'mixed' ? 'Split TP + non-TP stock' : 'Sold from TP stock'}
+                          >{item.pool.toUpperCase()}</span>
+                        ) : null}
                         {ovr && <span className="ml-1.5 text-[11px] font-bold text-rose-500"><s className="opacity-60">{fmtPrice(item.original_price)}</s>→{fmtPrice(item.unit_price)}</span>}
                       </span>
                       <span className="font-semibold text-gray-800">{fmtPrice(item.line_total ?? (item.quantity * item.unit_price))}</span>
@@ -839,8 +856,17 @@ export function ServiceBoard() {
               )}
 
               {Number(viewBill.is_voided) ? (
-                <div className="rounded-lg bg-gray-100 border border-gray-200 px-3 py-2 text-xs font-bold text-gray-500">
-                  VOIDED{viewBill.voided_at ? ` — ${String(viewBill.voided_at).slice(0, 16)}` : ''}{viewBill.void_reason ? ` · ${viewBill.void_reason}` : ''}
+                <div className="space-y-2">
+                  <div className="rounded-lg bg-gray-100 border border-gray-200 px-3 py-2 text-xs font-bold text-gray-500">
+                    VOIDED{viewBill.voided_at ? ` — ${String(viewBill.voided_at).slice(0, 16)}` : ''}{viewBill.void_reason ? ` · ${viewBill.void_reason}` : ''}
+                  </div>
+                  {(isOwner && !viewBill.isTicket) && (
+                    <button
+                      onClick={() => setVoidAsk({ billId: viewBill.id, billNumber: viewBill.bill_number, unvoid: true })}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-700 text-xs font-extrabold hover:bg-emerald-100 transition-colors"
+                      title="Undo the void — stock re-deducts and the bill counts again"
+                    ><Undo2 className="w-3.5 h-3.5" />Restore Bill</button>
+                  )}
                 </div>
               ) : (isOwner && !viewBill.isTicket) ? (
                 <div className="flex gap-2 pt-1">
@@ -865,14 +891,16 @@ export function ServiceBoard() {
         <Modal
           isOpen={!!voidAsk}
           onClose={() => { setVoidAsk(null); setVoidPin(''); setVoidReason('') }}
-          title={voidAsk.reopen ? `Void & reopen ${voidAsk.billNumber || 'bill'}?` : `Void ${voidAsk.billNumber || 'bill'}?`}
+          title={voidAsk.unvoid ? `Restore ${voidAsk.billNumber || 'bill'}?` : voidAsk.reopen ? `Void & reopen ${voidAsk.billNumber || 'bill'}?` : `Void ${voidAsk.billNumber || 'bill'}?`}
           size="sm"
         >
           <div className="space-y-3">
             <p className="text-xs text-gray-500">
-              {voidAsk.reopen
-                ? 'Bill voids and its order returns to the floor for correction + re-billing. Paid amounts are auto-refunded.'
-                : 'Bill voids permanently — it stays in history marked VOID. Paid amounts are auto-refunded.'}
+              {voidAsk.unvoid
+                ? 'Bill un-voids — stock is re-deducted, void refunds cancel, and it counts again. Refused if the order was already re-billed.'
+                : voidAsk.reopen
+                  ? 'Bill voids and its order returns to the floor for correction + re-billing. Paid amounts are auto-refunded.'
+                  : 'Bill voids permanently — it stays in history marked VOID. Paid amounts are auto-refunded.'}
             </p>
             <input
               type="password" inputMode="numeric" maxLength={4} autoFocus
@@ -897,8 +925,8 @@ export function ServiceBoard() {
               <button
                 onClick={confirmVoid}
                 disabled={voidBusy || voidPin.length !== 4}
-                className="flex-1 px-3 py-2.5 rounded-lg bg-rose-600 text-white text-sm font-extrabold hover:bg-rose-700 disabled:opacity-50 transition-colors"
-              >{voidBusy ? 'Voiding…' : voidAsk.reopen ? 'Void & Reopen' : 'Void Bill'}</button>
+                className={`flex-1 px-3 py-2.5 rounded-lg text-white text-sm font-extrabold disabled:opacity-50 transition-colors ${voidAsk.unvoid ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'}`}
+              >{voidBusy ? (voidAsk.unvoid ? 'Restoring…' : 'Voiding…') : voidAsk.unvoid ? 'Restore Bill' : voidAsk.reopen ? 'Void & Reopen' : 'Void Bill'}</button>
             </div>
           </div>
         </Modal>

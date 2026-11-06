@@ -16,7 +16,13 @@ export function ToastProvider({ children }) {
 
   const addToast = useCallback((message, type = 'info', duration = 3000) => {
     const id = ++toastId
-    setToasts(prev => [...prev, { id, message, type }])
+    setToasts(prev => {
+      // Same message already on screen → extend it, don't stack a twin.
+      if (prev.some(t => t.message === message && t.type === type)) return prev
+      // Cap the stack — a repeating error must not flood the corner.
+      const next = [...prev, { id, message, type }]
+      return next.length > 5 ? next.slice(next.length - 5) : next
+    })
     setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), duration)
     return id
   }, [])

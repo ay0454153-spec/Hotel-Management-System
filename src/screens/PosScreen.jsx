@@ -22,6 +22,7 @@ import { PaymentSuccessModal } from '../components/pos/PaymentSuccessModal'
 import { EBillModal } from '../components/pos/EBillModal'
 import { TableBillsModal } from '../components/pos/TableBillsModal'
 import { SplitUpiQr } from '../components/pos/SplitUpiQr'
+import { ClampedMenu } from '../components/ClampedMenu'
 import {
   fmtPrice, normalizeLiquorFamily, chargePrice, tierForContext,
   foodGroupCatIds, barGroupCatIds, isBarExtraCat, groupByBrand, mlLadderSort,
@@ -191,9 +192,6 @@ export function PosScreen() {
   const [variationModal, setVariationModal] = useState(null) // { brandName, family, items }
 
   const handlePaymentMethodChange = async (method) => {
-    const logMsg = `=== PAYMENT METHOD CHANGE ===\nButton clicked: ${method}\nBefore update - paymentMethod: ${paymentMethod}\nBefore update - paymentMethodRef.current: ${paymentMethodRef.current}`
-    console.log(logMsg)
-    window.api?.debug?.log?.(logMsg)
     paymentMethodRef.current = method
     setPaymentMethod(method)
     // Partial tile — prefill the inline amount with the remaining balance
@@ -202,9 +200,6 @@ export function PosScreen() {
       const rem = billPayments ? billPayments.remaining : grandTotal
       setPayAmount(rem > 0 ? String(Number(rem.toFixed(2))) : '')
     }
-    const logMsg2 = `After update - paymentMethod: ${paymentMethod}\nAfter update - paymentMethodRef.current: ${paymentMethodRef.current}\n=============================`
-    console.log(logMsg2)
-    window.api?.debug?.log?.(logMsg2)
     if (method === 'khata' && selectedTable?.id) {
       try {
         const existing = await window.api.billing.getTableKhata(selectedTable.id)
@@ -809,6 +804,19 @@ export function PosScreen() {
                 return
               }
 
+              // A bottle EAN is shared by every pour variant in the family —
+              // scanning it opens the size picker instead of silently adding
+              // the 750ml bottle (the bartender almost always wants a peg).
+              const famItems = allMenuItems.filter(i => i.is_available && i.barcode && String(i.barcode) === String(item.barcode))
+              if (famItems.length > 1) {
+                const g = groupByBrand(famItems)[0]
+                if (g) {
+                  setVariationModal({ brandName: g.label, items: g.items, bottles: g.bottles })
+                  toast.success(`Scanned ${g.label} — pick a size`)
+                  setScannerActive(false)
+                  return
+                }
+              }
               const existingItem = localCart.find(ci => ci.menu_item_id === item.id)
               if (existingItem) {
                 setLocalCart(prev => prev.map(ci =>
@@ -1350,17 +1358,22 @@ export function PosScreen() {
           i.name.toLowerCase().startsWith(searchTerm) ||
           i.category_name?.toLowerCase().startsWith(searchTerm) ||
           i.liquor_family?.toLowerCase().startsWith(searchTerm) ||
-          i.short_code?.toLowerCase().startsWith(searchTerm)
+          i.short_code?.toLowerCase().startsWith(searchTerm) ||
+          // Typed/pasted EAN — a barcode prefix is nearly unique and lands
+          // the whole pour family (variants share one barcode).
+          String(i.barcode || '').startsWith(searchTerm)
         )
       )
       // Ladder order — same-brand pours read 30 → 60 → 90 → 180 ml.
       items = mlLadderSort(items)
-      // Code-first ranking — an exact/prefix short_code (then name-prefix)
-      // hit outranks plain substrings, so "bp" + Enter lands Blenders
-      // Pride. Stable sort: ties keep the ladder order set above.
+      // Code-first ranking — an exact/prefix short_code or barcode (then
+      // name-prefix) hit outranks plain substrings, so "bp" + Enter lands
+      // Blenders Pride and a scanned/typed EAN lands its family first.
+      // Stable sort: ties keep the ladder order set above.
       const codeOf = i => (i.short_code || '').toLowerCase()
-      const rank = i => codeOf(i) === searchTerm ? 0
-        : (codeOf(i) && codeOf(i).startsWith(searchTerm)) ? 1
+      const bcOf = i => String(i.barcode || '')
+      const rank = i => (codeOf(i) === searchTerm || bcOf(i) === searchTerm) ? 0
+        : ((codeOf(i) && codeOf(i).startsWith(searchTerm)) || (bcOf(i) && bcOf(i).startsWith(searchTerm))) ? 1
         : i.name.toLowerCase().startsWith(searchTerm) ? 2 : 3
       items = items.slice().sort((a, b) => rank(a) - rank(b))
       // Cap the result DOM — a vague term can match hundreds of rows each
@@ -2149,10 +2162,6 @@ export function PosScreen() {
       return
     }
 
-    const logMsg = `handleCompletePayment: State values - paymentMethod: ${paymentMethod}, paymentMethodRef.current: ${paymentMethodRef.current}, khataCustomerName: ${khataCustomerName}`
-    console.log(logMsg)
-    window.api?.debug?.log?.(logMsg)
-
     // Use ref value to guarantee the selected payment method is available.
     // methodOverride must be a real method string — the modal's onClick passes
     // the click event here, which is truthy but not a valid method.
@@ -2176,10 +2185,6 @@ export function PosScreen() {
         return
       }
     }
-
-    const logMsg2 = `handleCompletePayment: Sending to backend - actualPaymentMethod: ${actualPaymentMethod}, amount: ${amount}, actualKhataCustomerName: ${actualKhataCustomerName}`
-    console.log(logMsg2)
-    window.api?.debug?.log?.(logMsg2)
 
     const payRes = await window.api.billing.completePayment(
       generatedBillId, actualPaymentMethod, actualKhataCustomerName, actualKhataCustomerId, amount,
@@ -2800,11 +2805,11 @@ export function PosScreen() {
 
             {/* CART COLUMN — ~50% width (clamp 520–680px), no resize.
                 Gray-50 tint separates the bill workspace from the white menu. */}
-            <div style={{ width: CART_WIDTH, minWidth: CART_WIDTH, maxWidth: CART_WIDTH }} className="relative flex flex-col bg-gray-50 border-l-2 border-gray-300">
+            <div style={{ width: CART_WIDTH, minWidth: CART_WIDTH, maxWidth: CART_WIDTH }} className="relative flex flex-col min-h-0 overflow-hidden bg-gray-50 border-l-2 border-gray-300">
               {/* Multi-bill strip — one chip per live order/bill on this table.
                   Switching is instant: each bill keeps its own cart slot. */}
               {selectedTable && (tableOrdersList.length > 0 || secondBill) && (
-                <div className="flex items-center gap-1.5 px-3 pt-2 pb-1 overflow-x-auto flex-shrink-0">
+                <div onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY }} className="flex items-center gap-1.5 px-3 pt-2 pb-1 overflow-x-auto flex-shrink-0">
                   {tableOrdersList.map((o, i) => {
                     const isCurrent = o.order_id === currentOrderId
                     const amount = o.bill_id ? o.grand_total : o.order_total
@@ -3216,12 +3221,9 @@ export function PosScreen() {
       {tileMenu && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setTileMenu(null)} onWheel={() => setTileMenu(null)} onContextMenu={(e) => { e.preventDefault(); setTileMenu(null) }} />
-          <div
-            className="fixed z-50 bg-white border border-gray-200 rounded-xl shadow-2xl py-1.5 w-60 max-h-72 overflow-y-auto"
-            style={{
-              left: Math.min(tileMenu.x, window.innerWidth - 250),
-              top: Math.min(tileMenu.y, window.innerHeight - 220),
-            }}
+          <ClampedMenu
+            x={tileMenu.x} y={tileMenu.y}
+            className="bg-white border border-gray-200 rounded-xl shadow-2xl py-1.5 w-60 max-h-72 overflow-y-auto"
           >
             <div className="px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-gray-400 truncate">
               {tileMenu.food ? tileMenu.food.name : tileMenu.item ? tileMenu.item.name : tileMenu.group.label}
@@ -3294,7 +3296,7 @@ export function PosScreen() {
                 ✏️ Edit in Menu Items
               </button>
             )}
-          </div>
+          </ClampedMenu>
         </>
       )}
 
@@ -3317,12 +3319,9 @@ export function PosScreen() {
       {cartLineMenu && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setCartLineMenu(null)} onWheel={() => setCartLineMenu(null)} onContextMenu={(e) => { e.preventDefault(); setCartLineMenu(null) }} />
-          <div
-            className="fixed z-50 bg-white border border-gray-200 rounded-xl shadow-2xl py-1.5 w-56"
-            style={{
-              left: Math.min(cartLineMenu.x, window.innerWidth - 240),
-              top: Math.min(cartLineMenu.y, window.innerHeight - 100),
-            }}
+          <ClampedMenu
+            x={cartLineMenu.x} y={cartLineMenu.y}
+            className="bg-white border border-gray-200 rounded-xl shadow-2xl py-1.5 w-56"
           >
             <div className="px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-gray-400 truncate">
               {cartLineMenu.item.item_name || 'Custom line'}
@@ -3338,7 +3337,7 @@ export function PosScreen() {
             >
               ₹ Change price
             </button>
-          </div>
+          </ClampedMenu>
         </>
       )}
 
@@ -3346,12 +3345,9 @@ export function PosScreen() {
       {addPegModal && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setAddPegModal(null)} onWheel={() => setAddPegModal(null)} onContextMenu={(e) => { e.preventDefault(); setAddPegModal(null) }} />
-          <div
-            className="fixed z-50 bg-white border border-gray-200 rounded-xl shadow-2xl p-3 w-64"
-            style={{
-              left: Math.min(addPegModal.x, window.innerWidth - 270),
-              top: Math.min(addPegModal.y, window.innerHeight - 260),
-            }}
+          <ClampedMenu
+            x={addPegModal.x} y={addPegModal.y}
+            className="bg-white border border-gray-200 rounded-xl shadow-2xl p-3 w-64"
           >
             <div className="text-[11px] font-extrabold uppercase tracking-wider text-gray-400 truncate mb-2">
               Add peg — {addPegModal.group.label}
@@ -3393,7 +3389,7 @@ export function PosScreen() {
             >
               Add {addPegMl ? `${addPegMl}ml` : 'peg'}
             </button>
-          </div>
+          </ClampedMenu>
         </>
       )}
 
@@ -3401,12 +3397,9 @@ export function PosScreen() {
       {priceOverride && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setPriceOverride(null)} onWheel={() => setPriceOverride(null)} onContextMenu={(e) => { e.preventDefault(); setPriceOverride(null) }} />
-          <div
-            className="fixed z-50 bg-white border border-gray-200 rounded-xl shadow-2xl p-3 w-64"
-            style={{
-              left: Math.min(priceOverride.x, window.innerWidth - 240),
-              top: Math.min(priceOverride.y, window.innerHeight - 170),
-            }}
+          <ClampedMenu
+            x={priceOverride.x} y={priceOverride.y}
+            className="bg-white border border-gray-200 rounded-xl shadow-2xl p-3 w-64"
           >
             <div className="text-xs font-bold text-gray-900 leading-tight mb-0.5 line-clamp-2">{priceOverride.item.name}</div>
             <div className="text-[11px] text-gray-500 mb-2">
@@ -3474,7 +3467,7 @@ export function PosScreen() {
             <div className="text-[10px] text-gray-400 mt-1.5 text-center">
               {canEditMenu ? 'Apply = this bill · Set Menu Price = permanent' : 'Apply = this bill only'}
             </div>
-          </div>
+          </ClampedMenu>
         </>
       )}
 

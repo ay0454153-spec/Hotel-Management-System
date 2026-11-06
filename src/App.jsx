@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { HashRouter, Routes, Route, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { ToastProvider } from './components/Toast'
 import { Sidebar } from './components/Sidebar'
@@ -80,9 +80,14 @@ function AppShell() {
     updateLastActivity()
   }, [location.pathname, refreshSession, isSessionValid, updateLastActivity, user, settings])
 
-  // Idle detection - track user activity
+  // Idle detection - track user activity. Throttled: mousemove fires every
+  // frame — a localStorage write per event is needless churn.
+  const lastActivityWrite = useRef(0)
   useEffect(() => {
     const handleActivity = () => {
+      const now = Date.now()
+      if (now - lastActivityWrite.current < 1000) return
+      lastActivityWrite.current = now
       updateLastActivity()
     }
 

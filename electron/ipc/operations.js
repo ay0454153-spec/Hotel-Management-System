@@ -92,6 +92,7 @@ const OPS = {
   'billing:collectKhata':  { lan: true,  roles: OMC, needsKey: true },
   'billing:cancelBill':    { lan: true,  roles: OMC },
   'billing:voidBill':      { lan: true,  roles: OWNER }, // PIN verified inside handler
+  'billing:unvoidBill':    { lan: true,  roles: OWNER }, // PIN verified inside handler
   'billing:printBill':     { lan: true,  roles: OMC, electronCoupled: true }, // executes on host — prints host-side
   'billing:testPrint':     { lan: false, electronCoupled: true },
   'billing:billToPDF':     { lan: false, electronCoupled: true },
@@ -111,6 +112,7 @@ const OPS = {
   'tables:renameFloor':    { lan: true,  roles: OM },
   'tables:forceReset':     { lan: true,  roles: OM }, // PIN verified inside handler
   'tables:setWaiter':      { lan: true,  roles: OM },
+    'tables:assignWaiter':    { lan: true,  roles: OM },
 
   // --- waiter tasks ---
   'waiterTasks:assign':    { lan: true,  roles: OM },

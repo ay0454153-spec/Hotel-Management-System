@@ -6,6 +6,7 @@ const { visClause, hasLedger, hasColumn } = require('../utils/ledger');
 const { releaseOrderPours, reconcileOrderPours } = require('../utils/pourConsume');
 const { rateFlags } = require('../utils/rateFlags');
 const { emitChanged } = require('../utils/events');
+const { getActor } = require('../utils/session');
 const { hasRevision, getOrderRevision, bumpOrderRevision } = require('../utils/orderRev');
 const { IdempotencyService } = require('../../services/commercial/IdempotencyService');
 const { CommercialDomainError } = require('../../services/commercial/domain-errors');
@@ -239,6 +240,26 @@ function registerOrdersHandlers() {
 
   ipcMain.handle('orders:getActiveByTable', (_, tableId) => {
     const db = getDb();
+    // Waiter scope: phones only reach tables assigned to them (mirrors the
+    // tables:getAll scope — a waiter can't peek at another section's order).
+    const scopeActor = getActor();
+    if (scopeActor?.role === 'waiter' && hasColumn(db, 'tables', 'current_waiter_id')) {
+      const ts = db.prepare('SELECT current_waiter_id, merged_into FROM tables WHERE id=?');
+      ts.bind([tableId]);
+      const trow = ts.step() ? ts.getAsObject() : null;
+      ts.free();
+      const owned = trow && (
+        Number(trow.current_waiter_id) === Number(scopeActor.id) ||
+        (trow.merged_into != null && (() => {
+          const hs = db.prepare('SELECT current_waiter_id FROM tables WHERE id=?');
+          hs.bind([trow.merged_into]);
+          const h = hs.step() ? hs.getAsObject() : null;
+          hs.free();
+          return h && Number(h.current_waiter_id) === Number(scopeActor.id);
+        })())
+      );
+      if (!owned) return null;
+    }
     const orderStmt = db.prepare(`
       SELECT o.*, ${liveTableLabelSql('t')} as table_number
       FROM orders o

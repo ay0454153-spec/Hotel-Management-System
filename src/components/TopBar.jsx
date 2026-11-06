@@ -166,15 +166,15 @@ export function TopBar({ title, subtitle, actions }) {
   const changeAmt = (() => {
     const bill = parseFloat(billAmt)
     const given = parseFloat(givenAmt)
-    if (!isNaN(bill) && !isNaN(given) && given >= bill) {
-      return given - bill
-    }
+    if (!isNaN(bill) && !isNaN(given)) return given - bill
     return null
   })()
 
-  // Pegs calculator logic
+  // Pegs calculator logic — NaN-guarded: a cleared bottle-count input must
+  // not poison the totals.
   const pegsPerBottle = bottleSize && pegSize ? (parseFloat(bottleSize) / parseFloat(pegSize)) : 0
-  const totalPegs = pegsPerBottle && bottleCount ? pegsPerBottle * parseFloat(bottleCount) : 0
+  const bottleCountNum = Number.isFinite(parseFloat(bottleCount)) ? parseFloat(bottleCount) : 0
+  const totalPegs = pegsPerBottle * bottleCountNum
   const mlRemaining = totalPegs && pegSize ? totalPegs * parseFloat(pegSize) : 0
 
   return (
@@ -374,7 +374,7 @@ export function TopBar({ title, subtitle, actions }) {
                 <label className="text-[11px] font-semibold text-gray-700 block mb-1">Number of Bottles</label>
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={() => setBottleCount(prev => String(Math.max(1, parseInt(prev) - 1)))}
+                    onClick={() => setBottleCount(prev => String(Math.max(1, (parseInt(prev) || 0) - 1)))}
                     className="w-8 h-8 rounded-lg border border-gray-200 bg-gray-50 text-lg font-bold text-gray-700 flex items-center justify-center hover:bg-gray-100 transition-colors"
                   >−</button>
                   <input
@@ -383,7 +383,7 @@ export function TopBar({ title, subtitle, actions }) {
                     className="flex-1 py-1.5 border border-gray-200 rounded-lg text-base font-bold font-mono text-center outline-none focus:border-amber-400"
                   />
                   <button
-                    onClick={() => setBottleCount(prev => String(parseInt(prev) + 1))}
+                    onClick={() => setBottleCount(prev => String((parseInt(prev) || 0) + 1))}
                     className="w-8 h-8 rounded-lg border border-gray-200 bg-gray-50 text-lg font-bold text-gray-700 flex items-center justify-center hover:bg-gray-100 transition-colors"
                   >+</button>
                 </div>

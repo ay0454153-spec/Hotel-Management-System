@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { Search, RefreshCw, Edit2, Trash2, Plus, Wine, UtensilsCrossed, ChevronDown, ChevronRight, Link2, Check, Package, AlertTriangle, X, Upload, Copy } from 'lucide-react'
+import { Search, RefreshCw, Edit2, Trash2, Plus, ChevronDown, ChevronRight, Check, Package, AlertTriangle, X, Upload, Copy } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button, IconButton } from '../components/shared/Button'
 import { Modal, ConfirmDialog } from '../components/Modal'
@@ -9,6 +9,8 @@ import { useToast } from '../components/Toast'
 import { useT } from '../hooks/useT'
 import { ExportMenu } from '../components/reports/ExportMenu'
 import { reportDoc } from '../utils/reportDoc'
+import { ROW_BAND } from '../utils/rowNav'
+import { buildMaterialOptions, materialCategories } from '../utils/recipePicker'
 import { format } from 'date-fns'
 
 const fmt = (n) => (n === null || n === undefined || !Number.isFinite(Number(n)) ? '—' : `₹${Number(n).toFixed(2)}`)
@@ -66,6 +68,8 @@ const isReview = (item) => item.kind !== 'none' && reviewReasons(item).length > 
 function StatusChip({ item }) {
   if (item.kind === 'exempt')
     return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-500 border border-slate-200"><Package className="w-3 h-3" />No tracking</span>
+  if (item.kind === 'linked')
+    return <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200">Stock item</span>
   if (item.kind === 'none')
     return <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-gray-100 text-gray-500">No recipe</span>
   if (isReview(item)) {
@@ -254,7 +258,6 @@ export function Recipes() {
   const [inventory, setInventory] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
-  const [side, setSide] = useState('all')       // all | kitchen | bar
   const [status, setStatus] = useState('all')   // all | ready | review | none | exempt
   const [cat, setCat] = useState('')            // '' = all categories
   const [availOnly, setAvailOnly] = useState(true) // dead items hidden by default
@@ -281,10 +284,6 @@ export function Recipes() {
   const [customUnit, setCustomUnit] = useState({}) // {rowIndex: true} → free-text unit
   const [exempt, setExempt] = useState(false)
   const [saving, setSaving] = useState(false)
-  // Bar bottle-link editor
-  const [barEdit, setBarEdit] = useState(null)
-  const [barForm, setBarForm] = useState({ inventory_item_id: '', peg_size_ml: '' })
-  const [barSaving, setBarSaving] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [deleting, setDeleting] = useState(false)
   // Create-menu-item quick modal (Recipes was view-only before)
@@ -296,7 +295,9 @@ export function Recipes() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const [res, inv] = await Promise.all([window.api.recipes.listAll(), window.api.inventory.getAll()])
+      // Kitchen scope only — bar items are bottle links managed in Bar Stock;
+      // listing them here only produced 'cost missing' review noise.
+      const [res, inv] = await Promise.all([window.api.recipes.listAll('kitchen'), window.api.inventory.getAll()])
       if (res?.success) setItems(res.items || [])
       else toast.error(res?.error || 'Failed to load recipes')
       setInventory(Array.isArray(inv) ? inv : (inv?.items || []))
@@ -305,55 +306,43 @@ export function Recipes() {
 
   useEffect(() => { load() }, [load])
 
-  const kitchenInv = useMemo(() => inventory.filter(i => !i.is_liquor), [inventory])
-  const barInv = useMemo(() => inventory.filter(i => i.is_liquor), [inventory])
   const invById = useMemo(() => new Map(inventory.map(i => [Number(i.id), i])), [inventory])
 
-  // Grouped, sorted picker options — kitchen items show stock context, bar
-  // items show bottle size + store stock so pouring math is visible inline.
-  const kitchenOpts = useMemo(() =>
-    [...kitchenInv]
-      .sort((a, b) => (a.category || '').localeCompare(b.category || '') || a.name.localeCompare(b.name))
-      .map(inv => ({
-        id: inv.id,
-        label: (inv.display_name || '').trim() || inv.name,
-        group: inv.category || 'Other',
-        sub: inv.consumption_unit || inv.unit || '',
-        right: `have ${fmtQty(inv.store_stock)} ${inv.consumption_unit || inv.unit || ''}`.trim(),
-        inv,
-      })), [kitchenInv])
+  // Recipe usage counts → items already consumed by other recipes rank first
+  // in the picker ('Used in recipes'), the fastest path for repeat materials.
+  const usedCounts = useMemo(() => {
+    const m = new Map()
+    for (const it of items)
+      for (const g of it.ingredients || [])
+        if (g.inventory_item_id) m.set(Number(g.inventory_item_id), (m.get(Number(g.inventory_item_id)) || 0) + 1)
+    return m
+  }, [items])
 
-  const barOpts = useMemo(() =>
-    [...barInv]
-      .sort((a, b) => (a.category || '').localeCompare(b.category || '') || a.name.localeCompare(b.name))
-      .map(inv => ({
-        id: inv.id,
-        label: (inv.display_name || '').trim() || inv.name,
-        group: inv.category || 'Other',
-        sub: inv.bottle_size_ml ? `${inv.bottle_size_ml} ml` : '',
-        right: `${fmtQty(inv.store_stock)} btl`,
-        inv,
-      })), [barInv])
+  // Picker options: used-in-recipes → real materials by category → sellable
+  // packaged goods last (searchable, never burying materials). Dish shadows
+  // and liquor are excluded entirely — see src/utils/recipePicker.js.
+  const kitchenOpts = useMemo(
+    () => buildMaterialOptions(inventory, { used: usedCounts }),
+    [inventory, usedCounts])
+
+  // Material category trends — feeds the inline-create datalist + default.
+  const matCats = useMemo(() => materialCategories(inventory), [inventory])
 
   const stats = useMemo(() => ({
     total: items.length,
-    kitchen: items.filter(i => i.item_type !== 'bar').length,
-    bar: items.filter(i => i.item_type === 'bar').length,
     ready: items.filter(i => i.kind !== 'none' && i.kind !== 'exempt' && !isReview(i)).length,
     uncovered: items.filter(i => i.kind === 'none').length,
     exempt: items.filter(i => i.kind === 'exempt').length,
     review: items.filter(i => isReview(i)).length,
   }), [items])
 
-  // Category list follows the active side so Kitchen never offers liquor cats.
   const catOpts = useMemo(() => {
     const set = new Set()
     for (const m of items) {
-      if (side !== 'all' && m.item_type !== side) continue
       if (m.category) set.add(m.category)
     }
     return [...set].sort()
-  }, [items, side])
+  }, [items])
 
   // (price − cost)/price — the number a manager actually watches. null when
   // cost is unknown so 'margin' sort can sink those rows to the bottom.
@@ -362,7 +351,6 @@ export function Recipes() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     const list = items.filter(m => {
-      if (side !== 'all' && m.item_type !== side) return false
       if (availOnly && m.is_available === 0) return false
       if (cat && m.category !== cat) return false
       if (status === 'none' && m.kind !== 'none') return false
@@ -380,14 +368,14 @@ export function Recipes() {
       return a.name.localeCompare(b.name)
     })
     return list
-  }, [items, side, status, cat, availOnly, sort, search])
+  }, [items, status, cat, availOnly, sort, search])
 
-  const hasFilters = search.trim() !== '' || side !== 'all' || status !== 'all' || cat !== '' || !availOnly
-  const clearFilters = () => { setSearch(''); setSide('all'); setStatus('all'); setCat(''); setAvailOnly(true); setSort('name') }
+  const hasFilters = search.trim() !== '' || status !== 'all' || cat !== '' || !availOnly
+  const clearFilters = () => { setSearch(''); setStatus('all'); setCat(''); setAvailOnly(true); setSort('name') }
 
   // Arrow-key nav — ↑/↓ highlight a row, Enter opens the recipe editor.
   const [highlightedIdx, setHighlightedIdx] = useState(-1)
-  useEffect(() => { setHighlightedIdx(-1); setCap(200) }, [search, side, status, cat, availOnly, sort])
+  useEffect(() => { setHighlightedIdx(-1); setCap(200) }, [search, status, cat, availOnly, sort])
 
   // After save → load() reorders/reshapes the list; bring the highlight back to
   // the item that was just saved instead of dumping the operator at the top.
@@ -398,7 +386,7 @@ export function Recipes() {
     pendingHi.current = null
   }, [filtered])
 
-  const modalOpen = editItem || barEdit || deleteTarget || newOpen || bulkOpen || matModal || impData
+  const modalOpen = editItem || deleteTarget || newOpen || bulkOpen || matModal || impData
   const navKey = (e) => {
     if (modalOpen) return
     if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filtered.length - 1)) }
@@ -429,11 +417,13 @@ export function Recipes() {
   }, [filtered, highlightedIdx, modalOpen, search, hasFilters])
   useEffect(() => {
     if (highlightedIdx < 0) return
+    // Arrowing past the render cap would highlight a row that isn't in the
+    // DOM — grow the cap so the band always lands on a rendered row.
+    if (highlightedIdx >= cap) setCap(c => Math.max(c, highlightedIdx + 1))
     document.querySelector(`[data-row-idx="${highlightedIdx}"]`)?.scrollIntoView({ block: 'nearest' })
-  }, [highlightedIdx])
+  }, [highlightedIdx, cap])
 
-  // Row → correct editor for its side. Single source so click AND Enter agree.
-  const openRow = (m) => { if (m.item_type === 'bar') openBarEdit(m); else openEdit(m) }
+  const openRow = (m) => openEdit(m)
 
   // Item right after `id` in the CURRENT filtered list — Save & Next target.
   const nextAfter = (id) => {
@@ -477,7 +467,10 @@ export function Recipes() {
     setEditItem(item)
     setRowErrs({})
     setCustomUnit({})
-    setExempt(!!item.recipe_exempt && item.kind !== 'recipe')
+    // Toggle reflects the classification, not the raw flag — a dish whose
+    // only link is its own shadow row (kind 'none' despite exempt=1) opens
+    // with tracking ON so the operator sees the ingredient editor directly.
+    setExempt(item.kind === 'exempt')
     setIngredients(item.ingredients.map(g => ({
       inventory_item_id: g.inventory_item_id || '', quantity: g.qty, unit: g.unit || '',
       source_name: g.inventory_item_id ? '' : g.name,
@@ -518,12 +511,12 @@ export function Recipes() {
 
   // After any successful save: Save&Next opens the next filtered row in the
   // editor; plain Save just closes and re-highlights the saved row.
-  const finishSave = (savedId, saveNext, kind) => {
+  const finishSave = (savedId, saveNext) => {
     const nxt = saveNext ? nextAfter(savedId) : null
     if (nxt) {
-      if (kind === 'bar') openBarEdit(nxt); else openEdit(nxt)
+      openEdit(nxt)
     } else {
-      if (kind === 'bar') setBarEdit(null); else setEditItem(null)
+      setEditItem(null)
       if (saveNext) toast.success('End of the filtered list — all done')
       else pendingHi.current = savedId
     }
@@ -534,20 +527,22 @@ export function Recipes() {
     if (!editItem) return
     const savedId = editItem.id
 
-    // Exempt path — "no stock tracking" toggle.
-    if (exempt) {
+    // Exempt path — "no stock tracking" toggle. Filled ingredient rows
+    // always win: if the operator toggled exempt ON after entering lines,
+    // the recipe still saves and upsertRecipe clears the flag server-side.
+    const filled = ingredients.filter(i => i.inventory_item_id || i.source_name)
+    if (exempt && filled.length === 0) {
       setSaving(true)
       try {
         const r = await window.api.recipes.setExempt(savedId, true)
         if (!r?.success) { toast.error(r?.error || 'Save failed'); return }
         toast.success(`${editItem.name} — stock tracking off`)
-        finishSave(savedId, saveNext, 'kitchen')
+        finishSave(savedId, saveNext)
       } catch (e) { toast.error(e.message) } finally { setSaving(false) }
       return
     }
 
     // Unchecking exempt with no ingredients = re-enable tracking only.
-    const filled = ingredients.filter(i => i.inventory_item_id || i.source_name)
     if (filled.length === 0) {
       setSaving(true)
       try {
@@ -560,7 +555,7 @@ export function Recipes() {
           if (!d?.success) { toast.error(d?.error || 'Could not delete recipe'); return }
         }
         toast.success(editItem.recipe_id ? 'Recipe cleared — item now untracked' : 'Tracking enabled')
-        finishSave(savedId, saveNext, 'kitchen')
+        finishSave(savedId, saveNext)
       } catch (e) { toast.error(e.message) } finally { setSaving(false) }
       return
     }
@@ -594,55 +589,15 @@ export function Recipes() {
       })
       if (!r?.success) { toast.error(r?.error || 'Save failed'); return }
       toast.success('Recipe saved')
-      finishSave(savedId, saveNext, 'kitchen')
+      finishSave(savedId, saveNext)
     } catch (e) { toast.error(e.message) } finally { setSaving(false) }
-  }
-
-  // ---- Bar bottle-link editor ----
-  const openBarEdit = (item) => {
-    setBarEdit(item)
-    setExempt(!!item.recipe_exempt)
-    setBarForm({
-      inventory_item_id: item.inventory_item_id || '',
-      peg_size_ml: item.peg_size_ml != null ? String(item.peg_size_ml) : '',
-    })
-  }
-
-  const saveBarLink = async (saveNext = false) => {
-    if (!barEdit) return
-    const savedId = barEdit.id
-    // Guard: a peg pour can never exceed the bottle it's drawn from.
-    const bottle = barForm.inventory_item_id ? invById.get(Number(barForm.inventory_item_id)) : null
-    const peg = Number(barForm.peg_size_ml) || 0
-    if (bottle?.bottle_size_ml && peg > Number(bottle.bottle_size_ml)) {
-      toast.error(`Peg ${peg}ml is larger than the ${bottle.bottle_size_ml}ml bottle`)
-      return
-    }
-    setBarSaving(true)
-    try {
-      // Was flagged exempt → saving a real link turns tracking back on. If
-      // this fails the item would stay exempt and pours never deduct stock —
-      // abort rather than save an inconsistent state.
-      if (barEdit.recipe_exempt) {
-        const e = await window.api.recipes.setExempt(savedId, false)
-        if (!e?.success) { toast.error(e?.error || 'Could not re-enable tracking'); return }
-      }
-      const r = await window.api.menu.updateItem(savedId, {
-        category_id: barEdit.category_id, name: barEdit.name, description: barEdit.description || '',
-        price: barEdit.price, is_available: barEdit.is_available,
-        inventory_item_id: barForm.inventory_item_id || null,
-        peg_size_ml: barForm.peg_size_ml ? Number(barForm.peg_size_ml) : null,
-        barcode: barEdit.barcode || null, short_code: barEdit.short_code || null,
-      })
-      if (!r?.success) { toast.error(r?.error || 'Save failed'); return }
-      toast.success('Bottle link saved')
-      finishSave(savedId, saveNext, 'bar')
-    } catch (e) { toast.error(e.message) } finally { setBarSaving(false) }
   }
 
   // Bulk "no tracking" — for whole categories of packaged/ready-serve items
   // that will never have a recipe (cigarettes, bottled water, snacks…).
-  const bulkTargets = filtered.filter(m => m.kind === 'none')
+  // Shadow-linked dishes (kind 'none' + shadow_link) are recipe gaps, not
+  // no-tracking items — they're excluded so the bulk action can't hide them.
+  const bulkTargets = filtered.filter(m => m.kind === 'none' && !m.shadow_link)
   const runBulkExempt = async () => {
     setBulkBusy(true)
     try {
@@ -658,10 +613,13 @@ export function Recipes() {
   }
 
   // ---- Inline "add new raw material" (fired from a SearchSelect's + Add row) ----
-  const openMatModal = (rowIdx, name, liquor) => {
-    setMatModal({ rowIdx, liquor })
+  const openMatModal = (rowIdx, name) => {
+    setMatModal({ rowIdx })
+    // Auto-category: pre-fill the most common real-material category so the
+    // modal is one field (name) in the common case; datalist still allows
+    // free override.
     setMatForm({
-      name, category: '', unit: liquor ? 'BOTTLE' : 'GM',
+      name, category: matCats[0] || '', unit: 'GM',
       store_stock: '', cost_per_unit: '',
     })
   }
@@ -675,25 +633,21 @@ export function Recipes() {
       // deducts immediately without needing pack fields.
       const r = await window.api.inventory.add({
         name,
-        category: matForm.category || (matModal.liquor ? 'Liquor' : 'Raw Material'),
+        category: matForm.category || 'Raw Material',
         unit: matForm.unit, consumption_unit: matForm.unit,
         purchase_unit: matForm.unit, conversion_qty: 1,
         store_stock: Number(matForm.store_stock) || 0,
         cost_per_unit: Number(matForm.cost_per_unit) || 0,
-        is_liquor: matModal.liquor ? 1 : 0,
+        is_liquor: 0,
       })
       if (!r?.success) { toast.error(r?.error || 'Create failed'); return }
       await load()                                   // refresh inventory + items
-      if (matModal.rowIdx === 'bar') {
-        setBarForm(f => ({ ...f, inventory_item_id: r.id }))
-      } else {
-        setIngredients(list => {
-          const l = [...list]
-          l[matModal.rowIdx] = { ...l[matModal.rowIdx], inventory_item_id: r.id, unit: matForm.unit, source_name: '' }
-          return l
-        })
-        setTimeout(() => document.querySelector(`[data-qty="${matModal.rowIdx}"]`)?.focus(), 60)
-      }
+      setIngredients(list => {
+        const l = [...list]
+        l[matModal.rowIdx] = { ...l[matModal.rowIdx], inventory_item_id: r.id, unit: matForm.unit, source_name: '' }
+        return l
+      })
+      setTimeout(() => document.querySelector(`[data-qty="${matModal.rowIdx}"]`)?.focus(), 60)
       toast.success(`"${name}" added to stock`)
       setMatModal(null)
     } catch (e) { toast.error(e.message) } finally { setMatBusy(false) }
@@ -754,25 +708,21 @@ export function Recipes() {
     } catch (e) { toast.error(e.message) } finally { setDeleting(false) }
   }
 
-  const sideLabel = (m) => m.item_type === 'bar'
-    ? <span className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-700 bg-violet-50 border border-violet-200 px-2 py-0.5 rounded-full"><Wine className="w-3 h-3" />Bar</span>
-    : <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full"><UtensilsCrossed className="w-3 h-3" />Kitchen</span>
-
   const recipeDoc = reportDoc({
     title: 'Item Recipes',
-    subtitle: 'Recipe & bottle mapping for every menu item',
-    meta: [['Filter', `${side} · ${status}`], ['Rows', String(filtered.length)]],
+    subtitle: 'Ingredients consumed per kitchen menu item',
+    meta: [['Filter', status], ['Rows', String(filtered.length)]],
     head: [
-      { label: 'Item' }, { label: 'Category' }, { label: 'Side' }, { label: 'Price' },
+      { label: 'Item' }, { label: 'Category' }, { label: 'Price' },
       { label: 'Ingredients' }, { label: 'Cost' }, { label: 'Margin %' }, { label: 'Can Make' }, { label: 'Status' },
     ],
     rows: filtered.map(m => [
-      m.name, m.category, m.item_type, m.price ?? '',
+      m.name, m.category, m.price ?? '',
       m.ingredients.map(g => `${g.name} ${fmtQty(g.qty)} ${g.unit}`).join('; ') || '—',
       m.cost != null ? m.cost.toFixed(2) : '',
       marginOf(m) != null ? `${Math.round(marginOf(m))}%` : '',
       m.preparable ?? '',
-      m.kind === 'exempt' ? 'No tracking' : m.kind === 'none' ? 'No recipe' : isReview(m) ? 'Needs review' : 'Ready',
+      m.kind === 'exempt' ? 'No tracking' : m.kind === 'linked' ? 'Stock item' : m.kind === 'none' ? 'No recipe' : isReview(m) ? 'Needs review' : 'Ready',
     ]),
   })
 
@@ -780,11 +730,11 @@ export function Recipes() {
     <div className="flex flex-col h-full overflow-hidden">
       <TopBar
         title="Item Recipes"
-        subtitle="Recipe & bottle mapping for every menu item"
+        subtitle="Ingredients consumed per kitchen menu item — bar pours are managed in Bar Stock"
         actions={
           <div className="flex items-center gap-2">
-            <ExportMenu doc={recipeDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
-            <Button variant="secondary" size="sm" icon={Upload} onClick={openImport} disabled={impBusy}>{impBusy ? 'Reading…' : 'Import'}</Button>
+            <ExportMenu doc={recipeDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} label="Tools"
+              extra={[{ key: 'import', icon: Upload, label: impBusy ? 'Reading…' : 'Import recipes (xlsx)…', onClick: openImport, disabled: impBusy }]} />
             <Button variant="secondary" size="sm" icon={RefreshCw} onClick={load}>Refresh</Button>
             <Button size="sm" icon={Plus} onClick={openNew}>New Item</Button>
           </div>
@@ -821,12 +771,6 @@ export function Recipes() {
             className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:border-amber-500 outline-none"
           />
         </div>
-        <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1">
-          {[['all', `All ${stats.total}`], ['kitchen', `Kitchen ${stats.kitchen}`], ['bar', `Bar ${stats.bar}`]].map(([k, l]) => (
-            <button key={k} onClick={() => { setSide(k); setCat('') }}
-              className={`px-3 py-1.5 text-xs font-bold rounded-md transition-all ${side === k ? 'bg-white shadow text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>{l}</button>
-          ))}
-        </div>
         <select value={cat} onChange={e => setCat(e.target.value)}
           className="text-xs border border-gray-200 rounded-lg px-2 py-2 bg-white focus:border-amber-500 outline-none max-w-[180px] font-semibold text-gray-700">
           <option value="">All categories</option>
@@ -859,7 +803,7 @@ export function Recipes() {
       </div>
 
       {/* Table */}
-      <div className="flex-1 overflow-auto px-6 py-4">
+      <div className="flex-1 overflow-auto px-6 py-4" style={{ scrollPaddingTop: 52, scrollPaddingBottom: 72 }}>
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
           <table className="w-full text-sm">
             <thead className="bg-gray-50 border-b border-gray-200 sticky top-0 z-10">
@@ -892,22 +836,21 @@ export function Recipes() {
                 const open = !!expanded[m.id]
                 const shown = open ? m.ingredients : m.ingredients.slice(0, 3)
                 return (
-                  <tr key={m.id} data-row-idx={nIdx} onClick={() => openRow(m)} title="Click to edit"
-                    className={`cursor-pointer transition-colors ${nIdx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/60' : 'hover:bg-gray-50'} ${m.is_available === 0 ? 'opacity-50' : ''}`}>
+                  <tr key={m.id} data-row-idx={nIdx} onClick={() => { if (!window.getSelection()?.toString()) openRow(m) }} title="Click to edit"
+                    className={`cursor-pointer transition-colors ${nIdx === highlightedIdx ? ROW_BAND : 'hover:bg-gray-50'} ${m.is_available === 0 ? 'opacity-50' : ''}`}>
                     <td className="px-4 py-2.5">
                       <div className="font-semibold text-gray-900">{m.name}</div>
                       {m.short_code && <div className="text-[11px] text-gray-400 font-mono">{m.short_code}</div>}
                     </td>
                     <td className="px-4 py-2.5">
                       <div className="text-xs text-gray-600">{m.category}</div>
-                      <div className="mt-0.5">{sideLabel(m)}</div>
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono text-gray-700">{fmt(m.price)}</td>
                     <td className="px-4 py-2.5">
                       {m.kind === 'exempt' ? (
                         <span className="inline-flex items-center gap-1 text-xs text-slate-400 italic"><Package className="w-3 h-3" />stock not tracked for this item</span>
                       ) : m.ingredient_count === 0 ? (
-                        <span className="text-xs text-gray-400 italic">no ingredients</span>
+                        <span className="text-xs text-gray-400 italic">no ingredients yet — open ✎ to add a recipe</span>
                       ) : (
                         <div>
                           {shown.map((g, i) => (
@@ -952,11 +895,7 @@ export function Recipes() {
                     <td className="px-4 py-2.5"><StatusChip item={m} /></td>
                     <td className="px-4 py-2.5">
                       <div className="flex items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
-                        {m.item_type === 'bar' ? (
-                          <IconButton icon={Link2} tone="indigo" onClick={() => openBarEdit(m)} title="Edit bottle link" />
-                        ) : (
-                          <IconButton icon={m.kind === 'none' ? Plus : Edit2} tone="emerald" onClick={() => openEdit(m)} title={m.kind === 'none' ? 'Create recipe' : 'Edit recipe'} />
-                        )}
+                        <IconButton icon={m.kind === 'none' ? Plus : Edit2} tone="emerald" onClick={() => openEdit(m)} title={m.kind === 'none' ? 'Create recipe' : 'Edit recipe'} />
                         {m.recipe_id && (
                           <IconButton icon={Trash2} tone="red" onClick={() => setDeleteTarget(m)} title="Delete recipe" />
                         )}
@@ -1003,7 +942,7 @@ export function Recipes() {
             </div>
             <Button variant="secondary" onClick={() => setEditItem(null)}>{t('common.cancel')}</Button>
             <Button variant="secondary" onClick={() => saveRecipe(true)} disabled={saving}>Save & Next →</Button>
-            <Button onClick={() => saveRecipe(false)} disabled={saving}>{saving ? 'Saving…' : exempt ? 'Turn Off Tracking' : 'Save Recipe'}</Button>
+            <Button onClick={() => saveRecipe(false)} disabled={saving}>{saving ? 'Saving…' : (exempt && ingredients.every(i => !i.inventory_item_id && !i.source_name)) ? 'Turn Off Tracking' : 'Save Recipe'}</Button>
           </>
         }
       >
@@ -1093,7 +1032,7 @@ export function Recipes() {
                             value=""
                             onChange={v => setIngredients(list => { const l = [...list]; const inv = invById.get(Number(v)); l[i] = { inventory_item_id: Number(v), quantity: ing.quantity, unit: (inv?.consumption_unit || inv?.unit || ''), source_name: '' }; return l })}
                             placeholder="match…"
-                            onCreate={name => openMatModal(i, name, false)}
+                            onCreate={name => openMatModal(i, name)}
                             createLabel="Add as new raw material"
                           />
                         </div>
@@ -1105,7 +1044,7 @@ export function Recipes() {
                           placeholder="— search raw material —"
                           autoFocus={i === ingredients.length - 1 && !ing.inventory_item_id}
                           onPicked={() => document.querySelector(`[data-qty="${i}"]`)?.focus()}
-                          onCreate={name => openMatModal(i, name, false)}
+                          onCreate={name => openMatModal(i, name)}
                           createLabel="Add as new raw material"
                         />
                       )}
@@ -1197,75 +1136,6 @@ export function Recipes() {
         </div>
       </Modal>
 
-      {/* Bar bottle-link editor modal */}
-      <Modal
-        isOpen={!!barEdit}
-        onClose={() => setBarEdit(null)}
-        title={barEdit ? `Bottle Link — ${barEdit.name}${(() => { const i = filtered.findIndex(m => m.id === barEdit.id); return i >= 0 && filtered.length > 1 ? `  ·  ${i + 1} of ${filtered.length}` : '' })()}` : 'Bottle Link'}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setBarEdit(null)}>{t('common.cancel')}</Button>
-            <Button variant="secondary" onClick={() => saveBarLink(true)} disabled={barSaving}>Save & Next →</Button>
-            <Button onClick={() => saveBarLink(false)} disabled={barSaving}>{barSaving ? 'Saving…' : exempt ? 'Turn Off Tracking' : 'Save'}</Button>
-          </>
-        }
-      >
-        <div className="space-y-3 py-2">
-          {/* Same "no stock tracking" toggle as kitchen — pour-from-nothing items. */}
-          <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={exempt}
-              onChange={e => setExempt(e.target.checked)}
-              className="mt-0.5 w-4 h-4 accent-slate-600"
-            />
-            <span>
-              <span className="block text-sm font-semibold text-slate-700">No stock tracking</span>
-              <span className="block text-[11px] text-slate-500">Sells without deducting bottle stock — for items you don't want the register to count.</span>
-            </span>
-          </label>
-
-          {!exempt && (
-            <>
-              <p className="text-xs text-gray-500">Bar items deduct stock directly from the linked bottle — the peg size is the "recipe". Change the bottle or pour size here.</p>
-              <div>
-                <label className="block text-xs font-bold text-gray-600 mb-1">Bottle / Inventory item</label>
-                <SearchSelect
-                  options={barOpts}
-                  value={barForm.inventory_item_id}
-                  onChange={v => setBarForm(f => ({ ...f, inventory_item_id: v ? Number(v) : '' }))}
-                  onCreate={name => openMatModal('bar', name, true)}
-                  createLabel="Add as new bar item"
-                  placeholder="— search bottle —"
-                />
-              </div>
-              {/* Selected bottle context + peg sanity warning */}
-              {barForm.inventory_item_id && (() => {
-                const b = invById.get(Number(barForm.inventory_item_id))
-                if (!b) return null
-                const peg = Number(barForm.peg_size_ml) || 0
-                const bsz = Number(b.bottle_size_ml) || 0
-                const stockMl = Math.round((Number(b.store_stock) || 0) * bsz)
-                return (
-                  <div className="text-[11px] text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-                    <span>store stock: <b className="text-gray-700">{fmtQty(b.store_stock)} btl</b>{bsz ? ` (${stockMl} ml)` : ''}</span>
-                    {bsz > 0 && <span>bottle size: <b className="text-gray-700">{bsz} ml</b></span>}
-                    {peg > 0 && bsz > 0 && peg <= bsz && <span className="text-emerald-700 font-bold">≈ {Math.floor(stockMl / peg)} pours in stock</span>}
-                    {peg > 0 && bsz > 0 && peg > bsz && <span className="text-red-600 font-bold"><AlertTriangle className="w-3 h-3 inline -mt-0.5 mr-0.5" />peg {peg}ml exceeds the {bsz}ml bottle — can't save</span>}
-                  </div>
-                )
-              })()}
-              <Input
-                label="Peg / pour size (ml)"
-                type="number" min="0" placeholder="e.g. 30, 60, 90"
-                value={barForm.peg_size_ml}
-                onChange={e => setBarForm(f => ({ ...f, peg_size_ml: e.target.value }))}
-              />
-            </>
-          )}
-        </div>
-      </Modal>
-
       {/* Quick-create menu item → straight into the recipe editor */}
       <Modal
         isOpen={newOpen}
@@ -1302,11 +1172,11 @@ export function Recipes() {
         </div>
       </Modal>
 
-      {/* Inline new raw material / bar item — the picker dead-end is gone */}
+      {/* Inline new raw material — the picker dead-end is gone */}
       <Modal
         isOpen={!!matModal}
         onClose={() => setMatModal(null)}
-        title={matModal?.liquor ? 'New Bar Item' : 'New Raw Material'}
+        title="New Raw Material"
         footer={
           <>
             <Button variant="secondary" onClick={() => setMatModal(null)}>{t('common.cancel')}</Button>
@@ -1316,7 +1186,7 @@ export function Recipes() {
       >
         <div className="space-y-3 py-2">
           <p className="text-xs text-gray-500">
-            Creates a {matModal?.liquor ? 'bar item (liquor)' : 'kitchen raw material'} and selects it in the row that opened this. Pack/conversion details can be tuned later in {matModal?.liquor ? 'Bar Stock' : 'Kitchen Stock'}.
+            Creates a kitchen raw material and selects it in the row that opened this. Pack/conversion details can be tuned later in Kitchen Stock.
           </p>
           <Input
             label="Name" autoFocus
@@ -1332,7 +1202,7 @@ export function Recipes() {
               className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-amber-500"
             />
             <datalist id="mat-cats">
-              {[...new Set((matModal?.liquor ? barInv : kitchenInv).map(v => v.category).filter(Boolean))].sort().map(c => <option key={c} value={c} />)}
+              {matCats.map(c => <option key={c} value={c} />)}
             </datalist>
           </div>
           <div className="grid grid-cols-3 gap-3">
@@ -1343,7 +1213,7 @@ export function Recipes() {
                 onChange={e => setMatForm(f => ({ ...f, unit: e.target.value }))}
                 className="w-full px-2 py-2 text-sm border border-gray-200 rounded-lg bg-white"
               >
-                {(matModal?.liquor ? ['BOTTLE', 'ML', 'PIECE'] : SAFE_UNITS).map(u => <option key={u} value={u}>{u}</option>)}
+                {SAFE_UNITS.map(u => <option key={u} value={u}>{u}</option>)}
               </select>
             </div>
             <Input

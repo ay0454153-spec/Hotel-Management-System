@@ -418,6 +418,9 @@ function buildDayReport(db, date) {
 
   const ds = excise.buildExciseDataset(db);
   const before = excise.dayBefore(date);
+  // House default sell order — same key the Bar Stock 'Sell first' toggle
+  // writes; per-brand markers still override per movement timeline.
+  const poolDef = (one(db, "SELECT value FROM settings WHERE key='pool_default_priority'") || {}).value === 'tp' ? 'tp' : 'ntp';
   const money = moneyByItem(db, date, itemIds);
   const excludedSet = new Set(ds.excluded.map((m) => m.id));
   let excludedToday = 0;
@@ -472,7 +475,7 @@ function buildDayReport(db, date) {
     // the exact NTP portion the replay attributed to each 'out' movement.
     let ntpPoolRaw = 0;
     let ntpOpenRaw = 0;
-    let sellPri = 'ntp';
+    let sellPri = poolDef;
     for (const mv of movs) {
       if (mv.move_date > date) break;
       if (mv.poolAfter != null) {
@@ -484,9 +487,11 @@ function buildDayReport(db, date) {
       else if (rsn === 'pool_ntp_first') sellPri = 'ntp';
     }
     const ntpPool = Math.min(ntpPoolRaw, Math.max(0, closingRaw));
-    const tpPool = Math.max(0, closingRaw - ntpPool);
+    // Negative pools are a real data flag (kept visible) — tp clamps against
+    // them so it can never exceed physical stock. Same rule as getStockPools.
+    const tpPool = Math.max(0, closingRaw - Math.max(0, ntpPool));
     const ntpOpen = Math.min(ntpOpenRaw, Math.max(0, openingRaw));
-    const tpOpen = Math.max(0, openingRaw - ntpOpen);
+    const tpOpen = Math.max(0, openingRaw - Math.max(0, ntpOpen));
     // Day outs by pool — NTP portion is m.exempt_out; the remainder is TP.
     let ntpSoldRaw = 0;
     let ntpOutRaw = 0;
@@ -656,6 +661,43 @@ function buildDayReport(db, date) {
     variance: round3(rows.reduce((s, r) => s + (r.verification ? r.verification.variance : 0), 0)),
   };
 
+  // Bills the register attributes to this date — the union of bill ids seen
+  // by moneyByItem, valued at the same billed amount the Sales Amount card shows.
+  const dayBillIds = new Set();
+  for (const m of money.values()) for (const b of m.billIds) dayBillIds.add(b);
+  const register_bills = { count: dayBillIds.size, amount: totals.amount };
+
+  // Latest earlier register day that was never closed — a report row that
+  // isn't 'closed', or a movement day with no closed report at all. Bounded
+  // 45 days back so pre-adoption history can't surface as debt forever.
+  let prev_unclosed = null;
+  if (hasTable(db, 'daily_register_reports') && itemIds.length) {
+    const r = one(db, `
+      SELECT MAX(d) AS d FROM (
+        SELECT business_date AS d FROM daily_register_reports
+          WHERE business_date < ? AND status != 'closed'
+        UNION
+        SELECT DISTINCT date(sm.created_at) AS d FROM stock_movements sm
+          WHERE date(sm.created_at) < ? AND date(sm.created_at) >= date('now','localtime','-45 days')
+            AND sm.inventory_item_id IN (${itemIds.map(() => '?').join(',')})
+            AND date(sm.created_at) NOT IN (
+              SELECT business_date FROM daily_register_reports WHERE status = 'closed')
+      )`, [date, date, ...itemIds]);
+    if (r && r.d) prev_unclosed = { date: r.d };
+  }
+
+  // Catalogue products with no priced, available menu row — they can't be
+  // billed, so an unpriced count in the header is the hygiene nudge.
+  const unpriced_count = itemIds.length && hasTable(db, 'menu_items')
+    ? (one(db, `
+        SELECT COUNT(*) AS c FROM inventory_items i
+        WHERE i.id IN (${itemIds.map(() => '?').join(',')})
+          AND NOT EXISTS (
+            SELECT 1 FROM menu_items mi
+            WHERE mi.inventory_item_id = i.id AND COALESCE(mi.price, 0) > 0 AND mi.is_available = 1
+          )`, itemIds) || {}).c || 0
+    : 0;
+
   return {
     status: 'ok',
     date,
@@ -676,6 +718,9 @@ function buildDayReport(db, date) {
     },
     report_status: report ? report.status : 'draft',
     report_row: report || null,
+    prev_unclosed,
+    register_bills,
+    unpriced_count,
     // Owner-only visibility mode — exports must not print NTP figures.
     hide_non_tp: (one(db, "SELECT value FROM settings WHERE key='hide_non_tp'") || {}).value === 'true',
     dataset_hash: hash,
@@ -1281,6 +1326,31 @@ function getItemDayBills(db, date, itemId) {
       GROUP BY b.id
       ORDER BY b.id DESC`, [id, date]);
   }
+  // Per-bill TP/NTP source for THIS item's lines — same pool replay the
+  // registers use (exempt_out = NTP-sourced portion). Pool is computed on
+  // the lines of this brand only, not the whole bill.
+  let linePools = null;
+  let itemLines = null;
+  try {
+    linePools = excise.getSaleLinePools(db);
+    itemLines = all(db,
+      'SELECT id, bill_id FROM bill_items WHERE inventory_item_id = ?', [id]);
+  } catch (_) { linePools = null; itemLines = null; }
+  const poolOf = (billId) => {
+    if (!linePools || !itemLines) return null;
+    let qty = 0, ntp = 0;
+    for (const l of itemLines) {
+      if (l.bill_id !== billId) continue;
+      const p = linePools.get(l.id);
+      if (!p) continue;
+      qty += Number(p.qty) || 0;
+      ntp += Number(p.ntp) || 0;
+    }
+    if (qty <= 0) return null;
+    const tp = qty - ntp;
+    return ntp > EPS && tp > EPS ? 'mixed' : ntp > EPS ? 'ntp' : 'tp';
+  };
+
   return {
     success: true,
     bills: bills.map((b) => ({
@@ -1293,6 +1363,7 @@ function getItemDayBills(db, date, itemId) {
       units: round3(b.units),
       amount: round3(b.amount),
       sizes: b.sizes || '',
+      pool: poolOf(b.id),
     })),
   };
 }
@@ -1300,7 +1371,10 @@ function getItemDayBills(db, date, itemId) {
 // Retarget stock/bill timestamps onto the register business date so Sold and
 // Amount land on the day being counted (not "now" if the clerk is catching up).
 function stampMissedSaleToDate(db, billId, orderId, date) {
-  const ts = `${date} 21:30:00`;
+  // Register date + the clerk's actual time-of-day — a back-dated catch-up
+  // bill keeps the real entry time instead of a synthetic 21:30, so Order
+  // History ordering and time-based audits stay truthful.
+  const ts = `${date} ${new Date().toTimeString().slice(0, 8)}`;
   const biIds = all(db, 'SELECT id FROM bill_items WHERE bill_id = ?', [billId]).map((r) => r.id);
   if (biIds.length && hasTable(db, 'stock_movements')) {
     const ph = biIds.map(() => '?').join(',');
@@ -1355,11 +1429,16 @@ function createMissedSale(db, {
       return { success: false, error: 'Quantity must be between 1 and 999' };
     }
     const o = byMenu.get(mid);
+    // Operator rate override — the register bill modal lets the counter staff
+    // edit the price for THIS bill only (area/happy-hour rates). Off-list
+    // rates get flagged price_overridden downstream by rateFlags.
+    const p = Number(line.unit_price);
+    const unitPrice = Number.isFinite(p) && p > 0 && p <= 100000 ? p : o.price;
     billItems.push({
       menu_item_id: o.menu_item_id,
       name: o.name,
       quantity: qty,
-      unit_price: o.price,
+      unit_price: unitPrice,
       inventory_item_id: o.inventory_item_id,
       peg_size_ml: o.peg_size_ml,
       bottle_size_ml: o.bottle_size_ml,

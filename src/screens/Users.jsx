@@ -9,6 +9,7 @@ import { Badge } from '../components/shared/Badge'
 import { useToast } from '../components/Toast'
 import { useAuthStore } from '../store/authStore'
 import { useT } from '../hooks/useT'
+import { TILE_BAND } from '../utils/rowNav'
 
 const ROLES = ['owner','manager','cashier','kitchen','bar','waiter']
 const ROLE_COLORS = { owner:'purple', manager:'blue', cashier:'amber', kitchen:'orange', bar:'green', waiter:'gray' }
@@ -132,7 +133,7 @@ export function Users() {
           />
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="flex-1 overflow-y-auto p-6" style={{ scrollPaddingTop: 52, scrollPaddingBottom: 72 }}>
         {loading ? (
           <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin"/></div>
         ) : users.length === 0 ? (
@@ -140,7 +141,7 @@ export function Users() {
         ) : (
           <div className="grid grid-cols-1 gap-3 max-w-3xl">
             {filteredUsers.map((user, nIdx) => (
-              <div key={user.id} data-row-idx={nIdx} className={`bg-white border rounded-xl p-4 flex items-center gap-4 ${!user.is_active ? 'opacity-60' : ''} ${nIdx === highlightedIdx ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/60 border-amber-300' : 'border-gray-200'}`}>
+              <div key={user.id} data-row-idx={nIdx} className={`bg-white border rounded-xl p-4 flex items-center gap-4 ${!user.is_active ? 'opacity-60' : ''} ${nIdx === highlightedIdx ? TILE_BAND : 'border-gray-200'}`}>
                 <div className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold text-white flex-shrink-0 ${
                   user.role==='owner'?'bg-purple-500':user.role==='manager'?'bg-blue-500':user.role==='cashier'?'bg-amber-500':user.role==='kitchen'?'bg-orange-500':user.role==='waiter'?'bg-teal-500':'bg-emerald-500'
                 }`}>{user.name?.slice(0,2).toUpperCase()}</div>

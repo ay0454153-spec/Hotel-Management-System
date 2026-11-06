@@ -532,7 +532,7 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
                               <td className={`${cell} font-medium text-gray-900`}>{dn(it)}</td>
                               <td className={`${cell} w-24`}>
                                 <span className="inline-block px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 text-[11px] font-bold">
-                                  {Number(it.bottle_size_ml) ? `${it.bottle_size_ml}ml` : (it.unit || 'qty')}
+                                  {bar && Number(it.bottle_size_ml) ? `${it.bottle_size_ml}ml` : (it.unit || 'qty')}
                                 </span>
                                 {(Number(it.case_size) || Number(it.conversion_qty)) > 0 && (
                                   <span className="ml-1 inline-block px-1.5 py-0.5 rounded bg-violet-50 text-violet-600 text-[11px] font-bold" title={it.purchase_unit || 'case'}>

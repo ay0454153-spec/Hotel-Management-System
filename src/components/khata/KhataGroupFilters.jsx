@@ -11,7 +11,7 @@ export function KhataGroupFilters({ groups, selected, onSelect, totalCount }) {
       : 'bg-white border-gray-200 text-gray-600 hover:border-amber-300 hover:text-amber-700')
 
   return (
-    <div className="flex items-center gap-2 overflow-x-auto pb-1">
+    <div onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY }} className="flex items-center gap-2 overflow-x-auto pb-1">
       <button className={pill(selected === 'all')} onClick={() => onSelect('all')}>
         All <span className="opacity-70">{totalCount}</span>
       </button>
