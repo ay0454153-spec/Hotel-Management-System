@@ -16,7 +16,7 @@ import {
   InventoryValuePanel, SupplierPurchasePanel, DiscountPanel, DirectPurchasesPanel,
   ExpensesPanel, TransfersPanel, PurchaseRegisterPanel, RateChangesPanel,
   AreaSalesPanel, KhataOutstandingPanel, KhataCollectionsPanel, CustomerHistoryPanel,
-  StockSnapshotPanel, StockMovementPanel, VatPanel, TpSalesPanel, WaiterPerformancePanel, TaskCompletionPanel,
+  StockSnapshotPanel, StockMovementPanel, VatPanel, TpSalesPanel, WaiterPerformancePanel, TaskCompletionPanel, RecipeConsumptionPanel,
 } from '../components/reports/panels'
 import { CategorySalesPanel } from '../components/reports/CategorySalesPanel'
 import { EodPanel } from '../components/reports/EodPanel'
@@ -38,6 +38,7 @@ const PANELS = {
   brand: BrandSalesPanel,
   vat: VatPanel,
   tpsales: TpSalesPanel,
+  recipecons: RecipeConsumptionPanel,
   snapshot: StockSnapshotPanel,
   movement: StockMovementPanel,
   invval: InventoryValuePanel,
@@ -81,6 +82,7 @@ const GROUPS = [
     { key: 'brand', icon: Wine, label: 'Brand-wise Sales', desc: 'Liquor sales grouped by brand' },
     { key: 'vat', icon: Landmark, label: 'VAT Report', desc: 'MVAT on TP stock sold — billed or MRP+₹10 basis, 50/40% by class' },
     { key: 'tpsales', nonTp: true, icon: Wine, label: 'TP vs Non-TP Sales', desc: 'Liquor sales split by stock source — TP vs non-TP pool' },
+    { key: 'recipecons', icon: Wine, label: 'Item Recipe Sale', desc: 'What each sale deducted — pegs as ml per bottle SKU (Petpooja recipe report)' },
   ]},
   { title: 'Stock', items: [
     { key: 'snapshot', icon: Box, label: 'Stock Snapshot', desc: 'Live godown + counter stock per item' },

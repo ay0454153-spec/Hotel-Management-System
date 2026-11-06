@@ -329,12 +329,18 @@ function registerBillingHandlers() {
     try {
       const pools = getSaleLinePools(db);
       const biStmt = db.prepare(
-        'SELECT id, order_item_id FROM bill_items WHERE bill_id = ?'
+        `SELECT bi.id, bi.order_item_id,
+                COALESCE(NULLIF(TRIM(ii.display_name),''), ii.name) AS source_name
+         FROM bill_items bi
+         LEFT JOIN inventory_items ii ON ii.id = bi.inventory_item_id
+         WHERE bi.bill_id = ?`
       );
       biStmt.bind([id]);
       const linePool = new Map(); // order_item_id → 'tp'|'ntp'|'mixed'
+      const lineSrc = new Map();  // order_item_id → source SKU name
       while (biStmt.step()) {
         const r = biStmt.getAsObject();
+        if (r.source_name && !lineSrc.has(r.order_item_id)) lineSrc.set(r.order_item_id, r.source_name);
         const p = pools.get(r.id);
         if (!p) continue;
         const ntp = Number(p.ntp) || 0, tp = (Number(p.qty) || 0) - ntp;
@@ -342,7 +348,10 @@ function registerBillingHandlers() {
           ntp > 0.0005 && tp > 0.0005 ? 'mixed' : ntp > 0.0005 ? 'ntp' : 'tp');
       }
       biStmt.free();
-      items.forEach((it) => { it.pool = linePool.get(it.id) || null; });
+      items.forEach((it) => {
+        it.pool = linePool.get(it.id) || null;
+        it.source_name = lineSrc.get(it.id) || null;
+      });
     } catch (_) { /* pools unavailable — lines stay unmarked */ }
     bill.pool = billPoolLabel(db, [bill.id]).get(bill.id) || null;
 

@@ -824,6 +824,12 @@ export function ServiceBoard() {
                             title={item.pool === 'ntp' ? 'Sold from non-TP stock' : item.pool === 'mixed' ? 'Split TP + non-TP stock' : 'Sold from TP stock'}
                           >{item.pool.toUpperCase()}</span>
                         ) : null}
+                        {item.source_name ? (
+                          <span
+                            className="ml-1.5 text-[10px] font-semibold text-slate-400"
+                            title={`Poured from ${item.source_name}`}
+                          >· {item.source_name}</span>
+                        ) : null}
                         {ovr && <span className="ml-1.5 text-[11px] font-bold text-rose-500"><s className="opacity-60">{fmtPrice(item.original_price)}</s>→{fmtPrice(item.unit_price)}</span>}
                       </span>
                       <span className="font-semibold text-gray-800">{fmtPrice(item.line_total ?? (item.quantity * item.unit_price))}</span>

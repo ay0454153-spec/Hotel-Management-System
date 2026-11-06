@@ -68,7 +68,7 @@ function registerShiftHandlers() {
 
   ipcMain.handle('shifts:close', (_, id, data) => {
     const db = getDb();
-    const { closed_by, closing_cash, expected_closing_cash, cash_variance, cash_withdrawn, cash_carried, shift_notes } = data;
+    const { closed_by, closing_cash, expected_closing_cash, cash_variance, cash_withdrawn, cash_carried, shift_notes, cash_denoms } = data;
     try {
       // Guard: only close a shift that is actually open — a second close would
       // silently overwrite closing_time and the settlement figures.
@@ -92,6 +92,19 @@ function registerShiftHandlers() {
         `);
         stmt.run([closed_by, closing_cash || 0, expected_closing_cash || 0, cash_variance || 0, cash_withdrawn || 0, cash_carried || 0, shift_notes || '', id]);
         stmt.free();
+
+        // Note-wise drawer count for the Daily Cash Book — [{d:500, n:943}].
+        // Column lands with v99; older schemas just skip the detail.
+        try {
+          const { hasColumn } = require('../utils/ledger');
+          if (Array.isArray(cash_denoms) && hasColumn(db, 'shifts', 'cash_denoms')) {
+            const denomsJson = JSON.stringify(
+              cash_denoms.map(x => ({ d: Number(x.d) || 0, n: Number(x.n) || 0 }))
+                .filter(x => x.d > 0 && x.n > 0)
+            );
+            db.prepare('UPDATE shifts SET cash_denoms = ? WHERE id = ?').run([denomsJson, id]);
+          }
+        } catch (_) { /* denominations are nice-to-have — never block a close */ }
 
         // Auto-resume: the drawer never sleeps — settling ends this shift and
         // the next one opens immediately, carrying the leftover cash as its

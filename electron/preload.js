@@ -363,6 +363,7 @@ contextBridge.exposeInMainWorld('api', {
     rateChanges: (start, end) => invoke('reports:rateChanges', start, end),
     vat: (start, end, basis) => invoke('reports:vat', start, end, basis),
     tpSales: (start, end) => invoke('reports:tpSales', start, end),
+    recipeConsumption: (start, end) => invoke('reports:recipeConsumption', start, end),
     waiterPayments: (start, end, waiterId = null) => invoke('reports:waiterPayments', start, end, waiterId),
   },
 

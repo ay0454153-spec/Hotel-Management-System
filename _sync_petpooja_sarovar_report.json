@@ -1,0 +1,78 @@
+{
+  "applied": true,
+  "ops": {
+    "external_id_filled": 1149,
+    "menu_barcodes_filled": 0,
+    "inventory_barcodes_filled": 324,
+    "menu_is_liquor_fixed": 916,
+    "new_tiers": {
+      "inserted": 3438,
+      "updated": 0
+    },
+    "area_price_map": {
+      "before": {
+        "AC": "ac",
+        "Hut": "hut",
+        "Counter": "counter",
+        "Lobby": "",
+        "Restaurant": "restaurant",
+        "_parcel": "parcel"
+      },
+      "after": {
+        "AC": "ac",
+        "Hut": "hut",
+        "Counter": "counter",
+        "Lobby": "lobby",
+        "Restaurant": "restaurant",
+        "_parcel": "parcel"
+      }
+    }
+  },
+  "flagged": {
+    "menu_barcode_conflicts": [
+      {
+        "item": "Mw Water. 1l",
+        "db": "8901764082405",
+        "csv": "8902080504060"
+      },
+      {
+        "item": "Cd Soda. 250",
+        "db": "8901764072918",
+        "csv": "8902080704026"
+      }
+    ],
+    "inventory_barcode_conflicts": [
+      {
+        "sku": "Mw Kinley 1l",
+        "kept": "8901764082405",
+        "skipped": "8902080504060",
+        "viaItem": "Mw Water. 1l"
+      },
+      {
+        "sku": "Mw Kinley 500",
+        "kept": "89000724",
+        "skipped": "8902080504046",
+        "viaItem": "Mw Water. 500"
+      },
+      {
+        "sku": "Cd Soda 250",
+        "kept": "8901764072918",
+        "skipped": "8902080704026",
+        "viaItem": "Cd Soda. 250"
+      }
+    ],
+    "price_diffs_NOT_applied": [
+      {
+        "name": "Tuborg Classic 650",
+        "csv": 310,
+        "db": 340
+      }
+    ],
+    "csv_items_missing": [
+      "."
+    ],
+    "menu_items_not_in_csv": [],
+    "recipe_link_drift": []
+  },
+  "backup": "C:\\Users\\sachR\\AppData\\Roaming\\samindra\\clients\\sarovar\\samindra-pre-petpooja-sync-2026-11-06T12-02-01.db"
+}

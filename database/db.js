@@ -2041,6 +2041,18 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         } catch (_) {}
       }
     },
+    {
+      // Cash-book denominations: the settle card counts the drawer note by
+      // note (500x943 ...); storing the breakdown with the close keeps the
+      // Daily Cash Book export honest instead of a single counted figure.
+      version: 99,
+      description: 'shifts.cash_denoms - JSON note-wise drawer count at settle (Daily Cash Book)',
+      up: (db) => {
+        if (!hasColumn(db, 'shifts', 'cash_denoms')) {
+          db.run('ALTER TABLE shifts ADD COLUMN cash_denoms TEXT')
+        }
+      }
+    },
   ]
 
   const currentVersion = getSchemaVersion(db)

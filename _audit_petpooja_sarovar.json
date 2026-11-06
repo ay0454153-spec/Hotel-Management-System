@@ -1,0 +1,223 @@
+{
+  "db": {
+    "counts": {
+      "inventory_items": 550,
+      "menu_items": 1149,
+      "tiers": 9180,
+      "recipes": 0,
+      "liquor": 320
+    },
+    "categories": [
+      {
+        "name": "Whisky",
+        "item_type": "bar"
+      },
+      {
+        "name": "Vodka",
+        "item_type": "bar"
+      },
+      {
+        "name": "Rum",
+        "item_type": "bar"
+      },
+      {
+        "name": "Gin",
+        "item_type": "bar"
+      },
+      {
+        "name": "Brandy",
+        "item_type": "bar"
+      },
+      {
+        "name": "Wine",
+        "item_type": "bar"
+      },
+      {
+        "name": "Liqueur",
+        "item_type": "bar"
+      },
+      {
+        "name": "Beer",
+        "item_type": "bar"
+      },
+      {
+        "name": "Breezer",
+        "item_type": "bar"
+      },
+      {
+        "name": "Bar",
+        "item_type": "bar"
+      },
+      {
+        "name": "Food",
+        "item_type": "kitchen"
+      },
+      {
+        "name": "Beverages",
+        "item_type": "bar"
+      },
+      {
+        "name": "Cigarettes",
+        "item_type": "bar"
+      },
+      {
+        "name": "General",
+        "item_type": "bar"
+      }
+    ],
+    "schema_version": 98
+  },
+  "csv": {
+    "total": 1150,
+    "areas": [
+      "Home Delivery",
+      "AC",
+      "Restaurant",
+      "Lobby",
+      "Counter",
+      "AC1",
+      "HUT",
+      "Parcel"
+    ],
+    "byCat": {
+      "Bar Manu": 915,
+      "Food": 217,
+      "Beverages Menu": 18
+    },
+    "barcodeStats": {
+      "sapCode": 0,
+      "short1": 911,
+      "short2": 0,
+      "anyEan": 911
+    },
+    "sampleShortCodes": [
+      {
+        "name": "Bacardi+cranberry",
+        "ean": "8902136924026"
+      },
+      {
+        "name": "Breezer Blackberry Crush",
+        "ean": "8902136446023"
+      },
+      {
+        "name": "Breezer Exotic Jamaican",
+        "ean": "8902136444029"
+      },
+      {
+        "name": "Breezer Tangy Cranberry",
+        "ean": "8902136443022"
+      },
+      {
+        "name": "Breezer Zesty Orange",
+        "ean": "8902136445026"
+      },
+      {
+        "name": "Kf Kingfisher Ultra Max 650",
+        "ean": "8905002030005"
+      },
+      {
+        "name": "Rc 375 Ml",
+        "ean": "8902967200252"
+      },
+      {
+        "name": "100 Pipers 12y 750 ((750ML))",
+        "ean": "8901522000368"
+      },
+      {
+        "name": "100 Pipers 12y 750 ((180ML))",
+        "ean": "8901522000368"
+      },
+      {
+        "name": "100 Pipers 12y 750 ((90ML))",
+        "ean": "8901522000368"
+      },
+      {
+        "name": "100 Pipers 12y 750 ((60ML))",
+        "ean": "8901522000368"
+      },
+      {
+        "name": "100 Pipers 12y 750 ((30ML))",
+        "ean": "8901522000368"
+      },
+      {
+        "name": "100 Pipers 8y 750 ((750ML))",
+        "ean": "8901522002027"
+      },
+      {
+        "name": "100 Pipers 8y 750 ((180ML))",
+        "ean": "8901522002027"
+      },
+      {
+        "name": "100 Pipers 8y 750 ((90ML))",
+        "ean": "8901522002027"
+      }
+    ]
+  },
+  "recipe": {
+    "total": 930,
+    "multiRm": 0,
+    "multiRmSample": [],
+    "units": {
+      "ML": 925,
+      "Pkts": 1,
+      "Piece": 2,
+      "PCS": 2
+    },
+    "sapCodesPresent": 0
+  },
+  "xref": {
+    "matched": 930,
+    "noMenuItem": [],
+    "pegLinked": 596,
+    "unlinkedPeg": [],
+    "rmVsSku": {
+      "same": 596,
+      "diffBottle": 0,
+      "diff": [],
+      "topBottleStats": {
+        "rm_is_max": 4
+      }
+    }
+  },
+  "csvX": {
+    "matched": 1149,
+    "missing": [
+      "."
+    ],
+    "priceDiffs": [
+      {
+        "name": "Tuborg Classic 650",
+        "csvBase": 310,
+        "dbPrice": 340
+      }
+    ],
+    "tierDiffs": 0,
+    "newInCsv": [],
+    "removedFromCsv": [],
+    "missingCount": 1,
+    "removedCount": 0
+  },
+  "barcode": {
+    "csvEan": 911,
+    "dbBarcode": 1238,
+    "invBarcode": 324,
+    "menuBarcode": 914,
+    "csvEanMatchedToDb": 911,
+    "csvEanUnmatched": []
+  },
+  "pegAnalysis": {
+    "pegItems": 596,
+    "linked": 596,
+    "bySize": {
+      "180": 69,
+      "200": 9,
+      "375": 4,
+      "700": 16,
+      "750": 402,
+      "1000": 48,
+      "2000": 48
+    },
+    "linksNotTop": [],
+    "linksNotTopCount": 0
+  }
+}

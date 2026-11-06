@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Share2, Play, Square, Banknote, XCircle, ArrowLeftRight, AlertTriangle, ExternalLink } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Share2, Play, Square, Banknote, XCircle, ArrowLeftRight, AlertTriangle, ExternalLink, FileSpreadsheet } from 'lucide-react'
 import { ReportShell, fmtC } from './ReportShell'
 import { reportDocMulti } from '../../utils/reportDoc'
 import { Button } from '../shared/Button'
@@ -8,6 +8,9 @@ import { useSettingsStore } from '../../store/settingsStore'
 import { useAuthStore } from '../../store/authStore'
 import { useToast } from '../Toast'
 import { Modal } from '../Modal'
+
+// INR note denominations for the drawer count — mirrors the cash-book grid.
+const DENOMS = [500, 200, 100, 50, 20, 10, 5]
 
 // End of Day / Daily Collection — moved verbatim from the old Reports EOD tab.
 export function EodPanel({ onBack }) {
@@ -28,6 +31,7 @@ export function EodPanel({ onBack }) {
   const [floatIn, setFloatIn] = useState('')
   const [settling, setSettling] = useState(false)
   const [counted, setCounted] = useState('')
+  const [denoms, setDenoms] = useState({}) // note-wise count → shifts.cash_denoms
   const [taken, setTaken] = useState('')
   const [sNotes, setSNotes] = useState('')
   const [confirmClose, setConfirmClose] = useState(false)
@@ -204,6 +208,10 @@ export function EodPanel({ onBack }) {
   const expectedDrawer = opening + cashSales - cashExp
   // Physical count — blank means the drawer matches expectation (variance 0).
   const countedN = counted === '' ? null : (parseFloat(counted) || 0)
+  const denomTotal = DENOMS.reduce((s, d) => s + d * (parseInt(denoms[d], 10) || 0), 0)
+  // Notes entered ARE the count — a typed lump sum only counts when the grid
+  // stays empty.
+  useEffect(() => { if (denomTotal > 0) setCounted(String(denomTotal)) }, [denomTotal])
   const drawerTotal = countedN == null ? expectedDrawer : countedN
   const varianceN = countedN == null ? 0 : countedN - expectedDrawer
   const takenN = parseFloat(taken) || 0
@@ -365,7 +373,7 @@ export function EodPanel({ onBack }) {
   const attnClear = attnOpenOrders === 0 && attnKhataCount === 0 && attnOvr === 0 && attnUnpaid === 0
 
   const resetSettle = () => {
-    setSettling(false); setCounted(''); setTaken(''); setSNotes(''); setConfirmClose(false)
+    setSettling(false); setCounted(''); setDenoms({}); setTaken(''); setSNotes(''); setConfirmClose(false)
     clearTimeout(confirmTimer.current)
   }
 
@@ -409,6 +417,7 @@ export function EodPanel({ onBack }) {
         cash_withdrawn: takenN,
         cash_carried: Math.max(0, carried),
         shift_notes: sNotes,
+        cash_denoms: DENOMS.map(d => ({ d, n: parseInt(denoms[d], 10) || 0 })).filter(x => x.n > 0),
       })
       if (!r?.success) { toast.error(r?.error || 'Failed to close the day'); setDayBusy(false); return }
       toast.success(`Settled · ${fmtC(Math.max(0, carried), currency)} carried into the new shift`)
@@ -438,6 +447,85 @@ export function EodPanel({ onBack }) {
       : `${new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}, ${hm}`
   }
 
+  // Daily Cash Book — one CSV in the client's sheet layout: particulars
+  // (opening + sales by method), expenses, bill-level discounts, the
+  // note-wise drawer count, then the settle summary. Sections stack.
+  const csvEsc = (v) => {
+    const s = String(v ?? '')
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+  }
+
+  const buildCashBookCsv = () => {
+    const d = eodData
+    if (!d) return ''
+    const num = (v) => Number(v) || 0
+    const lines = []
+    const row = (...cells) => lines.push(cells.map(csvEsc).join(','))
+    const closedShifts = (d.dayShifts || []).filter(s => s.closing_time)
+    const earliest = (d.dayShifts || []).length ? d.dayShifts[d.dayShifts.length - 1] : null
+    const openingBal = earliest ? num(earliest.opening_cash) : 0
+    const cashSale = num((d.paymentBreakdown || []).find(p => p.payment_method === 'cash')?.total)
+    const cashOut = (d.cashExpenses || []).reduce((s, e) => s + num(e.amount), 0)
+    const sumOf = (f) => closedShifts.reduce((s, x) => s + num(x[f]), 0)
+
+    row(`${restaurantName} - Daily Cash Book`)
+    row('Date', new Date(d.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }))
+    row()
+    row('PARTICULARS', 'AMOUNT')
+    row('Opening balance', openingBal)
+    const METHOD_LABEL = { cash: 'Cash Sale', upi: 'UPI Sale', card: 'Card Sale', khata_pending: 'Khata Sale (credit)' }
+    for (const p of d.paymentBreakdown || []) row(METHOD_LABEL[p.payment_method] || `${p.payment_method} Sale`, num(p.total))
+    row('Total Sale', num(d.totalSales?.grand_total))
+    row('Total Discount', num(d.totalSales?.total_discount))
+    row()
+    row('EXPENSE', 'PAYEE', 'METHOD', 'AMOUNT')
+    const allExp = [...(d.cashExpenses || []), ...(d.nonCashExpenses || [])]
+    for (const e of allExp) row(e.notes || e.category_name, e.payee || '', e.payment_method, num(e.amount))
+    row('Total Expenses', '', '', allExp.reduce((s, e) => s + num(e.amount), 0))
+    row('of which cash (left the drawer)', '', '', cashOut)
+    row()
+    row('BILL NO', 'BILL AMOUNT', 'DISCOUNT', 'TYPE')
+    for (const x of d.discounts || []) row(x.bill_number, num(x.grand_total), num(x.discount_amount), x.discount_type || '')
+    if ((d.discounts || []).length) row('Total Discount', '', (d.discounts || []).reduce((s, x) => s + num(x.discount_amount), 0), '')
+    row()
+    // Note-wise counts merged across the day's closes.
+    const merged = {}
+    for (const s of d.dayShifts || []) {
+      try { (JSON.parse(s.cash_denoms || '[]') || []).forEach(x => { merged[x.d] = (merged[x.d] || 0) + Number(x.n || 0) }) } catch { /* bad json */ }
+    }
+    const denKeys = Object.keys(merged).map(Number).filter(k => merged[k] > 0).sort((a, b) => b - a)
+    if (denKeys.length) {
+      row('DENOMINATION', 'COUNT', 'VALUE')
+      let cashTotal = 0
+      for (const k of denKeys) { row(k, merged[k], k * merged[k]); cashTotal += k * merged[k] }
+      row('Total Cash (counted)', '', cashTotal)
+      row()
+    }
+    row('SUMMARY', 'AMOUNT')
+    if (closedShifts.length) {
+      row('Expected drawer', sumOf('expected_closing_cash'))
+      row('Counted', sumOf('closing_cash'))
+      row('Variance', sumOf('cash_variance'))
+      row('Taken home', sumOf('cash_withdrawn'))
+      const latest = closedShifts.slice().sort((a, b) => String(b.closing_time).localeCompare(String(a.closing_time)))[0]
+      row('Closing balance (carried)', num(latest?.cash_carried))
+    } else {
+      row('Shift still open - drawer not yet counted', '')
+    }
+    row()
+    row('TOTAL (Opening + Cash sales)', openingBal + cashSale)
+    row('TOTAL (Cash out + counted)', cashOut + sumOf('closing_cash'))
+    return lines.join('\r\n')
+  }
+
+  const exportCashBook = async () => {
+    try {
+      const r = await window.api.docs.saveCsv(buildCashBookCsv(), `cash-book-${eodDate}.csv`)
+      if (r?.success) toast.success('Cash Book saved')
+      else if (r && !r.canceled) toast.error(r.error || 'Export failed')
+    } catch (e) { toast.error(e.message) }
+  }
+
   const handleShareText = () => {
     if (!eodData) return
     const d = eodData
@@ -465,7 +553,12 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
           <button onClick={() => navigateEodDate(1)} disabled={eodDate >= today} className="p-1.5 hover:bg-gray-100 rounded-lg disabled:opacity-30 disabled:hover:bg-transparent"><ChevronRight className="w-4 h-4" /></button>
         </div>
       }
-      actions={<Button variant="secondary" size="sm" icon={Share2} onClick={handleShareText}>Share as Text</Button>}
+      actions={
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" size="sm" icon={FileSpreadsheet} onClick={exportCashBook}>Cash Book</Button>
+          <Button variant="secondary" size="sm" icon={Share2} onClick={handleShareText}>Share as Text</Button>
+        </div>
+      }
       doc={eodData ? reportDocMulti({
         title: 'Daily Collection (End of Day)',
         subtitle: 'Full-day totals, payments, items, tables and shift',
@@ -625,6 +718,28 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                   </div>
                   <div className="border border-gray-200 rounded-lg p-3 space-y-2">
                     <span className="text-xs font-extrabold uppercase tracking-wide text-gray-500">Counted in drawer</span>
+                    {/* Note-wise count — mirrors the cash-book grid. Any note
+                        entered becomes the count; the box below shows the total. */}
+                    <div className="grid grid-cols-[auto_1fr_auto] gap-x-2 gap-y-1 items-center text-xs">
+                      {DENOMS.map(d => {
+                        const n = parseInt(denoms[d], 10) || 0
+                        return (
+                          <React.Fragment key={d}>
+                            <span className="font-bold text-gray-500 tabular-nums">{d} ×</span>
+                            <input type="number" min="0" value={denoms[d] ?? ''}
+                              onChange={e => setDenoms(p => ({ ...p, [d]: e.target.value }))}
+                              placeholder="0"
+                              className="w-full px-1.5 py-0.5 border border-gray-200 rounded text-xs font-bold text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-amber-400" />
+                            <span className="w-16 text-right tabular-nums font-semibold text-gray-400">{n ? fmtC(d * n, currency) : ''}</span>
+                          </React.Fragment>
+                        )
+                      })}
+                    </div>
+                    {denomTotal > 0 && (
+                      <div className="flex justify-between text-[11px] font-extrabold text-gray-600">
+                        <span>Notes total</span><span className="tabular-nums">{fmtC(denomTotal, currency)}</span>
+                      </div>
+                    )}
                     <input type="number" min="0" autoFocus value={counted} onChange={e => setCounted(e.target.value)}
                       placeholder={`Physical count (₹) — blank = ${fmtC(expectedDrawer, currency)}`}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg text-base font-extrabold text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-400" />
@@ -685,6 +800,17 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                             </div>
                             <div className="flex justify-between"><span className="text-gray-600">Owner took home</span><span className="tabular-nums text-gray-900">{fmtC(s.cash_withdrawn || 0, currency)}</span></div>
                             <div className="flex justify-between"><span className="text-gray-600">Carried to drawer</span><span className="tabular-nums text-gray-900">{fmtC(s.cash_carried || 0, currency)}</span></div>
+                            {(() => {
+                              try {
+                                const dd = JSON.parse(s.cash_denoms || '[]')
+                                return dd.length ? (
+                                  <div className="flex justify-between">
+                                    <span className="text-gray-600">Notes counted</span>
+                                    <span className="tabular-nums text-gray-500 text-[11px]">{dd.map(x => `${x.d}×${x.n}`).join(' · ')}</span>
+                                  </div>
+                                ) : null
+                              } catch { return null }
+                            })()}
                           </div>
                         </>
                       ) : (

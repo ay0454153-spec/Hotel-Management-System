@@ -261,6 +261,7 @@ const OPS = {
   'reports:exportCSV':     { lan: true,  roles: OMC },
   'reports:vat':           { lan: true,  roles: OMC },
   'reports:tpSales':       { lan: true,  roles: OMC },
+  'reports:recipeConsumption': { lan: true, roles: OMC },
   'reports:waiterPayments': { lan: true, roles: OMC },
   'ledger:altSummary':     { lan: true,  roles: OM },
   'tax:listProfiles':      { lan: true,  roles: OM },

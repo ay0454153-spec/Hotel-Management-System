@@ -457,6 +457,22 @@ function registerReportsHandlers() {
     const cashExpenses = expenses.filter(e => e.payment_method === 'cash');
     const nonCashExpenses = expenses.filter(e => e.payment_method !== 'cash');
 
+    // Bill-level discounts — the cash book's right-hand column. One row per
+    // discounted bill; the reason column carries the type (percent/fixed).
+    const discountsStmt = db.prepare(`
+      SELECT bill_number, grand_total, discount_amount, discount_type, payment_method
+      FROM bills
+      WHERE date(paid_at) = date(?) AND COALESCE(is_voided, 0) = 0
+        AND COALESCE(discount_amount, 0) > 0 ${visClause(db, 'bills')}
+      ORDER BY bill_number
+    `);
+    discountsStmt.bind([targetDate]);
+    const discounts = [];
+    while (discountsStmt.step()) {
+      discounts.push(discountsStmt.getAsObject());
+    }
+    discountsStmt.free();
+
     // Top selling items today
     const topItemsStmt = db.prepare(`
       SELECT
@@ -616,6 +632,7 @@ function registerReportsHandlers() {
       date: targetDate,
       totalSales,
       paymentBreakdown,
+      discounts,
       topItems,
       hourlyBreakdown,
       tablesSummary,
@@ -838,6 +855,51 @@ function registerReportsHandlers() {
       }));
     } catch (e) {
       console.error('reports:tpSales error:', e.message);
+      return [];
+    }
+  });
+
+  // Item Recipe Sale (consumption) — Petpooja-style: every sold line that
+  // links to a stock SKU, grouped per SKU × menu item. Pour lines consume
+  // peg_size_ml × qty; sealed lines consume the whole bottle (or the SKU's
+  // base unit for piece goods). bottles_equiv = ml ÷ bottle_size_ml lets
+  // the owner reconcile sales against physical stock drop.
+  ipcMain.handle('reports:recipeConsumption', (_, startDate, endDate) => {
+    const db = getDb();
+    try {
+      const stmt = db.prepare(`
+        SELECT
+          bi.inventory_item_id,
+          ii.name AS brand_name, ii.bottle_size_ml, ii.unit, ii.is_liquor,
+          bi.item_name_snapshot AS item_name,
+          bi.peg_size_ml,
+          SUM(bi.quantity) AS qty,
+          SUM(bi.line_total) AS revenue,
+          SUM(bi.quantity * COALESCE(bi.peg_size_ml, ii.bottle_size_ml, 0)) AS consumed_ml
+        FROM bill_items bi
+        JOIN bills b ON bi.bill_id = b.id
+        JOIN inventory_items ii ON bi.inventory_item_id = ii.id
+        WHERE date(b.paid_at) BETWEEN date(?) AND date(?)
+          AND COALESCE(b.is_voided, 0) = 0 ${visClause(db, 'bills', 'b')}
+        GROUP BY bi.inventory_item_id, bi.item_name_snapshot
+        ORDER BY ii.name, bi.item_name_snapshot
+      `);
+      stmt.bind([startDate, endDate]);
+      const rows = [];
+      while (stmt.step()) {
+        const r = stmt.getAsObject();
+        rows.push({
+          ...r,
+          qty: round3(Number(r.qty) || 0),
+          revenue: round2(Number(r.revenue) || 0),
+          consumed_ml: round3(Number(r.consumed_ml) || 0),
+          bottles_equiv: r.bottle_size_ml > 0 ? round3((Number(r.consumed_ml) || 0) / r.bottle_size_ml) : null,
+        });
+      }
+      stmt.free();
+      return rows;
+    } catch (e) {
+      console.error('reports:recipeConsumption error:', e.message);
       return [];
     }
   });

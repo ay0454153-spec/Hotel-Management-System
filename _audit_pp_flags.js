@@ -1,0 +1,22 @@
+const fs = require('fs'), os = require('os'), path = require('path');
+(async () => {
+  const SQL = await require('sql.js')();
+  const db = new SQL.Database(fs.readFileSync(path.join(os.homedir(), 'AppData/Roaming/samindra/clients/sarovar/samindra.db')));
+  const all = (q) => { const st = db.prepare(q); const o = []; while (st.step()) o.push(st.getAsObject()); st.free(); return o; };
+  console.log('--- menu_items is_liquor distribution ---');
+  console.log(all(`SELECT is_liquor, COUNT(*) c FROM menu_items GROUP BY is_liquor`));
+  console.log('--- sealed bottle sample ---');
+  console.log(all(`SELECT id,name,is_liquor,peg_size_ml,inventory_item_id,category FROM menu_items WHERE name LIKE '%Glenwalk%' OR name LIKE 'Tuborg Classic%' LIMIT 15`));
+  console.log('--- peg liquor flags ---');
+  console.log(all(`SELECT is_liquor, COUNT(*) c FROM menu_items WHERE peg_size_ml IS NOT NULL GROUP BY is_liquor`));
+  console.log('--- barcode/scanner settings ---');
+  console.log(all(`SELECT key,value FROM settings WHERE key LIKE '%barcode%' OR key LIKE '%scanner%' OR key IN ('price_display_mode','restaurant_name')`));
+  console.log('--- external_id coverage ---');
+  console.log(all(`SELECT COUNT(*) c, COUNT(external_id) ext FROM menu_items`));
+  console.log('--- tiers in use ---');
+  console.log(all(`SELECT tier, COUNT(*) c FROM menu_item_prices GROUP BY tier`));
+  console.log('--- inventory barcodes ---');
+  console.log(all(`SELECT COUNT(*) c, COUNT(barcode) bc FROM inventory_items`));
+  console.log('--- non-peg linked items by inv is_liquor ---');
+  console.log(all(`SELECT i.is_liquor, COUNT(*) c FROM menu_items m JOIN inventory_items i ON i.id=m.inventory_item_id WHERE m.peg_size_ml IS NULL GROUP BY i.is_liquor`));
+})();

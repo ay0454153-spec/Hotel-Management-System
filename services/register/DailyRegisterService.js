@@ -19,6 +19,7 @@
 // Verification fingerprint (FNV-1a over every movement row for catalogue items
 // + each item's current_stock) detects any data change after verify/close.
 const excise = require('../excise/ExciseReportService');
+const { ALT_REASON } = require('../../electron/utils/ledger');
 
 const EPS = 0.0005;
 const VALID_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -368,12 +369,17 @@ function moneyByItem(db, date, itemIds) {
       denom.set(r.bill_item_id, Number(r.t) || 0);
     }
   }
+  // Per-line exempt-pool attribution — same replay the registers/bills use.
+  // A line's money splits TP/NTP by its sourced-quantity fraction, applied
+  // uniformly to every movement share of that line.
+  let linePools = null;
+  try { linePools = excise.getSaleLinePools(db); } catch (_) { linePools = null; }
   for (const l of lines) {
     const d = denom.get(l.bill_item_id) || 0;
     if (!(d > 0)) continue;
     const share = l.quantity / d;
     const e = out.get(l.inventory_item_id) || {
-      amount: 0, rateMap: new Map(), billIds: new Set(), voided: 0, pegged: false,
+      amount: 0, tp_amount: 0, ntp_amount: 0, rateMap: new Map(), billIds: new Set(), voided: 0, pegged: false,
     };
     if (Number(l.is_voided)) {
       if (l.move_date === date) e.voided += 1;
@@ -382,6 +388,13 @@ function moneyByItem(db, date, itemIds) {
       const amount = (Number(l.line_total) || 0) * share;
       if (l.move_date === date) {
         e.amount += amount;
+        let ntpFrac = 0;
+        const lp = linePools && linePools.get(l.bill_item_id);
+        if (lp && Number(lp.qty) > EPS) {
+          ntpFrac = Math.min(Math.max((Number(lp.ntp) || 0) / Number(lp.qty), 0), 1);
+        }
+        e.ntp_amount += amount * ntpFrac;
+        e.tp_amount += amount * (1 - ntpFrac);
         if (l.bill_id != null) e.billIds.add(l.bill_id);
         const key = `${Number(l.unit_price) || 0}|${l.peg_size_ml == null ? 'bottle' : l.peg_size_ml}`;
         const r = e.rateMap.get(key) || {
@@ -451,7 +464,7 @@ function buildDayReport(db, date) {
     const lvlClose = bucketAt(c, movs, date, estBase);
     const lvlOpen = bucketAt(c, movs, before, estBase);
 
-    const m = money.get(c.item_id) || { amount: 0, rateMap: new Map(), billIds: new Set(), voided: 0, pegged: false };
+    const m = money.get(c.item_id) || { amount: 0, tp_amount: 0, ntp_amount: 0, rateMap: new Map(), billIds: new Set(), voided: 0, pegged: false };
     const rates = [...m.rateMap.values()];
     const caseSize = Number(c.case_size) || 0;
     const recv = phys.receipts;
@@ -549,6 +562,8 @@ function buildDayReport(db, date) {
       rates,
       rate_mode: rates.length === 0 ? 'none' : rates.length === 1 ? 'single' : 'multiple',
       amount: round3(m.amount),
+      tp_amount: round3(m.tp_amount),
+      ntp_amount: round3(m.ntp_amount),
       bill_count: m.billIds.size,
       unlinked_sales: round3(
         dayMovs.filter((x) => x.kind === 'sale' && x.bill_item_id == null)
@@ -658,6 +673,8 @@ function buildDayReport(db, date) {
     sold: rows.reduce((s, r) => s + r.sold, 0),
     closing: rows.reduce((s, r) => s + r.closing, 0),
     amount: round3(rows.reduce((s, r) => s + r.amount, 0)),
+    tp_amount: round3(rows.reduce((s, r) => s + (Number(r.tp_amount) || 0), 0)),
+    ntp_amount: round3(rows.reduce((s, r) => s + (Number(r.ntp_amount) || 0), 0)),
     variance: round3(rows.reduce((s, r) => s + (r.verification ? r.verification.variance : 0), 0)),
   };
 
@@ -1235,14 +1252,59 @@ function buildRegisterCsv(meta, rep, date) {
 // FIX only writes an adjustment. This path creates a paid takeaway bill so
 // sold/amount/revenue match the shelf.
 // ---------------------------------------------------------------------------
+// Same-brand bottle SKUs a peg can pour from — mirrors the POS variation
+// modal's name cleaning so "ROYAL STAG 750" finds "ROYAL STAG 375" etc.
+// Sub-brand children of the same parent shell always match (their names
+// may not share tokens). Parent shells themselves never hold stock and are
+// excluded as pour sources.
+function cleanBrandName(s) {
+  return String(s || '').toLowerCase()
+    .replace(/\(?\d+(?:\.\d+)?\s*ml\)?/g, ' ')
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+
+const brandMatch = (n, b) => !!(b && n && (n === b || n.startsWith(b) || b.startsWith(n) || n.includes(b)));
+
+function siblingSources(db, itemId) {
+  const hasParent = hasColumn(db, 'inventory_items', 'parent_item_id');
+  const hasShell = hasColumn(db, 'inventory_items', 'is_parent_brand');
+  const cols = `id, name, display_name, bottle_size_ml, counter_stock, current_stock,
+    ${hasParent ? 'parent_item_id' : 'NULL AS parent_item_id'},
+    ${hasShell ? 'is_parent_brand' : '0 AS is_parent_brand'}`;
+  const inv = one(db, `SELECT ${cols} FROM inventory_items WHERE id = ?`, [itemId]);
+  if (!inv) return { inv: null, sources: [] };
+  const nameOf = (i) => cleanBrandName((i.display_name || '').trim() || i.name);
+  const items = all(db, `SELECT ${cols} FROM inventory_items WHERE COALESCE(is_liquor, 0) = 1`);
+  const parentName = new Map();
+  for (const i of items) if (Number(i.is_parent_brand)) parentName.set(i.id, nameOf(i));
+  const brand = nameOf(inv);
+  const sources = items
+    .filter((i) => {
+      if (i.id === inv.id) return true;
+      if (Number(i.is_parent_brand)) return false;
+      if (inv.parent_item_id && i.parent_item_id === inv.parent_item_id) return true;
+      if (i.parent_item_id && brandMatch(parentName.get(i.parent_item_id), brand)) return true;
+      return brandMatch(nameOf(i), brand);
+    })
+    .map((i) => ({
+      id: i.id,
+      name: (i.display_name || '').trim() || i.name,
+      bottle_size_ml: i.bottle_size_ml == null ? null : Number(i.bottle_size_ml),
+      counter_stock: Number(i.counter_stock) || 0,
+      self: i.id === inv.id,
+    }))
+    .sort((a, b) => (a.self ? -1 : b.self ? 1 : (Number(b.bottle_size_ml) || 0) - (Number(a.bottle_size_ml) || 0)));
+  return { inv, sources };
+}
+
 function getItemSaleOptions(db, itemId) {
   const id = Number(itemId);
   if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'Bad item', options: [] };
   if (!hasTable(db, 'menu_items') || !hasColumn(db, 'menu_items', 'inventory_item_id')) {
     return { success: false, error: 'Menu not linked to stock', options: [] };
   }
-  const inv = one(db, `SELECT id, name, display_name, bottle_size_ml, current_stock
-                       FROM inventory_items WHERE id = ?`, [id]);
+  const { inv, sources } = siblingSources(db, id);
   if (!inv) return { success: false, error: 'Item not found', options: [] };
   const availCol = hasColumn(db, 'menu_items', 'is_available') ? 'AND COALESCE(mi.is_available, 1) = 1' : '';
   const options = all(db, `
@@ -1273,6 +1335,7 @@ function getItemSaleOptions(db, itemId) {
         ? (o.bottle_size_ml ? `Bottle (${o.bottle_size_ml}ml)` : 'Bottle')
         : `${o.peg_size_ml}ml peg`,
     })),
+    sources,
   };
 }
 
@@ -1293,10 +1356,12 @@ function getItemDayBills(db, date, itemId) {
              SUM(bi.line_total * (sm.quantity / NULLIF(denom.t, 0))) AS amount,
              GROUP_CONCAT(DISTINCT CASE
                WHEN bi.peg_size_ml IS NULL THEN 'Btl'
-               ELSE bi.peg_size_ml || 'ml' END) AS sizes
+               ELSE bi.peg_size_ml || 'ml' END) AS sizes,
+             GROUP_CONCAT(DISTINCT COALESCE(NULLIF(TRIM(src.display_name),''), src.name)) AS sources
       FROM stock_movements sm
       JOIN bill_items bi ON bi.id = sm.bill_item_id
       JOIN bills b ON b.id = bi.bill_id
+      LEFT JOIN inventory_items src ON src.id = sm.inventory_item_id
       JOIN (
         SELECT bill_item_id, SUM(quantity) AS t FROM stock_movements
         WHERE bill_item_id IS NOT NULL GROUP BY bill_item_id
@@ -1318,9 +1383,11 @@ function getItemDayBills(db, date, itemId) {
              SUM(bi.line_total) AS amount,
              GROUP_CONCAT(DISTINCT CASE
                WHEN bi.peg_size_ml IS NULL THEN 'Btl'
-               ELSE bi.peg_size_ml || 'ml' END) AS sizes
+               ELSE bi.peg_size_ml || 'ml' END) AS sizes,
+             GROUP_CONCAT(DISTINCT COALESCE(NULLIF(TRIM(src.display_name),''), src.name)) AS sources
       FROM bills b
       JOIN bill_items bi ON bi.bill_id = b.id
+      LEFT JOIN inventory_items src ON src.id = bi.inventory_item_id
       WHERE bi.inventory_item_id = ?
         AND ${dateExpr} = ?
       GROUP BY b.id
@@ -1363,6 +1430,7 @@ function getItemDayBills(db, date, itemId) {
       units: round3(b.units),
       amount: round3(b.amount),
       sizes: b.sizes || '',
+      sources: b.sources || '',
       pool: poolOf(b.id),
     })),
   };
@@ -1398,6 +1466,7 @@ function stampMissedSaleToDate(db, billId, orderId, date) {
 
 function createMissedSale(db, {
   date, itemId, lines, userId = null, paymentMethod = 'cash',
+  pool = null, sourceItemId = null,
 } = {}) {
   if (!VALID_DATE.test(String(date || ''))) return { success: false, error: 'Bad date' };
   const id = Number(itemId);
@@ -1417,6 +1486,18 @@ function createMissedSale(db, {
     return { success: false, error: 'No menu peg/bottle linked to this brand — add sizes in Menu first' };
   }
   const byMenu = new Map(opts.options.map((o) => [o.menu_item_id, o]));
+
+  // Pour source — the SKU the stock actually drains. Operator can pick any
+  // same-brand sibling bottle (e.g. the 375ml when the register row is 750).
+  // Validated against the brand's sibling set; defaults to each line's link.
+  const srcPool = pool === 'ntp' || pool === 'tp' ? pool : null;
+  const srcById = new Map((opts.sources || []).map((s) => [s.id, s]));
+  let src = null;
+  if (sourceItemId != null) {
+    const sid = Number(sourceItemId);
+    src = srcById.get(sid) || null;
+    if (!src) return { success: false, error: 'Pour source must be a bottle of this brand' };
+  }
 
   const billItems = [];
   for (const line of lines) {
@@ -1439,9 +1520,11 @@ function createMissedSale(db, {
       name: o.name,
       quantity: qty,
       unit_price: unitPrice,
-      inventory_item_id: o.inventory_item_id,
+      inventory_item_id: src ? src.id : o.inventory_item_id,
       peg_size_ml: o.peg_size_ml,
-      bottle_size_ml: o.bottle_size_ml,
+      // Source-bottle size feeds the peg→bottle conversion (line ml ÷ source
+      // bottle ml), so the source SKU's size must ride the bill item.
+      bottle_size_ml: src ? (src.bottle_size_ml || o.bottle_size_ml) : o.bottle_size_ml,
       is_liquor: true,
     });
   }
@@ -1501,6 +1584,23 @@ function createMissedSale(db, {
       idempotencyKey: `missed-pay-${result.billId}`,
     });
     stampMissedSaleToDate(db, result.billId, result.orderId || orderId, date);
+    // Pool tagging — 'sale_ntp' forces full NTP attribution, 'clear_tp'
+    // drains excise-tracked stock only. Movement-level reasons work for
+    // back-dated bills (unlike timeline priority markers) and keep the
+    // bill in the main ledger (bill_ledger stays 0, no alt-register hiding).
+    if (srcPool) {
+      try {
+        const biIds = all(db, 'SELECT id FROM bill_items WHERE bill_id = ?', [result.billId]).map((r) => r.id);
+        if (biIds.length) {
+          const ph = biIds.map(() => '?').join(',');
+          db.run(`UPDATE stock_movements SET reason = ?
+                  WHERE bill_item_id IN (${ph}) AND COALESCE(is_reversal, 0) = 0`,
+            [srcPool === 'ntp' ? ALT_REASON : 'clear_tp', ...biIds]);
+        }
+      } catch (e) {
+        console.warn('missed-sale pool tag failed:', e.message);
+      }
+    }
   } catch (e) {
     try {
       db.run(`UPDATE orders SET status='cancelled', updated_at=datetime('now','localtime') WHERE id=? AND status='open'`, [orderId]);

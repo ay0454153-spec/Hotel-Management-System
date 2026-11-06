@@ -2746,3 +2746,110 @@ export function TaskCompletionPanel({ onBack }) {
     </ReportShell>
   )
 }
+
+// ---------- Item Recipe Sale (Consumption) ----------
+// Petpooja recipe-report equivalent: every sold menu item grouped under
+// the stock SKU it deducted from. Pour lines show peg ml × qty; sealed
+// lines deduct the whole bottle; piece goods show units only.
+const CONS_SORTS = [
+  { key: 'consumed', label: 'Consumed ↓' },
+  { key: 'revenue', label: 'Revenue ↓' },
+  { key: 'sku', label: 'Stock Item A–Z' },
+  { key: 'register', label: 'Register (size)' },
+]
+
+const mlCell = (ml) => ml > 0 ? `${Math.round(ml * 10) / 10} ml` : '—'
+
+export function RecipeConsumptionPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const [range, setRange] = useState(defaultRange())
+  const [sort, setSort] = useReportSort('recipecons', CONS_SORTS, 'consumed')
+  const [search, setSearch] = useState('')
+  const { data, loading, error } = useReport(
+    () => window.api.reports.recipeConsumption(range.start, range.end), [range])
+
+  // One section per SKU; rows = menu items that deducted from it.
+  const groups = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const map = new Map()
+    for (const r of data || []) {
+      if (q && !(r.brand_name || '').toLowerCase().includes(q) && !(r.item_name || '').toLowerCase().includes(q)) continue
+      const g = map.get(r.inventory_item_id) || {
+        sku: r.brand_name || 'Unknown', size: r.bottle_size_ml || 0, unit: r.unit || '',
+        isLiquor: !!r.is_liquor, qty: 0, ml: 0, bottles: 0, revenue: 0, rows: [],
+      }
+      g.qty += r.qty || 0; g.ml += r.consumed_ml || 0
+      g.bottles += r.bottles_equiv || 0; g.revenue += r.revenue || 0
+      g.rows.push(r)
+      map.set(r.inventory_item_id, g)
+    }
+    const list = [...map.values()]
+    list.forEach(g => g.rows.sort((a, b) => (a.peg_size_ml || 999999) - (b.peg_size_ml || 999999)))
+    if (sort === 'revenue') list.sort((a, b) => b.revenue - a.revenue)
+    else if (sort === 'sku') list.sort((a, b) => a.sku.localeCompare(b.sku))
+    else if (sort === 'register') list.sort((a, b) => a.size - b.size || a.sku.localeCompare(b.sku))
+    else list.sort((a, b) => b.ml - a.ml || b.revenue - a.revenue)
+    return list
+  }, [data, sort, search])
+
+  const totMl = groups.reduce((s, g) => s + g.ml, 0)
+  const totBtl = groups.reduce((s, g) => s + g.bottles, 0)
+  const totRev = groups.reduce((s, g) => s + g.revenue, 0)
+
+  const doc = reportDoc({
+    title: 'Item Recipe Sale', subtitle: 'Stock deducted per sold item (pour / sealed / piece)',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    head: [{ label: 'Menu Item' }, { label: 'Stock Item' }, { label: 'Peg', right: true }, { label: 'Qty', right: true }, { label: 'Consumed', right: true }, { label: 'Bottles', right: true }, { label: 'Revenue', right: true }],
+    rows: groups.flatMap(g => g.rows.map(r => [
+      r.item_name, g.sku + (g.size ? ` ${g.size}ml` : ''),
+      r.peg_size_ml ? `${r.peg_size_ml}ml` : (r.bottles_equiv ? 'sealed' : '—'),
+      r.qty, mlCell(r.consumed_ml),
+      r.bottles_equiv != null ? r.bottles_equiv : '—',
+      fmtC(r.revenue, currency),
+    ])),
+    foot: [['Total', '', '', groups.reduce((s, g) => s + g.qty, 0), mlCell(totMl), Math.round(totBtl * 1000) / 1000, fmtC(totRev, currency)]],
+  })
+
+  return (
+    <ReportShell title="Item Recipe Sale" description="Which stock item each sale deducted from — pegs as ml, bottles as units"
+      onBack={onBack} loading={loading} error={error} isEmpty={groups.length === 0}
+      stats={[
+        { label: 'Stock Items', value: groups.length },
+        { label: 'Poured (ml)', value: Math.round(totMl) },
+        { label: 'Bottle Equiv', value: Math.round(totBtl * 100) / 100 },
+        { label: 'Revenue', value: fmtC(totRev, currency) },
+      ]}
+      emptyText="No linked-item sales in this range"
+      filters={
+        <div className="flex items-center gap-2 flex-wrap">
+          <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          <SortBar options={CONS_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search item or bottle…" />
+        </div>
+      }
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
+      <ReportTable
+        head={[{ label: 'Menu Item' }, { label: 'Peg', right: true }, { label: 'Qty', right: true }, { label: 'Consumed', right: true }, { label: 'Bottles', right: true }, { label: 'Revenue', right: true }]}>
+        {groups.map((g) => (
+          <React.Fragment key={g.sku + g.size}>
+            <tr className="bg-violet-50/60">
+              <td colSpan={6} className="py-1.5 pr-3 text-[11px] font-extrabold uppercase tracking-widest text-violet-700">
+                {g.sku}{g.size ? ` · ${g.size}ml` : ''}{g.bottles ? ` · ${Math.round(g.bottles * 100) / 100} btl` : ''}
+                <span className="float-right">{mlCell(g.ml)} · {fmtC(g.revenue, currency)}</span>
+              </td>
+            </tr>
+            {g.rows.map((r, i) => (
+              <tr key={i} className="border-b border-gray-100 last:border-0">
+                <Td>{r.item_name}</Td>
+                <Td right className="text-gray-500">{r.peg_size_ml ? `${r.peg_size_ml}ml` : (r.bottles_equiv ? 'sealed' : '—')}</Td>
+                <Td right>{r.qty}</Td>
+                <Td right bold>{mlCell(r.consumed_ml)}</Td>
+                <Td right>{r.bottles_equiv != null ? r.bottles_equiv : '—'}</Td>
+                <Td right>{fmtC(r.revenue, currency)}</Td>
+              </tr>
+            ))}
+          </React.Fragment>
+        ))}
+      </ReportTable>
+    </ReportShell>
+  )
+}

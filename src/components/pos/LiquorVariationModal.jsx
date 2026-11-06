@@ -309,22 +309,35 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                           <EyeOff className="w-3.5 h-3.5" />
                         </button>
                       </div>
-                      {/* Pours-from relink — second line, full bottle names */}
-                      {brandBottles.length > 1 && (
-                        <div className="flex items-center gap-1.5 mt-1">
-                          <span className="text-[10px] font-extrabold text-gray-400 uppercase tracking-wide flex-shrink-0">Pours from</span>
-                          <select
-                            value={item.inventory_item_id || ''}
-                            onChange={e => relink(item, e.target.value)}
-                            className="flex-1 min-w-0 px-1.5 py-0.5 text-[11px] font-bold border border-gray-300 rounded bg-white outline-none focus:ring-1 focus:ring-amber-400"
-                          >
-                            {!item.inventory_item_id && <option value="">— pick bottle —</option>}
-                            {brandBottles.map(bi => (
-                              <option key={bi.id} value={bi.id}>{bi.name}{bi.bottle_size_ml ? ` · ${bi.bottle_size_ml}ml` : ''}</option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
+                      {/* Pours-from relink — second line, full bottle names.
+                          Always shown in edit mode (even with a single SKU) so
+                          staff can SEE where a peg pours from; the row's own
+                          linked SKU is added if it didn't name-match the brand. */}
+                      {(() => {
+                        const linked = item.inventory_item_id
+                          ? brandInv.find(i => i.id === item.inventory_item_id)
+                          : null
+                        const opts = [
+                          ...(linked && !brandBottles.some(b => b.id === linked.id) ? [linked] : []),
+                          ...brandBottles,
+                        ]
+                        if (!opts.length && !item.inventory_item_id) return null
+                        return (
+                          <div className="flex items-center gap-1.5 mt-1">
+                            <span className="text-[10px] font-extrabold text-gray-400 uppercase tracking-wide flex-shrink-0">Pours from</span>
+                            <select
+                              value={item.inventory_item_id || ''}
+                              onChange={e => relink(item, e.target.value)}
+                              className={`flex-1 min-w-0 px-1.5 py-0.5 text-[11px] font-bold border rounded bg-white outline-none focus:ring-1 focus:ring-amber-400 ${opts.length <= 1 ? 'border-gray-200 text-gray-500' : 'border-gray-300'}`}
+                            >
+                              {!item.inventory_item_id && <option value="">— pick bottle —</option>}
+                              {opts.map(bi => (
+                                <option key={bi.id} value={bi.id}>{bi.name}{bi.bottle_size_ml ? ` · ${bi.bottle_size_ml}ml` : ''}</option>
+                              ))}
+                            </select>
+                          </div>
+                        )
+                      })()}
                     </div>
                   )
                 }

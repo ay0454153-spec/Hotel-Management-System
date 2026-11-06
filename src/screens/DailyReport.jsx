@@ -415,6 +415,9 @@ function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
   const [pay, setPay] = useState('cash')
   const [tiers, setTiers] = useState({})   // {menu_item_id: {ac,hut,counter,restaurant,parcel}}
   const [tier, setTier] = useState('')     // '' = menu base rate
+  const [pool, setPool] = useState('')     // '' auto · 'tp' · 'ntp' — which stock pool this sale drains
+  const [source, setSource] = useState(row.item_id) // SKU the pours come from
+  const [sources, setSources] = useState([])        // same-brand bottle SKUs
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
@@ -430,6 +433,7 @@ function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
         if (!alive) return
         if (!optRes?.success) setErr(optRes?.error || 'Could not load menu sizes')
         setOptions(optRes?.options || [])
+        setSources(Array.isArray(optRes?.sources) ? optRes.sources : [])
         setBills(billRes?.bills || [])
         setTiers(tierRes?.tiers || tierRes || {})
         const init = {}
@@ -481,6 +485,8 @@ function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
         lines: lines.map(({ menu_item_id, quantity, unit_price }) => ({ menu_item_id, quantity, unit_price })),
         userId,
         paymentMethod: pay,
+        pool: pool || null,
+        sourceItemId: source || null,
       })
       if (!res?.success) { setErr(res?.error || 'Bill failed'); setBusy(false); return }
       toast.success(`Bill ${res.billNumber} · ${money(res.grandTotal)}`)
@@ -499,8 +505,10 @@ function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
       size="lg"
       footer={(
         <div className="flex items-center justify-between gap-3 w-full">
-          <div className="text-xs text-gray-500">
-            {lines.length ? <>Est. {money(preview)} · tax added on bill</> : 'Pick peg or bottle qty'}
+          <div className="text-sm text-gray-500">
+            {lines.length
+              ? <>Est. <span className="text-xl font-black tabular-nums text-amber-700">{money(preview)}</span> · tax added on bill</>
+              : 'Pick peg or bottle qty'}
           </div>
           <div className="flex gap-2">
             <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
@@ -562,6 +570,48 @@ function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
             ))}
           </div>
         )}
+        {/* Pour source — which same-brand bottle the pegs actually drained.
+            Applies to every line on this bill (missed-sale bills are single
+            brand); changing it shifts stock + register Sold to that SKU's row. */}
+        {sources.length > 0 && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-extrabold tracking-wider text-gray-400 uppercase">Pours from</span>
+            <select
+              value={source}
+              disabled={locked || busy}
+              onChange={(e) => setSource(Number(e.target.value))}
+              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-bold border border-gray-200 rounded-lg outline-none focus:border-amber-400 bg-white text-gray-800"
+            >
+              {sources.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}{s.bottle_size_ml ? ` (${s.bottle_size_ml}ml)` : ''} · counter {num(s.counter_stock)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {/* Stock pool — force the sale onto TP (excise-tracked) or Non-TP
+            stock. Auto leaves the house sell-order in charge (NTP first by
+            default). Tag lands on the sale movements, works for back-dates. */}
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-extrabold tracking-wider text-gray-400 uppercase">Pool</span>
+          {[['', 'Auto'], ['tp', 'TP'], ['ntp', 'Non-TP']].map(([k, l]) => (
+            <button
+              key={k}
+              type="button"
+              disabled={locked || busy}
+              onClick={() => setPool(k)}
+              className={`px-2.5 py-1 text-xs font-bold rounded-lg border ${
+                pool === k
+                  ? k === 'tp' ? 'bg-indigo-600 text-white border-indigo-600'
+                    : k === 'ntp' ? 'bg-rose-600 text-white border-rose-600'
+                    : 'bg-gray-900 text-white border-gray-900'
+                  : 'bg-white text-gray-600 border-gray-200'
+              }`}
+            >{l}</button>
+          ))}
+          <span className="text-xs text-gray-400">which stock this sale drains</span>
+        </div>
         <div className="flex items-center gap-2">
           <span className="text-xs font-extrabold tracking-wider text-gray-400 uppercase">Pay</span>
           {['cash', 'upi', 'card'].map((m) => (
@@ -623,6 +673,7 @@ function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
                     >{b.pool.toUpperCase()}</span>
                   ) : null}
                   <span className="text-gray-400">{b.sizes}</span>
+                  {b.sources ? <span className="text-gray-300 truncate max-w-[9rem]" title={`Poured from ${b.sources}`}>· {b.sources}</span> : null}
                   <span className="ml-auto font-mono text-gray-800">{money(b.amount || b.grand_total)}</span>
                 </div>
               ))}
@@ -1505,7 +1556,9 @@ export function DailyReport() {
               {r.rates?.length ? r.rates.map((x) => `${x.unit} ${money(x.rate)}×${num(x.units)}`).join(', ') : '—'}
             </div>
           </td>
-          <td className={`${numTd} font-semibold ${dim(r.amount)}`}>{nz(r.amount) ? money(r.amount) : '—'}</td>
+          <td className={`${numTd} font-semibold ${dim(r.amount)}`}
+            title={nz(r.amount) && !hideNonTp ? `TP ${money(r.tp_amount)} · NTP ${money(r.ntp_amount)}` : undefined}
+          >{nz(r.amount) ? money(r.amount) : '—'}</td>
           {varCellEl(r)}
           {actCellEl(r)}
         </>
@@ -1810,7 +1863,12 @@ export function DailyReport() {
             <Kpi label="Received" value={num(sumOf(items, 's_in'))} sub="bottles into godown" bar="border-l-emerald-500" valCls="text-emerald-700" />
             <Kpi label="Sold" value={num(sumOf(items, 'sold'))} sub="whole bottles" bar="border-l-indigo-500" valCls="text-indigo-700" />
             <Kpi label="Closing" value={num(sumOf(items, 'closing'))} sub={`counter ${num(sumOf(items, 'c_close'))}`} bar="border-l-blue-500" valCls="text-blue-700" />
-            <Kpi label="Sales Amount" value={money(sumOf(items, 'amount'))} sub="billed value" bar="border-l-amber-500" money valCls="text-amber-700" />
+            <Kpi label="Sales Amount" value={money(sumOf(items, 'amount'))}
+              sub={hideNonTp ? 'billed value'
+                : (nz(sumOf(items, 'amount'))
+                  ? <>billed value · <span className="text-indigo-600 font-bold">TP {money(sumOf(items, 'tp_amount'))}</span> · <span className="text-rose-600 font-bold">NTP {money(sumOf(items, 'ntp_amount'))}</span></>
+                  : 'billed value')}
+              bar="border-l-amber-500" valCls="text-amber-700 text-3xl" />
           </div>
         ) : null}
         <button
@@ -2039,8 +2097,8 @@ export function DailyReport() {
               })}
             </tbody>
             <tfoot>
-              <tr className="bg-slate-900 text-xs font-extrabold text-white [&>td:first-child]:rounded-bl-2xl [&>td:last-child]:rounded-br-2xl">
-                <td className="px-3 py-2.5">Totals ({items.length} products)</td>
+              <tr className="bg-slate-900 text-sm font-black text-white [&>td:first-child]:rounded-bl-2xl [&>td:last-child]:rounded-br-2xl">
+                <td className="px-3 py-3">Totals ({items.length} products)</td>
                 {secTotalCells(items).map((v, i) => (
                   <td key={i} className="text-right font-mono tabular-nums pr-2 text-slate-200">{v == null ? '' : ((book === 'day' && !poolView && i === (hideNonTp ? 8 : 11)) || (book === 'total' && i === 4) ? money(v) : num(v))}</td>
                 ))}
