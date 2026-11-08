@@ -17,6 +17,9 @@ export function PaymentSuccessModal({ completedBill, onClose, onPrint, onSharePd
     >
       <div className="space-y-3 py-2">
         <div className="text-center">
+          {completedBill?.billNumber && (
+            <div className="text-xs font-bold text-amber-600 tracking-wide mb-1">{completedBill.billNumber}</div>
+          )}
           <div className="text-2xl font-bold text-gray-900">{fmtPrice(completedBill?.grandTotal, currency)}</div>
           <div className="text-xs text-gray-500 mt-1">
             {completedBill?.paymentMethod === 'khata' ? 'Added to Khata' : `Paid via ${String(completedBill?.paymentMethod || '').toUpperCase()}`}

@@ -225,6 +225,7 @@ export function PosScreen() {
   }
   const [currentOrderId, setCurrentOrderId] = useState(null)
   const [generatedBillId, setGeneratedBillId] = useState(null)
+  const [generatedBillNumber, setGeneratedBillNumber] = useState(null) // display no. (BILL-0012) — billId alone can't render it
   const [completedBill, setCompletedBill] = useState(null)
   const [editingRateIdx, setEditingRateIdx] = useState(null)
   const [editingRateValue, setEditingRateValue] = useState('')
@@ -503,6 +504,7 @@ export function PosScreen() {
       if (!selectedTable && !quickBill) {
         setLocalCart([])
         setGeneratedBillId(null)
+        setGeneratedBillNumber(null)
         setCurrentOrderId(null)
         setCustomerForm({ customer_name: '', customer_phone: '', delivery_address: '', group_id: null, group_name: null })
         return
@@ -519,6 +521,7 @@ export function PosScreen() {
       const key = selectedTable ? orderCartKey(selectedTable.id, null) : quickBill
       let restoredCart = cartsByTable.current[key] || []
       let restoredBillId = null
+      let restoredBillNumber = null
       let restoredOrderId = null
 
       // '+ New Bill' intent from TablesScreen — skip restoring the existing
@@ -532,6 +535,7 @@ export function PosScreen() {
         delete sentQtyByCart.current[key]
         setCurrentOrderId(null)
         setGeneratedBillId(null)
+        setGeneratedBillNumber(null)
         setLocalCart([])
         hydratingOrderRef.current = false
         return
@@ -551,6 +555,7 @@ export function PosScreen() {
               const bill = await window.api.billing.getBillByOrder(quickOrder.id)
               if (!cancelled && bill?.id) {
                 restoredBillId = bill.id
+                restoredBillNumber = bill.bill_number
                 restoredOrderId = bill.order_id
                 restoredCart = bill.items || []
                 if (!billedToastShownRef.current.has(bill.id)) {
@@ -606,6 +611,7 @@ export function PosScreen() {
             const bill = await window.api.billing.getBilledOrder(selectedTable.id)
             if (!cancelled && bill?.id) {
               restoredBillId = bill.id
+              restoredBillNumber = bill.bill_number
               restoredOrderId = bill.order_id
               restoredCart = bill.items || []
               if (!billedToastShownRef.current.has(bill.id)) {
@@ -661,6 +667,7 @@ export function PosScreen() {
       }
       setCurrentOrderId(restoredOrderId)
       setGeneratedBillId(restoredBillId)
+      setGeneratedBillNumber(restoredBillNumber)
       setLocalCart(finalCart)
       // Partially paid bills reopened from the table show their progress.
       if (restoredBillId) refreshBillPayments(restoredBillId)
@@ -1996,6 +2003,7 @@ export function PosScreen() {
       billIdemKeyRef.current = null // bill done — next attempt gets a fresh key
       toast.success(`Bill ${billRes.billNumber} generated!`)
       setGeneratedBillId(billRes.billId)
+      setGeneratedBillNumber(billRes.billNumber)
       setCurrentOrderId(billRes.orderId)
 
       // Load khata info for this table (dine-in only)
@@ -2097,6 +2105,7 @@ export function PosScreen() {
           sentQtyByCart.current[key] = sentMap
           setCurrentOrderId(bill.order_id)
           setGeneratedBillId(bill.id)
+          setGeneratedBillNumber(bill.bill_number || null)
           setLocalCart(cart)
           refreshBillPayments(bill.id)
         }
@@ -2119,6 +2128,7 @@ export function PosScreen() {
           sentQtyByCart.current[key] = sentMap
           setCurrentOrderId(order.id)
           setGeneratedBillId(null)
+          setGeneratedBillNumber(null)
           setBillPayments(null)
           setLocalCart(cart)
         }
@@ -2140,6 +2150,7 @@ export function PosScreen() {
     delete sentQtyByCart.current[key]
     setCurrentOrderId(null)
     setGeneratedBillId(null)
+    setGeneratedBillNumber(null)
     setBillPayments(null)
     setLocalCart([])
   }
@@ -2236,6 +2247,7 @@ export function PosScreen() {
     setLocalCart([])
     billedToastShownRef.current.delete(generatedBillId)
     setGeneratedBillId(null)
+    setGeneratedBillNumber(null)
     setCurrentOrderId(null)
     if (paidKey) {
       delete cartsByTable.current[paidKey]
@@ -2290,6 +2302,7 @@ export function PosScreen() {
     //    the Tables screen.
     setCompletedBill({
       billId: generatedBillId,
+      billNumber: generatedBillNumber || null,
       grandTotal,
       paymentMethod: methodLabel,
       customerPhone: customerForm.customer_phone || null,
@@ -2398,7 +2411,7 @@ export function PosScreen() {
   // failure never affects the completed bill.
   const shareText = () => buildBillShareText({
     restaurantName: settings?.restaurant_name,
-    billNumber: completedBill?.billId,
+    billNumber: completedBill?.billNumber || completedBill?.billId,
     date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
     total: completedBill?.grandTotal,
     paymentMethod: completedBill?.paymentMethod,
@@ -2492,6 +2505,7 @@ export function PosScreen() {
     }
     setCurrentOrderId(createRes?.orderId || null)
     setGeneratedBillId(null)
+    setGeneratedBillNumber(null)
     await loadTables()
     toast.success('Previous bill voided. You can generate a new bill now.')
   }

@@ -235,6 +235,7 @@ export function TablesPOS() {
   }
   const [currentOrderId, setCurrentOrderId] = useState(null)
   const [generatedBillId, setGeneratedBillId] = useState(null)
+  const [generatedBillNumber, setGeneratedBillNumber] = useState(null) // display no. (BILL-0012) — billId alone can't render it
   const [completedBill, setCompletedBill] = useState(null)
   // Enter dismisses the post-payment share popup like clicking Done —
   // capture phase so it beats the grid keyboard handler (modalOpen guards it too).
@@ -480,6 +481,7 @@ export function TablesPOS() {
       if (!selectedTable && !quickBill) {
         setLocalCart([])
         setGeneratedBillId(null)
+        setGeneratedBillNumber(null)
         setCurrentOrderId(null)
         setCustomerForm({ customer_name: '', customer_phone: '', delivery_address: '' })
         return
@@ -493,6 +495,7 @@ export function TablesPOS() {
       const key = selectedTable ? selectedTable.id : quickBill
       let restoredCart = cartsByTable.current[key] || []
       let restoredBillId = null
+      let restoredBillNumber = null
       let restoredOrderId = null
 
       // '+ New Bill' intent issued for this table (right-click → New Bill):
@@ -505,6 +508,7 @@ export function TablesPOS() {
         delete sentQtyByCart.current[key]
         setCurrentOrderId(null)
         setGeneratedBillId(null)
+        setGeneratedBillNumber(null)
         setLocalCart([])
         hydratingOrderRef.current = false
         return
@@ -541,6 +545,7 @@ export function TablesPOS() {
               const bill = await window.api.billing.getBillByOrder(quickOrder.id)
               if (!cancelled && bill?.id) {
                 restoredBillId = bill.id
+                restoredBillNumber = bill.bill_number
                 restoredOrderId = bill.order_id
                 restoredCart = bill.items || []
                 if (!billedToastShownRef.current.has(bill.id)) {
@@ -576,6 +581,7 @@ export function TablesPOS() {
             const bill = await window.api.billing.getBilledOrder(selectedTable.id)
             if (!cancelled && bill?.id) {
               restoredBillId = bill.id
+              restoredBillNumber = bill.bill_number
               restoredOrderId = bill.order_id
               restoredCart = bill.items || []
               if (!billedToastShownRef.current.has(bill.id)) {
@@ -626,6 +632,7 @@ export function TablesPOS() {
       }
       setCurrentOrderId(restoredOrderId)
       setGeneratedBillId(restoredBillId)
+      setGeneratedBillNumber(restoredBillNumber)
       setLocalCart(restoredCart)
 
       hydratingOrderRef.current = false
@@ -1478,6 +1485,7 @@ export function TablesPOS() {
 
     if (generatedBillId) {
       setGeneratedBillId(null)
+      setGeneratedBillNumber(null)
     }
 
     // Prepare items with inventory data
@@ -1525,6 +1533,7 @@ export function TablesPOS() {
       billIdemKeyRef.current = null // bill done — next attempt gets a fresh key
       toast.success(`Bill ${billRes.billNumber} generated!`)
       setGeneratedBillId(billRes.billId)
+      setGeneratedBillNumber(billRes.billNumber)
       setCurrentOrderId(billRes.orderId)
 
       // Load khata info for this table (dine-in only)
@@ -1627,6 +1636,7 @@ export function TablesPOS() {
       setLocalCart([])
       billedToastShownRef.current.delete(generatedBillId)
       setGeneratedBillId(null)
+      setGeneratedBillNumber(null)
       setCurrentOrderId(null)
       if (paidKey) {
         delete cartsByTable.current[paidKey]
@@ -1682,6 +1692,7 @@ export function TablesPOS() {
       // 7b. Capture the completed bill for the post-payment share panel.
       setCompletedBill({
         billId: generatedBillId,
+        billNumber: generatedBillNumber || null,
         grandTotal,
         paymentMethod: actualPaymentMethod,
         customerPhone: customerForm.customer_phone || null,
@@ -1706,7 +1717,7 @@ export function TablesPOS() {
   // failure never affects the completed bill.
   const shareText = () => buildBillShareText({
     restaurantName: settings?.restaurant_name,
-    billNumber: completedBill?.billId,
+    billNumber: completedBill?.billNumber || completedBill?.billId,
     date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
     total: completedBill?.grandTotal,
     paymentMethod: completedBill?.paymentMethod,
@@ -1754,6 +1765,7 @@ export function TablesPOS() {
 
     billedToastShownRef.current.delete(generatedBillId)
     setGeneratedBillId(null)
+    setGeneratedBillNumber(null)
     setCurrentOrderId(null)
     await loadTables()
     toast.success('Previous bill voided. You can generate a new bill now.')
@@ -2128,6 +2140,7 @@ export function TablesPOS() {
         setSelectedTable(null)
         setLocalCart([])
         setGeneratedBillId(null)
+        setGeneratedBillNumber(null)
         setCurrentOrderId(null)
       }
       await loadTables()
@@ -2308,6 +2321,7 @@ export function TablesPOS() {
           sentQtyByCart.current[key] = sentMap
           setCurrentOrderId(bill.order_id)
           setGeneratedBillId(bill.id)
+          setGeneratedBillNumber(bill.bill_number || null)
           setLocalCart(cart)
         }
       } catch (e) { toast.error(e.message) }
@@ -2329,6 +2343,7 @@ export function TablesPOS() {
           sentQtyByCart.current[key] = sentMap
           setCurrentOrderId(order.id)
           setGeneratedBillId(null)
+          setGeneratedBillNumber(null)
           setLocalCart(cart)
         }
       } catch (e) { toast.error(e.message) }
@@ -2345,6 +2360,7 @@ export function TablesPOS() {
     delete sentQtyByCart.current[key]
     setCurrentOrderId(null)
     setGeneratedBillId(null)
+    setGeneratedBillNumber(null)
     setLocalCart([])
   }
 
@@ -5053,6 +5069,9 @@ export function TablesPOS() {
       >
         <div className="space-y-3 py-2">
           <div className="text-center">
+            {completedBill?.billNumber && (
+              <div className="text-xs font-bold text-amber-600 tracking-wide mb-1">{completedBill.billNumber}</div>
+            )}
             <div className="text-2xl font-bold text-gray-900">{fmtPrice(completedBill?.grandTotal, currency)}</div>
             <div className="text-xs text-gray-500 mt-1">
               {completedBill?.paymentMethod === 'khata' ? 'Added to Khata' : `Paid via ${String(completedBill?.paymentMethod || '').toUpperCase()}`}
