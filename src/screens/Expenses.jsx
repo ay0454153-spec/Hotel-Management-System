@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react'
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import {
   Wallet, Plus, Search, Eye, Pencil, Trash2, XCircle,
   Paperclip, IndianRupee, AlertTriangle, FileText,
-  Users, UserPlus, Repeat, CheckCircle2, Clock, Pause, Play
+  Users, UserPlus, Repeat, CheckCircle2, Clock, Pause, Play, ChefHat, Zap
 } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
@@ -52,6 +52,15 @@ const emptyForm = () => ({
 })
 
 const GROUPS = ['staff', 'kitchen', 'premises', 'admin', 'finance']
+// Quick-entry group tiles — same groups the reports pivot on, so the word
+// the cashier taps is the word the accountant reads.
+const GROUP_TILES = [
+  { grp: 'staff',    label: 'People',   icon: Users },
+  { grp: 'kitchen',  label: 'Kitchen',  icon: ChefHat },
+  { grp: 'premises', label: 'Premises', icon: Zap },
+  { grp: 'admin',    label: 'Admin',    icon: FileText },
+  { grp: 'finance',  label: 'Money',    icon: Wallet },
+]
 const STAFF_ROLES = ['Cook', 'Waiter', 'Cleaner', 'Helper', 'Driver', 'Manager']
 const emptyStaffForm = () => ({ id: null, name: '', role_label: '', phone: '', joined_on: '', pay_type: 'monthly', monthly_salary: '', daily_rate: '', is_active: 1, user_id: '' })
 const emptyTplForm = () => ({ name: '', category_id: '', staff_id: '', payee: '', amount: '', recur: 'monthly', day_of_month: '1' })
@@ -99,6 +108,19 @@ export function Expenses() {
   const [delPinErr, setDelPinErr] = useState('')
   const [actionLoading, setActionLoading] = useState(false)
   const [attachBusy, setAttachBusy] = useState(false)
+
+  // Simple view = the daily path (quick add + due + today); Register view =
+  // the full filtered register for reconciliation. Persisted per machine.
+  const [simpleView, setSimpleView] = useState(() => {
+    try { return localStorage.getItem('exp_simple_view') !== '0' } catch (_) { return true }
+  })
+  const toggleSimpleView = () => setSimpleView(v => {
+    try { localStorage.setItem('exp_simple_view', v ? '0' : '1') } catch (_) {}
+    return !v
+  })
+  const [quick, setQuick] = useState({ grp: null, category_id: '', staff_id: '', payee: '', amount: '', method: 'cash' })
+  const payeeRef = useRef(null)
+  const amountRef = useRef(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -155,6 +177,19 @@ export function Expenses() {
   const filteredTotal = useMemo(
     () => filtered.reduce((a, e) => a + (e.status !== 'void' ? Number(e.amount) || 0 : 0), 0),
     [filtered])
+
+  // Quick-add helpers — categories of the picked group, recurring items
+  // still due, and today's rows for the simple list.
+  const quickCats = useMemo(
+    () => categories.filter(c => c.is_active && (c.grp || 'admin') === quick.grp),
+    [categories, quick.grp])
+  const dueTpls = useMemo(() => templates.filter(t => t.is_active && !t.posted), [templates])
+  const todayRows = useMemo(
+    () => expenses.filter(e => e.expense_date === today).sort((a, b) => b.id - a.id),
+    [expenses, today])
+  const todayTotal = useMemo(
+    () => todayRows.reduce((a, e) => a + (e.status !== 'void' ? Number(e.amount) || 0 : 0), 0),
+    [todayRows])
 
   const openView = async (e) => {
     const full = await window.api.expenses.getById(e.id)
@@ -244,6 +279,36 @@ export function Expenses() {
     if (!r.success) { toast.error(r.error); return }
     toast.success(form.id ? 'Expense updated' : `Expense ${r.expense_number || ''} saved`)
     setForm(null); setNewCategory('')
+    load()
+  }
+
+  // Quick save — the daily path. Money already left, so cash/UPI/card/bank
+  // post straight to 'paid' with today's paid_date; credit waits as pending.
+  const saveQuick = async () => {
+    const amount = parseFloat(quick.amount)
+    if (!quick.category_id) { toast.error('Pick what it was for'); return }
+    if (!(amount > 0)) { toast.error('Enter the amount'); return }
+    if (!quick.payee.trim() && !quick.staff_id) { toast.error('Who was paid?'); return }
+    setActionLoading(true)
+    const r = await window.api.expenses.create({
+      expense_date: today,
+      category_id: Number(quick.category_id),
+      payee: quick.payee.trim(),
+      supplier_id: null,
+      staff_id: quick.staff_id ? Number(quick.staff_id) : null,
+      amount,
+      payment_method: quick.method,
+      status: quick.method === 'credit' ? 'pending' : 'paid',
+      paid_date: today,
+      bill_ref: '', notes: '', attachment_path: '',
+      bank_account: '', ifsc: '', upi_id: '', txn_ref: '',
+      created_by: user?.id,
+    })
+    setActionLoading(false)
+    if (!r.success) { toast.error(r.error); return }
+    toast.success(`${currency}${amount.toFixed(0)} — ${r.expense_number || 'saved'}`)
+    // Keep the group open — same-kind entries often come in runs.
+    setQuick(q => ({ ...q, category_id: '', staff_id: '', payee: '', amount: '' }))
     load()
   }
 
@@ -425,6 +490,10 @@ export function Expenses() {
       <TopBar title="Expenses" subtitle="money out — bills, wages & running costs"
         actions={
           <div className="flex items-center gap-2">
+            <button onClick={toggleSimpleView}
+              className="px-3 py-1.5 rounded-lg text-xs font-extrabold border border-gray-200 bg-white text-gray-600 hover:border-amber-300 transition-colors">
+              {simpleView ? 'Register view' : 'Simple view'}
+            </button>
             <ExportMenu doc={registerDoc} dateTag={today} />
             <Button size="sm" icon={Plus} onClick={() => setForm(emptyForm())}>Add Expense</Button>
           </div>
@@ -458,6 +527,94 @@ export function Expenses() {
               </div>
             )}
           </div>
+
+          {/* ======= QUICK ADD — the daily path =======
+              Group tile → category → amount → method → Save. The group
+              words match the report groups the accountant reads. */}
+          {simpleView && (
+          <div className="rounded-xl border-2 border-rose-200 bg-white p-4 space-y-3">
+            <div className="flex items-center gap-2">
+              <Wallet className="w-5 h-5 text-rose-500" />
+              <span className="text-base font-extrabold text-gray-800">New expense</span>
+              <span className="flex-1" />
+              <button onClick={() => setForm({ ...emptyForm(), category_id: quick.category_id, staff_id: quick.staff_id, payee: quick.payee, amount: quick.amount, payment_method: quick.method })}
+                className="text-xs font-bold text-sky-600 hover:text-sky-700">More options →</button>
+            </div>
+            <div className="grid grid-cols-5 gap-2">
+              {GROUP_TILES.map(g => { const Icon = g.icon; return (
+                <button key={g.grp} onClick={() => setQuick(q => ({ ...q, grp: q.grp === g.grp ? null : g.grp, category_id: '' }))}
+                  className={`flex flex-col items-center gap-1 py-3 rounded-xl border-2 text-sm font-extrabold transition-colors ${
+                    quick.grp === g.grp ? 'border-rose-500 bg-rose-50 text-rose-700' : 'border-gray-200 bg-gray-50 text-gray-500 hover:border-rose-200'}`}>
+                  <Icon className="w-6 h-6" />{g.label}
+                </button>) })}
+            </div>
+            {quick.grp === 'staff' && staffList.filter(s => s.is_active).length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {staffList.filter(s => s.is_active).map(s => (
+                  <button key={s.id} onClick={() => setQuick(q => ({ ...q, staff_id: String(s.id), payee: s.name }))}
+                    className={`px-3 py-2 rounded-lg border-2 text-sm font-bold transition-colors ${
+                      quick.staff_id === String(s.id) ? 'border-rose-500 bg-rose-50 text-rose-700' : 'border-gray-200 bg-gray-50 text-gray-600 hover:border-rose-200'}`}>
+                    {s.name}{s.role_label && <span className="ml-1 text-[11px] font-semibold text-gray-400">{s.role_label}</span>}
+                  </button>))}
+              </div>)}
+            {quick.grp && (
+              <div className="flex flex-wrap gap-2">
+                {quickCats.map(c => (
+                  <button key={c.id} onClick={() => { setQuick(q => ({ ...q, category_id: String(c.id) })); amountRef.current?.focus() }}
+                    className={`px-4 py-2.5 rounded-lg border-2 text-sm font-extrabold transition-colors ${
+                      quick.category_id === String(c.id) ? 'border-rose-500 bg-rose-50 text-rose-700' : 'border-gray-200 bg-white text-gray-600 hover:border-rose-200'}`}>
+                    {c.name}
+                  </button>))}
+                {quickCats.length === 0 && (
+                  <span className="py-2 text-sm font-semibold text-gray-400">No categories here yet — use More options → to add one.</span>)}
+              </div>)}
+            <div className="flex flex-wrap items-center gap-2">
+              <input ref={payeeRef} value={quick.payee}
+                onChange={e => setQuick(q => ({ ...q, payee: e.target.value }))}
+                onKeyDown={e => { if (e.key === 'Enter') amountRef.current?.focus() }}
+                placeholder="Paid to — name"
+                className="flex-1 min-w-[160px] px-3 py-2.5 text-base font-semibold border-2 border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-400" />
+              <div className="flex items-stretch border-2 border-gray-200 rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-rose-400">
+                <span className="px-3 flex items-center text-lg font-extrabold text-gray-400 bg-gray-50 border-r border-gray-200">{currency}</span>
+                <input ref={amountRef} value={quick.amount}
+                  onChange={e => setQuick(q => ({ ...q, amount: e.target.value }))}
+                  onKeyDown={e => { if (e.key === 'Enter') saveQuick() }}
+                  placeholder="0" inputMode="decimal"
+                  className="w-32 px-3 py-2.5 text-xl font-extrabold tabular-nums focus:outline-none" />
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {METHODS.map(m => (
+                <button key={m.value} onClick={() => setQuick(q => ({ ...q, method: m.value }))}
+                  className={`px-4 py-2.5 rounded-lg border-2 text-sm font-extrabold transition-colors ${
+                    quick.method === m.value ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-gray-200 bg-white text-gray-500 hover:border-emerald-200'}`}>
+                  {m.label}
+                </button>))}
+              <span className="flex-1" />
+              <button onClick={saveQuick} disabled={actionLoading}
+                className="px-8 py-3 rounded-xl bg-rose-600 text-white text-base font-extrabold hover:bg-rose-700 disabled:opacity-50 shadow-sm transition-colors">
+                {actionLoading ? 'Saving…' : 'Save'}
+              </button>
+            </div>
+          </div>)}
+
+          {/* Due to pay — today's checklist from the Regular expenses */}
+          {simpleView && dueTpls.length > 0 && (
+            <div className="rounded-xl border-2 border-violet-200 bg-violet-50/40 px-4 py-3">
+              <div className="flex items-center gap-2 mb-2">
+                <Clock className="w-4 h-4 text-violet-500" />
+                <span className="text-sm font-extrabold text-gray-700">Due to pay</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {dueTpls.map(t => (
+                  <button key={t.id} onClick={() => setPostingTpl({ tpl: t, amount: t.amount > 0 ? String(t.amount) : '', method: 'cash' })}
+                    className="flex items-center gap-2.5 px-4 py-2.5 rounded-lg border-2 border-violet-300 bg-white hover:border-violet-500 transition-colors">
+                    <span className="text-sm font-extrabold text-gray-800">{t.name}</span>
+                    {t.amount > 0 && <span className="text-sm font-bold text-gray-500 tabular-nums">{currency}{Number(t.amount).toFixed(0)}</span>}
+                    <span className="px-2 py-0.5 rounded-md bg-violet-600 text-white text-xs font-extrabold">Pay</span>
+                  </button>))}
+              </div>
+            </div>)}
 
           {/* Staff strip — owner-managed people, paid/salary this month */}
           <div className="rounded-xl border border-rose-200 bg-white">
@@ -586,6 +743,7 @@ export function Expenses() {
             )}
           </div>
 
+          {!simpleView && (<>
           {/* Filters */}
           <div className="rounded-xl border border-gray-200 bg-white px-4 py-3 flex flex-wrap items-center gap-2">
             <div className="relative w-56">
@@ -693,6 +851,39 @@ export function Expenses() {
               </table>
             )}
           </div>
+          </>)}
+
+          {/* Today's entries — the simple list for the daily view */}
+          {simpleView && (
+            <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+              <div className="px-4 py-2.5 border-b border-gray-100 flex items-center gap-2">
+                <span className="text-sm font-extrabold text-gray-700">Today's entries</span>
+                <span className="text-xs font-bold text-gray-400">{todayRows.length}</span>
+                <span className="flex-1" />
+                <span className="text-sm font-extrabold text-rose-700 tabular-nums">{currency}{todayTotal.toFixed(0)}</span>
+              </div>
+              {loading ? (
+                <div className="flex items-center justify-center h-32"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
+              ) : todayRows.length === 0 ? (
+                <div className="px-4 py-6 text-sm font-semibold text-gray-400 text-center">Nothing recorded today yet — use New expense above.</div>
+              ) : (
+                <div className="divide-y divide-gray-100">
+                  {todayRows.map(e => (
+                    <button key={e.id} onClick={() => openView(e)}
+                      className={`w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-rose-50/40 transition-colors ${e.status === 'void' ? 'opacity-50' : ''}`}>
+                      <span className="px-2 py-1 rounded-lg text-xs font-extrabold bg-slate-100 text-slate-700 whitespace-nowrap">{e.category_name || '—'}</span>
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-sm font-bold text-gray-800 truncate">{e.payee || e.staff_name || e.supplier_name || '—'}</span>
+                        {e.notes && <span className="block text-[11px] text-gray-400 truncate">{e.notes}</span>}
+                      </span>
+                      <span className="text-base font-extrabold tabular-nums text-gray-900">
+                        {e.status === 'void' ? <s>{currency}{Number(e.amount).toFixed(0)}</s> : `${currency}${Number(e.amount).toFixed(0)}`}
+                      </span>
+                      <PaymentBadge method={e.payment_method} />
+                      <ExpStatusBadge status={e.status} />
+                    </button>))}
+                </div>)}
+            </div>)}
         </div>
       </div>
 
