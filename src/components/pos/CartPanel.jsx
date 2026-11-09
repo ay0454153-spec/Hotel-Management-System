@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
   Plus, Minus, CreditCard, Banknote, Smartphone, Tag, BookOpen,
-  User, Send, RefreshCw, Receipt, Split,
+  User, Send, RefreshCw, Receipt, Split, MoreVertical,
 } from 'lucide-react'
 import { Button, TileButton } from '../shared/Button'
 import { fmtPrice } from './posUtils'
@@ -398,6 +398,16 @@ export function CartPanel({
                     <div className="text-[15px] font-extrabold text-gray-900 tabular-nums whitespace-nowrap flex-shrink-0 w-[80px] text-right">
                       {fmtPrice(item.unit_price * item.quantity, currency)}
                     </div>
+                    {onLineContextMenu && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); onLineContextMenu(item, idx, e.clientX, e.clientY) }}
+                        title="Line options"
+                        className="w-6 h-6 flex items-center justify-center rounded-md text-gray-300 hover:text-amber-600 hover:bg-amber-50 flex-shrink-0 transition-colors"
+                      >
+                        <MoreVertical className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               )

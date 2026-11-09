@@ -201,6 +201,7 @@ function ReasonModal({ item, physical, system, onPick, onClose }) {
   )
 }
 function OtherReason({ onPick }) {
+  const t = useT()
   const [v, setV] = useState('')
   return (
     <div className="flex gap-2 items-center" onClick={(e) => e.stopPropagation()}>
@@ -208,7 +209,7 @@ function OtherReason({ onPick }) {
         value={v}
         onChange={(e) => setV(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter' && v.trim()) onPick(v.trim()) }}
-        placeholder="Type reason…"
+        placeholder={t('dreg.typeReason')}
         className="flex-1 px-3 py-1.5 border border-gray-200 rounded-lg text-sm outline-none focus:border-amber-400"
       />
       <button
@@ -224,6 +225,7 @@ function OtherReason({ onPick }) {
 // ---------------------------------------------------------------------------
 function CatalogueSetup({ onClose, onSaved }) {
   const toast = useToast()
+  const t = useT()
   const [items, setItems] = useState(null)
   const [sel, setSel] = useState(new Set())
   const [expected, setExpected] = useState('')
@@ -239,7 +241,7 @@ function CatalogueSetup({ onClose, onSaved }) {
         const inCat = r.items.filter((i) => i.in_catalogue).length
         if (inCat) setExpected(String(inCat))
       }
-    }).catch(() => toast.error('Failed to load products'))
+    }).catch(() => toast.error(t('dreg.failedLoadProducts')))
   }, [])
 
   const hasStock = (i) => nz(i.current_stock) || nz(i.counter_stock) || nz(i.store_stock)
@@ -296,8 +298,8 @@ function CatalogueSetup({ onClose, onSaved }) {
       expectedCount: expected ? parseInt(expected, 10) : null,
     })
     setSaving(false)
-    if (res?.success) { toast.success(`Register tracking ${res.count} items`); onSaved() }
-    else toast.error((res?.errors || ['Save failed']).join('; '))
+    if (res?.success) { toast.success(`${res.count} ${t('dreg.itemsCounted').split(' ').slice(0,1)}`); onSaved() }
+    else toast.error((res?.errors || [t('dreg.saveFailed')]).join('; '))
   }
 
   const tabBtn = (key, label, n) => (
@@ -318,12 +320,12 @@ function CatalogueSetup({ onClose, onSaved }) {
           <input
             value={expected}
             onChange={(e) => setExpected(e.target.value.replace(/\D/g, ''))}
-            placeholder="Expected count"
+            placeholder={t('dreg.expectedCount')}
             className="w-28 px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs outline-none focus:border-amber-400"
           />
         </div>
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
-        <Button onClick={save} loading={saving} disabled={!sel.size}>Save catalogue</Button>
+        <Button onClick={save} loading={saving} disabled={!sel.size}>{t('dreg.saveCatalogue')}</Button>
       </>}>
       <div className="flex items-center gap-2 mb-2">
         <div className="flex-1 relative">
@@ -331,7 +333,7 @@ function CatalogueSetup({ onClose, onSaved }) {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search product or category…"
+            placeholder={t('dreg.searchProduct')}
             className="w-full pl-9 pr-3 py-2 border border-gray-200 rounded-lg text-sm outline-none focus:border-amber-400"
           />
         </div>
@@ -691,6 +693,7 @@ function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
 // ---------------------------------------------------------------------------
 function QuickReceiveModal({ row, defaultPool, userId, onClose, onSaved }) {
   const toast = useToast()
+  const t = useT()
   const [qty, setQty] = useState('')
   const [pool, setPool] = useState(defaultPool === 'tp' ? 'tp' : 'ntp')
   const [tpNo, setTpNo] = useState('')
@@ -700,21 +703,21 @@ function QuickReceiveModal({ row, defaultPool, userId, onClose, onSaved }) {
 
   const submit = async () => {
     const q = parseFloat(qty)
-    if (!Number.isFinite(q) || q <= 0) { toast.error('Enter bottles received'); return }
+    if (!Number.isFinite(q) || q <= 0) { toast.error(t('dreg.enterBottlesReceived')); return }
     setBusy(true)
     const res = await window.api.dailyRegister.quickReceive({
       itemId: row.item_id, qty: q, pool, tpNumber: tpNo, tpDate: tpDt, userId, note,
     })
     setBusy(false)
-    if (res?.success) { toast.success(`${num(q)} × ${row.name} → godown (${pool.toUpperCase()})`); onSaved() }
-    else toast.error(res?.error || 'Receive failed')
+    if (res?.success) { toast.success(`${num(q)} × ${row.name} ${t('dreg.toGodown')} (${pool.toUpperCase()})`); onSaved() }
+    else toast.error(res?.error || t('dreg.receiveFailed'))
   }
 
   return (
     <Modal isOpen onClose={onClose} title={`Receive — ${row.name}`} size="sm"
       footer={<>
         <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-        <Button onClick={submit} loading={busy}>Add to godown</Button>
+        <Button onClick={submit} loading={busy}>{t('dreg.receive')}</Button>
       </>}>
       <div className="space-y-4">
         <div className="flex items-center gap-2">
@@ -727,7 +730,7 @@ function QuickReceiveModal({ row, defaultPool, userId, onClose, onSaved }) {
           ))}
         </div>
         <div>
-          <div className="text-xs font-extrabold tracking-wider text-gray-400 uppercase mb-1.5">Bottles received</div>
+          <div className="text-xs font-extrabold tracking-wider text-gray-400 uppercase mb-1.5">{t('dreg.enterBottlesReceived')}</div>
           <input
             autoFocus type="number" min="0" step="any" value={qty}
             onChange={(e) => setQty(e.target.value)}
@@ -782,6 +785,7 @@ const OUT_REASONS = [
 ]
 function RecordOutModal({ row, userId, onClose, onSaved }) {
   const toast = useToast()
+  const t = useT()
   const [qty, setQty] = useState('')
   const [reason, setReason] = useState('breakage')
   const [source, setSource] = useState('counter')
@@ -790,21 +794,21 @@ function RecordOutModal({ row, userId, onClose, onSaved }) {
 
   const submit = async () => {
     const q = parseFloat(qty)
-    if (!Number.isFinite(q) || q <= 0) { toast.error('Enter the quantity out'); return }
+    if (!Number.isFinite(q) || q <= 0) { toast.error(t('dreg.enterQtyOut')); return }
     setBusy(true)
     const res = await window.api.dailyRegister.recordOut({
       itemId: row.item_id, qty: q, reason, source, userId, note,
     })
     setBusy(false)
-    if (res?.success) { toast.success(`${num(q)} × ${row.name} out (${reason})`); onSaved() }
-    else toast.error(res?.error || 'Out failed')
+    if (res?.success) { toast.success(`${num(q)} × ${row.name} ${t('dreg.outWord')} (${reason})`); onSaved() }
+    else toast.error(res?.error || t('dreg.outFailed'))
   }
 
   return (
     <Modal isOpen onClose={onClose} title={`Out — ${row.name}`} size="sm"
       footer={<>
         <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-        <Button variant="danger" onClick={submit} loading={busy}>Record out</Button>
+        <Button variant="danger" onClick={submit} loading={busy}>{t('dreg.recordOut')}</Button>
       </>}>
       <div className="space-y-4">
         <div>
@@ -824,7 +828,7 @@ function RecordOutModal({ row, userId, onClose, onSaved }) {
           ))}
         </div>
         <div>
-          <div className="text-xs font-extrabold tracking-wider text-gray-400 uppercase mb-1.5">Bottles out</div>
+          <div className="text-xs font-extrabold tracking-wider text-gray-400 uppercase mb-1.5">{t('dreg.outWord')}</div>
           <input
             autoFocus type="number" min="0" step="any" value={qty}
             onChange={(e) => setQty(e.target.value)}
@@ -848,6 +852,7 @@ function RecordOutModal({ row, userId, onClose, onSaved }) {
 // unlinked sales. One honest look before the day is signed.
 // ---------------------------------------------------------------------------
 function VerifySheet({ items, warnings, busy, onConfirm, onClose }) {
+  const t = useT()
   const pending = items.filter((r) => !r.verification || r.verification.status === 'draft').length
   const openVar = items.filter((r) => r.verification && nz(r.verification.variance) && r.verification.status === 'draft').length
   const unlinked = warnings.unlinked_sales?.length || 0
@@ -857,7 +862,7 @@ function VerifySheet({ items, warnings, busy, onConfirm, onClose }) {
     <Modal isOpen onClose={onClose} title="Verify this day?" size="sm"
       footer={<>
         <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-        <Button onClick={onConfirm} loading={busy} icon={ClipboardCheck}>Verify day</Button>
+        <Button onClick={onConfirm} loading={busy} icon={ClipboardCheck}>{t('dreg.verifyDay')}</Button>
       </>}>
       <div className="space-y-3 text-sm">
         <div className="grid grid-cols-2 gap-2">
@@ -866,15 +871,15 @@ function VerifySheet({ items, warnings, busy, onConfirm, onClose }) {
             <div className="text-lg font-extrabold">{items.length - pending}<span className="text-xs text-gray-400 font-semibold">/{items.length}</span></div>
           </div>
           <div className={`rounded-lg border px-3 py-2 ${pending ? 'border-amber-200 bg-amber-50' : 'border-emerald-200 bg-emerald-50'}`}>
-            <div className="text-xs font-extrabold tracking-widest text-gray-400 uppercase">Pending counts</div>
+            <div className="text-xs font-extrabold tracking-widest text-gray-400 uppercase">{t('dreg.pendingCounts')}</div>
             <div className={`text-lg font-extrabold ${pending ? 'text-amber-700' : 'text-emerald-700'}`}>{pending}</div>
           </div>
           <div className={`rounded-lg border px-3 py-2 ${openVar ? 'border-red-200 bg-red-50' : 'border-emerald-200 bg-emerald-50'}`}>
-            <div className="text-xs font-extrabold tracking-widest text-gray-400 uppercase">Open variances</div>
+            <div className="text-xs font-extrabold tracking-widest text-gray-400 uppercase">{t('dreg.openVariances')}</div>
             <div className={`text-lg font-extrabold ${openVar ? 'text-red-700' : 'text-emerald-700'}`}>{openVar}</div>
           </div>
           <div className={`rounded-lg border px-3 py-2 ${unlinked ? 'border-amber-200 bg-amber-50' : 'border-gray-200'}`}>
-            <div className="text-xs font-extrabold tracking-widest text-gray-400 uppercase">Unlinked sales</div>
+            <div className="text-xs font-extrabold tracking-widest text-gray-400 uppercase">{t('dreg.unlinkedSales')}</div>
             <div className={`text-lg font-extrabold ${unlinked ? 'text-amber-700' : ''}`}>{unlinked}</div>
           </div>
         </div>
@@ -906,6 +911,7 @@ function Kpi({ label, value, sub, bar = 'border-l-slate-400', money: isMoney, va
 // ---------------------------------------------------------------------------
 function DayBillsModal({ date, locked, isOwner, onClose, onChanged }) {
   const toast = useToast()
+  const t = useT()
   const [bills, setBills] = useState(null)
   const [voidFor, setVoidFor] = useState(null)   // bill row being voided
   const [pin, setPin] = useState('')
@@ -917,7 +923,7 @@ function DayBillsModal({ date, locked, isOwner, onClose, onChanged }) {
       const res = await window.api.billing.getByDateRange(date, date)
       setBills(Array.isArray(res) ? res : (res?.bills || []))
     } catch (e) {
-      toast.error(e.message || 'Could not load bills'); setBills([])
+      toast.error(e.message || t('dreg.failedLoadRegister')); setBills([])
     }
   }
   useEffect(() => { refresh() }, [date])
@@ -926,15 +932,15 @@ function DayBillsModal({ date, locked, isOwner, onClose, onChanged }) {
   // void: stock re-deducts, the synthetic void refunds cancel, the bill
   // counts again. Both owner-PIN gated, verified in the main process.
   const doVoid = async () => {
-    if (!/^\d{4}$/.test(pin)) { toast.error('Enter the 4-digit owner PIN'); return }
+    if (!/^\d{4}$/.test(pin)) { toast.error(t('dreg.enterPin')); return }
     setBusy(true)
     try {
       const restore = voidFor.mode === 'restore'
       const r = restore
         ? await window.api.billing.unvoidBill(voidFor.id, pin, reason || null)
         : await window.api.billing.voidBill(voidFor.id, pin, reason || null, false)
-      if (!r?.success) { toast.error(r?.error || (restore ? 'Restore failed' : 'Void failed')); setBusy(false); return }
-      toast.success(`${voidFor.bill_number} ${restore ? 'restored' : 'voided'}`)
+      if (!r?.success) { toast.error(r?.error || (restore ? t('dreg.restoreFailed') : t('dreg.voidFailed'))); setBusy(false); return }
+      toast.success(`${voidFor.bill_number} ${restore ? t('dreg.restored') : t('dreg.voided')}`)
       setVoidFor(null); setPin(''); setReason('')
       await refresh()
       onChanged()
@@ -944,13 +950,13 @@ function DayBillsModal({ date, locked, isOwner, onClose, onChanged }) {
   const list = (bills || []).slice().sort((a, b) => String(b.billed_at || '').localeCompare(String(a.billed_at || '')))
 
   return (
-    <Modal isOpen onClose={onClose} title={`Bills — ${fmtDate(date)}`} size="lg">
+    <Modal isOpen onClose={onClose} title={`Bills — ${fmtDate(date)}`} size="3xl">
       {bills == null ? (
         <div className="py-8 text-center text-sm text-slate-400">Loading…</div>
       ) : list.length === 0 ? (
         <div className="py-8 text-center text-sm text-slate-400">No bills on this day.</div>
       ) : (
-        <div className="max-h-96 overflow-auto divide-y divide-slate-100 -mx-1">
+        <div className="max-h-[70vh] overflow-auto divide-y divide-slate-100 -mx-1">
           {list.map((b) => {
             const voided = !!Number(b.is_voided)
             return (
@@ -1248,7 +1254,7 @@ export function DailyReport() {
     const res = await window.api.dailyRegister.savePhysical({
       date, itemId: row.item_id, physical, reason, userId: user?.id,
     })
-    if (!res?.success) { toast.error(res?.error || 'Save failed'); load(); return }
+    if (!res?.success) { toast.error(res?.error || t('dreg.saveFailed')); load(); return }
     if (Math.abs(res.variance) >= EPS) {
       setReasonModal({ row, physical })
       return
@@ -1264,8 +1270,8 @@ export function DailyReport() {
     const res = await window.api.dailyRegister.savePhysical({
       date, itemId: row.item_id, physical, reason, userId: user?.id,
     })
-    if (!res?.success) toast.error(res?.error || 'Save failed')
-    else if (res.status === 'draft') toast.error(`Variance ${res.variance} saved — needs FIX or reason change`)
+    if (!res?.success) toast.error(res?.error || t('dreg.saveFailed'))
+    else if (res.status === 'draft') toast.error(`Variance ${res.variance} ${t('dreg.saveFailed')}`)
     const nxt = nextOf(row)
     if (nxt) focusCell(nxt.item_id)
     load()
@@ -1278,8 +1284,8 @@ export function DailyReport() {
     })
     setBusy('')
     setConfirm(null)
-    if (res?.success) toast.success(res.already_applied ? 'Correction already applied' : `Stock set to ${num(res.new_total)}`)
-    else toast.error(res?.error || 'Correction failed')
+    if (res?.success) toast.success(res.already_applied ? t('dreg.correctionApplied') : `Stock set to ${num(res.new_total)}`)
+    else toast.error(res?.error || t('dreg.correctionFailed'))
     load()
   }
 
@@ -1299,8 +1305,8 @@ export function DailyReport() {
     setBusy('countAll')
     const res = await window.api.dailyRegister.countAllAsSystem({ date, userId: user?.id })
     setBusy('')
-    if (res?.success === false) toast.error(res.error || 'Bulk count failed')
-    else toast.success(`${res.count} item(s) counted at system closing`)
+    if (res?.success === false) toast.error(res.error || t('dreg.bulkCountFailed'))
+    else toast.success(`${res.count} ${t('dreg.itemsCounted')}`)
     load()
   }
 
@@ -1308,7 +1314,7 @@ export function DailyReport() {
     setBusy(kind)
     const res = await window.api.dailyRegister[kind](date)
     setBusy('')
-    if (res && res.success === false) toast.error(res.error || 'Export failed')
+    if (res && res.success === false) toast.error(res.error || t('dreg.exportFailed'))
   }
 
   // --- render helpers --------------------------------------------------------
@@ -2023,7 +2029,9 @@ export function DailyReport() {
                         <th className="pb-2 font-bold text-right pr-2 text-rose-600 bg-indigo-50 border-b-2 border-slate-200 border-r">NTP</th>
                       </>
                     )}
-                    <th className="pb-2 font-bold text-center text-amber-700 bg-amber-50 border-b-2 border-slate-200 border-l">Count</th>
+                    <th className="pb-2 font-bold text-center text-amber-700 bg-amber-50 border-b-2 border-slate-200 border-l" title="Bottles, or bottles+open ml (e.g. 2+450); c = case">
+                      Count<span className="block normal-case tracking-normal text-[9px] font-semibold text-amber-500">btl+ml</span>
+                    </th>
                     {hideNonTp
                       ? <th className="pb-2 font-bold text-right pr-2 bg-emerald-50 border-b-2 border-slate-200 border-r">Exp</th>
                       : (
@@ -2046,7 +2054,8 @@ export function DailyReport() {
                           : CENTER_COLS.has(h) ? 'text-center'
                           : 'text-right pr-2'
                       } ${(h === 'Physical' || h === 'Count') ? 'text-amber-700 bg-amber-50' : 'bg-slate-50'} ${h === 'Expected' ? 'text-slate-400' : ''}`}
-                    >{h}</th>
+                      title={(h === 'Physical' || h === 'Count') ? 'Bottles, or bottles+open ml (e.g. 2+450); c = case' : undefined}
+                    >{h}{(h === 'Physical' || h === 'Count') && <span className="block normal-case tracking-normal text-[9px] font-semibold text-amber-500">btl+ml</span>}</th>
                   ))}
                 </tr>
               )}

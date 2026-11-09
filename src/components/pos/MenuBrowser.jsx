@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { Plus, Search, Trash2, Grid3X3, Settings, PanelLeftClose, PanelLeftOpen, Wine, Table, SlidersHorizontal } from 'lucide-react'
+import { Plus, Search, Trash2, Grid3X3, Settings, PanelLeftClose, PanelLeftOpen, Wine, Table, SlidersHorizontal, MoreVertical } from 'lucide-react'
 import { EmptyState } from '../EmptyState'
 import { fmtPrice, LIQUOR_FAMILY_ORDER, LIQUOR_FAMILY_META, FOOD_GROUP_DEFS, BAR_GROUP_DEFS, foodGroupCatIds, barGroupCatIds, isBarExtraCat } from './posUtils'
 import { TILE_BAND, INSET_BAND } from '../../utils/rowNav'
@@ -254,6 +254,16 @@ export function MenuBrowser({
           <div className="text-[9.5px] text-gray-500 truncate">{item.category_name}</div>
         )}
         <div className={`mt-auto pr-7 text-[12.5px] font-extrabold ${noPrice ? 'text-gray-400' : 'text-amber-600'}`}>{fmtPrice(item.price, currency)}</div>
+        {onItemRightClick && (
+          <button
+            type="button"
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); onItemRightClick(item, e.clientX, e.clientY) }}
+            title="Item options"
+            className="absolute bottom-1 left-1 w-6 h-6 flex items-center justify-center rounded-md text-gray-300 hover:text-amber-600 hover:bg-amber-50 transition-colors"
+          >
+            <MoreVertical className="w-3.5 h-3.5" />
+          </button>
+        )}
         {!noPrice && (
           <button className={`absolute bottom-1 right-1 bg-amber-500 rounded-full flex items-center justify-center text-white hover:bg-amber-600 transition-colors ${pulsedItem === item.id ? 'btn-pulse-active' : ''}`} style={{ width: '26px', height: '26px', minWidth: '26px', minHeight: '26px' }}>
             <Plus className="w-3.5 h-3.5" />
@@ -1005,8 +1015,18 @@ export function MenuBrowser({
                       allOut ? 'opacity-60' : ''
                     } ${highlighted ? TILE_BAND : 'hover:border-amber-400'}`}
                   >
-                    {/* Inert brand name — edit is right-click only. */}
-                    <div className="font-bold text-gray-900 leading-tight text-[13px] line-clamp-2 mb-1.5 pr-1">
+                    {onBrandRightClick && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); onBrandRightClick(g, g.items.length === 1 ? g.items[0] : null, e.clientX, e.clientY) }}
+                        title="Brand options"
+                        className="absolute top-1 right-1 w-6 h-6 flex items-center justify-center rounded-md text-gray-300 hover:text-amber-600 hover:bg-amber-50 transition-colors"
+                      >
+                        <MoreVertical className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {/* Inert brand name — edit is right-click or the ⋯ button. */}
+                    <div className="font-bold text-gray-900 leading-tight text-[13px] line-clamp-2 mb-1.5 pr-6">
                       {g.label}
                       {hotBrandKeys?.has(g.key) && (
                         <span className="ml-1 align-middle text-[9px] font-black tracking-wider text-amber-700 bg-amber-100 border border-amber-300 rounded px-1 py-px">HOT</span>

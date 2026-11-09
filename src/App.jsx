@@ -14,6 +14,8 @@ import { TablesScreen } from './screens/TablesScreen'
 import { PosScreen } from './screens/PosScreen'
 import { ServiceBoard } from './screens/ServiceBoard'
 import { BarStock } from './screens/BarStock'
+import { NtpStock } from './screens/NtpStock'
+import { TpStock } from './screens/TpStock'
 import { KitchenStock } from './screens/KitchenStock'
 import { Purchases } from './screens/Purchases'
 import { PurchaseHistory } from './screens/PurchaseHistory'
@@ -321,11 +323,13 @@ function AppLoader() {
           <Route path="tables" element={guarded(['owner','manager','cashier','waiter'], <TablesScreen />)} />
           <Route path="pos/table/:tableId" element={guarded(['owner','manager','cashier','waiter'], <PosScreen />)} />
           <Route path="pos/quick/:quickType" element={guarded(['owner','manager','cashier','waiter'], <PosScreen />)} />
-          <Route path="kitchen" element={guarded(['owner','manager','cashier','kitchen'], <ServiceBoard />)} />
-          <Route path="bar" element={guarded(['owner','manager','cashier','bar'], <ServiceBoard />)} />
+          <Route path="kitchen" element={guarded(['owner','manager','cashier','kitchen','bar'], <ServiceBoard />)} />
+          <Route path="bar" element={guarded(['owner','manager','cashier','kitchen','bar'], <ServiceBoard />)} />
           <Route path="history" element={guarded(['owner','manager','cashier','kitchen','bar'], <ServiceBoard />)} />
           <Route path="khata" element={guarded(['owner','manager','cashier'], <Khata />)} />
           <Route path="bar-stock" element={guarded(['owner','manager'], <BarStock />)} />
+          <Route path="ntp-stock" element={guarded(['owner','manager'], <NtpStock />)} />
+          <Route path="tp-stock" element={guarded(['owner','manager'], <TpStock />)} />
           <Route path="kitchen-stock" element={guarded(['owner','manager'], <KitchenStock />)} />
           <Route path="purchase-history" element={guarded(['owner','manager'], <PurchaseHistory />)} />
           <Route path="purchases" element={guarded(['owner','manager'], <Purchases />)} />

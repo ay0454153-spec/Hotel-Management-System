@@ -205,7 +205,7 @@ export function PosScreen() {
         const existing = await window.api.billing.getTableKhata(selectedTable.id)
         if (existing && existing.pendingCount > 0) {
           toast.warning(
-            `⚠️ This table has ${existing.pendingCount} pending khata bill(s) totalling ₹${existing.totalPending.toFixed(0)}. Collect before adding more.`
+            `⚠️ ${t('pos.khataPending1')}${existing.pendingCount}${t('pos.khataPending2')}₹${existing.totalPending.toFixed(0)}${t('pos.khataPending3')}`
           )
         }
       } catch (e) {
@@ -560,7 +560,7 @@ export function PosScreen() {
                 restoredCart = bill.items || []
                 if (!billedToastShownRef.current.has(bill.id)) {
                   billedToastShownRef.current.add(bill.id)
-                  toast.info(`Bill ${bill.bill_number} found - select payment to complete`)
+                  toast.info(`Bill ${bill.bill_number} — ${t('pos.billFoundPay')}`)
                 }
               }
             } else {
@@ -617,7 +617,7 @@ export function PosScreen() {
               if (!billedToastShownRef.current.has(bill.id)) {
                 billedToastShownRef.current.add(bill.id)
                 toast.info(
-                  `Bill ${bill.bill_number} found - select payment to complete`
+                  `Bill ${bill.bill_number} — ${t('pos.billFoundPay')}`
                 )
               }
             }
@@ -798,14 +798,14 @@ export function PosScreen() {
             if (item) {
               // Add item to cart
               if (!selectedTable && !quickBill) {
-                toast.error('Please select a table first')
+                toast.error(t('pos.selectTableFirst'))
                 setScannerActive(false)
                 return
               }
 
               if (generatedBillId) {
                 toast.error(
-                  'Bill already generated. Complete payment first.'
+                  t('pos.billAlreadyGeneratedPay')
                 )
                 setScannerActive(false)
                 return
@@ -819,7 +819,7 @@ export function PosScreen() {
                 const g = groupByBrand(famItems)[0]
                 if (g) {
                   setVariationModal({ brandName: g.label, items: g.items, bottles: g.bottles })
-                  toast.success(`Scanned ${g.label} — pick a size`)
+                  toast.success(`${g.label} — ${t('pos.scannedPickSize')}`)
                   setScannerActive(false)
                   return
                 }
@@ -840,12 +840,12 @@ export function PosScreen() {
                 }])
               }
               setLastAdded({ key: item.id, n: Date.now() })
-              toast.success(`Added: ${item.name}`)
+              toast.success(t('pos.addedPrefix') + item.name)
             } else {
-              toast.error('Item not found for barcode: ' + barcode)
+              toast.error(t('pos.barcodeNotFound') + barcode)
             }
           } catch (err) {
-            toast.error('Barcode lookup failed: ' + err.message)
+            toast.error(t('pos.barcodeLookupFailed') + err.message)
           }
 
           setScannerActive(false)
@@ -1205,7 +1205,7 @@ export function PosScreen() {
       }
       if (riRes && riRes.success === false) {
         console.error('Order sync failed:', riRes.error)
-        toast.error(`Order sync failed: ${riRes.error}`)
+        toast.error(t('pos.orderSyncFailed') + riRes.error)
       } else {
         if (riRes && riRes.success && riRes.revision != null) {
           orderRevRef.current[currentOrderId] = riRes.revision
@@ -1463,7 +1463,7 @@ export function PosScreen() {
     }
     const linePrice = chargePrice(item, menuTiers, mrpMode, areaTier)
     if (!linePrice || linePrice <= 0) {
-      toast.error(`"${item.name}" has no price — set it in Menu Items first`)
+      toast.error(`"${item.name}" ${t('pos.noPriceSetMenu')}`)
       return
     }
     const q = Math.max(1, Math.round(Number(qty) || 1))
@@ -1646,7 +1646,7 @@ export function PosScreen() {
     const price = parseFloat(priceOverrideValue)
     if (!item) { setPriceOverride(null); return }
     if (!Number.isFinite(price) || price <= 0) {
-      toast.error('Enter a valid price')
+      toast.error(t('pos.enterValidPrice'))
       return
     }
     if (!selectedTable && !quickBill) {
@@ -1686,12 +1686,12 @@ export function PosScreen() {
     const price = parseFloat(priceOverrideValue)
     if (!item) { setPriceOverride(null); return }
     if (!Number.isFinite(price) || price <= 0) {
-      toast.error('Enter a valid price')
+      toast.error(t('pos.enterValidPrice'))
       return
     }
     const r = await window.api.menu.setPrice(item.id, price)
     if (!r?.success) {
-      toast.error(r?.error || 'Failed to update menu price')
+      toast.error(r?.error || t('pos.failedUpdatePrice'))
       return
     }
     // Apply to the open cart line as well — only when an order is open.
@@ -1718,7 +1718,7 @@ export function PosScreen() {
       setTimeout(() => setPulsedItem(null), 200)
       setLastAdded({ key: item.id, n: Date.now() })
     }
-    toast.success(`${item.name} menu price → ${fmtPrice(price, currency)}`)
+    toast.success(`${item.name} ${t('pos.menuPriceSet')} ${fmtPrice(price, currency)}`)
     setPriceOverride(null)
     setPriceOverrideValue('')
     loadMenuData()
@@ -1776,13 +1776,13 @@ export function PosScreen() {
     const price = parseFloat(addPegPrice)
     if (!group) { setAddPegModal(null); return }
     if (!Number.isFinite(ml) || ml <= 0 || !Number.isFinite(price) || price <= 0) {
-      toast.error('Enter a valid ml and price')
+      toast.error(t('pos.enterValidMlPrice'))
       return
     }
     const bottleList = addPegModal?.bottles || group.bottles || []
     const bottle = bottleList.find(b => b.id === addPegBottleId) || bottleList[0]
     if (bottle?.sizeMl && ml > bottle.sizeMl) {
-      toast.error(`${ml}ml can't come from a ${bottle.sizeMl}ml bottle`)
+      toast.error(`${ml}${t('pos.pegTooBigForBottle')} ${bottle.sizeMl}ml bottle`)
       return
     }
     const sibling = bottle?.items?.[0] || group.items[0]
@@ -1795,7 +1795,7 @@ export function PosScreen() {
       i.category_id === (sibling?.category_id ?? null) &&
       normPegName(i.name) === normPegName(wanted))
     if (existing) {
-      toast.info(`${wanted} already exists`)
+      toast.info(`${wanted} ${t('pos.alreadyExists')}`)
       setAddPegModal(null)
       return
     }
@@ -1807,8 +1807,8 @@ export function PosScreen() {
       inventory_item_id: bottle?.id ?? sibling?.inventory_item_id ?? null,
       peg_size_ml: ml,
     })
-    if (!r?.success) { toast.error(r?.error || 'Failed to add peg'); return }
-    toast.success(`${group.label} ${ml}ml added`)
+    if (!r?.success) { toast.error(r?.error || t('pos.failedAddPeg')); return }
+    toast.success(`${group.label} ${ml}ml ${t('pos.addedWord')}`)
     setAddPegModal(null)
     loadMenuData()
   }
@@ -1821,7 +1821,7 @@ export function PosScreen() {
   // is dispatched so repeat sends don't duplicate tickets (or double-pour).
   const handleSendToKitchenBar = async () => {
     if (!currentOrderId) {
-      toast.info('Order is syncing — try again in a moment')
+      toast.info(t('pos.orderSyncing'))
       return
     }
     const sentMap = sentQtyByCart.current[cartKey] || {}
@@ -1829,7 +1829,7 @@ export function PosScreen() {
       .map(i => ({ ...i, sendQty: i.quantity - (sentMap[i.line_key || i.menu_item_id] || 0) }))
       .filter(i => i.sendQty > 0)
     if (delta.length === 0) {
-      toast.info('Nothing new to send')
+      toast.info(t('pos.nothingNewToSend'))
       return
     }
     const isLiquorItem = (i) => {
@@ -1889,7 +1889,7 @@ export function PosScreen() {
     setSentTick(t => t + 1)
 
     const parts = results.map(r => r.type === 'KOT' ? `KOT ${r.res.ticketNumber || ''}`.trim() : 'Bar order')
-    toast.success(`Sent: ${parts.join(' + ')}`)
+    toast.success(`${t('pos.sentPrefix')}${parts.join(' + ')}`)
     // Ticket printed? Warn when a station printer didn't fire — the ticket
     // is still live on the Service Board, just not on paper.
     for (const r of results) {
@@ -1949,7 +1949,7 @@ export function PosScreen() {
     }
 
     if (generatedBillId) {
-      toast.error('Bill already generated. Complete payment or void it first.')
+      toast.error(t('pos.billAlreadyGenerated'))
       return
     }
 
@@ -2001,7 +2001,7 @@ export function PosScreen() {
 
     if (billRes.success) {
       billIdemKeyRef.current = null // bill done — next attempt gets a fresh key
-      toast.success(`Bill ${billRes.billNumber} generated!`)
+      toast.success(`${t('pos.billGeneratedToast')} ${billRes.billNumber}`)
       setGeneratedBillId(billRes.billId)
       setGeneratedBillNumber(billRes.billNumber)
       setCurrentOrderId(billRes.orderId)
@@ -2031,24 +2031,24 @@ export function PosScreen() {
 
       await syncAll()
       if (billRes.lowCounterWarning) {
-        toast.warning(`Low counter stock: ${billRes.lowCounterItems.join(', ')}`)
+        toast.warning(`${t('pos.lowCounterStock')}${billRes.lowCounterItems.join(', ')}`)
       }
 
       // Handle print result
       if (print) {
         if (billRes.printResult?.success) {
-          toast.success('Receipt printed!')
+          toast.success(t('pos.receiptPrinted'))
         } else if (billRes.printResult?.error) {
-          toast.warning('Bill generated but print failed: ' + billRes.printResult.error)
+          toast.warning(t('pos.billGenPrintFailed') + billRes.printResult.error)
         }
       } else {
         // Show print button in toast for saved bills
-        toast.info('Tap to print receipt', {
+        toast.info(t('pos.tapToPrint'), {
           action: {
             label: 'Print',
             onClick: () => window.api.billing.printBill(billRes.billId)
-              .then(r => { if (!r.success) toast.warning('Print failed: ' + r.error) })
-              .catch(err => toast.warning('Print failed: ' + err.message))
+              .then(r => { if (!r.success) toast.warning(t('pos.printFailed') + r.error) })
+              .catch(err => toast.warning(t('pos.printFailed') + err.message))
           },
           duration: 8000,
         })
@@ -2169,7 +2169,7 @@ export function PosScreen() {
 
   const _runCompletePayment = async (methodOverride = null, amountOverride = null) => {
     if (!generatedBillId) {
-      toast.error('Please generate a bill first')
+      toast.error(t('pos.generateBillFirst'))
       return
     }
 
@@ -2188,11 +2188,11 @@ export function PosScreen() {
     const amount = isKhata ? null : (amountOverride !== null ? Number(amountOverride) : Number(payAmount))
     if (!isKhata) {
       if (!Number.isFinite(amount) || amount <= 0) {
-        toast.error('Enter a valid payment amount')
+        toast.error(t('pos.enterValidPayAmount'))
         return
       }
       if (amount > remaining + 0.001) {
-        toast.error(`Amount exceeds remaining ${fmtPrice(remaining, currency)}`)
+        toast.error(`${t('pos.amountExceedsRemaining')}${fmtPrice(remaining, currency)}`)
         return
       }
     }
@@ -2218,7 +2218,7 @@ export function PosScreen() {
       // Prefill the next amount with the new remaining so the cashier can
       // immediately enter the next split.
       setPayAmount(String(Number(payRes.remaining.toFixed(2))))
-      toast.success(`Recorded ${fmtPrice(amount, currency)} — ${fmtPrice(payRes.remaining, currency)} remaining`)
+      toast.success(`${t('pos.recordedWord')} ${fmtPrice(amount, currency)} — ${fmtPrice(payRes.remaining, currency)} ${t('pos.remainingWord')}`)
       return
     }
 
@@ -2286,7 +2286,8 @@ export function PosScreen() {
           .map(i => `${i.item_name} x${i.quantity} - Rs.${(i.unit_price * i.quantity).toFixed(0)}`)
           .join('\n')
         const text = encodeURIComponent(
-          `${settings.restaurant_name || 'HotelBarDost'} - Bill\n` +
+          `${settings?.restaurant_name || 'HotelBarDost'} - Bill\n` +
+          (generatedBillNumber ? `Bill ${generatedBillNumber}\n` : '') +
           `${lines}\n` +
           `Total: Rs.${grandTotal.toFixed(2)}\n` +
           `Paid via ${String(methodLabel).toUpperCase()}\nThank you!`
@@ -2317,7 +2318,7 @@ export function PosScreen() {
         (khataCustomerName ? ` for ${khataCustomerName}` : '')
       )
     } else {
-      toast.success(`Payment complete! ${fmtPrice(grandTotal, currency)}`)
+      toast.success(`${t('pos.paymentCompleteToast')} ${fmtPrice(grandTotal, currency)}`)
     }
   }
 
@@ -2367,15 +2368,15 @@ export function PosScreen() {
       .map(r => ({ method: r.method, amount: Number(r.amount) }))
       .filter(r => Number.isFinite(r.amount) && r.amount > 0)
     const sum = rows.reduce((a, r) => a + r.amount, 0)
-    if (rows.length === 0 || sum <= 0) { toast.error('Enter split amounts'); return }
-    if (sum > rem + 0.001) { toast.error(`Splits exceed remaining ${fmtPrice(rem, currency)}`); return }
+    if (rows.length === 0 || sum <= 0) { toast.error(t('pos.enterSplitAmounts')); return }
+    if (sum > rem + 0.001) { toast.error(`${t('pos.splitsExceedRemaining')}${fmtPrice(rem, currency)}`); return }
 
     setProcessingSplits(true)
     try {
       let lastRes = null
       for (const row of rows) {
         const res = await window.api.billing.completePayment(generatedBillId, row.method, null, null, row.amount)
-        if (!res || !res.success) { toast.error(res?.error || 'Payment failed'); break }
+        if (!res || !res.success) { toast.error(res?.error || t('pos.paymentFailed')); break }
         lastRes = res
         if (!res.partiallyPaid) break // bill covered — stop recording
       }
@@ -2386,7 +2387,7 @@ export function PosScreen() {
         paymentMethodRef.current = 'partial'
         setPaymentMethod('partial')
         setPayAmount(String(Number(lastRes.remaining.toFixed(2))))
-        toast.success(`Recorded ${fmtPrice(sum, currency)} — ${fmtPrice(lastRes.remaining, currency)} remaining`)
+        toast.success(`${t('pos.recordedWord')} ${fmtPrice(sum, currency)} — ${fmtPrice(lastRes.remaining, currency)} ${t('pos.remainingWord')}`)
       } else {
         await handleBillFullyPaid(lastRes, rows.map(r => r.method).join('+'))
       }
@@ -2411,7 +2412,7 @@ export function PosScreen() {
   // failure never affects the completed bill.
   const shareText = () => buildBillShareText({
     restaurantName: settings?.restaurant_name,
-    billNumber: completedBill?.billNumber || completedBill?.billId,
+    billNumber: completedBill?.billNumber || null,
     date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
     total: completedBill?.grandTotal,
     paymentMethod: completedBill?.paymentMethod,
@@ -2443,20 +2444,20 @@ export function PosScreen() {
   }
   const shareWhatsApp = () => {
     const url = waMeUrl(completedBill?.customerPhone, shareText())
-    if (!url) { toast.error('No valid customer phone for WhatsApp'); return }
+    if (!url) { toast.error(t('pos.noPhoneWhatsApp')); return }
     window.api.app?.openExternal?.(url)
   }
   const shareSms = () => {
     const url = smsUrl(completedBill?.customerPhone, shareText())
-    if (!url) { toast.error('No valid customer phone for SMS'); return }
+    if (!url) { toast.error(t('pos.noPhoneSms')); return }
     window.api.app?.openExternal?.(url)
   }
   const sharePdf = async () => {
     if (!completedBill?.billId) return
     try {
       const r = await window.api.billing.toPDF(completedBill.billId)
-      if (r?.success) toast.success('Bill PDF saved')
-      else if (!r?.cancelled) toast.error(r?.error || 'PDF failed')
+      if (r?.success) toast.success(t('pos.pdfSaved'))
+      else if (!r?.cancelled) toast.error(r?.error || t('pos.pdfFailed'))
     } catch (e) { toast.error(e.message) }
   }
 
@@ -2507,7 +2508,7 @@ export function PosScreen() {
     setGeneratedBillId(null)
     setGeneratedBillNumber(null)
     await loadTables()
-    toast.success('Previous bill voided. You can generate a new bill now.')
+    toast.success(t('pos.prevBillVoided'))
   }
 
   const handleHoldOrder = async () => {
@@ -2553,7 +2554,7 @@ export function PosScreen() {
       // parked state; a failed hold would otherwise orphan a live order.
       const holdRes = await window.api.orders.hold(res.orderId)
       if (holdRes && holdRes.success === false) {
-        toast.error(holdRes.error || 'Could not hold order — it is still open on the table')
+        toast.error(holdRes.error || t('pos.couldNotHold'))
         return
       }
 
@@ -2562,10 +2563,10 @@ export function PosScreen() {
       delete cartsByTable.current[cartKey]
       delete sentQtyByCart.current[cartKey]
 
-      toast.success('Order held successfully')
+      toast.success(t('pos.orderHeldSuccess'))
       navigate('/tables')
     } catch (e) {
-      toast.error('Failed to hold order: ' + e.message)
+      toast.error(t('pos.holdOrderFailed') + e.message)
     }
   }
 
@@ -2632,7 +2633,7 @@ export function PosScreen() {
     }
 
     setShowHeldModal(false)
-    toast.success(`Resumed order for ${full.table_number || (heldQuickType === 'delivery' ? 'Delivery' : 'Takeaway')}`)
+    toast.success(`${t('pos.resumedOrderFor')}${full.table_number || (heldQuickType === 'delivery' ? 'Delivery' : 'Takeaway')}`)
   }
 
   // Save customer/delivery details onto the active quick order
@@ -2670,14 +2671,14 @@ export function PosScreen() {
         customer_id: customerId,
       })
       if (!res?.success) {
-        toast.error(res?.error || 'Failed to save customer')
+        toast.error(res?.error || t('pos.failedSaveCustomer'))
         return
       }
     }
     setCustomerForm(f => ({ ...f, customer_id: customerId }))
     // If no order exists yet, customerForm rides along on orders:create
     setShowCustomerModal(false)
-    toast.success('Customer details saved')
+    toast.success(t('pos.customerDetailsSaved'))
   }
 
   const hasContext = !!(selectedTable || quickBill)
@@ -2951,7 +2952,7 @@ export function PosScreen() {
           payments row. Bill completes only when total paid covers the total. */}
       <Modal
         isOpen={showPayModal} onClose={() => setShowPayModal(false)}
-        title="Record Payment"
+        title={generatedBillNumber ? `Record Payment — ${generatedBillNumber}` : 'Record Payment'}
         size="sm"
         footer={
           <>

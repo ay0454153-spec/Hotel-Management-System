@@ -93,6 +93,10 @@ export function TablesScreen() {
   const [merging, setMerging] = useState(false) // busy-lock while merge runs
   const [mergePinPending, setMergePinPending] = useState(false) // PinConfirmModal — bill-level merge voids bills
   const [mergePinErr, setMergePinErr] = useState('')
+  // Per-merge idempotency key — { sig, key }. Keyed to the member set so a
+  // PIN-modal round-trip or an IPC-retry of the SAME merge replays instead
+  // of minting a second merged bill / double-pouring member items.
+  const mergeIdemRef = useRef(null)
   const [deletingTable, setDeletingTable] = useState(false)
   const [delPinErr, setDelPinErr] = useState('')
   const [resettingTable, setResettingTable] = useState(false)
@@ -431,6 +435,27 @@ export function TablesScreen() {
   // would silently drop the older bills.
   const handleMergeTables = async (pin) => {
     if (typeof pin !== 'string' || !pin) pin = null // onClick passes the click event
+    // Merge rollback state — declared OUTSIDE try so the catch can restore
+    // voided bills when the merge aborts mid-write.
+    const voidedBills = []
+    let mergedBillId = null
+    // Restore every bill voided during this merge — an aborted merge must
+    // never leave a table bill-less. Skipped once the merged bill exists
+    // (the voids were legitimately consumed into it).
+    const restoreVoids = async () => {
+      if (mergedBillId) return
+      for (const id of voidedBills) {
+        try { await window.api.billing.unvoidBill(id, pin, 'merge aborted — restore bill') } catch {}
+      }
+      await loadTables()
+    }
+    // Stable per-merge idempotency key — survives the PIN round-trip and
+    // IPC retries, so a re-attempt can't mint a duplicate merged bill.
+    const mergeSig = members.map(m => m.id).sort((a, b) => a - b).join(',')
+    if (mergeIdemRef.current?.sig !== mergeSig) {
+      mergeIdemRef.current = { sig: mergeSig, key: crypto.randomUUID() }
+    }
+    const mergeIdemKey = mergeIdemRef.current.key
     const host = tables.find(t => t.id === mergeHostId)
     const members = tables.filter(t => mergeChecked[t.id])
     if (!host || !mergeChecked[host.id] || members.length < 2 || merging) return
@@ -504,6 +529,10 @@ export function TablesScreen() {
           // Nobody has a persisted order — carts only. Occupy the host.
           await window.api.tables.setStatus(host.id, 'occupied')
         }
+        // Phase 1 — pour every member order's items into the host BEFORE any
+        // cancel. A failed pour leaves member orders untouched (still the
+        // source of truth) instead of items split across two orders.
+        // Per-order idempotency keys make a retried merge replay-safe.
         for (const s of snaps) {
           for (const o of s.openOrders) {
             if (o.id === hostOrderId) continue
@@ -511,12 +540,28 @@ export function TablesScreen() {
               menu_item_id: i.menu_item_id, name: i.item_name,
               quantity: i.quantity, unit_price: i.unit_price,
             }))
-            if (rows.length) {
-              const a = await window.api.orders.addItems(hostOrderId, rows)
-              if (!a?.success) { toast.error(a?.error || 'Merge failed'); return }
+            if (!rows.length) continue
+            const a = await window.api.orders.addItems(
+              hostOrderId, rows, `${mergeIdemKey}-o${o.id}`)
+            if (!a?.success) {
+              toast.error(
+                (a?.error || 'Merge failed') +
+                ` — member orders were left intact; check ${host.table_number} for partial items before retrying`
+              )
+              return
             }
+          }
+        }
+        // Phase 2 — close member orders only after every pour succeeded. A
+        // failed cancel leaves the order open with items also on the host —
+        // recoverable via table reset, nothing is lost.
+        for (const s of snaps) {
+          for (const o of s.openOrders) {
+            if (o.id === hostOrderId) continue
             const c = await window.api.orders.cancel(o.id)
-            if (!c?.success) { toast.error(c?.error || `Could not close ${s.table.table_number} order`); return }
+            if (!c?.success) {
+              toast.error(`Could not close ${s.table.table_number} order — items are safe on ${host.table_number}; reset that table manually`)
+            }
           }
           // Orphan billed orders (bill already voided) — close them so the
           // table fully releases.
@@ -591,6 +636,7 @@ export function TablesScreen() {
         })
 
         closeMergePicker()
+        mergeIdemRef.current = null
         toast.success(`Merged ${memberNames} → ${host.table_number}${mergedTotal ? ` · ${fmtPrice(mergedTotal, currency)}` : ''}`)
         await loadTables()
         navigate(`/pos/table/${host.id}`)
@@ -611,7 +657,15 @@ export function TablesScreen() {
       for (const s of snaps) {
         for (const b of s.bills) {
           const c = await window.api.billing.cancelBill(b.id, { pin, reason: `merge → ${host.table_number}` })
-          if (!c?.success) { setMergePinErr(c?.error || `Could not void ${s.table.table_number} bill`); setMergePinPending(true); return }
+          if (!c?.success) {
+            // Roll back voids already committed — no table left bill-less.
+            for (const id of voidedBills) {
+              try { await window.api.billing.unvoidBill(id, pin, 'merge aborted — restore bill') } catch {}
+            }
+            await loadTables()
+            setMergePinErr(c?.error || `Could not void ${s.table.table_number} bill`); setMergePinPending(true); return
+          }
+          voidedBills.push(b.id)
         }
       }
       // Items already captured — close leftover orders so the merged bill is
@@ -619,7 +673,11 @@ export function TablesScreen() {
       for (const s of snaps) {
         for (const o of s.openOrders) {
           const c = await window.api.orders.cancel(o.id)
-          if (!c?.success) { toast.error(c?.error || `Could not close ${s.table.table_number} order`); return }
+          if (!c?.success) {
+            toast.error(c?.error || `Could not close ${s.table.table_number} order — bills restored`)
+            await restoreVoids()
+            return
+          }
         }
         for (const o of s.orphanOrders) {
           await window.api.orders.cancel(o.id)
@@ -674,13 +732,24 @@ export function TablesScreen() {
         grand_total: mGrand,
         payment_method: 'cash',
         created_by: user?.id,
-        idempotency_key: crypto.randomUUID(),
+        // Per-merge key — a retried attempt replays the stored bill
+        // instead of minting a duplicate (fresh UUID here once double-billed).
+        idempotency_key: mergeIdemKey,
       }, false)
-      if (!billRes?.success) { toast.error(billRes?.error || 'Merged bill failed to generate'); return }
+      if (!billRes?.success) {
+        toast.error(billRes?.error || 'Merged bill failed to generate — bills restored')
+        await restoreVoids()
+        return
+      }
+      mergedBillId = billRes.billId || billRes.id || null
 
       // Link members to the host — they stay busy and share the merged bill.
+      // If this fails the merged bill is still real on the host; voids stay
+      // consumed, the cashier can link or reset tables manually.
       const grpB = await window.api.tables.mergeGroup(host.id, members.filter(m => m.id !== host.id).map(m => m.id))
-      if (!grpB?.success) { toast.error(grpB?.error || 'Could not link tables'); return }
+      if (!grpB?.success) {
+        toast.error((grpB?.error || 'Could not link tables') + ` — merged bill ${billRes.billNumber || ''} is live on ${host.table_number}`)
+      }
 
       // Clear stale cart state for ALL members — PosScreen restores the host
       // from the new bill on open.
@@ -693,10 +762,14 @@ export function TablesScreen() {
       })
 
       closeMergePicker()
+      mergeIdemRef.current = null
       toast.success(`Merged ${memberNames} → ${host.table_number} · Bill ${billRes.billNumber} · ${fmtPrice(mGrand, currency)}`)
       await loadTables()
       navigate(`/pos/table/${host.id}`)
     } catch (e) {
+      // Unexpected failure mid-write — if the merged bill never committed,
+      // put the voided member bills back so no table is left bill-less.
+      await restoreVoids().catch(() => {})
       toast.error('Merge failed: ' + e.message)
     } finally {
       setMerging(false)

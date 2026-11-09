@@ -30,6 +30,7 @@ export function Inventory() {
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [showAdjust, setShowAdjust] = useState(null)
   const [deleting, setDeleting] = useState(false)
+  const [adjusting, setAdjusting] = useState(false)
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', quantity: '', notes: '' })
   const [form, setForm] = useState({ name: '', category: 'General', current_stock: '', unit: 'units', min_stock_level: '', cost_per_unit: '', is_liquor: false, bottle_size_ml: '750' })
 
@@ -73,6 +74,8 @@ export function Inventory() {
 
   const handleAdjust = async () => {
     if (!adjustForm.quantity) { toast.error(t('toast.required')); return }
+    if (adjusting) return // double-fire guard — two clicks must not post two movements
+    setAdjusting(true)
     const r = await window.api.inventory.adjust({
       inventory_item_id: showAdjust.id,
       movement_type: adjustForm.movement_type,
@@ -80,6 +83,7 @@ export function Inventory() {
       notes: adjustForm.notes,
       created_by: user?.id,
     })
+    setAdjusting(false)
     if (!r.success) { toast.error(r.error); return }
     toast.success('Stock adjusted'); setShowAdjust(null)
     setAdjustForm({ movement_type: 'in', quantity: '', notes: '' }); load()
@@ -190,7 +194,7 @@ export function Inventory() {
           {form.is_liquor && <Input label={t('inventory.bottleSize')} type="number" placeholder={t('inventory.bottleSizePlaceholder')} value={form.bottle_size_ml} onChange={e => setForm(f=>({...f,bottle_size_ml:e.target.value}))} />}
         </div>
       </Modal>
-
+ disabled={adjusting}adjusting ? t('common.loading') : 
       {/* Adjust Stock modal */}
       <Modal isOpen={!!showAdjust} onClose={() => setShowAdjust(null)} title={`${t('inventory.adjustStock')} — ${showAdjust?.name}`} size="sm"
         footer={<><Button variant="secondary" onClick={() => setShowAdjust(null)}>{t('common.cancel')}</Button><Button onClick={handleAdjust}>{t('inventory.applyAdjustment')}</Button></>}

@@ -19,18 +19,18 @@ import { ExportMenu } from '../components/reports/ExportMenu'
 import { reportDoc } from '../utils/reportDoc'
 import { format } from 'date-fns'
 
-function healthText(item) {
-  if (item.current_stock <= 0) return 'Out of Stock'
-  if (item.current_stock <= item.min_stock_level) return 'Critical'
-  if (item.current_stock <= item.min_stock_level * 1.5) return 'Low Stock'
-  return 'In Stock'
+function healthText(item, t) {
+  if (item.current_stock <= 0) return t ? t('kstock.outOfStock') : 'Out of Stock'
+  if (item.current_stock <= item.min_stock_level) return t ? t('kstock.critical') : 'Critical'
+  if (item.current_stock <= item.min_stock_level * 1.5) return t ? t('kstock.lowStock') : 'Low Stock'
+  return t ? t('kstock.inStock') : 'In Stock'
 }
 
-function HealthBadge({ item }) {
-  if (item.current_stock <= 0) return <Badge variant="red">Out of Stock</Badge>
-  if (item.current_stock <= item.min_stock_level) return <Badge variant="red">Critical</Badge>
-  if (item.current_stock <= item.min_stock_level * 1.5) return <Badge variant="orange">Low Stock</Badge>
-  return <Badge variant="green">In Stock</Badge>
+function HealthBadge({ item, t }) {
+  if (item.current_stock <= 0) return <Badge variant="red">{t ? t('kstock.outOfStock') : 'Out of Stock'}</Badge>
+  if (item.current_stock <= item.min_stock_level) return <Badge variant="red">{t ? t('kstock.critical') : 'Critical'}</Badge>
+  if (item.current_stock <= item.min_stock_level * 1.5) return <Badge variant="orange">{t ? t('kstock.lowStock') : 'Low Stock'}</Badge>
+  return <Badge variant="green">{t ? t('kstock.inStock') : 'In Stock'}</Badge>
 }
 
 export function KitchenStock() {
@@ -112,7 +112,7 @@ export function KitchenStock() {
   }, [load])
 
   const handleSave = async () => {
-    if (!form.name.trim()) { toast.error('Item name is required'); return }
+    if (!form.name.trim()) { toast.error(t('kstock.itemNameRequired')); return }
     if (saving) return
     setSaving(true)
     try {
@@ -132,11 +132,11 @@ export function KitchenStock() {
       if (editItem) {
         const r = await window.api.inventory.update(editItem.id, data)
         if (!r.success) { toast.error(r.error); return }
-        toast.success('Item updated')
+        toast.success(t('kstock.itemUpdated'))
       } else {
         const r = await window.api.inventory.add(data)
         if (!r.success) { toast.error(r.error); return }
-        toast.success('Item added')
+        toast.success(t('kstock.itemAdded'))
         // Inside Daily Buy: land the new material straight into the open line.
         if (buyOpen && r.id) pickItemIntoBuyLine(r.id)
       }
@@ -152,7 +152,7 @@ export function KitchenStock() {
     setDeleting(false)
     if (!r.success) { setPinErr(r.error); return }
     setPinErr('')
-    toast.success('Item deleted'); setDeleteTarget(null); load()
+    toast.success(t('kstock.itemDeleted')); setDeleteTarget(null); load()
   }
 
   const handleZeroAll = async (pin) => {
@@ -161,13 +161,13 @@ export function KitchenStock() {
     setZeroing(false)
     if (!r.success) { setPinErr(r.error); return }
     setPinErr('')
-    toast.success(`Stock zeroed for ${r.count} item${r.count !== 1 ? 's' : ''}`)
+    toast.success(`${t('kstock.stockZeroedFor')} ${r.count} ${t('kstock.itemsWord')}`)
     setShowZeroConfirm(false)
     load()
   }
 
   const handleAdjust = async () => {
-    if (!adjustForm.quantity) { toast.error('Quantity is required'); return }
+    if (!adjustForm.quantity) { toast.error(t('kstock.qtyRequired')); return }
     const r = await window.api.inventory.adjust({
       inventory_item_id: showAdjust.id,
       movement_type: adjustForm.movement_type,
@@ -176,7 +176,7 @@ export function KitchenStock() {
       created_by: user?.id,
     })
     if (!r.success) { toast.error(r.error); return }
-    toast.success('Stock adjusted'); setShowAdjust(null)
+    toast.success(t('kstock.stockAdjusted')); setShowAdjust(null)
     setAdjustForm({ movement_type: 'in', quantity: '', notes: '' }); load()
   }
 
@@ -240,7 +240,7 @@ export function KitchenStock() {
   }
   const saveNewMat = async () => {
     const name = newMat.name.trim()
-    if (!name) { toast.error('Item name is required'); return }
+    if (!name) { toast.error(t('kstock.itemNameRequired')); return }
     setNewMatBusy(true)
     const r = await window.api.inventory.add({
       name,
@@ -252,9 +252,9 @@ export function KitchenStock() {
       is_liquor: false,
     })
     setNewMatBusy(false)
-    if (!r?.success) { toast.error(r?.error || 'Could not add item'); return }
+    if (!r?.success) { toast.error(r?.error || t('kstock.couldNotAddItem')); return }
     setNewMatOpen(false)
-    toast.success(`${name} added — fill qty & paid`)
+    toast.success(`${name} ${t('kstock.addedFillQty')}`)
     pickItemIntoBuyLine(r.id)
     await load()
   }
@@ -263,8 +263,8 @@ export function KitchenStock() {
   const buyTotal = buyLines.reduce((s, l) => s + (Number(l.amount) || 0), 0)
 
   const handleBuyCommit = async () => {
-    if (validBuyLines.length === 0) { toast.error('Add at least one item with qty and amount'); return }
-    if (!buyForm.payee.trim()) { toast.error('Paid-to is required'); return }
+    if (validBuyLines.length === 0) { toast.error(t('kstock.addOneItem')); return }
+    if (!buyForm.payee.trim()) { toast.error(t('kstock.paidToRequired')); return }
     setBuyBusy(true)
     const r = await window.api.purchases.kitchenBuy({
       payee: buyForm.payee.trim(),
@@ -280,8 +280,8 @@ export function KitchenStock() {
       })),
     })
     setBuyBusy(false)
-    if (!r?.success) { toast.error(r?.error || 'Buy failed'); return }
-    toast.success(`Stock in · ${r.expense_number} booked ${currency}${Number(r.total).toFixed(0)}`)
+    if (!r?.success) { toast.error(r?.error || t('kstock.buyFailed')); return }
+    toast.success(`${t('kstock.stockInPrefix')} · ${r.expense_number} ${t('kstock.bookedWord')} ${currency}${Number(r.total).toFixed(0)}`)
     setBuyOpen(false)
     load()
   }
@@ -324,7 +324,7 @@ export function KitchenStock() {
         }
     const r = await window.api.inventory.adjust(payload)
     if (!r.success) { toast.error(r.error); return }
-    toast.success('Stock updated'); setCellEdit(null); load()
+    toast.success(t('kstock.stockUpdated')); setCellEdit(null); load()
   }
 
   const openEdit = (item) => { 
@@ -362,7 +362,7 @@ export function KitchenStock() {
   })
 
   // Unified export doc — mirrors the on-screen filtered table exactly.
-  const filterLabel = filter === 'all' ? 'All Kitchen' : filter === 'low' ? 'Low Stock' : filter
+  const filterLabel = filter === 'all' ? t('kstock.allKitchen') : filter === 'low' ? t('kstock.lowStock') : filter
   const stockDoc = reportDoc({
     title: 'Kitchen Stock',
     subtitle: 'Raw materials and kitchen ingredients',
@@ -381,7 +381,7 @@ export function KitchenStock() {
       dn(i), i.category, fmtQty(i.current_stock, i.unit), fmtQty(i.min_stock_level, i.unit),
       i.cost_per_unit > 0 ? `${currency}${Number(i.cost_per_unit).toFixed(2)}` : '—',
       i.sale_price > 0 ? `${currency}${Number(i.sale_price).toFixed(2)}` : '—',
-      healthText(i),
+      healthText(i, t),
     ]),
     foot: [[
       'Total', '',
@@ -429,8 +429,8 @@ export function KitchenStock() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <TopBar
-        title="Kitchen Stock"
-        subtitle="Raw materials and kitchen ingredients"
+        title={t('kstock.title')}
+        subtitle={t('kstock.subtitle')}
         actions={
           <div className="flex items-center gap-2">
             <ExportMenu doc={stockDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
@@ -523,7 +523,7 @@ export function KitchenStock() {
           <table className="w-full">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-200">
-                {['Item Name','Category','Current Stock','Min Stock Level','Cost per Unit','Sell Price','Health','Actions'].map(h => (
+                {[t('kstock.itemName'),t('kstock.category'),t('kstock.currentStock'),t('kstock.minStockLevel'),t('kstock.costPerUnit'),t('kstock.sellPrice'),t('kstock.health'),t('kstock.actions')].map(h => (
                   <th key={h} className="text-left px-5 py-3 text-[11px] font-bold text-gray-500 uppercase tracking-wider sticky top-0 bg-gray-50 z-10">{h}</th>
                 ))}
               </tr>
@@ -552,7 +552,7 @@ export function KitchenStock() {
                   <td className="px-5 py-3.5 text-sm text-gray-600">{fmtQty(item.min_stock_level, item.unit)}</td>
                   <td className="px-5 py-3.5 text-sm text-gray-600">{item.cost_per_unit > 0 ? `${currency}${Number(item.cost_per_unit).toFixed(2)}` : '—'}</td>
                   <td className="px-5 py-3.5 text-sm font-semibold text-gray-900">{item.sale_price > 0 ? `${currency}${Number(item.sale_price).toFixed(2)}` : '—'}</td>
-                  <td className="px-5 py-3.5"><HealthBadge item={item} /></td>
+                  <td className="px-5 py-3.5"><HealthBadge item={item} t={t} /></td>
                   <td className="px-5 py-3.5">
                     <div className="flex items-center gap-1">
                       <IconButton icon={ArrowUpDown} tone="blue" onClick={() => setShowAdjust(item)} title="Adjust Stock" />
@@ -569,16 +569,16 @@ export function KitchenStock() {
 
       {/* Adjust Stock modal */}
       <Modal isOpen={!!showAdjust} onClose={() => setShowAdjust(null)} title={`Adjust Stock — ${dn(showAdjust)}`} size="sm"
-        footer={<><Button variant="secondary" onClick={() => setShowAdjust(null)}>Cancel</Button><Button onClick={handleAdjust}>Apply Adjustment</Button></>}
+        footer={<><Button variant="secondary" onClick={() => setShowAdjust(null)}>{t('kstock.cancel')}</Button><Button onClick={handleAdjust} disabled={saving}>{saving ? t('kstock.saving') : t('kstock.applyAdjustment')}</Button></>}
       >
         <div className="space-y-4">
           <div className="bg-gray-50 rounded-xl p-3 text-sm">
-            Current Stock: <span className="font-bold">{fmtQty(showAdjust?.current_stock || 0, showAdjust?.unit)}</span>
+            {t('kstock.currentStock')}: <span className="font-bold">{fmtQty(showAdjust?.current_stock || 0, showAdjust?.unit)}</span>
           </div>
           <Select label="Movement Type" value={adjustForm.movement_type} onChange={e => setAdjustForm(f=>({...f,movement_type:e.target.value}))}>
-            <option value="in">Stock In</option>
-            <option value="out">Stock Out</option>
-            <option value="adjustment">Set Exact Count</option>
+            <option value="in">{t('kstock.stockIn')}</option>
+            <option value="out">{t('kstock.stockOut')}</option>
+            <option value="adjustment">{t('kstock.setExactCount')}</option>
           </Select>
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Quantity ({showAdjust?.unit || 'units'})</label>
@@ -593,11 +593,11 @@ export function KitchenStock() {
       />
 
       {/* Daily kitchen buy — stock in + expense out, one atomic step */}
-      <Modal isOpen={buyOpen} onClose={() => setBuyOpen(false)} title="Daily Kitchen Buy" size="lg"
+      <Modal isOpen={buyOpen} onClose={() => setBuyOpen(false)} title={t('kstock.dailyKitchenBuy')} size="lg"
         footer={<>
           <Button variant="secondary" onClick={() => setBuyOpen(false)}>Cancel</Button>
           <Button onClick={handleBuyCommit} disabled={buyBusy || buyTotal <= 0}>
-            {buyBusy ? 'Saving…' : `Buy & Book ${buyTotal > 0 ? `${currency}${buyTotal.toFixed(0)}` : ''}`}
+            {buyBusy ? t('kstock.saving') : `${t('kstock.buyBook')} ${buyTotal > 0 ? `${currency}${buyTotal.toFixed(0)}` : ''}`}
           </Button>
         </>}
       >
@@ -738,8 +738,8 @@ export function KitchenStock() {
 
       {/* Add/Edit modal — rendered AFTER the Daily Buy modal so "+ New item"
           inside the buy flow stacks on top of it (same z-index, DOM order wins). */}
-      <Modal isOpen={showAdd} onClose={() => { setShowAdd(false); setEditItem(null) }} title={editItem ? 'Edit Kitchen Item' : 'Add Kitchen Item'} size="lg" onEnter={handleSave}
-        footer={<><Button variant="secondary" onClick={() => { setShowAdd(false); setEditItem(null) }}>Cancel</Button><Button onClick={handleSave} loading={saving}>{editItem ? 'Save' : 'Add Item'}</Button></>}
+      <Modal isOpen={showAdd} onClose={() => { setShowAdd(false); setEditItem(null) }} title={editItem ? t('kstock.editKitchenItem') : t('kstock.addKitchenItem')} size="lg" onEnter={handleSave}
+        footer={<><Button variant="secondary" onClick={() => { setShowAdd(false); setEditItem(null) }}>{t('kstock.cancel')}</Button><Button onClick={handleSave} loading={saving}>{editItem ? t('kstock.save') : t('kstock.addItem')}</Button></>}
       >
         <div className="grid grid-cols-2 gap-4">
           <div className="col-span-2"><Input label="Item Name *" placeholder="e.g., Tomatoes" value={form.name} onChange={e => setForm(f=>({...f,name:e.target.value}))} /></div>

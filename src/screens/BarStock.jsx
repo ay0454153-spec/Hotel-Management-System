@@ -154,6 +154,10 @@ export function BarStock() {
   // The ref is the synchronous check; state only drives the button spinner.
   const [saving, setSaving] = useState(false)
   const saveBusyRef = useRef(false)
+  // Same double-fire guard for stock adjustments (modal + cell popover) —
+  // an unguarded inventory.adjust writes a movement per click.
+  const [adjustBusy, setAdjustBusy] = useState(false)
+  const adjustBusyRef = useRef(false)
   // Batch add — multi-size grid, add-mode only (single-size flow untouched).
   const [batchMode, setBatchMode] = useState(false)
   const [sizeRows, setSizeRows] = useState([newSizeRow()])
@@ -427,9 +431,9 @@ export function BarStock() {
   // row rolls the whole brand back, nothing half-exists.
   const handleBatchSave = async () => {
     const base = baseNameOf(form.name) || form.name.trim()
-    if (!base) { toast.error('Brand name is required'); return }
+    if (!base) { toast.error(t('bstock.brandNameRequired')); return }
     const rows = sizeRowsFilled
-    if (!rows.length) { toast.error('Add at least one bottle size'); return }
+    if (!rows.length) { toast.error(t('bstock.addBottleSize')); return }
     if (!barCatsRef.current) {
       const cats = await window.api.menu.getCategories().catch(() => [])
       barCatsRef.current = (Array.isArray(cats) ? cats : []).filter(c => c.item_type === 'bar')
@@ -452,7 +456,7 @@ export function BarStock() {
         ntp_qty: hideNonTp ? 0 : (parseFloat(r.ntp_qty) || 0),
       })),
     })
-    if (!res?.success) { toast.error(res?.error || 'Batch add failed'); return }
+    if (!res?.success) { toast.error(res?.error || t('bstock.batchAddFailed')); return }
     const menuN = rows.filter(r => parseFloat(r.sale_price) > 0).length
     const noScm = rows.filter(r => !(r.scm || '').trim()).length
     toast.success(`${res.created.length} size${res.created.length !== 1 ? 's' : ''} added${menuN ? ` · ${menuN} on menu` : ''}`)
@@ -465,8 +469,8 @@ export function BarStock() {
 
   const doSave = async () => {
     if (batchUI) return handleBatchSave()
-    if (!subMulti && !form.name.trim()) { toast.error('Brand name is required'); return }
-    if (subMulti && !subRowsFilled) { toast.error('Type at least one sub-brand name'); return }
+    if (!subMulti && !form.name.trim()) { toast.error(t('bstock.brandNameRequired')); return }
+    if (subMulti && !subRowsFilled) { toast.error(t('bstock.subBrandRequired')); return }
     const openingQty = joinBottleStock(form.stock_full, form.stock_open_ml, form.bottle_size_ml)
     const data = {
       ...form,
@@ -569,6 +573,7 @@ export function BarStock() {
               price: parseFloat(row.sale_price),
               is_available: true, inventory_item_id: sr.id,
             })
+            if (!mr?.success) toast.error(`Menu row for "${menuName}": ${mr?.error || 'add failed'} — bottle won't be sellable`)
             createdMenuNames.add(menuName.toLowerCase())
             // MRP tier on the sealed row when the sub-brand row carried one
             if (mr?.success && mr.id && rowMrp > 0) {
@@ -686,7 +691,7 @@ export function BarStock() {
             peg_size_ml: row.peg_size_ml || null,
             barcode: row.barcode || null, short_code: row.short_code || null,
           })
-          if (!rr?.success) { rnFail++; toast.error(rr?.error || `Rename failed for "${name}"`) }
+          if (!rr?.success) { rnFail++; toast.error(rr?.error || `${t('bstock.renameFailed')} "${name}"`) }
         }
         await renameRow(menuRow, newMenuName)
         for (const m of menuRows) {
@@ -695,7 +700,7 @@ export function BarStock() {
             await renameRow(m, `${newMenuName} ${m.peg_size_ml}ml`)
           }
         }
-        if (!rnFail) toast.success(`Menu renamed → "${newMenuName}"`)
+        if (!rnFail) toast.success(`${t('bstock.menuRenamed')} "${newMenuName}"`)
       }
       // Inline sub-brand rows — same one-shot flow as Add mode; parent is the
       // item being edited (shell after the update above).
@@ -806,7 +811,7 @@ export function BarStock() {
     setDeleting(false)
     if (!r.success) { setPinErr(r.error || 'Delete failed'); return }
     setPinErr('')
-    toast.success('Item deleted'); setDeleteTarget(null); load()
+    toast.success(t('kstock.itemDeleted')); setDeleteTarget(null); load()
   }
 
   const handleZeroAll = async (pin) => {
@@ -815,13 +820,13 @@ export function BarStock() {
     setZeroing(false)
     if (!r.success) { setPinErr(r.error || 'Zero failed'); return }
     setPinErr('')
-    toast.success(`Stock zeroed for ${r.count} item${r.count !== 1 ? 's' : ''}`)
+    toast.success(`${t('kstock.stockZeroedFor')} ${r.count} ${t('kstock.itemsWord')}`)
     setShowZeroConfirm(false)
     load()
   }
 
   const handleAdjust = async () => {
-    if (!adjustForm.stock_full && !adjustForm.stock_open_ml) { toast.error('Quantity is required'); return }
+    if (!adjustForm.stock_full && !adjustForm.stock_open_ml) { toast.error(t('kstock.qtyRequired')); return }
     let notes = adjustForm.notes || ''
     if (adjustForm.movement_type === 'in' && (adjustForm.supplier || adjustForm.invoice)) {
       const parts = []
@@ -867,7 +872,7 @@ export function BarStock() {
       ...poolSet,
     })
     if (!r.success) { toast.error(r.error); return }
-    toast.success('Stock adjusted'); setShowAdjust(null)
+    toast.success(t('kstock.stockAdjusted')); setShowAdjust(null)
     setAdjustForm({ movement_type: 'in', stock_full: '', stock_open_ml: '', notes: '', supplier: '', invoice: '', reason: '', pool: 'tp', tp_no: '' }); load()
   }
 
@@ -901,6 +906,9 @@ export function BarStock() {
     else openEdit(item)
   }
   const applyCellEdit = async (mode, qty, pool, tpNo) => {
+    if (adjustBusyRef.current) return // double-fire — one movement per apply
+    adjustBusyRef.current = true
+    setAdjustBusy(true)
     const { item, field } = cellEdit
     const counter = Number(item.counter_stock) || 0
     const store = Number(item.store_stock) || 0
@@ -974,7 +982,7 @@ export function BarStock() {
     }
     const r = await window.api.inventory.adjust(payload)
     if (!r.success) { toast.error(r.error); return }
-    toast.success('Stock updated'); setCellEdit(null); load()
+    toast.success(t('kstock.stockUpdated')); setCellEdit(null); load()
   }
 
   const openEdit = (item) => {
@@ -1054,7 +1062,7 @@ export function BarStock() {
   const handleIssueToCounter = async () => {
     const qty = parseFloat(issueQty)
     if (!qty || qty <= 0) {
-      toast.error('Enter a valid quantity')
+      toast.error(t('bstock.enterValidQty'))
       return
     }
     if (qty > showIssueModal.store_stock) {
@@ -1088,7 +1096,7 @@ export function BarStock() {
   // Return unsold counter stock back to store (end-of-day reconciliation)
   const handleReturnToStore = async () => {
     const qty = parseFloat(returnQty)
-    if (!qty || qty <= 0) { toast.error('Enter a valid quantity'); return }
+    if (!qty || qty <= 0) { toast.error(t('bstock.enterValidQty')); return }
     if (qty > showReturnModal.counter_stock) {
       toast.error(`Cannot return more than ${showReturnModal.counter_stock.toFixed(2)} bottles from counter`)
       return
@@ -1100,7 +1108,7 @@ export function BarStock() {
       created_by: user?.id,
     })
     if (!r.success) { toast.error(r.error); return }
-    toast.success(`${qty} bottle(s) of ${dn(showReturnModal)} returned to store`)
+    toast.success(`${qty} ${t('bstock.bottlesOf')} ${dn(showReturnModal)} ${t('bstock.returnedToStore')}`)
     setShowReturnModal(null); setReturnQty(''); setReturnNotes(''); load()
   }
 
@@ -1123,7 +1131,7 @@ export function BarStock() {
     const par = parDraft === '' ? null : Number(parDraft)
     const r = await window.api.inventory.setCounterPar(showIssueModal.id, par, parAutoDraft ? 1 : 0)
     if (!r.success) { toast.error(r.error); return }
-    toast.success(par > 0 ? `Counter par set to ${par} btl${parAutoDraft ? ' + auto-replenish' : ''}` : 'Counter par cleared')
+    toast.success(par > 0 ? `${t('bstock.counterParSet')} ${par} btl${parAutoDraft ? ' + auto-replenish' : ''}` : t('bstock.counterParCleared'))
     setShowIssueModal(m => m ? { ...m, counter_par: par, counter_auto: parAutoDraft ? 1 : 0 } : m)
     load()
   }
@@ -1135,13 +1143,13 @@ export function BarStock() {
       Math.ceil((Number(item.counter_par) || 0) - (Number(item.counter_stock) || 0)),
       Math.floor(Number(item.store_stock) || 0)
     )
-    if (qty <= 0) { toast.error('Store has no stock to issue'); return }
+    if (qty <= 0) { toast.error(t('bstock.noStoreStock')); return }
     const r = await window.api.inventory.issueToCounter({
       inventory_item_id: item.id, quantity: qty,
       notes: `Issued to par (${item.counter_par})`, created_by: user?.id,
     })
     if (!r.success) { toast.error(r.error); return }
-    toast.success(`${qty} bottle(s) of ${dn(item)} issued to counter`)
+    toast.success(`${qty} ${t('bstock.bottlesOf')} ${dn(item)} ${t('bstock.issuedToCounter')}`)
     load()
   }
 
@@ -1163,7 +1171,7 @@ export function BarStock() {
     const cur = pools[item.id]?.priority || 'ntp'
     const next = cur === 'tp' ? 'ntp' : 'tp'
     const r = await window.api.inventory.setPoolPriority(item.id, next, user?.id)
-    if (!r?.success) { toast.error(r?.error || 'Failed to change sell order'); return }
+    if (!r?.success) { toast.error(r?.error || t('bstock.changeSellOrderFailed')); return }
     toast.success(`${dn(item)}: sales will use ${next === 'tp' ? 'TP' : 'non-TP'} stock first`)
     load()
   }
@@ -1172,7 +1180,7 @@ export function BarStock() {
   // pills still write their own markers and override this default.
   const bulkSetPoolPriority = async (mode) => {
     const r = await window.api.settings.set('pool_default_priority', mode)
-    if (r?.success === false) { toast.error(r.error || 'Could not save sell order'); return }
+    if (r?.success === false) { toast.error(r.error || t('bstock.sellOrderSaveFailed')); return }
     setPoolDefault(mode === 'tp' ? 'tp' : 'ntp')
     toast.success(`House sell order: sales drain ${mode === 'tp' ? 'TP (excise)' : 'non-TP (direct)'} stock first — per-brand flips still override`)
     load()
@@ -1208,9 +1216,9 @@ export function BarStock() {
     try { setReceivers(await window.api.transfers.listReceivers() || []) } catch { setReceivers([]) }
   }
   const saveReceiver = async () => {
-    if (!newRecv.name.trim()) { toast.error('Hotel name is required'); return }
+    if (!newRecv.name.trim()) { toast.error(t('bstock.hotelNameRequired')); return }
     const res = await window.api.transfers.addReceiver(newRecv)
-    if (!res?.success) { toast.error(res?.error || 'Could not save receiver'); return }
+    if (!res?.success) { toast.error(res?.error || t('bstock.receiverSaveFailed')); return }
     setReceivers(await window.api.transfers.listReceivers() || [])
     setTransferForm(f => ({ ...f, receiver_id: String(res.receiver.id) }))
     setNewRecvMode(false)
@@ -1230,11 +1238,11 @@ export function BarStock() {
   const trfTotalQty = transferRows.reduce((s, r) => s + (parseFloat(r.qty) || 0), 0)
   const trfTotalAmt = transferRows.reduce((s, r) => s + (parseFloat(r.qty) || 0) * (parseFloat(r.rate) || 0), 0)
   const saveTransfer = async () => {
-    if (!transferForm.receiver_id) { toast.error('Choose a receiver hotel'); return }
+    if (!transferForm.receiver_id) { toast.error(t('bstock.chooseReceiver')); return }
     const lines = transferRows
       .filter(r => r.item_id && parseFloat(r.qty) > 0)
       .map(r => ({ inventory_item_id: Number(r.item_id), qty: parseFloat(r.qty), rate: parseFloat(r.rate) || 0 }))
-    if (!lines.length) { toast.error('Add at least one item with quantity'); return }
+    if (!lines.length) { toast.error(t('bstock.addItemQty')); return }
     setTransferSaving(true)
     try {
       const res = await window.api.transfers.create({
@@ -1245,7 +1253,7 @@ export function BarStock() {
         items: lines,
         created_by: user?.id,
       })
-      if (!res?.success) { toast.error(res?.error || 'Transfer failed'); return }
+      if (!res?.success) { toast.error(res?.error || t('bstock.transferFailed')); return }
       toast.success(`Transfer ${res.transfer_no} created · ₹${Math.round(res.total_amount).toLocaleString('en-IN')}`)
       setShowTransfer(false)
       load()
@@ -2529,7 +2537,7 @@ export function BarStock() {
 
       {/* Adjust Stock modal */}
       <Modal isOpen={!!showAdjust} onClose={() => setShowAdjust(null)} title={`Adjust Stock — ${dn(showAdjust)}`} size="sm"
-        footer={<><Button variant="secondary" onClick={() => setShowAdjust(null)}>Cancel</Button><Button onClick={handleAdjust}>Apply Adjustment</Button></>}
+        footer={<><Button variant="secondary" onClick={() => setShowAdjust(null)}>Cancel</Button><Button onClick={handleAdjust} disabled={adjustBusy}>{adjustBusy ? 'Saving…' : 'Apply Adjustment'}</Button></>}
       >
         <div className="space-y-4">
           <div className="bg-gray-50 rounded-xl p-3 text-sm">
@@ -2769,7 +2777,7 @@ export function BarStock() {
           isOpen={!!showMovements}
           onClose={() => setShowMovements(null)}
           title={`Stock History — ${dn(showMovements)}`}
-          size="md"
+          size="xl"
         >
           {movementsLoading ? (
             <div className="flex items-center justify-center h-32"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
@@ -2780,7 +2788,7 @@ export function BarStock() {
             <div className="flex justify-end mb-2">
               <ExportMenu doc={movementsDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
             </div>
-            <div className="max-h-96 overflow-y-auto divide-y divide-gray-100">
+            <div className="max-h-[70vh] overflow-y-auto divide-y divide-gray-100">
               {movements.map((m, i) => (
                 <div key={m.id || i} className="flex items-center justify-between py-2 text-xs">
                   <div>
@@ -2984,3 +2992,4 @@ export function BarStock() {
     </div>
   )
 }
+

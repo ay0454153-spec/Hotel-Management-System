@@ -24,7 +24,7 @@ export function normalizeIndianPhone(raw) {
 export function buildBillShareText({ restaurantName, billNumber, date, total, paymentMethod }) {
   const lines = [
     restaurantName || 'HotelBarDost',
-    `Bill #${billNumber}`,
+    billNumber ? `Bill #${billNumber}` : null,
     date ? `Date: ${date}` : null,
     `Total: ₹${Number(total || 0).toFixed(2)}`,
     paymentMethod ? `Paid via ${String(paymentMethod).toUpperCase()}` : null,

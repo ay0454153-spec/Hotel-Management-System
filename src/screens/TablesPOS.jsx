@@ -19,6 +19,7 @@ import { TILE_BAND } from '../utils/rowNav'
 import {
   _cartsByTable, _cartStartTime, _sentQtyByCart,
   getActiveCartTables, setActiveCartTables as setActiveCartTablesRegistry, _billedToastShown,
+  tableIdOfKey,
 } from '../store/posCartRegistry'
 
 function fmtPrice(n, sym = '₹') { return `${sym}${Number(n || 0).toFixed(2)}` }
@@ -233,9 +234,29 @@ export function TablesPOS() {
       return next
     })
   }
+
+  // Hydrate the payments ledger for a bill — paid-so-far and balance-due
+  // are derived from payments rows server-side, never stored locally.
+  const refreshBillPayments = async (billId) => {
+    if (!billId) { setBillPayments(null); return }
+    try {
+      const b = await window.api.billing.getBill(billId)
+      if (b?.id) {
+        setBillPayments({
+          paid_amount: Number(b.paid_amount || 0),
+          remaining: Number(b.remaining ?? b.grand_total ?? 0),
+          payments: b.payments || [],
+          payment_state: b.payment_state || null,
+        })
+      }
+    } catch { /* ledger unavailable — totals still render */ }
+  }
   const [currentOrderId, setCurrentOrderId] = useState(null)
   const [generatedBillId, setGeneratedBillId] = useState(null)
   const [generatedBillNumber, setGeneratedBillNumber] = useState(null) // display no. (BILL-0012) — billId alone can't render it
+  // Payments ledger for the open bill — {paid_amount, remaining, payments[]}
+  // derived server-side via billing:getBill (same source PosScreen uses).
+  const [billPayments, setBillPayments] = useState(null)
   const [completedBill, setCompletedBill] = useState(null)
   // Enter dismisses the post-payment share popup like clicking Done —
   // capture phase so it beats the grid keyboard handler (modalOpen guards it too).
@@ -289,6 +310,9 @@ export function TablesPOS() {
   const billingInFlightRef = useRef(false)
   const billIdemKeyRef = useRef(null)
   const payInFlightRef = useRef(false)
+  // Per-bill payment idempotency — { billId, key }. A retry after a lost
+  // response replays the stored result instead of double-recording.
+  const payIdemKeyRef = useRef(null)
   const mergeIdemKeyRef = useRef(null)
   // Armed remove-confirm timer — stored so a second arm isn't killed early
   // by a pending timer from the previous line.
@@ -372,6 +396,33 @@ export function TablesPOS() {
   const loadTables = useCallback(async () => {
     const t = await window.api.tables.getAll()
     setTables(t)
+    // Prune stale cart pins — a table with no live order must not stay
+    // 'occupied' just because a local cart entry lingers (e.g. its order
+    // was cancelled/voided from another screen or device). Carts that
+    // still contain unsent items are kept so in-progress drafts survive.
+    const liveIds = new Set(
+      t.filter(x => x.order_status || x.active_order_count > 0).map(x => x.id)
+    )
+    updateActiveCartTables(prev => {
+      let changed = false
+      const next = new Set()
+      for (const k of prev) {
+        // Quick-bill keys are strings — not tied to the tables list.
+        if (typeof k !== 'number' || liveIds.has(k)) { next.add(k); continue }
+        const items = cartsByTable.current[k] || []
+        const sentMap = sentQtyByCart.current[k] || {}
+        const hasUnsent = items.some(i =>
+          i.quantity > (sentMap[i.line_key || i.menu_item_id] || 0))
+        if (hasUnsent) { next.add(k); continue }
+        changed = true
+        // Order is gone — drop the orphaned cart so its items can't be
+        // resurrected into a new order when the table is re-selected.
+        delete cartsByTable.current[k]
+        delete cartStartTime.current[k]
+        delete sentQtyByCart.current[k]
+      }
+      return changed ? next : prev
+    })
   }, [])
 
   const loadMenuData = useCallback(async () => {
@@ -484,6 +535,7 @@ export function TablesPOS() {
         setGeneratedBillNumber(null)
         setCurrentOrderId(null)
         setCustomerForm({ customer_name: '', customer_phone: '', delivery_address: '' })
+        setBillPayments(null)
         return
       }
 
@@ -509,6 +561,7 @@ export function TablesPOS() {
         setCurrentOrderId(null)
         setGeneratedBillId(null)
         setGeneratedBillNumber(null)
+        setBillPayments(null)
         setLocalCart([])
         hydratingOrderRef.current = false
         return
@@ -521,6 +574,18 @@ export function TablesPOS() {
         try {
           const activeOrders = await window.api.orders.getTableOrders(selectedTable.id)
           if (!cancelled && activeOrders && activeOrders.length > 1) {
+            // Clean slate before showing the picker — cart/order refs from
+            // the previously-selected context must never sync into this
+            // table's orders (dismissing the picker used to leave them
+            // bound to the wrong cartKey and could even cancel the wrong
+            // order via the sync debounce).
+            cartsByTable.current[key] = []
+            delete sentQtyByCart.current[key]
+            setLocalCart([])
+            setCurrentOrderId(null)
+            setGeneratedBillId(null)
+            setGeneratedBillNumber(null)
+            setBillPayments(null)
             setTableOrdersList(activeOrders)
             setShowTableBills(true)
             hydratingOrderRef.current = false
@@ -557,7 +622,7 @@ export function TablesPOS() {
               restoredOrderId = quickOrder.id
               restoredCart = (quickOrder.items || []).map(item => ({
                 menu_item_id: item.menu_item_id,
-                name: item.item_name,
+                item_name: item.item_name,
                 quantity: item.quantity,
                 unit_price: item.unit_price,
                 original_price: item.original_price ?? null,
@@ -634,6 +699,9 @@ export function TablesPOS() {
       setGeneratedBillId(restoredBillId)
       setGeneratedBillNumber(restoredBillNumber)
       setLocalCart(restoredCart)
+      // Partially paid bills reopened here show their payment progress.
+      if (restoredBillId) refreshBillPayments(restoredBillId)
+      else setBillPayments(null)
 
       hydratingOrderRef.current = false
       setTimeout(() => searchInputRef.current?.focus(), 100)
@@ -974,6 +1042,12 @@ export function TablesPOS() {
     }
   }, [localCart, cartKey])
 
+  // Hydrate the payments ledger whenever the pay modal opens so the
+  // confirm amount always reflects the true remaining balance.
+  useEffect(() => {
+    if (showPayModal && generatedBillId) refreshBillPayments(generatedBillId)
+  }, [showPayModal, generatedBillId])
+
   useEffect(() => {
     if ((!selectedTable && !quickBill) || hydratingOrderRef.current || generatedBillId) {
       return
@@ -1107,6 +1181,10 @@ export function TablesPOS() {
   const liquorTax = taxResult ? taxResult.liquor : flatLiquorTax
   const totalTax = taxResult ? taxResult.total : (flatFoodTax + flatLiquorTax)
   const grandTotal = taxableAmount + totalTax
+
+  // Amount still owed on the open bill — partial collections reduce it;
+  // falls back to the cart total when no ledger data is loaded yet.
+  const billDue = billPayments ? billPayments.remaining : grandTotal
 
   // Category counts for pills
   const categoryCounts = useMemo(() => {
@@ -1483,10 +1561,9 @@ export function TablesPOS() {
       return
     }
 
-    if (generatedBillId) {
-      setGeneratedBillId(null)
-      setGeneratedBillNumber(null)
-    }
+    // generatedBillId stays set until success below — clearing it on a
+    // failed generate would orphan the on-screen handle to the DB bill
+    // (Regenerate/Pay would disappear while the bill still exists).
 
     // Prepare items with inventory data
     const itemsWithInventory = localCart.map(item => {
@@ -1535,6 +1612,7 @@ export function TablesPOS() {
       setGeneratedBillId(billRes.billId)
       setGeneratedBillNumber(billRes.billNumber)
       setCurrentOrderId(billRes.orderId)
+      refreshBillPayments(billRes.billId)
 
       // Load khata info for this table (dine-in only)
       if (selectedTable?.id) {
@@ -1619,7 +1697,12 @@ export function TablesPOS() {
     console.log(logMsg2)
     window.api?.debug?.log?.(logMsg2)
 
-    const payRes = await window.api.billing.completePayment(generatedBillId, actualPaymentMethod, actualKhataCustomerName, actualKhataCustomerId)
+    // Per-bill idempotency key — a retry after a lost response replays
+    // the stored result instead of double-recording the payment.
+    if (payIdemKeyRef.current?.billId !== generatedBillId) {
+      payIdemKeyRef.current = { billId: generatedBillId, key: crypto.randomUUID() }
+    }
+    const payRes = await window.api.billing.completePayment(generatedBillId, actualPaymentMethod, actualKhataCustomerName, actualKhataCustomerId, null, payIdemKeyRef.current.key)
 
     if (payRes.success) {
       const paidTableId = selectedTable?.id
@@ -1635,6 +1718,8 @@ export function TablesPOS() {
       // 2. Clear cart state
       setLocalCart([])
       billedToastShownRef.current.delete(generatedBillId)
+      payIdemKeyRef.current = null
+      setBillPayments(null)
       setGeneratedBillId(null)
       setGeneratedBillNumber(null)
       setCurrentOrderId(null)
@@ -1678,10 +1763,11 @@ export function TablesPOS() {
             .map(i => `${i.item_name} x${i.quantity} - Rs.${(i.unit_price * i.quantity).toFixed(0)}`)
             .join('\n')
           const text = encodeURIComponent(
-            `${settings.restaurant_name || 'HotelBarDost'} - Bill\n` +
+            `${settings?.restaurant_name || 'HotelBarDost'} - Bill\n` +
+            (generatedBillNumber ? `Bill ${generatedBillNumber}\n` : '') +
             `${lines}\n` +
             `Total: Rs.${grandTotal.toFixed(2)}\n` +
-            `Paid via ${paymentMethod.toUpperCase()}\nThank you!`
+            `Paid via ${String(paymentMethod).toUpperCase()}\nThank you!`
           )
           window.api.app?.openExternal?.(`https://wa.me/${waPhone}?text=${text}`)
         } catch (e) {
@@ -1706,7 +1792,7 @@ export function TablesPOS() {
           (khataCustomerName ? ` for ${khataCustomerName}` : '')
         )
       } else {
-        toast.success(`Payment complete! ${fmtPrice(grandTotal, currency)}`)
+        toast.success(`Payment complete! ${fmtPrice(billDue, currency)}`)
       }
     } else {
       toast.error(payRes.error)
@@ -1717,7 +1803,7 @@ export function TablesPOS() {
   // failure never affects the completed bill.
   const shareText = () => buildBillShareText({
     restaurantName: settings?.restaurant_name,
-    billNumber: completedBill?.billNumber || completedBill?.billId,
+    billNumber: completedBill?.billNumber || null,
     date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
     total: completedBill?.grandTotal,
     paymentMethod: completedBill?.paymentMethod,
@@ -1766,6 +1852,7 @@ export function TablesPOS() {
     billedToastShownRef.current.delete(generatedBillId)
     setGeneratedBillId(null)
     setGeneratedBillNumber(null)
+    setBillPayments(null)
     setCurrentOrderId(null)
     await loadTables()
     toast.success('Previous bill voided. You can generate a new bill now.')
@@ -2141,6 +2228,7 @@ export function TablesPOS() {
         setLocalCart([])
         setGeneratedBillId(null)
         setGeneratedBillNumber(null)
+        setBillPayments(null)
         setCurrentOrderId(null)
       }
       await loadTables()
@@ -2211,6 +2299,15 @@ export function TablesPOS() {
     const src = mergeSource
     if (!src || !targetTable) return
     if (targetTable.id === src.id) { setMergeSource(null); return }
+    // Bills voided so far — restored automatically if the merge aborts
+    // partway, so a failed merge never leaves a party bill-less.
+    const voidedBills = []
+    const restoreVoids = async () => {
+      for (const id of voidedBills) {
+        try { await window.api.billing.unvoidBill(id, pin, 'merge aborted — restore bill') } catch {}
+      }
+      await loadTables()
+    }
     try {
       const srcBill = await window.api.billing.getBilledOrder(src.id)
       const tgtBill = await window.api.billing.getBilledOrder(targetTable.id)
@@ -2222,8 +2319,14 @@ export function TablesPOS() {
       setMergePinTarget(null); setMergePinErr('')
       const c1 = await window.api.billing.cancelBill(srcBill.id, { pin, reason: `merge → ${targetTable.table_number}` })
       if (!c1?.success) { setMergePinErr(c1?.error || `Could not void ${src.table_number} bill`); setMergePinTarget(targetTable); return }
+      voidedBills.push(srcBill.id)
       const c2 = await window.api.billing.cancelBill(tgtBill.id, { pin, reason: `merge ← ${src.table_number}` })
-      if (!c2?.success) { toast.error(c2?.error || `Could not void ${targetTable.table_number} bill`); return }
+      if (!c2?.success) {
+        await restoreVoids()
+        toast.error(c2?.error || `Could not void ${targetTable.table_number} bill`)
+        return
+      }
+      voidedBills.push(tgtBill.id)
 
       const mergedItems = [...(tgtBill.items || []), ...(srcBill.items || [])]
       const itemsWithInventory = mergedItems.map(item => {
@@ -2275,7 +2378,11 @@ export function TablesPOS() {
         created_by: user?.id,
         idempotency_key: (mergeIdemKeyRef.current ||= crypto.randomUUID()),
       }, false)
-      if (!billRes?.success) { toast.error(billRes?.error || 'Merged bill failed to generate'); return }
+      if (!billRes?.success) {
+        await restoreVoids()
+        toast.error((billRes?.error || 'Merged bill failed to generate') + ' — original bills restored')
+        return
+      }
 
       // Clear stale cart state for both tables — the target restores from
       // the new bill on selection.
@@ -2300,6 +2407,7 @@ export function TablesPOS() {
       // effect even if the target was already selected.
       setSelectedTable({ ...targetTable })
     } catch (e) {
+      await restoreVoids()
       toast.error('Merge failed: ' + e.message)
     }
   }
@@ -2323,6 +2431,7 @@ export function TablesPOS() {
           setGeneratedBillId(bill.id)
           setGeneratedBillNumber(bill.bill_number || null)
           setLocalCart(cart)
+          refreshBillPayments(bill.id)
         }
       } catch (e) { toast.error(e.message) }
     } else {
@@ -2344,6 +2453,7 @@ export function TablesPOS() {
           setCurrentOrderId(order.id)
           setGeneratedBillId(null)
           setGeneratedBillNumber(null)
+          setBillPayments(null)
           setLocalCart(cart)
         }
       } catch (e) { toast.error(e.message) }
@@ -2361,6 +2471,7 @@ export function TablesPOS() {
     setCurrentOrderId(null)
     setGeneratedBillId(null)
     setGeneratedBillNumber(null)
+    setBillPayments(null)
     setLocalCart([])
   }
 
@@ -3730,6 +3841,12 @@ export function TablesPOS() {
                     <div className="flex justify-between text-base font-extrabold text-gray-900 pt-2 border-t-2 border-gray-200 bg-amber-50 px-2 py-1 rounded-lg">
                       <span>{t('pos.grandTotal')}</span><span className="text-amber-600" style={{ fontSize: '16px' }}>{fmtPrice(grandTotal, currency)}</span>
                     </div>
+                    {billPayments && billPayments.paid_amount > 0 && (
+                      <>
+                        <div className="flex justify-between text-sm text-emerald-700 px-2"><span>Paid so far</span><span className="font-semibold">{fmtPrice(billPayments.paid_amount, currency)}</span></div>
+                        <div className="flex justify-between text-sm font-bold text-red-600 px-2"><span>Balance due</span><span>{fmtPrice(billPayments.remaining, currency)}</span></div>
+                      </>
+                    )}
                   </div>
 
                   {/* Payment method */}
@@ -3919,7 +4036,7 @@ export function TablesPOS() {
                           }}
                           className="w-full py-3 bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold rounded-xl flex items-center justify-center gap-2 transition-colors shadow-sm shadow-amber-200"
                         >
-                          <CreditCard className="w-4 h-4" /> {t('pos.completePayment')} · {fmtPrice(grandTotal, currency)}
+                          <CreditCard className="w-4 h-4" /> {t('pos.completePayment')} · {fmtPrice(billDue, currency)}
                         </button>
                       </>
                     )}
@@ -3939,19 +4056,19 @@ export function TablesPOS() {
       {/* Payment confirmation modal */}
       <Modal
         isOpen={showPayModal} onClose={() => setShowPayModal(false)}
-        title={t('pos.confirmPayment')}
+        title={generatedBillNumber ? `${t('pos.confirmPayment')} — ${generatedBillNumber}` : t('pos.confirmPayment')}
         size="sm"
         footer={
           <>
             <Button variant="secondary" onClick={() => setShowPayModal(false)}>{t('common.cancel')}</Button>
             <Button onClick={handleCompletePayment}>
-              {t('common.confirm')} {fmtPrice(grandTotal, currency)}
+              {t('common.confirm')} {fmtPrice(billDue, currency)}
             </Button>
           </>
         }
       >
         <div className="text-center py-4">
-          <div className="text-4xl font-extrabold text-amber-600 mb-1">{fmtPrice(grandTotal, currency)}</div>
+          <div className="text-4xl font-extrabold text-amber-600 mb-1">{fmtPrice(billDue, currency)}</div>
           <div className="text-sm text-gray-500 mb-4">
             {selectedTable?.table_number
               || (quickBill === 'delivery' ? 'Delivery' : t('pos.takeaway'))}
@@ -4001,6 +4118,18 @@ export function TablesPOS() {
               <span>{t('pos.total')}</span>
               <span style={{ color:'#d97706' }}>{fmtPrice(grandTotal, currency)}</span>
             </div>
+            {billPayments && billPayments.paid_amount > 0 && (
+              <>
+                <div style={{ display:'flex', justifyContent:'space-between', fontSize:'12px' }}>
+                  <span style={{ color:'#16a34a' }}>Paid so far</span>
+                  <span style={{ fontWeight:'600', color:'#16a34a' }}>{fmtPrice(billPayments.paid_amount, currency)}</span>
+                </div>
+                <div style={{ display:'flex', justifyContent:'space-between', fontWeight:'700', fontSize:'13px' }}>
+                  <span style={{ color:'#dc2626' }}>Balance due</span>
+                  <span style={{ color:'#dc2626' }}>{fmtPrice(billPayments.remaining, currency)}</span>
+                </div>
+              </>
+            )}
           </div>
           <div className="mt-4 text-sm font-semibold text-gray-700 capitalize">{t('pos.paymentVia')}: {paymentMethod}</div>
         </div>
@@ -5145,6 +5274,9 @@ export function TablesPOS() {
           {resettingTable ? 'Resetting…' : 'Refund Bill & Reset Table'}
         </Button>
       </Modal>
+    </div>
+  )
+}
     </div>
   )
 }

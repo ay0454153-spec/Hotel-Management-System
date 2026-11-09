@@ -1,11 +1,11 @@
 import React from 'react'
-import { NavLink, useNavigate } from 'react-router-dom'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
-  LayoutDashboard, Receipt, Grid3X3, Wine,
+  LayoutDashboard, Receipt, Grid3X3,
   Package, ShoppingCart, BarChart2, Users, Settings,
   Database, LogOut, UtensilsCrossed, FileText, BookOpen, LifeBuoy,
-  Activity, Box, HelpCircle, Upload, ChefHat, History, Wallet,
-  BookOpenCheck, ClipboardList,
+  Activity, Box, HelpCircle, Upload, Wallet,
+  BookOpenCheck, ClipboardList, Wine, Landmark,
 } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
@@ -15,14 +15,17 @@ import { useT } from '../hooks/useT'
 // (docs/product-docs/04-USER-ROLES-PERMISSIONS.md §2) and the RoleGuard
 // route rules in App.jsx. Items without `roles` are visible to all roles.
 // Layout/IA matches hotel-sukhsagar; sarovar keeps Waiter Tasks + waiter on tables.
-const navItems = [
+// Exported so Settings → Sidebar Layout edits the same source of truth.
+// `gate` items are additionally hidden when their settings key is off.
+export const NAV_ITEMS = [
   { group: 'nav.operations', items: [
     { to: '/dashboard', icon: LayoutDashboard, labelKey: 'nav.dashboard', roles: ['owner','manager','cashier'] },
     { to: '/tables', icon: Grid3X3, labelKey: 'nav.tablesPos', roles: ['owner','manager','cashier','waiter'] },
     { to: '/tasks', icon: ClipboardList, labelKey: 'nav.tasks', roles: ['owner','manager'] },
-    { to: '/bar', icon: Wine, labelKey: 'nav.liveBar', roles: ['owner','manager','cashier','bar'] },
-    { to: '/kitchen', icon: ChefHat, labelKey: 'nav.kitchenBoard', roles: ['owner','manager','cashier','kitchen'] },
-    { to: '/history', icon: History, labelKey: 'nav.orderHistory', roles: ['owner','manager','cashier','kitchen','bar'] },
+    // Single Service Board entry — the screen has Kitchen | Bar | History tabs;
+    // match all three routes so the item stays highlighted on any of them.
+    { to: '/kitchen', icon: Activity, labelKey: 'nav.serviceBoard', match: ['/kitchen','/bar','/history'], roles: ['owner','manager','cashier','kitchen','bar'] },
+    { to: '/expenses', icon: Wallet, labelKey: 'nav.expenses', roles: ['owner','manager','cashier'] },
   ]},
   { group: 'nav.menu', items: [
     { to: '/menu', icon: UtensilsCrossed, labelKey: 'nav.menuItems', roles: ['owner','manager'] },
@@ -30,6 +33,12 @@ const navItems = [
   ]},
   { group: 'nav.inventory', items: [
     { to: '/bar-stock', icon: Box, labelKey: 'nav.barStock', roles: ['owner','manager'] },
+    // Dedicated non-TP stock screen — hidden unless screen_ntp_stock is on
+    // AND the client hasn't enabled hide_non_tp (owner-only visibility mode).
+    { to: '/ntp-stock', icon: Wine, labelKey: 'nav.ntpStock', roles: ['owner','manager'], gate: 'ntp' },
+    // Excise-tracked pool view — intentionally NOT gated on hide_non_tp:
+    // TP is the allowed pool in hidden mode.
+    { to: '/tp-stock', icon: Landmark, labelKey: 'nav.tpStock', roles: ['owner','manager'] },
     { to: '/daily-report', icon: BookOpenCheck, labelKey: 'nav.dailyReport', roles: ['owner','manager'] },
     { to: '/kitchen-stock', icon: Package, labelKey: 'nav.kitchenStock', roles: ['owner','manager'] },
     { to: '/purchases', icon: ShoppingCart, labelKey: 'nav.purchases', roles: ['owner','manager'] },
@@ -38,7 +47,6 @@ const navItems = [
   ]},
   { group: 'nav.finance', items: [
     { to: '/reports', icon: BarChart2, labelKey: 'nav.reports', roles: ['owner','manager','cashier'] },
-    { to: '/expenses', icon: Wallet, labelKey: 'nav.expenses', roles: ['owner','manager','cashier'] },
     { to: '/khata', icon: BookOpen, labelKey: 'nav.khata', roles: ['owner','manager','cashier'] },
     { to: '/excise', icon: FileText, labelKey: 'nav.exciseRegister', roles: ['owner','manager'] },
   ]},
@@ -52,11 +60,47 @@ const navItems = [
   ]},
 ]
 
+// Back-compat alias — old name referenced below and by any importer
+// that pre-dates the Settings layout editor.
+const navItems = NAV_ITEMS
+
+// Settings → Sidebar Layout persists two JSON keys:
+//   sidebar_hidden — array of `to` keys hidden for this install
+//   sidebar_order  — array of `to` keys in saved sequence (per group)
+function parseNavJson(raw) {
+  try { const v = JSON.parse(raw || '[]'); return Array.isArray(v) ? v : [] } catch (_) { return [] }
+}
+
 export function Sidebar() {
   const { user, logout } = useAuthStore()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const restaurantName = useSettingsStore(s => s.restaurantName())
+  const getSetting = useSettingsStore(s => s.getSetting)
   const t = useT()
+
+  // Sidebar customization — Settings → Sidebar Layout writes these keys.
+  const hiddenSet = new Set(parseNavJson(getSetting('sidebar_hidden')))
+  const orderList = parseNavJson(getSetting('sidebar_order'))
+  const orderIdx = new Map(orderList.map((to, i) => [to, i]))
+
+  // Per-screen gates on top of the role filter.
+  const gatedOff = (item) => {
+    if (hiddenSet.has(item.to)) return true
+    if (item.gate === 'ntp') {
+      if (getSetting('screen_ntp_stock') === 'false') return true
+      if (getSetting('hide_non_tp') === 'true') return true
+    }
+    return false
+  }
+
+  // Saved order applies within each group; unlisted items keep default
+  // position so new screens still appear after upgrades.
+  const orderItems = (items) => [...items].sort((a, b) => {
+    const ia = orderIdx.has(a.to) ? orderIdx.get(a.to) : Number.MAX_SAFE_INTEGER
+    const ib = orderIdx.has(b.to) ? orderIdx.get(b.to) : Number.MAX_SAFE_INTEGER
+    return ia - ib
+  })
 
   const handleLogout = () => {
     logout()
@@ -82,11 +126,19 @@ export function Sidebar() {
 
       {/* Navigation */}
       <nav className="flex-1 overflow-y-auto px-2.5 py-3">
-        {navItems.map(group => (
+        {navItems
+          .map(group => ({
+            ...group,
+            items: orderItems(group.items.filter(item => {
+              if (item.roles && !item.roles.includes(user?.role)) return false
+              return !gatedOff(item)
+            })),
+          }))
+          .filter(group => group.items.length > 0)
+          .map(group => (
           <div key={group.group} className="mb-4">
             <div className="px-3 pb-1.5 text-[10px] font-bold text-slate-500 uppercase tracking-widest">{t(group.group)}</div>
             {group.items.map(item => {
-              if (item.roles && !item.roles.includes(user?.role)) return null
               return (
                 <NavLink
                   key={item.to}
@@ -94,7 +146,7 @@ export function Sidebar() {
                   className={({ isActive }) => `
                     flex items-center gap-2.5 px-3 py-2 rounded-lg mb-0.5
                     text-sm font-medium transition-all duration-150
-                    ${isActive
+                    ${(isActive || (item.match || []).includes(pathname))
                       ? 'bg-slate-800 text-white shadow-[inset_3px_0_0_0_#f59e0b]'
                       : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100'
                     }
@@ -102,7 +154,7 @@ export function Sidebar() {
                 >
                   {({ isActive }) => (
                     <>
-                      <item.icon className={`w-4 h-4 flex-shrink-0 ${isActive ? 'text-amber-400' : 'text-slate-500'}`} />
+                      <item.icon className={`w-4 h-4 flex-shrink-0 ${(isActive || (item.match || []).includes(pathname)) ? 'text-amber-400' : 'text-slate-500'}`} />
                       <span className="flex-1">{t(item.labelKey)}</span>
                     </>
                   )}

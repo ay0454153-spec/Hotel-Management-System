@@ -151,7 +151,7 @@ export function Expenses() {
         } else setDrawerNow(null)
       } catch (_) { setDrawerNow(null) }
     } catch (err) {
-      toast.error(err?.message || 'Failed to load expenses')
+      toast.error(err?.message || t('exp.failedLoad'))
     } finally {
       setLoading(false)
     }
@@ -213,7 +213,7 @@ export function Expenses() {
     setActionLoading(false)
     if (!r.success) { setDelPinErr(r.error || 'Delete failed'); return }
     setDelPinErr('')
-    toast.success('Expense deleted')
+    toast.success(t('exp.expenseDeleted'))
     setDelTarget(null); setViewing(null)
     load()
   }
@@ -250,9 +250,9 @@ export function Expenses() {
 
   const saveForm = async () => {
     const amount = parseFloat(form.amount)
-    if (!(amount > 0)) { toast.error('Enter a valid amount'); return }
-    if (!form.payee.trim() && !form.supplier_id && !form.staff_id) { toast.error('Enter payee, pick staff or supplier'); return }
-    if (!form.category_id) { toast.error('Pick a category'); return }
+    if (!(amount > 0)) { toast.error(t('exp.enterValidAmount')); return }
+    if (!form.payee.trim() && !form.supplier_id && !form.staff_id) { toast.error(t('exp.enterPayee')); return }
+    if (!form.category_id) { toast.error(t('exp.pickCategory')); return }
     setActionLoading(true)
     const payload = {
       expense_date: form.expense_date,
@@ -277,7 +277,7 @@ export function Expenses() {
       : await window.api.expenses.create(payload)
     setActionLoading(false)
     if (!r.success) { toast.error(r.error); return }
-    toast.success(form.id ? 'Expense updated' : `Expense ${r.expense_number || ''} saved`)
+    toast.success(form.id ? t('exp.expenseUpdated') : `${t('exp.expensePrefix')} ${r.expense_number || ''} ${t('exp.savedWord')}`)
     setForm(null); setNewCategory('')
     load()
   }
@@ -286,9 +286,9 @@ export function Expenses() {
   // post straight to 'paid' with today's paid_date; credit waits as pending.
   const saveQuick = async () => {
     const amount = parseFloat(quick.amount)
-    if (!quick.category_id) { toast.error('Pick what it was for'); return }
-    if (!(amount > 0)) { toast.error('Enter the amount'); return }
-    if (!quick.payee.trim() && !quick.staff_id) { toast.error('Who was paid?'); return }
+    if (!quick.category_id) { toast.error(t('exp.pickWhatFor')); return }
+    if (!(amount > 0)) { toast.error(t('exp.enterAmount')); return }
+    if (!quick.payee.trim() && !quick.staff_id) { toast.error(t('exp.whoWasPaid')); return }
     setActionLoading(true)
     const r = await window.api.expenses.create({
       expense_date: today,
@@ -306,7 +306,7 @@ export function Expenses() {
     })
     setActionLoading(false)
     if (!r.success) { toast.error(r.error); return }
-    toast.success(`${currency}${amount.toFixed(0)} — ${r.expense_number || 'saved'}`)
+    toast.success(`${currency}${amount.toFixed(0)} — ${r.expense_number || t('exp.savedWord')}`)
     // Keep the group open — same-kind entries often come in runs.
     setQuick(q => ({ ...q, category_id: '', staff_id: '', payee: '', amount: '' }))
     load()
@@ -328,9 +328,9 @@ export function Expenses() {
     const r = await window.api.expenses.pickAttachment(expenseId || null)
     setAttachBusy(false)
     if (r?.canceled) return
-    if (!r?.success) { toast.error(r?.error || 'Attach failed'); return }
+    if (!r?.success) { toast.error(r?.error || t('exp.attachFailed')); return }
     if (expenseId) {
-      toast.success('Bill attached')
+      toast.success(t('exp.billAttached'))
       if (viewing?.id === expenseId) openView(viewing)
       load()
     } else {
@@ -340,13 +340,13 @@ export function Expenses() {
 
   const openAttachment = async (fileName) => {
     const r = await window.api.expenses.openAttachment(fileName)
-    if (!r?.success) toast.error(r?.error || 'Could not open file')
+    if (!r?.success) toast.error(r?.error || t('exp.couldNotOpenFile'))
   }
 
   const removeAttachment = async (expenseId) => {
     const r = await window.api.expenses.removeAttachment(expenseId)
     if (!r.success) { toast.error(r.error); return }
-    toast.success('Attachment removed')
+    toast.success(t('exp.attachmentRemoved'))
     if (viewing?.id === expenseId) openView(viewing)
     load()
   }
@@ -355,7 +355,7 @@ export function Expenses() {
 
   // ---------- staff + regular-expense actions ----------
   const saveStaff = async () => {
-    if (!staffForm?.name?.trim()) { toast.error('Enter a name'); return }
+    if (!staffForm?.name?.trim()) { toast.error(t('exp.enterName')); return }
     setActionLoading(true)
     const payload = {
       name: staffForm.name.trim(), role_label: staffForm.role_label.trim(),
@@ -371,13 +371,13 @@ export function Expenses() {
       : await window.api.staff.add(payload)
     setActionLoading(false)
     if (!r.success) { toast.error(r.error); return }
-    toast.success(staffForm.id ? 'Staff updated' : 'Staff added — salary added to Regular list')
+    toast.success(staffForm.id ? t('exp.staffUpdated') : t('exp.staffAdded'))
     setStaffForm(null)
     load()
   }
 
   const saveTpl = async () => {
-    if (!tplForm?.name?.trim()) { toast.error('Enter a name'); return }
+    if (!tplForm?.name?.trim()) { toast.error(t('exp.enterName')); return }
     setActionLoading(true)
     const r = await window.api.expenses.addTemplate({
       name: tplForm.name.trim(),
@@ -390,19 +390,19 @@ export function Expenses() {
     })
     setActionLoading(false)
     if (!r.success) { toast.error(r.error); return }
-    toast.success('Regular expense added')
+    toast.success(t('exp.regularAdded'))
     setTplForm(null)
     load()
   }
 
   const postTpl = async () => {
-    const t = postingTpl?.tpl
-    if (!t) return
+    const tpl = postingTpl?.tpl
+    if (!tpl) return
     setActionLoading(true)
-    const r = await window.api.expenses.postTemplate(t.id, user?.id, { amount: postingTpl.amount, payment_method: postingTpl.method || 'cash' })
+    const r = await window.api.expenses.postTemplate(tpl.id, user?.id, { amount: postingTpl.amount, payment_method: postingTpl.method || 'cash' })
     setActionLoading(false)
     if (!r.success) { toast.error(r.error); return }
-    toast.success(`Posted ${r.expense_number} — ${t.name}`)
+    toast.success(`${t('exp.postedPrefix')} ${r.expense_number} — ${tpl.name}`)
     setPostingTpl(null)
     load()
   }
@@ -417,7 +417,7 @@ export function Expenses() {
   // server-side (UNIQUE staff+date); untap removes the mark.
   const markAtt = async (s) => {
     const r = await window.api.staff.markAttendance(s.id, today, !s.present_today, user?.id)
-    if (!r?.success) { toast.error(r?.error || 'Could not mark day'); return }
+    if (!r?.success) { toast.error(r?.error || t('exp.couldNotMarkDay')); return }
     load()
   }
 
@@ -454,33 +454,42 @@ export function Expenses() {
   })
 
   // ---------- row actions ----------
+  // Labeled action buttons — icons carry tiny word labels so a low-literacy
+  // user never has to guess (or hover for a tooltip) what a row button does.
+  const RowAction = ({ icon: Icon, label, onClick, cls }) => (
+    <button onClick={onClick} title={label}
+      className={`p-1 rounded flex flex-col items-center gap-0.5 min-w-[38px] transition-colors ${cls}`}>
+      <Icon className="w-4 h-4" />
+      <span className="text-[8.5px] font-bold leading-none">{label}</span>
+    </button>
+  )
   const RowActions = ({ e }) => (
     <div className="flex items-center justify-end gap-0.5">
-      <button onClick={(ev) => { ev.stopPropagation(); openView(e) }} title="View"
-        className="p-1.5 rounded text-slate-500 hover:bg-slate-100 transition-colors"><Eye className="w-4 h-4" /></button>
+      <RowAction icon={Eye} label="View" onClick={(ev) => { ev.stopPropagation(); openView(e) }}
+        cls="text-slate-500 hover:bg-slate-100" />
       {!isCashier && canEdit(e) && (
-        <button onClick={(ev) => { ev.stopPropagation(); openEdit(e) }} title="Edit"
-          className="p-1.5 rounded text-sky-600 hover:bg-sky-50 transition-colors"><Pencil className="w-4 h-4" /></button>
+        <RowAction icon={Pencil} label="Edit" onClick={(ev) => { ev.stopPropagation(); openEdit(e) }}
+          cls="text-sky-600 hover:bg-sky-50" />
       )}
       {!isCashier && e.status !== 'paid' && e.status !== 'void' && (
-        <button onClick={(ev) => { ev.stopPropagation(); askPaid(e) }} title="Mark paid"
-          className="p-1.5 rounded text-emerald-600 hover:bg-emerald-50 transition-colors"><IndianRupee className="w-4 h-4" /></button>
+        <RowAction icon={IndianRupee} label="Pay" onClick={(ev) => { ev.stopPropagation(); askPaid(e) }}
+          cls="text-emerald-600 hover:bg-emerald-50" />
       )}
       {!e.attachment_path && e.status !== 'void' && (
-        <button onClick={(ev) => { ev.stopPropagation(); pickAttachment(e.id) }} title="Attach bill photo"
-          className="p-1.5 rounded text-violet-600 hover:bg-violet-50 transition-colors"><Paperclip className="w-4 h-4" /></button>
+        <RowAction icon={Paperclip} label="Photo" onClick={(ev) => { ev.stopPropagation(); pickAttachment(e.id) }}
+          cls="text-violet-600 hover:bg-violet-50" />
       )}
       {e.attachment_path && (
-        <button onClick={(ev) => { ev.stopPropagation(); openAttachment(e.attachment_path) }} title="Open attached bill"
-          className="p-1.5 rounded text-violet-700 bg-violet-50 hover:bg-violet-100 transition-colors"><FileText className="w-4 h-4" /></button>
+        <RowAction icon={FileText} label="Bill" onClick={(ev) => { ev.stopPropagation(); openAttachment(e.attachment_path) }}
+          cls="text-violet-700 bg-violet-50 hover:bg-violet-100" />
       )}
       {!isCashier && e.status !== 'void' && (
-        <button onClick={(ev) => { ev.stopPropagation(); setVoiding({ expense: e, reason: '' }) }} title="Void expense"
-          className="p-1.5 rounded text-red-500 hover:bg-red-50 transition-colors"><XCircle className="w-4 h-4" /></button>
+        <RowAction icon={XCircle} label="Void" onClick={(ev) => { ev.stopPropagation(); setVoiding({ expense: e, reason: '' }) }}
+          cls="text-red-500 hover:bg-red-50" />
       )}
       {!isCashier && e.status === 'recorded' && (
-        <button onClick={(ev) => { ev.stopPropagation(); askDelete(e) }} title="Delete"
-          className="p-1.5 rounded text-red-500 hover:bg-red-50 transition-colors"><Trash2 className="w-4 h-4" /></button>
+        <RowAction icon={Trash2} label="Delete" onClick={(ev) => { ev.stopPropagation(); askDelete(e) }}
+          cls="text-red-500 hover:bg-red-50" />
       )}
     </div>
   )

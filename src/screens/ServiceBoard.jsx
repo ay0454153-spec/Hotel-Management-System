@@ -133,8 +133,7 @@ export function ServiceBoard() {
   // Other roles keep the route-driven default. No tabs are hidden.
   const role = user?.role
   const isOwner = role === 'owner'
-  // /history is a dedicated history screen — no live-ops tabs
-  const isHistoryRoute = location.pathname === '/history'
+  // /history just lands on the History tab — same unified screen as /kitchen and /bar
   const initialTab =
     location.pathname === '/history' ? 'history'
     : location.pathname === '/bar' ? 'bar'
@@ -481,13 +480,12 @@ export function ServiceBoard() {
   return (
     <div className="flex flex-col h-full overflow-hidden bg-slate-100">
       <TopBar
-        title="Service Board"
+        title="Kitchen & Bar Order History"
         subtitle="Live kitchen & bar orders + bill history"
         actions={<Button variant="secondary" size="sm" icon={RefreshCw} onClick={load}>{t('common.refresh')}</Button>}
       />
 
-      {/* Tabs — hidden on the dedicated /history screen */}
-      {!isHistoryRoute && (
+      {/* Tabs — one unified screen on /kitchen, /bar and /history */}
       <div className="px-6 pt-3 bg-white border-b border-gray-200 flex gap-2">
         {TABS.map(({ key, label, Icon, count }) => (
           <button
@@ -509,7 +507,6 @@ export function ServiceBoard() {
           </button>
         ))}
       </div>
-      )}
 
       {/* History filters */}
       {tab === 'history' && (

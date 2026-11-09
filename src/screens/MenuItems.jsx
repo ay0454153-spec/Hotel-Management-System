@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { UtensilsCrossed, Plus, Edit2, Trash2, ToggleLeft, ToggleRight, RefreshCw, Search, Zap } from 'lucide-react'
 import { BrandComposer } from '../components/menu/BrandComposer'
 import { QuickEditMenu } from '../components/menu/QuickEditMenu'
@@ -410,8 +410,16 @@ export function MenuItems() {
     load()
   }
 
+  // Per-item in-flight guard — a rapid second click on the same row used to
+  // fire a second toggle that could race the first and land back on the
+  // original state.
+  const togglingRef = useRef(new Set())
+
   const handleToggle = async (item) => {
+    if (togglingRef.current.has(item.id)) return
+    togglingRef.current.add(item.id)
     const r = await window.api.menu.toggleAvailable(item.id)
+      .finally(() => togglingRef.current.delete(item.id))
     if (!r.success) { toast.error(r.error); return }
     toast.success(item.is_available ? t('menu.markedUnavailable') : t('menu.markedAvailable'))
     // Broadcast — this screen's own listener reloads it; POS & Bar Stock

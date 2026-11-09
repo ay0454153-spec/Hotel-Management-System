@@ -233,7 +233,7 @@ contextBridge.exposeInMainWorld('api', {
     getActiveByTable: (tableId) => invoke('orders:getActiveByTable', tableId),
     getActiveQuickBill: (orderType) => invoke('orders:getActiveQuickBill', orderType),
     updateCustomer: (orderId, data) => invoke('orders:updateCustomer', orderId, data),
-    addItems: (orderId, items) => invoke('orders:addItems', orderId, items),
+    addItems: (orderId, items, idempotencyKey = null) => invoke('orders:addItems', orderId, items, idempotencyKey),
     // expectedRev is the order's revision at last read — the host rejects the
     // write when the order changed underneath us (ORDER_REVISION_CONFLICT).
     replaceItems: (orderId, items, expectedRev = null, served_by = null) => invoke('orders:replaceItems', orderId, items, expectedRev, served_by),

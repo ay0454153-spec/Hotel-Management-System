@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Database, Store, ReceiptText, Printer, UtensilsCrossed, ShieldCheck, ScrollText, Smartphone, MonitorSmartphone } from 'lucide-react'
+import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Database, Store, ReceiptText, Printer, UtensilsCrossed, ShieldCheck, ScrollText, Smartphone, MonitorSmartphone, ArrowUp, ArrowDown } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { Input, Select, Textarea } from '../components/shared/Input'
@@ -8,6 +8,7 @@ import { Modal, ConfirmDialog } from '../components/Modal'
 import { EmptyState } from '../components/EmptyState'
 import { useToast } from '../components/Toast'
 import { useSettingsStore } from '../store/settingsStore'
+import { NAV_ITEMS } from '../components/Sidebar'
 import { useT } from '../hooks/useT'
 
 // Left-rail groups — every existing Section is filed under exactly one of
@@ -213,6 +214,36 @@ export function Settings() {
 
   const setSetting = (key, value) => setSettings(s => ({ ...s, [key]: value }))
 
+  // ── Sidebar layout editor ─────────────────────────────────────
+  // sidebar_hidden / sidebar_order are JSON arrays of route keys (`to`),
+  // read live by Sidebar. Order applies within each nav group.
+  const navJson = (raw) => { try { const v = JSON.parse(raw || '[]'); return Array.isArray(v) ? v : [] } catch (_) { return [] } }
+  const navHidden = navJson(settings.sidebar_hidden)
+  const navOrder = navJson(settings.sidebar_order)
+  const navIdx = new Map(navOrder.map((to, i) => [to, i]))
+  const navOrdered = (items) => [...items].sort((a, b) => {
+    const ia = navIdx.has(a.to) ? navIdx.get(a.to) : Number.MAX_SAFE_INTEGER
+    const ib = navIdx.has(b.to) ? navIdx.get(b.to) : Number.MAX_SAFE_INTEGER
+    return ia - ib
+  })
+  const toggleNavItem = (to, show) => {
+    const next = show ? navHidden.filter(x => x !== to) : [...navHidden, to]
+    setSetting('sidebar_hidden', JSON.stringify(next))
+  }
+  const moveNavItem = (groupKey, to, dir) => {
+    const g = NAV_ITEMS.find(x => x.group === groupKey)
+    if (!g) return
+    const disp = navOrdered(g.items)
+    const pos = disp.findIndex(i => i.to === to)
+    const swap = pos + dir
+    if (pos < 0 || swap < 0 || swap >= disp.length) return
+    const arr = [...disp]
+    ;[arr[pos], arr[swap]] = [arr[swap], arr[pos]]
+    // Persist the full flattened display order — keeps groups together.
+    const flat = NAV_ITEMS.flatMap(gg => (gg.group === groupKey ? arr : navOrdered(gg.items)).map(i => i.to))
+    setSetting('sidebar_order', JSON.stringify(flat))
+  }
+
   const saveSection = async (keys) => {
     const pairs = Object.fromEntries(keys.map(k => [k, settings[k] ?? '']))
     const r = await window.api.settings.setMany(pairs)
@@ -308,6 +339,60 @@ export function Settings() {
             <div className="col-span-2"><Input label={t('settings.restaurantGst')} value={settings.restaurant_gstin||''} onChange={e=>setSetting('restaurant_gstin',e.target.value)} /></div>
           </div>
           <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['restaurant_name','restaurant_address','restaurant_phone','restaurant_email','restaurant_gstin'])}>{t('common.save')}</Button>
+        </Section>
+
+        {/* Sidebar Layout — per-screen visibility + per-group ordering.
+            Writes sidebar_hidden / sidebar_order / screen_ntp_stock; the
+            Sidebar reads all three live after saveSection → loadSettings. */}
+        <Section title={t('settings.sidebarLayout')}>
+          <p className="text-xs text-gray-500 -mt-3 mb-4">{t('settings.sidebarLayoutHint')}</p>
+          {/* NTP screen master toggle */}
+          <label className="flex items-center gap-3 px-3 py-2.5 mb-4 bg-rose-50 border border-rose-200 rounded-lg cursor-pointer">
+            <input
+              type="checkbox" className="w-4 h-4 accent-rose-500"
+              checked={settings.screen_ntp_stock !== 'false'}
+              onChange={e => setSetting('screen_ntp_stock', e.target.checked ? 'true' : 'false')}
+            />
+            <div>
+              <div className="text-sm font-bold text-gray-800">{t('settings.ntpScreenToggle')}</div>
+              <div className="text-[11px] text-gray-500">{t('settings.ntpScreenToggleHint')}</div>
+            </div>
+          </label>
+          <div className="space-y-4">
+            {NAV_ITEMS.map(g => {
+              const disp = navOrdered(g.items)
+              return (
+                <div key={g.group}>
+                  <div className="text-[11px] font-extrabold uppercase tracking-wide text-gray-400 mb-1.5">{t(g.group)}</div>
+                  <div className="space-y-1">
+                    {disp.map((item, pos) => {
+                      const hidden = navHidden.includes(item.to)
+                      return (
+                        <div key={item.to} className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border ${hidden ? 'bg-gray-50 border-gray-100 opacity-60' : 'bg-white border-gray-200'}`}>
+                          <input
+                            type="checkbox" className="w-4 h-4 accent-amber-500"
+                            checked={!hidden}
+                            onChange={e => toggleNavItem(item.to, e.target.checked)}
+                          />
+                          <item.icon className="w-3.5 h-3.5 text-gray-400" />
+                          <span className="flex-1 text-sm font-semibold text-gray-700">{t(item.labelKey)}</span>
+                          <button
+                            disabled={pos === 0} onClick={() => moveNavItem(g.group, item.to, -1)}
+                            className="p-1 rounded hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent"
+                          ><ArrowUp className="w-3.5 h-3.5 text-gray-500" /></button>
+                          <button
+                            disabled={pos === disp.length - 1} onClick={() => moveNavItem(g.group, item.to, 1)}
+                            className="p-1 rounded hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent"
+                          ><ArrowDown className="w-3.5 h-3.5 text-gray-500" /></button>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['screen_ntp_stock','sidebar_hidden','sidebar_order'])}>{t('common.save')}</Button>
         </Section>
         </>)}
 
