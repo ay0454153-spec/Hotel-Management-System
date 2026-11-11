@@ -76,8 +76,11 @@ export const tableCartStartTime = (tableId) => {
 }
 
 // Set-membership check for table-scoped callers (running dot on tiles).
+// Requires a non-empty cart too — a key whose cart was rekeyed/cleared
+// ('#new' after Send → order slot, or post-payment cleanup) is a zombie
+// and must NOT keep the tile green.
 export const hasActiveForTable = (set, tableId) =>
-  [...set].some(k => tableIdOfKey(k) === tableId)
+  [...set].some(k => tableIdOfKey(k) === tableId && (_cartsByTable[k]?.length ?? 0) > 0)
 
 // Rename a slot — lines merge (same menu item sums qty), sent-map takes max.
 // '#new' → 'T<id>#<orderId>' once the order row exists; also used when a
@@ -107,6 +110,15 @@ export const rekeyCart = (fromKey, toKey) => {
     _cartStartTime[toKey] = _cartStartTime[fromKey]
   }
   delete _cartStartTime[fromKey]
+  // Move the running-marker with the data — otherwise 'T<id>#new' stays in
+  // _activeCartTables forever and the paid table's tile stays green until
+  // the app restarts.
+  if (_activeCartTables.has(fromKey)) {
+    const next = new Set(_activeCartTables)
+    next.delete(fromKey)
+    next.add(toKey)
+    _activeCartTables = next
+  }
 }
 
 // Drop EVERY bill-slot of a table (reset / post-merge cleanup). Returns the
