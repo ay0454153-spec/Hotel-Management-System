@@ -2,7 +2,7 @@
 const { ipcMain } = require('electron');
 const { getDb, saveDb, flushDbNow } = require('../../database/db');
 const { buildUpiUrl, buildUpiQrDataUrl } = require('../utils/upi');
-const { isVirtualPrinter } = require('../utils/silentPrint');
+const { isVirtualPrinter, resolvePrintTarget } = require('../utils/silentPrint');
 const { visClause, hasColumn } = require('../utils/ledger');
 const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, requireOwnerPin } = require('../utils/pinGuard');
 const { writeAudit } = require('../utils/audit');
@@ -180,14 +180,14 @@ function registerBillingHandlers() {
       const receiptHTML = buildReceiptHTML(bill, paperSize, fontSize, footerText, upiQrDataUrl)
       await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(receiptHTML)}`)
 
-      const silentMode = !!printerName && !isVirtualPrinter(printerName);
+      // Empty printer name → Windows default printer. Silent to any
+      // physical target; OS dialog only when the target is virtual.
+      const printTarget = await resolvePrintTarget(printWin.webContents, printerName);
+      const silentMode = !printTarget.virtual;
       const printOptions = {
-        // No configured or virtual printer → OS print dialog (lets cashier
-        // pick the thermal printer) instead of silently hitting the Windows
-        // default or a PDF driver → Save-As dialog mid-service.
         silent: silentMode,
         printBackground: true,
-        deviceName: printerName || undefined,
+        deviceName: printTarget.deviceName || undefined,
         copies: copies,
         pageSize: {
           width: paperSize === '58mm' ? 58000 : 80000,
@@ -642,15 +642,14 @@ function registerBillingHandlers() {
         }`
       );
 
-      // Print options
-      const silentMode = !!printerName && !isVirtualPrinter(printerName);
+      // Print options — empty name resolves to the Windows default;
+      // silent to physical targets, OS dialog only for virtual drivers.
+      const printTarget = await resolvePrintTarget(printWin.webContents, printerName);
+      const silentMode = !printTarget.virtual;
       const printOptions = {
-        // No configured or virtual printer → OS print dialog (lets cashier
-        // pick the thermal printer) instead of silently hitting the Windows
-        // default or a PDF driver → Save-As dialog mid-service.
         silent: silentMode,
         printBackground: true,
-        deviceName: printerName || undefined,
+        deviceName: printTarget.deviceName || undefined,
         copies: copies,
         pageSize: {
           width: paperSize === '58mm' ? 58000 : 80000,
@@ -943,15 +942,14 @@ function registerBillingHandlers() {
         printWin.webContents.once('did-finish-load', resolve)
       );
 
-      // Print options
-      const silentMode = !!printerName && !isVirtualPrinter(printerName);
+      // Print options — empty name resolves to the Windows default;
+      // silent to physical targets, OS dialog only for virtual drivers.
+      const printTarget = await resolvePrintTarget(printWin.webContents, printerName);
+      const silentMode = !printTarget.virtual;
       const printOptions = {
-        // No configured or virtual printer → OS print dialog (lets cashier
-        // pick the thermal printer) instead of silently hitting the Windows
-        // default or a PDF driver → Save-As dialog mid-service.
         silent: silentMode,
         printBackground: true,
-        deviceName: printerName || undefined,
+        deviceName: printTarget.deviceName || undefined,
         copies: 1,
         pageSize: {
           width: paperSize === '58mm' ? 58000 : 80000,

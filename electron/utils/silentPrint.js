@@ -10,6 +10,23 @@ function isVirtualPrinter(name) {
   return /pdf|xps|onenote|fax/i.test(String(name || ''))
 }
 
+// Resolve where a print would actually land: the configured name, else the
+// Windows default printer. Returns { deviceName, virtual } so callers can
+// print silently to physical targets (incl. an unconfigured real default)
+// and only surface the OS dialog when the target is a virtual driver.
+async function resolvePrintTarget(webContents, printerName) {
+  if (printerName) {
+    return { deviceName: printerName, virtual: isVirtualPrinter(printerName) };
+  }
+  try {
+    const printers = await webContents.getPrintersAsync();
+    const def = printers.find(p => p.isDefault) || printers[0];
+    return { deviceName: def ? def.name : '', virtual: def ? isVirtualPrinter(def.name) : false };
+  } catch (_) {
+    return { deviceName: '', virtual: false };
+  }
+}
+
 function silentPrintHtml(html, { paperSize = '80mm', printerName = '', copies = 1 } = {}) {
   const { BrowserWindow } = require('electron');
   let printWin = null;
@@ -30,13 +47,14 @@ function silentPrintHtml(html, { paperSize = '80mm', printerName = '', copies = 
       await Promise.race([
         new Promise((resolve, reject) => {
           printIssued = true;
-          const silentMode = !!printerName && !isVirtualPrinter(printerName);
+          return resolvePrintTarget(printWin.webContents, printerName).then(target => {
+          const silentMode = !target.virtual;
           printWin.webContents.print({
-            // No configured or virtual printer → OS print dialog instead of
-            // silently hitting the default (Print-to-PDF → Save-As dialog).
+            // Silent to any physical target (configured or Windows default);
+            // OS dialog only when the target is virtual → Save-As mid-service.
             silent: silentMode,
             printBackground: true,
-            deviceName: printerName || undefined,
+            deviceName: target.deviceName || undefined,
             copies: Math.max(1, Number(copies) || 1),
             pageSize: { width: paperSize === '58mm' ? 58000 : 80000, height: 297000 },
             margins: { marginType: 'custom', top: 0, bottom: 0, left: 0, right: 0 },
@@ -45,8 +63,9 @@ function silentPrintHtml(html, { paperSize = '80mm', printerName = '', copies = 
             try { if (printWin && !printWin.isDestroyed()) printWin.close(); } catch (_) {}
             success ? resolve() : reject(new Error(reason || 'Print failed'));
           });
+          }).catch(reject);
         }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Print timeout')), silentMode ? 15000 : 120000)),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Print timeout')), 120000)),
       ]);
 
       printWin = null;
@@ -89,4 +108,4 @@ function thermalPrintSettings(db) {
   };
 }
 
-module.exports = { silentPrintHtml, thermalPrintSettings, isVirtualPrinter };
+module.exports = { silentPrintHtml, thermalPrintSettings, isVirtualPrinter, resolvePrintTarget };

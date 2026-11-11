@@ -127,6 +127,12 @@ export const rekeyCart = (fromKey, toKey) => {
 export const deleteTableCarts = (tableId) => {
   const keys = new Set(tableCartKeys(tableId))
   keys.add(tableId) // legacy pre-multi-bill slot, if any
+  // Ghost keys: Set members whose cart slot is already gone (e.g. a '#new'
+  // slot stranded before the rekeyCart fix). Returned so callers purge them
+  // from the UI Set too — keeps reset/merge cleanup complete.
+  for (const k of _activeCartTables) {
+    if (k === tableId || tableIdOfKey(k) === tableId) keys.add(k)
+  }
   for (const k of keys) {
     delete _cartsByTable[k]
     delete _sentQtyByCart[k]
