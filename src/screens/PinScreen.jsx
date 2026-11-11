@@ -86,8 +86,10 @@ export function PinScreen() {
   }
 
   const handlePinDigit = (digit) => {
-    if (lockedUntil || pin.length >= 4) return
-    setPin(p => p + digit)
+    if (lockedUntil) return
+    // Functional guard — rapid keyboard repeats must not overshoot 4 digits
+    // (the stale-closure length check could let 2 keys land on len 3).
+    setPin(p => (p.length >= 4 ? p : p + digit))
   }
 
   const handleBackspace = () => {
@@ -97,6 +99,19 @@ export function PinScreen() {
   const handleClear = () => {
     setPin('')
   }
+
+  // Keyboard entry — digits fill the PIN, Backspace erases, Escape deselects
+  // the user. Auto-submits at 4 digits via the effect below.
+  useEffect(() => {
+    if (!selectedUser || lockedUntil || submitting) return
+    const onKey = (e) => {
+      if (/^\d$/.test(e.key)) { e.preventDefault(); handlePinDigit(e.key) }
+      else if (e.key === 'Backspace') { e.preventDefault(); handleBackspace() }
+      else if (e.key === 'Escape') { e.preventDefault(); setSelectedUser(null); setPin('') }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selectedUser, lockedUntil, submitting])
 
   useEffect(() => {
     if (pin.length === 4 && selectedUser) {

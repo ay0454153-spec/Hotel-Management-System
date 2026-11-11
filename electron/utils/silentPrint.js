@@ -2,6 +2,14 @@
 // Hidden-window silent print — same mechanics as the receipt path in
 // billing.js: print in flight → never destroy the WebContents until the
 // native job settles (destroying mid-print crashes the process).
+
+// Virtual printers (Print to PDF, XPS, OneNote, Fax) can NEVER print
+// silently — the driver pops a Save-As dialog anyway. Detect them so every
+// print path can route them through the OS print dialog instead.
+function isVirtualPrinter(name) {
+  return /pdf|xps|onenote|fax/i.test(String(name || ''))
+}
+
 function silentPrintHtml(html, { paperSize = '80mm', printerName = '', copies = 1 } = {}) {
   const { BrowserWindow } = require('electron');
   let printWin = null;
@@ -22,8 +30,11 @@ function silentPrintHtml(html, { paperSize = '80mm', printerName = '', copies = 
       await Promise.race([
         new Promise((resolve, reject) => {
           printIssued = true;
+          const silentMode = !!printerName && !isVirtualPrinter(printerName);
           printWin.webContents.print({
-            silent: true,
+            // No configured or virtual printer → OS print dialog instead of
+            // silently hitting the default (Print-to-PDF → Save-As dialog).
+            silent: silentMode,
             printBackground: true,
             deviceName: printerName || undefined,
             copies: Math.max(1, Number(copies) || 1),
@@ -35,7 +46,7 @@ function silentPrintHtml(html, { paperSize = '80mm', printerName = '', copies = 
             success ? resolve() : reject(new Error(reason || 'Print failed'));
           });
         }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Print timeout')), 15000)),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Print timeout')), silentMode ? 15000 : 120000)),
       ]);
 
       printWin = null;
@@ -78,4 +89,4 @@ function thermalPrintSettings(db) {
   };
 }
 
-module.exports = { silentPrintHtml, thermalPrintSettings };
+module.exports = { silentPrintHtml, thermalPrintSettings, isVirtualPrinter };

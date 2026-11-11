@@ -2,6 +2,7 @@
 const { ipcMain } = require('electron');
 const { getDb, saveDb, flushDbNow } = require('../../database/db');
 const { buildUpiUrl, buildUpiQrDataUrl } = require('../utils/upi');
+const { isVirtualPrinter } = require('../utils/silentPrint');
 const { visClause, hasColumn } = require('../utils/ledger');
 const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, requireOwnerPin } = require('../utils/pinGuard');
 const { writeAudit } = require('../utils/audit');
@@ -179,8 +180,12 @@ function registerBillingHandlers() {
       const receiptHTML = buildReceiptHTML(bill, paperSize, fontSize, footerText, upiQrDataUrl)
       await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(receiptHTML)}`)
 
+      const silentMode = !!printerName && !isVirtualPrinter(printerName);
       const printOptions = {
-        silent: true,
+        // No configured or virtual printer → OS print dialog (lets cashier
+        // pick the thermal printer) instead of silently hitting the Windows
+        // default or a PDF driver → Save-As dialog mid-service.
+        silent: silentMode,
         printBackground: true,
         deviceName: printerName || undefined,
         copies: copies,
@@ -207,7 +212,7 @@ function registerBillingHandlers() {
           })
         }),
         new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Print timeout')), 15000)
+          setTimeout(() => reject(new Error('Print timeout')), silentMode ? 15000 : 120000)
         )
       ])
 
@@ -638,8 +643,12 @@ function registerBillingHandlers() {
       );
 
       // Print options
+      const silentMode = !!printerName && !isVirtualPrinter(printerName);
       const printOptions = {
-        silent: true,
+        // No configured or virtual printer → OS print dialog (lets cashier
+        // pick the thermal printer) instead of silently hitting the Windows
+        // default or a PDF driver → Save-As dialog mid-service.
+        silent: silentMode,
         printBackground: true,
         deviceName: printerName || undefined,
         copies: copies,
@@ -665,10 +674,10 @@ function registerBillingHandlers() {
               if (success) resolve()
               else {
                 // Provide specific error messages based on common issues
-                if (!printerName) {
-                  reject(new Error('No printer selected. Please select a printer in Settings.'))
-                } else if (reason && reason.includes('cancelled')) {
+                if (reason && reason.includes('cancelled')) {
                   reject(new Error('Print was cancelled.'))
+                } else if (!printerName) {
+                  reject(new Error('No printer selected. Please select a printer in Settings.'))
                 } else if (reason && reason.includes('not found')) {
                   reject(new Error(`Printer "${printerName}" not found. Please check printer name in Settings.`))
                 } else if (reason && reason.includes('offline')) {
@@ -689,7 +698,7 @@ function registerBillingHandlers() {
                 ? `Print timeout — Printer "${printerName}" is not responding. Check if printer is connected, powered on, and has paper.`
                 : 'Print timeout — No printer selected. Please select a printer in Settings.'
             )),
-            15000
+            silentMode ? 15000 : 120000
           )
         )
       ])
@@ -935,8 +944,12 @@ function registerBillingHandlers() {
       );
 
       // Print options
+      const silentMode = !!printerName && !isVirtualPrinter(printerName);
       const printOptions = {
-        silent: true,
+        // No configured or virtual printer → OS print dialog (lets cashier
+        // pick the thermal printer) instead of silently hitting the Windows
+        // default or a PDF driver → Save-As dialog mid-service.
+        silent: silentMode,
         printBackground: true,
         deviceName: printerName || undefined,
         copies: 1,
@@ -962,10 +975,10 @@ function registerBillingHandlers() {
               if (success) resolve()
               else {
                 // Provide specific error messages based on common issues
-                if (!printerName) {
-                  reject(new Error('No printer selected. Please select a printer in Settings.'))
-                } else if (reason && reason.includes('cancelled')) {
+                if (reason && reason.includes('cancelled')) {
                   reject(new Error('Print was cancelled.'))
+                } else if (!printerName) {
+                  reject(new Error('No printer selected. Please select a printer in Settings.'))
                 } else if (reason && reason.includes('not found')) {
                   reject(new Error(`Printer "${printerName}" not found. Please check printer name in Settings.`))
                 } else if (reason && reason.includes('offline')) {
@@ -986,7 +999,7 @@ function registerBillingHandlers() {
                 ? `Print timeout — Printer "${printerName}" is not responding. Check if printer is connected, powered on, and has paper.`
                 : 'Print timeout — No printer selected. Please select a printer in Settings.'
             )),
-            15000
+            silentMode ? 15000 : 120000
           )
         )
       ])

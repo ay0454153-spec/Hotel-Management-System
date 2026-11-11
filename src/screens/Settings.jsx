@@ -520,6 +520,7 @@ export function Settings() {
                 {printers.map(p => (
                   <option key={p.name} value={p.name}>
                     {p.name} {p.isDefault ? '(Default)' : ''}
+                    {/pdf|xps|onenote|fax/i.test(p.name) ? '— asks to save a file, not a real printer' : ''}
                   </option>
                 ))}
               </Select>
