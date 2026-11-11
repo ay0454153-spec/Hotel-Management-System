@@ -58,8 +58,22 @@ class BillService extends BaseService {
     // padStart(4) never truncates, so 'BILL-10000' and beyond remain valid.
     const p = (String(prefix || 'BILL').replace(/-+$/, '') || 'BILL') + '-';
     return this._inTransaction(() => {
-      const row = this._one('SELECT next_number FROM bill_sequences WHERE prefix = ?', [p]);
-      if (!row) throw entityNotFound('BillSequence', p);
+      let row = this._one('SELECT next_number FROM bill_sequences WHERE prefix = ?', [p]);
+      if (!row) {
+        // Self-heal: a missing sequence row must not brick billing. Seed it from
+        // the highest existing bill number for this prefix (1 when none) — same
+        // derivation as migration v26. Covers wiped seeds and data-reset rows.
+        const maxRow = this._one(
+          'SELECT MAX(CAST(SUBSTR(bill_number, ?) AS INTEGER)) m FROM bills WHERE bill_number LIKE ?',
+          [p.length + 1, p + '%']
+        );
+        const seedNext = (Number(maxRow?.m) || 0) + 1;
+        this._exec(
+          "INSERT INTO bill_sequences (prefix, next_number, updated_at) VALUES (?, ?, datetime('now','localtime'))",
+          [p, seedNext]
+        );
+        row = { next_number: seedNext };
+      }
       const n = Number(row.next_number);
       this._exec(
         'UPDATE bill_sequences SET next_number = ?, updated_at = datetime(\'now\',\'localtime\') WHERE prefix = ?',

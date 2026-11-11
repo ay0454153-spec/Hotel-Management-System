@@ -2744,9 +2744,12 @@ function closeDb() {
   }
 }
 
-function reloadDb() {
+function reloadDb({ flush = true } = {}) {
   if (db) {
-    flushDbNow(); // don't drop deferred writes on reload
+    // Callers that have just REPLACED the db file on disk (backup:restore) must
+    // pass flush: false — flushing here would write stale in-memory state over
+    // the new file and silently undo the restore.
+    if (flush) flushDbNow(); // don't drop deferred writes on reload
     db.close();
   }
   return initDb();

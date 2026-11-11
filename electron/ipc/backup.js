@@ -206,7 +206,9 @@ function registerBackupHandlers() {
       fs.copyFileSync(srcPath, dbPath);
 
       // Reload database in memory
-      reloadDb();
+      // Reload WITHOUT flushing: the file on disk is the restored backup;
+      // flushing the old in-memory DB would clobber it again.
+      reloadDb({ flush: false });
 
       // Notify renderer to refresh
       const mainWindow = BrowserWindow.getAllWindows()[0];
