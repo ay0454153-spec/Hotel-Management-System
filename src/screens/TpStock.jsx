@@ -103,6 +103,17 @@ export function TpStock() {
   const storeOf = (item) => Number(item.store_stock) || 0
   const counterOf = (item) => Number(item.counter_stock) || 0
 
+  // Bottle counts read "4 + 280ml" — full bottles + open-bottle ml —
+  // never a decimal. Negatives stay numeric; the ⚠ flag carries them.
+  const btlMl = (item, v) => {
+    const n = Number(v) || 0
+    const size = Number(item.bottle_size_ml) || 0
+    if (n < 0 || !size) return n.toFixed(2)
+    const full = Math.floor(n + 1e-9)
+    const open = Math.round((n - full) * size)
+    return open > 0 ? `${full} + ${open}ml` : `${full}`
+  }
+
   const q = search.trim().toLowerCase()
   const rows = items.filter(i => {
     if (q && !`${i.name} ${i.display_name || ''} ${i.category || ''}`.toLowerCase().includes(q)) return false
@@ -111,6 +122,8 @@ export function TpStock() {
   }).sort((a, b) => {
     const neg = (tpOf(b) < 0 ? 1 : 0) - (tpOf(a) < 0 ? 1 : 0)
     if (neg) return neg
+    const cs = (x) => (x.counter_sort == null || x.counter_sort === 0) ? Number.MAX_SAFE_INTEGER : x.counter_sort
+    if (cs(a) !== cs(b)) return cs(a) - cs(b)
     return (a.name || '').localeCompare(b.name || '')
   })
 
@@ -366,7 +379,7 @@ export function TpStock() {
                   return (
                     <tr key={item.id} className={`border-b border-gray-100 transition-colors ${neg ? 'bg-red-50/60 hover:bg-red-50' : 'hover:bg-indigo-50/30'}`}>
                       <td className="px-4 py-2.5">
-                        <div className="font-bold text-gray-900">{item.name}</div>
+                        <div className="text-[15px] font-extrabold text-gray-900" title={item.name}>{item.name}</div>
                         {item.display_name && item.display_name !== item.name && (
                           <div className="text-[11px] text-gray-400">{item.display_name}</div>
                         )}
@@ -374,10 +387,10 @@ export function TpStock() {
                       <td className="px-4 py-2.5 text-gray-500">{item.category || '—'}</td>
                       <td className={`px-4 py-2.5 text-right font-extrabold tabular-nums ${neg ? 'text-red-600' : tp > 0 ? 'text-indigo-700' : 'text-gray-300'}`}>
                         {neg && <AlertTriangle className="w-3.5 h-3.5 inline mr-1 -mt-0.5" />}
-                        {tp.toFixed(2)}
+                        {btlMl(item, tp)}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-semibold text-gray-700 tabular-nums">{storeOf(item).toFixed(2)}</td>
-                      <td className="px-4 py-2.5 text-right text-gray-500 tabular-nums">{counterOf(item).toFixed(2)}</td>
+                      <td className="px-4 py-2.5 text-right font-semibold text-gray-700 tabular-nums">{btlMl(item, storeOf(item))}</td>
+                      <td className="px-4 py-2.5 text-right text-gray-500 tabular-nums">{btlMl(item, counterOf(item))}</td>
                       <td className="px-4 py-2.5 text-center">
                         <button
                           onClick={() => setFlipConfirm({ item, next: pri === 'ntp' ? 'tp' : 'ntp' })} disabled={busy}
@@ -484,7 +497,7 @@ export function TpStock() {
       {setModal && (
         <Modal isOpen title={`${t('tp.setCount')} — ${setModal.name}`} onClose={() => setSetModal(null)}>
           <div className="mb-3 text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
-            {t('tp.currentTp')}: <span className="font-extrabold text-indigo-700">{tpOf(setModal).toFixed(2)} btl</span>
+            {t('tp.currentTp')}: <span className="font-extrabold text-indigo-700">{btlMl(setModal, tpOf(setModal))} btl</span>
           </div>
           <BottleStockInput
             bottleSizeMl={sizeOf(setModal)}
@@ -507,7 +520,7 @@ export function TpStock() {
       {issueModal && (
         <Modal isOpen title={`${t('tp.issueToCounter')} — ${issueModal.name}`} onClose={() => setIssueModal(null)}>
           <div className="mb-3 text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
-            {t('tp.store')}: <span className="font-extrabold">{storeOf(issueModal).toFixed(2)} btl</span>
+            {t('tp.store')}: <span className="font-extrabold">{btlMl(issueModal, storeOf(issueModal))} btl</span>
           </div>
           <label className="block text-xs font-semibold text-gray-700 mb-1">{t('tp.quantity')} (btl)</label>
           <Input type="number" min="0" max={storeOf(issueModal)} step="0.5" value={issueQty} onChange={e => setIssueQty(e.target.value)} autoFocus />

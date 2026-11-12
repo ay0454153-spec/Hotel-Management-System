@@ -1,9 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
 import {
   ChevronLeft, ChevronRight, Calendar, Search, Printer, Download,
   FileSpreadsheet, ClipboardCheck, Lock, LockOpen, Settings2,
-  CheckCircle2, AlertTriangle, RefreshCw, BookOpenCheck, X, FileText, Receipt,
+  AlertTriangle, RefreshCw, BookOpenCheck, FileText, Receipt,
   MoreHorizontal, Plus, Minus, Maximize2, Minimize2,
 } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
@@ -42,8 +41,6 @@ const num = (v) => {
 }
 const dim = (v) => (nz(v) ? '' : 'text-gray-300')
 const money = (v) => `₹${num(v)}`
-// Zero shows as a blank cell — the eye should land on numbers that moved.
-const zb = (v) => (nz(v) ? num(v) : '')
 
 // Count grammar (mirrors services/register/DailyRegisterService.parseCountInput):
 //   9 | 9+420 | 2c | 2c+3 | 2c+3+400   — bottles + open-bottle ml, c = case.
@@ -54,7 +51,7 @@ function parseCount(raw, sizeMl, caseSize) {
   const parts = s.split('+')
   if (parts.length > 3) return { ok: false }
   const hasCase = parts[0].endsWith('c')
-  let full = 0; let openMl = 0
+  let full = 0; let openMl = 0; let openSet = false
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i]
     const isCase = p.endsWith('c')
@@ -67,8 +64,10 @@ function parseCount(raw, sizeMl, caseSize) {
     } else if ((hasCase ? i === 1 : i === 0)) {
       full += n
     } else {
-      if (n >= size) return { ok: false }
+      // A second ml part ('2+3+400') would silently overwrite — reject it.
+      if (openSet || n >= size) return { ok: false }
       openMl = n
+      openSet = true
     }
   }
   return { ok: true, total: full + openMl / size }
@@ -79,10 +78,23 @@ const splitOf = (total, sizeMl) => {
   const full = Math.floor(n + 1e-9)
   return { full, openMl: Math.round((n - full) * size) }
 }
+// Compact "4+280" — same grammar the count box accepts and cells show.
 const splitText = (total, sizeMl) => {
   const s = splitOf(total, sizeMl)
-  return s.openMl > 0 ? `${s.full} + ${s.openMl}ml` : `${s.full}`
+  return s.openMl > 0 ? `${s.full}+${s.openMl}` : `${s.full}`
 }
+// Stock cells read like the count grammar staff type — "4+280" = 4 full
+// bottles + 280ml open. Whole bottles print plain; decimals never show.
+// Negatives/anomalies stay plain numbers — the short-pill styling flags
+// them and a split would lie about the deficit.
+const btl = (v, sizeMl) => {
+  const n = Number(v) || 0
+  // No bottle size → a "+ml" split would silently floor the fraction.
+  if (!nz(n) || n < 0 || !Number(sizeMl)) return num(n)
+  const s = splitOf(n, sizeMl)
+  return s.openMl > 0 ? `${s.full}+${s.openMl}` : `${s.full}`
+}
+const zbtl = (v, sizeMl) => (nz(v) ? btl(v, sizeMl) : '')
 
 const STATUS = {
   draft: { label: 'Draft', cls: 'bg-gray-100 text-gray-600 border-gray-200' },
@@ -116,6 +128,12 @@ function CountCell({ row, locked, onSave, inputRef, onNav, onFocusRow }) {
     : sysSplit.openMl > 0 ? `${sysSplit.full}+${sysSplit.openMl}` : String(sysSplit.full)
   const sealedOnly = row.sealed_only
   const hasVar = ver && nz(ver.variance)
+  // Typed-but-uncommitted: blurring without Enter used to silently keep the
+  // box looking saved. A dirty count wears a dashed amber ring + hint.
+  // Compare PARSED totals — '4 + 280' (spaces) commits cleanly, not dirty.
+  const parsedText = text.trim() ? parseCount(text, row.bottle_size_ml, row.case_size) : null
+  const dirty = parsedText != null && !parsedText.empty
+    && (!parsedText.ok || !ver || Math.abs(parsedText.total - ver.physical_closing) > EPS)
   const done = ver && (ver.status === 'verified' || ver.status === 'corrected')
   const tone = locked
     ? 'bg-slate-50 text-slate-500 border-slate-200'
@@ -153,7 +171,9 @@ function CountCell({ row, locked, onSave, inputRef, onNav, onFocusRow }) {
       placeholder={ver ? '' : 'Count'}
       title={locked
         ? 'Day is locked'
-        : `Physical count (bottles + open ml). Expected ${expectedHint}. Enter empty to accept expected.`}
+        : dirty
+          ? 'Typed but not saved — Enter to commit, Esc to revert'
+          : `Physical count (bottles + open ml). Expected ${expectedHint}. Enter empty to accept expected.`}
       onFocus={(e) => { setState('editing'); e.target.select(); onFocusRow?.(row.item_id) }}
       onChange={(e) => setText(e.target.value)}
       onBlur={() => { if (state !== 'editing') setState('idle') }}
@@ -165,7 +185,7 @@ function CountCell({ row, locked, onSave, inputRef, onNav, onFocusRow }) {
       }}
       className={`w-[5.5rem] text-right px-2.5 py-1.5 rounded-md border text-[13px] font-semibold font-mono tracking-tight
         outline-none focus:ring-2 focus:ring-amber-400/60 focus:border-amber-400 ${tone}
-        ${state === 'error' ? 'ring-2 ring-rose-400 border-rose-400' : ''}
+        ${state === 'error' ? 'ring-2 ring-rose-400 border-rose-400' : dirty ? 'ring-1 ring-amber-400 border-dashed border-amber-400' : ''}
         placeholder:text-slate-300 placeholder:font-medium`}
     />
   )
@@ -382,7 +402,7 @@ function CatalogueSetup({ onClose, onSaved }) {
                     <label key={i.item_id} className="flex items-center gap-3 px-4 py-2 hover:bg-gray-50 cursor-pointer">
                       <input type="checkbox" checked={sel.has(i.item_id)} onChange={() => toggle(i.item_id)}
                         className="w-4 h-4 accent-amber-500" />
-                      <span className="flex-1 min-w-0 text-sm font-medium text-gray-800 truncate">{i.name}</span>
+                      <span className="flex-1 min-w-0 text-sm font-semibold text-gray-800 line-clamp-2">{i.name}</span>
                       <span className="text-xs text-gray-400 shrink-0">{i.bottle_size_ml || '—'}ml</span>
                       {hasStock(i) ? (
                         <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded shrink-0"
@@ -482,7 +502,7 @@ function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
     setBusy(true); setErr('')
     try {
       const res = await window.api.dailyRegister.createMissedSale({
-        date,
+        date, // eslint-disable-line — payload carries the register date
         itemId: row.item_id,
         lines: lines.map(({ menu_item_id, quantity, unit_price }) => ({ menu_item_id, quantity, unit_price })),
         userId,
@@ -526,6 +546,11 @@ function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
           Sale missed in the rush? Create a paid bill here — stock Sold and revenue update.
           Use FIX only when stock is wrong for non-sale reasons (breakage, theft, count error).
         </p>
+        {date !== todayStr() && (
+          <div className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            Back-dated bill — lands on {fmtDate(date)}'s register even if that day is already verified or closed.
+          </div>
+        )}
         {err ? <div className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">{err}</div> : null}
         {options == null ? (
           <div className="py-6 text-center text-sm text-gray-400">Loading sizes…</div>
@@ -691,7 +716,7 @@ function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
 // QuickReceiveModal — chalan arrived: bottles straight into godown from the
 // register row. TP = purchase-tracked stock, NTP = direct/exempt pool.
 // ---------------------------------------------------------------------------
-function QuickReceiveModal({ row, defaultPool, userId, onClose, onSaved }) {
+function QuickReceiveModal({ row, date, defaultPool, userId, onClose, onSaved }) {
   const toast = useToast()
   const t = useT()
   const [qty, setQty] = useState('')
@@ -706,7 +731,7 @@ function QuickReceiveModal({ row, defaultPool, userId, onClose, onSaved }) {
     if (!Number.isFinite(q) || q <= 0) { toast.error(t('dreg.enterBottlesReceived')); return }
     setBusy(true)
     const res = await window.api.dailyRegister.quickReceive({
-      itemId: row.item_id, qty: q, pool, tpNumber: tpNo, tpDate: tpDt, userId, note,
+      itemId: row.item_id, qty: q, pool, tpNumber: tpNo, tpDate: tpDt, userId, note, date,
     })
     setBusy(false)
     if (res?.success) { toast.success(`${num(q)} × ${row.name} ${t('dreg.toGodown')} (${pool.toUpperCase()})`); onSaved() }
@@ -720,6 +745,11 @@ function QuickReceiveModal({ row, defaultPool, userId, onClose, onSaved }) {
         <Button onClick={submit} loading={busy}>{t('dreg.receive')}</Button>
       </>}>
       <div className="space-y-4">
+        {date && date !== todayStr() && (
+          <div className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            Records on {fmtDate(date)}'s register — that day's In will show it.
+          </div>
+        )}
         <div className="flex items-center gap-2">
           <span className="text-xs font-extrabold tracking-wider text-gray-400 uppercase">Pool</span>
           {[['tp', 'TP (excise-tracked)'], ['ntp', 'Non-TP (direct)']].map(([k, l]) => (
@@ -783,7 +813,7 @@ const OUT_REASONS = [
   ['breakage', 'Breakage'], ['wastage', 'Wastage'], ['damaged', 'Damaged'],
   ['staff_drink', 'Staff drink'], ['sample', 'Sample/comp'], ['spoilage', 'Spoilage'], ['other', 'Other'],
 ]
-function RecordOutModal({ row, userId, onClose, onSaved }) {
+function RecordOutModal({ row, date, userId, onClose, onSaved }) {
   const toast = useToast()
   const t = useT()
   const [qty, setQty] = useState('')
@@ -797,7 +827,7 @@ function RecordOutModal({ row, userId, onClose, onSaved }) {
     if (!Number.isFinite(q) || q <= 0) { toast.error(t('dreg.enterQtyOut')); return }
     setBusy(true)
     const res = await window.api.dailyRegister.recordOut({
-      itemId: row.item_id, qty: q, reason, source, userId, note,
+      itemId: row.item_id, qty: q, reason, source, userId, note, date,
     })
     setBusy(false)
     if (res?.success) { toast.success(`${num(q)} × ${row.name} ${t('dreg.outWord')} (${reason})`); onSaved() }
@@ -811,6 +841,11 @@ function RecordOutModal({ row, userId, onClose, onSaved }) {
         <Button variant="danger" onClick={submit} loading={busy}>{t('dreg.recordOut')}</Button>
       </>}>
       <div className="space-y-4">
+        {date && date !== todayStr() && (
+          <div className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            Records on {fmtDate(date)}'s register — that day's Outs will show it.
+          </div>
+        )}
         <div>
           <div className="text-xs font-extrabold tracking-wider text-gray-400 uppercase mb-1.5">Reason</div>
           <div className="flex flex-wrap gap-1.5">
@@ -1042,7 +1077,6 @@ function DayBillsModal({ date, locked, isOwner, onClose, onChanged }) {
 export function DailyReport() {
   const t = useT()
   const toast = useToast()
-  const navigate = useNavigate()
   const { user } = useAuthStore()
   const isOwner = user?.role === 'owner'
 
@@ -1050,7 +1084,6 @@ export function DailyReport() {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
-  const [dates, setDates] = useState([])
 
   // view filters
   const [search, setSearch] = useState('')
@@ -1065,6 +1098,14 @@ export function DailyReport() {
   const [selRow, setSelRow] = useState(null)     // item_id of the clicked/selected row — thick amber marker so the counter never loses their place
   // Expand: the table owns the screen — control/KPI/filter chrome hides until toggled back or Esc.
   const [expanded, setExpanded] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
+  const exportRef = useRef(null)
+  useEffect(() => {
+    if (!exportOpen) return undefined
+    const close = (e) => { if (exportRef.current && !exportRef.current.contains(e.target)) setExportOpen(false) }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [exportOpen])
 
   // Click anywhere outside a row's ⋯ menu closes it.
   useEffect(() => {
@@ -1077,7 +1118,7 @@ export function DailyReport() {
   const [openBottles, setOpenBottles] = useState(false)
   const [collapsed, setCollapsed] = useState({})
   // KPI strip collapses to a one-line summary so the table owns the screen.
-  const [kpiOpen, setKpiOpen] = useState(() => localStorage.getItem('hbd_dr_kpi') !== '0')
+  const [kpiOpen, setKpiOpen] = useState(() => localStorage.getItem('hbd_dr_kpi') === '1')
   const toggleKpi = () => setKpiOpen((v) => {
     const n = !v
     try { localStorage.setItem('hbd_dr_kpi', n ? '1' : '0') } catch (_) { /* private mode */ }
@@ -1086,6 +1127,7 @@ export function DailyReport() {
 
   // flows
   const [setupOpen, setSetupOpen] = useState(false)
+  const [setupBusy, setSetupBusy] = useState(false)
   const [reasonModal, setReasonModal] = useState(null) // {row, physical}
   const [confirm, setConfirm] = useState(null)        // 'close' | 'reopen' | {fix: row}
   const [missedBill, setMissedBill] = useState(null)  // row → MissedBillModal
@@ -1100,21 +1142,22 @@ export function DailyReport() {
   const scrollRef = useRef(null)    // register scrollport — menu-flip measures against it
   const reloadTimer = useRef(null)
 
+  // Stale-response guard: rapid date nav fires overlapping loads — only the
+  // LAST request may write state, or an older report overwrites the view.
+  const loadSeq = useRef(0)
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current
     setLoading(true)
     try {
       const rep = await window.api.dailyRegister.getReport(date)
-      setData(rep)
+      if (seq === loadSeq.current) setData(rep)
     } catch (e) {
-      toast.error(e.message || 'Failed to load register')
+      if (seq === loadSeq.current) toast.error(e.message || 'Failed to load register')
     }
-    setLoading(false)
+    if (seq === loadSeq.current) setLoading(false)
   }, [date])
 
   useEffect(() => { load() }, [load])
-  useEffect(() => {
-    window.api.dailyRegister.getDates?.().then((r) => r?.success && setDates(r.dates)).catch(() => {})
-  }, [])
   // Cross-window refresh + writes nudge (debounced so rapid saves don't flicker).
   useEffect(() => {
     if (!window.api.dailyRegister?.onChanged) return undefined
@@ -1123,6 +1166,8 @@ export function DailyReport() {
       reloadTimer.current = setTimeout(load, 400)
     })
   }, [load])
+  // Kill any pending debounced reload when the screen unmounts.
+  useEffect(() => () => clearTimeout(reloadTimer.current), [])
 
   // Live sync — a POS bill or Bar Stock commit elsewhere nudges the register
   // too (service-changed fires on every stock/money commit).
@@ -1312,7 +1357,8 @@ export function DailyReport() {
 
   const doExport = async (kind) => {
     setBusy(kind)
-    const res = await window.api.dailyRegister[kind](date)
+    // Export what you're looking at — a TP/NTP view exports only that pool's rows.
+    const res = await window.api.dailyRegister[kind](date, { pool: poolView ? poolSeg : null })
     setBusy('')
     if (res && res.success === false) toast.error(res.error || t('dreg.exportFailed'))
   }
@@ -1320,7 +1366,7 @@ export function DailyReport() {
   // --- render helpers --------------------------------------------------------
   const estCount = items.filter((r) => r.levels_estimated).length
   const warnChips = []
-  if (book !== 'total' && estCount) warnChips.push(`${estCount} item(s) cross a manual stock-set — counter/godown split is approximate`)
+  if (estCount) warnChips.push(`${estCount} item(s) cross a manual stock-set — counter/godown split is approximate`)
   if (warnings.unlinked_sales?.length) {
     const qty = warnings.unlinked_sales.reduce((s, x) => s + x.qty_btl, 0)
     warnChips.push(`${num(qty)} btl sold with no bill line — amount excluded (${warnings.unlinked_sales.length} items)`)
@@ -1335,9 +1381,9 @@ export function DailyReport() {
   // every book (a count is premises-level; the counter book is where staff
   // actually stand and count).
   const itemCell = (r) => (
-    <td className="py-2.5 pr-3 pl-3">
+    <td className="py-2 pr-3 pl-3">
       <div className="flex items-center gap-1.5">
-        <span className="text-sm font-bold text-slate-800 leading-snug tracking-tight flex-1 min-w-0 truncate" title={r.name}>{r.name}</span>
+        <span className="text-sm font-extrabold text-slate-800 leading-tight tracking-tight flex-1 min-w-0 line-clamp-2" title={r.name}>{r.name}</span>
       </div>
       <div className="text-[12px] text-slate-400 mt-0.5 truncate">
         {r.bottle_size_ml || '—'}ml{r.mrp ? ` · MRP ${money(r.mrp)}` : ''}
@@ -1349,18 +1395,22 @@ export function DailyReport() {
           that made those rows ~16px shorter → the band changed height row
           to row. Fixed-height slot keeps every row identical. */}
       <div className="h-[18px] mt-0.5">
-        <PoolChips tp={r.tp_pool} ntp={r.ntp_pool} priority={r.sell_priority} hideNtp={hideNonTp} />
+        <PoolChips
+          tp={poolView && poolSeg === 'ntp' ? 0 : r.tp_pool}
+          ntp={poolView && poolSeg === 'tp' ? 0 : r.ntp_pool}
+          priority={r.sell_priority} hideNtp={hideNonTp}
+        />
       </div>
     </td>
   )
 
   // Negative levels are a data flag, not a number to dim — pill them as
   // 'short' so -4 reads as a problem, not a count.
-  const negCell = (v, tdCls = '') => (
+  const negCell = (v, sizeMl, tdCls = '') => (
     <td className={`${numTd} ${tdCls}`}>
       {(Number(v) || 0) < -EPS
         ? <span className="px-1.5 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-600 font-bold" title="Negative stock — the book sold/issued more than it held. Count it, or reconcile missed pulls / unbilled sales.">{num(v)} short</span>
-        : zb(v)}
+        : zbtl(v, sizeMl)}
     </td>
   )
 
@@ -1484,7 +1534,7 @@ export function DailyReport() {
   )
 
   // tr borders are dead under border-separate — separators live on the tds.
-  const rowCls = 'group [&>td]:border-b [&>td]:border-slate-100/80 hover:bg-slate-50/80 transition-colors'
+  const rowCls = 'group [&>td]:border-b [&>td]:border-slate-200 hover:bg-slate-50/80 transition-colors'
   // Click a row → thick amber band. Same height as neighbours — NO padding
   // change (the row must not jump mid-count). Clicking also moves keyboard
   // focus to that row's count input so ↑/↓ walk rows immediately.
@@ -1500,10 +1550,10 @@ export function DailyReport() {
     setSelRow(r.item_id)
     if (!locked) cellRefs.current[r.item_id]?.focus()
   }
-  const numTd = 'text-right font-mono text-[13px] py-2.5 tabular-nums font-semibold text-slate-700'
+  const numTd = 'text-right font-mono text-[13px] py-2 tabular-nums font-semibold text-slate-700'
   const soldCell = (r) => (
     <td className={`${numTd} ${dim(r.sold)}`}>
-      {num(r.sold)}
+      {zbtl(r.sold, r.bottle_size_ml)}
       {r.poured_ml > 0 ? <div className="text-xs text-gray-400">{r.poured_ml}ml</div> : null}
     </td>
   )
@@ -1523,40 +1573,46 @@ export function DailyReport() {
       {itemCell(r)}
       {poolView ? (
         <>
-          {negCell(r[`${poolPfx}_open`], 'font-semibold')}
-          <td className={`${numTd} font-bold text-emerald-700`} title={`${poolSeg === 'tp' ? 'TP (purchase) stock' : 'Non-TP (direct) stock'} received today`}>{zb(r[`${poolPfx}_recv`])}</td>
-          <td className={`${numTd} font-bold text-gray-900`} title={`Sold from the ${poolSeg === 'tp' ? 'TP' : 'Non-TP'} pool today`}>{zb(r[`${poolPfx}_sold`])}</td>
-          <td className={`${numTd} ${dim(r[`${poolPfx}_out`])}`} title={`Breakage/other outs from the ${poolSeg === 'tp' ? 'TP' : 'Non-TP'} pool`}>{zb(r[`${poolPfx}_out`])}</td>
-          {negCell(r[`${poolPfx}_pool`], 'font-bold')}
+          {negCell(r[`${poolPfx}_open`], r.bottle_size_ml, 'font-semibold')}
+          <td className={`${numTd} font-bold text-emerald-700`} title={`${poolSeg === 'tp' ? 'TP (purchase) stock' : 'Non-TP (direct) stock'} received today`}>{zbtl(r[`${poolPfx}_recv`], r.bottle_size_ml)}</td>
+          <td className={`${numTd} font-bold text-gray-900`} title={`Sold from the ${poolSeg === 'tp' ? 'TP' : 'Non-TP'} pool today`}>{zbtl(r[`${poolPfx}_sold`], r.bottle_size_ml)}</td>
+          <td className={`${numTd} ${dim(r[`${poolPfx}_out`])}`} title={`Breakage/other outs from the ${poolSeg === 'tp' ? 'TP' : 'Non-TP'} pool`}>{zbtl(r[`${poolPfx}_out`], r.bottle_size_ml)}</td>
+          {/* Pool closing — the number that carries to tomorrow's pool
+              opening, with its open + in − sold − outs derivation under it. */}
+          <td className="text-right font-mono text-[13px] py-2 tabular-nums"
+            title={`${poolSeg === 'tp' ? 'TP' : 'Non-TP'} closing — carried to tomorrow's ${poolSeg === 'tp' ? 'TP' : 'Non-TP'} opening`}>
+            <div className={`font-bold ${(Number(r[`${poolPfx}_pool`]) || 0) < -EPS ? 'text-rose-600' : 'text-slate-800'}`}>
+              {(Number(r[`${poolPfx}_pool`]) || 0) < -EPS ? `${num(r[`${poolPfx}_pool`])} short` : zbtl(r[`${poolPfx}_pool`], r.bottle_size_ml)}
+            </div>
+            <div className="text-xs font-normal text-slate-400 truncate">
+              {`${num(r[`${poolPfx}_open`])}+${num(r[`${poolPfx}_recv`])}−${num(r[`${poolPfx}_sold`])}${nz(r[`${poolPfx}_out`]) ? `−${num(r[`${poolPfx}_out`])}` : ''}`}
+            </div>
+          </td>
           {countCellEl(r)}
           {varCellEl(r)}
+          <td className={`${numTd} font-semibold ${dim(r[`${poolPfx}_amount`])}`}
+            title={`Billed amount sold from the ${poolSeg === 'tp' ? 'TP' : 'Non-TP'} pool`}>{nz(r[`${poolPfx}_amount`]) ? money(r[`${poolPfx}_amount`]) : '—'}</td>
           {actCellEl(r)}
         </>
       ) : (
         <>
+          <td className={`${numTd} ${dim(r.opening)}`} title="Premises opening this morning (counter + godown)">{btl(r.opening, r.bottle_size_ml)}</td>
           <td className={`${numTd} ${dim(r.received)}`} title="Purchases received into godown today">
-            {num(r.received)}
+            {zbtl(r.received, r.bottle_size_ml)}
             {r.received_cases ? <div className="text-xs font-normal text-gray-400">{r.received_cases}</div> : null}
           </td>
-          <td className={`${numTd} ${dim(r.s_close)}`} title="Godown level now">{num(r.s_close)}</td>
+          <td className={`${numTd} ${dim(r.s_close)}`} title="Godown level now">{btl(r.s_close, r.bottle_size_ml)}</td>
           <td className={`${numTd} ${dim(r.c_in)}`} title="Bottles pulled godown → counter today">
-            {num(r.c_in)}
+            {zbtl(r.c_in, r.bottle_size_ml)}
             {r.c_pulls > 0 ? <div className="text-xs font-normal text-gray-400">×{r.c_pulls} pull{r.c_pulls > 1 ? 's' : ''}</div> : null}
           </td>
-          <td className={`${numTd} ${dim(r.c_open)}`} title="Counter opening this morning">{num(r.c_open)}</td>
-          <td className={`${numTd} font-bold text-gray-900 ${dim(r.sold)} border-l border-slate-100`} title="Sold today (billed + unbilled pours)">
-            {num(r.sold)}
+          <td className={`${numTd} ${dim(r.c_open)}`} title="Counter opening this morning">{btl(r.c_open, r.bottle_size_ml)}</td>
+          <td className={`${numTd} font-bold text-gray-900 ${dim(r.sold)} border-l border-slate-100`} title={nz(r.sold) && !hideNonTp ? `Sold today · TP ${num(r.tp_sold)} · NTP ${num(r.ntp_sold)}` : 'Sold today (billed + unbilled pours)'}>
+            {zbtl(r.sold, r.bottle_size_ml)}
             {r.poured_ml > 0 ? <div className="text-xs font-normal text-gray-400">{r.poured_ml}ml</div> : null}
           </td>
-          {!hideNonTp && poolTd(r.tp_sold, 'text-indigo-700')}
-          {!hideNonTp && poolTd(r.ntp_sold, 'text-rose-600')}
+          {expectedCell(r)}
           {countCellEl(r)}
-          {hideNonTp ? expectedCell(r) : (
-            <>
-              {poolTd(r.tp_pool, 'font-semibold text-indigo-700 border-l border-slate-100')}
-              {poolTd(r.ntp_pool, 'font-semibold text-rose-600')}
-            </>
-          )}
           <td className="text-xs text-slate-400 py-2 pl-2">
             <div className="truncate" title={r.rates?.length ? r.rates.map((x) => `${x.unit} ${money(x.rate)}×${num(x.units)}`).join(', ') : ''}>
               {r.rates?.length ? r.rates.map((x) => `${x.unit} ${money(x.rate)}×${num(x.units)}`).join(', ') : '—'}
@@ -1579,15 +1635,15 @@ export function DailyReport() {
     return (
       <tr key={r.item_id} data-iid={r.item_id} className={rowClsFor(r)} onClick={selectRow(r)}>
         {itemCell(r)}
-        <td className={`${numTd} ${dim(r.c_open)}`}>{num(r.c_open)}</td>
+        <td className={`${numTd} ${dim(r.c_open)}`}>{btl(r.c_open, r.bottle_size_ml)}</td>
         <td className={`${numTd} text-emerald-700 font-semibold ${dim(r.c_in)}`}>
-          {num(r.c_in)}
+          {zbtl(r.c_in, r.bottle_size_ml)}
           {r.c_pulls > 0 ? <div className="text-xs font-normal text-gray-400">×{r.c_pulls} pull{r.c_pulls > 1 ? 's' : ''}</div> : null}
         </td>
         {soldCell(r)}
-        <td className={`${numTd} ${dim(outs)}`}>{outs ? num(outs) : ''}</td>
-        <td className={`${numTd} ${dim(r.c_ret)}`}>{r.c_ret ? num(r.c_ret) : ''}</td>
-        <td className={`${numTd} font-bold text-gray-900 ${dim(r.c_close)}`}>{num(r.c_close)}</td>
+        <td className={`${numTd} ${dim(outs)}`}>{zbtl(outs, r.bottle_size_ml)}</td>
+        <td className={`${numTd} ${dim(r.c_ret)}`}>{zbtl(r.c_ret, r.bottle_size_ml)}</td>
+        <td className={`${numTd} font-bold text-gray-900 ${dim(r.c_close)}`}>{btl(r.c_close, r.bottle_size_ml)}</td>
         {countCellEl(r)}
         {varCellEl(r)}
         {actCellEl(r)}
@@ -1600,14 +1656,14 @@ export function DailyReport() {
   const renderGodownRow = (r) => (
     <tr key={r.item_id} data-iid={r.item_id} className={rowClsFor(r)} onClick={selectRow(r)}>
       {itemCell(r)}
-      <td className={`${numTd} ${dim(r.s_open)}`}>{num(r.s_open)}</td>
+      <td className={`${numTd} ${dim(r.s_open)}`}>{btl(r.s_open, r.bottle_size_ml)}</td>
       <td className={`${numTd} text-emerald-700 font-semibold ${dim(r.s_in)}`}>
-        {num(r.s_in)}
+        {zbtl(r.s_in, r.bottle_size_ml)}
         {r.received_cases ? <div className="text-xs font-normal text-gray-400">{r.received_cases}</div> : null}
       </td>
-      <td className={`${numTd} ${dim(r.c_in)}`}>{r.c_in ? num(r.c_in) : ''}</td>
-      <td className={`${numTd} ${dim(r.c_ret)}`}>{r.c_ret ? num(r.c_ret) : ''}</td>
-      <td className={`${numTd} font-bold text-gray-900 ${dim(r.s_close)}`}>{num(r.s_close)}</td>
+      <td className={`${numTd} ${dim(r.c_in)}`}>{zbtl(r.c_in, r.bottle_size_ml)}</td>
+      <td className={`${numTd} ${dim(r.c_ret)}`}>{zbtl(r.c_ret, r.bottle_size_ml)}</td>
+      <td className={`${numTd} font-bold text-gray-900 ${dim(r.s_close)}`}>{btl(r.s_close, r.bottle_size_ml)}</td>
       {actCellEl(r)}
     </tr>
   )
@@ -1616,19 +1672,19 @@ export function DailyReport() {
   const renderTotalRow = (r) => (
     <tr key={r.item_id} data-iid={r.item_id} className={rowClsFor(r)} onClick={selectRow(r)}>
       {itemCell(r)}
-      <td className={`${numTd} ${dim(r.opening)}`}>{num(r.opening)}</td>
+      <td className={`${numTd} ${dim(r.opening)}`}>{btl(r.opening, r.bottle_size_ml)}</td>
       <td className={`${numTd} ${dim(r.received)}`}>
-        {num(r.received)}
+        {zbtl(r.received, r.bottle_size_ml)}
         {r.received_cases ? <div className="text-xs text-gray-400">{r.received_cases}</div> : null}
       </td>
       {countCellEl(r)}
       {soldCell(r)}
-      <td className={`${numTd} ${dim(r.amount)}`}>{nz(r.amount) ? num(r.amount) : ''}</td>
-      <td className="text-xs text-gray-500 py-1.5 pr-2">
+      <td className="text-xs text-gray-500 py-2 pl-2">
         <div className="truncate" title={r.rates?.length ? r.rates.map((x) => `${x.unit} ${money(x.rate)}×${num(x.units)}`).join(', ') : ''}>
           {r.rates?.length ? r.rates.map((x) => `${x.unit} ${money(x.rate)}×${num(x.units)}`).join(', ') : '—'}
         </div>
       </td>
+      <td className={`${numTd} font-semibold ${dim(r.amount)}`}>{nz(r.amount) ? money(r.amount) : ''}</td>
       {varCellEl(r)}
       {actCellEl(r)}
     </tr>
@@ -1639,17 +1695,19 @@ export function DailyReport() {
   // Per-book column headers + per-section/total sums computed client-side
   // from the filtered rows (server subtotals are premises-level only).
   const sumOf = (rows, key) => rows.reduce((s, r) => s + (Number(r[key]) || 0), 0)
-  const POOL_COLS = ['Item', 'Open', 'In', 'Sold', 'Outs', 'On hand', 'Count', 'Var', 'Act']
+  const POOL_COLS = ['Item', 'Open', 'In', 'Sold', 'Outs', 'Closing', 'Count', 'Var', 'Amount', 'Act']
+  // Day book reads the audit sentence left→right: open + purchased − sold
+  // − outs = expected → count it → variance. TP/NTP splits live behind the
+  // pool pills (poolView grid) and in cell tooltips, not extra columns.
   const BOOK_COLS = {
-    day: POOL_COLS, // non-pool day view renders a grouped header instead
+    day: ['Item', 'Open', 'Purch', 'Godown', '→Ctr', 'Ctr op', 'Sold', 'Expected', 'Count', 'Rate', 'Amount', 'Var', 'Act'],
     counter: ['Item', 'Open', 'From Godown', 'Sold', 'Brk/Out', 'Returned', 'Closing', 'Physical', 'Variance', 'Act'],
     godown: ['Item', 'Open', 'Purchased', 'To Counter', 'From Counter', 'Closing', 'Act'],
-    total: ['Item', 'Opening', 'Received', 'Physical', 'Sold', 'Amount', 'Rate', 'Variance', 'Act'],
+    total: ['Item', 'Opening', 'Received', 'Physical', 'Sold', 'Rate', 'Amount', 'Variance', 'Act'],
   }
-  // Full column count for colSpan — the day book's grouped header has no
-  // BOOK_COLS entry, so count it directly.
-  const tableCols = book === 'day' && !poolView ? (hideNonTp ? 12 : 15) : BOOK_COLS[book].length
-  const CENTER_COLS = new Set(['Closing', 'Counted', 'Variance', 'Var', 'Physical', 'Expected', 'On hand', 'Count', 'Act'])
+  const headCols = poolView ? POOL_COLS : BOOK_COLS[book]
+  const tableCols = headCols.length
+  const CENTER_COLS = new Set(['Counted', 'Variance', 'Var', 'Physical', 'On hand', 'Count', 'Act'])
 
   // Option C — the header lives in a STICKY DIV holding its own table, the
   // body in a second table below. Both share ONE colgroup + table-fixed, so
@@ -1657,24 +1715,23 @@ export function DailyReport() {
   // no sticky-th repaint bugs (Chromium drops cell-sticky under fast
   // scroll; a sticky div never does). Widths are px; Item takes the rest.
   const COL_W = {
-    day15:    [null, 64, 64, 60, 60, 58, 54, 54, 110, 62, 62, 96, 88, 66, 96],
-    day12:    [null, 68, 70, 66, 66, 80, 110, 80, 104, 92, 66, 96],
-    pool9:    [null, 84, 84, 84, 84, 92, 110, 66, 96],
-    counter10:[null, 68, 102, 72, 72, 78, 84, 110, 68, 96],
-    godown7:  [null, 92, 106, 98, 102, 92, 96],
-    total9:   [null, 84, 84, 110, 84, 106, 128, 66, 96],
+    day13:    [null, 52, 52, 60, 52, 52, 52, 84, 104, 88, 82, 60, 90],
+    pool10:   [null, 66, 66, 66, 64, 84, 104, 60, 80, 88],
+    counter10:[null, 60, 94, 64, 64, 70, 78, 104, 60, 88],
+    godown7:  [null, 84, 96, 88, 92, 84, 88],
+    total9:   [null, 76, 76, 104, 76, 96, 116, 60, 88],
   }
   const colKey = book === 'day'
-    ? (poolView ? 'pool9' : hideNonTp ? 'day12' : 'day15')
+    ? (poolView ? 'pool10' : 'day13')
     : book === 'counter' ? 'counter10' : book === 'godown' ? 'godown7' : 'total9'
   const colW = COL_W[colKey]
   // Item's floor keeps names + pool chips readable before h-scroll kicks in.
-  const colMinW = colW.reduce((s, w) => s + (w || 0), 0) + 220
+  const colMinW = colW.reduce((s, w) => s + (w || 0), 0) + 240
   const sharedCols = (
     <colgroup>{colW.map((w, i) => <col key={i} style={w ? { width: w } : undefined} />)}</colgroup>
   )
   const secLine = (rows) => poolView
-    ? `O ${num(sumOf(rows, `${poolPfx}_open`))} · +${num(sumOf(rows, `${poolPfx}_recv`))} · S ${num(sumOf(rows, `${poolPfx}_sold`))} · C ${num(sumOf(rows, `${poolPfx}_pool`))}`
+    ? `O ${num(sumOf(rows, `${poolPfx}_open`))} · +${num(sumOf(rows, `${poolPfx}_recv`))} · S ${num(sumOf(rows, `${poolPfx}_sold`))} · C ${num(sumOf(rows, `${poolPfx}_pool`))} · ${money(sumOf(rows, `${poolPfx}_amount`))}`
     : book === 'day'
       ? `O ${num(sumOf(rows, 'opening'))} · +${num(sumOf(rows, 'received'))} · −${num(sumOf(rows, 'sold'))} · = ${num(sumOf(rows, 'closing_raw'))}`
       : book === 'counter'
@@ -1685,17 +1742,34 @@ export function DailyReport() {
   // One value per column after Item — null = empty cell.
   const secTotalCells = (rows) => ({
     day: poolView
-      ? [sumOf(rows, `${poolPfx}_open`), sumOf(rows, `${poolPfx}_recv`), sumOf(rows, `${poolPfx}_sold`), sumOf(rows, `${poolPfx}_out`), sumOf(rows, `${poolPfx}_pool`), null, null, null]
-      : hideNonTp
-        ? [sumOf(rows, 'received'), sumOf(rows, 's_close'), sumOf(rows, 'c_in'), sumOf(rows, 'c_open'), sumOf(rows, 'sold'), null, sumOf(rows, 'closing_raw'), null, sumOf(rows, 'amount'), null, null]
-        : [sumOf(rows, 'received'), sumOf(rows, 's_close'), sumOf(rows, 'c_in'), sumOf(rows, 'c_open'), sumOf(rows, 'sold'), sumOf(rows, 'tp_sold'), sumOf(rows, 'ntp_sold'), null, sumOf(rows, 'tp_pool'), sumOf(rows, 'ntp_pool'), null, sumOf(rows, 'amount'), null, null],
+      ? [sumOf(rows, `${poolPfx}_open`), sumOf(rows, `${poolPfx}_recv`), sumOf(rows, `${poolPfx}_sold`), sumOf(rows, `${poolPfx}_out`), sumOf(rows, `${poolPfx}_pool`), null, null, sumOf(rows, `${poolPfx}_amount`), null]
+      : [sumOf(rows, 'opening'), sumOf(rows, 'received'), sumOf(rows, 's_close'), sumOf(rows, 'c_in'), sumOf(rows, 'c_open'), sumOf(rows, 'sold'), sumOf(rows, 'closing_raw'), null, null, sumOf(rows, 'amount'), null, null],
     counter: [sumOf(rows, 'c_open'), sumOf(rows, 'c_in'), sumOf(rows, 'sold'), sumOf(rows, 'breakage') + sumOf(rows, 'other_out'), sumOf(rows, 'c_ret'), sumOf(rows, 'c_close'), null, null, null],
     godown: [sumOf(rows, 's_open'), sumOf(rows, 's_in'), sumOf(rows, 'c_in'), sumOf(rows, 'c_ret'), sumOf(rows, 's_close'), null],
-    total: [sumOf(rows, 'opening'), sumOf(rows, 'received'), sumOf(rows, 'closing'), sumOf(rows, 'sold'), sumOf(rows, 'amount'), null, null, null],
+    total: [sumOf(rows, 'opening'), sumOf(rows, 'received'), sumOf(rows, 'closing'), sumOf(rows, 'sold'), null, sumOf(rows, 'amount'), null, null],
   })[book]
+
+  // Columns that print as money rather than bottle counts — drives both the
+  // section-total rows and the footer so ₹ never goes missing mid-table.
+  const moneyIdx = poolView ? 7 : book === 'day' ? 9 : book === 'total' ? 5 : -1
 
   // --- views -----------------------------------------------------------------
   if (data?.status === 'setup_required') {
+    // Fresh install — don't make the user walk a checklist. The service
+    // already marks anything with stock/menu/movement as preselected; accept
+    // that set in one click. Manual pick stays for the odd catalogue.
+    const autoSetup = async () => {
+      setSetupBusy(true)
+      try {
+        const sug = await window.api.dailyRegister.suggestCatalog()
+        const ids = (sug?.items || []).filter((i) => i.preselected || i.in_catalogue).map((i) => i.item_id)
+        if (!ids.length) { setSetupBusy(false); setSetupOpen(true); return }
+        const res = await window.api.dailyRegister.saveCatalog({ itemIds: ids, expectedCount: ids.length })
+        if (res?.success) { toast.success(`Register tracking ${res.count} items`); load(); return }
+        toast.error((res?.errors || ['Setup failed']).join('; '))
+      } catch (e) { toast.error(e.message || 'Setup failed') }
+      setSetupBusy(false)
+    }
     return (
       <div className="h-full flex flex-col bg-gray-50">
         <TopBar title="Daily Bar Register" subtitle="Set up once — track every bottle, every day" />
@@ -1704,11 +1778,19 @@ export function DailyReport() {
             <BookOpenCheck className="w-12 h-12 text-amber-500 mx-auto mb-4" />
             <h2 className="text-lg font-bold text-gray-900 mb-2">Set up the Daily Register</h2>
             <p className="text-sm text-gray-500 mb-6">
-              Pick the products this register tracks. We pre-selected everything with
-              stock, menu rows or movement history — adjust and save once.
+              {data.suggested_count
+                ? `Found ${data.suggested_count} bar items — we'll track everything with stock or a menu link.`
+                : 'No bar items yet — add stock or menu items first, then start the register.'}
             </p>
-            <Button icon={Settings2} onClick={() => setSetupOpen(true)}>Choose products to track</Button>
-            <div className="text-xs text-gray-400 mt-3">{data.suggested_count} sellable bar items found</div>
+            <Button icon={BookOpenCheck} onClick={autoSetup} loading={setupBusy} disabled={!data.suggested_count}>
+              Start register — track {data.suggested_count || ''} items
+            </Button>
+            <div>
+              <button type="button" onClick={() => setSetupOpen(true)}
+                className="mt-4 text-xs font-semibold text-slate-400 underline underline-offset-2 hover:text-slate-600">
+                or pick products manually
+              </button>
+            </div>
           </div>
         </div>
         {setupOpen && <CatalogueSetup onClose={() => setSetupOpen(false)} onSaved={() => { setSetupOpen(false); load() }} />}
@@ -1725,15 +1807,26 @@ export function DailyReport() {
           {expanded && (
             <Button variant="secondary" size="sm" icon={Minimize2} onClick={() => setExpanded(false)}>Exit</Button>
           )}
-          <Button variant="secondary" size="sm" icon={Printer} loading={busy === 'print'} onClick={() => doExport('print')} disabled={!items.length}>Print</Button>
-          <Button variant="secondary" size="sm" icon={Download} loading={busy === 'exportPDF'} onClick={() => doExport('exportPDF')} disabled={!items.length}>PDF</Button>
-          <Button variant="secondary" size="sm" icon={FileSpreadsheet} loading={busy === 'exportXlsx'} onClick={() => doExport('exportXlsx')} disabled={!items.length}>Excel</Button>
-          <Button variant="secondary" size="sm" icon={FileText} loading={busy === 'exportCsv'} onClick={() => doExport('exportCsv')} disabled={!items.length}>CSV</Button>
+          <div ref={exportRef} className="relative">
+            <Button variant="secondary" size="sm" icon={Download}
+              loading={busy === 'print' || busy === 'exportPDF' || busy === 'exportXlsx' || busy === 'exportCsv'}
+              disabled={!items.length} onClick={() => setExportOpen((o) => !o)}>Export</Button>
+            {exportOpen && (
+              <div className="absolute right-0 top-full mt-1 z-30 w-44 bg-white border border-slate-200 rounded-xl shadow-lg py-1 overflow-hidden">
+                {[[Printer, 'Print', 'print'], [Download, 'PDF (A4)', 'exportPDF'], [FileSpreadsheet, 'Excel', 'exportXlsx'], [FileText, 'CSV', 'exportCsv']].map(([Icon, l, k]) => (
+                  <button key={k} type="button" onClick={() => { setExportOpen(false); doExport(k) }}
+                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-amber-50 hover:text-amber-700 transition-colors">
+                    <Icon className="w-4 h-4" /> {l}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </>}
       />
 
       {/* Prior unclosed day — the debt banner. Open it, or bill straight into it. */}
-      {data?.prev_unclosed?.date && !locked && (
+      {data?.prev_unclosed?.date && (
         <div className="bg-amber-50 border-b border-amber-200 px-6 py-2.5 flex items-center gap-3 flex-wrap">
           <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0" />
           <span className="text-sm font-semibold text-amber-800">
@@ -1776,25 +1869,16 @@ export function DailyReport() {
         <span className={`px-2 py-0.5 rounded-full border text-xs font-bold ${STATUS[status]?.cls || STATUS.draft.cls}`}>
           {STATUS[status]?.label || status}
         </span>
-        <span
-          className="px-2 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-500"
-          title={`Physical counts — ${vs.entered || 0}/${vs.total || items.length} entered`}
+        <button
+          type="button"
+          onClick={() => setSegment('needsCount')}
+          title={`Physical counts — ${vs.entered || 0}/${vs.total || items.length} entered · ${vs.verified + vs.corrected || 0} verified · ${vs.pending || 0} pending · ${vs.variance_count || 0} with variance. Click to show uncounted.`}
+          className="px-2 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-500 hover:bg-slate-200 transition-colors tabular-nums"
         >
-          Counts <span className="font-bold text-slate-800">{vs.entered || 0}/{vs.total || items.length}</span>
-        </span>
-        <span className="text-xs text-slate-500 tabular-nums">
-          <span className="font-semibold text-slate-700">{vs.verified + vs.corrected || 0}</span> ver
-          <span className="mx-1 text-slate-300">·</span>
-          <span className="font-semibold text-slate-700">{vs.pending || 0}</span> pend
-          <span className="mx-1 text-slate-300">·</span>
-          <span className={`font-semibold ${(vs.variance_count || 0) ? 'text-rose-600' : 'text-slate-700'}`}>{vs.variance_count || 0}</span> var
-          {warnings.uncounted ? (
-            <>
-              <span className="mx-1 text-slate-300">·</span>
-              <span className="font-semibold text-amber-700">{warnings.uncounted}</span> unc
-            </>
-          ) : null}
-        </span>
+          Counted <span className="font-bold text-slate-800">{vs.entered || 0}/{vs.total || items.length}</span>
+          {(vs.variance_count || 0) > 0 && <span className="font-bold text-rose-600"> · {vs.variance_count} var</span>}
+          {warnings.uncounted ? <span className="font-bold text-amber-700"> · {warnings.uncounted} left</span> : null}
+        </button>
         {firstUncounted && !locked && (
           <button
             onClick={() => focusCell(firstUncounted.item_id)}
@@ -1912,7 +1996,7 @@ export function DailyReport() {
           {[['day', 'Day Book'], ['counter', 'Counter'], ['godown', 'Godown'], ['total', 'Total + ₹']].map(([k, l]) => (
             <button
               key={k}
-              onClick={() => setBook(k)}
+              onClick={() => { setBook(k); if (k !== 'day') setPoolSeg('all') }}
               title={k === 'day' ? 'The full register — purchase → godown → counter → sale → count → amount'
                 : k === 'counter' ? 'The barman\'s shelf — pulls from godown, sales, day-close counts'
                 : k === 'godown' ? 'Store room — purchases in, issues to counter, returns back'
@@ -1953,7 +2037,7 @@ export function DailyReport() {
             >{l}</button>
           ))}
         </div>
-        {!hideNonTp && (
+        {!hideNonTp && book === 'day' && (
           <div className="flex bg-white border border-gray-200 rounded-lg overflow-hidden" title="Filter by stock pool — TP = excise-tracked · Non-TP = direct purchase">
             {[['all', 'All'], ['tp', 'TP'], ['ntp', 'Non-TP']].map(([k, l]) => (
               <button
@@ -2002,63 +2086,36 @@ export function DailyReport() {
               <table className="w-full table-fixed border-separate border-spacing-0 bg-white" style={{ minWidth: colMinW }}>
                 {sharedCols}
                 <thead>
-                  {/* Two-row grouped header — pinned by the DIV above it, so
+                  {/* Single-row header — pinned by the DIV above it, so
                       the cells themselves need no sticky at all. */}
-              {book === 'day' && !poolView ? (
-                <>
-                  <tr className="text-xs uppercase tracking-[0.12em] text-slate-500">
-                    <th rowSpan={2} className="h-9 py-2.5 font-bold text-left px-3 align-bottom bg-slate-50 border-b-2 border-slate-200 rounded-tl-2xl">Item</th>
-                    <th rowSpan={2} className="h-9 py-2.5 font-bold text-right pr-2 align-bottom bg-slate-50 border-b-2 border-slate-200" title="Purchases into godown today">Purchase</th>
-                    <th rowSpan={2} className="h-9 py-2.5 font-bold text-right pr-2 align-bottom bg-slate-50 border-b-2 border-slate-200" title="Godown level now">Godown</th>
-                    <th rowSpan={2} className="h-9 py-2.5 font-bold text-right pr-2 align-bottom bg-slate-50 border-b-2 border-slate-200" title="Bottles pulled to the counter today">Ctr Re</th>
-                    <th rowSpan={2} className="h-9 py-2.5 font-bold text-right pr-2 align-bottom bg-slate-50 border-b-2 border-slate-200" title="Counter opening this morning">Ctr Op</th>
-                    {hideNonTp
-                      ? <th rowSpan={2} className="h-9 py-2.5 font-bold text-right pr-2 align-bottom text-indigo-600 bg-indigo-50 border-b-2 border-slate-200 border-l">Sale</th>
-                      : <th colSpan={3} className="h-9 pt-2 pb-0.5 font-bold text-center text-indigo-600 bg-indigo-50 border-b-2 border-slate-200 border-x">Sale</th>}
-                    <th colSpan={hideNonTp ? 2 : 3} className="h-9 pt-2 pb-0.5 font-bold text-center text-emerald-700 bg-emerald-50 border-b-2 border-slate-200 border-x">Closing ✎</th>
-                    <th rowSpan={2} className="h-9 py-2.5 font-bold text-left pl-2 align-bottom bg-slate-50 border-b-2 border-slate-200">Rate</th>
-                    <th rowSpan={2} className="h-9 py-2.5 font-bold text-right pr-2 align-bottom bg-slate-50 border-b-2 border-slate-200">Amount</th>
-                    <th rowSpan={2} className="h-9 py-2.5 font-bold text-center align-bottom bg-slate-50 border-b-2 border-slate-200">Var</th>
-                    <th rowSpan={2} className="h-9 py-2.5 font-bold text-center align-bottom bg-slate-50 border-b-2 border-slate-200 rounded-tr-2xl">Act</th>
-                  </tr>
-                  <tr className="text-xs uppercase tracking-[0.1em] text-slate-400">
-                    {!hideNonTp && (
-                      <>
-                        <th className="pb-2 font-bold text-right pr-2 bg-indigo-50 border-b-2 border-slate-200 border-l">Total</th>
-                        <th className="pb-2 font-bold text-right pr-2 text-indigo-600 bg-indigo-50 border-b-2 border-slate-200">TP</th>
-                        <th className="pb-2 font-bold text-right pr-2 text-rose-600 bg-indigo-50 border-b-2 border-slate-200 border-r">NTP</th>
-                      </>
-                    )}
-                    <th className="pb-2 font-bold text-center text-amber-700 bg-amber-50 border-b-2 border-slate-200 border-l" title="Bottles, or bottles+open ml (e.g. 2+450); c = case">
-                      Count<span className="block normal-case tracking-normal text-[9px] font-semibold text-amber-500">btl+ml</span>
-                    </th>
-                    {hideNonTp
-                      ? <th className="pb-2 font-bold text-right pr-2 bg-emerald-50 border-b-2 border-slate-200 border-r">Exp</th>
-                      : (
-                        <>
-                          <th className="pb-2 font-bold text-right pr-2 text-indigo-600 bg-emerald-50 border-b-2 border-slate-200">TP</th>
-                          <th className="pb-2 font-bold text-right pr-2 text-rose-600 bg-emerald-50 border-b-2 border-slate-200 border-r">NTP</th>
-                        </>
-                      )}
-                  </tr>
-                </>
-              ) : (
                 <tr className="text-xs uppercase tracking-[0.12em] text-slate-500">
-                  {BOOK_COLS[book].map((h, i) => (
+                  {headCols.map((h, i) => (
                     <th
                       key={h}
                       className={`py-2.5 font-bold border-b-2 border-slate-200 ${
                         i === 0 ? 'text-left px-3 rounded-tl-2xl'
-                          : i === BOOK_COLS[book].length - 1 ? 'text-center rounded-tr-2xl'
+                          : i === headCols.length - 1 ? 'text-center rounded-tr-2xl'
                           : h === 'Rate' ? 'text-left pl-2'
                           : CENTER_COLS.has(h) ? 'text-center'
                           : 'text-right pr-2'
-                      } ${(h === 'Physical' || h === 'Count') ? 'text-amber-700 bg-amber-50' : 'bg-slate-50'} ${h === 'Expected' ? 'text-slate-400' : ''}`}
-                      title={(h === 'Physical' || h === 'Count') ? 'Bottles, or bottles+open ml (e.g. 2+450); c = case' : undefined}
-                    >{h}{(h === 'Physical' || h === 'Count') && <span className="block normal-case tracking-normal text-[9px] font-semibold text-amber-500">btl+ml</span>}</th>
+                      } ${(h === 'Physical' || h === 'Count') ? 'text-amber-700 bg-amber-50' : 'bg-slate-50'} ${h === 'Expected' ? 'text-emerald-700 bg-emerald-50' : ''}`}
+                      title={(h === 'Physical' || h === 'Count')
+                        ? (poolView
+                          ? 'Whole-premises physical count — a pool count is not tracked per pool'
+                          : 'Bottles, or bottles+open ml (e.g. 2+450); c = case')
+                        : h === 'Expected' ? 'Expected closing = open + purchased − sold − outs'
+                        : h === 'Open' ? (book === 'day' ? 'Premises opening this morning (counter + godown)' : book === 'counter' ? 'Counter opening this morning' : 'Godown opening this morning')
+                        : h === '→Ctr' ? 'Bottles pulled godown → counter today'
+                        : h === 'Ctr op' ? 'Counter opening this morning'
+                        : h === 'Purch' ? 'Purchases into godown today'
+                        : undefined}
+                    >{h}{(h === 'Physical' || h === 'Count') && (
+                      <span className="block normal-case tracking-normal text-[9px] font-semibold text-amber-500">
+                        {poolView && h === 'Count' ? 'premises' : 'btl+ml'}
+                      </span>
+                    )}</th>
                   ))}
                 </tr>
-              )}
                 </thead>
               </table>
             </div>
@@ -2097,7 +2154,7 @@ export function DailyReport() {
                       <tr className="bg-slate-50/80 [&>td]:border-b [&>td]:border-slate-200 text-xs font-bold text-slate-500">
                         <td className="px-3 py-1.5">Section total</td>
                         {secTotalCells(rows).map((v, i) => (
-                          <td key={i} className="text-right font-mono tabular-nums pr-2">{v == null ? '' : num(v)}</td>
+                          <td key={i} className="text-right font-mono tabular-nums pr-2">{v == null ? '' : (i === moneyIdx ? money(v) : num(v))}</td>
                         ))}
                       </tr>
                     )}
@@ -2109,7 +2166,7 @@ export function DailyReport() {
               <tr className="bg-slate-900 text-sm font-black text-white [&>td:first-child]:rounded-bl-2xl [&>td:last-child]:rounded-br-2xl">
                 <td className="px-3 py-3">Totals ({items.length} products)</td>
                 {secTotalCells(items).map((v, i) => (
-                  <td key={i} className="text-right font-mono tabular-nums pr-2 text-slate-200">{v == null ? '' : ((book === 'day' && !poolView && i === (hideNonTp ? 8 : 11)) || (book === 'total' && i === 4) ? money(v) : num(v))}</td>
+                  <td key={i} className="text-right font-mono tabular-nums pr-2 text-slate-200">{v == null ? '' : (i === moneyIdx ? money(v) : num(v))}</td>
                 ))}
               </tr>
             </tfoot>
@@ -2157,7 +2214,7 @@ export function DailyReport() {
                   onClick={() => { setMissedBillDate(billPickDate); setMissedBill(r); setBillPickDate(null) }}
                   className="w-full text-left px-3 py-2.5 hover:bg-amber-50 flex items-center gap-3"
                 >
-                  <span className="flex-1 min-w-0 text-sm font-semibold text-slate-800 truncate">{r.name}</span>
+                  <span className="flex-1 min-w-0 text-sm font-semibold text-slate-800 line-clamp-2">{r.name}</span>
                   <span className="text-xs text-slate-400">{r.category}</span>
                 </button>
               ))}
@@ -2186,6 +2243,7 @@ export function DailyReport() {
       {recvModal && (
         <QuickReceiveModal
           row={recvModal}
+          date={date}
           defaultPool={poolSeg === 'all' ? 'ntp' : poolSeg}
           userId={user?.id}
           onClose={() => setRecvModal(null)}
@@ -2195,6 +2253,7 @@ export function DailyReport() {
       {outModal && (
         <RecordOutModal
           row={outModal}
+          date={date}
           userId={user?.id}
           onClose={() => setOutModal(null)}
           onSaved={() => { setOutModal(null); load() }}

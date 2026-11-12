@@ -188,7 +188,7 @@ function parseCountInput(raw, bottleSizeMl, caseSize) {
   const parts = s.split('+');
   if (parts.length > 3) return { ok: false };
   const hasCase = parts[0].endsWith('c');
-  let full = 0, openMl = 0;
+  let full = 0, openMl = 0, openSet = false;
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i];
     const isCase = p.endsWith('c');
@@ -201,8 +201,10 @@ function parseCountInput(raw, bottleSizeMl, caseSize) {
     } else if ((hasCase ? i === 1 : i === 0)) {
       full += num; // bottles
     } else {
-      if (num >= size) return { ok: false }; // open-bottle ml must be < size
+      // Second ml part ('2+3+400') would silently overwrite — reject it.
+      if (openSet || num >= size) return { ok: false };
       openMl = num;
+      openSet = true;
     }
   }
   return { ok: true, full, openMl, total: full + openMl / size };
@@ -281,7 +283,7 @@ function getCatalog(db) {
          'is_liquor', 'is_parent_brand', 'case_size', 'conversion_qty'])}
     FROM daily_register_items d
     LEFT JOIN inventory_items i ON i.id = d.inventory_item_id
-    ORDER BY d.active DESC, d.sort_order, i.name
+    ORDER BY d.active DESC, (i.counter_sort IS NULL OR i.counter_sort = 0), i.counter_sort, d.sort_order, i.name
   `);
   for (const r of rows) {
     r.legal_name = r.name || '(deleted item)';
@@ -324,10 +326,24 @@ function saveCatalog(db, { itemIds, expectedCount, userId } = {}) {
   db.run('BEGIN IMMEDIATE');
   try {
     db.run('DELETE FROM daily_register_items');
+    // sort_order = counter_sort when the item has one — the register then
+    // shows the client's brand sequence; unordered items keep save order.
+    const csStmt = hasColumn(db, 'inventory_items', 'counter_sort')
+      ? db.prepare('SELECT counter_sort FROM inventory_items WHERE id = ?') : null;
+    const sortFor = (id, i) => {
+      if (csStmt) {
+        csStmt.bind([id]);
+        const v = csStmt.step() ? csStmt.getAsObject().counter_sort : null;
+        csStmt.reset();
+        if (v != null && v !== 0) return v;
+      }
+      return 100000 + i;
+    };
     const ins = db.prepare(`INSERT INTO daily_register_items
       (inventory_item_id, sort_order, active, created_by) VALUES (?, ?, 1, ?)`);
-    itemIds.forEach((id, i) => ins.run([id, i, userId || null]));
+    itemIds.forEach((id, i) => ins.run([id, sortFor(id, i), userId || null]));
     ins.free();
+    if (csStmt) csStmt.free();
     if (expectedCount != null) {
       db.run(`INSERT OR REPLACE INTO settings (key, value, updated_at)
               VALUES ('daily_register_expected_count', ?, datetime('now','localtime'))`,
@@ -921,12 +937,16 @@ function applyCorrection(db, { date, itemId, idempotencyKey, userId } = {}) {
 // 'daily_register' → exempt → NTP pool (received_direct). Movement-only by
 // design — TP numbers/invoices belong in the Purchases screen.
 // ---------------------------------------------------------------------------
-function quickReceive(db, { itemId, qty, pool = 'ntp', tpNumber = '', tpDate = '', userId, note = '' } = {}) {
+function quickReceive(db, { itemId, qty, pool = 'ntp', tpNumber = '', tpDate = '', userId, note = '', date } = {}) {
   const id = Number(itemId);
   const q = Number(qty);
   if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'Bad item' };
   if (!Number.isFinite(q) || q <= 0) return { success: false, error: 'Quantity must be > 0' };
   if (pool !== 'tp' && pool !== 'ntp') return { success: false, error: 'Pool must be tp or ntp' };
+  // Acting from a past register day stamps the movement at noon that
+  // day so the replay books it there, not today.
+  const stamp = VALID_DATE.test(String(date || '')) && date < new Date().toISOString().slice(0, 10)
+    ? `${date} 12:00:00` : null;
   const item = one(db, 'SELECT id FROM inventory_items WHERE id = ?', [id]);
   if (!item) return { success: false, error: 'Item not found' };
   if (!hasColumn(db, 'inventory_items', 'store_stock')) {
@@ -944,15 +964,17 @@ function quickReceive(db, { itemId, qty, pool = 'ntp', tpNumber = '', tpDate = '
     db.run(`UPDATE inventory_items SET store_stock = COALESCE(store_stock,0) + ?,
             current_stock = COALESCE(current_stock,0) + ?${hasColumn(db, 'inventory_items', 'updated_at') ? ", updated_at=datetime('now','localtime')" : ''} WHERE id = ?`,
       [q, q, id]);
+    const stampSql = stamp ? '?' : "datetime('now','localtime')";
     const ins = hasTpNo
       ? db.prepare(`INSERT INTO stock_movements
         (inventory_item_id, movement_type, quantity, reference_type, reference_id, reason, notes, tp_number, tp_date, created_by, created_at)
-        VALUES (?, 'in', ?, ?, NULL, ?, ?, ?, ?, ?, datetime('now','localtime'))`)
+        VALUES (?, 'in', ?, ?, NULL, ?, ?, ?, ?, ?, ${stampSql})`)
       : db.prepare(`INSERT INTO stock_movements
         (inventory_item_id, movement_type, quantity, reference_type, reference_id, reason, notes, created_by, created_at)
-        VALUES (?, 'in', ?, ?, NULL, ?, ?, ?, datetime('now','localtime'))`);
-    if (hasTpNo) ins.run([id, q, refType, reason, String(note || '').slice(0, 200), tpNo, tpDt, userId || null]);
-    else ins.run([id, q, refType, reason, String(note || '').slice(0, 200), userId || null]);
+        VALUES (?, 'in', ?, ?, NULL, ?, ?, ?, ${stampSql})`);
+    const stampArgs = stamp ? [stamp] : [];
+    if (hasTpNo) ins.run([id, q, refType, reason, String(note || '').slice(0, 200), tpNo, tpDt, userId || null, ...stampArgs]);
+    else ins.run([id, q, refType, reason, String(note || '').slice(0, 200), userId || null, ...stampArgs]);
     ins.free();
     const movementId = db.exec('SELECT last_insert_rowid() AS id')[0].values[0][0];
     db.run('COMMIT');
@@ -970,13 +992,15 @@ function quickReceive(db, { itemId, qty, pool = 'ntp', tpNumber = '', tpDate = '
 // attributes the NTP portion automatically via exempt_out. Stock may go
 // negative (client rule — a count correction never blocks).
 // ---------------------------------------------------------------------------
-function recordOut(db, { itemId, qty, reason = 'breakage', source = 'counter', userId, note = '' } = {}) {
+function recordOut(db, { itemId, qty, reason = 'breakage', source = 'counter', userId, note = '', date } = {}) {
   const id = Number(itemId);
   const q = Number(qty);
   if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'Bad item' };
   if (!Number.isFinite(q) || q <= 0) return { success: false, error: 'Quantity must be > 0' };
   const rsn = String(reason || 'breakage').trim().toLowerCase() || 'breakage';
   const src = source === 'store' ? 'store_stock' : 'counter_stock';
+  const stamp = VALID_DATE.test(String(date || '')) && date < new Date().toISOString().slice(0, 10)
+    ? `${date} 12:00:00` : null;
   const item = one(db, 'SELECT id FROM inventory_items WHERE id = ?', [id]);
   if (!item) return { success: false, error: 'Item not found' };
   if (!hasColumn(db, 'inventory_items', src)) {
@@ -989,8 +1013,8 @@ function recordOut(db, { itemId, qty, reason = 'breakage', source = 'counter', u
       [q, q, id]);
     const ins = db.prepare(`INSERT INTO stock_movements
       (inventory_item_id, movement_type, quantity, reference_type, reference_id, reason, notes, created_by, created_at)
-      VALUES (?, 'out', ?, 'daily_register', NULL, ?, ?, ?, datetime('now','localtime'))`);
-    ins.run([id, q, rsn, `${source === 'store' ? 'godown' : 'counter'} out — ${String(note || '').slice(0, 160)}`, userId || null]);
+      VALUES (?, 'out', ?, 'daily_register', NULL, ?, ?, ?, ${stamp ? '?' : "datetime('now','localtime')"})`);
+    ins.run([id, q, rsn, `${source === 'store' ? 'godown' : 'counter'} out — ${String(note || '').slice(0, 160)}`, userId || null, ...(stamp ? [stamp] : [])]);
     ins.free();
     const movementId = db.exec('SELECT last_insert_rowid() AS id')[0].values[0][0];
     db.run('COMMIT');
@@ -1107,6 +1131,7 @@ function buildRegisterPdfHtml(meta, rep, date) {
   const bodyRows = [];
   for (const sec of rep.sections) {
     const secRows = rep.items.filter((x) => x.category_key === sec.key);
+    if (!secRows.length) continue; // pool-scoped export — no empty section blocks
     bodyRows.push(`<tr class="sec"><td colspan="14">${esc(sec.label.toUpperCase())}</td></tr>`);
     for (const r of secRows) {
       rowNo += 1;
@@ -1173,7 +1198,7 @@ function buildRegisterPdfHtml(meta, rep, date) {
       <div>Licence: ${esc(meta.licenceType)}${meta.licenceNumber ? ' · ' + esc(meta.licenceNumber) : ''}</div>
       <div>${esc(meta.address)}${meta.district ? ' · ' + esc(meta.district) : ''}</div>
     </div>
-    <h1>DAILY STOCK &amp; SALES REGISTER</h1>
+    <h1>DAILY STOCK &amp; SALES REGISTER${rep.pool_scope ? ` — ${rep.pool_scope === 'ntp' ? 'NON-TP' : 'TP'} POOL` : ''}</h1>
     <div class="sub">${esc(excise.fmtDate ? excise.fmtDate(date) : date)}</div>
     <div class="st">${esc(statusLine)}</div>
     <table>
@@ -1206,7 +1231,7 @@ function buildRegisterXlsxAoa(meta, rep, date) {
   const aoa = [
     [meta.restaurantName],
     [`Licence: ${meta.licenceType}${meta.licenceNumber ? ' · ' + meta.licenceNumber : ''}`],
-    [`DAILY STOCK & SALES REGISTER — ${date} — ${rep.report_status.toUpperCase()}`],
+    [`DAILY STOCK & SALES REGISTER — ${date} — ${rep.report_status.toUpperCase()}${rep.pool_scope ? ` — ${rep.pool_scope === 'ntp' ? 'NON-TP' : 'TP'} POOL` : ''}`],
     [],
     ['#', 'Category', 'Item', 'Size', 'Purch', 'Godown', 'Ctr Op', 'Ctr Recv',
       'Ctr Cl', 'Sold', 'Closing', 'Physical', 'Variance', 'Rate ₹', 'Amount ₹', 'Count Status', 'Pool'],
@@ -1230,8 +1255,12 @@ function buildRegisterXlsxAoa(meta, rep, date) {
       poolText(r)]);
   }
   const sum = (k) => round3(rep.items.reduce((s, r) => s + (Number(r[k]) || 0), 0));
+  // Pool-scoped exports — grand total must sum the filtered rows, not
+  // premises-level rep.totals (footer must match what's on the sheet).
   aoa.push(['', '', 'GRAND TOTAL', '', sum('s_in'), sum('s_close'), sum('c_open'),
-    sum('c_in'), sum('c_close'), sum('sold'), rep.totals.closing, '', '', '', rep.totals.amount, '', '']);
+    sum('c_in'), sum('c_close'), sum('sold'),
+    rep.pool_scope ? sum('closing') : rep.totals.closing, '', '', '',
+    rep.pool_scope ? sum('amount') : rep.totals.amount, '', '']);
   return aoa;
 }
 

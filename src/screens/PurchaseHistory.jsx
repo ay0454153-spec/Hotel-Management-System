@@ -38,8 +38,15 @@ export function PurchaseHistory() {
   const [dateTo, setDateTo] = useState('')
   const [viewing, setViewing] = useState(null)       // full purchase for the view modal
   const [tpEdit, setTpEdit] = useState(null)         // { purchase_id, tp_number, tp_date }
+  const [payModal, setPayModal] = useState(null)     // { purchase, amount, method, paid_date, refs }
   const [confirm, setConfirm] = useState(null)       // { title, message, label, run }
   const [actionLoading, setActionLoading] = useState(false)
+
+  // Legacy rows: bills marked paid before the pay-flow recorded paid_amount
+  // stayed at 0 — self-heal the display so they never read as still due.
+  const paidOf = (p) => p.status === 'paid' && !Number(p.paid_amount)
+    ? (Number(p.total_amount) || 0)
+    : (Number(p.paid_amount) || 0)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -78,7 +85,7 @@ export function PurchaseHistory() {
 
   const totals = useMemo(() => filtered.reduce((acc, p) => {
     acc.amount += Number(p.total_amount) || 0
-    acc.paid += Number(p.paid_amount) || 0
+    acc.paid += paidOf(p)
     return acc
   }, { amount: 0, paid: 0 }), [filtered])
 
@@ -268,12 +275,42 @@ export function PurchaseHistory() {
     setTpEdit(null)
     await doStatus(tpEdit.purchase_id, 'confirmed', 'Purchase confirmed & inventory updated!')
   }
-  const askPaid = (p) => setConfirm({
-    title: 'Mark as paid?',
-    message: `Bill ${p.invoice_number || p.id} will be marked paid.`,
-    label: 'Mark Paid',
-    run: () => doStatus(p.id, 'paid', 'Purchase marked as paid'),
-  })
+  // Pay = record the actual payment — amount (partial allowed), method,
+  // date + refs. The money-out lands in the expense register automatically,
+  // and a cash payment hits the open shift's drawer. Supplier bank/UPI
+  // details prefill from the supplier master.
+  const askPaid = (p) => {
+    const sup = suppliers.find(s => String(s.id) === String(p.supplier_id)) || {}
+    const bal = Math.max(0, (Number(p.total_amount) || 0) - paidOf(p))
+    const isKb = String(p.invoice_number || '').startsWith('KB-')
+    setPayModal({
+      purchase: p,
+      amount: bal > 0 ? String(bal) : '',
+      method: isKb ? 'cash' : 'bank',
+      paid_date: today,
+      bank_account: sup.bank_account || '', ifsc: sup.ifsc || '',
+      upi_id: sup.upi_id || '', txn_ref: '',
+    })
+  }
+
+  const confirmPay = async () => {
+    const m = payModal
+    if (!(Number(m.amount) > 0)) { toast.error('Enter a payment amount'); return }
+    setActionLoading(true)
+    const r = await window.api.purchases.recordPayment(m.purchase.id, {
+      amount: Number(m.amount),
+      payment_method: m.method,
+      paid_date: m.paid_date,
+      bank_account: m.bank_account, ifsc: m.ifsc,
+      upi_id: m.upi_id, txn_ref: m.txn_ref,
+      created_by: user?.id,
+    })
+    setActionLoading(false)
+    if (!r?.success) { toast.error(r?.error || 'Payment failed'); return }
+    toast.success(`Payment recorded — ${r.expense_number || 'money-out booked'}${r.status === 'paid' ? ' · bill settled' : ' · partial'}`)
+    setPayModal(null); setViewing(null)
+    load()
+  }
   const askCancel = (p) => setConfirm({
     title: 'Cancel this purchase?',
     message: 'Stock inward will be reversed via reversal movements (originals preserved).',
@@ -340,7 +377,7 @@ export function PurchaseHistory() {
       { label: 'Paid', right: true }, { label: 'Balance', right: true }, { label: 'Status' },
     ],
     rows: filtered.map(p => {
-      const paid = Number(p.paid_amount) || 0
+      const paid = paidOf(p)
       const bal = (Number(p.total_amount) || 0) - paid
       return [
         p.invoice_number || `PO-${String(p.id).padStart(4, '0')}`,
@@ -476,7 +513,7 @@ export function PurchaseHistory() {
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {filtered.map((p, nIdx) => {
-                    const paid = Number(p.paid_amount) || 0
+                    const paid = paidOf(p)
                     const bal = (Number(p.total_amount) || 0) - paid
                     return (
                       <tr key={p.id} data-row-idx={nIdx} onClick={() => openView(p)} className={`cursor-pointer group ${nIdx === highlightedIdx ? ROW_BAND : 'hover:bg-amber-50/40'}`}>
@@ -548,6 +585,12 @@ export function PurchaseHistory() {
               {viewing.manual_tp_no && <div><span className="text-[11px] font-bold text-gray-400 uppercase">Manual TP</span><div className="font-bold font-mono">{viewing.manual_tp_no}</div></div>}
               {viewing.inward_no && <div><span className="text-[11px] font-bold text-gray-400 uppercase">Inward</span><div className="font-bold">{viewing.inward_no}{viewing.inward_date ? ` · ${viewing.inward_date}` : ''}</div></div>}
               {viewing.transporter_name && <div><span className="text-[11px] font-bold text-gray-400 uppercase">Transporter</span><div className="font-bold">{viewing.transporter_name}{viewing.vehicle_no ? ` · ${viewing.vehicle_no}` : ''}</div></div>}
+              {(viewing.status === 'paid' || paidOf(viewing) > 0) && (
+                <div><span className="text-[11px] font-bold text-gray-400 uppercase">Payment</span>
+                  <div className="font-bold text-emerald-700">
+                    {currency}{paidOf(viewing).toFixed(2)}{viewing.paid_date ? ` · ${viewing.paid_date}` : ''}{viewing.payment_method ? ` · ${viewing.payment_method.toUpperCase()}` : ''}
+                  </div>
+                </div>)}
               {viewing.notes && <div className="col-span-2"><span className="text-[11px] font-bold text-gray-400 uppercase">Remark</span><div className="font-semibold text-gray-700">{viewing.notes}</div></div>}
             </div>
 
@@ -659,6 +702,63 @@ export function PurchaseHistory() {
             )}
             <Input label="TP Number" value={tpEdit.tp_number} onChange={e => setTpEdit(f => ({ ...f, tp_number: e.target.value }))} />
             <Input label="TP Date" type="date" value={tpEdit.tp_date} onChange={e => setTpEdit(f => ({ ...f, tp_date: e.target.value }))} />
+          </div>
+        )}
+      </Modal>
+
+      {/* ============ PAY MODAL — real money-out capture ============ */}
+      <Modal isOpen={!!payModal} onClose={() => setPayModal(null)} onEnter={confirmPay} size="sm"
+        title={`Pay — ${payModal?.purchase?.invoice_number || `PO-${String(payModal?.purchase?.id || 0).padStart(4, '0')}`}`}
+        footer={<>
+          <Button variant="secondary" onClick={() => setPayModal(null)}>{t('common.cancel')}</Button>
+          <Button onClick={confirmPay} disabled={actionLoading || !(Number(payModal?.amount) > 0) || !payModal?.paid_date} loading={actionLoading}>Record Payment</Button>
+        </>}
+      >
+        {payModal && (
+          <div className="space-y-3">
+            <p className="text-sm text-gray-600">
+              Bill <b>{currency}{Number(payModal.purchase.total_amount).toFixed(2)}</b> to <b>{payModal.purchase.supplier_name || 'Supplier'}</b>
+              {' '}· balance <b className="text-rose-600">{currency}{Math.max(0, Number(payModal.purchase.total_amount) - paidOf(payModal.purchase)).toFixed(2)}</b>.
+            </p>
+            <Input label={`Amount (${currency}) — full or partial`} type="number" min="0" step="0.01" value={payModal.amount}
+              onChange={e => setPayModal(p => ({ ...p, amount: e.target.value }))} autoFocus />
+            <div>
+              <div className="text-[11px] font-bold text-gray-500 mb-1">Paid via</div>
+              <div className="flex gap-1.5">
+                {[['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card'], ['bank', 'Bank']].map(([k, l]) => (
+                  <button key={k} type="button"
+                    onClick={() => setPayModal(p => ({ ...p, method: k }))}
+                    className={`flex-1 py-1.5 rounded-lg text-[11px] font-extrabold uppercase border transition-colors ${
+                      payModal.method === k ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-gray-500 border-gray-200 hover:border-emerald-300 hover:text-emerald-700'}`}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+              {payModal.method === 'cash'
+                ? <p className="text-[11px] text-amber-600 font-semibold mt-1">Comes out of today's cash drawer.</p>
+                : <p className="text-[11px] text-sky-600 font-semibold mt-1">Paid outside the drawer — does not touch cash.</p>}
+            </div>
+            <Input label="Paid on (money left on)" type="date" value={payModal.paid_date}
+              onChange={e => setPayModal(p => ({ ...p, paid_date: e.target.value }))} />
+            {payModal.method === 'bank' && (
+              <div className="grid grid-cols-2 gap-3">
+                <Input label="Account No." value={payModal.bank_account}
+                  onChange={e => setPayModal(p => ({ ...p, bank_account: e.target.value }))} />
+                <Input label="IFSC" value={payModal.ifsc} maxLength={11}
+                  onChange={e => setPayModal(p => ({ ...p, ifsc: e.target.value.toUpperCase() }))} />
+              </div>
+            )}
+            {['bank', 'upi'].includes(payModal.method) && (
+              <Input label="UPI ID" value={payModal.upi_id}
+                onChange={e => setPayModal(p => ({ ...p, upi_id: e.target.value }))} placeholder="payee@bank (if used)" />
+            )}
+            {payModal.method !== 'cash' && (
+              <Input label={payModal.method === 'card' ? 'Card / Txn Ref' : 'UTR / Txn Ref'} value={payModal.txn_ref}
+                onChange={e => setPayModal(p => ({ ...p, txn_ref: e.target.value }))} placeholder="Transfer reference no." />
+            )}
+            <p className="text-[11px] text-gray-400">
+              Books a Supplier Payment expense — visible in the expense register, EOD and cash book.
+            </p>
           </div>
         )}
       </Modal>

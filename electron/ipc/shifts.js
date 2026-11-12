@@ -310,7 +310,7 @@ function registerShiftHandlers() {
     const expStmt = db.prepare(`
       SELECT COALESCE(SUM(amount), 0) AS cash_expenses, COUNT(*) AS cash_expense_count
       FROM expenses
-      WHERE payment_method = 'cash' AND status != 'void'
+      WHERE payment_method = 'cash' AND status IN ('recorded', 'paid')
         AND (shift_id = ? OR (shift_id IS NULL AND created_at >= ? AND created_at <= ?))
     `);
     expStmt.bind([shiftId, windowStart, endTime]);

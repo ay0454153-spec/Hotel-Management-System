@@ -49,6 +49,13 @@ const hasPurchaseIdCol = (db) => {
   } catch (_) { return false; }
 };
 
+const tableHasCol = (db, table, col) => {
+  try {
+    const info = db.exec(`PRAGMA table_info(${table})`);
+    return info.length > 0 && info[0].values.some(r => r[1] === col);
+  } catch (_) { return false; }
+};
+
 function embedAttachment(db, expenseId, fileName) {
   if (!expenseId || !fileName || !hasAttachCols(db)) return;
   const full = path.join(attachmentsDir(), fileName);
@@ -129,6 +136,84 @@ function insertExpense(db, data) {
     db.run('UPDATE expenses SET purchase_id = ? WHERE id = ?', [data.purchase_id, id]);
   }
   return { id, expenseNumber };
+}
+
+// Purchase <-> expense reconcile. A paid expense carrying purchase_id IS the
+// money-out record for that purchase — paying it settles the bill; voiding
+// it hands the money back so the bill reverts. Void always moves paid_amount
+// by the voided row's own amount so partial payments survive each other.
+function syncPurchasePaid(db, purchaseId, paidDate, method) {
+  if (!purchaseId || !hasPurchaseIdCol(db)) return;
+  try {
+    const p = oneRow(db, 'SELECT status FROM purchases WHERE id = ?', [purchaseId]);
+    if (!p || p.status === 'cancelled') return;
+    const pd = tableHasCol(db, 'purchases', 'paid_date');
+    const pm = tableHasCol(db, 'purchases', 'payment_method');
+    const stmt = db.prepare(`UPDATE purchases SET paid_amount = total_amount, status = 'paid'
+      ${pd ? ', paid_date = ?' : ''}${pm ? ', payment_method = ?' : ''} WHERE id = ?`);
+    stmt.run([...(pd ? [paidDate || localToday()] : []), ...(pm ? [method || ''] : []), purchaseId]);
+    stmt.free();
+  } catch (_) { /* purchases cols absent on old schemas — money row still saves */ }
+}
+
+function revertPurchasePayment(db, purchaseId, amount) {
+  if (!purchaseId || !hasPurchaseIdCol(db)) return;
+  try {
+    const p = oneRow(db, 'SELECT total_amount, paid_amount, status FROM purchases WHERE id = ?', [purchaseId]);
+    if (!p || p.status === 'cancelled' || p.status === 'draft') return;
+    const next = Math.max(0, round2((Number(p.paid_amount) || 0) - (Number(amount) || 0)));
+    const stillPaid = next + 0.005 >= Number(p.total_amount);
+    const clearPd = !stillPaid && next <= 0.005 && tableHasCol(db, 'purchases', 'paid_date');
+    const clearPm = !stillPaid && next <= 0.005 && tableHasCol(db, 'purchases', 'payment_method');
+    const stmt = db.prepare(`UPDATE purchases SET paid_amount = ?, status = ?
+      ${clearPd ? ', paid_date = NULL' : ''}${clearPm ? ', payment_method = NULL' : ''} WHERE id = ?`);
+    stmt.run([next, stillPaid ? 'paid' : 'confirmed', purchaseId]);
+    stmt.free();
+  } catch (_) { /* never block a void on purchase bookkeeping */ }
+}
+
+// THE pay point — pending/recorded → paid. Stamps the REAL method the money
+// left by (a 'credit' method is an intent, not a payment), the paid date,
+// transfer refs, and the open shift when cash hit the drawer. A linked
+// purchase settles in the same move. Caller wraps in a transaction.
+function payExpenseRow(db, expenseId, opts = {}) {
+  const row = oneRow(db, 'SELECT id, status, payment_method, purchase_id FROM expenses WHERE id = ?', [expenseId]);
+  if (!row) throw new Error('Expense not found');
+  const method = METHODS.includes(opts.payment_method)
+    ? opts.payment_method
+    : (row.payment_method !== 'credit' ? row.payment_method : 'cash');
+  // Cash leaving the drawer must ride a shift — creation-time links were
+  // stamped when the row was born; a pending row may never have had one.
+  let shiftId = null;
+  if (method === 'cash') {
+    const shift = oneRow(db, `SELECT id FROM shifts WHERE closing_time IS NULL ORDER BY opening_time DESC LIMIT 1`);
+    shiftId = shift ? shift.id : null;
+  }
+  const stmt = db.prepare(`
+    UPDATE expenses SET status = 'paid',
+      payment_method = ?,
+      paid_date = COALESCE(NULLIF(?, ''), date('now','localtime')),
+      bank_account = COALESCE(NULLIF(?, ''), bank_account),
+      ifsc = COALESCE(NULLIF(?, ''), ifsc),
+      upi_id = COALESCE(NULLIF(?, ''), upi_id),
+      txn_ref = COALESCE(NULLIF(?, ''), txn_ref),
+      shift_id = COALESCE(?, shift_id),
+      updated_at = datetime('now','localtime')
+    WHERE id = ?
+  `);
+  stmt.run([
+    method,
+    String(opts.paid_date || '').slice(0, 10),
+    String(opts.bank_account || '').trim(),
+    String(opts.ifsc || '').trim().toUpperCase(),
+    String(opts.upi_id || '').trim(),
+    String(opts.txn_ref || '').trim(),
+    shiftId,
+    expenseId,
+  ]);
+  stmt.free();
+  syncPurchasePaid(db, row.purchase_id, String(opts.paid_date || '').slice(0, 10) || localToday(), method);
+  return { method };
 }
 
 // Auto-created when staff is added with a monthly_salary — surfaces on the
@@ -241,7 +326,7 @@ function registerExpensesHandlers() {
     const deny = deniedFor('expenses:update');
     if (deny) return deny;
     const db = getDb();
-    const row = oneRow(db, 'SELECT id, status, expense_date, category_id, payee, supplier_id, staff_id, bill_ref, notes, bank_account, ifsc, upi_id, txn_ref, paid_date FROM expenses WHERE id = ?', [id]);
+    const row = oneRow(db, 'SELECT id, status, expense_date, category_id, payee, supplier_id, staff_id, bill_ref, notes, bank_account, ifsc, upi_id, txn_ref, paid_date, purchase_id FROM expenses WHERE id = ?', [id]);
     if (!row) return { success: false, error: 'Expense not found' };
     if (row.status === 'paid' || row.status === 'void') {
       return { success: false, error: 'Paid or voided expenses cannot be edited' };
@@ -302,20 +387,28 @@ function registerExpensesHandlers() {
         id,
       ]);
       stmt.free();
+      // Edit-path transition to paid settles a linked purchase too — same
+      // rule as the Mark Paid modal so the two pay paths can never diverge.
+      if (status === 'paid' && row.status !== 'paid' && row.purchase_id) {
+        syncPurchasePaid(db, row.purchase_id, nextPaidDate || localToday(), data.payment_method);
+      }
+      db.run('COMMIT');
       persist();
       return { success: true };
     } catch (e) {
+      try { db.run('ROLLBACK'); } catch (_) {}
       return { success: false, error: e.message };
     }
   });
 
-  // opts (paid transition only): { paid_date, bank_account, ifsc, upi_id,
-  // txn_ref } — captured in the Mark Paid modal when money actually leaves.
+  // opts (paid transition only): { payment_method, paid_date, bank_account,
+  // ifsc, upi_id, txn_ref } — captured in the Mark Paid modal when money
+  // actually leaves.
   ipcMain.handle('expenses:updateStatus', (_, id, status, userId, voidReason = '', opts = {}) => {
     const deny = deniedFor('expenses:updateStatus');
     if (deny) return deny;
     const db = getDb();
-    const row = oneRow(db, 'SELECT id, status FROM expenses WHERE id = ?', [id]);
+    const row = oneRow(db, 'SELECT id, status, purchase_id, amount FROM expenses WHERE id = ?', [id]);
     if (!row) return { success: false, error: 'Expense not found' };
     if (!STATUSES.includes(status)) return { success: false, error: 'Invalid status' };
 
@@ -329,6 +422,7 @@ function registerExpensesHandlers() {
       return { success: false, error: `Cannot move ${row.status} → ${status}` };
     }
 
+    db.run('BEGIN IMMEDIATE');
     try {
       if (status === 'void') {
         const stmt = db.prepare(`
@@ -338,36 +432,26 @@ function registerExpensesHandlers() {
         `);
         stmt.run([userId || null, String(voidReason || '').trim(), id]);
         stmt.free();
+        // Voiding a paid purchase-linked expense hands the money back — the
+        // bill drops back to confirmed and its paid_amount shrinks by this
+        // payment (partial payments survive).
+        if (row.status === 'paid' && row.purchase_id) {
+          revertPurchasePayment(db, row.purchase_id, row.amount);
+        }
       } else if (status === 'paid') {
-        // paid_date defaults to today; bank details only overwrite when the
-        // modal sent values (empty string keeps the recorded transfer ref).
-        const stmt = db.prepare(`
-          UPDATE expenses SET status = 'paid',
-            paid_date = COALESCE(NULLIF(?, ''), date('now','localtime')),
-            bank_account = COALESCE(NULLIF(?, ''), bank_account),
-            ifsc = COALESCE(NULLIF(?, ''), ifsc),
-            upi_id = COALESCE(NULLIF(?, ''), upi_id),
-            txn_ref = COALESCE(NULLIF(?, ''), txn_ref),
-            updated_at = datetime('now','localtime')
-          WHERE id = ?
-        `);
-        stmt.run([
-          String(opts.paid_date || '').slice(0, 10),
-          String(opts.bank_account || '').trim(),
-          String(opts.ifsc || '').trim().toUpperCase(),
-          String(opts.upi_id || '').trim(),
-          String(opts.txn_ref || '').trim(),
-          id,
-        ]);
-        stmt.free();
+        // Method + date + refs + shift link + purchase settle all live in one
+        // place — no path to 'paid' may skip the real method of movement.
+        payExpenseRow(db, id, opts);
       } else {
         const stmt = db.prepare(`UPDATE expenses SET status = ?, paid_date = NULL, updated_at = datetime('now','localtime') WHERE id = ?`);
         stmt.run([status, id]);
         stmt.free();
       }
+      db.run('COMMIT');
       persist();
       return { success: true };
     } catch (e) {
+      try { db.run('ROLLBACK'); } catch (_) {}
       return { success: false, error: e.message };
     }
   });
@@ -418,7 +502,7 @@ function registerExpensesHandlers() {
              COALESCE(SUM(CASE WHEN e.status = 'void' THEN e.amount END), 0) AS voided_total,
              COALESCE(SUM(CASE WHEN e.status != 'void' AND e.expense_date = date('now','localtime') THEN e.amount END), 0) AS today_total,
              COALESCE(SUM(CASE WHEN e.status != 'void' AND strftime('%Y-%m', e.expense_date) = strftime('%Y-%m','now','localtime') THEN e.amount END), 0) AS month_total,
-             COALESCE(SUM(CASE WHEN e.status != 'void' AND e.payment_method = 'cash' AND e.expense_date = date('now','localtime') THEN e.amount END), 0) AS cash_today
+             COALESCE(SUM(CASE WHEN e.status = 'paid' AND e.payment_method = 'cash' AND COALESCE(e.paid_date, e.expense_date) = date('now','localtime') THEN e.amount END), 0) AS cash_today
       FROM expenses e ${w}
     `, params);
 
@@ -666,6 +750,11 @@ function registerExpensesHandlers() {
       const already = oneRow(db, `SELECT id FROM expenses WHERE template_id = ? AND status != 'void' AND ${periodSql}`, [t.id]);
       if (already) return { success: false, error: 'Already posted for this period', expense_id: already.id };
       db.run('BEGIN IMMEDIATE');
+      // Post = money left now — cash/upi/card/bank post straight to 'paid'
+      // (same rule as quick-add); 'credit' waits as pending for a later
+      // Mark Paid. Never 'recorded' — a posted template is a payment.
+      const method = METHODS.includes(overrides.payment_method) ? overrides.payment_method : 'cash';
+      const status = method === 'credit' ? 'pending' : 'paid';
       const { id: eid, expenseNumber } = insertExpense(db, {
         expense_date: localToday(),
         category_id: t.category_id,
@@ -673,8 +762,9 @@ function registerExpensesHandlers() {
         supplier_id: null,
         staff_id: t.staff_id,
         amount,
-        payment_method: overrides.payment_method || 'cash',
-        status: 'recorded',
+        payment_method: method,
+        status,
+        paid_date: status === 'paid' ? localToday() : null,
         bill_ref: overrides.bill_ref || '',
         notes: overrides.notes || t.name,
         template_id: t.id,
@@ -773,4 +863,4 @@ function registerExpensesHandlers() {
   } catch (e) { console.log('Expenses: attachment backfill skipped —', e.message); }
 }
 
-module.exports = { registerExpensesHandlers, insertExpense };
+module.exports = { registerExpensesHandlers, insertExpense, payExpenseRow, syncPurchasePaid, revertPurchasePayment };

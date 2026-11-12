@@ -173,42 +173,50 @@ function registerDailyRegisterHandlers() {
   ipcMain.handle('dailyRegister:reopenDay', dayAction('reopenDay'));
 
   // --- output ------------------------------------------------------------
-  const reportOrError = (date) => {
+  const reportOrError = (date, opts) => {
     if (!okDate(date)) return { err: 'Bad date — expected YYYY-MM-DD' };
     const db = getDb();
     const rep = svc.getReport(db, date);
     if (rep.status !== 'ok') {
       return { err: rep.status === 'setup_required' ? 'Configure the register first' : (rep.error || 'Report unavailable') };
     }
-    return { rep, meta: getExciseMeta(db) };
+    // Pool scope — exporting from a TP/NTP view dumps only that pool's rows.
+    const pool = opts && (opts.pool === 'tp' || opts.pool === 'ntp') ? opts.pool : null;
+    if (pool && Array.isArray(rep.items)) {
+      const has = (v) => Math.abs(Number(v) || 0) >= 0.0005;
+      rep.items = rep.items.filter((r) =>
+        [`${pool}_pool`, `${pool}_open`, `${pool}_recv`, `${pool}_sold`, `${pool}_out`].some((f) => has(r[f])));
+      rep.pool_scope = pool;
+    }
+    return { rep, meta: getExciseMeta(db), pool };
   };
 
-  ipcMain.handle('dailyRegister:print', async (_, date) => {
+  ipcMain.handle('dailyRegister:print', async (_, date, opts) => {
     try {
-      const { rep, meta, err } = reportOrError(date);
+      const { rep, meta, err, pool } = reportOrError(date, opts);
       if (err) return bad(err);
       const html = svc.buildRegisterPdfHtml(meta, rep, date);
-      return await previewHtml(html, { landscape: false, title: 'Daily Bar Register — Print Preview' });
+      return await previewHtml(html, { landscape: false, title: `Daily Bar Register${pool ? ` (${pool.toUpperCase()})` : ''} — Print Preview` });
     } catch (e) { console.error('dailyRegister:print error:', e.message); return bad(e.message); }
   });
 
-  ipcMain.handle('dailyRegister:exportPDF', async (event, date) => {
+  ipcMain.handle('dailyRegister:exportPDF', async (event, date, opts) => {
     try {
-      const { rep, meta, err } = reportOrError(date);
+      const { rep, meta, err, pool } = reportOrError(date, opts);
       if (err) return bad(err);
       const html = svc.buildRegisterPdfHtml(meta, rep, date);
       const win = BrowserWindow.fromWebContents(event.sender);
       return await savePdfWithDialog(win, html, {
         title: 'Export Daily Bar Register PDF',
-        defaultName: `daily-register-${date}.pdf`,
+        defaultName: `daily-register-${pool ? `${pool}-` : ''}${date}.pdf`,
         pdfOptions: { landscape: false },
       });
     } catch (e) { console.error('dailyRegister:exportPDF error:', e.message); return bad(e.message); }
   });
 
-  ipcMain.handle('dailyRegister:exportXlsx', async (event, date) => {
+  ipcMain.handle('dailyRegister:exportXlsx', async (event, date, opts) => {
     try {
-      const { rep, meta, err } = reportOrError(date);
+      const { rep, meta, err, pool } = reportOrError(date, opts);
       if (err) return bad(err);
       const aoa = svc.buildRegisterXlsxAoa(meta, rep, date);
       const wb = XLSX.utils.book_new();
@@ -217,22 +225,22 @@ function registerDailyRegisterHandlers() {
       const win = BrowserWindow.fromWebContents(event.sender);
       return await saveBufferWithDialog(win, buf, {
         title: 'Export Daily Bar Register Excel',
-        defaultName: `daily-register-${date}.xlsx`,
+        defaultName: `daily-register-${pool ? `${pool}-` : ''}${date}.xlsx`,
         ext: 'xlsx',
         filterName: 'Excel Workbook',
       });
     } catch (e) { console.error('dailyRegister:exportXlsx error:', e.message); return bad(e.message); }
   });
 
-  ipcMain.handle('dailyRegister:exportCsv', async (event, date) => {
+  ipcMain.handle('dailyRegister:exportCsv', async (event, date, opts) => {
     try {
-      const { rep, meta, err } = reportOrError(date);
+      const { rep, meta, err, pool } = reportOrError(date, opts);
       if (err) return bad(err);
       const csv = svc.buildRegisterCsv(meta, rep, date);
       const win = BrowserWindow.fromWebContents(event.sender);
       return await saveBufferWithDialog(win, Buffer.from(csv, 'utf8'), {
         title: 'Export Daily Bar Register CSV',
-        defaultName: `daily-register-${date}.csv`,
+        defaultName: `daily-register-${pool ? `${pool}-` : ''}${date}.csv`,
         ext: 'csv',
         filterName: 'CSV File',
       });

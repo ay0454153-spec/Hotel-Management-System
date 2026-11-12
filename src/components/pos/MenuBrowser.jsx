@@ -190,7 +190,7 @@ export function MenuBrowser({
   }, [])
   // Lanes are decided per family section from its real column count
   // (see lanesFor) — a fixed width threshold overflowed wide families.
-  const BOARD_NAME_MIN = 118, BOARD_CHIP_MIN = 46, BOARD_COL_GAP = 4, BOARD_LANE_GAP = 16, BOARD_PAD = 20
+  const BOARD_NAME_MIN = 150, BOARD_CHIP_MIN = 46, BOARD_COL_GAP = 4, BOARD_LANE_GAP = 16, BOARD_PAD = 20
   const lanesFor = (nCols) => {
     const laneMin = BOARD_NAME_MIN + nCols * BOARD_CHIP_MIN + nCols * BOARD_COL_GAP + BOARD_PAD
     return boardWidth >= laneMin * 2 + BOARD_LANE_GAP ? 2 : 1
@@ -729,7 +729,7 @@ export function MenuBrowser({
                   const ladderIdx = new Map()
                   cols.filter(c => hasPegs ? c.kind === 'peg' : true).forEach((c, i) => ladderIdx.set(c.key, Math.min(i, B.ladder.length - 1)))
                   const lanes = lanesFor(cols.length)
-                  const template = `minmax(${BOARD_NAME_MIN}px, 1.6fr) repeat(${cols.length}, minmax(${BOARD_CHIP_MIN}px, 1fr))`
+                  const template = `minmax(${BOARD_NAME_MIN}px, 2.2fr) repeat(${cols.length}, minmax(${BOARD_CHIP_MIN}px, 1fr))`
                   const laneCols = `repeat(${lanes}, minmax(0, 1fr))`
                   // Badge = brand initial on EVERY row — rows are popularity-sorted so
                   // the old first-of-letter A-Z index fired almost every row and was noise.
@@ -840,18 +840,14 @@ export function MenuBrowser({
                             >
                               {/* Brand header is inert — click does nothing. Edit lives on the
                                   right-click menu; pick mode lives on the +n badge and Enter. */}
-                              <div className="flex items-center gap-2 text-left min-w-0 pr-1 select-none">
-                                <span className={`w-6 h-6 rounded-md flex-shrink-0 flex items-center justify-center text-[11px] font-black ${
-                                  brandQty > 0 ? 'bg-emerald-600 text-white' : B.badge
-                                }`}>
-                                  {brandQty > 0 ? brandQty : (g.label[0] || '?').toUpperCase()}
-                                </span>
-                                <span className="min-w-0 flex items-center gap-1">
-                                  <span className="block text-[13px] font-bold text-slate-900 truncate">{g.label}</span>
-                                  {hotBrandKeys?.has(g.key) && (
-                                    <span className="flex-shrink-0 text-[9px] font-black tracking-wider text-amber-700 bg-amber-100 border border-amber-300 rounded px-1 py-px">HOT</span>
-                                  )}
-                                </span>
+                              <div className="relative flex items-center gap-1.5 text-left min-w-0 pr-1 select-none" title={g.label}>
+                                {hotBrandKeys?.has(g.key) && (
+                                  <span className="absolute -top-1.5 right-0 z-10 text-[8px] font-black tracking-wider text-amber-700 bg-amber-100 border border-amber-300 rounded px-1 py-px leading-none">HOT</span>
+                                )}
+                                {brandQty > 0 && (
+                                  <span className="flex-shrink-0 text-[10px] font-black text-emerald-700 bg-emerald-100 border border-emerald-300 rounded px-1 py-px leading-none">×{brandQty}</span>
+                                )}
+                                <span className="min-w-0 block text-[14px] font-extrabold text-slate-900 leading-tight line-clamp-2">{g.label}</span>
                               </div>
                               {cols.map((c, ci) => {
                                 const list = chipsIn(c)

@@ -199,6 +199,7 @@ const OPS = {
   'expenses:create':       { lan: true,  roles: OMC, needsKey: true },
   'expenses:update':       { lan: true,  roles: OM },
   'expenses:updateStatus': { lan: true,  roles: OM },               // void path double-checked in handler
+  'purchases:recordPayment': { lan: true, roles: OM, needsKey: true },
   'expenses:delete':       { lan: true,  roles: OM },
   'expenses:pickAttachment': { lan: false, electronCoupled: true },
   'expenses:openAttachment': { lan: false, electronCoupled: true },

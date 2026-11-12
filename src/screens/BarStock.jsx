@@ -957,7 +957,7 @@ export function BarStock() {
         // pool by delta — declare the absolute (old pool + added qty) so the
         // displayed NTP-counter figure actually grows. Other views stay a
         // pool-neutral column write (TP absorbs it automatically).
-        payload = poolView === 'ntp'
+        payload = effPool === 'ntp'
           ? { inventory_item_id: item.id, movement_type: 'adjustment', quantity: ntp + qty,
               store_stock: store, counter_stock: newCounter, reason: 'stock_set_ntp',
               notes: `Counter (NTP) +${qty.toFixed(2)} → ${newCounter.toFixed(2)} btl`, created_by: user?.id }
@@ -1414,10 +1414,23 @@ export function BarStock() {
     }), { store: 0, counter: 0, total: 0 })
     g.noScm = g.items.filter(i => !i.is_parent_brand && !(i.scm_item_code || '').trim()).length
   }
-  // Groups render in strict label order — same alphabetical sequence the
-  // POS brand grid and the daily register use.
+  // Groups render in counter order — the client's brand sequence lives on
+  // each item's counter_sort; a group takes its earliest member's slot and
+  // unordered groups keep label order at the end.
+  const groupSort = (g) => {
+    const vals = g.items.map((i) => i.counter_sort).filter((v) => v != null && v !== 0)
+    return vals.length ? Math.min(...vals) : null
+  }
   const orderedItems = [...groupByKey.values()]
-    .sort((a, b) => a.label.localeCompare(b.label))
+    .sort((a, b) => {
+      const ao = groupSort(a), bo = groupSort(b)
+      if (ao != null || bo != null) {
+        if (ao == null) return 1
+        if (bo == null) return -1
+        if (ao !== bo) return ao - bo
+      }
+      return a.label.localeCompare(b.label)
+    })
     .flatMap(g => g.items)
   const [collapsed, setCollapsed] = useState(() => new Set())
   const toggleGroup = (k) => setCollapsed(s => {
@@ -1878,7 +1891,7 @@ export function BarStock() {
                       </div>
                     )}
                     {(() => { const mr = sealedRowOf(item); return mr ? (
-                      <div className="text-[10px] font-semibold text-gray-400 mt-0.5 truncate" title="Menu row name — what POS chips & bills print">
+                      <div className="text-[11px] font-semibold text-gray-400 mt-0.5 truncate" title="Menu row name — what POS chips & bills print">
                         Menu: <span className="text-gray-500">{mr.name}</span>
                       </div>
                     ) : null })()}
@@ -2982,7 +2995,7 @@ export function BarStock() {
           initialQty={cellEdit.displayQty || 0}
           bottleSizeMl={cellEdit.item.bottle_size_ml}
           caseSize={cellEdit.item.case_size || cellEdit.item.conversion_qty}
-          poolEnabled={!poolView && (cellEdit.field === 'total' || cellEdit.field === 'store')}
+          poolEnabled={!poolView && !hideNonTp}
           poolSetEnabled={!poolView && cellEdit.field === 'total'}
           tpNoEnabled={(cellEdit.field === 'total' || cellEdit.field === 'store') && poolView !== 'ntp'}
           onApply={applyCellEdit}

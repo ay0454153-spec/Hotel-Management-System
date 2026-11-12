@@ -2,7 +2,8 @@
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { PurchaseService } = require('../../services/commercial/PurchaseService');
-const { insertExpense } = require('./expenses');
+const { insertExpense, payExpenseRow } = require('./expenses');
+const { emitChanged } = require('../utils/events');
 
 function hasExciseExemptCol(db) {
   const cols = db.exec('PRAGMA table_info(purchases)');
@@ -12,6 +13,118 @@ function hasExciseExemptCol(db) {
 function hasColumnCheck(db, table, column) {
   const cols = db.exec(`PRAGMA table_info(${table})`);
   return !!(cols[0] && cols[0].values.some(r => r[1] === column));
+}
+
+function oneRow(db, sql, params = []) {
+  const stmt = db.prepare(sql);
+  stmt.bind(params);
+  const row = stmt.step() ? stmt.getAsObject() : null;
+  stmt.free();
+  return row;
+}
+
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const PAY_METHODS = ['cash', 'upi', 'card', 'bank'];
+
+// THE pay point for purchase bills — confirmed/paid bills only. Money-out
+// always lands as a paid expense row (the single money-out ledger) linked
+// via expenses.purchase_id; the purchase tracks paid_amount + status.
+//
+// Kitchen-buy bills already carry a PENDING linked expense (created
+// atomically with the stock-in) — paying one routes through payExpenseRow
+// on that row instead of minting a duplicate.
+//
+// Partial payments are allowed against confirmed bills: each creates its
+// own expense row and paid_amount accumulates; status flips to 'paid' when
+// the running total covers the bill. Caller: purchases:recordPayment and
+// the legacy purchases:updateStatus('paid') shim.
+function recordPurchasePayment(db, purchaseId, data = {}) {
+  const supCols = hasColumnCheck(db, 'suppliers', 'bank_account');
+  const p = oneRow(db, `SELECT p.*, s.name AS supplier_name,
+      ${supCols ? 's.bank_account AS sup_bank, s.ifsc AS sup_ifsc, s.upi_id AS sup_upi' : `'' AS sup_bank, '' AS sup_ifsc, '' AS sup_upi`}
+    FROM purchases p LEFT JOIN suppliers s ON s.id = p.supplier_id WHERE p.id = ?`, [purchaseId]);
+  if (!p) throw new Error('Purchase not found');
+  if (p.status !== 'confirmed' && p.status !== 'paid') {
+    throw new Error(`Cannot pay a '${p.status}' purchase — confirm the bill first`);
+  }
+  const total = Number(p.total_amount) || 0;
+  const already = Number(p.paid_amount) || 0;
+  const balance = round2(total - already);
+  const amount = data.amount != null && data.amount !== '' ? round2(data.amount) : balance;
+  if (!(amount > 0)) throw new Error('Payment amount must be greater than 0');
+  if (amount - balance > 0.005) throw new Error(`Payment exceeds balance — ${balance.toFixed(2)} due`);
+  const method = PAY_METHODS.includes(data.payment_method) ? data.payment_method : 'bank';
+  const paidDate = String(data.paid_date || '').slice(0, 10) || new Date().toLocaleDateString('en-CA');
+
+  // Pending linked expense (kitchen buy path): it IS the payable for this
+  // bill — pay that row, which settles the purchase through payExpenseRow.
+  const pending = hasColumnCheck(db, 'expenses', 'purchase_id')
+    ? oneRow(db, `SELECT id, amount FROM expenses WHERE purchase_id = ? AND status = 'pending' ORDER BY id LIMIT 1`, [purchaseId])
+    : null;
+  if (pending) {
+    if (Math.abs(amount - round2(pending.amount)) > 0.005) {
+      throw new Error(`This bill's payable is ${round2(pending.amount).toFixed(2)} — pay it in full from Expenses or here`);
+    }
+    db.run('BEGIN IMMEDIATE');
+    try {
+      payExpenseRow(db, pending.id, {
+        payment_method: method, paid_date: paidDate,
+        bank_account: data.bank_account ?? p.sup_bank, ifsc: data.ifsc ?? p.sup_ifsc,
+        upi_id: data.upi_id ?? p.sup_upi, txn_ref: data.txn_ref,
+      });
+      db.run('COMMIT');
+    } catch (e) { try { db.run('ROLLBACK') } catch (_) {} throw e; }
+    return { success: true, expense_id: pending.id, paid_amount: total, status: 'paid', reused_pending: true };
+  }
+
+  // Fresh payment — mint the money-out row and move paid_amount atomically.
+  // Category is find-or-created: v100 seeds it, but a divergent-lineage DB
+  // that never saw v100 still gets a labelled bucket instead of NULL.
+  let catId = oneRow(db, `SELECT id FROM expense_categories WHERE lower(name) = 'supplier payment'`)?.id
+    || oneRow(db, `SELECT id FROM expense_categories WHERE grp = 'finance' ORDER BY sort_order LIMIT 1`)?.id
+    || null;
+  if (catId == null && hasColumnCheck(db, 'expense_categories', 'name')) {
+    try {
+      db.run(`INSERT INTO expense_categories (name, grp, sort_order)
+        SELECT 'Supplier Payment', 'finance', COALESCE((SELECT MAX(sort_order) FROM expense_categories), 0) + 1`, []);
+      catId = db.exec('SELECT last_insert_rowid() AS id')[0].values[0][0];
+    } catch (_) { catId = null; }
+  }
+  const newPaid = round2(already + amount);
+  const covered = newPaid + 0.005 >= total;
+  const pdCol = hasColumnCheck(db, 'purchases', 'paid_date');
+  const pmCol = hasColumnCheck(db, 'purchases', 'payment_method');
+  const inv = String(p.invoice_number || '').trim() || `PO-${String(purchaseId).padStart(4, '0')}`;
+
+  db.run('BEGIN IMMEDIATE');
+  try {
+    const { id: eid, expenseNumber } = insertExpense(db, {
+      expense_date: paidDate,
+      category_id: catId,
+      payee: String(p.supplier_name || '').trim() || 'Supplier',
+      supplier_id: p.supplier_id || null,
+      staff_id: null,
+      amount,
+      payment_method: method,
+      status: 'paid',
+      paid_date: paidDate,
+      bill_ref: inv,
+      notes: String(data.notes || '').trim() || `Payment — ${inv}`,
+      purchase_id: purchaseId,
+      created_by: data.created_by || null,
+      bank_account: data.bank_account ?? p.sup_bank,
+      ifsc: data.ifsc ?? p.sup_ifsc,
+      upi_id: data.upi_id ?? p.sup_upi,
+      txn_ref: data.txn_ref,
+    });
+    const stmt = db.prepare(`UPDATE purchases SET paid_amount = ?, status = ?
+      ${pdCol ? ', paid_date = ?' : ''}${pmCol ? ', payment_method = ?' : ''} WHERE id = ?`);
+    stmt.run([newPaid, covered ? 'paid' : p.status,
+      ...(pdCol ? [paidDate] : []), ...(pmCol ? [method] : []), purchaseId]);
+    stmt.free();
+    db.run('COMMIT');
+    return { success: true, expense_id: eid, expense_number: expenseNumber, paid_amount: newPaid, status: covered ? 'paid' : p.status };
+  } catch (e) { try { db.run('ROLLBACK') } catch (_) {} throw e; }
 }
 
 // Owner-only visibility mode (settings.hide_non_tp). When on, direct /
@@ -51,6 +164,9 @@ function registerPurchasesHandlers() {
     ['gstin', d => d.gstin || ''],
     ['scm_party_code', d => d.scm_party_code || null],
     ['district', d => d.district || null],
+    ['bank_account', d => d.bank_account || ''],
+    ['ifsc', d => (d.ifsc || '').toUpperCase()],
+    ['upi_id', d => d.upi_id || ''],
   ];
 
   ipcMain.handle('purchases:addSupplier', (_, data) => {
@@ -466,6 +582,7 @@ function registerPurchasesHandlers() {
         throw inner;
       }
 
+      emitChanged('service-changed', { scope: 'purchases' });
       saveDb();
       return { success: true, id: purchaseId, expense_number: expenseNumber, total };
     } catch (e) { return { success: false, error: e.message, code: e.code }; }
@@ -485,7 +602,21 @@ function registerPurchasesHandlers() {
     } catch (e) { return { success: false, error: e.message, code: e.code }; }
   });
 
-  ipcMain.handle('purchases:updateStatus', (_, id, status, userId) => {
+  // Record an actual payment against a bill — amount (defaults to the
+  // remaining balance), method, paid date + optional transfer refs. The
+  // money-out lands as a paid expense row so drawer, EOD and the register
+  // all see it. Kitchen-buy bills reuse their pending payable row.
+  ipcMain.handle('purchases:recordPayment', (_, id, data = {}) => {
+    const db = getDb();
+    try {
+      const r = recordPurchasePayment(db, id, data);
+      saveDb();
+      emitChanged('service-changed', { scope: 'purchases' });
+      return r;
+    } catch (e) { return { success: false, error: e.message, code: e.code }; }
+  });
+
+  ipcMain.handle('purchases:updateStatus', (_, id, status, userId, payOpts = {}) => {
     const db = getDb();
     const purchaseService = new PurchaseService(db);
     try {
@@ -510,17 +641,15 @@ function registerPurchasesHandlers() {
         // V2: atomic cancel via PurchaseService -> ReversalService -> StockService
         purchaseService.cancelConfirmedPurchase(id);
       } else if (status === 'paid') {
-        // V1 compat: non-stock status transition, only from confirmed.
-        const purchaseStmt = db.prepare('SELECT status FROM purchases WHERE id=?');
-        purchaseStmt.bind([id]);
-        const hasRow = purchaseStmt.step();
-        const purchase = hasRow ? purchaseStmt.getAsObject() : null;
-        purchaseStmt.free();
-        if (!purchase) throw new Error('Purchase not found');
-        if (purchase.status !== 'confirmed') {
-          throw new Error(`Cannot mark '${purchase.status}' purchase as paid`);
-        }
-        db.run("UPDATE purchases SET status='paid' WHERE id=?", [id]);
+        // V1 compat shim — a bare status flip used to record NOTHING (no
+        // date, method, or money-out row). Now it routes through the real
+        // pay point; callers that pass no details settle the full balance
+        // as 'bank' (never touches the drawer — safest silent default).
+        return (() => {
+          const r = recordPurchasePayment(db, id, { ...payOpts, created_by: userId });
+          saveDb();
+          return r;
+        })();
       } else {
         throw new Error(`Invalid purchase status transition to '${status}'`);
       }

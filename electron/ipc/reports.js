@@ -445,7 +445,8 @@ function registerReportsHandlers() {
       FROM expenses e
       LEFT JOIN expense_categories c ON e.category_id = c.id
       LEFT JOIN users u ON e.created_by = u.id
-      WHERE e.expense_date = date(?) AND e.status != 'void'
+      WHERE date(COALESCE(e.paid_date, e.expense_date)) = date(?)
+        AND e.status IN ('recorded', 'paid')
       ORDER BY e.id
     `);
     expensesStmt.bind([targetDate]);

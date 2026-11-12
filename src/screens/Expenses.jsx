@@ -218,15 +218,19 @@ export function Expenses() {
     load()
   }
 
-  // Mark Paid = capture the day the money left + transfer refs at pay
-  // time — not a blind status flip. Prefills anything already recorded.
+  // Mark Paid = capture HOW + WHEN the money left — method, pay date and
+  // transfer refs at pay time, not a blind status flip. 'credit' was the
+  // intent; the real method is chosen here (defaults to cash — pending
+  // payables are most often settled from the drawer).
   const askPaid = (e) => setPayModal({
     expense: e, paid_date: today,
+    method: e.payment_method !== 'credit' ? e.payment_method : 'cash',
     bank_account: e.bank_account || '', ifsc: e.ifsc || '',
     upi_id: e.upi_id || '', txn_ref: e.txn_ref || '',
   })
 
   const confirmPaid = () => doStatus(payModal.expense.id, 'paid', 'Expense marked paid', '', {
+    payment_method: payModal.method,
     paid_date: payModal.paid_date,
     bank_account: payModal.bank_account,
     ifsc: payModal.ifsc,
@@ -1154,11 +1158,28 @@ export function Expenses() {
         {payModal && (
           <div className="space-y-3">
             <p className="text-sm text-gray-600">
-              {currency}{Number(payModal.expense.amount).toFixed(2)} to <b>{payModal.expense.payee || payModal.expense.supplier_name}</b> via {payModal.expense.payment_method.toUpperCase()}.
+              {currency}{Number(payModal.expense.amount).toFixed(2)} to <b>{payModal.expense.payee || payModal.expense.supplier_name}</b>
+              {payModal.expense.payment_method === 'credit' && <span className="text-orange-600 font-semibold"> — booked on credit</span>}.
             </p>
+            <div>
+              <div className="text-[11px] font-bold text-gray-500 mb-1">Paid via</div>
+              <div className="flex gap-1.5">
+                {METHODS.filter(m => m.value !== 'credit').map(m => (
+                  <button key={m.value} type="button"
+                    onClick={() => setPayModal(p => ({ ...p, method: m.value }))}
+                    className={`flex-1 py-1.5 rounded-lg text-[11px] font-extrabold uppercase border transition-colors ${
+                      payModal.method === m.value ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-gray-500 border-gray-200 hover:border-emerald-300 hover:text-emerald-700'}`}>
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              {payModal.method === 'cash'
+                ? <p className="text-[11px] text-amber-600 font-semibold mt-1">Comes out of today's cash drawer.</p>
+                : <p className="text-[11px] text-sky-600 font-semibold mt-1">Paid outside the drawer — does not touch cash.</p>}
+            </div>
             <Input label="Paid on (money left on)" type="date" value={payModal.paid_date}
               onChange={e => setPayModal(p => ({ ...p, paid_date: e.target.value }))} autoFocus />
-            {payModal.expense.payment_method === 'bank' && (
+            {payModal.method === 'bank' && (
               <div className="grid grid-cols-2 gap-3">
                 <Input label="Account No." value={payModal.bank_account}
                   onChange={e => setPayModal(p => ({ ...p, bank_account: e.target.value }))} />
@@ -1166,13 +1187,18 @@ export function Expenses() {
                   onChange={e => setPayModal(p => ({ ...p, ifsc: e.target.value.toUpperCase() }))} />
               </div>
             )}
-            {['bank', 'upi'].includes(payModal.expense.payment_method) && (
+            {['bank', 'upi'].includes(payModal.method) && (
               <Input label="UPI ID" value={payModal.upi_id}
                 onChange={e => setPayModal(p => ({ ...p, upi_id: e.target.value }))} placeholder="payee@bank (if used)" />
             )}
-            {payModal.expense.payment_method !== 'cash' && (
-              <Input label={payModal.expense.payment_method === 'card' ? 'Card / Txn Ref' : 'UTR / Txn Ref'} value={payModal.txn_ref}
+            {payModal.method !== 'cash' && (
+              <Input label={payModal.method === 'card' ? 'Card / Txn Ref' : 'UTR / Txn Ref'} value={payModal.txn_ref}
                 onChange={e => setPayModal(p => ({ ...p, txn_ref: e.target.value }))} placeholder="Transfer reference no." />
+            )}
+            {payModal.expense.purchase_id && (
+              <p className="text-[11px] font-semibold text-violet-700 bg-violet-50 border border-violet-200 rounded-lg px-3 py-2">
+                Settles the linked purchase bill{payModal.expense.bill_ref ? ` (${payModal.expense.bill_ref})` : ''} — it flips to paid with this.
+              </p>
             )}
           </div>
         )}
@@ -1333,7 +1359,7 @@ export function Expenses() {
             <div>
               <div className="text-[11px] font-bold text-gray-500 mb-1">Paid via</div>
               <div className="flex gap-1.5">
-                {[['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card']].map(([m, l]) => (
+                {[['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card'], ['credit', 'Credit — pay later']].map(([m, l]) => (
                   <button key={m} type="button"
                     onClick={() => setPostingTpl(p => ({ ...p, method: m }))}
                     className={`flex-1 py-1.5 rounded-lg text-[11px] font-extrabold uppercase border transition-colors ${
@@ -1342,7 +1368,9 @@ export function Expenses() {
                   </button>
                 ))}
               </div>
-              {(postingTpl.method || 'cash') === 'cash'
+              {(postingTpl.method || 'cash') === 'credit'
+                ? <p className="text-[11px] text-orange-600 mt-1">Stays pending — Mark Paid when the money actually leaves.</p>
+                : (postingTpl.method || 'cash') === 'cash'
                 ? <p className="text-[11px] text-amber-600 mt-1">Comes out of today's cash drawer.</p>
                 : <p className="text-[11px] text-sky-600 mt-1">Paid outside the drawer — does not touch cash.</p>}
             </div>

@@ -440,6 +440,13 @@ describe('count grammar', () => {
     expect(P('2c', 750, 0).ok).toBe(false);
     expect(P('1+2+3+4', 750).ok).toBe(false);
   });
+  it('rejects a bare three-part count — the middle number must not be dropped', () => {
+    // '2+3+400' used to silently discard the 3 (openMl overwritten) → wrong count.
+    expect(P('2+3+400', 750).ok).toBe(false);
+    // '2c+3+400' stays legal — case, bottles, ml.
+    expect(P('2c+3+400', 750, 12).ok).toBe(true);
+    expect(P('2c+3+400+5', 750, 12).ok).toBe(false);
+  });
   it('formatCountSplit mirrors the placeholder grammar', () => {
     const s = svc.formatCountSplit(23.5, 750);
     expect(s.full).toBe(23);

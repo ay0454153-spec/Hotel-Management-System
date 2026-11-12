@@ -808,11 +808,11 @@ export function Purchases() {
     load()
   }
 
-  const emptySupplierForm = { name: '', phone: '', email: '', address: '', gstin: '', scm_party_code: '', district: '' }
+  const emptySupplierForm = { name: '', phone: '', email: '', address: '', gstin: '', scm_party_code: '', district: '', bank_account: '', ifsc: '', upi_id: '' }
   const openNewSupplier = () => { setEditSupplier(null); setSupplierForm(emptySupplierForm); setShowSupplier(true) }
   const openEditSupplier = (s) => {
     setEditSupplier(s)
-    setSupplierForm({ name: s.name || '', phone: s.phone || '', email: s.email || '', address: s.address || '', gstin: s.gstin || '', scm_party_code: s.scm_party_code || '', district: s.district || '' })
+    setSupplierForm({ name: s.name || '', phone: s.phone || '', email: s.email || '', address: s.address || '', gstin: s.gstin || '', scm_party_code: s.scm_party_code || '', district: s.district || '', bank_account: s.bank_account || '', ifsc: s.ifsc || '', upi_id: s.upi_id || '' })
     setShowSupplier(true)
   }
 
@@ -1177,6 +1177,16 @@ export function Purchases() {
           <Input label={t('purchases.gstin')} value={supplierForm.gstin} onChange={e => setSupplierForm(f => ({ ...f, gstin: e.target.value }))} />
           <Input label="SCM Party Code" value={supplierForm.scm_party_code || ''} onChange={e => setSupplierForm(f => ({ ...f, scm_party_code: e.target.value }))} />
           <Input label="District" value={supplierForm.district || ''} onChange={e => setSupplierForm(f => ({ ...f, district: e.target.value }))} />
+          <div className="border-t border-gray-100 pt-2">
+            <div className="text-[11px] font-bold text-gray-400 uppercase mb-2">Payee details — prefill when paying bills</div>
+            <div className="grid grid-cols-2 gap-3">
+              <Input label="Bank A/c No." value={supplierForm.bank_account || ''} onChange={e => setSupplierForm(f => ({ ...f, bank_account: e.target.value }))} />
+              <Input label="IFSC" value={supplierForm.ifsc || ''} maxLength={11} onChange={e => setSupplierForm(f => ({ ...f, ifsc: e.target.value.toUpperCase() }))} />
+            </div>
+            <div className="mt-3">
+              <Input label="UPI ID" value={supplierForm.upi_id || ''} onChange={e => setSupplierForm(f => ({ ...f, upi_id: e.target.value }))} placeholder="supplier@bank" />
+            </div>
+          </div>
         </div>
       </Modal>
 

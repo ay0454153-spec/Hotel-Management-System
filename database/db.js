@@ -2053,6 +2053,52 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         }
       }
     },
+    {
+      // Money-out unification: supplier payee details (bank a/c, IFSC, UPI)
+      // live on the supplier master so pay modals can prefill; purchases get
+      // paid_date/payment_method stamps for the last settled payment; and the
+      // 'Supplier Payment' expense category (grp finance) is the bucket every
+      // purchase payment's money-out row lands in. Must stay LAST in the
+      // migrations array — the runner applies in array order.
+      version: 100,
+      description: 'supplier bank/UPI cols + purchases paid_date/method + Supplier Payment category',
+      up: (db) => {
+        for (const col of ['bank_account', 'ifsc', 'upi_id']) {
+          if (hasColumn(db, 'suppliers', 'id') && !hasColumn(db, 'suppliers', col)) {
+            db.run(`ALTER TABLE suppliers ADD COLUMN ${col} TEXT DEFAULT ''`)
+          }
+        }
+        if (hasColumn(db, 'purchases', 'id')) {
+          if (!hasColumn(db, 'purchases', 'paid_date')) {
+            db.run('ALTER TABLE purchases ADD COLUMN paid_date TEXT')
+          }
+          if (!hasColumn(db, 'purchases', 'payment_method')) {
+            db.run('ALTER TABLE purchases ADD COLUMN payment_method TEXT')
+          }
+        }
+        if (hasColumn(db, 'expense_categories', 'name')) {
+          db.run(
+            `INSERT INTO expense_categories (name, grp, sort_order)
+             SELECT 'Supplier Payment', 'finance', (SELECT COALESCE(MAX(sort_order),0)+1 FROM expense_categories)
+             WHERE NOT EXISTS (SELECT 1 FROM expense_categories WHERE lower(name) = 'supplier payment')`
+          )
+        }
+      }
+    },
+    {
+      // Counter display order — the client's hand-arranged brand sequence
+      // (recipe-sheet order). Lower sorts first; NULL/0 rows fall back to
+      // name order. Consumed by every brand list: POS grid, Bar Stock,
+      // TP/NTP stock, Daily Register. Must stay LAST — runner applies in
+      // array order.
+      version: 101,
+      description: 'inventory_items.counter_sort - counter display order for brand lists',
+      up: (db) => {
+        if (!hasColumn(db, 'inventory_items', 'counter_sort')) {
+          db.run('ALTER TABLE inventory_items ADD COLUMN counter_sort INTEGER DEFAULT NULL')
+        }
+      }
+    },
   ]
 
   const currentVersion = getSchemaVersion(db)

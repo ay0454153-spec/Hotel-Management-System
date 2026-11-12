@@ -1422,6 +1422,12 @@ export function PosScreen() {
   // Brand popularity — group score = sum of member items' 30d qty + taps.
   // Stable sort: never-sold brands keep their existing first-seen order.
   const brandScore = (g) => g.items.reduce((s, i) => s + (salesRank[i.id] || 0), 0)
+  // Counter order — the client's brand sequence (xlsx) lives on the linked
+  // inventory item's counter_sort; a brand group takes its earliest member's
+  // slot. Unmapped brands (MAX) fall through to popularity, then first-seen.
+  const counterOrder = (g) => Math.min(
+    ...g.items.map((i) => (i.counter_sort != null && i.counter_sort !== 0)
+      ? i.counter_sort : Number.MAX_SAFE_INTEGER))
   const brandGroups = useMemo(() => {
     if (search.trim()) return null
     let groups = null
@@ -1431,7 +1437,8 @@ export function PosScreen() {
     if (!groups) return null
     return groups
       .map((g, i) => [g, i])
-      .sort((a, b) => brandScore(b[0]) - brandScore(a[0]) || a[1] - b[1])
+      .sort((a, b) => counterOrder(a[0]) - counterOrder(b[0])
+        || brandScore(b[0]) - brandScore(a[0]) || a[1] - b[1])
       .map(([g]) => g)
   }, [isLiquorCategoryActive, search, displayedItems, activeCat, salesRank])
 

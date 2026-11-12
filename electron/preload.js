@@ -345,7 +345,8 @@ contextBridge.exposeInMainWorld('api', {
     create: (data) => invoke('purchases:create', data),
     kitchenBuy: (data) => invoke('purchases:kitchenBuy', data),
     update: (id, data) => invoke('purchases:update', id, data),
-    updateStatus: (id, status, userId) => invoke('purchases:updateStatus', id, status, userId),
+    updateStatus: (id, status, userId, payOpts) => invoke('purchases:updateStatus', id, status, userId, payOpts),
+    recordPayment: (id, data) => invoke('purchases:recordPayment', id, data),
     updateTp: (id, tpNumber, tpDate) => invoke('purchases:updateTp', id, tpNumber, tpDate),
     delete: (id) => invoke('purchases:delete', id),
   },
@@ -473,10 +474,10 @@ contextBridge.exposeInMainWorld('api', {
     verifyDay: (payload) => ipcRenderer.invoke('dailyRegister:verifyDay', payload),
     closeDay: (payload) => ipcRenderer.invoke('dailyRegister:closeDay', payload),
     reopenDay: (payload) => ipcRenderer.invoke('dailyRegister:reopenDay', payload),
-    print: (date) => ipcRenderer.invoke('dailyRegister:print', date),
-    exportPDF: (date) => ipcRenderer.invoke('dailyRegister:exportPDF', date),
-    exportXlsx: (date) => ipcRenderer.invoke('dailyRegister:exportXlsx', date),
-    exportCsv: (date) => ipcRenderer.invoke('dailyRegister:exportCsv', date),
+    print: (date, opts) => ipcRenderer.invoke('dailyRegister:print', date, opts),
+    exportPDF: (date, opts) => ipcRenderer.invoke('dailyRegister:exportPDF', date, opts),
+    exportXlsx: (date, opts) => ipcRenderer.invoke('dailyRegister:exportXlsx', date, opts),
+    exportCsv: (date, opts) => ipcRenderer.invoke('dailyRegister:exportCsv', date, opts),
     onChanged: (callback) => {
       const listener = () => callback();
       ipcRenderer.on('daily-register-changed', listener);

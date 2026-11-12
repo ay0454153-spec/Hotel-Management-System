@@ -167,7 +167,7 @@ function registerMenuHandlers() {
       : `ii.counter_stock, 0 AS is_parent_brand, NULL AS parent_item_id`;
     if (categoryId) {
       const stmt = db.prepare(`
-        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor, ii.category as liquor_family, ${invCols}, ii.bottle_size_ml, ii.excise_class, ii.name as bottle_name, COALESCE(NULLIF(TRIM(ii.display_name), ''), ii.name) as bottle_display_name
+        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor, ii.category as liquor_family, ${invCols}, ii.counter_sort, ii.bottle_size_ml, ii.excise_class, ii.name as bottle_name, COALESCE(NULLIF(TRIM(ii.display_name), ''), ii.name) as bottle_display_name
         FROM menu_items mi LEFT JOIN categories c ON mi.category_id = c.id
         LEFT JOIN inventory_items ii ON mi.inventory_item_id = ii.id
         WHERE mi.category_id = ? ORDER BY mi.name
@@ -179,7 +179,7 @@ function registerMenuHandlers() {
       stmt.free();
     } else {
       const stmt = db.prepare(`
-        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor, ii.category as liquor_family, ${invCols}, ii.bottle_size_ml, ii.excise_class, ii.name as bottle_name, COALESCE(NULLIF(TRIM(ii.display_name), ''), ii.name) as bottle_display_name
+        SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor, ii.category as liquor_family, ${invCols}, ii.counter_sort, ii.bottle_size_ml, ii.excise_class, ii.name as bottle_name, COALESCE(NULLIF(TRIM(ii.display_name), ''), ii.name) as bottle_display_name
         FROM menu_items mi LEFT JOIN categories c ON mi.category_id = c.id
         LEFT JOIN inventory_items ii ON mi.inventory_item_id = ii.id
         ORDER BY c.sort_order, mi.name
