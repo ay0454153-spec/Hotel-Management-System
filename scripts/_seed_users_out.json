@@ -1,0 +1,28 @@
+{
+  "userColumns": [
+    "id",
+    "name",
+    "email",
+    "password_hash",
+    "pin",
+    "role",
+    "is_active",
+    "created_at",
+    "pin_hash"
+  ],
+  "userCount": 0,
+  "users": [],
+  "tables": 56,
+  "tiers": [
+    "ac",
+    "counter",
+    "hut",
+    "lobby",
+    "parcel",
+    "restaurant"
+  ],
+  "activation_key": "",
+  "restaurant_name": "Shree Bar & Restaurant",
+  "area_price_map": "{\"AC\":\"ac\",\"Hut\":\"hut\",\"Counter\":\"counter\",\"Lobby\":\"lobby\",\"Restaurant\":\"restaurant\",\"_parcel\":\"parcel\"}",
+  "price_display_mode": "mrp"
+}

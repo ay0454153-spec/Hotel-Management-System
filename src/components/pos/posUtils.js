@@ -8,17 +8,20 @@ export function fmtPrice(n, sym = '₹') { return `${sym}${Number(n || 0).toFixe
 // items without an mrp tier fall back to menu price — a pour has no bottle
 // MRP. rateFlags already counts the mrp tier as on-list, so no override flag.
 // `tiers` = { menu_item_id: { mrp: n, ... } } from menu:getAllTiers().
-// `areaTier` = per-area tier key ('ac','hut','counter','restaurant','parcel')
-// resolved from the order context by tierForContext — Sarovar charges AC/Hut
-// premiums on the same items. Empty string tiers mean "charge base rate".
+// `areaTier` = per-area tier key ('ac','hut','counter','restaurant','lobby',
+// 'parcel') resolved from the order context by tierForContext — Sarovar
+// charges per-floor rates on the same items. A resolved area tier always
+// wins over MRP mode: the floor's rate IS the selling rate. MRP mode is the
+// fallback for contexts with no area mapping (wholesale/quick bills).
+// Empty string tiers mean "no area rate → next rule".
 export const chargePrice = (item, tiers, mrpMode, areaTier) => {
-  if (mrpMode) {
-    const mrp = Number(tiers?.[item.id]?.mrp)
-    if (mrp > 0) return mrp
-  }
   if (areaTier) {
     const p = Number(tiers?.[item.id]?.[areaTier])
     if (p > 0) return p
+  }
+  if (mrpMode) {
+    const mrp = Number(tiers?.[item.id]?.mrp)
+    if (mrp > 0) return mrp
   }
   return Number(item.price)
 }
@@ -27,12 +30,17 @@ export const chargePrice = (item, tiers, mrpMode, areaTier) => {
 // settings.area_price_map (JSON {floorName: tier}); takeaway/delivery always
 // use the 'parcel' tier. Unmapped floors return '' → base menu price.
 export const tierForContext = (floorName, quickType, settings) => {
+  // Parcel is a table-less context — a present floor always wins. quickType
+  // can arrive stale here during a quick→table route switch (same PosScreen
+  // component serves both), so parcel must never override a real floor.
+  if (floorName) {
+    try {
+      const map = JSON.parse(settings?.area_price_map || '{}')
+      return map[floorName] || ''
+    } catch (_) { return '' }
+  }
   if (quickType === 'takeaway' || quickType === 'delivery') return 'parcel'
-  if (!floorName) return ''
-  try {
-    const map = JSON.parse(settings?.area_price_map || '{}')
-    return map[floorName] || ''
-  } catch (_) { return '' }
+  return ''
 }
 
 export const LIQUOR_FAMILY_ORDER = ['Whisky', 'Rum', 'Beer', 'Vodka', 'Wine', 'Brandy', 'Gin', 'Other']

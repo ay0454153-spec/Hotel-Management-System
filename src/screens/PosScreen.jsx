@@ -101,8 +101,11 @@ export function PosScreen() {
   const [khataCustomerId, setKhataCustomerId] = useState(null)
   const [khataCustResults, setKhataCustResults] = useState([])
   const [tableKhataInfo, setTableKhataInfo] = useState(null)
-  // Quick bill (takeaway/delivery) — table-less order context
-  const [quickBill, setQuickBill] = useState(null) // 'takeaway' | 'delivery' | null
+  // Quick bill (takeaway/delivery) — table-less order context. Derived from
+  // the route (NOT state): /pos/quick/* and /pos/table/* share this component,
+  // so param changes don't remount — a state copy could stay 'takeaway' for a
+  // render on the table route and parcel-price table lines.
+  const quickBill = (!tableId && (quickType === 'takeaway' || quickType === 'delivery')) ? quickType : null // 'takeaway' | 'delivery' | null
   const [showCustomerModal, setShowCustomerModal] = useState(false)
   const [customerForm, setCustomerForm] = useState({ customer_id: null, customer_name: '', customer_phone: '', delivery_address: '', permit_holder: false, permit_number: '', group_id: null, group_name: null })
   const [customerSearch, setCustomerSearch] = useState('')
@@ -279,11 +282,15 @@ export function PosScreen() {
   const [menuTiers, setMenuTiers] = useState({}) // {menu_item_id: {tier: price}}
   // Billing policy — 'mrp' charges sealed-bottle lines at their MRP tier.
   const mrpMode = settings.price_display_mode === 'mrp'
+  // Effective table for pricing/cart/order writes — null on quick routes.
+  // selectedTable only clears inside an effect, so on a quick route reached
+  // from a table it is stale for one render; tableCtx can never be.
+  const tableCtx = quickType ? null : selectedTable
   // Per-area price tier — table floor maps via settings.area_price_map
   // (AC→ac, Hut→hut…); takeaway/delivery bills at the 'parcel' tier.
   const areaTier = useMemo(
-    () => tierForContext(selectedTable?.floor_name, quickBill, settings),
-    [selectedTable?.floor_name, quickBill, settings]
+    () => tierForContext(tableCtx?.floor_name, quickBill, settings),
+    [tableCtx?.floor_name, quickBill, settings]
   )
   const [sentTick, setSentTick] = useState(0) // re-render tick after sending items to kitchen/bar
   const cartsByTable = useRef(_cartsByTable)
@@ -465,11 +472,9 @@ export function PosScreen() {
         return
       }
       setSelectedTable(null)
-      setQuickBill(quickType)
       return
     }
     if (!tableId) return
-    setQuickBill(null)
     const id = Number(tableId)
     // Merged member — the combined order lives on the host table.
     const row = tables.find(t => t.id === id)
@@ -486,7 +491,7 @@ export function PosScreen() {
   // Cart storage key — order-scoped slot for dine-in (each bill gets its
   // own cart so switching bills never clobbers a draft), order type for
   // quick bills.
-  const cartKey = selectedTable ? orderCartKey(selectedTable.id, currentOrderId) : quickBill
+  const cartKey = tableCtx ? orderCartKey(tableCtx.id, currentOrderId) : quickBill
 
   // Live merged-group label ("G5 + G6") — read from the refreshed tables list
   // since selectedTable keeps a stable reference across syncs.
@@ -501,7 +506,7 @@ export function PosScreen() {
     let cancelled = false
 
     const restoreTableState = async () => {
-      if (!selectedTable && !quickBill) {
+      if (!tableCtx && !quickBill) {
         setLocalCart([])
         setGeneratedBillId(null)
         setGeneratedBillNumber(null)
@@ -518,7 +523,7 @@ export function PosScreen() {
 
       // '#new' is this table's unsaved-draft slot — read it first so a
       // mid-sync draft survives; it folds into the order slot below.
-      const key = selectedTable ? orderCartKey(selectedTable.id, null) : quickBill
+      const key = tableCtx ? orderCartKey(tableCtx.id, null) : quickBill
       let restoredCart = cartsByTable.current[key] || []
       let restoredBillId = null
       let restoredBillNumber = null
@@ -651,7 +656,7 @@ export function PosScreen() {
 
       // Persisted orders own 'T<id>#<orderId>'; an orderless table stays on
       // '#new'. rekeyCart folds any '#new' draft lines into the order slot.
-      const slotKey = (selectedTable && restoredOrderId) ? orderCartKey(selectedTable.id, restoredOrderId) : key
+      const slotKey = (tableCtx && restoredOrderId) ? orderCartKey(tableCtx.id, restoredOrderId) : key
       cartsByTable.current[slotKey] = restoredCart
       rekeyCart(key, slotKey)
       const finalCart = cartsByTable.current[slotKey] || restoredCart
@@ -770,28 +775,39 @@ export function PosScreen() {
 
   // Keep a ref in sync with latest state so the barcode listener (registered once) always reads fresh values
   useEffect(() => {
-    scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId, allMenuItems, menuTiers, mrpMode: settings.price_display_mode === 'mrp', areaTier, barcodeEnabled: settings.barcode_scanner_enabled !== 'false' }
+    scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId, allMenuItems, menuTiers, mrpMode: settings.price_display_mode === 'mrp', areaTier, barcodeEnabled: settings.barcode_scanner_enabled !== 'false',
+      modalOpen: !!(completedBill || eBillId || showTableBills || showHeldModal || confirmRegenerateBill || showCustomerModal || variationModal || showShortcuts || tileMenu || cartLineMenu || addPegModal || priceOverride),
+      clearSearch: () => { setSearch(''); setHighlightedIdx(-1) } }
   })
 
   // Barcode scanner listener (HID keyboard emulation) — registered ONCE, reads state via refs
   useEffect(() => {
     const handleKeyDown = async (e) => {
-      const { showPayModal, selectedTable, quickBill, localCart, generatedBillId, allMenuItems, menuTiers, mrpMode, areaTier, barcodeEnabled } = scannerStateRef.current
+      const { showPayModal, selectedTable, quickBill, localCart, generatedBillId, allMenuItems, menuTiers, mrpMode, areaTier, barcodeEnabled, modalOpen } = scannerStateRef.current
       if (!barcodeEnabled) return
 
-      // Skip if any modal is open
-      if (showPayModal) return
+      // Skip if any modal is open — keys belong to the picker/pay popup,
+      // not the scanner buffer (Enter inside would retrigger a lookup)
+      if (showPayModal || modalOpen) return
 
-      // Ignore if user is typing in an input field
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return
+      const inInput = e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT'
 
-      // Barcode scanners send rapid keystrokes ending with Enter
+      // A barcode + Enter arrives one of two ways:
+      //  1. Hardware gun with no field focused → chars land in the buffer
+      //  2. The search field already holds a full numeric code — a real gun
+      //     typing into it, or a code typed/pasted by hand to preview the
+      //     scan flow. Either way Enter resolves the SEALED SKU directly —
+      //     never the top suggestion. Other fields keep their normal Enter.
       if (e.key === 'Enter') {
-        if (barcodeBufferRef.current.length >= 3) {
-          // Process barcode
-          const barcode = barcodeBufferRef.current.trim()
-          barcodeBufferRef.current = ''
+        const fieldCode = e.target === searchInputRef.current ? (e.target.value || '').trim() : ''
+        const buf = barcodeBufferRef.current.trim()
+        const barcode = /^\d{6,}$/.test(fieldCode) ? fieldCode : (!inInput && buf.length >= 3 ? buf : null)
+        barcodeBufferRef.current = ''
+        if (barcode) {
+          e.preventDefault()
+          e.stopImmediatePropagation() // keep Enter away from the kb grid listener
           setScannerActive(true)
+          if (inInput) scannerStateRef.current.clearSearch?.()
 
           try {
             const item = await window.api.menu.findByBarcode(barcode)
@@ -811,36 +827,51 @@ export function PosScreen() {
                 return
               }
 
-              // A bottle EAN is shared by every pour variant in the family —
-              // scanning it opens the size picker instead of silently adding
-              // the 750ml bottle (the bartender almost always wants a peg).
-              const famItems = allMenuItems.filter(i => i.is_available && i.barcode && String(i.barcode) === String(item.barcode))
-              if (famItems.length > 1) {
-                const g = groupByBrand(famItems)[0]
+              // Scan = pick from the family. The EAN is shared by the whole
+              // pour family, so the scan pops the size picker listing EVERY
+              // row — pegs + the sealed bottle — and the cashier clicks or
+              // arrows+Enter to choose. A family of one adds straight away.
+              const famItems = allMenuItems.filter(i => i.barcode && String(i.barcode) === String(item.barcode))
+              const avail = famItems.filter(i => i.is_available)
+              if (!avail.length) {
+                toast.error(`${item.name} — ${t('menu.unavailable')}`)
+                setScannerActive(false)
+                return
+              }
+              let target = avail[0]
+              if (avail.length > 1) {
+                const groups = groupByBrand(avail)
+                const g = groups.find(gr => gr.items.some(i => i.id === item.id)) || groups[0]
                 if (g) {
-                  setVariationModal({ brandName: g.label, items: g.items, bottles: g.bottles })
+                  setVariationModal({ brandName: g.label, items: g.items, bottles: g.bottles, scan: true })
                   toast.success(`${g.label} — ${t('pos.scannedPickSize')}`)
+                  if (inInput) searchInputRef.current?.blur() // arrows belong to the modal now
                   setScannerActive(false)
                   return
                 }
               }
-              const existingItem = localCart.find(ci => ci.menu_item_id === item.id)
+              if (!target.is_available) {
+                toast.error(`${target.name} — ${t('menu.unavailable')}`)
+                setScannerActive(false)
+                return
+              }
+              const existingItem = localCart.find(ci => ci.menu_item_id === target.id)
               if (existingItem) {
                 setLocalCart(prev => prev.map(ci =>
-                  ci.menu_item_id === item.id
+                  ci.menu_item_id === target.id
                     ? { ...ci, quantity: ci.quantity + 1 }
                     : ci
                 ))
               } else {
                 setLocalCart(prev => [...prev, {
-                  menu_item_id: item.id,
-                  item_name: item.name,
+                  menu_item_id: target.id,
+                  item_name: target.name,
                   quantity: 1,
-                  unit_price: chargePrice(item, menuTiers, mrpMode, areaTier),
+                  unit_price: chargePrice(target, menuTiers, mrpMode, areaTier),
                 }])
               }
-              setLastAdded({ key: item.id, n: Date.now() })
-              toast.success(t('pos.addedPrefix') + item.name)
+              setLastAdded({ key: target.id, n: Date.now() })
+              toast.success(t('pos.addedPrefix') + target.name)
             } else {
               toast.error(t('pos.barcodeNotFound') + barcode)
             }
@@ -849,11 +880,9 @@ export function PosScreen() {
           }
 
           setScannerActive(false)
-        } else {
-          barcodeBufferRef.current = ''
         }
-      } else if (e.key.length === 1) {
-        // Regular character - add to buffer
+      } else if (e.key.length === 1 && !inInput) {
+        // Buffered char (no field focused) — scanner typing into thin air
         barcodeBufferRef.current += e.key
         setScannerActive(true)
 
@@ -866,9 +895,9 @@ export function PosScreen() {
       }
     }
 
-    window.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('keydown', handleKeyDown, true) // capture: see keys before inputs
     return () => {
-      window.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('keydown', handleKeyDown, true)
       clearTimeout(barcodeTimeoutRef.current)
     }
   }, []) // Registered once — state is read via scannerStateRef
@@ -1144,7 +1173,7 @@ export function PosScreen() {
 
         creatingOrderRef.current = true
         const createRes = await window.api.orders.create({
-          table_id: selectedTable?.id || null,
+          table_id: tableCtx?.id || null,
           user_id: user?.id,
           items,
           order_type: quickBill || 'dine_in',
@@ -1157,7 +1186,7 @@ export function PosScreen() {
 
         if (createRes?.success) {
           // '#new' draft slot → the real order id so multi-bill carts stay split.
-          if (selectedTable) rekeyCart(orderCartKey(selectedTable.id, null), orderCartKey(selectedTable.id, createRes.orderId))
+          if (tableCtx) rekeyCart(orderCartKey(tableCtx.id, null), orderCartKey(tableCtx.id, createRes.orderId))
           orderRevRef.current[createRes.orderId] = createRes.revision ?? 0
           setCurrentOrderId(createRes.orderId)
           await loadTables()
@@ -1852,7 +1881,7 @@ export function PosScreen() {
     if (foodDelta.length > 0) {
       const res = await window.api.kot.create({
         order_id: currentOrderId,
-        table_id: selectedTable?.id || null,
+        table_id: tableCtx?.id || null,
         items: foodDelta.map(i => ({ menu_item_id: i.menu_item_id, name: i.item_name, quantity: i.sendQty, unit_price: i.unit_price, original_price: i.original_price ?? null })),
         idempotency_key: (sendIdemKeyRef.current ||= crypto.randomUUID()),
       })
@@ -1861,7 +1890,7 @@ export function PosScreen() {
     if (liquorDelta.length > 0) {
       const res = await window.api.bar.create({
         order_id: currentOrderId,
-        table_id: selectedTable?.id || null,
+        table_id: tableCtx?.id || null,
         bartender_id: selectedBartender || null,
         items: liquorDelta.map(i => {
           const mi = allMenuItems.find(m => m.id === i.menu_item_id)
@@ -2540,7 +2569,7 @@ export function PosScreen() {
 
     try {
       const res = await window.api.orders.create({
-        table_id: selectedTable?.id || null,
+        table_id: tableCtx?.id || null,
         user_id: user?.id,
         items: itemsWithInventory,
         status: 'held',

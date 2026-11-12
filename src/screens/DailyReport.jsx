@@ -659,7 +659,7 @@ function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
         {Object.keys(tiers || {}).length > 0 && (
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs font-extrabold tracking-wider text-gray-400 uppercase">Rate</span>
-            {[['', 'Menu'], ['parcel', 'Parcel'], ['ac', 'AC'], ['hut', 'Hut'], ['counter', 'Counter'], ['restaurant', 'Rest.']].map(([k, l]) => (
+            {[['', 'Menu'], ['parcel', 'Parcel'], ['ac', 'AC'], ['hut', 'Hut'], ['lobby', 'Lobby'], ['counter', 'Counter'], ['restaurant', 'Rest.']].map(([k, l]) => (
               <button
                 key={l}
                 type="button"
@@ -1422,8 +1422,8 @@ export function DailyReport() {
     const outs = (Number(r.breakage) || 0) + (Number(r.other_out) || 0)
     const math = `${num(r.opening)}+${num(r.received)}−${num(r.sold)}${nz(outs) ? `−${num(outs)}` : ''}`
     const label = r.sealed_only
-      ? num(r.closing_raw)
-      : s.openMl > 0 ? `${s.full} + ${s.openMl}ml` : num(s.full)
+      ? `${num(r.closing_raw)} btl`
+      : s.openMl > 0 ? `${s.full} btl + ${s.openMl}ml` : `${num(s.full)} btl`
     return (
       <td className="text-right font-mono text-[12px] py-2 tabular-nums"
         title={`Expected closing = ${math} (counter + godown)`}>

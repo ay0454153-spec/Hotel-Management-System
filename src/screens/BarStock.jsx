@@ -48,6 +48,16 @@ function healthText(item) {
   return 'In Stock'
 }
 
+// Per-area rate tiers — every floor mapped in settings.area_price_map gets a
+// column on the sell-as ladder; blank keeps the row's base price for that area.
+// Order mirrors the client's rate sheet (menu1.csv).
+const AREA_TIERS = [['ac', 'AC'], ['restaurant', 'Res'], ['lobby', 'Lby'], ['counter', 'Ctr'], ['hut', 'Hut'], ['parcel', 'Pcl']]
+const AREA_TIER_KEYS = AREA_TIERS.map(([t]) => t)
+const AREA_TIER_FORM_FIELDS = [['ac', 'ac_price'], ['restaurant', 'restaurant_price'], ['lobby', 'lobby_price'], ['counter', 'counter_price'], ['hut', 'hut_price'], ['parcel', 'parcel_price']]
+// 6 area-rate columns instead of 3 — grid template shared by header, ladder
+// rows and the sealed-bottle row so all columns stay aligned.
+const LADDER_GRID = 'grid-cols-[26px_48px_56px_1fr_80px_52px_52px_52px_52px_52px_52px]'
+
 // Compact relative time for the Updated indicator — calmer than a ticking clock.
 function relTime(ts, now) {
   const s = Math.max(0, Math.floor((now - ts) / 1000))
@@ -144,8 +154,11 @@ export function BarStock() {
   // Peg sizes each bottle pours (reverse of menu_items.inventory_item_id).
   const [pours, setPours] = useState({})
   const [menuRows, setMenuRows] = useState([])
+  // {menu_item_id: {tier: price}} — loaded with menu rows; feeds the ladder's
+  // 6 per-area rate inputs so edits prefill (and blank = clear that tier).
+  const tierMapRef = useRef({})
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', stock_full: '', stock_open_ml: '', notes: '', supplier: '', invoice: '', reason: '', pool: 'tp', tp_no: '' })
-  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', case_size: '', purchase_unit: '', conversion_qty: '', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', sale_price: '', mrp: '', ac_price: '', hut_price: '', parcel_price: '', counter_par: '', counter_auto: false, store_par: '', preferred_supplier_id: '', stock_pool: 'tp', pegs: {}, pegCustom: '', bottle_on: true, bottle_was_on: true, is_parent_brand: false, parent_item_id: '', pour_priority: '', sub_rows: [], opening_tp_no: '', menu_name: '' }
+  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', case_size: '', purchase_unit: '', conversion_qty: '', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', sale_price: '', mrp: '', ac_price: '', restaurant_price: '', lobby_price: '', counter_price: '', hut_price: '', parcel_price: '', counter_par: '', counter_auto: false, store_par: '', preferred_supplier_id: '', stock_pool: 'tp', pegs: {}, pegCustom: '', bottle_on: true, bottle_was_on: true, is_parent_brand: false, parent_item_id: '', pour_priority: '', sub_rows: [], opening_tp_no: '', menu_name: '' }
   const [form, setForm] = useState(emptyForm)
   // 'counter' = morning pull list / 'godown' = purchase list — shared modal.
   const [pullMode, setPullMode] = useState(null)
@@ -204,11 +217,12 @@ export function BarStock() {
     if (showSpinner) setLoading(true)
 
     try {
-      const [inv, counter, poolList, menuRows, cats, sup, poolDef] = await Promise.all([
+      const [inv, counter, poolList, menuRows, tierMap, cats, sup, poolDef] = await Promise.all([
         window.api.inventory.getAll('liquor'),
         window.api.inventory.getCounterStatus(),
         window.api.inventory.getStockPools ? window.api.inventory.getStockPools() : Promise.resolve([]),
         light ? Promise.resolve(null) : (window.api.menu?.getItems ? window.api.menu.getItems() : Promise.resolve([])),
+        light ? Promise.resolve(null) : (window.api.menu?.getAllTiers ? window.api.menu.getAllTiers() : Promise.resolve({})),
         barCatsRef.current ? Promise.resolve(null) : window.api.menu.getCategories().catch(() => []),
         window.api.purchases.getSuppliers().catch(() => []),
         window.api.settings?.get ? window.api.settings.get('pool_default_priority').catch(() => null) : Promise.resolve(null),
@@ -244,6 +258,7 @@ export function BarStock() {
         setPours(pourMap)
       }
       setMenuRows(Array.isArray(menuRows) ? menuRows : [])
+      if (tierMap && typeof tierMap === 'object') tierMapRef.current = tierMap
       setLastUpdated(Date.now())
     } finally {
       if (showSpinner) setLoading(false)
@@ -391,15 +406,18 @@ export function BarStock() {
     menuRows.forEach(m => {
       if (m.inventory_item_id === ownerId && m.peg_size_ml) {
         const wasOn = m.is_available !== 0
+        const t = tierMapRef.current?.[m.id] || {}
         pegs[Number(m.peg_size_ml)] = { on: wasOn, price: String(m.price ?? ''), dirty: true, id: m.id, wasOn, wasPrice: m.price }
+        // Prefill all 6 area rates — blank input = clear that tier on save.
+        for (const tk of AREA_TIER_KEYS) pegs[Number(m.peg_size_ml)][tk] = t[tk] != null ? String(t[tk]) : ''
       }
     })
     return pegs
   }
 
   // One sell-as ladder row — shared by the pours and bottle-serve groups.
-  // Last 3 columns hold per-area rates (AC/Hut/Parcel tiers); blank keeps the
-  // base price everywhere. Counter/Lobby/Restaurant already charge base.
+  // Last 6 columns hold per-area rates (AC/Res/Lby/Ctr/Hut/Pcl tiers); a
+  // blank cell charges the row's base price in that area.
   const ladderRow = (ml) => {
     const e = (form.pegs || {})[ml]
     const on = !!e && e.on !== false
@@ -407,7 +425,7 @@ export function BarStock() {
     const btl = ml > 180
     const setPeg = (patch) => setForm(f => ({ ...f, pegs: { ...(f.pegs || {}), [ml]: { ...(f.pegs?.[ml] || {}), on: true, ...patch } } }))
     return (
-      <div key={ml} className={`grid grid-cols-[26px_48px_56px_1fr_80px_52px_52px_52px] items-center gap-1.5 px-3 py-1.5 border-b border-gray-100 ${on ? 'bg-white' : 'bg-gray-50/50'}`}>
+      <div key={ml} className={`grid ${LADDER_GRID} items-center gap-1.5 px-3 py-1.5 border-b border-gray-100 ${on ? 'bg-white' : 'bg-gray-50/50'}`}>
         <input type="checkbox" checked={on} onChange={() => togglePeg(ml)} className={`w-4 h-4 ${btl ? 'accent-amber-500' : 'accent-violet-600'}`} />
         <span className={`text-xs font-bold ${on ? (btl ? 'text-amber-700' : 'text-violet-700') : 'text-gray-400'}`}>{ml}ml</span>
         <span className="text-xs text-gray-400 tabular-nums">{sugg || '—'}</span>
@@ -416,7 +434,7 @@ export function BarStock() {
           value={e?.price ?? ''}
           onChange={ev => setPeg({ price: ev.target.value, dirty: true })}
           className={`w-full px-1.5 py-1 text-xs border rounded-md outline-none disabled:bg-gray-100 disabled:text-gray-300 ${btl ? 'border-amber-200 focus:border-amber-400' : 'border-gray-200 focus:border-violet-400'}`} />
-        {['ac', 'hut', 'parcel'].map(t => (
+        {AREA_TIER_KEYS.map(t => (
           <input key={t} type="number" min="0" step="0.01" placeholder="—" disabled={!on}
             value={e?.[t] ?? ''}
             onChange={ev => setPeg({ [t]: ev.target.value })}
@@ -607,8 +625,8 @@ export function BarStock() {
             const tr = await window.api.menu.setTier(sealedId, 'mrp', form.mrp === '' ? null : parseFloat(form.mrp))
             if (!tr?.success) menuFail++
           }
-          // Area rates — AC/Hut/Parcel tiers on the sealed row; blank clears.
-          for (const [t, k] of [['ac', 'ac_price'], ['hut', 'hut_price'], ['parcel', 'parcel_price']]) {
+          // Area rates — all 6 floor tiers on the sealed row; blank clears.
+          for (const [t, k] of AREA_TIER_FORM_FIELDS) {
             const tr = await window.api.menu.setTier(sealedId, t, form[k] === '' ? null : parseFloat(form[k]))
             if (!tr?.success) menuFail++
           }
@@ -647,7 +665,7 @@ export function BarStock() {
             is_available: true, inventory_item_id: editItem.id, peg_size_ml: parseInt(ml),
           })
           if (pr?.success) {
-            for (const t of ['ac', 'hut', 'parcel']) {
+            for (const t of AREA_TIER_KEYS) {
               if (e[t] !== undefined && e[t] !== '' && Number(e[t]) > 0) {
                 await window.api.menu.setTier(pr.id, t, parseFloat(e[t]))
               }
@@ -666,7 +684,7 @@ export function BarStock() {
         // Area tiers — only touch rows the form knows about (existing rows
         // were loaded with their tiers; blank clears a stale override).
         if (e.id) {
-          for (const t of ['ac', 'hut', 'parcel']) {
+          for (const t of AREA_TIER_KEYS) {
             if (e[t] === undefined) continue
             const tr = await window.api.menu.setTier(exId, t, e[t] === '' ? null : parseFloat(e[t]))
             if (!tr?.success) menuFail++
@@ -754,7 +772,7 @@ export function BarStock() {
               const tr = await window.api.menu.setTier(mr.id, 'mrp', parseFloat(form.mrp))
               if (tr?.success === false) toast.warning(`MRP tier not saved: ${tr.error || 'failed'}`)
             }
-            for (const [t, k] of [['ac', 'ac_price'], ['hut', 'hut_price'], ['parcel', 'parcel_price']]) {
+            for (const [t, k] of AREA_TIER_FORM_FIELDS) {
               if (form[k] !== '' && Number(form[k]) > 0) {
                 await window.api.menu.setTier(mr.id, t, parseFloat(form[k]))
               }
@@ -770,7 +788,7 @@ export function BarStock() {
             is_available: true, inventory_item_id: r.id, peg_size_ml: parseInt(ml),
           })
           if (pr?.success) {
-            for (const t of ['ac', 'hut', 'parcel']) {
+            for (const t of AREA_TIER_KEYS) {
               if (e?.[t] !== undefined && e[t] !== '' && Number(e[t]) > 0) {
                 await window.api.menu.setTier(pr.id, t, parseFloat(e[t]))
               }
@@ -1024,6 +1042,11 @@ export function BarStock() {
       parent_item_id: item.parent_item_id || '',
       pour_priority: item.pour_priority ?? '',
       menu_name: sealedRowOf(item)?.name || '',
+      // Prefill the sealed row's 6 area rates — blank clears that tier.
+      ...Object.fromEntries(AREA_TIER_FORM_FIELDS.map(([t, k]) => {
+        const v = tierMapRef.current?.[sealedRowOf(item)?.id]?.[t]
+        return [k, v != null ? String(v) : '']
+      })),
     });
     setShowAdd(true)
   }
@@ -1400,8 +1423,9 @@ export function BarStock() {
     groupByKey.get(k).items.push(it)
   }
   for (const g of groupByKey.values()) {
+    const rowSort = (i) => (Number(i.store_sort) > 0 ? Number(i.store_sort) : (Number(i.counter_sort) > 0 ? 100000 + Number(i.counter_sort) : 200000))
     g.items.sort((a, b) => (Number(!!b.is_parent_brand) - Number(!!a.is_parent_brand))
-      || ((a.bottle_size_ml || 0) - (b.bottle_size_ml || 0)) || a.name.localeCompare(b.name))
+      || (rowSort(a) - rowSort(b)) || ((a.bottle_size_ml || 0) - (b.bottle_size_ml || 0)) || a.name.localeCompare(b.name))
     const head = g.items[0]
     g.label = baseNameOf(head.name) || dn(head)
     // Shells already render their children's combined stock — summing them
@@ -1414,12 +1438,14 @@ export function BarStock() {
     }), { store: 0, counter: 0, total: 0 })
     g.noScm = g.items.filter(i => !i.is_parent_brand && !(i.scm_item_code || '').trim()).length
   }
-  // Groups render in counter order — the client's brand sequence lives on
-  // each item's counter_sort; a group takes its earliest member's slot and
-  // unordered groups keep label order at the end.
+  // Groups render in godown register order — the client's sheet sequence
+  // lives on each item's store_sort; a group takes its earliest member's
+  // slot, counter_sort is the legacy fallback, unordered groups tail off.
   const groupSort = (g) => {
-    const vals = g.items.map((i) => i.counter_sort).filter((v) => v != null && v !== 0)
-    return vals.length ? Math.min(...vals) : null
+    const sv = g.items.map((i) => i.store_sort).filter((v) => v != null && v !== 0)
+    if (sv.length) return Math.min(...sv)
+    const cv = g.items.map((i) => i.counter_sort).filter((v) => v != null && v !== 0)
+    return cv.length ? Math.min(...cv) : null
   }
   const orderedItems = [...groupByKey.values()]
     .sort((a, b) => {
@@ -2440,8 +2466,8 @@ export function BarStock() {
               )}
             </div>
             <div className="rounded-xl border border-gray-200 overflow-hidden">
-              <div className="grid grid-cols-[26px_48px_56px_1fr_80px_52px_52px_52px] items-center gap-1.5 px-3 py-1.5 bg-gray-50 border-b border-gray-200 text-[10px] font-black uppercase tracking-wider text-gray-400">
-                <span>Sell</span><span>Size</span><span>Sugg ₹</span><span>Menu row</span><span>Price ₹</span><span className="text-sky-500">AC</span><span className="text-sky-500">Hut</span><span className="text-sky-500">Pcl</span>
+              <div className={`grid ${LADDER_GRID} items-center gap-1.5 px-3 py-1.5 bg-gray-50 border-b border-gray-200 text-[10px] font-black uppercase tracking-wider text-gray-400`}>
+                <span>Sell</span><span>Size</span><span>Sugg ₹</span><span>Menu row</span><span>Price ₹</span>{AREA_TIERS.map(([tk, lb]) => <span key={tk} className="text-sky-500">{lb}</span>)}
               </div>
               {/* Same split the POS board uses: ≤180 = pour column, >180 = bottle column.
                   Sub-brands keep only the sealed row — their pours live on the
@@ -2468,7 +2494,7 @@ export function BarStock() {
                       truth, no second price box. Shells never get this row
                       (sealed stays 1:1 on a sub-brand SKU). */}
                   {!form.is_parent_brand ? (
-                  <div className={`grid grid-cols-[26px_48px_56px_1fr_80px_52px_52px_52px] items-center gap-1.5 px-3 py-1.5 ${form.bottle_on ? 'bg-white' : 'bg-gray-50/50'}`}>
+                  <div className={`grid ${LADDER_GRID} items-center gap-1.5 px-3 py-1.5 ${form.bottle_on ? 'bg-white' : 'bg-gray-50/50'}`}>
                     <input type="checkbox" checked={form.bottle_on !== false} onChange={e => setForm(f => ({ ...f, bottle_on: e.target.checked }))}
                       className="w-4 h-4 accent-amber-500" title={editItem ? 'Untick = hide bottle from menu' : 'Untick = stock only, no bottle on menu'} />
                     <span className={`text-xs font-bold ${form.bottle_on ? 'text-amber-700' : 'text-gray-400'}`}>{parseInt(form.bottle_size_ml) || '—'}ml</span>
@@ -2477,7 +2503,7 @@ export function BarStock() {
                     <span className="text-xs font-bold text-amber-700 text-right">
                       {parseFloat(form.sale_price) > 0 ? `₹${Number(form.sale_price).toLocaleString('en-IN')}` : <span className="text-gray-400 font-semibold">set above</span>}
                     </span>
-                    {[['ac_price', 'AC rate'], ['hut_price', 'Hut rate'], ['parcel_price', 'Parcel rate']].map(([k, tt]) => (
+                    {[['ac_price', 'AC rate'], ['restaurant_price', 'Restaurant rate'], ['lobby_price', 'Lobby rate'], ['counter_price', 'Counter rate'], ['hut_price', 'Hut rate'], ['parcel_price', 'Parcel rate']].map(([k, tt]) => (
                       <input key={k} type="number" min="0" step="0.01" placeholder="—" title={tt} disabled={form.bottle_on === false}
                         value={form[k] ?? ''}
                         onChange={ev => setForm(f => ({ ...f, [k]: ev.target.value }))}

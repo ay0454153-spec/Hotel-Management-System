@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Plus, Pencil, Check, EyeOff } from 'lucide-react'
 import { Modal } from '../Modal'
 import { useToast } from '../Toast'
@@ -26,11 +26,19 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
   const [hiddenIds, setHiddenIds] = useState(new Set())
   const [brandInv, setBrandInv] = useState([])   // liquor SKUs — edit mode only
   const [justAdded, setJustAdded] = useState(null) // row pulse on add
+  const [navIdx, setNavIdx] = useState(0)        // arrow-key highlighted row
+  const navRowsRef = useRef([])                  // render-order rows for nav
+
+  // Opened by a barcode scan → direct pick: no qty boxes, one click/
+  // Enter adds and the popup closes. Tile opens keep the pour workflow.
+  const scanMode = !!variationModal?.scan
 
   // Add to cart + flash the row — the pulse is the cashier's confirmation
-  // that the pour landed (modal stays open for repeat pours).
+  // that the pour landed (modal stays open for repeat pours; scan mode
+  // closes right away — one scan, one pick, done).
   const addRow = (item, q = 1) => {
     onAddToCart(item, q)
+    if (scanMode) { onClose(); return }
     setJustAdded(item.id)
     setTimeout(() => setJustAdded(v => (v === item.id ? null : v)), 300)
   }
@@ -44,6 +52,7 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
     setHiddenIds(new Set())
     setBrandInv([])
     setJustAdded(null)
+    setNavIdx(0)
   }, [variationModal]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load the liquor SKU catalog when edit mode opens — needed for the
@@ -55,24 +64,39 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
       .catch(() => {})
   }, [editMode])
 
-  // Number-key shortcuts — 1..9 add the nth row (view mode only).
+  // Row keys — 1..9 add the nth row directly, ↑↓/←→ move the highlight,
+  // Enter adds the highlighted row (view mode only, ignored inside inputs).
   useEffect(() => {
     if (!variationModal || editMode) return
-    const flat = (variationModal.bottles?.length
-      ? variationModal.bottles.flatMap(b => b.items)
-      : variationModal.items) || []
     const onKey = (e) => {
       const tag = (e.target?.tagName || '').toLowerCase()
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return
+      const flat = navRowsRef.current
+      if (!flat.length) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+        e.preventDefault()
+        setNavIdx(i => Math.min(i + 1, flat.length - 1))
+        return
+      }
+      if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+        e.preventDefault()
+        setNavIdx(i => Math.max(i - 1, 0))
+        return
+      }
+      if (e.key === 'Enter') {
+        const item = flat[navIdx]
+        if (item && item.price > 0) { e.preventDefault(); addRow(item, 1) }
+        return
+      }
       const n = parseInt(e.key, 10)
       if (n >= 1 && n <= Math.min(9, flat.length)) {
         const item = flat[n - 1]
-        if (item && item.price > 0) { e.preventDefault(); onAddToCart(item) }
+        if (item && item.price > 0) { e.preventDefault(); addRow(item, 1) }
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [variationModal, onAddToCart, editMode])
+  }, [variationModal, onAddToCart, editMode, navIdx]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Brand-matched bottles from the catalog — same name cleaning as the
   // composer so "Royal Stag" finds "ROYAL STAG 180ML" / "750ML".
@@ -218,6 +242,19 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
   })
   const dupMl = new Set(Object.keys(mlSeen).filter(k => mlSeen[k] > 1).map(Number))
 
+  // Arrow-nav order = render order: sections × rows, hidden filtered.
+  const navRows = editMode
+    ? []
+    : sections.flatMap(b => [...b.items, ...extraItems.filter(e => e.inventory_item_id === b.id)]
+        .filter(i => !hiddenIds.has(i.id)))
+  navRowsRef.current = navRows
+
+  // Keep the highlighted row visible in the scroll area
+  useEffect(() => {
+    if (!variationModal) return
+    document.querySelector(`[data-var-row="${navIdx}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [navIdx, variationModal])
+
   let rowIdx = 0
   return (
     <Modal
@@ -342,19 +379,22 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                   )
                 }
 
+                const navPos = rowIdx - 1 // rowIdx already incremented above
                 return (
                   <div
                     key={item.id}
+                    data-var-row={navPos}
                     onClick={() => { if (!disabled) addRow(item, 1) }}
+                    onMouseEnter={() => { if (navPos !== navIdx) setNavIdx(navPos) }} // ring follows the mouse — never two "selected" rows
                     onContextMenu={(e) => { e.preventDefault(); onItemRightClick?.(item, e.clientX, e.clientY) }}
-                    title={disabled ? 'No price set' : 'Click: add 1 · right-click: options · qty box: Enter adds N'}
+                    title={disabled ? 'No price set' : scanMode ? 'Click or Enter: add' : 'Click: add 1 · right-click: options · qty box: Enter adds N'}
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg border transition-all select-none ${
                       disabled
                         ? 'bg-gray-50 border-gray-200 opacity-60 cursor-not-allowed'
                         : inOrder
                           ? 'bg-emerald-50 border-emerald-400 hover:bg-emerald-100 cursor-pointer'
                           : `bg-white border-gray-200 hover:border-amber-300 hover:bg-amber-50 cursor-pointer`
-                    } ${outOfStock && !disabled ? 'border-l-4 border-l-red-400' : ''} ${justAdded === item.id ? 'btn-pulse-active' : ''}`}
+                    } ${outOfStock && !disabled ? 'border-l-4 border-l-red-400' : ''} ${justAdded === item.id ? 'btn-pulse-active' : ''} ${navPos === navIdx ? 'ring-2 ring-amber-400 border-amber-400' : ''}`}
                   >
                       <div className="flex items-center gap-2 text-left">
                         {shortcut && (
@@ -385,7 +425,7 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                             {inOrder.quantity}
                           </span>
                         )}
-                        {!noPrice && (
+                        {!noPrice && !scanMode && (
                           <input
                             type="text"
                             inputMode="numeric"

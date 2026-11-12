@@ -2099,6 +2099,19 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         }
       }
     },
+    {
+      // GODOWN order — the store-side brand sequence (from the client's
+      // godown register). Separate from counter_sort: same column, different
+      // order. Consumed by StockPullModal godown lists; NULL/0 falls to name.
+      version: 102,
+      description: 'inventory_items.store_sort - godown/store display order for stock lists',
+      up: (db) => {
+        if (!hasColumn(db, 'inventory_items', 'store_sort')) {
+          db.run('ALTER TABLE inventory_items ADD COLUMN store_sort INTEGER DEFAULT NULL')
+        }
+        db.run('CREATE INDEX IF NOT EXISTS idx_inventory_store_sort ON inventory_items(store_sort)')
+      }
+    },
   ]
 
   const currentVersion = getSchemaVersion(db)

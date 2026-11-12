@@ -36,6 +36,14 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
     const list = godown
       ? items.filter(i => !i.is_parent_brand)
       : items.filter(i => !i.is_parent_brand && (Number(i.counter_par) || 0) > 0 && Number(i.counter_stock) < Number(i.counter_par))
+    if (godown) {
+      // Godown order = store_sort (imported from the client's godown
+      // register). Unsorted rows (NULL/0) tail off by name.
+      return list.slice().sort((a, b) =>
+        (Number(a.store_sort) > 0 ? 0 : 1) - (Number(b.store_sort) > 0 ? 0 : 1)
+        || (Number(a.store_sort) || 0) - (Number(b.store_sort) || 0)
+        || String(dn(a)).localeCompare(String(dn(b))))
+    }
     return list.slice().sort((a, b) => (a.category || '').localeCompare(b.category || '') || String(dn(a)).localeCompare(String(dn(b))))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, godown, isOpen])

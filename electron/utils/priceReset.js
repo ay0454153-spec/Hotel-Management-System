@@ -9,7 +9,7 @@
 //   - new price = ii.mrp + ADD (₹10)
 // Never: creates missing tier rows, writes arbitrary tier names, touches
 // menu_items.price (base), or modifies inventory_items.mrp.
-const CANONICAL_TIERS = ['ac', 'counter', 'hut', 'parcel', 'restaurant'];
+const CANONICAL_TIERS = ['ac', 'counter', 'hut', 'lobby', 'parcel', 'restaurant'];
 const DEFAULT_ADD = 10;
 
 function hasTable(db, t) {

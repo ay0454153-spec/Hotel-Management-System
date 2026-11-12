@@ -996,7 +996,9 @@ function priceFor(item, tableId) {
     if (mrp > 0) return mrp;
   }
   const tbl = (state.tables || []).find(x => x.id === tableId);
-  const tier = tierForFloor(tbl && tbl.floor_name);
+  // Table-less quick orders (takeaway/delivery, tableId 0) bill the parcel
+  // tier — same rule as desktop tierForContext.
+  const tier = tbl ? tierForFloor(tbl.floor_name) : 'parcel';
   if (tier) {
     const p = Number(t[tier]);
     if (p > 0) return p;

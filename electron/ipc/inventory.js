@@ -110,9 +110,9 @@ function registerInventoryHandlers() {
       query += ' WHERE ii.category=?';
       params.push(filter);
     }
-    // Counter order first — the client's brand sequence; unordered
-    // (NULL/0) items fall through to name order at the end.
-    query += ' ORDER BY (ii.counter_sort IS NULL OR ii.counter_sort = 0), ii.counter_sort, ii.name';
+    // Godown register order first (store_sort — the client's sheet
+    // sequence); items without it fall back to counter_sort, then name.
+    query += ' ORDER BY (ii.store_sort IS NULL OR ii.store_sort = 0), ii.store_sort, (ii.counter_sort IS NULL OR ii.counter_sort = 0), ii.counter_sort, ii.name';
     const stmt = db.prepare(query);
     stmt.bind(params);
     const items = [];
