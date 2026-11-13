@@ -82,25 +82,6 @@ function runCycleReset(db) {
   const cfg = readConfig(db);
   if (cfg.scopes.length === 0) throw new Error('No reset scopes configured');
 
-  // ── Reconciliation interlock (Phase 4) ──
-  // The 15-day reconciliation is a NON-destructive period model. If it is
-  // enabled, the destructive scopes that would erase the very history it
-  // reports on must not run — and bill numbering must never restart. The
-  // only escape is an explicit archive-gated override set by an operator
-  // after a VERIFIED cloud archive exists ('cycle_allow_destructive').
-  const reconOn = getSetting(db, 'recon_enabled') === 'true';
-  if (reconOn) {
-    const destructive = cfg.scopes.filter(s => ['bills', 'orders', 'customers', 'shifts'].includes(s));
-    const override = getSetting(db, 'cycle_allow_destructive') === 'true';
-    if (!override && (destructive.length > 0 || cfg.restartNumbering)) {
-      throw new Error(
-        'Data Cycle blocked: reconciliation is enabled. Destructive scopes ' +
-        `(${destructive.join(', ') || 'none'}) and bill-number resets cannot run ` +
-        'while the non-destructive period model is active.'
-      );
-    }
-  }
-
   flushDbNow();
   const dbPath = getDbFilePath();
   const backupDir = path.join(path.dirname(dbPath), 'backups');

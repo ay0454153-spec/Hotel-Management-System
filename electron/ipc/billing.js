@@ -6,6 +6,7 @@ const { isVirtualPrinter, resolvePrintTarget } = require('../utils/silentPrint')
 const { visClause, hasColumn } = require('../utils/ledger');
 const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, requireOwnerPin } = require('../utils/pinGuard');
 const { writeAudit } = require('../utils/audit');
+const { getActor } = require('../utils/session');
 const { emitChanged } = require('../utils/events');
 const { getSaleLinePools } = require('../../services/excise/ExciseReportService');
 
@@ -1578,10 +1579,78 @@ function registerBillingHandlers() {
     }
   });
 
+  // Pay-time discount — fixed ₹ only, cashier-level (no PIN). Mutates the
+  // persisted bill BEFORE full settlement: discount_amount += X,
+  // grand_total -= X. Cap is `remaining` so partially paid bills still work;
+  // a discount may never zero the bill (use void for that).
+  ipcMain.handle('billing:applyBillDiscount', (_, billId, amount, reason = null) => {
+    const db = getDb();
+    try {
+      const amt = Number(amount);
+      if (!Number.isFinite(amt) || amt <= 0) return { success: false, error: 'Enter a valid discount amount' };
+      const voidCol = hasColumn(db, 'bills', 'is_voided') ? ', is_voided' : '';
+      const bStmt = db.prepare(`SELECT id, bill_number, grand_total, discount_amount${voidCol} FROM bills WHERE id = ?`);
+      bStmt.bind([billId]);
+      const bill = bStmt.step() ? bStmt.getAsObject() : null;
+      bStmt.free();
+      if (!bill) return { success: false, error: 'Bill not found' };
+      if (Number(bill.is_voided)) return { success: false, error: 'Bill is voided' };
+      // Net collected = completed − refunded (refund rows ride the void and
+      // the sales-return path) — same ledger maths getBill exposes.
+      const pStmt = db.prepare(
+        "SELECT COALESCE(SUM(CASE WHEN status = 'completed' THEN amount WHEN status = 'refunded' THEN -amount ELSE 0 END),0) AS s FROM payments WHERE bill_id = ?"
+      );
+      pStmt.bind([billId]);
+      const paid = Math.max(0, pStmt.step() ? Number(pStmt.getAsObject().s || 0) : 0);
+      pStmt.free();
+      // Sales returns reduce what the customer owes — cap against the
+      // effective total, matching getBill's authoritative remaining.
+      // pre-v103 schemas lack sales_returns → 0.
+      let returned = 0;
+      try {
+        const rStmt = db.prepare('SELECT COALESCE(SUM(grand_total),0) AS s FROM sales_returns WHERE bill_id = ?');
+        rStmt.bind([billId]);
+        returned = rStmt.step() ? Number(rStmt.getAsObject().s || 0) : 0;
+        rStmt.free();
+      } catch (_) { /* no sales_returns table */ }
+      const effectiveTotal = Math.max(0, Number(bill.grand_total) - returned);
+      if (paid >= effectiveTotal - 0.001) return { success: false, error: 'Bill already settled' };
+      const remaining = effectiveTotal - paid;
+      if (amt >= remaining) return { success: false, error: 'Discount must be less than the remaining balance' };
+
+      const newDiscount = Number(bill.discount_amount || 0) + amt;
+      const newTotal = Number(bill.grand_total) - amt;
+      db.run('BEGIN TRANSACTION');
+      try {
+        // discount_value mirrors the cumulative ₹ discount (this channel is
+        // fixed-amount only) so views reading discount_value stay consistent.
+        const u = db.prepare("UPDATE bills SET discount_type = 'fixed', discount_value = ?, discount_amount = ?, grand_total = ? WHERE id = ?");
+        u.run([newDiscount, newDiscount, newTotal, billId]);
+        u.free();
+        const actor = getActor();
+        writeAudit(db, {
+          actorId: actor?.id ?? null, actorName: actor?.name ?? null,
+          action: 'bill_discount', entityType: 'bill', entityId: billId,
+          entityLabel: bill.bill_number || `#${billId}`,
+          detail: reason ? String(reason).slice(0, 200) : 'pay-time fixed discount', amount: amt,
+        });
+        db.run('COMMIT');
+      } catch (txErr) { try { db.run('ROLLBACK'); } catch (_) {} throw txErr; }
+      flushDbNow();
+      emitChanged('service-changed', { scope: 'bills' });
+      return { success: true, grand_total: newTotal, discount_amount: newDiscount, remaining: remaining - amt };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // Regenerate-bill is a PosScreen cashier flow (ConfirmDialog, no PIN):
+  // opts.regenerate skips the owner-PIN gate and force-voids so bills with
+  // recorded payments refund them inside the same tx. Plain voids still PIN.
   ipcMain.handle('billing:cancelBill', (_, billId, opts = {}) => {
     const db = getDb();
     try {
-      const gate = requireOwnerPin(db, opts.pin, 'bill_void');
+      const gate = opts.regenerate === true
+        ? { ok: true, owner: getActor() || { id: null, name: null } }
+        : requireOwnerPin(db, opts.pin, 'bill_void');
       if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
       // Phase 7: atomic cancellation — reverses every bill OUT movement
       // (restoring counter stock), cancels the order, and releases the table.
@@ -1596,6 +1665,7 @@ function registerBillingHandlers() {
       const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
       const billingTx = new BillingTransactionService(db);
       const result = billingTx.cancelBill(billId, {
+        forceVoid: opts.regenerate === true,
         voidedBy: gate.owner.id,
         voidReason: opts.reason ? String(opts.reason).slice(0, 200) : 'regenerate bill'
       });

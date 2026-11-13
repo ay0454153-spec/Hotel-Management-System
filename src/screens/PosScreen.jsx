@@ -269,6 +269,10 @@ export function PosScreen() {
   const [splitKhataMode, setSplitKhataMode] = useState(false)
   const [processingSplits, setProcessingSplits] = useState(false)
   const [payModalMode, setPayModalMode] = useState('single') // 'single' | 'split'
+  // Pay-time discount — fixed ₹ off the persisted bill (no PIN). Input only;
+  // applied via billing:applyBillDiscount, then remaining re-derives.
+  const [payDiscount, setPayDiscount] = useState('')
+  const [payDiscountBusy, setPayDiscountBusy] = useState(false)
   const [eBillId, setEBillId] = useState(null) // bill id for the read-only eBill preview
   // Multi-order picker — when a table has >1 active order/bill the cashier
   // must explicitly choose one (or '+ New Order').
@@ -2212,6 +2216,7 @@ export function PosScreen() {
       const b = await window.api.billing.getBill(billId)
       if (b?.id) {
         setBillPayments({
+          grand_total: Number(b.grand_total ?? 0),
           paid_amount: Number(b.paid_amount || 0),
           remaining: Number(b.remaining ?? b.grand_total ?? 0),
           payments: b.payments || [],
@@ -2408,6 +2413,7 @@ export function PosScreen() {
     setSplits([])
     setSplitKhataMode(false)
     setPayModalMode('single')
+    setPayDiscount('')
     setKhataCustomerName('')
     setKhataCustomerId(null)
     setKhataCustResults([])
@@ -2479,6 +2485,7 @@ export function PosScreen() {
     setSplits([{ method: m, amount: amt }])
     setPayModalMode(mode === 'split' ? 'split' : 'single')
     setSplitKhataMode(false)
+    setPayDiscount('')
     setShowPayModal(true)
   }
   // Split mode is only reachable from the partial box's "Split across
@@ -2602,12 +2609,30 @@ export function PosScreen() {
     } catch (e) { toast.error(e.message) }
   }
 
+  // Pay-time discount — fixed ₹ only, no PIN. Applies to the persisted bill
+  // (incl. partially paid); the server caps it below the remaining balance,
+  // then the modal's Bill Total/remaining re-derive from the lowered total.
+  const handleApplyPayDiscount = async () => {
+    if (!generatedBillId || payDiscountBusy) return
+    const amt = Number(payDiscount)
+    if (!Number.isFinite(amt) || amt <= 0) { toast.error('Enter a valid discount amount'); return }
+    setPayDiscountBusy(true)
+    try {
+      const res = await window.api.billing.applyBillDiscount(generatedBillId, amt)
+      if (!res?.success) { toast.error(res?.error || 'Discount failed'); return }
+      setPayDiscount('')
+      await refreshBillPayments(generatedBillId)
+      toast.success(`Discount ${fmtPrice(amt, currency)} applied — new total ${fmtPrice(res.grand_total, currency)}`)
+    } catch (e) { toast.error(e.message) }
+    finally { setPayDiscountBusy(false) }
+  }
+
   const handleRegenerateBill = async (pin) => {
     if (!generatedBillId) return
     setRegenBusy(true)
     let cancelRes
     try {
-      cancelRes = await window.api.billing.cancelBill(generatedBillId, { pin, reason: 'regenerate bill' })
+      cancelRes = await window.api.billing.cancelBill(generatedBillId, { pin, regenerate: true, reason: 'regenerate bill' })
     } catch (e) {
       cancelRes = { success: false, error: 'Void failed: ' + (e?.message || e) }
     }
@@ -3144,7 +3169,7 @@ export function PosScreen() {
           <div className="bg-gray-50 rounded-xl p-3.5 text-sm space-y-1.5">
             <div className="flex justify-between">
               <span className="text-gray-500">Bill Total</span>
-              <span className="font-bold text-gray-900">{fmtPrice(grandTotal, currency)}</span>
+              <span className="font-bold text-gray-900">{fmtPrice(billPayments?.grand_total ?? grandTotal, currency)}</span>
             </div>
             {billPayments && billPayments.paid_amount > 0 && (
               <div className="flex justify-between">
@@ -3159,6 +3184,30 @@ export function PosScreen() {
               </span>
             </div>
           </div>
+
+          {/* Pay-time discount — fixed ₹ off the bill total, no PIN. Applies
+              to the persisted bill (partially paid OK); remaining re-derives
+              from the lowered grand_total. */}
+          {generatedBillId && (billPayments ? billPayments.remaining : grandTotal) > 0.001 && (
+            <div className="mt-3 flex items-center gap-2">
+              <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider shrink-0">Discount ₹</span>
+              <input
+                type="number" min="0" step="0.01"
+                value={payDiscount}
+                onChange={e => setPayDiscount(e.target.value)}
+                placeholder="0.00"
+                className="flex-1 min-w-0 px-2.5 py-1.5 text-sm font-bold text-gray-900 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 text-right"
+              />
+              <button
+                type="button"
+                disabled={payDiscountBusy || !(Number(payDiscount) > 0)}
+                onClick={handleApplyPayDiscount}
+                className="px-3 py-1.5 rounded-lg text-[11px] font-extrabold uppercase bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40"
+              >
+                {payDiscountBusy ? 'Applying…' : 'Apply'}
+              </button>
+            </div>
+          )}
 
           {/* Single mode — one method + one amount. Typing less than the
               remaining records a partial; khata is a whole-bill method chip. */}
@@ -3232,6 +3281,20 @@ export function PosScreen() {
                   <div className="text-[12px] font-bold text-amber-800">Khata — whole remaining on credit</div>
                   <div className="text-xl font-extrabold text-gray-900 mt-0.5">{fmtPrice(billPayments ? billPayments.remaining : grandTotal, currency)}</div>
                 </div>
+              )}
+              {paymentMethod !== 'khata' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const rem = billPayments ? billPayments.remaining : grandTotal
+                    const amt = Number(payAmount) > 0 ? String(payAmount) : String(Number(rem.toFixed(2)))
+                    setSplits([{ method: ['cash', 'upi', 'card'].includes(paymentMethod) ? paymentMethod : 'cash', amount: amt }])
+                    setPayModalMode('split')
+                  }}
+                  className="mt-2 text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 underline underline-offset-2"
+                >
+                  Split across methods →
+                </button>
               )}
             </div>
           ) : !splitKhataMode ? (

@@ -468,8 +468,17 @@ class BillingTransactionService extends BaseService {
   // releases the table — all inside one transaction. Any failure rolls back.
   cancelBill(billId, opts = {}) {
     return this._inTransaction(() => {
-      const bill = this._one('SELECT id, order_id FROM bills WHERE id = ?', [billId]);
+      const bill = this._one(
+        `SELECT id, order_id${this._hasColumn('bills', 'is_voided') ? ', is_voided' : ''} FROM bills WHERE id = ?`,
+        [billId]
+      );
       if (!bill) throw entityNotFound('Bill', billId);
+      // Re-void must never re-run: order-linked bills would stop at
+      // alreadyCancelled below, but order_id-less bills would re-insert the
+      // synthetic 'refunded' payment rows — corrupting the payments ledger.
+      if (Number(bill.is_voided)) {
+        throw new CommercialDomainError('BILL_ALREADY_VOIDED', `Bill ${billId} is already voided`);
+      }
 
       let order = null;
       if (bill.order_id) {
@@ -506,16 +515,35 @@ class BillingTransactionService extends BaseService {
         [billId]
       );
 
+      // Already-reversed originals are excluded up front: a billed-order
+      // resync (syncBillItems teardown) or a prior partial restore leaves an
+      // is_reversal=0 bill-stamped movement whose stock is ALREADY back on
+      // the counter — voiding it again must not trip ALREADY_REVERSED nor
+      // double-restore the same units.
       const movements = this._all(
-        `SELECT * FROM stock_movements
-         WHERE reference_type = 'bill' AND reference_id = ? AND is_reversal = 0`,
+        `SELECT sm.* FROM stock_movements sm
+         WHERE sm.reference_type = 'bill' AND sm.reference_id = ? AND sm.is_reversal = 0
+         AND NOT EXISTS (
+           SELECT 1 FROM stock_movements r
+           WHERE r.related_movement_id = sm.id AND r.is_reversal = 1
+         )`,
         [billId]
       );
 
       // Pre-validate every movement BEFORE mutating anything.
       for (const e of expected) {
         const found = movements.find(m => m.id === e.consumption_movement_id);
-        if (!found) throw entityNotFound('StockMovement', e.consumption_movement_id);
+        if (!found) {
+          // Already reversed outside a void (resync teardown detached the
+          // line's stock) — nothing left for this void to restore. Truly
+          // missing or unreversed-but-unscanned remains corruption → throw.
+          const raw = this._one('SELECT id FROM stock_movements WHERE id = ?', [e.consumption_movement_id]);
+          const done = raw && this._one(
+            'SELECT COUNT(*) as c FROM stock_movements WHERE related_movement_id = ? AND is_reversal = 1',
+            [e.consumption_movement_id]
+          );
+          if (!raw || Number(done.c) <= 0) throw entityNotFound('StockMovement', e.consumption_movement_id);
+        }
       }
       for (const m of movements) {
         if (m.movement_type !== 'out') {
@@ -686,6 +714,16 @@ class BillingTransactionService extends BaseService {
           [m.id]
         );
         if (!rev) continue; // never voided at movement level — already live
+
+        // Skip movements whose reversal came from the resync teardown, not
+        // a void: teardown deletes the bill_items row / detaches the links,
+        // so re-deducting here would double-consume stock the void never
+        // restored.
+        const linked = this._one(
+          `SELECT 1 FROM bill_items WHERE bill_id = ? AND (consumption_movement_id = ? OR id = ?) LIMIT 1`,
+          [billId, m.id, m.bill_item_id ?? -1]
+        );
+        if (!linked) continue;
 
         // Re-deduct the same bucket the void restored to (liquor → counter,
         // kitchen → store — mirrors ReversalService's bucket choice).

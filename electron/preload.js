@@ -268,6 +268,7 @@ contextBridge.exposeInMainWorld('api', {
     getPaymentCorrections: (date) => invoke('billing:getPaymentCorrections', date),
     getTodayStats: () => invoke('billing:getTodayStats'),
     printBill: (billId) => invoke('billing:printBill', billId),
+    applyBillDiscount: (billId, amount, reason = null) => invoke('billing:applyBillDiscount', billId, amount, reason),
     toPDF: (billId) => invoke('billing:billToPDF', billId),
     getPrinters: () => invoke('billing:getPrinters'),
     getKhataBills: () => invoke('billing:getKhataBills'),
@@ -617,14 +618,6 @@ contextBridge.exposeInMainWorld('api', {
     unpair: () => localInvoke('cloud:unpair'),
     setEnabled: (on) => localInvoke('cloud:setEnabled', on),
     onStatus: (cb) => onChangedRemote('cloud:status', cb),
-  },
-
-  // 15-day reconciliation — host-only like cloud.* (undefined on LAN clients).
-  recon: {
-    status: () => localInvoke('recon:getStatus'),
-    preview: () => localInvoke('recon:preview'),
-    apply: (pin, archiveUploadId) => localInvoke('recon:apply', pin, archiveUploadId),
-    rollback: (pin, runId) => localInvoke('recon:rollback', pin, runId),
   },
 
   onWindowResumed: (callback) => {

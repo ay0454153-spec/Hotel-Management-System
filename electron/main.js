@@ -102,7 +102,6 @@ const { registerLedgerHandlers } = require('./ipc/ledger');
 const { registerTransferHandlers } = require('./ipc/transfers');
 const { registerCloudHandlers } = require('./ipc/cloud');
 const { registerCycleHandlers, startCycleScheduler } = require('./ipc/cycle');
-const { registerReconHandlers } = require('./ipc/reconciliation');
 const cloudAgent = require('./cloud/agent');
 
 const isDev = !app.isPackaged;
@@ -596,7 +595,6 @@ app.whenReady().then(async () => {
   registerAllHandlers();
   registerCloudHandlers();
   registerCycleHandlers();
-  registerReconHandlers();
   registerOpenExternal();
 
   // Data cycle due-check — host only, hourly. Flags a due cycle to the UI;

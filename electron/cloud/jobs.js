@@ -37,10 +37,6 @@ const ALLOWED = new Set([
   'reports:vat',
   'reports:tpSales',
 
-  // Reconciliation status for the portal recon card — read-only snapshot
-  // (period, due, archive gate, queue). Apply/rollback stay PIN-gated and
-  // are intentionally NOT exposed through the cloud channel.
-  'recon:getStatus',
   // Owner/portal reporting parity — read-only, member-entitled.
   // *:export*/print stay out: unbounded payloads over the job channel.
   'expenses:getAll',
