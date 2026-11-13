@@ -22,6 +22,11 @@ const ROLE_LABELS = {
   bar: 'Bar',
 }
 
+// Desktop PIN pad is for till staff only — waiters log in on their phones,
+// kitchen/bar staff on the service board. Everyone else reaches the app
+// through "Login with password" in the header.
+const DESKTOP_ROLES = new Set(['owner', 'manager', 'cashier'])
+
 export function PinScreen() {
   const navigate = useNavigate()
   const { setUser, saveSession } = useAuthStore()
@@ -63,7 +68,11 @@ export function PinScreen() {
     try {
       const res = await window.api.auth.getActiveUsers()
       if (res.success) {
-        setUsers(res.users)
+        const desktop = (res.users || []).filter(u => DESKTOP_ROLES.has(u.role))
+        setUsers(desktop)
+        // No till-staff PIN users (e.g. roster is all waiters) — an empty
+        // grid is a dead end, so go straight to password login.
+        if (!desktop.length) setShowPasswordLogin(true)
       }
     } catch (e) {
       console.error('Failed to load users:', e)

@@ -175,37 +175,29 @@ function reconcileOrderPours(db, orderId) {
 }
 
 // Server-side sent-quantity authority for ticket sends. The POS tracks
-// per-cart sent quantities in renderer memory; the host must not trust them.
-// For each menu_item_id on the ticket, the combined KOT+BOT quantity already
-// sent plus this ticket's quantity may not exceed what the order actually
-// has (order_items). Items without a menu_item_id (custom lines) carry no
-// stock and are skipped. Throws CommercialDomainError on excess.
-function assertSendWithinOrder(db, orderId, items, station) {
-  if (!orderId || !Array.isArray(items) || !items.length) return;
-  const { CommercialDomainError } = require('../../services/commercial/domain-errors');
-
-  const want = new Map();
-  for (const it of items) {
-    const mid = it.menu_item_id;
-    if (!mid) continue; // custom line — nothing to validate
-    const q = Number(it.quantity);
-    if (!Number.isFinite(q) || q <= 0) continue;
-    want.set(mid, (want.get(mid) || 0) + q);
+// per-cart sent quantities in renderer memory; the host must not trust them —
+// a send from another device (waiter phone, second till) leaves the local
+// delta map stale. Instead of hard-rejecting (the old SEND_EXCEEDS_ORDER
+// dead-ended the WHOLE send, tickets and pours included), each line is
+// clamped to the unsent remainder: order_items − Σ kot_items − Σ bar_order_items.
+// Over-sent lines are dropped or trimmed — the ticket only ever carries what
+// the order still owes the station. Items without a menu_item_id (custom
+// lines) carry no server truth and pass through untouched.
+// Returns { items, clamped } — clamped: [{menu_item_id, name, requested, sent}]
+// for lines that were reduced/dropped, so the renderer can tell the operator.
+function clampSendToOrder(db, orderId, items, station) {
+  if (!orderId || !Array.isArray(items) || !items.length) {
+    return { items: items || [], clamped: [] };
   }
-  if (!want.size) return;
 
-  for (const [mid, incoming] of want) {
+  // Remaining unsent per menu_item_id — one pass, then allocate to lines in
+  // order (first line in the ticket eats the remainder first).
+  const remaining = new Map();
+  const need = new Set(items.map(i => i.menu_item_id).filter(Boolean));
+  for (const mid of need) {
     const ordered = _one(db,
       'SELECT COALESCE(SUM(quantity),0) q FROM order_items WHERE order_id = ? AND menu_item_id = ?',
       [orderId, mid]);
-    const orderQty = Number(ordered?.q) || 0;
-    if (orderQty <= 0) {
-      throw new CommercialDomainError(
-        'SEND_EXCEEDS_ORDER',
-        `${station === 'bar' ? 'BOT' : 'KOT'} send for menu item ${mid} is not on this order`,
-        { menuItemId: mid }
-      );
-    }
     const sentKot = _one(db,
       `SELECT COALESCE(SUM(ki.quantity),0) q FROM kot_items ki
        JOIN kot_tickets k ON k.id = ki.kot_id WHERE k.order_id = ? AND ki.menu_item_id = ?`,
@@ -214,15 +206,33 @@ function assertSendWithinOrder(db, orderId, items, station) {
       `SELECT COALESCE(SUM(bi.quantity),0) q FROM bar_order_items bi
        JOIN bar_orders b ON b.id = bi.bar_order_id WHERE b.order_id = ? AND bi.menu_item_id = ?`,
       [orderId, mid]);
-    const sent = (Number(sentKot?.q) || 0) + (Number(sentBar?.q) || 0);
-    if (sent + incoming > orderQty) {
-      throw new CommercialDomainError(
-        'SEND_EXCEEDS_ORDER',
-        `Send exceeds unsent quantity for menu item ${mid} (ordered ${orderQty}, already sent ${sent}, tried ${incoming})`,
-        { menuItemId: mid, ordered: orderQty, sent, incoming }
-      );
+    const rem = (Number(ordered?.q) || 0) - (Number(sentKot?.q) || 0) - (Number(sentBar?.q) || 0);
+    remaining.set(mid, Math.max(0, rem));
+  }
+
+  const out = [];
+  const clamped = [];
+  for (const it of items) {
+    const mid = it.menu_item_id;
+    const q = Number(it.quantity);
+    if (!mid || !Number.isFinite(q) || q <= 0) { out.push(it); continue; }
+    const rem = remaining.get(mid) || 0;
+    if (rem <= 0) {
+      // Nothing left to send — the other device/station already covered it.
+      clamped.push({ menu_item_id: mid, name: it.name, requested: q, sent: 0, dropped: q });
+      continue;
+    }
+    if (q <= rem) {
+      remaining.set(mid, rem - q);
+      out.push(it);
+    } else {
+      // Partial — send only what the order still owes, report the rest.
+      remaining.set(mid, 0);
+      out.push({ ...it, quantity: rem });
+      clamped.push({ menu_item_id: mid, name: it.name, requested: q, sent: rem, dropped: q - rem });
     }
   }
+  return { items: out, clamped };
 }
 
-module.exports = { consumeForTicket, releaseOrderPours, reconcileOrderPours, assertSendWithinOrder };
+module.exports = { consumeForTicket, releaseOrderPours, reconcileOrderPours, clampSendToOrder };

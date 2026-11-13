@@ -1253,10 +1253,17 @@ export function PosScreen() {
             }))
             cartsByTable.current[cartKey] = serverCart
             setLocalCart(serverCart)
+            // Same sent-baseline rule as hydration: billed = all sent
+            // (pours already claimed), open = server's authoritative totals.
+            let serverSent = {}
+            if (!generatedBillId && currentOrderId) {
+              try { serverSent = await window.api.orders.getSentQuantities(currentOrderId) || {} } catch (_) {}
+            }
             const sentMap = sentQtyByCart.current[cartKey] || {}
             for (const i of serverCart) {
               const k = i.line_key || i.menu_item_id
-              sentMap[k] = Math.max(sentMap[k] || 0, i.quantity)
+              const srv = (generatedBillId || !i.menu_item_id) ? i.quantity : (serverSent[i.menu_item_id] || 0)
+              sentMap[k] = Math.max(sentMap[k] || 0, Math.min(srv, i.quantity))
             }
             sentQtyByCart.current[cartKey] = sentMap
           }
@@ -1984,15 +1991,18 @@ export function PosScreen() {
     const foodDelta = delta.filter(i => routeOf(allMenuItems, categories, i.menu_item_id).kot)
     const liquorDelta = delta.filter(i => routeOf(allMenuItems, categories, i.menu_item_id).bar)
 
-    // One send-attempt identity per station — armed lazily so a retried send
+    // One send-attempt identity PER STATION — kot and bar must not share a key:
+    // the server scopes idempotency by key alone, so a shared key collides as
+    // "key reused with a different request". Armed lazily so a retried send
     // after an ambiguous result replays the ticket instead of duplicating it.
+    const sendKeys = (sendIdemKeyRef.current ||= { kot: crypto.randomUUID(), bar: crypto.randomUUID() })
     const results = []
     if (foodDelta.length > 0) {
       const res = await window.api.kot.create({
         order_id: currentOrderId,
         table_id: tableCtx?.id || null,
         items: foodDelta.map(i => ({ menu_item_id: i.menu_item_id, name: i.item_name, quantity: i.sendQty, unit_price: i.unit_price, original_price: i.original_price ?? null })),
-        idempotency_key: (sendIdemKeyRef.current ||= crypto.randomUUID()),
+        idempotency_key: sendKeys.kot,
       })
       results.push({ type: 'KOT', res })
     }
@@ -2012,7 +2022,7 @@ export function PosScreen() {
             notes: i.notes || '',
           }
         }),
-        idempotency_key: (sendIdemKeyRef.current ||= crypto.randomUUID()),
+        idempotency_key: sendKeys.bar,
       })
       results.push({ type: 'Bar', res })
     }
@@ -2033,16 +2043,29 @@ export function PosScreen() {
     sentQtyByCart.current[cartKey] = next
     setSentTick(t => t + 1)
 
-    const parts = results.map(r => r.type === 'KOT' ? `KOT ${r.res.ticketNumber || ''}`.trim() : 'Bar order')
-    toast.success(`${t('pos.sentPrefix')}${parts.join(' + ')}`)
+    // The server may have trimmed lines already fired from another device —
+    // surface that instead of pretending the whole batch just printed.
+    const clampedLines = results.flatMap(r => r.res?.clamped || [])
+    const allSkipped = results.length > 0 && results.every(r => r.res?.skippedAll)
+    if (allSkipped) {
+      toast.info('Already sent from another device — nothing new for the stations')
+    } else {
+      const parts = results
+        .filter(r => !r.res?.skippedAll)
+        .map(r => r.type === 'KOT' ? `KOT ${r.res.ticketNumber || ''}`.trim() : 'Bar order')
+      toast.success(`${t('pos.sentPrefix')}${parts.join(' + ')}`)
+      if (clampedLines.length) {
+        toast.info(`${clampedLines.map(c => c.name || `#${c.menu_item_id}`).join(', ')} — already sent, skipped`)
+      }
+    }
     // Ticket printed? Warn when a station printer didn't fire — the ticket
     // is still live on the Service Board, just not on paper.
     for (const r of results) {
       if (r.res?.printWarning) toast.error(r.res.printWarning)
     }
-    // Back to the table layout immediately — the dispatched order lives in
-    // posCartRegistry and the table tile reflects the active order there.
-    navigate('/tables')
+    // Stay on the bill — the counter operator keeps adding items and settles
+    // payment here. The table tile still reflects the live order via
+    // posCartRegistry, no navigation needed.
   }
 
   // Items in cart not yet sent to kitchen/bar

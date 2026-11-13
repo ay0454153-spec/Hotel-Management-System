@@ -1128,6 +1128,34 @@ function registerOrdersHandlers() {
     }
   });
 
+  // Per-menu_item_id quantities already fired to stations (KOT + BOT) for an
+  // order — the authoritative sent map. POS seeds its client-side delta
+  // tracking from this on hydration so items sent from another device (or a
+  // prior session) are never re-sent, and items added-but-unsent elsewhere
+  // stay sendable. Returns { menu_item_id: qty }.
+  ipcMain.handle('orders:getSentQuantities', (_, orderId) => {
+    const db = getDb();
+    const out = {};
+    if (!orderId) return out;
+    try {
+      const k = db.prepare(
+        `SELECT ki.menu_item_id mid, SUM(ki.quantity) q FROM kot_items ki
+         JOIN kot_tickets t ON t.id = ki.kot_id
+         WHERE t.order_id = ? AND ki.menu_item_id IS NOT NULL GROUP BY ki.menu_item_id`);
+      k.bind([orderId]);
+      while (k.step()) { const r = k.getAsObject(); out[r.mid] = (out[r.mid] || 0) + (Number(r.q) || 0); }
+      k.free();
+      const b = db.prepare(
+        `SELECT bi.menu_item_id mid, SUM(bi.quantity) q FROM bar_order_items bi
+         JOIN bar_orders o ON o.id = bi.bar_order_id
+         WHERE o.order_id = ? AND bi.menu_item_id IS NOT NULL GROUP BY bi.menu_item_id`);
+      b.bind([orderId]);
+      while (b.step()) { const r = b.getAsObject(); out[r.mid] = (out[r.mid] || 0) + (Number(r.q) || 0); }
+      b.free();
+    } catch (_) { /* pre-ticket schema — empty map is the safe answer */ }
+    return out;
+  });
+
   ipcMain.handle('orders:getHeld', () => {
     const db = getDb();
     const stmt = db.prepare(`

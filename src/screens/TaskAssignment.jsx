@@ -35,6 +35,10 @@ const emptyWaiterForm = () => ({ name: '', pin: '', email: '', password: '' })
 
 const AVATAR_COLORS = ['bg-blue-500', 'bg-violet-500', 'bg-emerald-500', 'bg-orange-500', 'bg-pink-500', 'bg-cyan-500']
 
+// Staff roles ordered for assignment pickers — matches Users.jsx ROLES.
+const ROLE_ORDER = ['owner', 'manager', 'cashier', 'kitchen', 'bar', 'waiter']
+const ROLE_LABEL = { owner: 'Owner', manager: 'Manager', cashier: 'Cashier', kitchen: 'Kitchen', bar: 'Bar', waiter: 'Waiter' }
+
 export function TaskAssignment() {
   const toast = useToast()
   const [tasks, setTasks] = useState([])
@@ -81,7 +85,9 @@ export function TaskAssignment() {
   const loadWaiters = async () => {
     try {
       const users = await window.api.users.getAll()
-      setWaiters((users || []).filter(u => u.role === 'waiter' && u.is_active !== 0))
+      setWaiters((users || [])
+        .filter(u => u.is_active !== 0)
+        .sort((a, b) => (ROLE_ORDER.indexOf(a.role) + 9) - (ROLE_ORDER.indexOf(b.role) + 9) || a.name.localeCompare(b.name)))
     } catch (_) {
       setWaiters([])
     }
@@ -229,6 +235,7 @@ export function TaskAssignment() {
                     {(w.name || '?').slice(0, 2).toUpperCase()}
                   </span>
                   <span className="text-xs font-semibold">{w.name}</span>
+                  <span className="text-[9px] font-bold uppercase text-gray-400">{ROLE_LABEL[w.role] || w.role}</span>
                   {tableCount > 0 && <span className="text-[10px] font-bold bg-blue-100 text-blue-800 rounded-full px-1.5" title="Assigned tables">{tableCount} tbl</span>}
                   {open > 0 && <span className="text-[10px] font-bold bg-amber-100 text-amber-800 rounded-full px-1.5" title="Open tasks">{open}</span>}
                 </button>
@@ -303,6 +310,11 @@ export function TaskAssignment() {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-sm font-bold text-gray-900">{task.waiter_name || '—'}</span>
+                    {task.waiter_role && (
+                      <span className="text-[9px] font-bold uppercase tracking-wide bg-gray-100 text-gray-500 rounded px-1.5 py-0.5">
+                        {ROLE_LABEL[task.waiter_role] || task.waiter_role}
+                      </span>
+                    )}
                     <Badge variant={STATUS_VARIANT[task.status] || 'gray'}>{task.status}</Badge>
                   </div>
                   <div className="text-xs text-gray-500 mt-0.5">
@@ -481,7 +493,7 @@ export function TaskAssignment() {
             onChange={e => setTableSel(f => ({ ...f, waiter_id: e.target.value }))}
           >
             <option value="">Select Waiter</option>
-            {waiters.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+            {waiters.filter(w => w.role === 'waiter').map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
           </Select>
           <div>
             <div className="text-xs font-semibold text-gray-600 mb-2">Tables *</div>

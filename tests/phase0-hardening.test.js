@@ -291,16 +291,29 @@ describe('Phase 0 Single-PC Hardening', () => {
       expect(r2.kotId).toBe(r1.kotId);
       expect(all(db, 'SELECT id FROM kot_tickets').length).toBe(1);
     });
-    it('send exceeding ordered qty is refused server-side', async () => {
+    it('send exceeding ordered qty is clamped server-side — ticket carries the unsent remainder only', async () => {
       const db = freshDb();
       const orderId = seedOrder(db);
       db.run("INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, is_liquor) VALUES ('P0 F2','K',70,50,20,'units',0)");
       const invId = lastId(db);
       db.run("INSERT OR REPLACE INTO menu_items (id, name, price, category_id, inventory_item_id, is_available) VALUES (902,'P0 F2',100,1,?,1)", [invId]);
       db.run('INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price) VALUES (?,?,?,?,?)', [orderId, 902, 'P0 F2', 2, 100]);
+      // Ordered 2, send 3 → server trims the line to 2, reports the drop.
       const r = await invoke('kot:create', { order_id: orderId, table_id: 900, items: [{ menu_item_id: 902, name: 'P0 F2', quantity: 3, unit_price: 100 }] });
-      expect(r.success).toBe(false);
-      expect(all(db, 'SELECT id FROM kot_tickets').length).toBe(0);
+      expect(r.success).toBe(true);
+      expect(r.clamped.length).toBe(1);
+      expect(r.clamped[0].sent).toBe(2);
+      expect(r.clamped[0].dropped).toBe(1);
+      const ki = all(db, 'SELECT quantity FROM kot_items');
+      expect(ki.length).toBe(1);
+      expect(Number(ki[0].quantity)).toBe(2);
+      // A second identical send now has nothing left — it is skippedAll,
+      // NOT an error: no second ticket, no second pour.
+      const r2 = await invoke('kot:create', { order_id: orderId, table_id: 900, items: [{ menu_item_id: 902, name: 'P0 F2', quantity: 3, unit_price: 100 }] });
+      expect(r2.success).toBe(true);
+      expect(r2.skippedAll).toBe(true);
+      expect(all(db, 'SELECT id FROM kot_tickets').length).toBe(1);
+      expect(all(db, 'SELECT id FROM kot_items').length).toBe(1);
     });
     it('key reused with a different payload conflicts — no duplicate ticket', async () => {
       const db = freshDb();

@@ -354,14 +354,16 @@ describe('Mobile waiter PWA + LAN contract', () => {
     expect(kot.body.success).toBe(true);
     expect(kot.body.ticketNumber).toMatch(/^KOT-/);
 
-    // Over-send guard: a second identical ticket with a NEW key must fail
-    // (assertSendWithinOrder — the order only has qty 2).
+    // Over-send authority: a second send with a NEW key finds nothing left
+    // (order only has qty 2) — the server clamps to zero and reports
+    // skippedAll instead of erroring. No second ticket, no second pour.
     const dup = await invoke('kot:create', [{
       order_id: orderId, table_id: 901,
       items: [{ menu_item_id: 902, name: 'Paneer', quantity: 5, unit_price: 180 }],
       idempotency_key: 'mob-flow-k2',
     }], tok);
-    expect(dup.body.success).toBe(false);
+    expect(dup.body.success).toBe(true);
+    expect(dup.body.skippedAll).toBe(true);
   });
 
   it('LAN session still cannot hijack the host actor during mobile ops', async () => {

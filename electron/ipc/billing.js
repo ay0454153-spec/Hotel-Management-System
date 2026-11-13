@@ -3,6 +3,8 @@ const { ipcMain } = require('electron');
 const { getDb, saveDb, flushDbNow } = require('../../database/db');
 const { buildUpiUrl, buildUpiQrDataUrl } = require('../utils/upi');
 const { isVirtualPrinter, resolvePrintTarget } = require('../utils/silentPrint');
+const { buildReceiptHTML, printThermalHtml, receiptSettings } = require('../utils/receiptPrint');
+const { previewHtml } = require('../utils/docExport');
 const { visClause, hasColumn } = require('../utils/ledger');
 const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, requireOwnerPin } = require('../utils/pinGuard');
 const { writeAudit } = require('../utils/audit');
@@ -125,117 +127,24 @@ function registerBillingHandlers() {
     }
   })
 
-  // Internal print function (shared with printBill handler)
+  // Internal print function (shared with printBill handler).
+  // Pure presentation — reads the bill, renders the configured layout, prints.
   async function printBillInternal(db, billId) {
     const bill = getBillData(db, billId)
     if (!bill) throw new Error('Bill not found')
 
-    // Get printer settings
-    const paperSizeStmt = db.prepare("SELECT value FROM settings WHERE key='thermal_paper_size'")
-    paperSizeStmt.step()
-    const paperSize = paperSizeStmt.getAsObject()?.value || '80mm'
-    paperSizeStmt.free()
+    const opts = receiptSettings(db)
 
-    const fontSizeStmt = db.prepare("SELECT value FROM settings WHERE key='thermal_font_size'")
-    fontSizeStmt.step()
-    const fontSize = fontSizeStmt.getAsObject()?.value || 'medium'
-    fontSizeStmt.free()
+    // UPI QR on every receipt when a UPI ID is configured — cash customers
+    // can scan-pay too (matches client's old Sahee bills). Best-effort.
+    const upiQrDataUrl = bill.upi_id ? await buildUpiQrDataUrl(bill) : null;
 
-    const copiesStmt = db.prepare("SELECT value FROM settings WHERE key='thermal_copies'")
-    copiesStmt.step()
-    const copies = parseInt(copiesStmt.getAsObject()?.value || '1')
-    copiesStmt.free()
-
-    const footerTextStmt = db.prepare("SELECT value FROM settings WHERE key='receipt_footer_text'")
-    footerTextStmt.step()
-    const footerText = footerTextStmt.getAsObject()?.value || ''
-    footerTextStmt.free()
-
-    const printerNameStmt = db.prepare("SELECT value FROM settings WHERE key='thermal_printer_name'")
-    printerNameStmt.step()
-    const printerName = printerNameStmt.getAsObject()?.value || ''
-    printerNameStmt.free()
-
-    const { BrowserWindow } = require('electron')
-    let printWin = null
-    let printIssued = false
-    let printSettled = false
-
-    try {
-      const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0]
-
-      printWin = new BrowserWindow({
-        width: 400,
-        height: 800,
-        show: false,
-        webPreferences: {
-          nodeIntegration: false,
-          contextIsolation: true,
-        }
-      })
-
-      // UPI QR on every receipt when a UPI ID is configured — cash customers
-      // can scan-pay too (matches client's old Sahee bills). Best-effort.
-      const upiQrDataUrl = bill.upi_id ? await buildUpiQrDataUrl(bill) : null;
-
-      const receiptHTML = buildReceiptHTML(bill, paperSize, fontSize, footerText, upiQrDataUrl)
-      await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(receiptHTML)}`)
-
-      // Empty printer name → Windows default printer. Silent to any
-      // physical target; OS dialog only when the target is virtual.
-      const printTarget = await resolvePrintTarget(printWin.webContents, printerName);
-      const silentMode = !printTarget.virtual;
-      const printOptions = {
-        silent: silentMode,
-        printBackground: true,
-        deviceName: printTarget.deviceName || undefined,
-        copies: copies,
-        pageSize: {
-          width: paperSize === '58mm' ? 58000 : 80000,
-          height: 297000,
-        },
-        margins: {
-          marginType: 'custom',
-          top: 0, bottom: 0, left: 0, right: 0,
-        }
-      }
-
-      await Promise.race([
-        new Promise((resolve, reject) => {
-          printIssued = true;
-          printWin.webContents.print(printOptions, (success, reason) => {
-            // Close only from inside the callback — the native print job is
-            // done by now, so destroying the WebContents is safe.
-            printSettled = true;
-            try { if (printWin && !printWin.isDestroyed()) printWin.close(); } catch (_) {}
-            if (success) resolve()
-            else reject(new Error(reason || 'Print failed'))
-          })
-        }),
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Print timeout')), silentMode ? 15000 : 120000)
-        )
-      ])
-
-      printWin = null
-      if (win && !win.isDestroyed()) win.focus()
-      return { success: true }
-    } catch (err) {
-      if (printWin && !printWin.isDestroyed()) {
-        // Never destroy while a native print call is still in-flight —
-        // that crashes the whole process (see ticketPrint.js).
-        const w = printWin;
-        if (printSettled || !printIssued) {
-          try { w.close() } catch (_) {}
-        } else {
-          const sweep = setTimeout(() => { try { if (!w.isDestroyed()) w.destroy(); } catch (_) {} }, 120000);
-          if (sweep.unref) sweep.unref();
-        }
-      }
-      const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0]
-      if (win && !win.isDestroyed()) win.focus()
-      return { success: false, error: err.message }
-    }
+    const receiptHTML = buildReceiptHTML(bill, { ...opts, upiQrDataUrl })
+    return printThermalHtml(receiptHTML, {
+      paperSize: opts.paperSize,
+      printerName: opts.printerName,
+      copies: opts.copies,
+    })
   }
 
   ipcMain.handle('billing:completePayment', (_, billId, paymentMethod, khataCustomerName = null, khataCustomerId = null, amount = null, idempotencyKey = null) => {
@@ -633,154 +542,50 @@ function registerBillingHandlers() {
     const bill = getBillData(db, billId);
     if (!bill) return { success: false, error: 'Bill not found' };
 
-    // Get printer settings
-    const paperSizeStmt = db.prepare(
-      "SELECT value FROM settings WHERE key='thermal_paper_size'"
-    );
-    paperSizeStmt.step();
-    const paperSize = paperSizeStmt.getAsObject()?.value || '80mm';
-    paperSizeStmt.free();
-
-    const fontSizeStmt = db.prepare(
-      "SELECT value FROM settings WHERE key='thermal_font_size'"
-    );
-    fontSizeStmt.step();
-    const fontSize = fontSizeStmt.getAsObject()?.value || 'medium';
-    fontSizeStmt.free();
-
-    const copiesStmt = db.prepare(
-      "SELECT value FROM settings WHERE key='thermal_copies'"
-    );
-    copiesStmt.step();
-    const copies = parseInt(copiesStmt.getAsObject()?.value || '1');
-    copiesStmt.free();
-
-    const footerTextStmt = db.prepare(
-      "SELECT value FROM settings WHERE key='receipt_footer_text'"
-    );
-    footerTextStmt.step();
-    const footerText = footerTextStmt.getAsObject()?.value || '';
-    footerTextStmt.free();
-
-    const printerNameStmt = db.prepare(
-      "SELECT value FROM settings WHERE key='thermal_printer_name'"
-    );
-    printerNameStmt.step();
-    const printerName = printerNameStmt.getAsObject()?.value || '';
-    printerNameStmt.free();
-
-    let printWin = null;
-    let printIssued = false;
-    let printSettled = false;
-    let win = null; // hoisted — catch block restores focus on it
-
     try {
-      const { BrowserWindow } = require('electron');
-      win = BrowserWindow.fromWebContents(event.sender);
-
-      // Create a hidden window to render and print the receipt
-      printWin = new BrowserWindow({
-        width: 400,
-        height: 800,
-        show: false,
-        webPreferences: {
-          nodeIntegration: false,
-          contextIsolation: true,
-        }
-      });
-
-      // Build receipt HTML — UPI QR on every bill when a UPI ID is configured.
+      const opts = receiptSettings(db);
+      // UPI QR on every bill when a UPI ID is configured.
       const upiQrDataUrl = bill.upi_id ? await buildUpiQrDataUrl(bill) : null;
+      const receiptHTML = buildReceiptHTML(bill, { ...opts, upiQrDataUrl });
+      return await printThermalHtml(receiptHTML, {
+        paperSize: opts.paperSize,
+        printerName: opts.printerName,
+        copies: opts.copies,
+      });
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
 
-      const receiptHTML = buildReceiptHTML(bill, paperSize, fontSize, footerText, upiQrDataUrl);
+  // On-screen receipt preview (Settings → Receipt Layout). Renders the newest
+  // real bill through the CURRENT configured layout — or a marked sample bill
+  // on a fresh install — into a floating preview window. Zero writes.
+  ipcMain.handle('billing:previewReceipt', async (event, layoutOverride) => {
+    const db = getDb();
+    try {
+      const opts = receiptSettings(db);
+      if (layoutOverride) opts.layout = String(layoutOverride);
 
-      // Load the HTML content
-      await printWin.loadURL(
-        `data:text/html;charset=utf-8,${
-          encodeURIComponent(receiptHTML)
-        }`
-      );
+      let bill = null;
+      let sample = false;
+      const lb = db.prepare('SELECT id FROM bills WHERE is_voided=0 ORDER BY id DESC LIMIT 1');
+      lb.step();
+      const lastId = lb.getAsObject()?.id;
+      lb.free();
+      if (lastId) bill = getBillData(db, lastId);
+      if (!bill) { bill = buildSampleBill(db); sample = true; }
 
-      // Print options — empty name resolves to the Windows default;
-      // silent to physical targets, OS dialog only for virtual drivers.
-      const printTarget = await resolvePrintTarget(printWin.webContents, printerName);
-      const silentMode = !printTarget.virtual;
-      const printOptions = {
-        silent: silentMode,
-        printBackground: true,
-        deviceName: printTarget.deviceName || undefined,
-        copies: copies,
-        pageSize: {
-          width: paperSize === '58mm' ? 58000 : 80000,
-          height: 297000,
-        },
-        margins: {
-          marginType: 'custom',
-          top: 0, bottom: 0, left: 0, right: 0,
-        }
-      };
-
-      await Promise.race([
-        new Promise((resolve, reject) => {
-          printIssued = true;
-          printWin.webContents.print(printOptions,
-            (success, reason) => {
-              // Close only from inside the callback — the native print job is
-              // done by now, so destroying the WebContents is safe.
-              printSettled = true;
-              try { if (printWin && !printWin.isDestroyed()) printWin.close(); } catch (_) {}
-              if (success) resolve()
-              else {
-                // Provide specific error messages based on common issues
-                if (reason && reason.includes('cancelled')) {
-                  reject(new Error('Print was cancelled.'))
-                } else if (!printerName) {
-                  reject(new Error('No printer selected. Please select a printer in Settings.'))
-                } else if (reason && reason.includes('not found')) {
-                  reject(new Error(`Printer "${printerName}" not found. Please check printer name in Settings.`))
-                } else if (reason && reason.includes('offline')) {
-                  reject(new Error(`Printer "${printerName}" is offline. Please check printer connection and power.`))
-                } else if (reason && reason.includes('paper')) {
-                  reject(new Error('Printer paper may be empty or jammed. Please check printer.'))
-                } else {
-                  reject(new Error(reason || 'Print failed. Please check printer connection and try again.'))
-                }
-              }
-            }
-          )
-        }),
-        new Promise((_, reject) =>
-          setTimeout(
-            () => reject(new Error(
-              printerName 
-                ? `Print timeout — Printer "${printerName}" is not responding. Check if printer is connected, powered on, and has paper.`
-                : 'Print timeout — No printer selected. Please select a printer in Settings.'
-            )),
-            silentMode ? 15000 : 120000
-          )
-        )
-      ])
-
-      printWin = null;
-      // Restore focus to main window after print — prevents "first click ignored" bug
-      if (win && !win.isDestroyed()) win.focus();
-      return { success: true };
-
-    } catch (err) {
-      if (printWin && !printWin.isDestroyed()) {
-        // Never destroy while a native print call is still in-flight —
-        // that crashes the whole process (see ticketPrint.js).
-        const w = printWin;
-        if (printSettled || !printIssued) {
-          try { w.close() } catch (_) {}
-        } else {
-          const sweep = setTimeout(() => { try { if (!w.isDestroyed()) w.destroy(); } catch (_) {} }, 120000);
-          if (sweep.unref) sweep.unref();
-        }
+      const upiQrDataUrl = bill.upi_id ? await buildUpiQrDataUrl(bill) : null;
+      let html = buildReceiptHTML(bill, { ...opts, upiQrDataUrl });
+      if (sample) {
+        html = html.replace('<body>', '<body><div style="text-align:center;font-weight:700;border:1px dashed #000;margin:1mm 0">— SAMPLE PREVIEW —</div>');
       }
-      // Always restore focus to main window even on print failure
-      if (win && !win.isDestroyed()) win.focus();
-      return { success: false, error: err.message };
+      return await previewHtml(html, {
+        pageWidth: opts.paperSize === '58mm' ? '58mm' : '80mm',
+        title: `Receipt Preview — ${opts.layout}`,
+      });
+    } catch (e) {
+      return { success: false, error: e.message };
     }
   });
 
@@ -791,14 +596,7 @@ function registerBillingHandlers() {
     const bill = getBillData(db, billId);
     if (!bill) return { success: false, error: 'Bill not found' };
 
-    const paperSizeStmt = db.prepare("SELECT value FROM settings WHERE key='thermal_paper_size'");
-    paperSizeStmt.step();
-    const paperSize = paperSizeStmt.getAsObject()?.value || '80mm';
-    paperSizeStmt.free();
-    const footerTextStmt = db.prepare("SELECT value FROM settings WHERE key='receipt_footer_text'");
-    footerTextStmt.step();
-    const footerText = footerTextStmt.getAsObject()?.value || '';
-    footerTextStmt.free();
+    const opts = receiptSettings(db);
 
     const { BrowserWindow, dialog } = require('electron');
     const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getAllWindows()[0];
@@ -806,7 +604,7 @@ function registerBillingHandlers() {
     try {
       const upiQrDataUrl = bill.upi_id ? await buildUpiQrDataUrl(bill) : null;
 
-      const receiptHTML = buildReceiptHTML(bill, paperSize, 'medium', footerText, upiQrDataUrl);
+      const receiptHTML = buildReceiptHTML(bill, { ...opts, fontSize: 'medium', upiQrDataUrl });
       pdfWin = new BrowserWindow({
         width: 400, height: 800, show: false,
         webPreferences: { nodeIntegration: false, contextIsolation: true }
@@ -815,7 +613,7 @@ function registerBillingHandlers() {
 
       const pdfData = await pdfWin.webContents.printToPDF({
         printBackground: true,
-        pageSize: { width: paperSize === '58mm' ? 58000 : 80000, height: 297000 },
+        pageSize: { width: opts.paperSize === '58mm' ? 58000 : 80000, height: 297000 },
         margins: { marginType: 'custom', top: 0, bottom: 0, left: 0, right: 0 }
       });
       pdfWin.close(); pdfWin = null;
@@ -855,229 +653,13 @@ function registerBillingHandlers() {
 
   ipcMain.handle('billing:testPrint', async (event) => {
     const db = getDb();
-
-    // Get printer settings
-    const paperSizeStmt = db.prepare(
-      "SELECT value FROM settings WHERE key='thermal_paper_size'"
-    );
-    paperSizeStmt.step();
-    const paperSize = paperSizeStmt.getAsObject()?.value || '80mm';
-    paperSizeStmt.free();
-
-    const fontSizeStmt = db.prepare(
-      "SELECT value FROM settings WHERE key='thermal_font_size'"
-    );
-    fontSizeStmt.step();
-    const fontSize = fontSizeStmt.getAsObject()?.value || 'medium';
-    fontSizeStmt.free();
-
-    const printerNameStmt = db.prepare(
-      "SELECT value FROM settings WHERE key='thermal_printer_name'"
-    );
-    printerNameStmt.step();
-    const printerName = printerNameStmt.getAsObject()?.value || '';
-    printerNameStmt.free();
-
-    const restaurantNameStmt = db.prepare(
-      "SELECT value FROM settings WHERE key='restaurant_name'"
-    );
-    restaurantNameStmt.step();
-    const restaurantName = restaurantNameStmt.getAsObject()?.value || 'HotelBarDost Bar & Restaurant';
-    restaurantNameStmt.free();
-
-    const footerTextStmt = db.prepare(
-      "SELECT value FROM settings WHERE key='receipt_footer_text'"
-    );
-    footerTextStmt.step();
-    const footerText = footerTextStmt.getAsObject()?.value || '';
-    footerTextStmt.free();
-
-    let printWin = null;
-    let printIssued = false;
-    let printSettled = false;
-
-    try {
-      const { BrowserWindow } = require('electron');
-      const win = BrowserWindow.fromWebContents(event.sender);
-
-      // Create a hidden window to render and print the test receipt
-      printWin = new BrowserWindow({
-        width: 400,
-        height: 800,
-        show: false,
-        webPreferences: {
-          nodeIntegration: false,
-          contextIsolation: true,
-        }
-      });
-
-      // Build test receipt HTML
-      const widthMm = paperSize === '58mm' ? 52 : 72;
-      const fontSizeMap = {
-        'small': paperSize === '58mm' ? '8px' : '10px',
-        'medium': paperSize === '58mm' ? '10px' : '12px',
-        'large': paperSize === '58mm' ? '12px' : '14px'
-      };
-      const baseFontSize = fontSizeMap[fontSize] || fontSizeMap['medium'];
-      const customFooter = footerText.trim() || 'Thank you for visiting! ** Please visit again **';
-      const testHTML = `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body {
-    font-family: 'Courier New', monospace;
-    font-size: ${baseFontSize};
-    width: ${widthMm}mm;
-    color: #000;
-    background: #fff;
-    padding: 4px;
-  }
-  .center { text-align: center; }
-  .bold { font-weight: 700; }
-  .divider-dash { border-top: 1px dashed #000; margin: 4px 0; }
-  .divider-solid { border-top: 1px solid #000; margin: 4px 0; }
-  .row-space { display: flex; justify-content: space-between; margin-bottom: 2px; }
-  .total-row { font-size: calc(${baseFontSize} + 2px); font-weight: 700; }
-</style>
-</head>
-<body>
-
-<div class="center bold" style="font-size:14px; text-transform:uppercase; margin-bottom:4px">
-  ${restaurantName}
-</div>
-<div class="center" style="font-size:10px; margin-bottom:4px">
-  TEST PRINT
-</div>
-
-<div class="divider-dash"></div>
-
-<div class="row-space">
-  <span>Date:</span>
-  <span>${new Date().toLocaleString('en-IN', {
-    day:'2-digit', month:'2-digit', year:'numeric',
-    hour:'2-digit', minute:'2-digit', hour12:true
-  })}</span>
-</div>
-
-<div class="divider-dash"></div>
-
-<div class="row-space">
-  <span>Sample Item 1</span>
-  <span>₹100.00</span>
-</div>
-<div class="row-space">
-  <span>Sample Item 2</span>
-  <span>₹150.00</span>
-</div>
-
-<div class="divider-solid"></div>
-
-<div class="row-space total-row">
-  <span>TOTAL</span>
-  <span>₹250.00</span>
-</div>
-
-<div class="divider-dash" style="margin-top:8px"></div>
-
-<div class="center" style="margin:6px 0; font-size:10px">
-  ${customFooter.split('\n').map(line => `<div>${line}</div>`).join('')}
-</div>
-<div class="center" style="font-size:9px">Powered by HotelBarDost</div>
-
-</body>
-</html>`;
-
-      // Load the HTML content
-      await printWin.loadURL(
-        `data:text/html;charset=utf-8,${
-          encodeURIComponent(testHTML)
-        }`
-      );
-
-      // Wait for content to load
-      await new Promise(resolve =>
-        printWin.webContents.once('did-finish-load', resolve)
-      );
-
-      // Print options — empty name resolves to the Windows default;
-      // silent to physical targets, OS dialog only for virtual drivers.
-      const printTarget = await resolvePrintTarget(printWin.webContents, printerName);
-      const silentMode = !printTarget.virtual;
-      const printOptions = {
-        silent: silentMode,
-        printBackground: true,
-        deviceName: printTarget.deviceName || undefined,
-        copies: 1,
-        pageSize: {
-          width: paperSize === '58mm' ? 58000 : 80000,
-          height: 297000,
-        },
-        margins: {
-          marginType: 'custom',
-          top: 0, bottom: 0, left: 0, right: 0,
-        }
-      };
-
-      await Promise.race([
-        new Promise((resolve, reject) => {
-          printIssued = true;
-          printWin.webContents.print(printOptions,
-            (success, reason) => {
-              // Close only from inside the callback — the native print job is
-              // done by now, so destroying the WebContents is safe.
-              printSettled = true;
-              try { if (printWin && !printWin.isDestroyed()) printWin.close(); } catch (_) {}
-              if (success) resolve()
-              else {
-                // Provide specific error messages based on common issues
-                if (reason && reason.includes('cancelled')) {
-                  reject(new Error('Print was cancelled.'))
-                } else if (!printerName) {
-                  reject(new Error('No printer selected. Please select a printer in Settings.'))
-                } else if (reason && reason.includes('not found')) {
-                  reject(new Error(`Printer "${printerName}" not found. Please check printer name in Settings.`))
-                } else if (reason && reason.includes('offline')) {
-                  reject(new Error(`Printer "${printerName}" is offline. Please check printer connection and power.`))
-                } else if (reason && reason.includes('paper')) {
-                  reject(new Error('Printer paper may be empty or jammed. Please check printer.'))
-                } else {
-                  reject(new Error(reason || 'Print failed. Please check printer connection and try again.'))
-                }
-              }
-            }
-          )
-        }),
-        new Promise((_, reject) =>
-          setTimeout(
-            () => reject(new Error(
-              printerName 
-                ? `Print timeout — Printer "${printerName}" is not responding. Check if printer is connected, powered on, and has paper.`
-                : 'Print timeout — No printer selected. Please select a printer in Settings.'
-            )),
-            silentMode ? 15000 : 120000
-          )
-        )
-      ])
-
-      printWin = null;
-      return { success: true };
-
-    } catch (err) {
-      if (printWin && !printWin.isDestroyed()) {
-        // Never destroy while a native print call is still in-flight —
-        // that crashes the whole process (see ticketPrint.js).
-        const w = printWin;
-        if (printSettled || !printIssued) {
-          try { w.close() } catch (_) {}
-        } else {
-          const sweep = setTimeout(() => { try { if (!w.isDestroyed()) w.destroy(); } catch (_) {} }, 120000);
-          if (sweep.unref) sweep.unref();
-        }
-      }
-      return { success: false, error: err.message };
-    }
+    const opts = receiptSettings(db);
+    // Test print now exercises the REAL renderer + configured layout so what
+    // the operator sees on test paper matches production receipts exactly.
+    const bill = buildSampleBill(db);
+    bill.bill_number = 'TEST-PRINT';
+    const html = buildReceiptHTML(bill, { ...opts, upiQrDataUrl: null });
+    return printThermalHtml(html, { paperSize: opts.paperSize, printerName: opts.printerName, copies: 1 });
   });
 
   ipcMain.handle('billing:getKhataBills', () => {
@@ -2033,21 +1615,51 @@ function getBillData(db, billId) {
 
   if (!bill) return null;
 
-  const itemsStmt = db.prepare(`
-    SELECT oi.item_name, oi.quantity,
-      oi.unit_price,
-      (oi.quantity * oi.unit_price) as total
-      ${hasColumn(db, 'order_items', 'price_overridden') ? ', oi.original_price, oi.price_overridden' : ''}
-    FROM order_items oi
-    WHERE oi.order_id = ?
-    ORDER BY oi.id
-  `);
-  itemsStmt.bind([bill.order_id]);
-  const items = [];
-  while (itemsStmt.step()) {
-    items.push(itemsStmt.getAsObject());
+  // Print items come from the immutable bill_items snapshot — NOT live
+  // order_items (post-bill cart edits / returns must never rewrite a bill
+  // the customer already took home). is_liquor resolved exactly like
+  // BillingTransactionService._enrichBillItems: menu flag OR inventory flag.
+  const miHasLiq = hasColumn(db, 'menu_items', 'is_liquor');
+  const invHasLiq = hasColumn(db, 'inventory_items', 'is_liquor');
+  const liqSel = `${miHasLiq ? 'COALESCE(mi.is_liquor,0)' : '0'} + ${invHasLiq ? 'COALESCE(ii.is_liquor,0)' : '0'} as is_liquor`;
+  let items = [];
+  try {
+    const biStmt = db.prepare(`
+      SELECT bi.item_name_snapshot as item_name, bi.quantity,
+        bi.unit_price, bi.line_total as total, bi.peg_size_ml,
+        ${liqSel}
+      FROM bill_items bi
+      LEFT JOIN menu_items mi ON mi.id = bi.menu_item_id
+      LEFT JOIN inventory_items ii ON ii.id = bi.inventory_item_id
+      WHERE bi.bill_id = ?
+      ORDER BY bi.id
+    `);
+    biStmt.bind([bill.id]);
+    while (biStmt.step()) items.push(biStmt.getAsObject());
+    biStmt.free();
+  } catch (_) { items = []; }
+
+  if (items.length === 0) {
+    // Pre-v17 bills have no snapshot rows — fall back to the order lines.
+    const itemsStmt = db.prepare(`
+      SELECT oi.item_name, oi.quantity,
+        oi.unit_price,
+        (oi.quantity * oi.unit_price) as total,
+        ${hasColumn(db, 'order_items', 'price_overridden') ? 'oi.original_price, oi.price_overridden,' : ''}
+        mi.peg_size_ml,
+        ${liqSel}
+      FROM order_items oi
+      LEFT JOIN menu_items mi ON mi.id = oi.menu_item_id
+      LEFT JOIN inventory_items ii ON ii.id = mi.inventory_item_id
+      WHERE oi.order_id = ?
+      ORDER BY oi.id
+    `);
+    itemsStmt.bind([bill.order_id]);
+    while (itemsStmt.step()) {
+      items.push(itemsStmt.getAsObject());
+    }
+    itemsStmt.free();
   }
-  itemsStmt.free();
   bill.items = items;
 
   // Payments ledger — lets the receipt show the real split breakdown
@@ -2066,202 +1678,39 @@ function getBillData(db, billId) {
   return bill;
 }
 
-// Helper to build receipt HTML string — premium thermal layout. Three-level
-// emphasis ladder (store name > headers/totals > body/footer), sans-mono font,
-// consistent label colons, thin solid dividers with one thick rule before the
-// footer, ₹ prefix on Net Amount only, QR on every bill when UPI is configured.
-function buildReceiptHTML(bill, paperSize, fontSize = 'medium', footerText = '', upiQrDataUrl = null) {
-  const widthMm = paperSize === '58mm' ? 52 : 72;
-  const pageSizeMm = paperSize === '58mm' ? '58mm' : '80mm';
-  const fontSizeMap = {
-    'small': paperSize === '58mm' ? '8px' : '9px',
-    'medium': paperSize === '58mm' ? '10px' : '11px',
-    'large': paperSize === '58mm' ? '12px' : '13px'
+
+// Synthetic bill for Settings preview + test print on a fresh install.
+// Everything downstream only READS it — nothing is persisted.
+function buildSampleBill(db) {
+  const g = (key) => {
+    try {
+      const s = db.prepare('SELECT value FROM settings WHERE key=?');
+      s.bind([key]); s.step();
+      const v = s.getAsObject()?.value; s.free();
+      return v || null;
+    } catch (_) { return null; }
   };
-  const baseFontSize = fontSizeMap[fontSize] || fontSizeMap['medium'];
-  const customFooter = footerText.trim() || 'THANK YOU, VISIT AGAIN....!';
-
-  const fmtD = (v) => {
-    if (!v) return '';
-    const d = new Date(String(v).replace(' ', 'T'));
-    if (isNaN(d)) return '';
-    return `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+  const now = new Date().toISOString();
+  return {
+    bill_number: 'BILL-0001', created_at: now, paid_at: now,
+    table_number: 'T4', floor_name: 'AC', order_type: 'dine_in',
+    cashier_name: 'Cashier', waiter_name: 'Waiter',
+    customer_name: null, khata_customer_name: null,
+    items: [
+      { item_name: 'Royal Stag 60ml', quantity: 2, unit_price: 120, total: 240, is_liquor: 1, peg_size_ml: 60 },
+      { item_name: 'Kingfisher Premium 650ml', quantity: 1, unit_price: 180, total: 180, is_liquor: 1 },
+      { item_name: 'Chicken Masala', quantity: 1, unit_price: 220, total: 220, is_liquor: 0 },
+      { item_name: 'MW Water 1L', quantity: 1, unit_price: 20, total: 20, is_liquor: 0 },
+    ],
+    subtotal: 660, grand_total: 660, discount_amount: 0,
+    food_gst_amount: 0, liquor_excise_amount: 0, gst_amount: 0,
+    payment_method: 'cash',
+    payments: [{ amount: 660, method: 'cash', status: 'completed' }],
+    restaurant_name: g('restaurant_name') || 'HotelBarDost Bar & Restaurant',
+    restaurant_address: g('restaurant_address'), restaurant_phone: g('restaurant_phone'),
+    restaurant_gstin: g('restaurant_gstin'), restaurant_license: g('license_number'),
+    restaurant_logo: null, upi_id: g('upi_id'), upi_payee_name: g('upi_payee_name'),
   };
-  const fmtT = (v) => {
-    if (!v) return '';
-    const d = new Date(String(v).replace(' ', 'T'));
-    if (isNaN(d)) return '';
-    let h = d.getHours(); const ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12;
-    return `${h}:${String(d.getMinutes()).padStart(2, '0')} ${ap}`;
-  };
-  const outTime = bill.paid_at || bill.created_at;
-  const methodLabel = (bill.payments || []).filter(p => p.status === 'completed').length > 1
-    ? (bill.payments || []).filter(p => p.status === 'completed').map(p => String(p.method).toUpperCase()).join('+')
-    : String(bill.payment_method || '').toUpperCase();
-  // Left/right cells are independent lists zipped by index — empty values
-  // (no cust name) collapse instead of printing a bare label.
-  const metaLefts = [
-    (bill.customer_name || bill.khata_customer_name)
-      ? `Cust Name: ${bill.customer_name || bill.khata_customer_name}` : '',
-    `Table No: ${bill.table_number || (bill.order_type === 'delivery' ? 'DELIVERY' : 'TAKEAWAY')}`,
-    `Wt Name: ${bill.cashier_name || 'Staff'}`,
-    `Mode: ${methodLabel}`,
-  ];
-  // Short IN:/OUT: labels — 'I' in 'IN TIME' rasterized thin on thermal heads.
-  const metaRights = [
-    `Bill No: ${bill.bill_number}`,
-    `DATE: ${fmtD(outTime)}`,
-    `IN: ${fmtT(bill.order_started_at)}`,
-    `OUT: ${fmtT(outTime)}`,
-  ];
-  const metaRows = [];
-  {
-    const L = metaLefts.filter(Boolean);
-    const n = Math.max(L.length, metaRights.length);
-    for (let i = 0; i < n; i++) metaRows.push([L[i] || '', metaRights[i] || '']);
-  }
-
-  // Override markers are an internal audit signal only — the paper bill
-  // never exposes them. Customer sees the charged rate and final amounts.
-  const itemRows = (bill.items || []).map(item => {
-    return `
-    <tr>
-      <td style="text-align:left;padding:2px 2px 0 0;vertical-align:top;word-break:break-word">${item.item_name}</td>
-      <td style="text-align:center;padding:2px 2px;vertical-align:top;width:12%">${item.quantity}</td>
-      <td style="text-align:right;padding:2px 2px;vertical-align:top;width:20%;white-space:nowrap">${Number(item.unit_price).toFixed(0)}</td>
-      <td style="text-align:right;padding:2px 0;vertical-align:top;width:24%">${Number(item.total).toFixed(0)}</td>
-    </tr>`;
-  }).join('');
-  const totalQty = (bill.items || []).reduce((s, i) => s + Number(i.quantity || 0), 0);
-  // "Total Amount" = gross before discount; Charge is a fixed placeholder row
-  // (0.00) so the block shape never changes.
-  const grossTotal = Number(bill.subtotal || 0) + Number(bill.food_gst_amount || 0) + Number(bill.liquor_excise_amount || 0);
-  const totalAmount = grossTotal > 0 ? grossTotal : Number(bill.grand_total || 0) + Number(bill.discount_amount || 0);
-
-  return `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<style>
-  @page { size: ${pageSizeMm} auto; margin: 0; }
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body {
-    font-family: 'Consolas', 'Lucida Console', 'Courier New', monospace;
-    font-weight: 400;
-    font-size: ${baseFontSize};
-    width: ${widthMm}mm;
-    margin: 0 auto;
-    padding: 2mm 2mm 2mm 3mm;
-    color: #000;
-    background: #fff;
-    line-height: 1.4;
-  }
-  .center { text-align: center; }
-  .name { font-size: calc(${baseFontSize} + 4px); font-weight: 700;
-          letter-spacing: 1px; text-transform: uppercase; margin-bottom: 1px; }
-  .quiet { font-size: calc(${baseFontSize} - 1px); }
-  .line { border-top: 1px solid #000; margin: 4px 0; }
-  .line-thick { border-top: 2px solid #000; margin: 5px 0; }
-  table { width: 100%; border-collapse: collapse; font-size: ${baseFontSize}; }
-  .meta td { vertical-align: top; padding: 1px 0; }
-  .meta .l { width: 52%; }
-  /* Right col hugs the paper edge and never wraps — 'Out TIME:' used to
-     wrap mid-word and clip off the cell on narrow rolls. */
-  .meta .r { width: 48%; text-align: right; white-space: nowrap; }
-  .tot td { padding: 1px 0; }
-  .tot .lbl { font-weight: 700; }
-  .tot .amt { text-align: right; white-space: nowrap; }
-  /* Grand total: boxed + capped bump — dominant but never crowds the width.
-     58mm rolls get a smaller bump so the row can't overflow. */
-  .net { font-size: calc(${baseFontSize} + ${paperSize === '58mm' ? '4px' : '6px'});
-         font-weight: 900; line-height: 1.3; letter-spacing: 0.5px; }
-  .grand-total td { border-top: 2px solid #000; border-bottom: 2px solid #000;
-                    padding: 4px 0; }
-  .powered { font-weight: 400; font-size: calc(${baseFontSize} - 2px); }
-</style>
-</head>
-<body>
-
-${bill.restaurant_logo
-  ? `<div class="center" style="font-size:32px;margin-bottom:4px">${bill.restaurant_logo}</div>` : ''}
-<div class="center name">${bill.restaurant_name || 'HotelBarDost Bar & Restaurant'}</div>
-${bill.restaurant_address ? `<div class="center">${bill.restaurant_address}</div>` : ''}
-${bill.restaurant_phone ? `<div class="center">${bill.restaurant_phone}</div>` : ''}
-${bill.restaurant_gstin ? `<div class="center quiet">GSTIN: ${bill.restaurant_gstin}</div>` : ''}
-${bill.restaurant_license ? `<div class="center quiet">Lic: ${bill.restaurant_license}</div>` : ''}
-
-<div class="line"></div>
-
-<table class="meta">
-  ${metaRows.map(([l, r]) => `
-    <tr>
-      <td class="l">${escHtml(l)}</td>
-      <td class="r">${escHtml(r)}</td>
-    </tr>`).join('')}
-</table>
-
-<div class="line"></div>
-
-<table>
-  <thead>
-    <tr style="font-weight:700">
-      <th style="text-align:left;padding:1px 0">PRODUCT NAME</th>
-      <th style="text-align:center;padding:1px 2px;width:12%">QTY</th>
-      <th style="text-align:right;padding:1px 2px;width:20%">RATE</th>
-      <th style="text-align:right;padding:1px 0;width:24%">AMT</th>
-    </tr>
-  </thead>
-  <tbody>
-    ${itemRows}
-    <tr>
-      <td style="border-top:1px solid #000;padding-top:2px;font-weight:700">TOT QTY</td>
-      <td style="text-align:center;border-top:1px solid #000;padding-top:2px;font-weight:700">${totalQty}</td>
-      <td style="border-top:1px solid #000"></td>
-      <td style="border-top:1px solid #000"></td>
-    </tr>
-  </tbody>
-</table>
-
-<div class="line"></div>
-
-<table class="tot">
-  <tr><td class="lbl">Total Amount</td><td class="amt">${totalAmount.toFixed(2)}</td></tr>
-  ${Number(bill.discount_amount) > 0
-    ? `<tr><td class="lbl">Discount</td><td class="amt">${Number(bill.discount_amount).toFixed(2)}</td></tr>` : ''}
-  <tr class="grand-total"><td class="lbl net">GRAND TOTAL</td><td class="amt net">₹${Number(bill.grand_total).toFixed(2)}</td></tr>
-</table>
-
-${(() => {
-  const pays = (bill.payments || []).filter(p => p.status === 'completed');
-  if (pays.length > 1) {
-    const paidSum = pays.reduce((s, p) => s + Number(p.amount || 0), 0);
-    const balance = Number(bill.grand_total) - paidSum;
-    return pays.map(p => `
-<table class="tot"><tr><td>${String(p.method).toUpperCase()}</td><td class="amt">${Number(p.amount).toFixed(2)}</td></tr></table>`).join('') + (balance > 0.001 ? `
-<table class="tot"><tr><td class="lbl">Balance Due</td><td class="amt">₹${balance.toFixed(2)}</td></tr></table>` : '');
-  }
-  return '';
-})()}
-
-<div class="line-thick"></div>
-
-<div class="center" style="margin:3px 0">
-  ${customFooter.split('\n').map(line => `<div>${escHtml(line)}</div>`).join('')}
-</div>
-
-${upiQrDataUrl
-  ? `<div style="display:flex;align-items:center;gap:6mm;margin:3px 0">
-       <img src="${escHtml(upiQrDataUrl)}" style="width:${paperSize === '58mm' ? '22mm' : '30mm'};height:${paperSize === '58mm' ? '22mm' : '30mm'}" />
-       <div>
-         <div style="font-weight:700">SCAN &amp; PAY</div>
-         <div class="quiet">${bill.upi_id || ''}</div>
-       </div>
-     </div>` : ''}
-
-<div class="center powered">Powered by HotelBarDost</div>
-
-</body>
-</html>`;
 }
 
 // Escape user-supplied text for safe interpolation into statement HTML.

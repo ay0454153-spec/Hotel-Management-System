@@ -442,6 +442,23 @@ export function Settings() {
                 <option value="large">Large</option>
               </Select>
             </div>
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Receipt Layout</label>
+              <Select
+                value={settings.receipt_layout || 'sections'}
+                onChange={e => setSetting('receipt_layout', e.target.value)}
+              >
+                <option value="sections">Premium — BAR / FOOD sections</option>
+                <option value="classic">Classic ledger — dashed rules</option>
+                <option value="compact">Compact — paper saver</option>
+                <option value="modern">Modern — bold bands</option>
+              </Select>
+            </div>
+            <div className="flex items-end">
+              <Button variant="secondary" size="sm" icon={Printer} onClick={() => window.api.billing.previewReceipt(settings.receipt_layout || 'sections')}>
+                Preview Receipt
+              </Button>
+            </div>
             <Input label="Receipt Footer Text" placeholder="e.g., Thank you! Visit again" value={settings.receipt_footer_text||''} onChange={e=>setSetting('receipt_footer_text',e.target.value)} />
             <div className="col-span-2">
               <label className="flex items-center gap-2 cursor-pointer">
@@ -456,7 +473,7 @@ export function Settings() {
               <p className="text-xs text-gray-500 mt-1 pl-6">When enabled, receipt prints automatically when Generate Bill is clicked. When disabled, a Print button appears in the notification.</p>
             </div>
           </div>
-          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['thermal_printer_name', 'thermal_paper_size', 'thermal_copies', 'thermal_font_size', 'receipt_footer_text', 'thermal_auto_print'])}>{t('common.save')}</Button>
+          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['thermal_printer_name', 'thermal_paper_size', 'thermal_copies', 'thermal_font_size', 'receipt_layout', 'receipt_footer_text', 'thermal_auto_print'])}>{t('common.save')}</Button>
         </Section>
 
         {/* Kitchen & Bar Ticket Printers — per-station routing for the

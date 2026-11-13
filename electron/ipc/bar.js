@@ -4,7 +4,7 @@ const { getDb, saveDb, flushDbNow } = require('../../database/db');
 const { printTicket, resolveTableLabel } = require('../utils/ticketPrint');
 const { liveTableLabelSql } = require('../utils/tableLabel');
 const { visCond, hasLedger, hasColumn } = require('../utils/ledger');
-const { consumeForTicket, assertSendWithinOrder } = require('../utils/pourConsume');
+const { consumeForTicket, clampSendToOrder } = require('../utils/pourConsume');
 const { rateFlags } = require('../utils/rateFlags');
 const { emitChanged } = require('../utils/events');
 const { bumpOrderRevision } = require('../utils/orderRev');
@@ -14,7 +14,8 @@ const { CommercialDomainError } = require('../../services/commercial/domain-erro
 function registerBarHandlers() {
   ipcMain.handle('bar:create', async (_, data) => {
     const db = getDb();
-    const { order_id, table_id, bartender_id, items, idempotency_key } = data;
+    const { order_id, table_id, bartender_id, idempotency_key } = data;
+    let items = data.items;
     try {
       // Validate foreign keys + order liveness — a send on a billed/cancelled
       // order can't claim its pour (billing already ran or is dead), leaving
@@ -68,6 +69,7 @@ function registerBarHandlers() {
       // ticket or a second pour.
       const idem = new IdempotencyService(db);
       let barId = null;
+      let clamped = []; // surfaced on the response — must outlive the tx block
 
       db.run('BEGIN');
       db._inTx = true; // nested service _inTransaction calls join this tx
@@ -81,10 +83,21 @@ function registerBarHandlers() {
           }
         }
 
-        // Server-side sent-quantity authority — a send may never exceed what
-        // the order still has unsent (order_items − Σ kot_items − Σ bar_order_items).
+        // Server-side sent-quantity authority — clamp each line to the
+        // unsent remainder (order_items − Σ kot_items − Σ bar_order_items).
+        // A stale renderer delta silently trims to zero instead of dead-ending.
         if (order_id) {
-          assertSendWithinOrder(db, order_id, items, 'bar');
+          const c = clampSendToOrder(db, order_id, items, 'bar');
+          items = c.items;
+          clamped = c.clamped;
+        }
+        if (!items.length) {
+          // Everything was already sent elsewhere — nothing to print/pour,
+          // but this IS the correct final state so the client marks sent.
+          if (idempotency_key) idem.storeResult(idempotency_key, { barOrderId: null, skippedAll: true });
+          db.run('COMMIT');
+          db._inTx = false;
+          return { success: true, skippedAll: true, clamped };
         }
 
         const barStmt = db.prepare(
@@ -140,7 +153,7 @@ function registerBarHandlers() {
       // Route the ticket to the bar printer when enabled. bar_orders has no
       // ticket-number column — BOT-<id> is derived, zero schema change.
       // Print failure must NOT fail the ticket.
-      const res = { success: true, barOrderId: barId };
+      const res = { success: true, barOrderId: barId, clamped };
       const ticketLabel = `BOT-${String(barId).padStart(4, '0')}`;
       try {
         let orderType = null;
@@ -339,6 +352,8 @@ function registerBarHandlers() {
         ticketLabel: `BOT-${String(ticket.id).padStart(4, '0')}`,
         tableLabel: resolveTableLabel(db, ticket.table_id, ticket.order_type),
         items,
+        createdAt: ticket.created_at,
+        reprint: true,
       });
       if (!pr.printed) return { success: false, error: pr.skipped ? 'Bar ticket printing is disabled in Settings' : (pr.error || 'Print failed') };
       return { success: true };

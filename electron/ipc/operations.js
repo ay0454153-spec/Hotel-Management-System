@@ -46,6 +46,7 @@ const OPS = {
   'orders:getActiveQuickBill': { lan: true, roles: null },
   'orders:getHeld':        { lan: true,  roles: null },
   'orders:getTableOrders': { lan: true,  roles: null },
+  'orders:getSentQuantities': { lan: true, roles: null },
   'orders:replaceItems':   { lan: true,  roles: WSTAFF, needsRevision: true },
   'orders:addItems':       { lan: true,  roles: WSTAFF },
   'orders:updateItem':     { lan: true,  roles: WSTAFF },

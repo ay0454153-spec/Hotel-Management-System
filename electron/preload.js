@@ -251,6 +251,7 @@ contextBridge.exposeInMainWorld('api', {
     moveLines: (fromOrderId, toTableId, lines) => invoke('orders:moveLines', { fromOrderId, toTableId, lines }),
     getHeld: () => invoke('orders:getHeld'),
     getTableOrders: (tableId) => invoke('orders:getTableOrders', tableId),
+    getSentQuantities: (orderId) => invoke('orders:getSentQuantities', orderId),
   },
 
   billing: {
@@ -269,6 +270,7 @@ contextBridge.exposeInMainWorld('api', {
     getTodayStats: () => invoke('billing:getTodayStats'),
     printBill: (billId) => invoke('billing:printBill', billId),
     applyBillDiscount: (billId, amount, reason = null) => invoke('billing:applyBillDiscount', billId, amount, reason),
+    previewReceipt: (layout) => invoke('billing:previewReceipt', layout),
     toPDF: (billId) => invoke('billing:billToPDF', billId),
     getPrinters: () => invoke('billing:getPrinters'),
     getKhataBills: () => invoke('billing:getKhataBills'),

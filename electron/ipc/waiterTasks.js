@@ -40,7 +40,10 @@ function registerWaiterTasksHandlers() {
       const taskType = String(data.task_type || 'serve');
       if (!TASK_TYPES.has(taskType)) return { success: false, error: 'Invalid task type' };
 
-      const waiterStmt = db.prepare("SELECT id FROM users WHERE id=? AND role='waiter' AND is_active=1");
+      // Any active staff member is a valid assignee — tasks aren't waiter-only
+      // (managers dispatch to kitchen/bar/cashier too). Column name stays
+      // waiter_id; it holds a generic user id.
+      const waiterStmt = db.prepare('SELECT id FROM users WHERE id=? AND is_active=1');
       waiterStmt.bind([waiterId]);
       const waiter = waiterStmt.step() ? waiterStmt.getAsObject() : null;
       waiterStmt.free();
@@ -86,6 +89,7 @@ function registerWaiterTasksHandlers() {
         SELECT
           wt.*,
           w.name as waiter_name,
+          w.role as waiter_role,
           t.table_number,
           t.floor_name,
           a.name as assigned_by_name

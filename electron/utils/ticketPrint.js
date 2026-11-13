@@ -12,20 +12,24 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
 // station: 'kitchen' | 'bar' — controls header text and whether the
 // per-line peg_size badge is rendered (bar tickets only).
-function buildTicketHTML({ station, ticketLabel, tableLabel, items, createdAt, paperSize }) {
+// Compact layout: 2-line header, table+time share ONE meta line, item
+// notes print under their item (kot_items.notes / bar_order_items.notes),
+// reprints keep the original created_at and carry a REPRINT tag.
+function buildTicketHTML({ station, ticketLabel, tableLabel, items, createdAt, paperSize, reprint }) {
   const widthMm = paperSize === '58mm' ? 58 : 80;
   const isBar = station === 'bar';
-  const title = isBar ? '** BAR ORDER **' : '** KITCHEN ORDER **';
+  const title = isBar ? 'BAR ORDER' : 'KITCHEN ORDER';
   const time = createdAt ? new Date(createdAt) : new Date();
   const timeStr = time.toLocaleString('en-IN', {
-    day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true,
+    hour: '2-digit', minute: '2-digit', hour12: true,
   });
+  const dateStr = time.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
 
   const rows = (items || []).map(i => `
     <tr>
       <td class="qty">${esc(i.quantity)}</td>
       <td class="x">×</td>
-      <td class="name">${esc(i.item_name || i.name || '')}${isBar && i.peg_size ? ` <span class="peg">${esc(i.peg_size)}</span>` : ''}</td>
+      <td class="name">${esc(i.item_name || i.name || '')}${isBar && i.peg_size ? ` <span class="peg">${esc(i.peg_size)}</span>` : ''}${i.notes ? `<div class="note">↳ ${esc(i.notes)}</div>` : ''}</td>
     </tr>`).join('');
 
   return `<!DOCTYPE html>
@@ -35,29 +39,29 @@ function buildTicketHTML({ station, ticketLabel, tableLabel, items, createdAt, p
   body {
     width: ${widthMm}mm;
     font-family: 'Courier New', monospace;
-    font-size: 13px;
+    font-size: 12px;
     color: #000;
-    padding: 4mm 2mm;
+    padding: 2mm 3mm;
     -webkit-print-color-adjust: exact;
   }
-  .station { text-align: center; font-size: 17px; font-weight: bold; letter-spacing: 1px; }
-  .ticket { text-align: center; font-size: 12px; margin-top: 1mm; }
-  .sep { border-top: 1px dashed #000; margin: 2mm 0; }
-  .meta { font-size: 15px; font-weight: bold; }
-  .meta .time { font-size: 11px; font-weight: normal; }
+  .station { text-align: center; font-size: 15px; font-weight: bold; letter-spacing: 1px; }
+  .ticket { text-align: center; font-size: 11px; margin-top: 0.5mm; }
+  .sep { border-top: 1px dashed #000; margin: 1.5mm 0; }
+  .meta { display: flex; justify-content: space-between; align-items: baseline; }
+  .meta .tbl { font-size: 13px; font-weight: bold; }
+  .meta .time { font-size: 10px; }
   table { width: 100%; border-collapse: collapse; }
-  td { vertical-align: top; padding: 1.2mm 0; }
-  .qty { width: 9mm; font-size: 16px; font-weight: bold; text-align: right; }
+  td { vertical-align: top; padding: 0.8mm 0; }
+  .qty { width: 7mm; font-size: 14px; font-weight: bold; text-align: right; }
   .x { width: 4mm; text-align: center; }
-  .name { font-size: 13px; word-break: break-word; }
-  .peg { font-size: 11px; font-weight: bold; }
-  .note { font-size: 12px; font-weight: bold; margin-top: 0.5mm; }
+  .name { font-size: 12px; word-break: break-word; }
+  .peg { font-size: 10px; font-weight: bold; }
+  .note { font-size: 10px; font-style: italic; margin-left: 2mm; }
 </style></head><body>
   <div class="station">${title}</div>
-  <div class="ticket">${esc(ticketLabel || '')}</div>
+  <div class="ticket">${esc(ticketLabel || '')}${reprint ? ' · REPRINT' : ''}</div>
   <div class="sep"></div>
-  <div class="meta">TABLE: ${esc(tableLabel || '—')}</div>
-  <div class="meta"><span class="time">${esc(timeStr)}</span></div>
+  <div class="meta"><span class="tbl">${esc(tableLabel || '—')}</span><span class="time">${esc(dateStr)} ${esc(timeStr)}</span></div>
   <div class="sep"></div>
   <table>${rows}</table>
   <div class="sep"></div>
@@ -95,13 +99,13 @@ function resolvePrinters(db, station) {
 // the job, or { printed: false, error } listing the failures, so callers can
 // attach a warning without failing the ticket itself.
 // tableLabel: pre-resolved "T5" / "TAKEAWAY" style string.
-async function printTicket(db, { station, ticketLabel, tableLabel, items }) {
+async function printTicket(db, { station, ticketLabel, tableLabel, items, createdAt, reprint }) {
   const printers = resolvePrinters(db, station);
   if (printers === null) return { printed: false, skipped: true };
   if (!items || items.length === 0) return { printed: false, skipped: true };
 
   const paperSize = getSetting(db, 'thermal_paper_size') || '80mm';
-  const html = buildTicketHTML({ station, ticketLabel, tableLabel, items, createdAt: new Date().toISOString(), paperSize });
+  const html = buildTicketHTML({ station, ticketLabel, tableLabel, items, createdAt: createdAt || new Date().toISOString(), paperSize, reprint });
 
   const { BrowserWindow, app } = require('electron');
   const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];

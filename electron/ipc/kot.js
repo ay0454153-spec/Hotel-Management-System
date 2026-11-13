@@ -5,7 +5,7 @@ const { printTicket, resolveTableLabel } = require('../utils/ticketPrint');
 const { liveTableLabelSql } = require('../utils/tableLabel');
 const { visCond, hasLedger, hasColumn } = require('../utils/ledger');
 const { emitChanged } = require('../utils/events');
-const { consumeForTicket, assertSendWithinOrder } = require('../utils/pourConsume');
+const { consumeForTicket, clampSendToOrder } = require('../utils/pourConsume');
 const { rateFlags } = require('../utils/rateFlags');
 const { bumpOrderRevision } = require('../utils/orderRev');
 const { IdempotencyService } = require('../../services/commercial/IdempotencyService');
@@ -14,7 +14,8 @@ const { CommercialDomainError } = require('../../services/commercial/domain-erro
 function registerKotHandlers() {
   ipcMain.handle('kot:create', async (_, data) => {
     const db = getDb();
-    const { order_id, table_id, items, idempotency_key } = data;
+    const { order_id, table_id, idempotency_key } = data;
+    let items = data.items;
     try {
       // Validate foreign keys + order liveness — a send on a billed/cancelled
       // order can't claim its pour (billing already ran or is dead), leaving
@@ -56,6 +57,7 @@ function registerKotHandlers() {
       const idem = new IdempotencyService(db);
       let kotId = null;
       let ticketNumber = null;
+      let clamped = []; // surfaced on the response — must outlive the tx block
 
       db.run('BEGIN');
       db._inTx = true; // nested service _inTransaction calls join this tx
@@ -69,11 +71,22 @@ function registerKotHandlers() {
           }
         }
 
-        // Server-side sent-quantity authority: a send may never exceed what
-        // the order still has unsent (order_items − Σ kot_items − Σ bar_order_items).
-        // Guards the renderer-side delta tracking from double-pours.
+        // Server-side sent-quantity authority: clamp each line to the
+        // unsent remainder (order_items − Σ kot_items − Σ bar_order_items).
+        // A stale renderer delta (another device sent first) silently trims
+        // to zero instead of dead-ending the whole send.
         if (order_id) {
-          assertSendWithinOrder(db, order_id, items, 'kot');
+          const c = clampSendToOrder(db, order_id, items, 'kot');
+          items = c.items;
+          clamped = c.clamped;
+        }
+        if (!items.length) {
+          // Everything was already sent elsewhere — nothing to print/pour,
+          // but this IS the correct final state so the client marks sent.
+          if (idempotency_key) idem.storeResult(idempotency_key, { kotId: null, skippedAll: true });
+          db.run('COMMIT');
+          db._inTx = false;
+          return { success: true, skippedAll: true, clamped };
         }
 
         // Generate ticket number
@@ -139,7 +152,7 @@ function registerKotHandlers() {
 
       // Route the ticket to the kitchen printer when enabled. Print failure
       // must NOT fail the ticket — it lives on ServiceBoard regardless.
-      const res = { success: true, kotId, ticketNumber };
+      const res = { success: true, kotId, ticketNumber, clamped };
       try {
         let orderType = null;
         if (order_id) {
@@ -338,6 +351,8 @@ function registerKotHandlers() {
         ticketLabel: ticket.ticket_number,
         tableLabel: resolveTableLabel(db, ticket.table_id, ticket.order_type),
         items,
+        createdAt: ticket.created_at,
+        reprint: true,
       });
       if (!pr.printed) return { success: false, error: pr.skipped ? 'Kitchen ticket printing is disabled in Settings' : (pr.error || 'Print failed') };
       return { success: true };
@@ -354,4 +369,5 @@ function registerKotHandlers() {
   });
 }
 
+module.exports = { registerKotHandlers };
 module.exports = { registerKotHandlers };

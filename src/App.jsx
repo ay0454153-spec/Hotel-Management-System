@@ -218,6 +218,10 @@ function AppLoader() {
   const [loginPath, setLoginPath] = useState('/login')
   const [licenseChecked, setLicenseChecked] = useState(false)
   const [licenseValid, setLicenseValid] = useState(false)
+  // Init reached a dead end (host unreachable / timed-out calls) — renders
+  // the retry screen instead of an infinite spinner. initAttempt re-runs init.
+  const [initError, setInitError] = useState(false)
+  const [initAttempt, setInitAttempt] = useState(0)
 
   useEffect(() => {
     // Always reset last_activity on startup — prevents idle lock firing immediately
@@ -225,22 +229,31 @@ function AppLoader() {
     localStorage.setItem('samindra_last_activity', Date.now().toString())
   }, [])
 
+  // Bounded await — a dead/unreachable host must never leave init (and the
+  // whole app) spinning forever. Resolves `fallback` after `ms`.
+  const withTimeout = (p, ms, fallback) =>
+    Promise.race([p, new Promise(res => setTimeout(() => res(fallback), ms))])
+
   useEffect(() => {
     const init = async () => {
       try {
         // Check license first with timeout. Fail CLOSED — but the reg.exe
         // fallback in getStatus can legitimately exceed 5s on a slow machine,
         // so a timeout must NOT immediately resolve 'expired': retry once
-        // uncapped and only declare expired if the real status says so.
-        let licenseStatus = await Promise.race([
-          window.api.license.getStatus(),
-          new Promise(resolve =>
-            setTimeout(() => resolve({ status: '__timeout__' }), 5000)
-          )
-        ])
+        // (also bounded) and only declare expired if the real status says so.
+        let licenseStatus = await withTimeout(
+          window.api.license.getStatus(), 5000, { status: '__timeout__' })
         if (licenseStatus.status === '__timeout__') {
-          try { licenseStatus = await window.api.license.getStatus() }
-          catch { licenseStatus = { status: 'expired' } }
+          licenseStatus = await withTimeout(
+            window.api.license.getStatus(), 8000, { status: '__timeout__' })
+        }
+        if (licenseStatus.status === '__timeout__') {
+          // Host unreachable — don't guess expired (a licensed client must
+          // not land on Activation just because the counter PC is off).
+          setLicenseChecked(true)
+          setInitError(true)
+          setLoading(false); setChecking(false)
+          return
         }
         const isValid = licenseStatus.status === 'activated'
         setLicenseValid(isValid)
@@ -251,38 +264,46 @@ function AppLoader() {
 
         // No auto-login: every fresh launch requires email + password once.
         // PIN covers everything after — idle lock, resume, session expiry.
-        const setup = await window.api.auth.isSetupComplete()
-        
+        const setup = await withTimeout(
+          window.api.auth.isSetupComplete(), 8000, '__timeout__')
+        if (setup === '__timeout__') {
+          setInitError(true)
+          setLoading(false); setChecking(false)
+          return
+        }
+
         // Verify setup by checking if users exist (backup check)
         let setupComplete = false
         if (!setup) {
-          const usersRes = await window.api.auth.getActiveUsers()
-          if (usersRes.success && usersRes.users.length > 0) {
-            // Users exist but flag is wrong, fix it
-            setupComplete = true
-          } else {
-            setupComplete = false
-          }
+          const usersRes = await withTimeout(
+            window.api.auth.getActiveUsers(), 8000, { success: false })
+          setupComplete = !!(usersRes && usersRes.success && usersRes.users.length > 0)
         } else {
           setupComplete = true
         }
 
         setIsSetup(setupComplete)
         if (setupComplete) {
-          await loadSettings()
-          const usersRes = await window.api.auth.getActiveUsers()
-          if (usersRes.success && usersRes.users.some(u => u.has_pin)) {
+          await withTimeout(loadSettings(), 8000, null)
+          const usersRes = await withTimeout(
+            window.api.auth.getActiveUsers(), 8000, { success: false })
+          if (usersRes && usersRes.success && usersRes.users.some(u => u.has_pin)) {
             setLoginPath('/pin')
           }
         }
       } catch (e) {
+        // A rejected invoke on a LAN client IS the host being down — show
+        // the unreachable screen with retry rather than dumping the user on
+        // a login that can't work either.
         console.error('Init error:', e)
+        setInitError(true)
+        setLicenseChecked(true)
       }
       setLoading(false)
       setChecking(false)
     }
     init()
-  }, [])
+  }, [initAttempt])
 
   if (!licenseChecked) return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -295,6 +316,29 @@ function AppLoader() {
       </div>
     </div>
   )
+
+  if (initError) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="flex flex-col items-center gap-3 max-w-sm text-center px-6">
+          <div className="w-10 h-10 bg-amber-500 rounded-xl flex items-center justify-center">
+            <span className="text-white text-xl">🍷</span>
+          </div>
+          <h2 className="text-lg font-bold text-gray-900">Can't reach the host PC</h2>
+          <p className="text-sm text-gray-500">
+            The counter computer is off, asleep, or unreachable on the network.
+            Turn it on and make sure this PC is on the same network, then retry.
+          </p>
+          <button
+            onClick={() => { setInitError(false); setChecking(true); setLicenseChecked(false); setInitAttempt(a => a + 1) }}
+            className="mt-2 px-6 py-2.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-sm font-bold transition-colors"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   if (!licenseValid) {
     return <Activation onActivated={() => setLicenseValid(true)} />
