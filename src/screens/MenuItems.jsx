@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
-import { UtensilsCrossed, Plus, Edit2, Trash2, ToggleLeft, ToggleRight, RefreshCw, Search, Zap } from 'lucide-react'
+import { UtensilsCrossed, Plus, Edit2, Trash2, ToggleLeft, ToggleRight, RefreshCw, Search, Zap, Upload } from 'lucide-react'
 import { BrandComposer } from '../components/menu/BrandComposer'
 import { QuickEditMenu } from '../components/menu/QuickEditMenu'
 import { BrandPegsModal } from '../components/menu/BrandPegsModal'
@@ -12,7 +12,11 @@ import { Input, Select, Textarea } from '../components/shared/Input'
 import { Badge } from '../components/shared/Badge'
 import { useToast } from '../components/Toast'
 import { useSettingsStore } from '../store/settingsStore'
+import { useAuthStore } from '../store/authStore'
 import { useT } from '../hooks/useT'
+import { ExportMenu } from '../components/reports/ExportMenu'
+import { MenuImportModal } from '../components/menu/MenuImportModal'
+import { reportDoc } from '../utils/reportDoc'
 import { BottleStockInput, splitBottleStock, joinBottleStock } from '../components/BottleStockInput'
 import { PoolChips } from '../components/stock/PoolChips'
 import { ROW_BAND } from '../utils/rowNav'
@@ -66,7 +70,12 @@ export function MenuItems() {
   const toast = useToast()
   const t = useT()
   const currency = useSettingsStore(s => s.currency())
+  // Price writes are owner-only (enforced server-side too) — hide the
+  // entry points a manager can't use instead of letting them hit a deny.
+  const isOwner = useAuthStore(s => s.user?.role === 'owner')
   const [items, setItems] = useState([])
+  const [allItems, setAllItems] = useState([]) // unscoped — export always covers the entire menu
+  const [tiers, setTiers] = useState({}) // menu_item_id -> {tier: price} (mrp/plus5/plus10/...)
   const [categories, setCategories] = useState([])
   const [activeCat, setActiveCat] = useState('all')
   const [search, setSearch] = useState('')
@@ -87,7 +96,7 @@ export function MenuItems() {
   // operator doesn't have to leave the menu screen.
   const [showCatModal, setShowCatModal] = useState(false)
   const [editCat, setEditCat] = useState(null)
-  const [catForm, setCatForm] = useState({ name: '', icon: '🍽️', sort_order: '0', item_type: 'kitchen' })
+  const [catForm, setCatForm] = useState({ name: '', icon: '🍽️', sort_order: '0', item_type: 'kitchen', print_kot: true, print_bar: false })
   const [deleteCat, setDeleteCat] = useState(null)
   const [catDeleting, setCatDeleting] = useState(false)
   const [form, setForm] = useState({ item_type: 'kitchen', category_id: '', name: '', description: '', price: '', is_available: true, inventory_item_id: '', peg_size_ml: '', barcode: '', short_code: '' })
@@ -115,6 +124,8 @@ export function MenuItems() {
   const [showComposer, setShowComposer] = useState(false)
   // Brand peg sheet — all ml versions of a brand + the live pour chain.
   const [pegBrand, setPegBrand] = useState(null) // { key, label }
+  // CSV import — lives in the Export menu's extra slot (round-trip pair).
+  const [showImport, setShowImport] = useState(false)
 
   const openPricing = async () => {
     const list = await window.api.menu.getUnpriced()
@@ -180,14 +191,18 @@ export function MenuItems() {
 
   const load = useCallback(async () => {
     setLoading(true)
-    const [cats, its, inv, poolList] = await Promise.all([
+    const [cats, its, all, inv, poolList, tierMap] = await Promise.all([
       window.api.menu.getCategories(),
       window.api.menu.getItems(activeCat === 'all' ? undefined : activeCat),
+      window.api.menu.getItems(),
       window.api.inventory.getAll(),
       window.api.inventory.getStockPools().catch(() => []),
+      window.api.menu.getAllTiers().catch(() => ({})),
     ])
     setCategories(cats)
     setItems(its)
+    setAllItems(Array.isArray(all) ? all : [])
+    setTiers(tierMap && typeof tierMap === 'object' ? tierMap : {})
     setInventoryItems(inv)
     const pm = {}
     ;(Array.isArray(poolList) ? poolList : []).forEach(p => { pm[p.inventory_item_id] = p })
@@ -229,6 +244,57 @@ export function MenuItems() {
   const isBarItem = (i) => !!i.is_liquor || barCatIds.has(i.category_id)
   // Orphan = bar item that deducts nothing — no bottle linked.
   const isOrphan = (i) => isBarItem(i) && !i.inventory_item_id
+
+  // Full-detail menu export — every row, every field that matters for
+  // audit/re-import: price, MRP + extra tiers, short code, barcode, size,
+  // linked bottle SKU + SCM code + excise class, live stock, status.
+  const invById = useMemo(() => {
+    const m = new Map()
+    for (const inv of inventoryItems) m.set(inv.id, inv)
+    return m
+  }, [inventoryItems])
+
+  const menuDoc = useMemo(() => {
+    if (!allItems.length) return null
+    const fmt = v => `₹${Number(v || 0).toFixed(2)}`
+    const head = [
+      { label: 'ID' }, { label: 'Item' }, { label: 'Type' }, { label: 'Category' },
+      { label: 'Price', right: true }, { label: 'MRP', right: true }, { label: 'Other Tiers' },
+      { label: 'Short Code' }, { label: 'Barcode' }, { label: 'Size' },
+      { label: 'Linked Bottle' }, { label: 'SCM Code' }, { label: 'Excise' },
+      { label: 'Stock (btl)', right: true }, { label: 'Status' }, { label: 'Source' }, { label: 'Description' },
+    ]
+    const rows = allItems.map(i => {
+      const inv = i.inventory_item_id ? invById.get(i.inventory_item_id) : null
+      const tm = tiers[i.id] || {}
+      const otherTiers = Object.entries(tm)
+        .filter(([k]) => k !== 'mrp')
+        .map(([k, v]) => `${k}=${fmt(v)}`)
+        .join(', ')
+      const size = i.peg_size_ml ? `${i.peg_size_ml}ml peg`
+        : (i.bottle_size_ml || inv?.bottle_size_ml) ? `${i.bottle_size_ml || inv.bottle_size_ml}ml` : '—'
+      const stock = inv ? (Number(inv.store_stock || 0) + Number(inv.counter_stock || 0)) : null
+      return [
+        String(i.id), i.name, isBarItem(i) ? 'Bar' : 'Kitchen', i.category_name || '—',
+        fmt(i.price), tm.mrp ? fmt(tm.mrp) : (inv?.mrp ? fmt(inv.mrp) : '—'), otherTiers || '—',
+        i.short_code || '—', i.barcode || '—', size,
+        i.bottle_display_name || i.bottle_name || '—', inv?.scm_item_code || '—',
+        i.excise_class || inv?.excise_class || '—',
+        stock != null ? stock.toFixed(2) : '—',
+        i.is_available ? 'Available' : 'Unavailable',
+        i.import_source || '—', i.description || '',
+      ]
+    })
+    return reportDoc({
+      title: 'Menu Items — Full List',
+      subtitle: 'All menu items with prices, codes and linked bottle details',
+      meta: [['Items', String(allItems.length)], ['Generated', new Date().toLocaleDateString('en-IN')]],
+      landscape: true,
+      head,
+      rows,
+      foot: [[`Total items: ${allItems.length}`, ...Array(head.length - 1).fill('')]],
+    })
+  }, [allItems, tiers, invById, categories])
 
   // Normalized-name duplicate map — kind-aware like the write guards.
   // kind: peg rows by size, sealed rows by SKU, unlinked rows 'flat'.
@@ -320,7 +386,7 @@ export function MenuItems() {
     navItems.forEach((it, i) => m.set(it.id, i))
     return m
   }, [navItems])
-  const modalOpen = showAdd || editItem || deleteTarget || showCatModal || editCat || quickEdit || pegBrand || showComposer || showPricing || recipeItem
+  const modalOpen = showAdd || editItem || deleteTarget || showCatModal || editCat || quickEdit || pegBrand || showComposer || showPricing || recipeItem || showImport
   const navKey = (e) => {
     if (modalOpen) return
     if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, navItems.length - 1)) }
@@ -474,8 +540,8 @@ export function MenuItems() {
     setShowAdd(true)
   }
 
-  const openNewCat = () => { setEditCat(null); setCatForm({ name: '', icon: '🍽️', sort_order: '0', item_type: 'kitchen' }); setShowCatModal(true) }
-  const openEditCat = (cat) => { setEditCat(cat); setCatForm({ name: cat.name, icon: cat.icon, sort_order: String(cat.sort_order), item_type: cat.item_type || 'kitchen' }); setShowCatModal(true) }
+  const openNewCat = () => { setEditCat(null); setCatForm({ name: '', icon: '🍽️', sort_order: '0', item_type: 'kitchen', print_kot: true, print_bar: false }); setShowCatModal(true) }
+  const openEditCat = (cat) => { setEditCat(cat); setCatForm({ name: cat.name, icon: cat.icon, sort_order: String(cat.sort_order), item_type: cat.item_type || 'kitchen', print_kot: cat.print_kot != null ? !!cat.print_kot : cat.item_type !== 'bar', print_bar: cat.print_bar != null ? !!cat.print_bar : cat.item_type === 'bar' }); setShowCatModal(true) }
 
   const handleSaveCat = async () => {
     if (!catForm.name.trim()) { toast.error(t('toast.required')); return }
@@ -485,7 +551,7 @@ export function MenuItems() {
       : await window.api.menu.addCategory(payload)
     if (!r.success) { toast.error(r.error); return }
     toast.success(editCat ? t('settings.categoryUpdated') : t('settings.categoryAdded'))
-    setShowCatModal(false); setEditCat(null); setCatForm({ name: '', icon: '🍽️', sort_order: '0', item_type: 'kitchen' }); load()
+    setShowCatModal(false); setEditCat(null); setCatForm({ name: '', icon: '🍽️', sort_order: '0', item_type: 'kitchen', print_kot: true, print_bar: false }); load()
   }
 
   const handleDeleteCat = async () => {
@@ -511,8 +577,10 @@ export function MenuItems() {
         subtitle={`${items.length} items across ${categories.length} categories`}
         actions={
           <div className="flex items-center gap-2">
+            <ExportMenu doc={menuDoc} dateTag={new Date().toISOString().slice(0, 10)} disabled={loading || !menuDoc}
+              extra={isOwner ? [{ key: 'import', icon: Upload, label: 'Import CSV', onClick: () => setShowImport(true) }] : []} />
             <Button variant="secondary" size="sm" icon={RefreshCw} onClick={load}>{t('common.refresh')}</Button>
-            <Button variant="secondary" size="sm" icon={UtensilsCrossed} onClick={openPricing}>Pricing Required</Button>
+            {isOwner && <Button variant="secondary" size="sm" icon={UtensilsCrossed} onClick={openPricing}>Pricing Required</Button>}
             <button onClick={() => setShowComposer(true)}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shadow-sm shadow-violet-200 transition-colors">
               <Plus className="w-3.5 h-3.5" /> New Brand
@@ -714,7 +782,8 @@ export function MenuItems() {
                         {item.inventory_item_id && pools[item.inventory_item_id] && (
                           <div className="mt-0.5">
                             <PoolChips tp={pools[item.inventory_item_id].tp} ntp={pools[item.inventory_item_id].non_tp}
-                              priority={pools[item.inventory_item_id].priority} hideNtp={hideNonTp} />
+                              priority={pools[item.inventory_item_id].priority} hideNtp={hideNonTp}
+                              sizeMl={pools[item.inventory_item_id].bottle_size_ml} />
                           </div>
                         )}
                       </td>
@@ -951,13 +1020,14 @@ export function MenuItems() {
           />
 
           <Input
-            label={`${t('menu.price')} *`}
+            label={`${t('menu.price')} *${!isOwner && editItem ? ' (owner only)' : ''}`}
             type="number"
             min="0"
             step="0.01"
             placeholder={t('menu.pricePlaceholder')}
             value={form.price}
             onChange={e => setForm(f => ({ ...f, price: e.target.value }))}
+            disabled={!isOwner && !!editItem}
           />
 
           <Input
@@ -1167,16 +1237,30 @@ export function MenuItems() {
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Type</label>
             <div className="grid grid-cols-2 gap-2">
               <button type="button"
-                onClick={() => setCatForm(f => ({ ...f, item_type: 'bar' }))}
+                onClick={() => setCatForm(f => ({ ...f, item_type: 'bar', print_kot: false, print_bar: true }))}
                 className={`px-3 py-2 text-sm font-bold rounded-xl border transition-all ${catForm.item_type === 'bar' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-amber-300'}`}>
                 🍺 Bar
               </button>
               <button type="button"
-                onClick={() => setCatForm(f => ({ ...f, item_type: 'kitchen' }))}
+                onClick={() => setCatForm(f => ({ ...f, item_type: 'kitchen', print_kot: true, print_bar: false }))}
                 className={`px-3 py-2 text-sm font-bold rounded-xl border transition-all ${catForm.item_type !== 'bar' ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-white text-gray-600 border-gray-200 hover:border-emerald-300'}`}>
                 🍳 Kitchen
               </button>
             </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1.5">Station tickets</label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-200 cursor-pointer hover:border-emerald-300">
+                <input type="checkbox" checked={!!catForm.print_kot} onChange={e => setCatForm(f => ({ ...f, print_kot: e.target.checked }))} className="w-4 h-4 accent-emerald-500" />
+                <span className="text-sm font-bold text-gray-700">🍳 KOT</span>
+              </label>
+              <label className="flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-200 cursor-pointer hover:border-amber-300">
+                <input type="checkbox" checked={!!catForm.print_bar} onChange={e => setCatForm(f => ({ ...f, print_bar: e.target.checked }))} className="w-4 h-4 accent-amber-500" />
+                <span className="text-sm font-bold text-gray-700">🍺 BOT</span>
+              </label>
+            </div>
+            <p className="text-[11px] text-gray-400 mt-1">Both = item fires KOT and BOT. Neither = billed only, no station ticket.</p>
           </div>
         </div>
       </Modal>
@@ -1188,6 +1272,12 @@ export function MenuItems() {
         loading={catDeleting}
         title={t('settings.deleteCategory')}
         message={t('settings.deleteCategoryConfirm').replace('{categoryName}', deleteCat?.name)}
+      />
+
+      <MenuImportModal
+        isOpen={showImport}
+        onClose={() => setShowImport(false)}
+        onImported={load}
       />
     </div>
   )

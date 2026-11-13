@@ -43,7 +43,7 @@ export function Settings() {
   const [editCat, setEditCat] = useState(null)
   const [deleteCat, setDeleteCat] = useState(null)
   const [deleting, setDeleting] = useState(false)
-  const [catForm, setCatForm] = useState({ name: '', icon: '🍽️', sort_order: '0', item_type: 'kitchen' })
+  const [catForm, setCatForm] = useState({ name: '', icon: '🍽️', sort_order: '0', item_type: 'kitchen', print_kot: true, print_bar: false })
   const [loading, setLoading] = useState(true)
   const [printers, setPrinters] = useState([])
   // Tax profiles
@@ -297,7 +297,17 @@ export function Settings() {
       if (!r.success) { toast.error(r.error); return }
       toast.success(t('settings.categoryAdded'))
     }
-    setShowCatModal(false); setEditCat(null); setCatForm({ name:'',icon:'🍽️',sort_order:'0',item_type:'kitchen' }); load()
+    setShowCatModal(false); setEditCat(null); setCatForm({ name:'',icon:'🍽️',sort_order:'0',item_type:'kitchen',print_kot:true,print_bar:false }); load()
+  }
+
+  // KOT/BOT station checkboxes — each tick writes immediately through
+  // menu:setCategoryRouting, then mirrors into local state.
+  const setRouting = async (cat, field, value) => {
+    const kot = field === 'print_kot' ? value : (cat.print_kot === 1 || cat.print_kot === true)
+    const bar = field === 'print_bar' ? value : (cat.print_bar === 1 || cat.print_bar === true)
+    const r = await window.api.menu.setCategoryRouting(cat.id, kot, bar)
+    if (!r?.success) { toast.error(r?.error || 'Failed to save routing'); return }
+    setCategories(cs => cs.map(c => c.id === cat.id ? { ...c, print_kot: kot ? 1 : 0, print_bar: bar ? 1 : 0 } : c))
   }
 
   const handleDeleteCat = async () => {
@@ -631,6 +641,44 @@ export function Settings() {
           <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['kot_print_enabled', 'kot_printer_name', 'bar_print_enabled', 'bar_printer_name'])}>{t('common.save')}</Button>
         </Section>
 
+        {/* Ticket routing by category — which station each category's tickets
+            fire at when Send is tapped. Immediate writes; both = dual ticket,
+            neither = billed only (counter items like pre-paid snacks). */}
+        <Section title="Ticket routing by category">
+          <p className="text-xs text-gray-500 -mt-3 mb-3">
+            Pick which station each category's tickets go to. Tick <b>both</b> to fire the same item on KOT and BOT; leave both off for billed-only items (no station ticket). Changes save instantly.
+          </p>
+          <div className="rounded-xl border border-gray-200 overflow-hidden">
+            <div className="grid grid-cols-[1fr_64px_64px] items-center gap-1 px-3 py-2 bg-gray-50 border-b border-gray-200 text-[11px] font-extrabold uppercase tracking-wide text-gray-500">
+              <span>Category</span>
+              <span className="text-center">KOT</span>
+              <span className="text-center">BOT</span>
+            </div>
+            <div className="divide-y divide-gray-100 max-h-80 overflow-y-auto">
+              {categories.map(cat => {
+                const kot = cat.print_kot === 1 || cat.print_kot === true
+                const bar = cat.print_bar === 1 || cat.print_bar === true
+                return (
+                  <div key={cat.id} className="grid grid-cols-[1fr_64px_64px] items-center gap-1 px-3 py-2">
+                    <span className="text-sm text-gray-800 truncate">{cat.icon} {cat.name}
+                      {!kot && !bar && <span className="ml-1.5 text-[10px] font-bold text-gray-400 uppercase">billed only</span>}
+                    </span>
+                    <span className="text-center">
+                      <input type="checkbox" checked={kot} onChange={e => setRouting(cat, 'print_kot', e.target.checked)} className="w-4 h-4 accent-emerald-500 cursor-pointer" />
+                    </span>
+                    <span className="text-center">
+                      <input type="checkbox" checked={bar} onChange={e => setRouting(cat, 'print_bar', e.target.checked)} className="w-4 h-4 accent-amber-500 cursor-pointer" />
+                    </span>
+                  </div>
+                )
+              })}
+              {categories.length === 0 && (
+                <p className="px-3 py-4 text-xs text-gray-400">No categories yet — add them under Menu → Categories.</p>
+              )}
+            </div>
+          </div>
+        </Section>
+
         {/* Barcode Scanner — HID scanners need no driver; this card toggles the
             POS listener and gives the operator a live test field. */}
         <Section title="Barcode Scanner">
@@ -739,7 +787,7 @@ export function Settings() {
         <Section title={t('settings.menuCategories')}>
           <div className="flex items-center justify-between mb-3">
             <p className="text-xs text-gray-500">{t('settings.menuCategoriesDesc')}</p>
-            <Button size="sm" icon={Plus} onClick={() => { setEditCat(null); setCatForm({name:'',icon:'🍽️',sort_order:'0',item_type:'kitchen'}); setShowCatModal(true) }}>{t('settings.addCategory')}</Button>
+            <Button size="sm" icon={Plus} onClick={() => { setEditCat(null); setCatForm({name:'',icon:'🍽️',sort_order:'0',item_type:'kitchen',print_kot:true,print_bar:false}); setShowCatModal(true) }}>{t('settings.addCategory')}</Button>
           </div>
           {categories.length === 0 ? (
             <EmptyState icon={SettingsIcon} title={t('settings.noCategories')} description={t('settings.noCategoriesDesc')} />
@@ -755,7 +803,7 @@ export function Settings() {
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <button onClick={() => { setEditCat(cat); setCatForm({name:cat.name,icon:cat.icon,sort_order:String(cat.sort_order),item_type:cat.item_type||'kitchen'}); setShowCatModal(true) }} className="p-1.5 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors" title="Edit category"><Edit2 className="w-3.5 h-3.5"/></button>
+                    <button onClick={() => { setEditCat(cat); setCatForm({name:cat.name,icon:cat.icon,sort_order:String(cat.sort_order),item_type:cat.item_type||'kitchen',print_kot:cat.print_kot != null ? !!cat.print_kot : cat.item_type !== 'bar',print_bar:cat.print_bar != null ? !!cat.print_bar : cat.item_type === 'bar'}); setShowCatModal(true) }} className="p-1.5 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors" title="Edit category"><Edit2 className="w-3.5 h-3.5"/></button>
                     <button onClick={() => setDeleteCat(cat)} className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors" title="Delete category"><Trash2 className="w-3.5 h-3.5"/></button>
                   </div>
                 </div>
@@ -1136,16 +1184,30 @@ export function Settings() {
             <label className="block text-sm font-semibold text-gray-700 mb-1.5">Type — where it shows in POS</label>
             <div className="grid grid-cols-2 gap-2">
               <button type="button"
-                onClick={() => setCatForm(f => ({ ...f, item_type: 'bar' }))}
+                onClick={() => setCatForm(f => ({ ...f, item_type: 'bar', print_kot: false, print_bar: true }))}
                 className={`px-3 py-2 text-sm font-bold rounded-xl border transition-all ${catForm.item_type === 'bar' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-amber-300'}`}>
                 🍺 Bar
               </button>
               <button type="button"
-                onClick={() => setCatForm(f => ({ ...f, item_type: 'kitchen' }))}
+                onClick={() => setCatForm(f => ({ ...f, item_type: 'kitchen', print_kot: true, print_bar: false }))}
                 className={`px-3 py-2 text-sm font-bold rounded-xl border transition-all ${catForm.item_type !== 'bar' ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-white text-gray-600 border-gray-200 hover:border-emerald-300'}`}>
                 🍳 Kitchen
               </button>
             </div>
+          </div>
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1.5">Station tickets</label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-200 cursor-pointer hover:border-emerald-300">
+                <input type="checkbox" checked={!!catForm.print_kot} onChange={e => setCatForm(f => ({ ...f, print_kot: e.target.checked }))} className="w-4 h-4 accent-emerald-500" />
+                <span className="text-sm font-bold text-gray-700">🍳 KOT</span>
+              </label>
+              <label className="flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-200 cursor-pointer hover:border-amber-300">
+                <input type="checkbox" checked={!!catForm.print_bar} onChange={e => setCatForm(f => ({ ...f, print_bar: e.target.checked }))} className="w-4 h-4 accent-amber-500" />
+                <span className="text-sm font-bold text-gray-700">🍺 BOT</span>
+              </label>
+            </div>
+            <p className="text-[11px] text-gray-400 mt-1">Both = item fires KOT and BOT. Neither = billed only, no station ticket.</p>
           </div>
         </div>
       </Modal>

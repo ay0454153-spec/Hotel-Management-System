@@ -1,0 +1,551 @@
+322	100 Pipers 12y 750	750	store=0	counter=0	Whisky	lq=1
+216	100 Pipers 8y 180	180	store=0	counter=0	Whisky	lq=1
+321	100 Pipers 8y 750	750	store=0	counter=0	Whisky	lq=1
+225	100 Pipers Delux 180	180	store=0	counter=0	Whisky	lq=1
+55	100 Pipers Delux 375	375	store=0	counter=0	Whisky	lq=1
+320	100 Pipers Delux 750	750	store=0	counter=0	Whisky	lq=1
+73	1965 Victory 180	180	store=0	counter=0	Whisky	lq=1
+71	1965 Victory 750	750	store=0	counter=0	Whisky	lq=1
+72	1965 Victory 90	90	store=0	counter=0	Whisky	lq=1
+142	Aberlour Highland 700	700	store=0	counter=0	Whisky	lq=1
+123	Absolut 200	200	store=0	counter=0	Vodka	lq=1
+136	Absolut 750	750	store=0	counter=0	Vodka	lq=1
+69	Absolut Citron 200	200	store=0	counter=0	Vodka	lq=1
+10	Absolut Citron 750	750	store=0	counter=0	Vodka	lq=1
+83	Absolut Mandarin 200	200	store=0	counter=0	Vodka	lq=1
+11	Absolut Mandarin 750	750	store=0	counter=0	Vodka	lq=1
+48	After Dark 180	180	store=0	counter=0	Whisky	lq=1
+46	After Dark 750	750	store=0	counter=0	Whisky	lq=1
+49	All Seasons 180	180	store=0	counter=0	Whisky	lq=1
+47	All Seasons 750	750	store=0	counter=0	Whisky	lq=1
+2	All Seasons 90	90	store=0	counter=0	Whisky	lq=1
+240	American Pride 180	180	store=0	counter=0	Whisky	lq=1
+235	American Pride 750	750	store=0	counter=0	Whisky	lq=1
+68	Amstel Grande 650	650	store=0	counter=0	Beer	lq=1
+125	Antiquity Blue 180	180	store=0	counter=0	Whisky	lq=1
+319	Antiquity Blue 750	750	store=0	counter=0	Whisky	lq=1
+256	B7 180	180	store=0	counter=0	Whisky	lq=1
+178	B7 1l	1000	store=0	counter=0	Whisky	lq=1
+89	B7 2l	2000	store=0	counter=0	Whisky	lq=1
+223	B7 375	375	store=0	counter=0	Whisky	lq=1
+215	B7 750	750	store=0	counter=0	Whisky	lq=1
+263	B7 90	90	store=0	counter=0	Whisky	lq=1
+262	B7 Cola 180	180	store=0	counter=0	Whisky	lq=1
+274	Bacardi Black 180	180	store=0	counter=0	Rum	lq=1
+221	Bacardi Black 375	375	store=0	counter=0	Rum	lq=1
+137	Bacardi Black 750	750	store=0	counter=0	Rum	lq=1
+273	Bacardi Black 90	90	store=0	counter=0	Rum	lq=1
+232	Bacardi Carta Blanca 180	180	store=0	counter=0	Rum	lq=1
+311	Bacardi Carta Blanca 750	750	store=0	counter=0	Rum	lq=1
+229	Bacardi Limon 180	180	store=0	counter=0	Rum	lq=1
+310	Bacardi Limon 750	750	store=0	counter=0	Rum	lq=1
+76	Bacardi Mango 180	180	store=0	counter=0	Rum	lq=1
+331	Bacardi+cranberry	275	store=0	counter=0	Breezer	lq=1
+139	Ballantine 750	750	store=0	counter=0	Whisky	lq=1
+99	Ballentine 200	200	store=0	counter=0	Whisky	lq=1
+42	Barrel 24 180	180	store=0	counter=0	Whisky	lq=1
+40	Barrel 24 750	750	store=0	counter=0	Whisky	lq=1
+258	Black & White 180	180	store=0	counter=0	Whisky	lq=1
+318	Black & White 750	750	store=0	counter=0	Whisky	lq=1
+213	Black Dog Centenary 180	180	store=0	counter=0	Whisky	lq=1
+212	Black Dog Centenary 750	750	store=0	counter=0	Whisky	lq=1
+131	Black Dog Triple 180	180	store=0	counter=0	Whisky	lq=1
+211	Black Dog Triple 750	750	store=0	counter=0	Whisky	lq=1
+140	Black Label 750	750	store=0	counter=0	Whisky	lq=1
+179	Blenders Pride 1 L	1000	store=0	counter=0	Whisky	lq=1
+271	Blenders Pride 180	180	store=0	counter=0	Whisky	lq=1
+180	Blenders Pride 2 L	2000	store=0	counter=0	Whisky	lq=1
+209	Blenders Pride 375	375	store=0	counter=0	Whisky	lq=1
+210	Blenders Pride 750	750	store=0	counter=0	Whisky	lq=1
+270	Blenders Pride 90	90	store=0	counter=0	Whisky	lq=1
+16	Blenders Pride Four 180	180	store=0	counter=0	Whisky	lq=1
+269	Blenders Pride Reserve 180	180	store=0	counter=0	Whisky	lq=1
+52	Blenders Pride Reserve 2l	2000	store=0	counter=0	Whisky	lq=1
+317	Blenders Pride Reserve 750	750	store=0	counter=0	Whisky	lq=1
+56	Blenders Pride Reserve 90	90	store=0	counter=0	Whisky	lq=1
+21	Blue Master Delight 180	180	store=0	counter=0	Whisky	lq=1
+18	Blue Master Delight 750	750	store=0	counter=0	Whisky	lq=1
+20	Blue Master Delight 90	90	store=0	counter=0	Whisky	lq=1
+208	Blue Riband 180	180	store=0	counter=0	Gin	lq=1
+330	Breezer Blackberry Crush	275	store=0	counter=0	Breezer	lq=1
+122	Breezer Blueberry 275	275	store=0	counter=0	Breezer	lq=1
+329	Breezer Exotic Jamaican	275	store=0	counter=0	Breezer	lq=1
+328	Breezer Tangy Cranberry	275	store=0	counter=0	Breezer	lq=1
+327	Breezer Zesty Orange	275	store=0	counter=0	Breezer	lq=1
+41	British Empire 180	180	store=0	counter=0	Whisky	lq=1
+39	British Empire 750	750	store=0	counter=0	Whisky	lq=1
+206	Budweiser Magnum 500	500	store=0	counter=0	Beer	lq=1
+255	Budweiser Magnum 650	650	store=0	counter=0	Beer	lq=1
+207	Budweiser Premium 500	500	store=0	counter=0	Beer	lq=1
+254	Budweiser Premium 650	650	store=0	counter=0	Beer	lq=1
+309	Camino Real Blanco 750	750	store=0	counter=0	Liqueur	lq=1
+308	Camino Real Gold 750	750	store=0	counter=0	Liqueur	lq=1
+105	Carlsberg Elephant 330	330	store=0	counter=0	Beer	lq=1
+245	Carlsberg Elephant 500	500	store=0	counter=0	Beer	lq=1
+246	Carlsberg Elephant 650	650	store=0	counter=0	Beer	lq=1
+117	Carlsberg Smooth 650	650	store=0	counter=0	Beer	lq=1
+204	Cd Thumpsup 250	250	store=0	counter=0	Whisky	lq=1
+203	Cd Thumpsup 750	750	store=0	counter=0	Whisky	lq=1
+316	Chivas Regal 12 750	750	store=0	counter=0	Whisky	lq=1
+141	Chivas Regal 18 Yr 750	750	store=0	counter=0	Whisky	lq=1
+205	Corona 330	330	store=0	counter=0	Beer	lq=1
+315	Dewars White Label 750	750	store=0	counter=0	Whisky	lq=1
+314	Double Black 750	750	store=0	counter=0	Whisky	lq=1
+313	Glenfiddich 12yrs 700	700	store=0	counter=0	Whisky	lq=1
+312	Glenlivet 12 750	750	store=0	counter=0	Whisky	lq=1
+1	Glenwalk 1l	1000	store=0	counter=0	Whisky	lq=1
+38	Glenwalk 200	200	store=0	counter=0	Whisky	lq=1
+86	Glenwalk 700	700	store=0	counter=0	Whisky	lq=1
+200	Gold Label 750	750	store=0	counter=0	Whisky	lq=1
+119	Grand Master Blue Berry 180	180	store=0	counter=0	Whisky	lq=1
+121	Grand Master Blue Berry 90	90	store=0	counter=0	Whisky	lq=1
+22	Grand Master Coffee 180	180	store=0	counter=0	Whisky	lq=1
+114	Grand Master Cranberry 180	180	store=0	counter=0	Whisky	lq=1
+307	Grand Master Cranberry 750	750	store=0	counter=0	Whisky	lq=1
+199	Grand Master Cranberry 90	90	store=0	counter=0	Whisky	lq=1
+111	Grand Master Green Apple 180	180	store=0	counter=0	Whisky	lq=1
+128	Grand Master Mango 180	180	store=0	counter=0	Whisky	lq=1
+306	Grand Master Mango 750	750	store=0	counter=0	Whisky	lq=1
+98	Grand Master Mango 90	90	store=0	counter=0	Whisky	lq=1
+230	Grand Master Melon 180	180	store=0	counter=0	Whisky	lq=1
+305	Grand Master Melon 750	750	store=0	counter=0	Whisky	lq=1
+228	Grand Master Melon 90	90	store=0	counter=0	Whisky	lq=1
+198	Grand Master Orange 180	180	store=0	counter=0	Whisky	lq=1
+304	Grand Master Orange 750	750	store=0	counter=0	Whisky	lq=1
+197	Grand Master Orange 90	90	store=0	counter=0	Whisky	lq=1
+249	Haywards 5000 330	330	store=0	counter=0	Beer	lq=1
+242	Haywards 5000 500	500	store=0	counter=0	Beer	lq=1
+250	Haywards 5000 650	650	store=0	counter=0	Beer	lq=1
+236	Ib 180	180	store=0	counter=0	Whisky	lq=1
+182	Ib 1l	1000	store=0	counter=0	Whisky	lq=1
+183	Ib 2l	2000	store=0	counter=0	Whisky	lq=1
+184	Ib 375	375	store=0	counter=0	Whisky	lq=1
+181	Ib 750	750	store=0	counter=0	Whisky	lq=1
+264	Ib 90	90	store=0	counter=0	Whisky	lq=1
+93	Iconiq 180	180	store=0	counter=0	Whisky	lq=1
+85	Iconiq 2l	2000	store=0	counter=0	Whisky	lq=1
+92	Iconiq 375	375	store=0	counter=0	Whisky	lq=1
+91	Iconiq 750	750	store=0	counter=0	Whisky	lq=1
+90	Iconiq 90	90	store=0	counter=0	Whisky	lq=1
+332	Iconiq Winter 180	180	store=0	counter=0	Whisky	lq=1
+70	Iconiq Winter 750	750	store=0	counter=0	Whisky	lq=1
+552	J&B 200	200	store=0	counter=0	Whisky	lq=1
+138	J&b 750	750	store=0	counter=0	Whisky	lq=1
+108	Jack Daniels Black 750	750	store=0	counter=0	Whisky	lq=1
+303	Jagermister 750	750	store=0	counter=0	Liqueur	lq=1
+196	Jameson 200	200	store=0	counter=0	Whisky	lq=1
+135	Jameson 750	750	store=0	counter=0	Whisky	lq=1
+195	Jameson Black 750	750	store=0	counter=0	Whisky	lq=1
+302	Jim Beam 180	180	store=0	counter=0	Whisky	lq=1
+130	Jw Blond Scotch 700	700	store=0	counter=0	Whisky	lq=1
+243	Kf Kingfisher Storm Strong 500	500	store=0	counter=0	Beer	lq=1
+194	Kf Kingfisher Storm Strong 650	650	store=0	counter=0	Beer	lq=1
+252	Kf Kingfisher Strong Premium 330	330	store=0	counter=0	Beer	lq=1
+251	Kf Kingfisher Strong Premium 500	500	store=0	counter=0	Beer	lq=1
+253	Kf Kingfisher Strong Premium 650	650	store=0	counter=0	Beer	lq=1
+326	Kf Kingfisher Ultra Max 650	650	store=0	counter=0	Beer	lq=1
+36	London Pilsner 650	650	store=0	counter=0	Beer	lq=1
+95	Maqintosh 180	180	store=0	counter=0	Whisky	lq=1
+94	Maqintosh 750	750	store=0	counter=0	Whisky	lq=1
+44	Master Delight 180	180	store=0	counter=0	Whisky	lq=1
+43	Master Delight 750	750	store=0	counter=0	Whisky	lq=1
+19	Master Delight 90	90	store=0	counter=0	Whisky	lq=1
+301	Mcr No1 Mcdowells Rum 180	180	store=0	counter=0	Rum	lq=1
+192	Mcr No1 Mcdowells Rum 750	750	store=0	counter=0	Rum	lq=1
+193	Mcr No1 Mcdowells Rum 90	90	store=0	counter=0	Rum	lq=1
+300	Mm Chocolate 180	180	store=0	counter=0	Whisky	lq=1
+188	Mm Chocolate 750	750	store=0	counter=0	Whisky	lq=1
+191	Mm Chocolate 90	90	store=0	counter=0	Whisky	lq=1
+299	Mm Green Apple 180	180	store=0	counter=0	Whisky	lq=1
+132	Mm Green Apple 750	750	store=0	counter=0	Whisky	lq=1
+190	Mm Green Apple 90	90	store=0	counter=0	Whisky	lq=1
+35	Mm Jamun 180	180	store=0	counter=0	Whisky	lq=1
+32	Mm Jamun 750	750	store=0	counter=0	Whisky	lq=1
+34	Mm Jamun 90	90	store=0	counter=0	Whisky	lq=1
+284	Mm Lemongrass Ginger 180	180	store=0	counter=0	Whisky	lq=1
+186	Mm Lemongrass Ginger 750	750	store=0	counter=0	Whisky	lq=1
+187	Mm Lemongrass Ginger 90	90	store=0	counter=0	Whisky	lq=1
+126	Mm Orange 180	180	store=0	counter=0	Whisky	lq=1
+298	Mm Orange 750	750	store=0	counter=0	Whisky	lq=1
+189	Mm Orange 90	90	store=0	counter=0	Whisky	lq=1
+53	Mm Pink 750	750	store=0	counter=0	Whisky	lq=1
+58	Mm Pink 90	90	store=0	counter=0	Whisky	lq=1
+127	Mm Plain 180	180	store=0	counter=0	Whisky	lq=1
+282	Mm Plain 750	750	store=0	counter=0	Whisky	lq=1
+226	Mm Plain 90	90	store=0	counter=0	Whisky	lq=1
+185	Morpheus Blue 180	180	store=0	counter=0	Brandy	lq=1
+168	No1 Mcdowells 1 L	1000	store=0	counter=0	Whisky	lq=1
+238	No1 Mcdowells 180	180	store=0	counter=0	Whisky	lq=1
+65	No1 Mcdowells 2l	2000	store=0	counter=0	Whisky	lq=1
+239	No1 Mcdowells 375	375	store=0	counter=0	Whisky	lq=1
+167	No1 Mcdowells 750	750	store=0	counter=0	Whisky	lq=1
+265	No1 Mcdowells 90	90	store=0	counter=0	Whisky	lq=1
+51	Oaken Glow 180	180	store=0	counter=0	Whisky	lq=1
+37	Oaken Glow 750	750	store=0	counter=0	Whisky	lq=1
+54	Oaken Glow 90	90	store=0	counter=0	Whisky	lq=1
+268	Oaksmit 180	180	store=0	counter=0	Whisky	lq=1
+106	Oaksmit 375	375	store=0	counter=0	Whisky	lq=1
+297	Oaksmit 750	750	store=0	counter=0	Whisky	lq=1
+267	Oaksmit Gold 180	180	store=0	counter=0	Whisky	lq=1
+296	Oaksmit Gold 750	750	store=0	counter=0	Whisky	lq=1
+116	Oc 180	180	store=0	counter=0	Whisky	lq=1
+104	Oc 1l	1000	store=0	counter=0	Whisky	lq=1
+96	Oc 750	750	store=0	counter=0	Whisky	lq=1
+259	Oc 90	90	store=0	counter=0	Whisky	lq=1
+124	Oc Blue 180	180	store=0	counter=0	Whisky	lq=1
+166	Oc Blue 1l	1000	store=0	counter=0	Whisky	lq=1
+77	Oc Blue 2l	2000	store=0	counter=0	Whisky	lq=1
+222	Oc Blue 375	375	store=0	counter=0	Whisky	lq=1
+165	Oc Blue 750	750	store=0	counter=0	Whisky	lq=1
+261	Oc Blue 90	90	store=0	counter=0	Whisky	lq=1
+7	Old Cask 180	180	store=0	counter=0	Whisky	lq=1
+5	Old Cask 750	750	store=0	counter=0	Whisky	lq=1
+6	Old Cask 90	90	store=0	counter=0	Whisky	lq=1
+88	Old Monk Amber Mellow 180	180	store=0	counter=0	Rum	lq=1
+87	Old Monk Amber Mellow 750	750	store=0	counter=0	Rum	lq=1
+79	Old Monk Coffee 180	180	store=0	counter=0	Rum	lq=1
+78	Old Monk Coffee 750	750	store=0	counter=0	Rum	lq=1
+164	Omr Old Monk 1000	1000	store=0	counter=0	Rum	lq=1
+275	Omr Old Monk 180	180	store=0	counter=0	Rum	lq=1
+133	Omr Old Monk 375	375	store=0	counter=0	Rum	lq=1
+163	Omr Old Monk 750	750	store=0	counter=0	Rum	lq=1
+107	Omr Old Monk 90	90	store=0	counter=0	Rum	lq=1
+162	Omr Old Monk Gold Reserve 180	180	store=0	counter=0	Rum	lq=1
+295	Omr Old Monk Gold Reserve 750	750	store=0	counter=0	Rum	lq=1
+257	Omr Old Monk Legend 180	180	store=0	counter=0	Rum	lq=1
+294	Omr Old Monk Legend 750	750	store=0	counter=0	Rum	lq=1
+227	Omr Old Monk Lemon 180	180	store=0	counter=0	Rum	lq=1
+293	Omr Old Monk Lemon 750	750	store=0	counter=0	Rum	lq=1
+292	Omr Old Monk Supreme 750	750	store=0	counter=0	Rum	lq=1
+115	Omr Old Monk White 180	180	store=0	counter=0	Rum	lq=1
+291	Omr Old Monk White 750	750	store=0	counter=0	Rum	lq=1
+231	Ranthambore 180	180	store=0	counter=0	Whisky	lq=1
+290	Ranthambore 750	750	store=0	counter=0	Whisky	lq=1
+278	Rc 180 Ml	180	store=0	counter=0	Whisky	lq=1
+170	Rc 1l	1000	store=0	counter=0	Whisky	lq=1
+171	Rc 2 Litter	2000	store=0	counter=0	Whisky	lq=1
+325	Rc 375 Ml	375	store=0	counter=0	Whisky	lq=1
+169	Rc 750 Ml	750	store=0	counter=0	Whisky	lq=1
+277	Rc 90	90	store=0	counter=0	Whisky	lq=1
+161	Red Label 200	200	store=0	counter=0	Whisky	lq=1
+134	Red Label 750	750	store=0	counter=0	Whisky	lq=1
+160	Rio Strong Fizzy 330	330	store=0	counter=0	Breezer	lq=1
+237	Rio Strong Fizzy 650	650	store=0	counter=0	Breezer	lq=1
+219	Rockford 180	180	store=0	counter=0	Whisky	lq=1
+218	Rockford 750	750	store=0	counter=0	Whisky	lq=1
+217	Rockford Res 180	180	store=0	counter=0	Whisky	lq=1
+234	Rockford Res 750	750	store=0	counter=0	Whisky	lq=1
+75	Roulette 180	180	store=0	counter=0	Whisky	lq=1
+74	Roulette 750	750	store=0	counter=0	Whisky	lq=1
+102	Royal Green Sup 180	180	store=0	counter=0	Whisky	lq=1
+84	Royal Green Sup 1l	1000	store=0	counter=0	Whisky	lq=1
+57	Royal Green Sup 2l	2000	store=0	counter=0	Whisky	lq=1
+103	Royal Green Sup 375	375	store=0	counter=0	Whisky	lq=1
+100	Royal Green Sup 750	750	store=0	counter=0	Whisky	lq=1
+101	Royal Green Sup 90	90	store=0	counter=0	Whisky	lq=1
+279	Rs 180	180	store=0	counter=0	Whisky	lq=1
+175	Rs 1l	1000	store=0	counter=0	Whisky	lq=1
+176	Rs 2l	2000	store=0	counter=0	Whisky	lq=1
+241	Rs 375	375	store=0	counter=0	Whisky	lq=1
+177	Rs 750	750	store=0	counter=0	Whisky	lq=1
+280	Rs 90	90	store=0	counter=0	Whisky	lq=1
+276	Rs Barrel 180	180	store=0	counter=0	Whisky	lq=1
+172	Rs Barrel 1l	1000	store=0	counter=0	Whisky	lq=1
+173	Rs Barrel 2l	2000	store=0	counter=0	Whisky	lq=1
+224	Rs Barrel 375	375	store=0	counter=0	Whisky	lq=1
+174	Rs Barrel 750	750	store=0	counter=0	Whisky	lq=1
+143	Rs Barrel 90	90	store=0	counter=0	Whisky	lq=1
+82	Rs Double Dark 180	180	store=0	counter=0	Whisky	lq=1
+80	Rs Double Dark 750	750	store=0	counter=0	Whisky	lq=1
+81	Rs Double Dark 90	90	store=0	counter=0	Whisky	lq=1
+33	Rum Sum 180	180	store=0	counter=0	Rum	lq=1
+31	Rum Sum 750	750	store=0	counter=0	Rum	lq=1
+15	Sahyadri 180	180	store=0	counter=0	Whisky	lq=1
+13	Sahyadri 2000	2000	store=0	counter=0	Whisky	lq=1
+12	Sahyadri 750	750	store=0	counter=0	Whisky	lq=1
+14	Sahyadri 90	90	store=0	counter=0	Whisky	lq=1
+112	Sidus 180	180	store=0	counter=0	Whisky	lq=1
+158	Sidus 375	375	store=0	counter=0	Whisky	lq=1
+159	Sidus 750	750	store=0	counter=0	Whisky	lq=1
+266	Signature 180	180	store=0	counter=0	Whisky	lq=1
+289	Signature 750	750	store=0	counter=0	Whisky	lq=1
+260	Signature Premium 180	180	store=0	counter=0	Whisky	lq=1
+283	Signature Premium 750	750	store=0	counter=0	Whisky	lq=1
+157	Singleton 750	750	store=0	counter=0	Whisky	lq=1
+233	Smirnoff 180	180	store=0	counter=0	Vodka	lq=1
+152	Smirnoff 750	750	store=0	counter=0	Vodka	lq=1
+156	Smirnoff Green Apple 180	180	store=0	counter=0	Vodka	lq=1
+154	Smirnoff Green Apple 750	750	store=0	counter=0	Vodka	lq=1
+62	Smirnoff Jamun 180	180	store=0	counter=0	Vodka	lq=1
+45	Smirnoff Jamun 750	750	store=0	counter=0	Vodka	lq=1
+60	Smirnoff Lime 180	180	store=0	counter=0	Vodka	lq=1
+3	Smirnoff Lime 750	750	store=0	counter=0	Vodka	lq=1
+61	Smirnoff Mango 180	180	store=0	counter=0	Vodka	lq=1
+4	Smirnoff Mango 750	750	store=0	counter=0	Vodka	lq=1
+155	Smirnoff Orange 180	180	store=0	counter=0	Vodka	lq=1
+153	Smirnoff Orange 750	750	store=0	counter=0	Vodka	lq=1
+150	Sula Cabermet 375	375	store=0	counter=0	Wine	lq=1
+151	Sula Cabermet 750	750	store=0	counter=0	Wine	lq=1
+148	Sula Madera 375	375	store=0	counter=0	Wine	lq=1
+149	Sula Madera 750	750	store=0	counter=0	Wine	lq=1
+145	Sula Port 1000 180	180	store=0	counter=0	Wine	lq=1
+146	Sula Port 1000 375	375	store=0	counter=0	Wine	lq=1
+147	Sula Port 1000 750	750	store=0	counter=0	Wine	lq=1
+113	Teachers 180	180	store=0	counter=0	Whisky	lq=1
+220	Teachers 50 180	180	store=0	counter=0	Whisky	lq=1
+288	Teachers 50 750	750	store=0	counter=0	Whisky	lq=1
+287	Teachers 750	750	store=0	counter=0	Whisky	lq=1
+247	Tuborg Classic 650	650	store=0	counter=0	Beer	lq=1
+64	Tuborg Green 650	650	store=0	counter=0	Beer	lq=1
+63	Tuborg Ice 650	650	store=0	counter=0	Beer	lq=1
+118	Tuborg Strong 330	330	store=0	counter=0	Beer	lq=1
+129	Tuborg Strong 330 Can	330	store=0	counter=0	Beer	lq=1
+244	Tuborg Strong 500	500	store=0	counter=0	Beer	lq=1
+248	Tuborg Strong 650	650	store=0	counter=0	Beer	lq=1
+144	Vat69 180	180	store=0	counter=0	Whisky	lq=1
+286	Vat69 750	750	store=0	counter=0	Whisky	lq=1
+214	William Lawson 180	180	store=0	counter=0	Whisky	lq=1
+285	William Lawson 750	750	store=0	counter=0	Whisky	lq=1
+110	Wolf Stone 180	180	store=0	counter=0	Whisky	lq=1
+109	Wolf Stone 750	750	store=0	counter=0	Whisky	lq=1
+97	Wolf Stone 90	90	store=0	counter=0	Whisky	lq=1
+9	X5 Dark 180	180	store=0	counter=0	Whisky	lq=1
+8	X5 Dark 750	750	store=0	counter=0	Whisky	lq=1
+27	Xclamation Brandy 750	750	store=0	counter=0	Brandy	lq=1
+26	Xclamation Gin 750	750	store=0	counter=0	Gin	lq=1
+30	Xclamation Rum 180	180	store=0	counter=0	Rum	lq=1
+25	Xclamation Rum 750	750	store=0	counter=0	Rum	lq=1
+29	Xclamation Vodka 180	180	store=0	counter=0	Vodka	lq=1
+24	Xclamation Vodka 750	750	store=0	counter=0	Vodka	lq=1
+28	Xclamation Whisky 180	180	store=0	counter=0	Whisky	lq=1
+23	Xclamation Whisky 750	750	store=0	counter=0	Whisky	lq=1
+371	Aloo Palak	null	store=0	counter=0	Food	lq=0
+516	Baigan Bharta	null	store=0	counter=0	Food	lq=0
+534	Banwai(chicken/mutton/fish) (Full)	null	store=0	counter=0	Food	lq=0
+533	Banwai(chicken/mutton/fish) (Half)	null	store=0	counter=0	Food	lq=0
+517	Batata Gobi	null	store=0	counter=0	Food	lq=0
+512	Batata Pakoda	null	store=0	counter=0	Food	lq=0
+518	Besan	null	store=0	counter=0	Food	lq=0
+341	Bhajiya Pakoda	null	store=0	counter=0	Food	lq=0
+451	Bhuna Chicken (Full)	null	store=0	counter=0	Food	lq=0
+450	Bhuna Chicken (Half)	null	store=0	counter=0	Food	lq=0
+449	Bhuna Chicken (Plate)	null	store=0	counter=0	Food	lq=0
+540	Bhuna Chicken Gavathi (Full)	null	store=0	counter=0	Food	lq=0
+539	Bhuna Chicken Gavathi (Half)	null	store=0	counter=0	Food	lq=0
+538	Bhuna Chicken Gavathi (Plate)	null	store=0	counter=0	Food	lq=0
+454	Bhuna Mutton (Full)	null	store=0	counter=0	Food	lq=0
+453	Bhuna Mutton (Half)	null	store=0	counter=0	Food	lq=0
+452	Bhuna Mutton (Plate)	null	store=0	counter=0	Food	lq=0
+523	Biryani Rice	null	store=0	counter=0	Food	lq=0
+356	Boil Egg	null	store=0	counter=0	Food	lq=0
+498	Boil Egg Bhurji	null	store=0	counter=0	Food	lq=0
+357	Boil Egg Fry	null	store=0	counter=0	Food	lq=0
+543	Butter Chicken	null	store=0	counter=0	Food	lq=0
+379	Butter Dal Khichadi	null	store=0	counter=0	Food	lq=0
+411	Butter Naan	null	store=0	counter=0	Food	lq=0
+527	Cantainer	null	store=0	counter=0	Food	lq=0
+59	Cd Soda 250	null	store=0	counter=0	Beverages	lq=0
+272	Cd Soda 750	null	store=0	counter=0	Beverages	lq=0
+202	Cd Sprite 250	null	store=0	counter=0	Beverages	lq=0
+201	Cd Sprite 750	null	store=0	counter=0	Beverages	lq=0
+333	Chair Breakage	null	store=0	counter=0	General	lq=0
+514	Chana Manchurian	null	store=0	counter=0	Food	lq=0
+515	Chana Masala	null	store=0	counter=0	Food	lq=0
+548	Cheese Cube	null	store=-1	counter=0	Food	lq=0
+413	Cheese Naan	null	store=0	counter=0	Food	lq=0
+424	Chicken 65 (Full)	null	store=0	counter=0	Food	lq=0
+423	Chicken 65 (Half)	null	store=0	counter=0	Food	lq=0
+422	Chicken 65 (Plate)	null	store=0	counter=0	Food	lq=0
+491	Chicken Biryani	null	store=0	counter=0	Food	lq=0
+433	Chicken Curry (Full)	null	store=0	counter=0	Food	lq=0
+432	Chicken Curry (Half)	null	store=0	counter=0	Food	lq=0
+431	Chicken Curry (Plate)	null	store=0	counter=0	Food	lq=0
+501	Chicken Garlic	null	store=0	counter=0	Food	lq=0
+487	Chicken Greavy Roast	null	store=0	counter=0	Food	lq=0
+336	Chicken Hot & Sour Soup	null	store=0	counter=0	Food	lq=0
+500	Chicken Kaleji Chunaru	null	store=0	counter=0	Food	lq=0
+430	Chicken Lollipop (Full)	null	store=0	counter=0	Food	lq=0
+429	Chicken Lollipop (Half)	null	store=0	counter=0	Food	lq=0
+428	Chicken Lollipop (Plate)	null	store=0	counter=0	Food	lq=0
+419	Chicken Malai Tikka (Full)	null	store=0	counter=0	Food	lq=0
+418	Chicken Malai Tikka (Half)	null	store=0	counter=0	Food	lq=0
+489	Chicken Malai Tikka (Plate)	null	store=0	counter=0	Food	lq=0
+335	Chicken Manchao Soup	null	store=0	counter=0	Food	lq=0
+427	Chicken Manchurian (Full)	null	store=0	counter=0	Food	lq=0
+426	Chicken Manchurian (Half)	null	store=0	counter=0	Food	lq=0
+425	Chicken Manchurian (Plate)	null	store=0	counter=0	Food	lq=0
+448	Chicken Masala (Full)	null	store=0	counter=0	Food	lq=0
+447	Chicken Masala (Half)	null	store=0	counter=0	Food	lq=0
+446	Chicken Masala (Plate)	null	store=0	counter=0	Food	lq=0
+495	Chicken Oil Roast	null	store=0	counter=0	Food	lq=0
+499	Chicken Pakoda	null	store=0	counter=0	Food	lq=0
+439	Chicken Rara (Full)	null	store=0	counter=0	Food	lq=0
+438	Chicken Rara (Half)	null	store=0	counter=0	Food	lq=0
+437	Chicken Rara (Plate)	null	store=0	counter=0	Food	lq=0
+436	Chicken Saoji (Full)	null	store=0	counter=0	Food	lq=0
+435	Chicken Saoji (Half)	null	store=0	counter=0	Food	lq=0
+434	Chicken Saoji (Plate)	null	store=0	counter=0	Food	lq=0
+417	Chicken Tikka (Full)	null	store=0	counter=0	Food	lq=0
+416	Chicken Tikka (Half)	null	store=0	counter=0	Food	lq=0
+490	Chicken Tikka (Plate)	null	store=0	counter=0	Food	lq=0
+511	Chilli Batata	null	store=0	counter=0	Food	lq=0
+365	Chilli Chana	null	store=0	counter=0	Food	lq=0
+421	Chilli Chicken (Full)	null	store=0	counter=0	Food	lq=0
+420	Chilli Chicken (Half)	null	store=0	counter=0	Food	lq=0
+488	Chilli Chicken (Plate)	null	store=0	counter=0	Food	lq=0
+351	Chilli Egg	null	store=0	counter=0	Food	lq=0
+404	Chilli Fried Rice	null	store=0	counter=0	Food	lq=0
+340	Chilli Pakoda	null	store=0	counter=0	Food	lq=0
+363	Chilli Paneer	null	store=0	counter=0	Food	lq=0
+17	Cig American	null	store=0	counter=0	Cigarettes	lq=0
+324	Cigarate Big	null	store=0	counter=0	Cigarettes	lq=0
+323	Cigarate Small	null	store=0	counter=0	Cigarettes	lq=0
+536	Dahi	null	store=0	counter=0	Food	lq=0
+373	Dal Fry	null	store=0	counter=0	Food	lq=0
+378	Dal Khichadi	null	store=0	counter=0	Food	lq=0
+376	Dal Kolhapuri	null	store=0	counter=0	Food	lq=0
+377	Dal Muglai With Egg	null	store=0	counter=0	Food	lq=0
+374	Dal Tadka	null	store=0	counter=0	Food	lq=0
+530	Deshi/ Gavathi (all Item) (Full)	null	store=0	counter=0	Food	lq=0
+529	Deshi/ Gavathi (all Item) (Half)	null	store=0	counter=0	Food	lq=0
+528	Deshi/ Gavathi (all Item) (Plate)	null	store=0	counter=0	Food	lq=0
+445	Dhaba Chicken (Full)	null	store=0	counter=0	Food	lq=0
+444	Dhaba Chicken (Half)	null	store=0	counter=0	Food	lq=0
+443	Dhaba Chicken (Plate)	null	store=0	counter=0	Food	lq=0
+469	Dhaba Mutton (Full)	null	store=0	counter=0	Food	lq=0
+468	Dhaba Mutton (Half)	null	store=0	counter=0	Food	lq=0
+467	Dhaba Mutton (Plate)	null	store=0	counter=0	Food	lq=0
+281	Disposable Glass	null	store=0	counter=0	General	lq=0
+352	Egg 65	null	store=0	counter=0	Food	lq=0
+355	Egg Bhurji	null	store=0	counter=0	Food	lq=0
+508	Egg Bhurji Curry	null	store=0	counter=0	Food	lq=0
+521	Egg Biryani	null	store=0	counter=0	Food	lq=0
+477	Egg Curry	null	store=0	counter=0	Food	lq=0
+506	Egg Fried Rice	null	store=0	counter=0	Food	lq=0
+354	Egg Half Fry	null	store=0	counter=0	Food	lq=0
+353	Egg Omalet	null	store=0	counter=0	Food	lq=0
+509	Egg Omalet Curry	null	store=0	counter=0	Food	lq=0
+505	Egg Pakoda	null	store=0	counter=0	Food	lq=0
+482	Fingure Chips	null	store=0	counter=0	Food	lq=0
+360	Fish Bhuna	null	store=0	counter=0	Food	lq=0
+359	Fish Curry	null	store=0	counter=0	Food	lq=0
+358	Fish Fry	null	store=0	counter=0	Food	lq=0
+486	Fish Greavy Roast	null	store=0	counter=0	Food	lq=0
+476	Fish Masala	null	store=0	counter=0	Food	lq=0
+497	Fish Oil Roast	null	store=0	counter=0	Food	lq=0
+350	Fish Tikka	null	store=0	counter=0	Food	lq=0
+547	Fried Pinut	null	store=0	counter=0	Food	lq=0
+345	Fry Papad	null	store=0	counter=0	Food	lq=0
+502	Garlic Fry	null	store=0	counter=0	Food	lq=0
+412	Garlic Naan	null	store=0	counter=0	Food	lq=0
+334	Glass	null	store=0	counter=0	General	lq=0
+120	Grand Master Watermelon 90	null	store=0	counter=0	Beverages	lq=0
+524	Greavy/rassa	null	store=0	counter=0	Food	lq=0
+544	Gulab Jamun	null	store=0	counter=0	Food	lq=0
+442	Handi Chicken (Full)	null	store=0	counter=0	Food	lq=0
+441	Handi Chicken (Half)	null	store=0	counter=0	Food	lq=0
+440	Handi Chicken (Plate)	null	store=0	counter=0	Food	lq=0
+466	Handi Mutton (Full)	null	store=0	counter=0	Food	lq=0
+465	Handi Mutton (Half)	null	store=0	counter=0	Food	lq=0
+464	Handi Mutton (Plate)	null	store=0	counter=0	Food	lq=0
+375	Jeera Dal	null	store=0	counter=0	Food	lq=0
+399	Jeera Rice	null	store=0	counter=0	Food	lq=0
+400	Jeera Rice Garlic	null	store=0	counter=0	Food	lq=0
+483	Jeera Rice Half	null	store=0	counter=0	Food	lq=0
+342	Kachumbar Pakoda	null	store=0	counter=0	Food	lq=0
+385	Kadhai Paneer	null	store=0	counter=0	Food	lq=0
+389	Kadhai Veg	null	store=0	counter=0	Food	lq=0
+519	Kaju Fry	null	store=0	counter=0	Food	lq=0
+494	Kaleji Fry (Half Plate)	null	store=0	counter=0	Food	lq=0
+493	Kaleji Fry (Plate)	null	store=0	counter=0	Food	lq=0
+525	Kaleji Greavy Roast	null	store=0	counter=0	Food	lq=0
+343	Kekda Pakoda	null	store=0	counter=0	Food	lq=0
+520	Kheema Egg	null	store=0	counter=0	Food	lq=0
+485	Kheema Kaleji	null	store=0	counter=0	Food	lq=0
+475	Kheema Masala (Full)	null	store=0	counter=0	Food	lq=0
+474	Kheema Masala (Half)	null	store=0	counter=0	Food	lq=0
+473	Kheema Masala (Plate)	null	store=0	counter=0	Food	lq=0
+386	Lachha Paneer	null	store=0	counter=0	Food	lq=0
+372	Lemonies Potato	null	store=0	counter=0	Food	lq=0
+395	Malai Kofta	null	store=0	counter=0	Food	lq=0
+346	Masala Papad	null	store=0	counter=0	Food	lq=0
+542	Masala Pinut	null	store=0	counter=0	Food	lq=0
+546	Masala Rice	null	store=0	counter=0	Food	lq=0
+387	Mix Veg	null	store=0	counter=0	Food	lq=0
+479	Mung Pakoda	null	store=0	counter=0	Food	lq=0
+370	Mushroom 65	null	store=0	counter=0	Food	lq=0
+369	Mushroom Chilli	null	store=0	counter=0	Food	lq=0
+507	Mutter Egg Bhurji	null	store=0	counter=0	Food	lq=0
+492	Mutton Biryani	null	store=0	counter=0	Food	lq=0
+457	Mutton Curry (Full)	null	store=0	counter=0	Food	lq=0
+456	Mutton Curry (Half)	null	store=0	counter=0	Food	lq=0
+455	Mutton Curry (Plate)	null	store=0	counter=0	Food	lq=0
+550	Mutton Greavy Roast	null	store=0	counter=0	Food	lq=0
+503	Mutton Khur	null	store=0	counter=0	Food	lq=0
+472	Mutton Masala (Full)	null	store=0	counter=0	Food	lq=0
+471	Mutton Masala (Half)	null	store=0	counter=0	Food	lq=0
+470	Mutton Masala (Plate)	null	store=0	counter=0	Food	lq=0
+496	Mutton Oil Roast	null	store=0	counter=0	Food	lq=0
+463	Mutton Rara (Full)	null	store=0	counter=0	Food	lq=0
+462	Mutton Rara (Half)	null	store=0	counter=0	Food	lq=0
+461	Mutton Rara (Plate)	null	store=0	counter=0	Food	lq=0
+460	Mutton Saoji (Full)	null	store=0	counter=0	Food	lq=0
+459	Mutton Saoji (Half)	null	store=0	counter=0	Food	lq=0
+458	Mutton Saoji (Plate)	null	store=0	counter=0	Food	lq=0
+504	Mutton Sundari	null	store=0	counter=0	Food	lq=0
+67	Mw Kinley 1l	null	store=0	counter=0	Beverages	lq=0
+66	Mw Kinley 500	null	store=0	counter=0	Beverages	lq=0
+532	Palak Paneer	null	store=0	counter=0	Food	lq=0
+364	Paneer 65	null	store=0	counter=0	Food	lq=0
+541	Paneer Bhurji (Plate)	null	store=0	counter=0	Food	lq=0
+381	Paneer Butter Masala	null	store=0	counter=0	Food	lq=0
+513	Paneer Fingure	null	store=0	counter=0	Food	lq=0
+391	Paneer Hyderabadi	null	store=0	counter=0	Food	lq=0
+349	Paneer Kasturi Tikka	null	store=0	counter=0	Food	lq=0
+394	Paneer Kofta	null	store=0	counter=0	Food	lq=0
+384	Paneer Kolhapuri	null	store=0	counter=0	Food	lq=0
+348	Paneer Malai Tikka	null	store=0	counter=0	Food	lq=0
+382	Paneer Masala	null	store=0	counter=0	Food	lq=0
+478	Paneer Pakoda	null	store=0	counter=0	Food	lq=0
+383	Paneer Saoji	null	store=0	counter=0	Food	lq=0
+396	Paneer Shalimar	null	store=0	counter=0	Food	lq=0
+347	Paneer Tikka	null	store=0	counter=0	Food	lq=0
+410	Plain Naan	null	store=0	counter=0	Food	lq=0
+398	Plain Rice	null	store=0	counter=0	Food	lq=0
+484	Plain Rice Half	null	store=0	counter=0	Food	lq=0
+545	Prawn Zinge	null	store=0	counter=0	Food	lq=0
+510	Roast Masala Papad	null	store=0	counter=0	Food	lq=0
+344	Roast Papad	null	store=0	counter=0	Food	lq=0
+480	Roast Pinut	null	store=0	counter=0	Food	lq=0
+551	Roast Pinut Half	null	store=0	counter=0	Food	lq=0
+537	Salad Green	null	store=0	counter=0	Food	lq=0
+50	Snack 10	null	store=0	counter=0	General	lq=0
+522	Tadka	null	store=0	counter=0	Food	lq=0
+380	Tadka Dal Khichadi	null	store=0	counter=0	Food	lq=0
+415	Tandoori Chicken (Full)	null	store=0	counter=0	Food	lq=0
+414	Tandoori Chicken (Half)	null	store=0	counter=0	Food	lq=0
+531	Tandoori Roti	null	store=0	counter=0	Food	lq=0
+407	Tava Butter Chapati	null	store=0	counter=0	Food	lq=0
+409	Tava Butter Paratha	null	store=0	counter=0	Food	lq=0
+406	Tava Chapati	null	store=0	counter=0	Food	lq=0
+408	Tava Plain Paratha	null	store=0	counter=0	Food	lq=0
+481	Tomato Chutney	null	store=0	counter=0	Food	lq=0
+339	Tomato Soup	null	store=0	counter=0	Food	lq=0
+362	Veg 65	null	store=0	counter=0	Food	lq=0
+402	Veg Biryani	null	store=0	counter=0	Food	lq=0
+405	Veg Cocktail Rice	null	store=0	counter=0	Food	lq=0
+368	Veg Crispy	null	store=0	counter=0	Food	lq=0
+549	Veg Egg Curry	null	store=0	counter=0	Food	lq=0
+403	Veg Fried Rice	null	store=0	counter=0	Food	lq=0
+367	Veg Hakka Noodles	null	store=0	counter=0	Food	lq=0
+338	Veg Hot & Sour Soup	null	store=0	counter=0	Food	lq=0
+390	Veg Hyderabadi	null	store=0	counter=0	Food	lq=0
+393	Veg Hyderabadi Kofta	null	store=0	counter=0	Food	lq=0
+392	Veg Kofta	null	store=0	counter=0	Food	lq=0
+388	Veg Kolhapuri	null	store=0	counter=0	Food	lq=0
+337	Veg Manchao Soup	null	store=0	counter=0	Food	lq=0
+361	Veg Manchurian	null	store=0	counter=0	Food	lq=0
+526	Veg Maratha	null	store=0	counter=0	Food	lq=0
+366	Veg Noodles	null	store=0	counter=0	Food	lq=0
+401	Veg Pulao	null	store=0	counter=0	Food	lq=0
+397	Veg Shalimar	null	store=0	counter=0	Food	lq=0

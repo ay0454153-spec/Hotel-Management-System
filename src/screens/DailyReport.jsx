@@ -1399,6 +1399,7 @@ export function DailyReport() {
           tp={poolView && poolSeg === 'ntp' ? 0 : r.tp_pool}
           ntp={poolView && poolSeg === 'tp' ? 0 : r.ntp_pool}
           priority={r.sell_priority} hideNtp={hideNonTp}
+          sizeMl={r.bottle_size_ml}
         />
       </div>
     </td>

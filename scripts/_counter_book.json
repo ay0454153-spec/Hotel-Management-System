@@ -1,0 +1,2202 @@
+{
+  "sealedNz": [
+    {
+      "name": "RS 2L",
+      "size": 2000,
+      "sealed": 2,
+      "sealedDate": "25.10.2026",
+      "looseW": 1068.9470871191875,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.4992
+    },
+    {
+      "name": "RS Barrel 2L",
+      "size": 2000,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 1682.4034334763946,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.8296
+    },
+    {
+      "name": "RC 2 Litter",
+      "size": 2000,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 1934.231805929919,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.9705
+    },
+    {
+      "name": "No1 Mcdowells 2L",
+      "size": 2000,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 495.97423510466996,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.197
+    },
+    {
+      "name": "Iconiq 2L",
+      "size": 2000,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 386.7102396514161,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.1327
+    },
+    {
+      "name": "Blenders Pride 2 L",
+      "size": 2000,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 864.6900269541778,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.3917
+    },
+    {
+      "name": "Sahyadri 2000",
+      "size": 2000,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 995.656894679696,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.464
+    },
+    {
+      "name": "Mm Green Apple 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 129.05500705218617,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Mm Lemongrass Ginger 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 259.9857346647646,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Mm Plain 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 123.40425531914893,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Mm Orange 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 538.8655462184875,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.1077
+    },
+    {
+      "name": "Mm Chocolate 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 34.09090909090909,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "MM Jamun 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 385.3878116343491,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Grand Master Melon 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 47.358247422680414,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Grand Master Orange 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 378.5140562248996,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Grand Master Cranberry 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 401.2549537648613,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Smirnoff Orange 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 420,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Smirnoff 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 524.8901903367496,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.0467
+    },
+    {
+      "name": "Smirnoff Green Apple 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 560,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Smirnoff jamun 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 422.94751009421265,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Smirnoff Lime 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Smirnoff Mango 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "23.10.2026",
+      "looseW": 689.4664842681258,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.2715
+    },
+    {
+      "name": "Roulette 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "J&b 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 320,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Ranthambore 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 626.595744680851,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.0675
+    },
+    {
+      "name": "Antiquity Blue 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 551.2820512820513,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.0787
+    },
+    {
+      "name": "British Empire 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Wolf Stone 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 395.9558823529412,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Jw Blond Scotch 700",
+      "size": 700,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 400,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Omr Old Monk Legend 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 118.4782608695652,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Omr Old Monk White 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Omr Old Monk Lemon 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 441.3012729844413,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Omr Old Monk Gold Reserve 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 73.48703170028818,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Bacardi Carta Blanca 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "23.10.2026",
+      "looseW": 541.726618705036,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.0831
+    },
+    {
+      "name": "Aberlour Highland 700",
+      "size": 700,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Singleton 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Gold Label 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Double Black 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Glenfiddich 12yrs 700",
+      "size": 700,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 62.59314456035767,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Jagermister 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 305.92105263157896,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "100 Pipers 12y 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "100 Pipers 8y 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Black Dog Triple 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 726.2931034482759,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.4027
+    },
+    {
+      "name": "Black Dog Centenary 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 389.52654232424675,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "After Dark 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 297.111416781293,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Dewars White Label 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 38.75698324022346,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Glenlivet 12 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Vat69 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 274.6781115879828,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Ballantine 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 493.67088607594934,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.0783
+    },
+    {
+      "name": "Rockford Res 750",
+      "size": 750,
+      "sealed": 2,
+      "sealedDate": "25.10.2026",
+      "looseW": 11.752136752136751,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Absolut 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 500.7012622720897,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Absolut citron 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Absolut mandarin 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Signature Premium 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 558.5106382978723,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.1724
+    },
+    {
+      "name": "Signature 750",
+      "size": 750,
+      "sealed": 2,
+      "sealedDate": "25.10.2026",
+      "looseW": 243.8366718027735,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "William Lawson 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 419.17808219178085,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Black & White 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 253.23275862068968,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Red Label 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 683.3568406205924,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.394
+    },
+    {
+      "name": "Black Label 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 458.92351274787535,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.0764
+    },
+    {
+      "name": "Teachers 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Teachers 50 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 574.1459627329193,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.0856
+    },
+    {
+      "name": "Jameson Black 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 90,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Rs Barrel 750",
+      "size": 750,
+      "sealed": 3,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Rs Double Dark 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 438.92045454545456,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "B7 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "oaken glow 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 690,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Rc 750 Ml",
+      "size": 750,
+      "sealed": 2,
+      "sealedDate": "25.10.2026",
+      "looseW": 90,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Rs 750",
+      "size": 750,
+      "sealed": 5,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Iconiq 750",
+      "size": 750,
+      "sealed": 2,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Omr Old Monk 1000",
+      "size": 1000,
+      "sealed": 3,
+      "sealedDate": "25.10.2026",
+      "looseW": 747.3460721868365,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.1479
+    },
+    {
+      "name": "Rum Sum 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 420,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Blenders Pride Reserve 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 447.64957264957263,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Blenders Pride 750",
+      "size": 750,
+      "sealed": 2,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Royal Green Sup 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "All Seasons 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 186.69064748201438,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Oaksmit Gold 750",
+      "size": 750,
+      "sealed": 2,
+      "sealedDate": "25.10.2026",
+      "looseW": 272.5321888412017,
+      "looseDate": "24.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Oaksmit 750",
+      "size": 750,
+      "sealed": 2,
+      "sealedDate": "25.10.2026",
+      "looseW": 114.64285714285714,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Bacardi Black 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 620.979020979021,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.2769
+    },
+    {
+      "name": "Master delight 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 72.96137339055794,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "No1 Mcdowells 750",
+      "size": 750,
+      "sealed": 2,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Sahyadri 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Xclamation Vodka 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Omr Old Monk 750",
+      "size": 750,
+      "sealed": 2,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "1965 Victory 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "X5 Dark 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Xclamation Whisky 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 464.9566473988439,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Maqintosh 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 480,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Mcr No1 Mcdowells Rum 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 270,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Old Cask 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "RS Barrel 375",
+      "size": 375,
+      "sealed": 9,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "RS 375",
+      "size": 375,
+      "sealed": 11,
+      "sealedDate": "23.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "RC 375 Ml",
+      "size": 375,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Royal Green Sup 375",
+      "size": 375,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Blenders Pride 375",
+      "size": 375,
+      "sealed": 7,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Iconiq 375",
+      "size": 375,
+      "sealed": 5,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Absolut 200",
+      "size": 200,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Absolut Mandarin 200",
+      "size": 200,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": 10,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Absolut Citron 200",
+      "size": 200,
+      "sealed": 4,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Glenwalk 200",
+      "size": 200,
+      "sealed": 5,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Xclamation Rum 180",
+      "size": 180,
+      "sealed": 3,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Xclamation Vodka 180",
+      "size": 180,
+      "sealed": 3,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Xclamation Whisky 180",
+      "size": 180,
+      "sealed": 3,
+      "sealedDate": "23.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Red Label 200",
+      "size": 200,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "American Pride 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "William Lawson 180",
+      "size": 180,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Vat69 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Smirnoff Orange 180",
+      "size": 180,
+      "sealed": 5,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Smirnoff Green Apple 180",
+      "size": 180,
+      "sealed": 3,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Smirnoff 180",
+      "size": 180,
+      "sealed": 4,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Smirnoff Jamun 180",
+      "size": 180,
+      "sealed": 5,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Smirnoff Mango 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Rockford Res 180",
+      "size": 180,
+      "sealed": 4,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Rockford 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "British Empire 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "After Dark 180",
+      "size": 180,
+      "sealed": 4,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Black Dog Triple 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Black Dog Centenary 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Black & White 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Teachers 180",
+      "size": 180,
+      "sealed": 3,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Teachers 50 180",
+      "size": 180,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Antiquity Blue 180",
+      "size": 180,
+      "sealed": 5,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Blenders Pride Four 180",
+      "size": 180,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "All Seasons 180",
+      "size": 180,
+      "sealed": 1,
+      "sealedDate": "17.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Omr Old Monk White 180",
+      "size": 180,
+      "sealed": 4,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Omr Old Monk Lemon 180",
+      "size": 180,
+      "sealed": 5,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Omr Old Monk Gold Reserve 180",
+      "size": 180,
+      "sealed": 5,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Old Monk Amber Mellow 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Ranthambore 180",
+      "size": 180,
+      "sealed": 4,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "100 Pipers Delux 180",
+      "size": 180,
+      "sealed": 2,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Oaken Glow 180",
+      "size": 180,
+      "sealed": 9,
+      "sealedDate": "25.10.2026",
+      "looseW": 90,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0
+    },
+    {
+      "name": "Roulette 180",
+      "size": 180,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Rs Double Dark 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Bacardi Black 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Mcr No1 Mcdowells Rum 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "1965 Victory 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Old Cask 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "X5 Dark 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Signature Premium 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Grand Master Coffee 180",
+      "size": 180,
+      "sealed": 3,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Grand Master Melon 180",
+      "size": 180,
+      "sealed": 11,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Grand Master Cranberry 180",
+      "size": 180,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Grand Master Blue Berry 180",
+      "size": 180,
+      "sealed": 3,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Grand Master Orange 180",
+      "size": 180,
+      "sealed": 2,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Grand Master Green Apple 180",
+      "size": 180,
+      "sealed": 3,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Blenders Pride 180",
+      "size": 180,
+      "sealed": 3,
+      "sealedDate": "20.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Oaksmit 180",
+      "size": 180,
+      "sealed": 9,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Oaksmit Gold 180",
+      "size": 180,
+      "sealed": 11,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Oc 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "No1 Mcdowells 180",
+      "size": 180,
+      "sealed": 9,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Mm Chocolate 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Mm Lemongrass Ginger 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Mm Orange 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Mm Green Apple 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Mm Plain 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "MM Jamun 180",
+      "size": 180,
+      "sealed": 5,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Bacardi Mango 180",
+      "size": 180,
+      "sealed": 1,
+      "sealedDate": "11.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Barrel 24 180",
+      "size": 180,
+      "sealed": 5,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Rs Barrel 180",
+      "size": 180,
+      "sealed": 4,
+      "sealedDate": "22.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Master delight 180",
+      "size": 180,
+      "sealed": 2,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Iconiq 180",
+      "size": 180,
+      "sealed": 12,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Rc 180 Ml",
+      "size": 180,
+      "sealed": 11,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Sahyadri 180",
+      "size": 180,
+      "sealed": 8,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "maqintosh 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "23.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Omr Old Monk 90",
+      "size": 90,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "B7 90",
+      "size": 90,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Blenders Pride 90",
+      "size": 90,
+      "sealed": 9,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Rs Barrel 90",
+      "size": 90,
+      "sealed": 11,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Rc 90",
+      "size": 90,
+      "sealed": 11,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Royal Green Sup 90",
+      "size": 90,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Rs 90",
+      "size": 90,
+      "sealed": 16,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Oc 90",
+      "size": 90,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "No1 Mcdowells 90",
+      "size": 90,
+      "sealed": 11,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Iconiq 90",
+      "size": 90,
+      "sealed": 6,
+      "sealedDate": "23.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "MM Jamun 90",
+      "size": 90,
+      "sealed": 11,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Mm Orange 90",
+      "size": 90,
+      "sealed": 4,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Mm Lemongrass Ginger 90",
+      "size": 90,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Mm Plain 90",
+      "size": 90,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Mm Green Apple 90",
+      "size": 90,
+      "sealed": 5,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Mm Chocolate 90",
+      "size": 90,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "mm Pink 90",
+      "size": 90,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Grand Master Watermelon 90",
+      "size": 90,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Bacardi Black 90",
+      "size": 90,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Rs Double Dark 90",
+      "size": 90,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Sahyadri 90",
+      "size": 90,
+      "sealed": 8,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Old Cask 90",
+      "size": 90,
+      "sealed": 5,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Mcr No1 Mcdowells Rum 90",
+      "size": 90,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "1965 Victory 90",
+      "size": 90,
+      "sealed": 7,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "All Seasons 90",
+      "size": 90,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Sula Madera 750",
+      "size": 750,
+      "sealed": 2,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Sula Cabermet 750",
+      "size": 750,
+      "sealed": 2,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Sula Port 1000 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Sula Cabermet 375",
+      "size": 375,
+      "sealed": 3,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Sula Madera 375",
+      "size": 375,
+      "sealed": 2,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Sula Port 1000 375",
+      "size": 375,
+      "sealed": 2,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Sula Port 1000 180",
+      "size": 180,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Bacardi+cranberry",
+      "size": 275,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Breezer Blueberry 275",
+      "size": 275,
+      "sealed": 3,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Breezer Exotic Jamaican",
+      "size": 275,
+      "sealed": 4,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Breezer Tangy Cranberry",
+      "size": 275,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Budweiser Magnum 650",
+      "size": 650,
+      "sealed": 44,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Carlsberg Elephant 650",
+      "size": 650,
+      "sealed": 48,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Haywards 5000 650",
+      "size": 650,
+      "sealed": 64,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Tuborg Strong 650",
+      "size": 650,
+      "sealed": 51,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Kf Kingfisher Strong Premium 650",
+      "size": 650,
+      "sealed": 25,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Budweiser Magnum 500",
+      "size": 500,
+      "sealed": 7,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Carlsberg Elephant 500",
+      "size": 500,
+      "sealed": 4,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Haywards 5000 500",
+      "size": 500,
+      "sealed": 41,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Tuborg Strong 500",
+      "size": 500,
+      "sealed": 14,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Kf Kingfisher Strong Premium 500",
+      "size": 500,
+      "sealed": 6,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Cd Sprite 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "03.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Cd Soda 250",
+      "size": 250,
+      "sealed": 20,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Cd Sprite 250",
+      "size": 250,
+      "sealed": 23,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Cd Thumpsup 250",
+      "size": 250,
+      "sealed": 11,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Mw Kinley 1l",
+      "size": 1000,
+      "sealed": 127,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Mw Kinley 500",
+      "size": 500,
+      "sealed": 32,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Cigarate Big",
+      "size": 1,
+      "sealed": 300,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Cigarate Small",
+      "size": 1,
+      "sealed": 291,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    },
+    {
+      "name": "Disposable Glass",
+      "size": 1,
+      "sealed": 42,
+      "sealedDate": "25.10.2026",
+      "looseW": null,
+      "looseDate": null,
+      "looseFrac": 0
+    }
+  ],
+  "looseNz": [
+    {
+      "name": "RS 2L",
+      "size": 2000,
+      "sealed": 2,
+      "sealedDate": "25.10.2026",
+      "looseW": 1068.9470871191875,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.4992
+    },
+    {
+      "name": "RS Barrel 2L",
+      "size": 2000,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 1682.4034334763946,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.8296
+    },
+    {
+      "name": "RC 2 Litter",
+      "size": 2000,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 1934.231805929919,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.9705
+    },
+    {
+      "name": "Royal Green Sup 2l",
+      "size": 2000,
+      "sealed": 0,
+      "sealedDate": "23.10.2026",
+      "looseW": 525.8620689655173,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.2122
+    },
+    {
+      "name": "No1 Mcdowells 2L",
+      "size": 2000,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 495.97423510466996,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.197
+    },
+    {
+      "name": "B7 2L",
+      "size": 2000,
+      "sealed": 0,
+      "sealedDate": "23.10.2026",
+      "looseW": 648.2084690553746,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.277
+    },
+    {
+      "name": "Iconiq 2L",
+      "size": 2000,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 386.7102396514161,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.1327
+    },
+    {
+      "name": "Blenders Pride 2 L",
+      "size": 2000,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 864.6900269541778,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.3917
+    },
+    {
+      "name": "Sahyadri 2000",
+      "size": 2000,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 995.656894679696,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.464
+    },
+    {
+      "name": "Mm Orange 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 538.8655462184875,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.1077
+    },
+    {
+      "name": "Smirnoff 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 524.8901903367496,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.0467
+    },
+    {
+      "name": "Smirnoff Mango 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "23.10.2026",
+      "looseW": 689.4664842681258,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.2715
+    },
+    {
+      "name": "Ranthambore 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 626.595744680851,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.0675
+    },
+    {
+      "name": "Antiquity Blue 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 551.2820512820513,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.0787
+    },
+    {
+      "name": "Bacardi Carta Blanca 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "23.10.2026",
+      "looseW": 541.726618705036,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.0831
+    },
+    {
+      "name": "Black Dog Triple 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 726.2931034482759,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.4027
+    },
+    {
+      "name": "Ballantine 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 493.67088607594934,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.0783
+    },
+    {
+      "name": "Rockford 750",
+      "size": 750,
+      "sealed": 0,
+      "sealedDate": "23.10.2026",
+      "looseW": 735.9104046242775,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.3409
+    },
+    {
+      "name": "Signature Premium 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 558.5106382978723,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.1724
+    },
+    {
+      "name": "Red Label 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 683.3568406205924,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.394
+    },
+    {
+      "name": "Black Label 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 458.92351274787535,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.0764
+    },
+    {
+      "name": "Teachers 50 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 574.1459627329193,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.0856
+    },
+    {
+      "name": "Jameson 750",
+      "size": 750,
+      "sealed": 0,
+      "sealedDate": "23.10.2026",
+      "looseW": 625.8765778401122,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.1527
+    },
+    {
+      "name": "Omr Old Monk 1000",
+      "size": 1000,
+      "sealed": 3,
+      "sealedDate": "25.10.2026",
+      "looseW": 747.3460721868365,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.1479
+    },
+    {
+      "name": "Bacardi Black 750",
+      "size": 750,
+      "sealed": 1,
+      "sealedDate": "25.10.2026",
+      "looseW": 620.979020979021,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.2769
+    },
+    {
+      "name": "Old Monk Amber Mellow 750",
+      "size": 750,
+      "sealed": 0,
+      "sealedDate": "23.10.2026",
+      "looseW": 600.8902077151334,
+      "looseDate": "31.10.2026",
+      "looseFrac": 0.1497
+    }
+  ]
+}

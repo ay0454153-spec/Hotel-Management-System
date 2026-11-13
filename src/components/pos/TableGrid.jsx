@@ -259,6 +259,11 @@ export function TableGrid({
                 : `+ ${table.merged_members.map(m => m.table_number).join(' + ')}`}
             </span>
           )}
+          {table.waiter_name && (
+            <span className="text-[10px] font-extrabold text-blue-700 bg-blue-100 border border-blue-200 rounded px-1" title={`Waiter: ${table.waiter_name}`}>
+              {table.waiter_name.slice(0, 10)}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
           <div className="text-right">

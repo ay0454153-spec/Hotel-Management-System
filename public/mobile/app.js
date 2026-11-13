@@ -1204,7 +1204,7 @@ async function renderOrder(tableId) {
   const draftTotal = draft.reduce((s, d) => s + d.quantity * d.unit_price, 0);
   const draftCount = draft.reduce((s, d) => s + d.quantity, 0);
   const draftRows = draft.map((d, i) => `<div class="line">
-      <div class="line-main"><b>${esc(d.name)}</b>${d.notes ? `<span class="line-sub">${esc(d.notes)}</span>` : ''}${pillBox('draft', d.is_liquor ? 'Bar' : 'Kitchen', true)}</div>
+      <div class="line-main"><b>${esc(d.name)}</b>${d.notes ? `<span class="line-sub">${esc(d.notes)}</span>` : ''}${pillBox('draft', stationLabel(d), true)}</div>
       <div class="stepper">
         <button onclick="draftQty(${tableId},${orderId || 0},${i},-1)">${ic(d.quantity === 1 ? 'trash' : 'minus')}</button>
         <output onclick="draftQtyPromptIdx(${tableId},${orderId || 0},${i},${d.quantity})">${d.quantity}</output>
@@ -1590,8 +1590,8 @@ async function sendDraftInner(tableId, orderId, allowNew) {
     const key = idemKey('ai', 'o' + orderId);
     ops.push({ channel: 'orders:addItems', args: [orderId, batch.lines.map(d => ({ menu_item_id: d.menu_item_id, name: d.name, quantity: d.quantity, unit_price: d.unit_price, notes: d.notes || '' })), key], label: 'Add items', batch });
   }
-  const food = batch.lines.filter(d => !d.is_liquor);
-  const bar = batch.lines.filter(d => d.is_liquor);
+  const food = batch.lines.filter(d => (d.kot == null && d.bar == null) ? !d.is_liquor : d.kot);
+  const bar = batch.lines.filter(d => (d.kot == null && d.bar == null) ? d.is_liquor : d.bar);
   const oType = tableId ? null : (state.quickType || 'takeaway');
   if (food.length) ops.push({ channel: 'kot:create', args: [{ order_id: '__ORDER__', table_id: tableId || null, order_type: oType, items: food.map(d => ({ menu_item_id: d.menu_item_id, name: d.name, quantity: d.quantity, unit_price: d.unit_price, notes: d.notes || '' })), idempotency_key: idemKey('kot', 't' + tableId) }], label: 'KOT', batch });
   if (bar.length) ops.push({ channel: 'bar:create', args: [{ order_id: '__ORDER__', table_id: tableId || null, order_type: oType, items: bar.map(d => ({ menu_item_id: d.menu_item_id, name: d.name, quantity: d.quantity, unit_price: d.unit_price, notes: d.notes || '' })), idempotency_key: idemKey('bot', 't' + tableId) }], label: 'BOT', batch });
@@ -1942,12 +1942,28 @@ window.addDraftPick = function (tableId, orderId, itemId) {
   addDraftFinal(tableId, orderId, itemId);
 };
 function buzz(ms) { if (navigator.vibrate) { try { navigator.vibrate(ms); } catch (_) {} } }
+// Station routing per category print flags (v104): {kot,bar} — both = item
+// appears on KOT and BOT, neither = billed only. No category → is_liquor.
+function stationRoute(i, cats) {
+  const c = cats && cats[i.category_id];
+  if (c && (c.print_kot != null || c.print_bar != null)) {
+    return { kot: !!(c.print_kot === 1 || c.print_kot === true), bar: !!(c.print_bar === 1 || c.print_bar === true) };
+  }
+  const liq = Number(i.is_liquor) === 1 || !!i.peg_size_ml;
+  return { kot: !liq, bar: liq };
+}
+function stationLabel(d) {
+  const kot = (d.kot == null && d.bar == null) ? !d.is_liquor : d.kot;
+  const bar = (d.kot == null && d.bar == null) ? d.is_liquor : d.bar;
+  return (kot && bar) ? 'Both' : bar ? 'Bar' : kot ? 'Kitchen' : 'Counter';
+}
 function addDraftFinal(tableId, orderId, itemId) {
   const i = (window._menuItems || {})[itemId] || (window._menuAll || {})[itemId];
   if (!i) return;
   buzz(10);
   const cats = {}; menuCache.cats.forEach(c => cats[c.id] = c);
   const isLiq = Number(i.is_liquor) === 1 || (cats[i.category_id] && cats[i.category_id].item_type === 'bar');
+  const route = stationRoute(i, cats);
   const ctx = window._menuCtx || {};
   if (ctx.liquorOnly && Number(i.is_liquor) !== 1 && !i.peg_size_ml) {
     toast('Liquor-only table — this item cannot be billed here', 'err');
@@ -1956,7 +1972,7 @@ function addDraftFinal(tableId, orderId, itemId) {
   const draft = getDraft(tableId, orderId);
   const ex = draft.find(d => d.menu_item_id === itemId);
   if (ex) ex.quantity += 1;
-  else draft.push({ menu_item_id: itemId, name: i.name, quantity: 1, unit_price: priceFor(i, tableId), is_liquor: isLiq });
+  else draft.push({ menu_item_id: itemId, name: i.name, quantity: 1, unit_price: priceFor(i, tableId), is_liquor: isLiq, kot: route.kot, bar: route.bar });
   setDraft(tableId, orderId, draft);
   paintMenuGrid();
   const doneBtn = document.querySelector('.bottombar .btn');
@@ -1983,11 +1999,11 @@ async function renderReview(tableId, orderId) {
     return;
   }
 
-  const foodN = draft.filter(d => !d.is_liquor).reduce((s, d) => s + d.quantity, 0);
-  const barN = draft.filter(d => d.is_liquor).reduce((s, d) => s + d.quantity, 0);
+  const foodN = draft.filter(d => (d.kot == null && d.bar == null) ? !d.is_liquor : d.kot).reduce((s, d) => s + d.quantity, 0);
+  const barN = draft.filter(d => (d.kot == null && d.bar == null) ? d.is_liquor : d.bar).reduce((s, d) => s + d.quantity, 0);
   const rows = draft.map((d, i) => `<div class="line">
     <div class="line-main"><b>${esc(d.name)}</b>${d.notes ? `<span class="line-sub">${esc(d.notes)}</span>` : ''}
-      ${pillBox('draft', d.is_liquor ? 'Bar' : 'Kitchen', true)}</div>
+      ${pillBox('draft', stationLabel(d), true)}</div>
     <div class="stepper">
       <button onclick="draftQty(${tableId},${orderId || 0},${i},-1)">${ic(d.quantity === 1 ? 'trash' : 'minus')}</button>
       <output onclick="draftQtyPromptIdx(${tableId},${orderId || 0},${i},${d.quantity})">${d.quantity}</output>

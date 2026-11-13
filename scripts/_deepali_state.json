@@ -1,0 +1,9 @@
+{
+ "schema": 100,
+ "users": 2,
+ "restaurant": "HOTEL DEEPALI",
+ "tiers": [],
+ "menu": 770,
+ "tables": 44,
+ "activation": "empty"
+}

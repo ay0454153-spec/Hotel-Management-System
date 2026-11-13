@@ -1,0 +1,496 @@
+{
+ "nulled": {
+  "order_items": 287,
+  "bill_items": 218,
+  "kot_items": 23,
+  "bar_order_items": 62
+ },
+ "integrity": {
+  "integrity_check": "ok",
+  "foreign_key_violations": 78
+ },
+ "fkCheck": [
+  {
+   "table": "recipe_ingredients",
+   "rowid": 23,
+   "parent": "recipes",
+   "fkid": 1
+  },
+  {
+   "table": "recipe_ingredients",
+   "rowid": 24,
+   "parent": "recipes",
+   "fkid": 1
+  },
+  {
+   "table": "recipe_ingredients",
+   "rowid": 25,
+   "parent": "recipes",
+   "fkid": 1
+  },
+  {
+   "table": "recipe_ingredients",
+   "rowid": 26,
+   "parent": "recipes",
+   "fkid": 1
+  },
+  {
+   "table": "recipe_ingredients",
+   "rowid": 27,
+   "parent": "recipes",
+   "fkid": 1
+  },
+  {
+   "table": "recipe_ingredients",
+   "rowid": 28,
+   "parent": "recipes",
+   "fkid": 1
+  },
+  {
+   "table": "recipe_ingredients",
+   "rowid": 40,
+   "parent": "recipes",
+   "fkid": 1
+  },
+  {
+   "table": "bill_items",
+   "rowid": 217,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 218,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 219,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 224,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 225,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 226,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 227,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 228,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 244,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 245,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 246,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 247,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 248,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 249,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 250,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 251,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 252,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 253,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 254,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 255,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 256,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 257,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 258,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 259,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 260,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 261,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 262,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 263,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 264,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 265,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 266,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 267,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 268,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 269,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 270,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 271,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 272,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 273,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 274,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 275,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 276,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 277,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 278,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 279,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 280,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 281,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 282,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 283,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 284,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 285,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 286,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 287,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 298,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 299,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 300,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 301,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 302,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 303,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 304,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 305,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 306,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 307,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 308,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 309,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 310,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 311,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 312,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 313,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 314,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 315,
+   "parent": "order_items",
+   "fkid": 2
+  },
+  {
+   "table": "bill_items",
+   "rowid": 316,
+   "parent": "order_items",
+   "fkid": 2
+  }
+ ],
+ "counts": {
+  "menu": 538,
+  "avail": 498,
+  "hidden": 40,
+  "pegs": 268,
+  "zeroPriceAvail": 0,
+  "availNoInv": 82,
+  "dupNames": 11,
+  "invOrphans": 0,
+  "catOrphans": 0,
+  "danglingMenuRefs": 0,
+  "bills": 95,
+  "orders": 137
+ }
+}

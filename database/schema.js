@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS categories (
   name TEXT NOT NULL,
   icon TEXT DEFAULT '🍽️',
   sort_order INTEGER DEFAULT 0,
+  item_type TEXT NOT NULL DEFAULT 'kitchen',
+  print_kot INTEGER NOT NULL DEFAULT 1,
+  print_bar INTEGER NOT NULL DEFAULT 0,
   tax_profile_id INTEGER DEFAULT NULL REFERENCES tax_profiles(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );

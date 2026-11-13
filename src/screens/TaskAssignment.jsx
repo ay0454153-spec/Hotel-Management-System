@@ -56,6 +56,8 @@ export function TaskAssignment() {
   useEffect(() => {
     loadWaiters()
     loadTables()
+    const off = window.api.tables?.onChanged?.(() => loadTables())
+    return () => { try { off?.() } catch (_) {} }
   }, [])
 
   useEffect(() => {
@@ -159,6 +161,12 @@ export function TaskAssignment() {
     }
   }
 
+  const handleUnassignTable = async (tableId) => {
+    const r = await window.api.tables.setWaiter(tableId, null)
+    if (r?.success) { toast.success('Table unassigned'); loadTables() }
+    else toast.error(r?.error || 'Failed to unassign')
+  }
+
   const handleUpdateStatus = async (taskId, status) => {
     const r = await window.api.waiterTasks.update(taskId, { status })
     if (r?.success) {
@@ -235,6 +243,32 @@ export function TaskAssignment() {
             </button>
           </div>
         </div>
+        {/* Selected waiter's section — the actual table list behind the
+            {N} tbl badge on their chip. × unassigns in place. */}
+        {filterWaiter && (() => {
+          const w = waiters.find(x => String(x.id) === filterWaiter)
+          const mine = tables.filter(t => t.current_waiter_id === Number(filterWaiter))
+          return (
+            <div className="flex items-center gap-2 flex-wrap mt-3 pt-3 border-t border-gray-100">
+              <span className="text-xs font-bold text-gray-500">{w?.name || 'Waiter'} — assigned tables:</span>
+              {mine.length === 0 && <span className="text-xs text-gray-400">none — use Assign Tables</span>}
+              {mine.map(t => (
+                <span key={t.id} className="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-full bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-800">
+                  {t.table_number}
+                  {t.status !== 'available' && <span className="text-[9px] uppercase text-blue-400">{t.status}</span>}
+                  <button
+                    type="button"
+                    title="Unassign"
+                    onClick={() => handleUnassignTable(t.id)}
+                    className="w-4 h-4 rounded-full text-blue-400 hover:text-white hover:bg-blue-500 flex items-center justify-center text-[10px] leading-none"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )
+        })()}
       </div>
       <div className="flex-1 overflow-y-auto p-6">
         {loading ? (

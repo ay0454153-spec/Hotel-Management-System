@@ -1,0 +1,20 @@
+{
+ "deletedDupes": 8,
+ "petRenames": 3,
+ "billItemOrphansDeleted": 71,
+ "recipeIngrDeleted": 7,
+ "integrity": "ok",
+ "fkViolations": 0,
+ "counts": {
+  "menu": 530,
+  "avail": 490,
+  "hidden": 40,
+  "pegs": 261,
+  "zeroPriceAvail": 0,
+  "dupNames": 1,
+  "dupAvailNames": 0,
+  "danglingMenuRefs": 0,
+  "invOrphans": 0,
+  "catOrphans": 0
+ }
+}

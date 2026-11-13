@@ -1,0 +1,20 @@
+// Compare inv items for flagged brands: pre-reconcile (.masterrecon.bak) vs now.
+const fs = require('fs')
+const path = require('path')
+const initSqlJs = require('sql.js')
+const DIR = path.join(process.env.APPDATA, 'samindra', 'clients', 'hotel-deepali')
+initSqlJs().then(SQL => {
+  const pre = new SQL.Database(fs.readFileSync(DIR + '/samindra.db.masterrecon.bak'))
+  const post = new SQL.Database(fs.readFileSync(DIR + '/samindra.db'))
+  const qq = (db, s) => db.exec(s)[0]?.values || []
+  const ids = qq(post, 'SELECT id,name FROM inventory_items WHERE is_liquor=1').map(r => r[0])
+  const lost = qq(pre, 'SELECT id,name,bottle_size_ml FROM inventory_items WHERE is_liquor=1')
+    .filter(r => !ids.includes(r[0]))
+  console.log(`pre: ${qq(pre, 'SELECT COUNT(*) FROM inventory_items WHERE is_liquor=1')}, post: ${ids.length}, lost: ${lost.length}`)
+  console.log('-- lost rows (P3 dupes + P4 extras) --')
+  lost.forEach(([id, n, sz]) => console.log(`  #${id} ${n} (${sz})`))
+  console.log('-- current "classic|absolut|bacardi limon" rows --')
+  qq(post, "SELECT id,name,bottle_size_ml FROM inventory_items WHERE is_liquor=1 AND (LOWER(name) LIKE '%classic%' OR LOWER(name) LIKE '%absolut%' OR LOWER(name) LIKE '%limon%')")
+    .forEach(r => console.log(`  #${r[0]} "${r[1]}" (${r[2]})`))
+  pre.close(); post.close()
+})

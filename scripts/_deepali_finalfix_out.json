@@ -1,0 +1,53 @@
+{
+ "cgPrice": "786 -> 150",
+ "cgPegs": [
+  "Classic Gold 30ml = 25",
+  "Classic Gold 60ml = 50",
+  "Classic Gold 90ml = 75"
+ ],
+ "manthan": "361 -> Wine (cat 9)",
+ "verify": {
+  "cg": [
+   {
+    "name": "Classic Gold 30ml",
+    "price": 25,
+    "peg_size_ml": 30,
+    "is_available": 1
+   },
+   {
+    "name": "Classic Gold 60ml",
+    "price": 50,
+    "peg_size_ml": 60,
+    "is_available": 1
+   },
+   {
+    "name": "Classic Gold 90ml",
+    "price": 75,
+    "peg_size_ml": 90,
+    "is_available": 1
+   },
+   {
+    "name": "Classic Gold 180ml",
+    "price": 150,
+    "peg_size_ml": 180,
+    "is_available": 1
+   }
+  ],
+  "manthan": [
+   {
+    "id": 361,
+    "name": "Manthan Red 375ml",
+    "category": "Wine"
+   },
+   {
+    "id": 362,
+    "name": "Manthan Red  750ml",
+    "category": "Wine"
+   }
+  ],
+  "counts": {
+   "total": 561,
+   "avail": 498
+  }
+ }
+}

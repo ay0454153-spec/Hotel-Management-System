@@ -1,0 +1,1284 @@
+{
+ "brandsDone": 129,
+ "deriveFull": 127,
+ "derivePartial": 0,
+ "preview": [
+  {
+   "brand": "abclassicgoldwhisky",
+   "skip": "no priced bottle in sheet",
+   "skus": [
+    "Classic Gold 180ml"
+   ]
+  },
+  {
+   "brand": "absolutvodka",
+   "ref": "Absolut Vodka 200ml=900/200ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 135,
+    "60": 270,
+    "90": 405
+   }
+  },
+  {
+   "brand": "absolutvodkamandarin",
+   "ref": "Absolut Mandarin 200ml=900/200ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 135,
+    "60": 270,
+    "90": 405
+   }
+  },
+  {
+   "brand": "absolutvodkaraspberri",
+   "ref": "Absolut Raspberri 200ml=900/200ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 135,
+    "60": 270,
+    "90": 405
+   }
+  },
+  {
+   "brand": "allseasonsdoublecaskcollectionreservewhisky",
+   "ref": "All Season 180ml=300/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 50,
+    "60": 100,
+    "90": 150
+   }
+  },
+  {
+   "brand": "americanwolfdoublegoldblendedwhiskey",
+   "ref": "American Wolf 180ml=300/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 50,
+    "60": 100,
+    "90": 150
+   }
+  },
+  {
+   "brand": "amoraredwine",
+   "ref": "Amora Red Wine 375ml=260/375ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 21,
+    "60": 42,
+    "90": 62
+   }
+  },
+  {
+   "brand": "amorawhitewine",
+   "ref": "Amora White Wine 375ml=260/375ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 21,
+    "60": 42,
+    "90": 62
+   }
+  },
+  {
+   "brand": "bacardilimonultradeluxeoriginalcitrusrum",
+   "ref": "Bacardi Limon 180ml=550/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 92,
+    "60": 183,
+    "90": 275
+   }
+  },
+  {
+   "brand": "bacardimangochilliultradeluxeoriginalmangochillirum",
+   "ref": "Bacardi Mango 180ml=550/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 92,
+    "60": 183,
+    "90": 275
+   }
+  },
+  {
+   "brand": "ballantinesfinestscotch",
+   "ref": "Ballantine 200ml=750/200ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 113,
+    "60": 225,
+    "90": 338
+   }
+  },
+  {
+   "brand": "berclaymintjamunvodka",
+   "ref": "Berclay 180ml=200/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 33,
+    "60": 67,
+    "90": 100
+   }
+  },
+  {
+   "brand": "blackbybacardiultradeluxeoriginalpremiumcraftedrum",
+   "ref": "Bacardi Black 180ml=300/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 50,
+    "60": 100,
+    "90": 150
+   }
+  },
+  {
+   "brand": "breezerboldextraclassicgrapefruityuzuflavoured",
+   "ref": "Breezer Grapefruit 275ml=190/275ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 21,
+    "60": 41,
+    "90": 62
+   }
+  },
+  {
+   "brand": "breezerboldextraclassicguavachilliflavoured",
+   "ref": "Breezer Guava 275ml=190/275ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 21,
+    "60": 41,
+    "90": 62
+   }
+  },
+  {
+   "brand": "breezerexoticjamaicanpassionflavour",
+   "ref": "Breezer Jamaican 275ml=180/275ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 20,
+    "60": 39,
+    "90": 59
+   }
+  },
+  {
+   "brand": "breezertangycranberryflavour",
+   "ref": "Breezer Cranberry 275ml=180/275ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 20,
+    "60": 39,
+    "90": 59
+   }
+  },
+  {
+   "brand": "breezertastyblueberryflavour",
+   "ref": "Breezer Blueberry 275ml=180/275ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 20,
+    "60": 39,
+    "90": 59
+   }
+  },
+  {
+   "brand": "budweiserpremiumkingofbeer",
+   "ref": "Budweiser Mild 500ml can=250/500ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 15,
+    "60": 30,
+    "90": 45
+   }
+  },
+  {
+   "brand": "bulletsuperstrongbeer",
+   "ref": "Bullet Strong 650ml=200/650ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 9,
+    "60": 18,
+    "90": 28
+   }
+  },
+  {
+   "brand": "carlsbergelephantstrongsuperpremiumbeer",
+   "ref": "Carlsberg Strong 500ml can=250/500ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 15,
+    "60": 30,
+    "90": 45
+   }
+  },
+  {
+   "brand": "carlsbergsmoothpremiumlager",
+   "ref": "Carlsberg Mild 650ml=300/650ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 14,
+    "60": 28,
+    "90": 42
+   }
+  },
+  {
+   "brand": "coronaextrapremiumbeer",
+   "ref": "Corona 330ml=250/330ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 23,
+    "60": 45,
+    "90": 68
+   }
+  },
+  {
+   "brand": "derbyspecialdeluxewhisky",
+   "ref": "Derby 180ml=200/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 33,
+    "60": 67,
+    "90": 100
+   }
+  },
+  {
+   "brand": "dewarsblendedscotchwhiskywhitelabelclassic",
+   "ref": "Dewar`s 180ml=750/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 125,
+    "60": 250,
+    "90": 375
+   }
+  },
+  {
+   "brand": "diaredwinesparkler",
+   "ref": "Dia Red 250ml=200/250ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 24,
+    "60": 48,
+    "90": 72
+   }
+  },
+  {
+   "brand": "diawhitewinesparkler",
+   "ref": "Dia White 250ml=200/250ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 24,
+    "60": 48,
+    "90": 72
+   }
+  },
+  {
+   "brand": "dingdongfortifiedwine",
+   "ref": "Ding Dong 180ml=100/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 17,
+    "60": 33,
+    "90": 50
+   }
+  },
+  {
+   "brand": "dynamitexxxfortifiedwine",
+   "ref": "Dynamite 180ml=100/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 17,
+    "60": 33,
+    "90": 50
+   }
+  },
+  {
+   "brand": "estontuktukmintyjamunfortifiedwine",
+   "ref": "Tuk Tuk Jamun 180ml=100/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 17,
+    "60": 33,
+    "90": 50
+   }
+  },
+  {
+   "brand": "fratellishotgunstrong",
+   "ref": "Shotgun Strong 180ml=200/330ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 18,
+    "60": 36,
+    "90": 55
+   }
+  },
+  {
+   "brand": "fratellishotgunstrongberryblast",
+   "ref": "Shotgun Berryblast 330ml=200/330ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 18,
+    "60": 36,
+    "90": 55
+   }
+  },
+  {
+   "brand": "fratellishotgunstrongjamunblast",
+   "ref": "Shotgun Jamun 330ml=200/330ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 18,
+    "60": 36,
+    "90": 55
+   }
+  },
+  {
+   "brand": "fratellishotgunstrongmangoblast",
+   "ref": "Shotgun Mango 330ml=200/330ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 18,
+    "60": 36,
+    "90": 55
+   }
+  },
+  {
+   "brand": "fratellishotgunstrongpatiala",
+   "ref": "Shotgun Patiala 330ml=200/330ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 18,
+    "60": 36,
+    "90": 55
+   }
+  },
+  {
+   "brand": "g9portwine",
+   "ref": "G9 Wine 375ml=160/375ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 13,
+    "60": 26,
+    "90": 38
+   }
+  },
+  {
+   "brand": "glenstarbluepremiumwhisky",
+   "ref": "Glenstar Blue 180ml=200/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 33,
+    "60": 67,
+    "90": 100
+   }
+  },
+  {
+   "brand": "goapplegreenfortifiedwine",
+   "ref": "Go Apple 180ml=100/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 17,
+    "60": 33,
+    "90": 50
+   }
+  },
+  {
+   "brand": "godfatherthelegendaryclassicstrongbeerw",
+   "ref": "Godfather Strong 650ml=240/650ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 11,
+    "60": 22,
+    "90": 33
+   }
+  },
+  {
+   "brand": "goldmedaljamunmintvodka",
+   "ref": "Gold Medal 180ml pet=200/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 33,
+    "60": 67,
+    "90": 100
+   }
+  },
+  {
+   "brand": "grandmasterscranberryplatinumvodka",
+   "ref": "GM Cranberry 180ml=360/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 60,
+    "60": 120,
+    "90": 180
+   }
+  },
+  {
+   "brand": "grandmastersmangoplatinumvodka",
+   "ref": "GM Mango 180ml=360/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 60,
+    "60": 120,
+    "90": 180
+   }
+  },
+  {
+   "brand": "grandmastersmelonplatinumvodka",
+   "ref": "GM Melon 180ml=360/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 60,
+    "60": 120,
+    "90": 180
+   }
+  },
+  {
+   "brand": "grandmastersmintyjamunplatinumvodka",
+   "ref": "GM Jamun 180ml=380/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 63,
+    "60": 127,
+    "90": 190
+   }
+  },
+  {
+   "brand": "haywards2000premiumstrongbeer",
+   "ref": "Haywards 2000 Strong 500ml can=180/500ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 11,
+    "60": 22,
+    "90": 32
+   }
+  },
+  {
+   "brand": "highvoltagesuperstrongbeer",
+   "ref": "High Voltage 650ml=200/650ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 9,
+    "60": 18,
+    "90": 28
+   }
+  },
+  {
+   "brand": "hoegaardenwitbierrosee",
+   "ref": "Hoegaarden Rosee 500ml can=300/500ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 18,
+    "60": 36,
+    "90": 54
+   }
+  },
+  {
+   "brand": "iconiqwhitefinestinternationalgrainwhisky",
+   "ref": "Iconiq White 180ml=280/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 47,
+    "60": 93,
+    "90": 140
+   }
+  },
+  {
+   "brand": "irishblendpremiumgrainwhisky",
+   "ref": "Irish Blend 180ml=200/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 33,
+    "60": 67,
+    "90": 100
+   }
+  },
+  {
+   "brand": "jamesontrippledistilledirishwhisky",
+   "ref": "Jameson Irish 200ml=1100/200ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 165,
+    "60": 330,
+    "90": 495
+   }
+  },
+  {
+   "brand": "jimbeamkentuckystraightbourbonwhiskeyw",
+   "ref": "Jim Beam 180ml=100/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 17,
+    "60": 33,
+    "90": 50
+   }
+  },
+  {
+   "brand": "kangaropremiumlagerbeer",
+   "ref": "Kangaro Mild 500ml can=140/500ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 8,
+    "60": 17,
+    "90": 25
+   }
+  },
+  {
+   "brand": "karansempireplatinumjamunshotzvodka",
+   "ref": "Empire Jamun 180ml=240/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 40,
+    "60": 80,
+    "90": 120
+   }
+  },
+  {
+   "brand": "kingstevenbluestellardeluxewhisky",
+   "ref": "King Steven 180ml=200/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 33,
+    "60": 67,
+    "90": 100
+   }
+  },
+  {
+   "brand": "kingstevenredtheroyalwhisky",
+   "ref": "King Steven Red 180ml Pet=210/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 35,
+    "60": 70,
+    "90": 105
+   }
+  },
+  {
+   "brand": "kingfisherstrongpremiumbeer",
+   "ref": "Kingfisher Strong 500ml can=200/500ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 12,
+    "60": 24,
+    "90": 36
+   }
+  },
+  {
+   "brand": "kjstrongbeer",
+   "ref": "KJ Strong 500ml can=160/500ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 10,
+    "60": 19,
+    "90": 29
+   }
+  },
+  {
+   "brand": "legacypremiumblendedwhisky",
+   "ref": "Legacy 180ml pet=450/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 75,
+    "60": 150,
+    "90": 225
+   }
+  },
+  {
+   "brand": "lilakangaro10000strongbeer",
+   "ref": "Kangaro 10000 Strong 500ml can=170/500ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 10,
+    "60": 20,
+    "90": 31
+   }
+  },
+  {
+   "brand": "littlelittlemintyjamunvodka",
+   "ref": "Little Little Jamun 180ml pet=200/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 33,
+    "60": 67,
+    "90": 100
+   }
+  },
+  {
+   "brand": "londonpilsnerpremiumstrongbeer",
+   "ref": "LP Strong 650ml=230/650ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 11,
+    "60": 21,
+    "90": 32
+   }
+  },
+  {
+   "brand": "londonpilsnerpremiumstrongbeers",
+   "ref": "LP Strong 500ml can=190/500ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 11,
+    "60": 23,
+    "90": 34
+   }
+  },
+  {
+   "brand": "m2magicmomentsaampannavividflavouredvodka",
+   "ref": "MM Aam Panna 180ml Pet=320/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 53,
+    "60": 107,
+    "90": 160
+   }
+  },
+  {
+   "brand": "m2magicmomentsalphonsomangovividflavouredvodka",
+   "ref": "MM Mango 180ml Pet=320/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 53,
+    "60": 107,
+    "90": 160
+   }
+  },
+  {
+   "brand": "m2magicmomentsjamunspicymintvividflavouredvodka",
+   "ref": "MM Jamun 180ml Pet=320/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 53,
+    "60": 107,
+    "90": 160
+   }
+  },
+  {
+   "brand": "m2magicmomentsremixcranberryvividflavouredvodka",
+   "ref": "MM Cranberry 180ml=330/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 55,
+    "60": 110,
+    "90": 165
+   }
+  },
+  {
+   "brand": "m2magicmomentsremixlemonvividflavouredvodka",
+   "ref": "MM Lemon 180ml Pet=320/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 53,
+    "60": 107,
+    "90": 160
+   }
+  },
+  {
+   "brand": "m2magicmomentsremixsmoothflavouredvodkagreenapple",
+   "ref": "MM Apple=320/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 53,
+    "60": 107,
+    "90": 160
+   }
+  },
+  {
+   "brand": "m2magicmomentsvervecranberryteasepremiumflavouredvodka",
+   "ref": "MM Cranberry Verve 180ml=450/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 75,
+    "60": 150,
+    "90": 225
+   }
+  },
+  {
+   "brand": "madrumpremium",
+   "ref": "Mad Rum  180ml=200/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 33,
+    "60": 67,
+    "90": 100
+   }
+  },
+  {
+   "brand": "maderanashikvalleyww",
+   "ref": "Madera White 375ml=330/375ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 26,
+    "60": 53,
+    "90": 79
+   }
+  },
+  {
+   "brand": "maderanashikvalleyrw",
+   "ref": "Madera Red 375ml=330/375ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 26,
+    "60": 53,
+    "90": 79
+   }
+  },
+  {
+   "brand": "magicmomentspuregrainvodka",
+   "ref": "Magic Moments Plain 180ml Pet=320/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 53,
+    "60": 107,
+    "90": 160
+   }
+  },
+  {
+   "brand": "manthanredwine",
+   "ref": "Manthan Red  750ml=450/750ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 18,
+    "60": 36,
+    "90": 54
+   }
+  },
+  {
+   "brand": "mcdowellsno1luxuryblendedwhisky",
+   "ref": "Mcdowell's Luxury 180ml pet=260/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 43,
+    "60": 87,
+    "90": 130
+   }
+  },
+  {
+   "brand": "mcdowellsno1originalblendedwhisky",
+   "ref": "Mc Whisky O 180ml Pet=250/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 42,
+    "60": 83,
+    "90": 125
+   }
+  },
+  {
+   "brand": "mcdowellsno1reservewhiskyoriginal",
+   "ref": "Mc Dowell R 180ml Pet=250/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 42,
+    "60": 83,
+    "90": 125
+   }
+  },
+  {
+   "brand": "mumbaimaltwhisky",
+   "ref": "Mumbai Malt 180 Ml=200/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 33,
+    "60": 67,
+    "90": 100
+   }
+  },
+  {
+   "brand": "oaksmithgoldinternationalblendedwhisky",
+   "ref": "Oaksmith Gold 180ml pet=550/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 92,
+    "60": 183,
+    "90": 275
+   }
+  },
+  {
+   "brand": "oaksmithinternationalblendedwhisky",
+   "ref": "Oaksmith Silver 180ml Pet=400/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 67,
+    "60": 133,
+    "90": 200
+   }
+  },
+  {
+   "brand": "oaksmithnagomiinternationalblendedwhisky",
+   "ref": "Oaksmith Nagomi 180ml pet=600/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 100,
+    "60": 200,
+    "90": 300
+   }
+  },
+  {
+   "brand": "officerschoicebluepuregrainwhisky",
+   "ref": "OC Blue 180ml=260/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 43,
+    "60": 87,
+    "90": 130
+   }
+  },
+  {
+   "brand": "officerschoiceprestigewhisky",
+   "ref": "OC 180ml Pet=250/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 42,
+    "60": 83,
+    "90": 125
+   }
+  },
+  {
+   "brand": "parsov100puregrainvodkajamun",
+   "ref": "Parsov Jamun 180ml=250/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 42,
+    "60": 83,
+    "90": 125
+   }
+  },
+  {
+   "brand": "parsovguavachillipartyeditionvodka",
+   "ref": "Parsov Guava 180ml Pet=240/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 40,
+    "60": 80,
+    "90": 120
+   }
+  },
+  {
+   "brand": "parsovmangochillipartyeditionvodka",
+   "ref": "Parsov Mango 180ml Pet=240/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 40,
+    "60": 80,
+    "90": 120
+   }
+  },
+  {
+   "brand": "premiumromanovclassicvodka",
+   "ref": "Romanov Plain 180ml=260/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 43,
+    "60": 87,
+    "90": 130
+   }
+  },
+  {
+   "brand": "premiumromanovflavouredvodkajazzyjamunmint",
+   "ref": "Romanov Jamun 180ml=260/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 43,
+    "60": 87,
+    "90": 130
+   }
+  },
+  {
+   "brand": "premiumromanovvodkapeppyappleflavoured",
+   "ref": "Romanov Apple 180ml=260/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 43,
+    "60": 87,
+    "90": 130
+   }
+  },
+  {
+   "brand": "radiconvgoaclassicginlimeduet",
+   "ref": "Goa Gin 180ml Pet=200/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 33,
+    "60": 67,
+    "90": 100
+   }
+  },
+  {
+   "brand": "riogoldstrongpartydrink",
+   "ref": "Rio Gold 500ml can=180/500ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 11,
+    "60": 22,
+    "90": 32
+   }
+  },
+  {
+   "brand": "rioredstrongpartydrink",
+   "ref": "Rio Red 500ml can=180/500ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 11,
+    "60": 22,
+    "90": 32
+   }
+  },
+  {
+   "brand": "rockfordclassicfinestblendedwhisky",
+   "ref": "Rockford Classic 180ml=500/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 83,
+    "60": 167,
+    "90": 250
+   }
+  },
+  {
+   "brand": "royalchallengeclassicpremiumwhisky",
+   "ref": "RC 180ml Pet=300/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 50,
+    "60": 100,
+    "90": 150
+   }
+  },
+  {
+   "brand": "royalchallengestrongpremiumbeer",
+   "ref": "RC Strong 650ml=200/650ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 9,
+    "60": 18,
+    "90": 28
+   }
+  },
+  {
+   "brand": "royalgreensupremeblendedwhisky",
+   "ref": "Royal Green 180ml=300/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 50,
+    "60": 100,
+    "90": 150
+   }
+  },
+  {
+   "brand": "rustomgoldrum",
+   "ref": "Rustom Rum 180ml=200/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 33,
+    "60": 67,
+    "90": 100
+   }
+  },
+  {
+   "brand": "samararedwine",
+   "ref": "Samara Red 375ml=280/375ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 22,
+    "60": 45,
+    "90": 67
+   }
+  },
+  {
+   "brand": "samarawhitewine",
+   "ref": "Samara White  375ml=280/375ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 22,
+    "60": 45,
+    "90": 67
+   }
+  },
+  {
+   "brand": "seagramsblendersprideultrapremiumwhisky",
+   "ref": "Blender Pride180ml=500/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 83,
+    "60": 167,
+    "90": 250
+   }
+  },
+  {
+   "brand": "seagramsimperialbluesuperiorgrainwhisky",
+   "ref": "IB 180ml=260/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 43,
+    "60": 87,
+    "90": 130
+   }
+  },
+  {
+   "brand": "seagramsroyalstagbarrelselectwhisky",
+   "ref": "RS Barrel 180ml=380/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 63,
+    "60": 127,
+    "90": 190
+   }
+  },
+  {
+   "brand": "seagramsroyalstagdeluxewhisky",
+   "ref": "RS 180ml=300/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 50,
+    "60": 100,
+    "90": 150
+   }
+  },
+  {
+   "brand": "seagramsxclamationgin",
+   "ref": "Xclamation Gin 180ml=350/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 58,
+    "60": 117,
+    "90": 175
+   }
+  },
+  {
+   "brand": "seagramsxclamationwhisky",
+   "ref": "Xclamation Whisky 180ml=370/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 62,
+    "60": 123,
+    "90": 185
+   }
+  },
+  {
+   "brand": "shakyvodkajamun",
+   "ref": "Shaky Jamun 180ml=200/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 33,
+    "60": 67,
+    "90": 100
+   }
+  },
+  {
+   "brand": "sidusportwine",
+   "ref": "Sidus Wine 180ml=100/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 17,
+    "60": 33,
+    "90": 50
+   }
+  },
+  {
+   "brand": "signaturerareagedwhisky",
+   "ref": "Signature 180ml Pet=500/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 83,
+    "60": 167,
+    "90": 250
+   }
+  },
+  {
+   "brand": "smirnoffmintyjamuntripledistilledflavouredvodka",
+   "ref": "Smirnoff Jamun 180ml Pet=550/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 92,
+    "60": 183,
+    "90": 275
+   }
+  },
+  {
+   "brand": "smirnoffmirchimangotripledistilledflavouredvodkaw",
+   "ref": "Smirnoff Mango 180ml=550/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 92,
+    "60": 183,
+    "90": 275
+   }
+  },
+  {
+   "brand": "southerncomfortreservewhiskey",
+   "ref": "Southern Comfort 180ml=450/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 75,
+    "60": 150,
+    "90": 225
+   }
+  },
+  {
+   "brand": "story9premiumwhisky",
+   "ref": "Story 9 180ml=200/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 33,
+    "60": 67,
+    "90": 100
+   }
+  },
+  {
+   "brand": "sulamaderanashikvalleyrw",
+   "ref": "Madera Red375ml=330/375ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 26,
+    "60": 53,
+    "90": 79
+   }
+  },
+  {
+   "brand": "sulamaderanashikvalleyww",
+   "ref": "Madera White 375ml=330/375ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 26,
+    "60": 53,
+    "90": 79
+   }
+  },
+  {
+   "brand": "teachershighlandcreamblendedscotchwhiskyw",
+   "ref": "Teacher Highland 180ml pet=850/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 142,
+    "60": 283,
+    "90": 425
+   }
+  },
+  {
+   "brand": "teachershighlandcreamreserveblendedscotchwhisky",
+   "ref": "Teacher Cream 180ml pet=900/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 150,
+    "60": 300,
+    "90": 450
+   }
+  },
+  {
+   "brand": "theeditionbluewhisky",
+   "ref": "Edition Blue 180ml=200/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 33,
+    "60": 67,
+    "90": 100
+   }
+  },
+  {
+   "brand": "theglenwalkblendedscotchwhisky",
+   "ref": "Gleanwalk 200ml=750/200ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 113,
+    "60": 225,
+    "90": 338
+   }
+  },
+  {
+   "brand": "therockfordreservefinerarewhisky",
+   "ref": "Rockford Reserve 180ml=500/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 83,
+    "60": 167,
+    "90": 250
+   }
+  },
+  {
+   "brand": "timansionhousefrenchbrandy",
+   "ref": "Mansion House 180ml=430/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 72,
+    "60": 143,
+    "90": 215
+   }
+  },
+  {
+   "brand": "tuborgclassicpremiumscotchbeer",
+   "ref": "Tuborg Classic 650ml=280/650ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 13,
+    "60": 26,
+    "90": 39
+   }
+  },
+  {
+   "brand": "tuborgstronginternationalpremiumbeer",
+   "ref": "Tuborg Strong 650ml=250/650ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 12,
+    "60": 23,
+    "90": 35
+   }
+  },
+  {
+   "brand": "tuborgstrongpremiumbeer",
+   "ref": "Tuborg Strong 500ml can=200/500ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 12,
+    "60": 24,
+    "90": 36
+   }
+  },
+  {
+   "brand": "vingreenlabelbarrelspecialclassicwhisky",
+   "ref": " Green Label 180ml=260/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 43,
+    "60": 87,
+    "90": 130
+   }
+  },
+  {
+   "brand": "warfieldblueblendedwhisky",
+   "ref": "Warifield Blue 180ml=200/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 33,
+    "60": 67,
+    "90": 100
+   }
+  },
+  {
+   "brand": "warfieldno1premiumwhisky",
+   "ref": "Warfield 180ml=200/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 33,
+    "60": 67,
+    "90": 100
+   }
+  },
+  {
+   "brand": "warfieldoriginaldarkrum",
+   "ref": "Warfield Rum 180ml=200/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 33,
+    "60": 67,
+    "90": 100
+   }
+  },
+  {
+   "brand": "williamlawsonsblendedscotchwhiskyultradeluxe",
+   "ref": "William Lawson's 180ml=600/180ml",
+   "existingPegs": [],
+   "derive": {
+    "30": 100,
+    "60": 200,
+    "90": 300
+   }
+  }
+ ]
+}

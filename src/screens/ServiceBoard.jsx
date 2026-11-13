@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
-import { ChefHat, Wine, RefreshCw, Clock, History, CheckCircle, Armchair, Bike, ShoppingBag, UtensilsCrossed, User, Printer, X, Eye, Ban, Undo2 } from 'lucide-react'
+import { ChefHat, Wine, RefreshCw, Clock, History, CheckCircle, Armchair, Bike, ShoppingBag, UtensilsCrossed, User, Printer, X, Eye, Ban, Undo2, RotateCcw } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { Modal } from '../components/Modal'
@@ -11,6 +11,7 @@ import { useToast } from '../components/Toast'
 import { useAuthStore } from '../store/authStore'
 import { useT } from '../hooks/useT'
 import { ExportMenu } from '../components/reports/ExportMenu'
+import { ReturnModal } from '../components/ReturnModal'
 import { reportDoc } from '../utils/reportDoc'
 import { ROW_BAND } from '../utils/rowNav'
 import { format, formatDistanceToNow, parseISO } from 'date-fns'
@@ -153,6 +154,9 @@ export function ServiceBoard() {
   const [voidPin, setVoidPin] = useState('')
   const [voidReason, setVoidReason] = useState('')
   const [voidBusy, setVoidBusy] = useState(false)
+  // Sales return — credit-note flow; ReturnModal owns the item pick + owner
+  // PIN and calls billing:returnItems server-side.
+  const [returnBill, setReturnBill] = useState(null)
 
   const today = format(new Date(), 'yyyy-MM-dd') // local date — toISOString is UTC
   // Sticky filters — restore last selection so a returning user sees the same view
@@ -335,7 +339,12 @@ export function ServiceBoard() {
         if (flagsFilter === 'discounted' && !(Number(bill.discount_amount) > 0)) return false
         if (search.trim()) {
           const q = search.trim().toLowerCase()
-          const hay = `${bill.bill_number} ${bill.table_number || ''} ${bill.khata_customer_name || ''} ${(bill.linkedTickets || []).map(t => t.label).join(' ')}`.toLowerCase()
+          // Bill identity + every item's name/barcode/short-code — scanning a
+          // bottle or typing a dish name lands on the bill it was sold on.
+          const itemHay = (bill.items || [])
+            .map(i => `${i.item_name || ''} ${i.barcode || ''} ${i.inv_barcode || ''} ${i.short_code || ''} ${i.scm_item_code || ''}`)
+            .join(' ')
+          const hay = `${bill.bill_number} ${bill.table_number || ''} ${bill.khata_customer_name || ''} ${(bill.linkedTickets || []).map(t => t.label).join(' ')} ${itemHay}`.toLowerCase()
           if (!hay.includes(q)) return false
         }
         return true
@@ -458,6 +467,17 @@ export function ServiceBoard() {
     } finally { setVoidBusy(false) }
   }
 
+  // Item the history search actually matched — pre-checks that line in the
+  // Return modal so a barcode/dish lookup lands on the right row.
+  const matchedItemId = (bill) => {
+    const q = search.trim().toLowerCase()
+    if (!q || !bill) return null
+    const hit = (bill.items || []).find(i =>
+      [i.item_name, i.barcode, i.inv_barcode, i.short_code, i.scm_item_code]
+        .some(v => String(v || '').toLowerCase().includes(q)))
+    return hit?.menu_item_id ?? null
+  }
+
   const reprint = async (billId) => {
     try {
       const res = await window.api.billing.printBill(billId)
@@ -561,7 +581,7 @@ export function ServiceBoard() {
               value={search}
               onChange={e => setSearch(e.target.value)}
               onKeyDown={navKey}
-              placeholder="Search bill # / table / customer (↑↓ Enter)"
+              placeholder="Search bill / table / item / barcode (↑↓ Enter)"
               className="px-2.5 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:border-amber-400 min-w-[180px]"
             />
           </div>
@@ -855,6 +875,21 @@ export function ServiceBoard() {
                 )}
                 <div className="flex justify-between font-bold text-gray-900 pt-1 border-t border-gray-100"><span>Total</span><span>{fmtPrice(viewBill.grand_total)}</span></div>
                 <div className="flex justify-between text-xs text-gray-500"><span>Payment</span><span className="capitalize">{viewBill.payment_method || '—'}{viewBill.khata_status === 'pending' ? ' (khata pending)' : ''}</span></div>
+                {Number(viewBill.returned_total) > 0 && (
+                  <>
+                    <div className="flex justify-between text-xs text-rose-600"><span>Returned</span><span>−{fmtPrice(viewBill.returned_total)}</span></div>
+                    <div className="flex justify-between text-xs font-bold text-gray-700"><span>Net total</span><span>{fmtPrice(viewBill.effective_total ?? Number(viewBill.grand_total) - Number(viewBill.returned_total))}</span></div>
+                    {viewBill.khata_status === 'pending' && (
+                      <div className="flex justify-between text-xs text-orange-600"><span>Khata outstanding</span><span>{fmtPrice(viewBill.remaining)}</span></div>
+                    )}
+                    {(viewBill.returns || []).map(r => (
+                      <div key={r.id} className="flex justify-between text-[11px] text-gray-400 pl-3">
+                        <span>{r.return_number} · {r.refund_method}{r.returned_by_name ? ` · ${r.returned_by_name}` : ''}</span>
+                        <span>−{fmtPrice(r.grand_total)}</span>
+                      </div>
+                    ))}
+                  </>
+                )}
               </div>
               )}
 
@@ -873,6 +908,11 @@ export function ServiceBoard() {
                 </div>
               ) : (isOwner && !viewBill.isTicket) ? (
                 <div className="flex gap-2 pt-1">
+                  <button
+                    onClick={() => setReturnBill(viewBill)}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-sky-300 bg-sky-50 text-sky-700 text-xs font-extrabold hover:bg-sky-100 transition-colors"
+                    title="Return selected items — stock comes back, payment refunds or khata reduces"
+                  ><RotateCcw className="w-3.5 h-3.5" />Return</button>
                   <button
                     onClick={() => setVoidAsk({ billId: viewBill.id, billNumber: viewBill.bill_number, reopen: false })}
                     className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-rose-300 bg-rose-50 text-rose-700 text-xs font-extrabold hover:bg-rose-100 transition-colors"
@@ -933,6 +973,17 @@ export function ServiceBoard() {
             </div>
           </div>
         </Modal>
+      )}
+
+      {/* Sales return — credit-note modal; owner PIN verified server-side.
+          The history search term pre-selects the matched line. */}
+      {returnBill && (
+        <ReturnModal
+          bill={returnBill}
+          preselectItemId={matchedItemId(viewBill)}
+          onClose={() => setReturnBill(null)}
+          onDone={() => { setReturnBill(null); setViewBill(null); load() }}
+        />
       )}
     </div>
   )

@@ -154,6 +154,12 @@ export function BarOrders() {
                       <span>{bill.table_number}</span>
                       <span>·</span>
                       <span>{bill.floor_name}</span>
+                      {bill.waiter_name && (
+                        <>
+                          <span>·</span>
+                          <span className="text-blue-700 font-semibold">{bill.waiter_name}</span>
+                        </>
+                      )}
                     </div>
                   </div>
                   <span className={`text-[11px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${TICKET_STYLE[bill.status] || TICKET_STYLE.new}`}>
@@ -199,6 +205,12 @@ export function BarOrders() {
                       <span>{bill.table_number}</span>
                       <span>·</span>
                       <span>{bill.floor_name}</span>
+                      {bill.waiter_name && (
+                        <>
+                          <span>·</span>
+                          <span className="text-blue-700 font-semibold">{bill.waiter_name}</span>
+                        </>
+                      )}
                     </div>
                     {bill.khata_customer_name && (
                       <div className="text-xs font-semibold text-orange-700 mt-0.5 flex items-center gap-1">

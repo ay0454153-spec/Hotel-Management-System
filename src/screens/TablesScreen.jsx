@@ -449,16 +449,18 @@ export function TablesScreen() {
       }
       await loadTables()
     }
+    const host = tables.find(t => t.id === mergeHostId)
+    const members = tables.filter(t => mergeChecked[t.id])
+    if (!host || !mergeChecked[host.id] || members.length < 2 || merging) return
     // Stable per-merge idempotency key — survives the PIN round-trip and
     // IPC retries, so a re-attempt can't mint a duplicate merged bill.
+    // (Must come after `members` — TDZ ReferenceError silently killed every
+    // merge attempt when this ran above the declaration.)
     const mergeSig = members.map(m => m.id).sort((a, b) => a - b).join(',')
     if (mergeIdemRef.current?.sig !== mergeSig) {
       mergeIdemRef.current = { sig: mergeSig, key: crypto.randomUUID() }
     }
     const mergeIdemKey = mergeIdemRef.current.key
-    const host = tables.find(t => t.id === mergeHostId)
-    const members = tables.filter(t => mergeChecked[t.id])
-    if (!host || !mergeChecked[host.id] || members.length < 2 || merging) return
     setMerging(true)
     try {
       // ---------- READ PHASE — nothing is written until every member is

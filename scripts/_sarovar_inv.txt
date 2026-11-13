@@ -1,0 +1,150 @@
+605	AB Classic Gold Whisky 180ml	180	store=24	counter=0	Whisky
+328	ABSOLUT VODKA 200ml	200	store=0	counter=0	Vodka
+330	ABSOLUT VODKA MANDARIN 200ml	200	store=0	counter=0	Vodka
+606	ABSOLUT VODKA RASPBERRI 200ml	200	store=0	counter=0	Vodka
+580	ALL SEASONS DOUBLE CASK COLLECTION RESERVE WHISKY 180ml	180	store=24	counter=0	Whisky
+607	American Wolf Double Gold Blended Whiskey 180ml	180	store=0	counter=0	Scotch
+608	Amora Red Wine 375ml	375	store=0	counter=0	Wines
+609	Amora White Wine 375ml	375	store=0	counter=0	Wines
+611	BACARDI MANGO CHILLI ULTRA DELUXE ORIGINAL MANGO CHILLI RUM 180ml	180	store=0	counter=0	Rum
+518	BALLANTINE'S FINEST SCOTCH 200ml	200	store=6	counter=0	Scotch
+612	BERCLAY MINT JAMUN VODKA 180ml	180	store=0	counter=0	Vodka
+613	BREEZER BOLD EXTRA CLASSIC GRAPEFRUIT YUZU FLAVOURED 275ml	275	store=0	counter=0	Breezer
+614	BREEZER BOLD EXTRA CLASSIC GUAVA CHILLI FLAVOURED 275ml	275	store=0	counter=0	Breezer
+310	BREEZER Exotic JAMAICAN PASSION FLAVOUR 275ml	275	store=0	counter=0	Breezer
+311	BREEZER Tangy CRANBERRY FLAVOUR 275ml	275	store=24	counter=-1	Breezer
+312	BREEZER Tasty BLUEBERRY FLAVOUR 275ml	275	store=0	counter=0	Breezer
+615	BULLET SUPER STRONG BEER 650ml	650	store=0	counter=0	Strong Beer
+323	Bacardi Limon Ultra Deluxe Original citrus Rum 180ml	180	store=0	counter=0	Rum
+610	Bacardi Limon Ultra Deluxe Original citrus Rum 180ml Pet	180	store=0	counter=0	Rum
+524	Black by Bacardi Ultra Deluxe Original Premium Crafted Rum 180ml	180	store=0	counter=-4.5	Rum
+104	Budweiser Magnum 500ml	500	store=0	counter=0	Strong Beer
+127	Budweiser Premium King of Beer 500ml	500	store=0	counter=-1	Mild Beer
+126	Budweiser Premium King of Beer 650ml	650	store=0	counter=0	Mild Beer
+80	Carlsberg Elephant Strong Super Premium Beer 500ml	500	store=0	counter=0	Strong Beer
+146	Carlsberg Elephant Strong Super Premium Beer 650ml	650	store=0	counter=0	Strong Beer
+124	Carlsberg Smooth Premium Lager 650ml	650	store=0	counter=-1	Mild Beer
+121	Corona Extra Premium Beer 330ml	330	store=0	counter=0	Mild Beer
+574	DING DONG FORTIFIED WINE 180ml	180	store=12	counter=0	Wines
+191	DYNAMITE XXX FORTIFIED WINE 180ml	180	store=24	counter=0	Wines
+552	Derby Special Deluxe Whisky 180ml	180	store=36	counter=0	Whisky
+573	Dewar's Blended Scotch Whisky White Label Classic(OS) 180ml	180	store=10	counter=0	Scotch
+616	Dewar's Blended Scotch Whisky White Label Classic(OS) 60ml	60	store=0	counter=0	Scotch
+617	Dia Red Wine Sparkler 250ml	250	store=0	counter=0	Wines
+618	Dia White Wine Sparkler 250ml	250	store=0	counter=0	Wines
+619	ESTON TUKTUK MINTY JAMUN FORTIFIED WINE 180ml	180	store=0	counter=0	Wines
+620	FRATELLI SHOTGUN STRONG 330ml	330	store=0	counter=0	Wines
+621	FRATELLI SHOTGUN STRONG BERRY BLAST 330ml	330	store=0	counter=0	Wines
+622	FRATELLI SHOTGUN STRONG JAMUN BLAST 330ml	330	store=0	counter=0	Wines
+623	FRATELLI SHOTGUN STRONG MANGO BLAST 330ml	330	store=0	counter=0	Wines
+624	FRATELLI SHOTGUN STRONG PATIALA 330ml	330	store=0	counter=0	Wines
+190	G-9 Port Wine 375ml	375	store=0	counter=0	Wines
+189	G-9 Port Wine 750ml	750	store=0	counter=0	Wines
+590	GLENSTAR BLUE PREMIUM WHISKY 180ml	180	store=48	counter=0	Whisky
+575	GO APPLE GREEN FORTIFIED WINE 180ml	180	store=12	counter=0	Wines
+586	Godfather The Legendary Classic Strong Beer(W) 650ml	650	store=36	counter=0	Strong Beer
+603	Gold Medal Jamun Mint Vodka 180ml Pet	180	store=12	counter=0	Vodka
+625	Grand Master's Cranberry Platinum Vodka 180ml	180	store=0	counter=0	Vodka
+588	Grand Master's Mango Platinum Vodka 180ml	180	store=40	counter=0	Vodka
+587	Grand Master's Melon Platinum Vodka 180ml	180	store=40	counter=0	Vodka
+589	Grand Master's Minty Jamun Platinum Vodka 180ml	180	store=28	counter=0	Vodka
+627	HIGH VOLTAGE SUPER STRONG BEER 650ml	650	store=0	counter=0	Strong Beer
+626	Haywards 2000 Premium Strong Beer 500ml	500	store=0	counter=0	Strong Beer
+628	Hoegaarden Witbier Rosee 500ml	500	store=0	counter=0	Mild Beer
+554	ICONIQ WHITE FINEST INTERNATIONAL GRAIN WHISKY 180ml	180	store=0	counter=0	Whisky
+596	Irish Blend Premium Grain Whisky 180ml	180	store=48	counter=0	Whisky
+519	JAMESON TRIPPLE DISTILLED IRISH WHISKY 200ml	200	store=0	counter=0	Scotch
+272	JIM BEAM KENTUCKY STRAIGHT BOURBON WHISKEY(w) 180ml	180	store=4	counter=-2	Whisky
+629	KANGARO PREMIUM LAGER BEER 500ml	500	store=0	counter=0	Mild Beer
+630	KARAN'S EMPIRE PLATINUM JAMUN SHOTZ VODKA 180ml	180	store=0	counter=0	Vodka
+593	KING STEVEN BLUE STELLAR DELUXE WHISKY 180ml	180	store=48	counter=0	Whisky
+631	KING STEVEN BLUE STELLAR DELUXE WHISKY 180ml Pet	180	store=0	counter=0	Whisky
+592	KING STEVEN BLUE STELLAR DELUXE WHISKY 750ml	750	store=12	counter=0	Whisky
+591	KING STEVEN RED THE ROYAL WHISKY 180ml Pet	180	store=96	counter=0	Whisky
+634	KJ STRONG BEER 500ml	500	store=0	counter=0	Strong Beer
+16	KJ STRONG BEER 650ml	650	store=0	counter=0	Strong Beer
+102	King Fisher Strong 500ml	500	store=0	counter=0	Strong Beer
+13	Kingfisher Strong Premium Beer 650ml	650	store=0	counter=0	Strong Beer
+636	LITTLE LITTLE MINTY JAMUN VODKA 180ml Pet	180	store=0	counter=0	Vodka
+268	Legacy PREMIUM BLENDED WHISKY 180ml Pet	180	store=0	counter=0	Whisky
+635	Lila Kangaro 10000 Strong Beer 500ml	500	store=0	counter=0	Strong Beer
+139	Lila Kangaro 10000 Strong Beer 650ml	650	store=0	counter=0	Strong Beer
+134	London Pilsner Premium Strong Beer 650ml	650	store=0	counter=0	Strong Beer
+637	London Pilsner Premium Strong Beer(s) 500ml	500	store=0	counter=0	Strong Beer
+602	M2 MAGIC MOMENTS AAM PANNA VIVID FLAVOURED VODKA 180ml Pet	180	store=6	counter=0	Vodka
+532	M2 MAGIC MOMENTS Jamun Spicy Mint VIVID FLAVOURED VODKA 180ml Pet	180	store=24	counter=0	Vodka
+534	M2 MAGIC MOMENTS REMIX CRANBERRY VIVID FLAVOURED VODKA 180ml	180	store=0	counter=0	Vodka
+601	M2 MAGIC MOMENTS REMIX LEMON VIVID FLAVOURED VODKA 180ml Pet	180	store=6	counter=0	Vodka
+535	M2 MAGIC MOMENTS REMIX SMOOTH FLAVOURED VODKA GREEN APPLE 180ml Pet	180	store=24	counter=0	Vodka
+600	M2 Magic Moments Alphonso Mango Vivid Flavoured Vodka 180ml Pet	180	store=12	counter=0	Vodka
+638	M2 Magic Moments Verve Cranberry Tease Premium Flavoured Vodka 180ml	180	store=0	counter=0	Vodka
+182	MADERA NASHIK VALLEY -WW 375ml	375	store=0	counter=0	Wines
+181	MADERA NASHIK VALLEY -WW 750ml	750	store=0	counter=0	Wines
+184	MADERA NASHIK VALLEY-RW 375ml	375	store=0	counter=0	Wines
+183	MADERA NASHIK VALLEY-RW 750ml	750	store=0	counter=0	Wines
+261	MAGIC MOMENTS PURE GRAIN VODKA 180ml Pet	180	store=12	counter=0	Vodka
+642	MUMBAI MALT WHISKY 180ml	180	store=0	counter=-1.1666666666666667	Whisky
+585	Mad Rum Premium 180ml	180	store=24	counter=0	Rum
+71	Manthan Red Wine 750ml	750	store=0	counter=0	Wines
+639	McDowell's No.1 Luxury Blended Whisky 180ml Pet	180	store=0	counter=0	Whisky
+640	McDowell's No.1 Original Blended Whisky 180ml Pet	180	store=0	counter=0	Whisky
+641	McDowell's No.1 Reserve Whisky Original 180ml Pet	180	store=0	counter=-1	Whisky
+244	OAKSMITH GOLD INTERNATIONAL BLENDED WHISKY 180ml Pet	180	store=6	counter=0	Whisky
+578	OAKSMITH GOLD INTERNATIONAL BLENDED WHISKY 90ml Pet	90	store=6	counter=0	Whisky
+243	OAKSMITH INTERNATIONAL BLENDED WHISKY 180ml Pet	180	store=12	counter=0	Whisky
+577	OAKSMITH INTERNATIONAL BLENDED WHISKY 90ml Pet	90	store=6	counter=0	Whisky
+643	OAKSMITH NAGOMI INTERNATIONAL BLENDED WHISKY 180ml Pet	180	store=0	counter=0	Whisky
+251	OFFICERS CHOICE Blue Pure Grain whisky 180ml	180	store=0	counter=0	Whisky
+644	OFFICERS CHOICE Prestige Whisky 180ml Pet	180	store=0	counter=0	Whisky
+594	PARSOV 100 PURE GRAIN VODKA JAMUN 180ml	180	store=6	counter=0	Vodka
+645	PARSOV GUAVA CHILLI - PARTY EDITION VODKA 180ml Pet	180	store=0	counter=0	Vodka
+595	PARSOV MANGO CHILLI - PARTY EDITION VODKA 180ml Pet	180	store=24	counter=0	Vodka
+231	Premium Romanov Classic Vodka 180ml	180	store=0	counter=0	Vodka
+531	Premium Romanov Flavoured Vodka Jazzy Jamun Mint 180ml	180	store=0	counter=0	Vodka
+232	Premium Romanov Vodka - Peppy Apple Flavoured 180ml	180	store=0	counter=0	Vodka
+650	RUSTOM GOLD RUM 180ml	180	store=0	counter=0	Rum
+285	Radico NV Goa Classic Gin & Lime Duet 180ml Pet	180	store=0	counter=0	Gin
+646	Rio Gold Strong Party Drink 500ml	500	store=0	counter=0	Wines
+647	Rio Red Strong Party Drink 500ml	500	store=0	counter=0	Wines
+238	Rockford Classic Finest Blended Whisky 180ml	180	store=0	counter=0	Scotch
+5	Royal Challenge	750	store=0	counter=-4.74	Whisky
+230	Royal Challenge 180ml	180	store=0	counter=-1	Whisky
+521	Royal Challenge Classic Premium Whisky 180ml Pet	180	store=0	counter=0	Whisky
+648	Royal Challenge Strong Premium Beer 650ml	650	store=0	counter=0	Strong Beer
+229	Royal Green Supreme Blended Whisky 180ml	180	store=0	counter=-2	Whisky
+649	Royal Green Supreme Blended Whisky 180ml Pet	180	store=0	counter=0	Whisky
+651	SAMARA RED WINE 375ml	375	store=0	counter=0	Wines
+652	SAMARA WHITE WINE 375ml	375	store=0	counter=0	Wines
+164	SIDUS PORT WINE 180ml	180	store=0	counter=-3	Wines
+581	STORY 9 PREMIUM WHISKY 180ml	180	store=6	counter=0	Whisky
+599	Seagram's Blenders Pride Ultra Premium Whisky 180ml	180	store=6	counter=0	Whisky
+598	Seagram's Blenders Pride Ultra Premium Whisky 90ml	90	store=6	counter=0	Whisky
+280	Seagram's Imperial Blue Superior Grain Whisky 180ml	180	store=144	counter=0	Whisky
+2	Seagram's Imperial Blue Superior Grain Whisky 750ml	750	store=2	counter=-1	Whisky
+597	Seagram's Royal Stag Barrel Select Whisky 180ml	180	store=12	counter=0	Whisky
+224	Seagram's Royal Stag Deluxe Whisky 180ml	180	store=144	counter=0	Whisky
+653	Seagrams Xclamation Gin 180ml	180	store=0	counter=0	Gin
+654	Seagrams Xclamation Whisky 180ml	180	store=0	counter=0	Whisky
+656	Shaky Vodka - Jamun 180ml	180	store=0	counter=0	Vodka
+655	Shaky Vodka 180ml	180	store=0	counter=0	Vodka
+561	Signature Rare Aged Whisky 180ml Pet	180	store=0	counter=0	Whisky
+657	Smirnoff Minty Jamun Triple Distilled Flavoured Vodka 180ml Pet	180	store=0	counter=0	Vodka
+658	Smirnoff Mirchi Mango Triple Distilled Flavoured Vodka(W) 180ml	180	store=0	counter=0	Vodka
+659	Southern Comfort Reserve Whiskey 180ml	180	store=0	counter=0	Scotch
+660	Sula Madera Nashik Valley-RW 375ml	375	store=0	counter=0	Wines
+661	Sula Madera Nashik Valley-WW 375ml	375	store=0	counter=0	Wines
+579	TEACHER'S HIGHLAND CREAM BLENDED SCOTCH WHISKY(w) 180ml Pet	180	store=6	counter=0	Scotch
+662	TEACHER'S HIGHLAND CREAM RESERVE BLENDED SCOTCH WHISKY 180ml Pet	180	store=0	counter=0	Scotch
+582	THE EDITION Blue WHISKY 180ml	180	store=6	counter=0	Whisky
+663	THE GLENWALK BLENDED SCOTCH WHISKY 200ml	200	store=0	counter=0	Scotch
+576	TI Mansion House French Brandy 180ml	180	store=3	counter=0	Brandy
+664	The Rockford Reserve Fine & Rare Whisky 180ml	180	store=0	counter=0	Scotch
+133	Tuborg Classic Premium Scotch Beer 650ml	650	store=0	counter=0	Mild Beer
+131	Tuborg Strong International Premium Beer 650ml	650	store=0	counter=0	Strong Beer
+99	Tuborg Strong Premium Beer 500ml	500	store=0	counter=0	Strong Beer
+553	VIN Green Label Barrel Special Classic Whisky 180ml	180	store=6	counter=0	Whisky
+584	WARFIELD Original Dark Rum 180ml	180	store=24	counter=0	Rum
+583	Warfield Blue Blended Whisky 180ml	180	store=48	counter=0	Whisky
+572	Warfield no.1 Premium whisky 180ml	180	store=566	counter=10	Whisky
+604	Warfield no.1 Premium whisky 90ml Pet	90	store=10	counter=0	Whisky
+203	William Lawson's Blended Scotch Whisky Ultra Deluxe 180ml	180	store=0	counter=0	Scotch

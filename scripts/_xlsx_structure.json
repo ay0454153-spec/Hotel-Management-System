@@ -1,0 +1,184 @@
+{
+ "Menu.xlsx": {
+  "Sheet2": {
+   "totalRows": 92,
+   "header": [
+    "Food",
+    "Category",
+    "mrp",
+    "Selling Price",
+    "Barcode",
+    "Barcode Image"
+   ],
+   "sample": [
+    [
+     "Chi Crispy",
+     "Food",
+     200,
+     200,
+     "2000000000015",
+     null
+    ],
+    [
+     "Paneer Crispy",
+     "Food",
+     200,
+     200,
+     "2000000000022",
+     null
+    ],
+    [
+     "Chi Triple Fry Rice",
+     "Food",
+     230,
+     230,
+     "2000000000039",
+     null
+    ],
+    [
+     "Pepsi (250 Ml)",
+     "Cold Drinks",
+     25,
+     25,
+     "2000000000046",
+     null
+    ],
+    [
+     "7up (250 Ml)",
+     "Cold Drinks",
+     25,
+     25,
+     "2000000000053",
+     null
+    ],
+    [
+     "Staff Thali",
+     "Food",
+     1,
+     1,
+     "2000000000060",
+     null
+    ],
+    [
+     "Paneer Matar Masala",
+     "Food",
+     180,
+     180,
+     "2000000000077",
+     null
+    ]
+   ]
+  }
+ },
+ "Dipali_Hotel_Menu_Master_SCM_Checked.xlsx": {
+  "Dipali Hotel Menu": {
+   "totalRows": 151,
+   "header": [
+    "Sr. No.",
+    "Brand Name (दीपाली होटल)",
+    "HSN / SCM Code",
+    "Size",
+    "Menu Name",
+    "MRP (₹)",
+    "Selling Price (₹)",
+    "Category",
+    "Short Code",
+    "Barcode",
+    "Traders"
+   ],
+   "sample": [
+    [
+     1,
+     "AB Classic Gold Whisky",
+     "SCMPL0043362",
+     "180 ML",
+     "Classic Gold 180ml",
+     null,
+     null,
+     "MML",
+     null,
+     8906204740112,
+     "TRIVARA LIQUOR LLP-53"
+    ],
+    [
+     2,
+     "ABSOLUT VODKA",
+     "SCMLS0019493",
+     "200 ML (24)",
+     "Absolut Vodka 200ml",
+     730,
+     900,
+     "IMFL",
+     null,
+     7312040017201,
+     "RAJASTHAN LIQUORS LIMITED-46"
+    ],
+    [
+     3,
+     "ABSOLUT VODKA MANDARIN",
+     "SCMLS0030592",
+     "200 ML (24)",
+     "Absolut Mandarin 200ml",
+     730,
+     900,
+     "IMFL",
+     null,
+     null,
+     "RAJASTHAN LIQUORS LIMITED-46"
+    ],
+    [
+     4,
+     "ABSOLUT VODKA RASPBERRI",
+     "SCMLS0030593",
+     "200 ML (24)",
+     "Absolut Raspberri 200ml",
+     730,
+     900,
+     "IMFL",
+     null,
+     7312040350032,
+     "RAJASTHAN LIQUORS LIMITED-46"
+    ],
+    [
+     5,
+     "ALL SEASONS DOUBLE CASK COLLECTION RESERVE WHISKY",
+     "SCMPL0041503",
+     "180 ML",
+     "All Season 180ml",
+     250,
+     300,
+     "IMFL",
+     null,
+     8906103933820,
+     "MANSHA AGENCIES PRIVATE LIMITED-52"
+    ],
+    [
+     6,
+     "American Wolf Double Gold Blended Whiskey",
+     "SCMKS0046834",
+     "180 ML",
+     "American Wolf 180ml",
+     250,
+     300,
+     "IMFL",
+     null,
+     1210000100344,
+     "HONEST MARKETING-9"
+    ],
+    [
+     7,
+     "Amora Red Wine",
+     "SCMWN0020397",
+     "375 ML",
+     "Amora Red Wine 375ml",
+     225,
+     260,
+     "Wines",
+     null,
+     null,
+     "SAMRIDHHI ALCOBEV PVT. LTD.-47"
+    ]
+   ]
+  }
+ }
+}

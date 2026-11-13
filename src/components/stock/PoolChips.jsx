@@ -1,17 +1,18 @@
 import React from 'react'
+import { fmtBtlMl } from '../../utils/stockFmt'
 
 // src/components/stock/PoolChips.jsx
 // Shared TP/NTP pool chips — blue = TP (excise-tracked), rose = NTP (direct).
 // `pool` shape: { tp, non_tp, priority } — from inventory:getStockPools or
 // register rows ({ tp_pool, ntp_pool, sell_priority } normalized upstream).
 // hideNtp = owner's hide_non_tp gate: NTP figures must never render then.
+// sizeMl (bottle_size_ml) → "6 + 60ml" layout; without it decimals fall back.
 const EPS = 0.0005
-const fmt = (n) => {
-  const v = Number(n) || 0
-  return Math.abs(v) >= 10 ? v.toFixed(v % 1 ? 1 : 0) : v.toFixed(v % 1 ? 2 : 0)
-}
 
-export function PoolChips({ tp = 0, ntp = 0, priority = 'ntp', hideNtp = false, className = '' }) {
+export function PoolChips({ tp = 0, ntp = 0, priority = 'ntp', hideNtp = false, sizeMl = 0, className = '' }) {
+  const fmt = (n) => Number(sizeMl) > 0
+    ? fmtBtlMl(sizeMl, n)
+    : (() => { const v = Number(n) || 0; return Math.abs(v) >= 10 ? v.toFixed(v % 1 ? 1 : 0) : v.toFixed(v % 1 ? 2 : 0) })()
   const hasTp = Number(tp) > EPS
   const hasNtp = !hideNtp && Math.abs(Number(ntp) || 0) > EPS
   if (!hasTp && !hasNtp) return null

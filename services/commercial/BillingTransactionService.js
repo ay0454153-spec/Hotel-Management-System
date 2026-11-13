@@ -788,6 +788,162 @@ class BillingTransactionService extends BaseService {
     });
   }
 
+  // Sales return — credit-note style: the bill stays live and immutable
+  // (grand_total never mutates); a sales_returns document records what came
+  // back, stock is restored per bill line through compensating IN movements
+  // tagged reference_type='sales_return', and money nets through a 'refunded'
+  // payment row capped at net collected — any remainder (e.g. an uncollected
+  // Khata balance) reduces what the customer owes instead of paying out.
+  returnBillItems({ billId, items, returnedBy = null, reason = null, refundMethod = 'cash', idempotencyKey = null }) {
+    return this._inTransaction(() => {
+      const bill = this._one('SELECT * FROM bills WHERE id = ?', [billId]);
+      if (!bill) throw entityNotFound('Bill', billId);
+      if (Number(bill.is_voided)) {
+        throw new CommercialDomainError('BILL_VOIDED', `Bill ${billId} is voided — returns do not apply`);
+      }
+      if (!Array.isArray(items) || !items.length) {
+        throw new CommercialDomainError('MISSING_ITEMS', 'items are required');
+      }
+
+      this.idempotency.ensureTable();
+      if (idempotencyKey) {
+        const idem = this.idempotency.replayOrReserve(idempotencyKey, 'sales_return', { billId, items, refundMethod });
+        if (idem.replay) return idem.result;
+      }
+
+      // ---- Validate lines against the per-line return cap ----------------
+      const lines = [];
+      for (const it of items) {
+        const billItemId = Number(it.bill_item_id ?? it.billItemId);
+        const qty = Number(it.quantity ?? it.qty);
+        const bi = Number.isFinite(billItemId)
+          ? this._one('SELECT * FROM bill_items WHERE id = ? AND bill_id = ?', [billItemId, billId])
+          : null;
+        if (!bi) throw entityNotFound('BillItem', billItemId);
+        if (!(qty > 0)) throw invalidQuantity(qty);
+        const remain = Number(bi.quantity) - Number(bi.returned_quantity || 0);
+        if (qty > remain + 0.0005) {
+          throw new CommercialDomainError(
+            'RETURN_EXCEEDS_REMAINING',
+            `${bi.item_name_snapshot}: only ${remain} returnable (billed ${bi.quantity})`
+          );
+        }
+        lines.push({ bi, qty });
+      }
+
+      // ---- Money math ---------------------------------------------------
+      // line_totals exclude bill-level discount/tax, so the refund is the
+      // customer's proportional share of what was actually paid/owed —
+      // discount AND tax ride the share automatically.
+      const billSubtotal = Number(bill.subtotal) || 0;
+      const billGrand = Number(bill.grand_total) || 0;
+      const taxCols = (Number(bill.gst_amount) || 0) + (Number(bill.liquor_excise_amount) || 0);
+      let returnedSubtotal = 0;
+      for (const { bi, qty } of lines) returnedSubtotal += Number(bi.unit_price) * qty;
+      const share = billSubtotal > 0 ? Math.min(1, returnedSubtotal / billSubtotal) : 0;
+      const grandTotal = Math.round(billGrand * share * 100) / 100;
+      const taxReversal = Math.round(taxCols * share * 100) / 100;
+
+      const paidRow = this._one(
+        `SELECT COALESCE(SUM(CASE WHEN status = 'completed' THEN amount ELSE 0 END),0) AS completed,
+                COALESCE(SUM(CASE WHEN status = 'refunded' THEN amount ELSE 0 END),0) AS refunded
+           FROM payments WHERE bill_id = ?`,
+        [billId]
+      );
+      const netCollected = Math.max(0, Number(paidRow.completed) - Number(paidRow.refunded));
+      const refundAmount = Math.min(grandTotal, netCollected);
+      const method = ['cash', 'upi', 'card'].includes(refundMethod) ? refundMethod : 'cash';
+
+      const returnNumber = this.billService.allocateNextBillNumber('RTN');
+      this._exec(
+        `INSERT INTO sales_returns
+           (return_number, bill_id, order_id, subtotal, tax_reversal, grand_total,
+            refund_method, reason, returned_by, idempotency_key, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'))`,
+        [returnNumber, billId, bill.order_id,
+         Math.round(returnedSubtotal * 100) / 100, taxReversal, grandTotal,
+         refundAmount > 0.0005 ? method : 'khata_adjust',
+         reason ? String(reason).slice(0, 200) : null, returnedBy, idempotencyKey]
+      );
+      const returnId = this._lastId();
+
+      // ---- Lines: return items + stock restore + accumulate -------------
+      const restoredMovements = [];
+      for (const { bi, qty } of lines) {
+        const lineTotal = Number(bi.unit_price) * qty;
+        this._exec(
+          `INSERT INTO sales_return_items
+             (return_id, bill_item_id, menu_item_id, inventory_item_id,
+              item_name, quantity, unit_price, line_total)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [returnId, bi.id, bi.menu_item_id, bi.inventory_item_id,
+           bi.item_name_snapshot, qty, bi.unit_price, lineTotal]
+        );
+        this._exec(
+          'UPDATE bill_items SET returned_quantity = COALESCE(returned_quantity, 0) + ? WHERE id = ?',
+          [qty, bi.id]
+        );
+
+        // Stock comes back through the line's OWN consumption movements —
+        // peg fractions, recipe ingredients and resolved sub-brand SKUs all
+        // restore proportionally; nothing re-derives the resolution.
+        const outs = this._all(
+          `SELECT id, inventory_item_id, quantity FROM stock_movements
+            WHERE bill_item_id = ? AND movement_type = 'out' AND is_reversal = 0`,
+          [bi.id]
+        );
+        for (const m of outs) {
+          const restoreQty = Number(m.quantity) * (qty / Number(bi.quantity));
+          if (!(restoreQty > 0)) continue;
+          const inv = this._one('SELECT is_liquor FROM inventory_items WHERE id = ?', [m.inventory_item_id]);
+          const restore = (Number(inv && inv.is_liquor) === 1)
+            ? this.stockService.addToCounter.bind(this.stockService)
+            : this.stockService.addToStore.bind(this.stockService);
+          const res = restore({
+            inventoryItemId: m.inventory_item_id,
+            quantity: restoreQty,
+            referenceType: 'sales_return',
+            referenceId: returnId,
+            orderItemId: bi.order_item_id,
+            billItemId: bi.id,
+            reason: 'sales_return'
+          });
+          restoredMovements.push(res.movementId);
+        }
+      }
+
+      // ---- Money out ----------------------------------------------------
+      // 'refunded' rows net against 'completed' exactly like the void path.
+      // Zero on an uncollected Khata bill → refund_method 'khata_adjust'
+      // recorded on the return; outstanding reduces via grand_total −
+      // returned_total − completed (khata summary + collectKhata read it).
+      if (refundAmount > 0.0005) {
+        this._exec(
+          `INSERT INTO payments (bill_id, amount, method, reference, status, created_at, completed_at)
+           VALUES (?, ?, ?, ?, 'refunded', datetime('now','localtime'), datetime('now','localtime'))`,
+          [billId, refundAmount, method, `sales_return:${returnId}`]
+        );
+        if (netCollected - refundAmount <= 0.001) {
+          this._exec('UPDATE bills SET paid_at = NULL WHERE id = ?', [billId]);
+        }
+      }
+
+      const result = {
+        returnId,
+        returnNumber,
+        billId,
+        billNumber: bill.bill_number,
+        itemCount: lines.length,
+        refundTotal: grandTotal,
+        refundAmount,
+        khataCredit: Math.round((grandTotal - refundAmount) * 100) / 100,
+        restoredMovements: restoredMovements.length
+      };
+      if (idempotencyKey) this.idempotency.storeResult(idempotencyKey, result);
+      return result;
+    });
+  }
+
   // Phase 8 — atomic payment completion.
   // Money settlement only — NEVER touches stock. Cash/UPI/Card record a
   // payments row via PaymentService; Khata records no payment row (no money

@@ -1,0 +1,164 @@
+DB items: 551 | godown rows>0: 154 | counter rows: 5
+
+=== PLAN: 159 adds | 0 skips | 0 review ===
+  + RS 2L -> [176] Rs 2l  store 0 -> 3
+  + RS Barrel 2L -> [173] Rs Barrel 2l  store 0 -> 1
+  + No1 Mcdowells 2L -> [65] No1 Mcdowells 2l  store 0 -> 1
+  + Iconiq 2L -> [85] Iconiq 2l  store 0 -> 1
+  + Sahyadri 2000 -> [13] Sahyadri 2000  store 0 -> 1
+  + Mm Green Apple 750 -> [132] Mm Green Apple 750  store 0 -> 1
+  + Mm Lemongrass Ginger 750 -> [186] Mm Lemongrass Ginger 750  store 0 -> 1
+  + Mm Plain 750 -> [282] Mm Plain 750  store 0 -> 2
+  + Mm Orange 750 -> [298] Mm Orange 750  store 0 -> 1
+  + Mm Chocolate 750 -> [188] Mm Chocolate 750  store 0 -> 4
+  + MM Jamun 750 -> [32] Mm Jamun 750  store 0 -> 4
+  + Grand Master Melon 750 -> [305] Grand Master Melon 750  store 0 -> 5
+  + Grand Master Orange 750 -> [304] Grand Master Orange 750  store 0 -> 1
+  + Smirnoff Orange 750 -> [153] Smirnoff Orange 750  store 0 -> 1
+  + Smirnoff Jamun 750 -> [45] Smirnoff Jamun 750  store 0 -> 3
+  + Smirnoff Lime 750 -> [3] Smirnoff Lime 750  store 0 -> 1
+  + Smirnoff Mango 750 -> [4] Smirnoff Mango 750  store 0 -> 1
+  + Antiquity Blue 750 -> [319] Antiquity Blue 750  store 0 -> 2
+  + British Empire 750 -> [39] British Empire 750  store 0 -> 3
+  + Wolf Stone 750 -> [109] Wolf Stone 750  store 0 -> 3
+  + Omr Old Monk Legend 750 -> [294] Omr Old Monk Legend 750  store 0 -> 1
+  + Omr Old Monk White 750 -> [291] Omr Old Monk White 750  store 0 -> 1
+  + Omr Old Monk Gold Reserve 750 -> [295] Omr Old Monk Gold Reserve 750  store 0 -> 1
+  + Bacardi Limon 750 -> [310] Bacardi Limon 750  store 0 -> 1
+  + Bacardi Carta Blanca 750 -> [311] Bacardi Carta Blanca 750  store 0 -> 2
+  + Gold Label 750 -> [200] Gold Label 750  store 0 -> 1
+  + Glenfiddich 12yrs 700 -> [313] Glenfiddich 12yrs 700  store 0 -> 1
+  + Glenwalk 700 -> [86] Glenwalk 700  store 0 -> 3
+  + Black Dog Triple 750 -> [211] Black Dog Triple 750  store 0 -> 1
+  + Black Dog Centenary 750 -> [212] Black Dog Centenary 750  store 0 -> 2
+  + Dewars White Label 750 -> [315] Dewars White Label 750  store 0 -> 1
+  + Glenlivet 12 750 -> [312] Glenlivet 12 750  store 0 -> 1
+  + Vat69 750 -> [286] Vat69 750  store 0 -> 2
+  + Ballantine 750 -> [139] Ballantine 750  store 0 -> 5
+  + Rockford 750 -> [218] Rockford 750  store 0 -> 1
+  + Signature 750 -> [289] Signature 750  store 0 -> 1
+  + William Lawson 750 -> [285] William Lawson 750  store 0 -> 2
+  + Red Label 750 -> [134] Red Label 750  store 0 -> 1
+  + Rs Barrel 750 -> [174] Rs Barrel 750  store 0 -> 1
+  + Rs Double Dark 750 -> [80] Rs Double Dark 750  store 0 -> 1
+  + Rc 750 Ml -> [169] Rc 750 Ml  store 0 -> 5
+  + Rum Sum 750 -> [31] Rum Sum 750  store 0 -> 2
+  + Blenders Pride 750 -> [210] Blenders Pride 750  store 0 -> 6
+  + Oaksmit 750 -> [297] Oaksmit 750  store 0 -> 1
+  + Bacardi Black 750 -> [137] Bacardi Black 750  store 0 -> 4
+  + No1 Mcdowells 750 -> [167] No1 Mcdowells 750  store 0 -> 5
+  + Sahyadri 750 -> [12] Sahyadri 750  store 0 -> 3
+  + Omr Old Monk 750 -> [163] Omr Old Monk 750  store 0 -> 4
+  + 1965 Victory 750 -> [71] 1965 Victory 750  store 0 -> 2
+  + Xclamation Whisky 750 -> [23] Xclamation Whisky 750  store 0 -> 1
+  + maqintosh 750 -> [94] Maqintosh 750  store 0 -> 1
+  + Old Cask 750 -> [5] Old Cask 750  store 0 -> 1
+  + RS Barrel 375 -> [224] Rs Barrel 375  store 0 -> 13
+  + RS 375 -> [241] Rs 375  store 0 -> 38
+  + RC 375 Ml -> [325] Rc 375 Ml  store 0 -> 2
+  + Royal Green Sup 375 -> [103] Royal Green Sup 375  store 0 -> 19
+  + Blenders Pride 375 -> [209] Blenders Pride 375  store 0 -> 7
+  + Glenwalk 200 -> [38] Glenwalk 200  store 0 -> 10
+  + Xclamation Rum 180 -> [30] Xclamation Rum 180  store 0 -> 13
+  + Xclamation Vodka 180 -> [29] Xclamation Vodka 180  store 0 -> 14
+  + Xclamation Whisky 180 -> [28] Xclamation Whisky 180  store 0 -> 11
+  + Red Label 200 -> [161] Red Label 200  store 0 -> 9
+  + American Pride 180 -> [240] American Pride 180  store 0 -> 32
+  + William Lawson 180 -> [214] William Lawson 180  store 0 -> 5
+  + Vat69 180 -> [144] Vat69 180  store 0 -> 1
+  + Smirnoff 180 -> [233] Smirnoff 180  store 0 -> 3
+  + Smirnoff Jamun 180 -> [62] Smirnoff Jamun 180  store 0 -> 51
+  + Rockford Res 180 -> [217] Rockford Res 180  store 0 -> 1
+  + Rockford 180 -> [219] Rockford 180  store 0 -> 11
+  + British Empire 180 -> [41] British Empire 180  store 0 -> 37
+  + After Dark 180 -> [48] After Dark 180  store 0 -> 47
+  + Black Dog Triple 180 -> [131] Black Dog Triple 180  store 0 -> 10
+  + Antiquity Blue 180 -> [125] Antiquity Blue 180  store 0 -> 5
+  + All Seasons 180 -> [49] All Seasons 180  store 0 -> 87
+  + Rs Double Dark 180 -> [82] Rs Double Dark 180  store 0 -> 66
+  + Bacardi Black 180 -> [274] Bacardi Black 180  store 0 -> 79
+  + Bacardi Carta Blanca 180 -> [232] Bacardi Carta Blanca 180  store 0 -> 3
+  + Mcr No1 Mcdowells Rum 180 -> [301] Mcr No1 Mcdowells Rum 180  store 0 -> 25
+  + 1965 Victory 180 -> [73] 1965 Victory 180  store 0 -> 67
+  + Old Cask 180 -> [7] Old Cask 180  store 0 -> 42
+  + X5 Dark 180 -> [9] X5 Dark 180  store 0 -> 4
+  + Signature Premium 180 -> [260] Signature Premium 180  store 0 -> 19
+  + Grand Master Coffee 180 -> [22] Grand Master Coffee 180  store 0 -> 2
+  + Grand Master Melon 180 -> [230] Grand Master Melon 180  store 0 -> 64
+  + Grand Master Cranberry 180 -> [114] Grand Master Cranberry 180  store 0 -> 4
+  + Grand Master Blue Berry 180 -> [119] Grand Master Blue Berry 180  store 0 -> 2
+  + Grand Master Orange 180 -> [198] Grand Master Orange 180  store 0 -> 11
+  + Grand Master Green Apple 180 -> [111] Grand Master Green Apple 180  store 0 -> 7
+  + Blenders Pride 180 -> [271] Blenders Pride 180  store 0 -> 34
+  + Oaksmit 180 -> [268] Oaksmit 180  store 0 -> 31
+  + Oaksmit Gold 180 -> [267] Oaksmit Gold 180  store 0 -> 33
+  + Oc 180 -> [116] Oc 180  store 0 -> 21
+  + No1 Mcdowells 180 -> [238] No1 Mcdowells 180  store 0 -> 72
+  + Mm Chocolate 180 -> [300] Mm Chocolate 180  store 0 -> 41
+  + Mm Lemongrass Ginger 180 -> [284] Mm Lemongrass Ginger 180  store 0 -> 2
+  + Mm Orange 180 -> [126] Mm Orange 180  store 0 -> 5
+  + Mm Green Apple 180 -> [299] Mm Green Apple 180  store 0 -> 7
+  + Mm Plain 180 -> [127] Mm Plain 180  store 0 -> 24
+  + MM Jamun 180 -> [35] Mm Jamun 180  store 0 -> 61
+  + Bacardi Mango 180 -> [76] Bacardi Mango 180  store 0 -> 3
+  + Rs Barrel 180 -> [276] Rs Barrel 180  store 0 -> 52
+  + Rs 180 -> [279] Rs 180  store 0 -> 288
+  + Iconiq 180 -> [93] Iconiq 180  store 0 -> 64
+  + Royal Green Sup 180 -> [102] Royal Green Sup 180  store 0 -> 27
+  + maqintosh 180 -> [95] Maqintosh 180  store 0 -> 6
+  + Omr Old Monk 90 -> [107] Omr Old Monk 90  store 0 -> 44
+  + B7 90 -> [263] B7 90  store 0 -> 5
+  + Blenders Pride 90 -> [270] Blenders Pride 90  store 0 -> 26
+  + Rs Barrel 90 -> [143] Rs Barrel 90  store 0 -> 49
+  + Royal Green Sup 90 -> [101] Royal Green Sup 90  store 0 -> 21
+  + Rs 90 -> [280] Rs 90  store 0 -> 200
+  + Oc 90 -> [259] Oc 90  store 0 -> 41
+  + Grand Master Melon 90 -> [228] Grand Master Melon 90  store 0 -> 33
+  + No1 Mcdowells 90 -> [265] No1 Mcdowells 90  store 0 -> 56
+  + MM Jamun 90 -> [34] Mm Jamun 90  store 0 -> 22
+  + Mm Plain 90 -> [226] Mm Plain 90  store 0 -> 10
+  + Mm Chocolate 90 -> [191] Mm Chocolate 90  store 0 -> 1
+  + mm Pink 90 -> [58] Mm Pink 90  store 0 -> 14
+  + Bacardi Black 90 -> [273] Bacardi Black 90  store 0 -> 133
+  + Rs Double Dark 90 -> [81] Rs Double Dark 90  store 0 -> 19
+  + Sahyadri 90 -> [14] Sahyadri 90  store 0 -> 71
+  + Old Cask 90 -> [6] Old Cask 90  store 0 -> 9
+  + Mcr No1 Mcdowells Rum 90 -> [193] Mcr No1 Mcdowells Rum 90  store 0 -> 18
+  + 1965 Victory 90 -> [72] 1965 Victory 90  store 0 -> 23
+  + all seasons 90 -> [2] All Seasons 90  store 0 -> 69
+  + Sula Madera 750 -> [149] Sula Madera 750  store 0 -> 1
+  + Sula Cabermet 750 -> [151] Sula Cabermet 750  store 0 -> 2
+  + Sula Port 1000 750 -> [147] Sula Port 1000 750  store 0 -> 2
+  + Sula Cabermet 375 -> [150] Sula Cabermet 375  store 0 -> 3
+  + Sula Port 1000 375 -> [146] Sula Port 1000 375  store 0 -> 8
+  + Sula Port 1000 180 -> [145] Sula Port 1000 180  store 0 -> 39
+  + Bacardi+cranberry -> [331] Bacardi+cranberry  store 0 -> 18
+  + Breezer Blackberry Crush -> [330] Breezer Blackberry Crush  store 0 -> 35
+  + Breezer Blueberry 275 -> [122] Breezer Blueberry 275  store 0 -> 39
+  + Breezer Exotic Jamaican -> [329] Breezer Exotic Jamaican  store 0 -> 41
+  + Breezer Tangy Cranberry -> [328] Breezer Tangy Cranberry  store 0 -> 7
+  + Budweiser Magnum 650 -> [255] Budweiser Magnum 650  store 0 -> 816
+  + Carlsberg Elephant 650 -> [246] Carlsberg Elephant 650  store 0 -> 121
+  + Haywards 5000 650 -> [250] Haywards 5000 650  store 0 -> 72
+  + Tuborg Strong 650 -> [248] Tuborg Strong 650  store 0 -> 360
+  + Kf Kingfisher Strong Premium 650 -> [253] Kf Kingfisher Strong Premium 650  store 0 -> 24
+  + Budweiser Magnum 500 -> [206] Budweiser Magnum 500  store 0 -> 240
+  + Haywards 5000 500 -> [242] Haywards 5000 500  store 0 -> 144
+  + Tuborg Strong 500 -> [244] Tuborg Strong 500  store 0 -> 216
+  + Kf Kingfisher Strong Premium 500 -> [251] Kf Kingfisher Strong Premium 500  store 0 -> 24
+  + Cd Sprite 750 -> [201] Cd Sprite 750  store 0 -> 6
+  + Cd Thumpsup 750 -> [203] Cd Thumpsup 750  store 0 -> 7
+  + Cd Soda 250 -> [59] Cd Soda 250  store 0 -> 56
+  + Cd Sprite 250 -> [202] Cd Sprite 250  store 0 -> 28
+  + Cd Thumpsup 250 -> [204] Cd Thumpsup 250  store 0 -> 56
+  + Mw Kinley 1l -> [67] Mw Kinley 1l  store 0 -> 270
+  + Mw Kinley 500 -> [66] Mw Kinley 500  store 0 -> 192
+  + Disposable Glass -> [281] Disposable Glass  store 0 -> 300
+  + J&B 200 -> [552] J&B 200  store 0 -> 6
+  + All Seasons 180 -> [49] All Seasons 180  counter 0 -> 4
+  + Blenders Pride 180 -> [271] Blenders Pride 180  counter 0 -> 8
+  + Blue Riband 180 -> [208] Blue Riband 180  counter 0 -> 1
+  + Sahyadri 180 -> [15] Sahyadri 180  counter 0 -> 1
+  + Iconiq 90 -> [90] Iconiq 90  counter 0 -> 6
+
+DRY RUN ΓÇö pass --apply to write.

@@ -93,6 +93,8 @@ const OPS = {
   'billing:cancelBill':    { lan: true,  roles: OMC },
   'billing:voidBill':      { lan: true,  roles: OWNER }, // PIN verified inside handler
   'billing:unvoidBill':    { lan: true,  roles: OWNER }, // PIN verified inside handler
+  'billing:returnItems':   { lan: true,  roles: OWNER, needsKey: true }, // PIN verified inside handler
+  'billing:getReturns':    { lan: true,  roles: OMC },
   'billing:printBill':     { lan: true,  roles: OMC, electronCoupled: true }, // executes on host — prints host-side
   'billing:testPrint':     { lan: false, electronCoupled: true },
   'billing:billToPDF':     { lan: false, electronCoupled: true },
@@ -131,14 +133,17 @@ const OPS = {
   'menu:getUnpriced':      { lan: true,  roles: null },
   'menu:addCategory':      { lan: true,  roles: OM },
   'menu:updateCategory':   { lan: true,  roles: OM },
+  'menu:setCategoryRouting': { lan: true,  roles: OM },             // KOT/BOT station checkboxes
   'menu:deleteCategory':   { lan: true,  roles: OM },
   'menu:addItem':          { lan: true,  roles: STAFF },           // POS add-peg flow uses this
-  'menu:updateItem':       { lan: true,  roles: STAFF },           // POS quick-edit uses this
-  'menu:deleteItem':       { lan: true,  roles: OM },
-  'menu:setPrice':         { lan: true,  roles: OM },
-  'menu:setTier':          { lan: true,  roles: OM },
+  'menu:updateItem':       { lan: true,  roles: STAFF },           // POS quick-edit uses this — price field is owner-gated inside the handler
+  'menu:deleteItem':       { lan: true,  roles: OWNER },
+  'menu:setPrice':         { lan: true,  roles: OWNER },           // price change — owner only
+  'menu:setTier':          { lan: true,  roles: OWNER },           // tier/MRP price — owner only
   'menu:toggleAvailable':  { lan: true,  roles: STAFF },
-  'menu:relinkItems':      { lan: true,  roles: OM },
+  'menu:relinkItems':      { lan: true,  roles: OWNER },
+  'menu:importPreview':    { lan: true,  roles: OWNER },           // stages price/name changes
+  'menu:commitImport':     { lan: true,  roles: OWNER },           // bulk price write — owner only
 
   // --- inventory (writes manager+; reads open — POS needs them) ---
   'inventory:getAll':      { lan: true,  roles: null },
@@ -268,10 +273,10 @@ const OPS = {
   'tax:listProfiles':      { lan: true,  roles: OM },
   'tax:compute':           { lan: true,  roles: null },
   'tax:resolveRate':       { lan: true,  roles: null },
-  'tax:createProfile':     { lan: true,  roles: OM },
-  'tax:updateProfile':     { lan: true,  roles: OM },
-  'tax:deleteProfile':     { lan: true,  roles: OM },
-  'tax:setCategoryProfile': { lan: true, roles: OM },
+  'tax:createProfile':     { lan: true,  roles: OWNER },           // system setting — owner only
+  'tax:updateProfile':     { lan: true,  roles: OWNER },
+  'tax:deleteProfile':     { lan: true,  roles: OWNER },
+  'tax:setCategoryProfile': { lan: true, roles: OWNER },
 
   // --- docs / help ---
   'docs:pdf':              { lan: false, electronCoupled: true },
@@ -301,22 +306,23 @@ const OPS = {
   'shifts:open':           { lan: true,  roles: OMC },
   'shifts:close':          { lan: true,  roles: OMC },
 
-  // --- users (privileged) ---
+  // --- users (privileged) --- account administration is owner-only;
+  // a manager must never promote themselves or reset an owner's password.
   'users:getAll':          { lan: true,  roles: OM },
-  'users:add':             { lan: true,  roles: OM },
-  'users:update':          { lan: true,  roles: OM },
-  'users:toggleActive':    { lan: true,  roles: OM },
-  'users:resetPassword':   { lan: true,  roles: OM },
+  'users:add':             { lan: true,  roles: OWNER },
+  'users:update':          { lan: true,  roles: OWNER },
+  'users:toggleActive':    { lan: true,  roles: OWNER },
+  'users:resetPassword':   { lan: true,  roles: OWNER },
 
   // --- backup / admin (host-only, dangerous) ---
   'backup:getInfo':        { lan: false, electronCoupled: true },
   'backup:create':         { lan: false, electronCoupled: true },
   'backup:list':           { lan: false, electronCoupled: true },
-  'backup:exportToFolder': { lan: false, electronCoupled: true, roles: OM },   // full-DB exfil
+  'backup:exportToFolder': { lan: false, electronCoupled: true, roles: OWNER },// full-DB exfil
   'backup:restore':        { lan: false, electronCoupled: true, roles: OWNER },// replaces all data
   'backup:deleteBackup':   { lan: false, electronCoupled: true, roles: OWNER },
   'db:health':             { lan: false, electronCoupled: true },           // Settings health chip — size + flush ms
-  'admin:resetPreview':    { lan: false, roles: OM },
+  'admin:resetPreview':    { lan: false, roles: OWNER },
   'admin:resetData':       { lan: false, roles: OWNER },                      // PIN check inside too
   // Periodic data cycle — status is open (dashboard banner needs it for any
   // signed-in user); config + run are owner-only and PIN-gated inside.

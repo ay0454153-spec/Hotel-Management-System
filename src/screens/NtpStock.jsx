@@ -10,6 +10,7 @@ import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
 import { BottleStockInput, joinBottleStock } from '../components/BottleStockInput'
+import { fmtBtlMl } from '../utils/stockFmt'
 
 // Labeled action pill — text + icon so operators don't have to guess
 // what a bare symbol does (title stays as a hover fallback).
@@ -113,16 +114,8 @@ export function NtpStock() {
   const storeOf = (item) => Number(item.store_stock) || 0
   const counterOf = (item) => Number(item.counter_stock) || 0
 
-  // Bottle counts read "4 + 280ml" — full bottles + open-bottle ml —
-  // never a decimal. Negatives stay numeric; the ⚠ flag carries them.
-  const btlMl = (item, v) => {
-    const n = Number(v) || 0
-    const size = Number(item.bottle_size_ml) || 0
-    if (n < 0 || !size) return n.toFixed(2)
-    const full = Math.floor(n + 1e-9)
-    const open = Math.round((n - full) * size)
-    return open > 0 ? `${full} + ${open}ml` : `${full}`
-  }
+  // "4 + 280ml" — shared stockFmt, never a decimal.
+  const btlMl = fmtBtlMl
 
   const q = search.trim().toLowerCase()
   const rows = items.filter(i => {
@@ -586,7 +579,7 @@ export function NtpStock() {
                           <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border whitespace-nowrap ${cls}`}>{label}</span>
                         </td>
                         <td className={`px-3 py-2 text-right font-semibold tabular-nums ${m.movement_type === 'in' ? 'text-emerald-600' : m.movement_type === 'out' ? 'text-rose-600' : 'text-gray-600'}`}>
-                          {m.movement_type === 'out' ? '−' : '+'}{Number(m.quantity).toFixed(2)}
+                          {m.movement_type === 'out' ? '−' : '+'}{fmtBtlMl(historyItem, m.quantity)}
                         </td>
                         <td className="px-3 py-2 text-gray-500 truncate max-w-[480px]">{m.notes || '—'}</td>
                       </tr>

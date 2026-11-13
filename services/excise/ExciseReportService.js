@@ -266,12 +266,20 @@ function annotateMovements(movements, reversedOriginalIds, defPri = 'ntp') {
     }
     const reason = (m.reason || '').toString().trim().toLowerCase();
     if (m.movement_type === 'in') {
-      m.kind = 'receipt';
-      // Excise-visible receipt = stock that entered through a non-exempt
-      // purchase (real TP/invoice trail). Everything else — manual stock
-      // adjustments, unreferenced 'in' movements — has no TP and is pooled
-      // as exempt, invisible to the register.
-      m.exempt = m.reference_type !== 'purchase' || Number(m.excise_exempt) === 1;
+      if (m.reference_type === 'sales_return') {
+        // Sales return — goods physically came back but the original sale
+        // still rang on the register day (a void is the only true un-ring).
+        // Pool it as exempt/NTP stock so TP stock isn't double-counted.
+        m.kind = 'sale_return';
+        m.exempt = true;
+      } else {
+        m.kind = 'receipt';
+        // Excise-visible receipt = stock that entered through a non-exempt
+        // purchase (real TP/invoice trail). Everything else — manual stock
+        // adjustments, unreferenced 'in' movements — has no TP and is pooled
+        // as exempt, invisible to the register.
+        m.exempt = m.reference_type !== 'purchase' || Number(m.excise_exempt) === 1;
+      }
     } else if (m.movement_type === 'out') {
       if (BREAKAGE_REASONS.has(reason)) m.kind = 'breakage';
       else if (m.reference_type === 'bill') m.kind = 'sale';
@@ -302,7 +310,7 @@ function annotateMovements(movements, reversedOriginalIds, defPri = 'ntp') {
     let priority = defPri; // house default — explicit markers override from their timestamp on
     for (const m of movs) {
       const rsn = (m.reason || '').toString().trim().toLowerCase();
-      if (m.kind === 'receipt' && m.exempt) {
+      if ((m.kind === 'receipt' || m.kind === 'sale_return') && m.exempt) {
         pool += m.quantity;
       } else if (m.kind === 'sale' || m.kind === 'breakage' || m.kind === 'other_out') {
         // 'clear_tp' and TP-first mode drain excise-tracked stock only —
@@ -461,6 +469,10 @@ function cumSaleMl(dataset, item, date) {
       // opening_pour quantity is a SIGNED bottle-fraction correction that
       // seeds the open bottle's already-poured ml at stock-entry time.
       ml += Math.round((m.quantity - (m.exempt_out || 0)) * sizeMl);
+    } else if (m.kind === 'sale_return') {
+      // Returned pegs/cases restore the pour baseline — whole-bottle sales
+      // math counts only what actually stayed sold.
+      ml -= Math.round(m.quantity * sizeMl);
     } else if (m.kind === 'adjustment'
       && (m.reason || '').toString().trim().toLowerCase() === 'stock_zero_reset') {
       ml = 0; // zero-reset wipes the pour baseline too
@@ -495,7 +507,7 @@ function bucketsForRange(dataset, item, from, to) {
   const purchaseDetails = [];
   const pegMap = new Map();
   for (const m of movs) {
-    if (m.kind === 'receipt') {
+    if (m.kind === 'receipt' || m.kind === 'sale_return') {
       if (m.exempt) { exemptIn += m.quantity; continue; }
       receipts += m.quantity;
       if (m.tp_number) tps.push(String(m.tp_number).trim());
@@ -566,7 +578,7 @@ function bucketsForRange(dataset, item, from, to) {
 function hasActivity(b) {
   const nz = (v) => Math.abs(Number(v) || 0) >= 0.0005;
   return nz(b.opening) || nz(b.receipts) || nz(b.sales)
-    || nz(b.breakage) || nz(b.otherOut) || nz(b.closing);
+    || nz(b.breakage) || nz(b.otherOut) || nz(b.closing) || nz(b.exemptIn);
 }
 
 // ---------------------------------------------------------------------------
@@ -1244,6 +1256,7 @@ function getStockPools(db) {
     return {
       inventory_item_id: item.id,
       name: item.name,
+      bottle_size_ml: item.bottle_size_ml,
       physical: round3(physical),
       tp: round3(tp),
       non_tp: round3(nonTp),

@@ -153,11 +153,15 @@ class PaymentService extends BaseService {
     });
   }
 
-  // Outstanding Khata balance for a bill = grand_total − completed collections.
+  // Outstanding Khata balance for a bill = grand_total − returned share −
+  // completed collections.
   getKhataOutstanding(billId) {
     const bill = this._one('SELECT grand_total FROM bills WHERE id = ?', [billId]);
     if (!bill) throw entityNotFound('Bill', billId);
-    return Math.max(0, Number(bill.grand_total) - this._totalCompleted(billId));
+    const returnedSoFar = this._hasTable('sales_returns')
+      ? Number(this._one('SELECT COALESCE(SUM(grand_total),0) t FROM sales_returns WHERE bill_id = ?', [billId])?.t || 0)
+      : 0;
+    return Math.max(0, Number(bill.grand_total) - returnedSoFar - this._totalCompleted(billId));
   }
 
   refundPayment({ billId, amount, method = 'cash', reference = null }) {

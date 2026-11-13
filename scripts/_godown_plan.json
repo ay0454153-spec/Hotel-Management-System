@@ -1,0 +1,2188 @@
+{
+  "withStock": [
+    {
+      "row": 2,
+      "name": "RS 2L",
+      "qtySize": 2000,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 3,
+      "name": "RS Barrel 2L",
+      "qtySize": 2000,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 6,
+      "name": "No1 Mcdowells 2L",
+      "qtySize": 2000,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 8,
+      "name": "Iconiq 2L",
+      "qtySize": 2000,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 11,
+      "name": "Sahyadri 2000",
+      "qtySize": 2000,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 14,
+      "name": "Mm Green Apple 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 15,
+      "name": "Mm Lemongrass Ginger 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 16,
+      "name": "Mm Plain 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 17,
+      "name": "Mm Orange 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 18,
+      "name": "Mm Chocolate 750",
+      "qtySize": 750,
+      "godown": 4,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 19,
+      "name": "MM Jamun 750",
+      "qtySize": 750,
+      "godown": 4,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 20,
+      "name": "Grand Master Melon 750",
+      "qtySize": 750,
+      "godown": 5,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 21,
+      "name": "Grand Master Orange 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 24,
+      "name": "Smirnoff Orange 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 27,
+      "name": "Smirnoff Jamun 750",
+      "qtySize": 750,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 28,
+      "name": "Smirnoff Lime 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 29,
+      "name": "Smirnoff Mango 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 33,
+      "name": "Antiquity Blue 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 34,
+      "name": "British Empire 750",
+      "qtySize": 750,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 35,
+      "name": "Wolf Stone 750",
+      "qtySize": 750,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 37,
+      "name": "Omr Old Monk Legend 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 38,
+      "name": "Omr Old Monk White 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 40,
+      "name": "Omr Old Monk Gold Reserve 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 41,
+      "name": "Bacardi Limon 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 42,
+      "name": "Bacardi Carta Blanca 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 45,
+      "name": "Gold Label 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 47,
+      "name": "Glenfiddich 12yrs 700",
+      "qtySize": 700,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 49,
+      "name": "Glenwalk 700",
+      "qtySize": 700,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 53,
+      "name": "Black Dog Triple 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 54,
+      "name": "Black Dog Centenary 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 56,
+      "name": "Dewars White Label 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 57,
+      "name": "Glenlivet 12 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 58,
+      "name": "Vat69 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 59,
+      "name": "Ballantine 750",
+      "qtySize": 750,
+      "godown": 5,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 60,
+      "name": "Rockford 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 66,
+      "name": "Signature 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 67,
+      "name": "William Lawson 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 69,
+      "name": "Red Label 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 77,
+      "name": "Rs Barrel 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 78,
+      "name": "Rs Double Dark 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 81,
+      "name": "Rc 750 Ml",
+      "qtySize": 750,
+      "godown": 5,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 85,
+      "name": "Rum Sum 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 87,
+      "name": "Blenders Pride 750",
+      "qtySize": 750,
+      "godown": 6,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 91,
+      "name": "Oaksmit 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 92,
+      "name": "Bacardi Black 750",
+      "qtySize": 750,
+      "godown": 4,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 94,
+      "name": "No1 Mcdowells 750",
+      "qtySize": 750,
+      "godown": 5,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 95,
+      "name": "Sahyadri 750",
+      "qtySize": 750,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 97,
+      "name": "Omr Old Monk 750",
+      "qtySize": 750,
+      "godown": 4,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 102,
+      "name": "1965 Victory 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 108,
+      "name": "Xclamation Whisky 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 109,
+      "name": "maqintosh 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 116,
+      "name": "Old Cask 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 119,
+      "name": "RS Barrel 375",
+      "qtySize": 375,
+      "godown": 13,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 120,
+      "name": "RS 375",
+      "qtySize": 375,
+      "godown": 38,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 121,
+      "name": "RC 375 Ml",
+      "qtySize": 375,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 122,
+      "name": "Royal Green Sup 375",
+      "qtySize": 375,
+      "godown": 19,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 123,
+      "name": "Blenders Pride 375",
+      "qtySize": 375,
+      "godown": 7,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 136,
+      "name": "Glenwalk 200",
+      "qtySize": 200,
+      "godown": 10,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 137,
+      "name": "Xclamation Rum 180",
+      "qtySize": 180,
+      "godown": 13,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 138,
+      "name": "Xclamation Vodka 180",
+      "qtySize": 180,
+      "godown": 14,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 139,
+      "name": "Xclamation Whisky 180",
+      "qtySize": 180,
+      "godown": 11,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 140,
+      "name": "Red Label 200",
+      "qtySize": 200,
+      "godown": 9,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 142,
+      "name": "American Pride 180",
+      "qtySize": 180,
+      "godown": 32,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 143,
+      "name": "William Lawson 180",
+      "qtySize": 180,
+      "godown": 5,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 144,
+      "name": "Vat69 180",
+      "qtySize": 180,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 148,
+      "name": "Smirnoff 180",
+      "qtySize": 180,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 149,
+      "name": "Smirnoff Jamun 180",
+      "qtySize": 180,
+      "godown": 51,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 152,
+      "name": "Rockford Res 180",
+      "qtySize": 180,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 153,
+      "name": "Rockford 180",
+      "qtySize": 180,
+      "godown": 11,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 154,
+      "name": "British Empire 180",
+      "qtySize": 180,
+      "godown": 37,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 155,
+      "name": "After Dark 180",
+      "qtySize": 180,
+      "godown": 47,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 156,
+      "name": "Black Dog Triple 180",
+      "qtySize": 180,
+      "godown": 10,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 161,
+      "name": "Antiquity Blue 180",
+      "qtySize": 180,
+      "godown": 5,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 163,
+      "name": "All Seasons 180",
+      "qtySize": 180,
+      "godown": 87,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 174,
+      "name": "Rs Double Dark 180",
+      "qtySize": 180,
+      "godown": 66,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 175,
+      "name": "Bacardi Black 180",
+      "qtySize": 180,
+      "godown": 79,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 177,
+      "name": "Bacardi Carta Blanca 180",
+      "qtySize": 180,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 180,
+      "name": "Mcr No1 Mcdowells Rum 180",
+      "qtySize": 180,
+      "godown": 25,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 181,
+      "name": "1965 Victory 180",
+      "qtySize": 180,
+      "godown": 67,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 182,
+      "name": "Old Cask 180",
+      "qtySize": 180,
+      "godown": 42,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 183,
+      "name": "X5 Dark 180",
+      "qtySize": 180,
+      "godown": 4,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 185,
+      "name": "Signature Premium 180",
+      "qtySize": 180,
+      "godown": 19,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 187,
+      "name": "Grand Master Coffee 180",
+      "qtySize": 180,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 188,
+      "name": "Grand Master Melon 180",
+      "qtySize": 180,
+      "godown": 64,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 189,
+      "name": "Grand Master Cranberry 180",
+      "qtySize": 180,
+      "godown": 4,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 190,
+      "name": "Grand Master Blue Berry 180",
+      "qtySize": 180,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 191,
+      "name": "Grand Master Orange 180",
+      "qtySize": 180,
+      "godown": 11,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 192,
+      "name": "Grand Master Green Apple 180",
+      "qtySize": 180,
+      "godown": 7,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 193,
+      "name": "Blenders Pride 180",
+      "qtySize": 180,
+      "godown": 34,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 194,
+      "name": "Oaksmit 180",
+      "qtySize": 180,
+      "godown": 31,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 195,
+      "name": "Oaksmit Gold 180",
+      "qtySize": 180,
+      "godown": 33,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 196,
+      "name": "Oc 180",
+      "qtySize": 180,
+      "godown": 21,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 197,
+      "name": "No1 Mcdowells 180",
+      "qtySize": 180,
+      "godown": 72,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 198,
+      "name": "Mm Chocolate 180",
+      "qtySize": 180,
+      "godown": 41,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 199,
+      "name": "Mm Lemongrass Ginger 180",
+      "qtySize": 180,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 200,
+      "name": "Mm Orange 180",
+      "qtySize": 180,
+      "godown": 5,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 201,
+      "name": "Mm Green Apple 180",
+      "qtySize": 180,
+      "godown": 7,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 202,
+      "name": "Mm Plain 180",
+      "qtySize": 180,
+      "godown": 24,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 203,
+      "name": "MM Jamun 180",
+      "qtySize": 180,
+      "godown": 61,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 205,
+      "name": "Bacardi Mango 180",
+      "qtySize": 180,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 207,
+      "name": "Rs Barrel 180",
+      "qtySize": 180,
+      "godown": 52,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 208,
+      "name": "Rs 180",
+      "qtySize": 180,
+      "godown": 288,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 211,
+      "name": "Iconiq 180",
+      "qtySize": 180,
+      "godown": 64,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 213,
+      "name": "Royal Green Sup 180",
+      "qtySize": 180,
+      "godown": 27,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 218,
+      "name": "maqintosh 180",
+      "qtySize": 180,
+      "godown": 6,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 225,
+      "name": "Omr Old Monk 90",
+      "qtySize": 90,
+      "godown": 44,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 227,
+      "name": "B7 90",
+      "qtySize": 90,
+      "godown": 5,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 229,
+      "name": "Blenders Pride 90",
+      "qtySize": 90,
+      "godown": 26,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 230,
+      "name": "Rs Barrel 90",
+      "qtySize": 90,
+      "godown": 49,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 232,
+      "name": "Royal Green Sup 90",
+      "qtySize": 90,
+      "godown": 21,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 233,
+      "name": "Rs 90",
+      "qtySize": 90,
+      "godown": 200,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 234,
+      "name": "Oc 90",
+      "qtySize": 90,
+      "godown": 41,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 235,
+      "name": "Grand Master Melon 90",
+      "qtySize": 90,
+      "godown": 33,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 238,
+      "name": "No1 Mcdowells 90",
+      "qtySize": 90,
+      "godown": 56,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 242,
+      "name": "MM Jamun 90",
+      "qtySize": 90,
+      "godown": 22,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 245,
+      "name": "Mm Plain 90",
+      "qtySize": 90,
+      "godown": 10,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 247,
+      "name": "Mm Chocolate 90",
+      "qtySize": 90,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 248,
+      "name": "mm Pink 90",
+      "qtySize": 90,
+      "godown": 14,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 252,
+      "name": "Bacardi Black 90",
+      "qtySize": 90,
+      "godown": 133,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 253,
+      "name": "Rs Double Dark 90",
+      "qtySize": 90,
+      "godown": 19,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 254,
+      "name": "Sahyadri 90",
+      "qtySize": 90,
+      "godown": 71,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 255,
+      "name": "Old Cask 90",
+      "qtySize": 90,
+      "godown": 9,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 256,
+      "name": "Mcr No1 Mcdowells Rum 90",
+      "qtySize": 90,
+      "godown": 18,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 257,
+      "name": "1965 Victory 90",
+      "qtySize": 90,
+      "godown": 23,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 261,
+      "name": "all seasons 90",
+      "qtySize": 90,
+      "godown": 69,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 272,
+      "name": "Sula Madera 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 273,
+      "name": "Sula Cabermet 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 275,
+      "name": "Sula Port 1000 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 277,
+      "name": "Sula Cabermet 375",
+      "qtySize": 375,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 279,
+      "name": "Sula Port 1000 375",
+      "qtySize": 375,
+      "godown": 8,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 280,
+      "name": "Sula Port 1000 180",
+      "qtySize": 180,
+      "godown": 39,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 283,
+      "name": "Bacardi+cranberry",
+      "qtySize": 275,
+      "godown": 18,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 284,
+      "name": "Breezer Blackberry Crush",
+      "qtySize": 275,
+      "godown": 35,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 285,
+      "name": "Breezer Blueberry 275",
+      "qtySize": 275,
+      "godown": 39,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 286,
+      "name": "Breezer Exotic Jamaican",
+      "qtySize": 275,
+      "godown": 41,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 287,
+      "name": "Breezer Tangy Cranberry",
+      "qtySize": 275,
+      "godown": 7,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 290,
+      "name": "Budweiser Magnum 650",
+      "qtySize": 650,
+      "godown": 816,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 292,
+      "name": "Carlsberg Elephant 650",
+      "qtySize": 650,
+      "godown": 121,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 294,
+      "name": "Haywards 5000 650",
+      "qtySize": 650,
+      "godown": 72,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 296,
+      "name": "Tuborg Strong 650",
+      "qtySize": 650,
+      "godown": 360,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 297,
+      "name": "Kf Kingfisher Strong Premium 650",
+      "qtySize": 650,
+      "godown": 24,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 301,
+      "name": "Budweiser Magnum 500",
+      "qtySize": 500,
+      "godown": 240,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 303,
+      "name": "Haywards 5000 500",
+      "qtySize": 500,
+      "godown": 144,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 305,
+      "name": "Tuborg Strong 500",
+      "qtySize": 500,
+      "godown": 216,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 307,
+      "name": "Kf Kingfisher Strong Premium 500",
+      "qtySize": 500,
+      "godown": 24,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 314,
+      "name": "Cd Sprite 750",
+      "qtySize": 750,
+      "godown": 6,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 315,
+      "name": "Cd Thumpsup 750",
+      "qtySize": 750,
+      "godown": 7,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 316,
+      "name": "Cd Soda 250",
+      "qtySize": 250,
+      "godown": 56,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 317,
+      "name": "Cd Sprite 250",
+      "qtySize": 250,
+      "godown": 28,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 318,
+      "name": "Cd Thumpsup 250",
+      "qtySize": 250,
+      "godown": 56,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 319,
+      "name": "Mw Kinley 1l",
+      "qtySize": 1000,
+      "godown": 270,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 320,
+      "name": "Mw Kinley 500",
+      "qtySize": 500,
+      "godown": 192,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 324,
+      "name": "Disposable Glass",
+      "qtySize": "",
+      "godown": 300,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 326,
+      "name": "J&B 200",
+      "qtySize": 200,
+      "godown": 6,
+      "asOf": "31.11.2026"
+    }
+  ],
+  "plan": [
+    {
+      "sheet": "Breezer Exotic Jamaican",
+      "invId": 310,
+      "invName": "BREEZER Exotic JAMAICAN PASSION FLAVOUR 275ml",
+      "godown": 41,
+      "curStore": 0,
+      "curCounter": 0
+    },
+    {
+      "sheet": "Breezer Tangy Cranberry",
+      "invId": 311,
+      "invName": "BREEZER Tangy CRANBERRY FLAVOUR 275ml",
+      "godown": 7,
+      "curStore": 24,
+      "curCounter": -1
+    }
+  ],
+  "unmatched": [
+    {
+      "row": 2,
+      "name": "RS 2L",
+      "qtySize": 2000,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 3,
+      "name": "RS Barrel 2L",
+      "qtySize": 2000,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 6,
+      "name": "No1 Mcdowells 2L",
+      "qtySize": 2000,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 8,
+      "name": "Iconiq 2L",
+      "qtySize": 2000,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 11,
+      "name": "Sahyadri 2000",
+      "qtySize": 2000,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 14,
+      "name": "Mm Green Apple 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 15,
+      "name": "Mm Lemongrass Ginger 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 16,
+      "name": "Mm Plain 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 17,
+      "name": "Mm Orange 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 18,
+      "name": "Mm Chocolate 750",
+      "qtySize": 750,
+      "godown": 4,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 19,
+      "name": "MM Jamun 750",
+      "qtySize": 750,
+      "godown": 4,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 20,
+      "name": "Grand Master Melon 750",
+      "qtySize": 750,
+      "godown": 5,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 21,
+      "name": "Grand Master Orange 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 24,
+      "name": "Smirnoff Orange 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 27,
+      "name": "Smirnoff Jamun 750",
+      "qtySize": 750,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 28,
+      "name": "Smirnoff Lime 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 29,
+      "name": "Smirnoff Mango 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 33,
+      "name": "Antiquity Blue 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 34,
+      "name": "British Empire 750",
+      "qtySize": 750,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 35,
+      "name": "Wolf Stone 750",
+      "qtySize": 750,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 37,
+      "name": "Omr Old Monk Legend 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 38,
+      "name": "Omr Old Monk White 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 40,
+      "name": "Omr Old Monk Gold Reserve 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 41,
+      "name": "Bacardi Limon 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 42,
+      "name": "Bacardi Carta Blanca 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 45,
+      "name": "Gold Label 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 47,
+      "name": "Glenfiddich 12yrs 700",
+      "qtySize": 700,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 49,
+      "name": "Glenwalk 700",
+      "qtySize": 700,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 53,
+      "name": "Black Dog Triple 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 54,
+      "name": "Black Dog Centenary 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 56,
+      "name": "Dewars White Label 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 57,
+      "name": "Glenlivet 12 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 58,
+      "name": "Vat69 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 59,
+      "name": "Ballantine 750",
+      "qtySize": 750,
+      "godown": 5,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 60,
+      "name": "Rockford 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 66,
+      "name": "Signature 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 67,
+      "name": "William Lawson 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 69,
+      "name": "Red Label 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 77,
+      "name": "Rs Barrel 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 78,
+      "name": "Rs Double Dark 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 81,
+      "name": "Rc 750 Ml",
+      "qtySize": 750,
+      "godown": 5,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 85,
+      "name": "Rum Sum 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 87,
+      "name": "Blenders Pride 750",
+      "qtySize": 750,
+      "godown": 6,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 91,
+      "name": "Oaksmit 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 92,
+      "name": "Bacardi Black 750",
+      "qtySize": 750,
+      "godown": 4,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 94,
+      "name": "No1 Mcdowells 750",
+      "qtySize": 750,
+      "godown": 5,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 95,
+      "name": "Sahyadri 750",
+      "qtySize": 750,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 97,
+      "name": "Omr Old Monk 750",
+      "qtySize": 750,
+      "godown": 4,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 102,
+      "name": "1965 Victory 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 108,
+      "name": "Xclamation Whisky 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 109,
+      "name": "maqintosh 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 116,
+      "name": "Old Cask 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 119,
+      "name": "RS Barrel 375",
+      "qtySize": 375,
+      "godown": 13,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 120,
+      "name": "RS 375",
+      "qtySize": 375,
+      "godown": 38,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 121,
+      "name": "RC 375 Ml",
+      "qtySize": 375,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 122,
+      "name": "Royal Green Sup 375",
+      "qtySize": 375,
+      "godown": 19,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 123,
+      "name": "Blenders Pride 375",
+      "qtySize": 375,
+      "godown": 7,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 136,
+      "name": "Glenwalk 200",
+      "qtySize": 200,
+      "godown": 10,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 137,
+      "name": "Xclamation Rum 180",
+      "qtySize": 180,
+      "godown": 13,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 138,
+      "name": "Xclamation Vodka 180",
+      "qtySize": 180,
+      "godown": 14,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 139,
+      "name": "Xclamation Whisky 180",
+      "qtySize": 180,
+      "godown": 11,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 140,
+      "name": "Red Label 200",
+      "qtySize": 200,
+      "godown": 9,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 142,
+      "name": "American Pride 180",
+      "qtySize": 180,
+      "godown": 32,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 143,
+      "name": "William Lawson 180",
+      "qtySize": 180,
+      "godown": 5,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 144,
+      "name": "Vat69 180",
+      "qtySize": 180,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 148,
+      "name": "Smirnoff 180",
+      "qtySize": 180,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 149,
+      "name": "Smirnoff Jamun 180",
+      "qtySize": 180,
+      "godown": 51,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 152,
+      "name": "Rockford Res 180",
+      "qtySize": 180,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 153,
+      "name": "Rockford 180",
+      "qtySize": 180,
+      "godown": 11,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 154,
+      "name": "British Empire 180",
+      "qtySize": 180,
+      "godown": 37,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 155,
+      "name": "After Dark 180",
+      "qtySize": 180,
+      "godown": 47,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 156,
+      "name": "Black Dog Triple 180",
+      "qtySize": 180,
+      "godown": 10,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 161,
+      "name": "Antiquity Blue 180",
+      "qtySize": 180,
+      "godown": 5,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 163,
+      "name": "All Seasons 180",
+      "qtySize": 180,
+      "godown": 87,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 174,
+      "name": "Rs Double Dark 180",
+      "qtySize": 180,
+      "godown": 66,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 175,
+      "name": "Bacardi Black 180",
+      "qtySize": 180,
+      "godown": 79,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 177,
+      "name": "Bacardi Carta Blanca 180",
+      "qtySize": 180,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 180,
+      "name": "Mcr No1 Mcdowells Rum 180",
+      "qtySize": 180,
+      "godown": 25,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 181,
+      "name": "1965 Victory 180",
+      "qtySize": 180,
+      "godown": 67,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 182,
+      "name": "Old Cask 180",
+      "qtySize": 180,
+      "godown": 42,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 183,
+      "name": "X5 Dark 180",
+      "qtySize": 180,
+      "godown": 4,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 185,
+      "name": "Signature Premium 180",
+      "qtySize": 180,
+      "godown": 19,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 187,
+      "name": "Grand Master Coffee 180",
+      "qtySize": 180,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 188,
+      "name": "Grand Master Melon 180",
+      "qtySize": 180,
+      "godown": 64,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 189,
+      "name": "Grand Master Cranberry 180",
+      "qtySize": 180,
+      "godown": 4,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 190,
+      "name": "Grand Master Blue Berry 180",
+      "qtySize": 180,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 191,
+      "name": "Grand Master Orange 180",
+      "qtySize": 180,
+      "godown": 11,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 192,
+      "name": "Grand Master Green Apple 180",
+      "qtySize": 180,
+      "godown": 7,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 193,
+      "name": "Blenders Pride 180",
+      "qtySize": 180,
+      "godown": 34,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 194,
+      "name": "Oaksmit 180",
+      "qtySize": 180,
+      "godown": 31,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 195,
+      "name": "Oaksmit Gold 180",
+      "qtySize": 180,
+      "godown": 33,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 196,
+      "name": "Oc 180",
+      "qtySize": 180,
+      "godown": 21,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 197,
+      "name": "No1 Mcdowells 180",
+      "qtySize": 180,
+      "godown": 72,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 198,
+      "name": "Mm Chocolate 180",
+      "qtySize": 180,
+      "godown": 41,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 199,
+      "name": "Mm Lemongrass Ginger 180",
+      "qtySize": 180,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 200,
+      "name": "Mm Orange 180",
+      "qtySize": 180,
+      "godown": 5,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 201,
+      "name": "Mm Green Apple 180",
+      "qtySize": 180,
+      "godown": 7,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 202,
+      "name": "Mm Plain 180",
+      "qtySize": 180,
+      "godown": 24,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 203,
+      "name": "MM Jamun 180",
+      "qtySize": 180,
+      "godown": 61,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 205,
+      "name": "Bacardi Mango 180",
+      "qtySize": 180,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 207,
+      "name": "Rs Barrel 180",
+      "qtySize": 180,
+      "godown": 52,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 208,
+      "name": "Rs 180",
+      "qtySize": 180,
+      "godown": 288,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 211,
+      "name": "Iconiq 180",
+      "qtySize": 180,
+      "godown": 64,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 213,
+      "name": "Royal Green Sup 180",
+      "qtySize": 180,
+      "godown": 27,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 218,
+      "name": "maqintosh 180",
+      "qtySize": 180,
+      "godown": 6,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 225,
+      "name": "Omr Old Monk 90",
+      "qtySize": 90,
+      "godown": 44,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 227,
+      "name": "B7 90",
+      "qtySize": 90,
+      "godown": 5,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 229,
+      "name": "Blenders Pride 90",
+      "qtySize": 90,
+      "godown": 26,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 230,
+      "name": "Rs Barrel 90",
+      "qtySize": 90,
+      "godown": 49,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 232,
+      "name": "Royal Green Sup 90",
+      "qtySize": 90,
+      "godown": 21,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 233,
+      "name": "Rs 90",
+      "qtySize": 90,
+      "godown": 200,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 234,
+      "name": "Oc 90",
+      "qtySize": 90,
+      "godown": 41,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 235,
+      "name": "Grand Master Melon 90",
+      "qtySize": 90,
+      "godown": 33,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 238,
+      "name": "No1 Mcdowells 90",
+      "qtySize": 90,
+      "godown": 56,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 242,
+      "name": "MM Jamun 90",
+      "qtySize": 90,
+      "godown": 22,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 245,
+      "name": "Mm Plain 90",
+      "qtySize": 90,
+      "godown": 10,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 247,
+      "name": "Mm Chocolate 90",
+      "qtySize": 90,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 248,
+      "name": "mm Pink 90",
+      "qtySize": 90,
+      "godown": 14,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 252,
+      "name": "Bacardi Black 90",
+      "qtySize": 90,
+      "godown": 133,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 253,
+      "name": "Rs Double Dark 90",
+      "qtySize": 90,
+      "godown": 19,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 254,
+      "name": "Sahyadri 90",
+      "qtySize": 90,
+      "godown": 71,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 255,
+      "name": "Old Cask 90",
+      "qtySize": 90,
+      "godown": 9,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 256,
+      "name": "Mcr No1 Mcdowells Rum 90",
+      "qtySize": 90,
+      "godown": 18,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 257,
+      "name": "1965 Victory 90",
+      "qtySize": 90,
+      "godown": 23,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 261,
+      "name": "all seasons 90",
+      "qtySize": 90,
+      "godown": 69,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 272,
+      "name": "Sula Madera 750",
+      "qtySize": 750,
+      "godown": 1,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 273,
+      "name": "Sula Cabermet 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 275,
+      "name": "Sula Port 1000 750",
+      "qtySize": 750,
+      "godown": 2,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 277,
+      "name": "Sula Cabermet 375",
+      "qtySize": 375,
+      "godown": 3,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 279,
+      "name": "Sula Port 1000 375",
+      "qtySize": 375,
+      "godown": 8,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 280,
+      "name": "Sula Port 1000 180",
+      "qtySize": 180,
+      "godown": 39,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 283,
+      "name": "Bacardi+cranberry",
+      "qtySize": 275,
+      "godown": 18,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 284,
+      "name": "Breezer Blackberry Crush",
+      "qtySize": 275,
+      "godown": 35,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 285,
+      "name": "Breezer Blueberry 275",
+      "qtySize": 275,
+      "godown": 39,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 290,
+      "name": "Budweiser Magnum 650",
+      "qtySize": 650,
+      "godown": 816,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 292,
+      "name": "Carlsberg Elephant 650",
+      "qtySize": 650,
+      "godown": 121,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 294,
+      "name": "Haywards 5000 650",
+      "qtySize": 650,
+      "godown": 72,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 296,
+      "name": "Tuborg Strong 650",
+      "qtySize": 650,
+      "godown": 360,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 297,
+      "name": "Kf Kingfisher Strong Premium 650",
+      "qtySize": 650,
+      "godown": 24,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 301,
+      "name": "Budweiser Magnum 500",
+      "qtySize": 500,
+      "godown": 240,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 303,
+      "name": "Haywards 5000 500",
+      "qtySize": 500,
+      "godown": 144,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 305,
+      "name": "Tuborg Strong 500",
+      "qtySize": 500,
+      "godown": 216,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 307,
+      "name": "Kf Kingfisher Strong Premium 500",
+      "qtySize": 500,
+      "godown": 24,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 314,
+      "name": "Cd Sprite 750",
+      "qtySize": 750,
+      "godown": 6,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 315,
+      "name": "Cd Thumpsup 750",
+      "qtySize": 750,
+      "godown": 7,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 316,
+      "name": "Cd Soda 250",
+      "qtySize": 250,
+      "godown": 56,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 317,
+      "name": "Cd Sprite 250",
+      "qtySize": 250,
+      "godown": 28,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 318,
+      "name": "Cd Thumpsup 250",
+      "qtySize": 250,
+      "godown": 56,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 319,
+      "name": "Mw Kinley 1l",
+      "qtySize": 1000,
+      "godown": 270,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 320,
+      "name": "Mw Kinley 500",
+      "qtySize": 500,
+      "godown": 192,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 324,
+      "name": "Disposable Glass",
+      "qtySize": "",
+      "godown": 300,
+      "asOf": "31.11.2026"
+    },
+    {
+      "row": 326,
+      "name": "J&B 200",
+      "qtySize": 200,
+      "godown": 6,
+      "asOf": "31.11.2026"
+    }
+  ],
+  "counterNtp": [
+    {
+      "name": "All Seasons 180",
+      "qty": 4
+    },
+    {
+      "name": "Blenders Pride 180",
+      "qty": 8
+    },
+    {
+      "name": "Blue Riband 180",
+      "qty": 1
+    },
+    {
+      "name": "Sahyadri 180",
+      "qty": 1
+    },
+    {
+      "name": "Iconiq 90",
+      "qty": 6
+    }
+  ]
+}

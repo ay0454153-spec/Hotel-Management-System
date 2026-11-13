@@ -970,6 +970,57 @@ function registerReportsHandlers() {
       return [];
     }
   });
+
+  // Waiter × table section report — which tables each waiter actually
+  // billed. Aggregates at bill level first (bill_items join would
+  // duplicate grand_total per line).
+  ipcMain.handle('reports:waiterTables', (_, startDate, endDate, waiterId = null) => {
+    const db = getDb();
+    try {
+      const { hasColumn } = require('../utils/ledger');
+      if (!hasColumn(db, 'orders', 'served_by')) return [];
+      let sql = `
+        SELECT
+          waiter_id, waiter_name, table_id, table_number,
+          COUNT(*) as bill_count,
+          COUNT(DISTINCT order_id) as order_count,
+          SUM(items_qty) as items_qty,
+          SUM(grand_total) as total_sales
+        FROM (
+          SELECT
+            b.id as bill_id, o.id as order_id,
+            o.served_by as waiter_id, u.name as waiter_name,
+            o.table_id,
+            COALESCE(t.table_number, CASE o.order_type
+              WHEN 'delivery' THEN 'DELIVERY' ELSE 'TAKEAWAY' END) as table_number,
+            b.grand_total,
+            (SELECT COALESCE(SUM(bi.quantity),0) FROM bill_items bi WHERE bi.bill_id = b.id) as items_qty
+          FROM bills b
+          JOIN orders o ON o.id = b.order_id
+          LEFT JOIN users u ON o.served_by = u.id
+          LEFT JOIN tables t ON o.table_id = t.id
+          WHERE COALESCE(b.is_voided, 0) = 0
+            AND o.served_by IS NOT NULL
+            AND date(COALESCE(b.paid_at, o.updated_at, o.created_at)) BETWEEN date(?) AND date(?)
+        )
+      `;
+      const params = [startDate, endDate];
+      if (waiterId) {
+        sql += ' WHERE waiter_id = ?';
+        params.push(Number(waiterId));
+      }
+      sql += ' GROUP BY waiter_id, table_id ORDER BY waiter_name, table_number';
+      const stmt = db.prepare(sql);
+      stmt.bind(params);
+      const rows = [];
+      while (stmt.step()) rows.push(stmt.getAsObject());
+      stmt.free();
+      return rows;
+    } catch (e) {
+      console.error('reports:waiterTables error:', e.message);
+      return [];
+    }
+  });
 }
 
 module.exports = { registerReportsHandlers };

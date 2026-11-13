@@ -1,0 +1,1222 @@
+{
+ "xlsx": {
+  "Dipali Hotel Menu": {
+   "rows": 148,
+   "cols": [
+    "Sr. No.",
+    "Brand Name (दीपाली होटल)",
+    "HSN / SCM Code",
+    "Size",
+    "Menu Name",
+    "MRP (₹)",
+    "Selling Price (₹)",
+    "Category",
+    "Short Code",
+    "Barcode",
+    "Traders"
+   ]
+  }
+ },
+ "pegConvention": [
+  {
+   "brand": "8pm",
+   "bottle": "8PM 750ml = 635 (750ml)",
+   "pegs": [
+    "60ml=157(309%)",
+    "90ml=177(232%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "8pmwhisky",
+   "bottle": "8 Pm Whisky (180 Ml) = 145 (180ml)",
+   "pegs": [
+    "30ml=24(99%)",
+    "60ml=48(99%)",
+    "90ml=73(101%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "absolutraspberri",
+   "bottle": "Absolut Raspberri 200ml = 900 (200ml)",
+   "pegs": [
+    "30ml=135(100%)",
+    "60ml=270(100%)",
+    "90ml=405(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "amber",
+   "bottle": "Amber 750ml = 830 (750ml)",
+   "pegs": [
+    "60ml=204(307%)",
+    "90ml=232(233%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "americanwolf",
+   "bottle": "American Wolf 180ml = 300 (180ml)",
+   "pegs": [
+    "30ml=50(100%)",
+    "60ml=100(100%)",
+    "90ml=150(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "antiquity",
+   "bottle": "Antiquity 750ml = 880 (750ml)",
+   "pegs": [
+    "60ml=218(310%)",
+    "90ml=246(233%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "bacardiblackrum",
+   "bottle": "Bacardi Black Rum (180 Ml) = 190 (180ml)",
+   "pegs": [
+    "30ml=32(101%)",
+    "60ml=63(99%)",
+    "90ml=95(100%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "bacardilimon",
+   "bottle": "Bacardi Limon 180ml = 550 (180ml)",
+   "pegs": [
+    "30ml=90(98%)",
+    "60ml=185(101%)",
+    "90ml=275(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "bacardimango",
+   "bottle": "Bacardi Mango 180ml = 550 (180ml)",
+   "pegs": [
+    "30ml=90(98%)",
+    "60ml=185(101%)",
+    "90ml=275(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "bacardiwhite",
+   "bottle": "Bacardi White 750ml = 465 (750ml)",
+   "pegs": [
+    "60ml=115(309%)",
+    "90ml=131(235%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "bagpiper",
+   "bottle": "Bag Piper (180 Ml) = 150 (180ml)",
+   "pegs": [
+    "90ml=75(100%)",
+    "60ml=50(100%)",
+    "30ml=25(100%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "ballantian",
+   "bottle": "Ballantian 750ml = 1040 (750ml)",
+   "pegs": [
+    "60ml=258(310%)",
+    "90ml=292(234%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "barrel",
+   "bottle": "Barrel 750ml = 710 (750ml)",
+   "pegs": [
+    "60ml=176(310%)",
+    "90ml=200(235%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "berclay",
+   "bottle": "Berclay 180ml = 200 (180ml)",
+   "pegs": [
+    "30ml=35(105%)",
+    "60ml=65(98%)",
+    "90ml=100(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "blackdog",
+   "bottle": "Black Dog 750ml = 830 (750ml)",
+   "pegs": [
+    "60ml=204(307%)",
+    "90ml=232(233%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "blackdogcentenry",
+   "bottle": "Black dog centenry 750ml = 1450 (750ml)",
+   "pegs": [
+    "60ml=346(298%)",
+    "90ml=394(226%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "blackdoggold",
+   "bottle": "Black dog gold 750ml = 1150 (750ml)",
+   "pegs": [
+    "60ml=276(300%)",
+    "90ml=314(228%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "blackwhite",
+   "bottle": "Black white 750ml = 760 (750ml)",
+   "pegs": [
+    "60ml=190(313%)",
+    "90ml=214(235%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "blenderpride",
+   "bottle": "Blender Pride180ml = 500 (180ml)",
+   "pegs": [
+    "90ml=260(104%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "blenderspride",
+   "bottle": "Blenders Pride (180 Ml) = 390 (180ml)",
+   "pegs": [
+    "90ml=210(108%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "breezergrapefruit",
+   "bottle": "Breezer Grapefruit 275ml = 190 (275ml)",
+   "pegs": [
+    "30ml=20(96%)",
+    "60ml=40(96%)",
+    "90ml=60(96%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "breezerguava",
+   "bottle": "Breezer Guava 275ml = 190 (275ml)",
+   "pegs": [
+    "30ml=20(96%)",
+    "60ml=40(96%)",
+    "90ml=60(96%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "derby",
+   "bottle": "Derby 180ml = 200 (180ml)",
+   "pegs": [
+    "60ml=148(222%)",
+    "90ml=168(168%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "dewars",
+   "bottle": "Dewar`s 180ml = 750 (180ml)",
+   "pegs": [
+    "60ml=260(104%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "directorspecial",
+   "bottle": "Director Special 750ml = 610 (750ml)",
+   "pegs": [
+    "60ml=150(307%)",
+    "90ml=170(232%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "doctorbrandy",
+   "bottle": "Doctor Brandy (180 Ml) = 120 (180ml)",
+   "pegs": [
+    "90ml=60(100%)",
+    "60ml=40(100%)",
+    "30ml=20(100%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "drbrandy",
+   "bottle": "DR.brandy 750ml = 670 (750ml)",
+   "pegs": [
+    "60ml=164(306%)",
+    "90ml=186(231%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "dsp",
+   "bottle": "Dsp 750ml = 640 (750ml)",
+   "pegs": [
+    "60ml=162(316%)",
+    "90ml=78(102%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "dspblack",
+   "bottle": "Dsp Black (180 Ml) = 160 (180ml)",
+   "pegs": [
+    "90ml=80(100%)",
+    "60ml=53(99%)",
+    "30ml=27(101%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "empiregreenapple",
+   "bottle": "Empire green apple 750ml = 680 (750ml)",
+   "pegs": [
+    "60ml=174(320%)",
+    "90ml=196(240%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "empirejamun",
+   "bottle": "Empire Jamun 180ml = 240 (180ml)",
+   "pegs": [
+    "30ml=40(100%)",
+    "60ml=80(100%)",
+    "90ml=120(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "empireorange",
+   "bottle": "Empire orange 750ml = 670 (750ml)",
+   "pegs": [
+    "60ml=173(323%)",
+    "90ml=195(243%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "gin",
+   "bottle": "Gin 750ml = 550 (750ml)",
+   "pegs": [
+    "60ml=136(309%)",
+    "90ml=154(233%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "gleanwalk",
+   "bottle": "Gleanwalk 200ml = 750 (200ml)",
+   "pegs": [
+    "30ml=115(102%)",
+    "60ml=225(100%)",
+    "90ml=340(101%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "gmcranberry",
+   "bottle": "GM Cranberry 180ml = 360 (180ml)",
+   "pegs": [
+    "30ml=60(100%)",
+    "60ml=120(100%)",
+    "90ml=180(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "goagin",
+   "bottle": "Goa gin 750ml = 460 (750ml)",
+   "pegs": [
+    "60ml=110(299%)",
+    "90ml=126(228%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "grandmastercanberry",
+   "bottle": "Grand Master Canberry (180 Ml) = 240 (180ml)",
+   "pegs": [
+    "30ml=40(100%)",
+    "60ml=80(100%)",
+    "90ml=120(100%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "grandmastermango",
+   "bottle": "Grand Master Mango (180 Ml) = 240 (180ml)",
+   "pegs": [
+    "30ml=40(100%)",
+    "60ml=80(100%)",
+    "90ml=120(100%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "grandmastermelon",
+   "bottle": "Grand Master Melon (180 Ml) = 240 (180ml)",
+   "pegs": [
+    "30ml=40(100%)",
+    "60ml=80(100%)",
+    "90ml=120(100%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "grandmasterslemon",
+   "bottle": "Grandmasters lemon 750ml = 690 (750ml)",
+   "pegs": [
+    "60ml=175(317%)",
+    "90ml=197(238%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "grandmastersmango",
+   "bottle": "Grandmasters mango 750ml = 720 (750ml)",
+   "pegs": [
+    "60ml=186(323%)",
+    "90ml=210(243%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "grandmastersmelon",
+   "bottle": "Grandmasters melon 750ml = 700 (750ml)",
+   "pegs": [
+    "60ml=176(314%)",
+    "90ml=198(236%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "grandmastersstrawberry",
+   "bottle": "Grandmasters strawberry 750ml = 730 (750ml)",
+   "pegs": [
+    "60ml=187(320%)",
+    "90ml=211(241%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "greenlabel",
+   "bottle": "Green label 750ml = 950 (750ml)",
+   "pegs": [
+    "60ml=232(305%)",
+    "90ml=264(232%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "greenlable",
+   "bottle": "Green Lable (180 Ml) = 150 (180ml)",
+   "pegs": [
+    "30ml=25(100%)",
+    "60ml=50(100%)",
+    "90ml=75(100%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "ib",
+   "bottle": "IB 750ml = 950 (750ml)",
+   "pegs": [
+    "30ml=30(79%)",
+    "60ml=60(79%)",
+    "90ml=90(79%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "iconiqwhite",
+   "bottle": "Iconiq White 180ml = 280 (180ml)",
+   "pegs": [
+    "60ml=420(450%)",
+    "90ml=480(343%)",
+    "30ml=32(69%)",
+    "60ml=63(68%)",
+    "90ml=95(68%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "jimbeam",
+   "bottle": "Jim beam 750ml = 1080 (750ml)",
+   "pegs": [
+    "60ml=261(302%)",
+    "90ml=297(229%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "kingsteven",
+   "bottle": "King Steven 750ml = 800 (750ml)",
+   "pegs": [
+    "30ml=35(109%)",
+    "60ml=65(102%)",
+    "90ml=100(104%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "littlelittlejamun",
+   "bottle": "Little Little Jamun 180ml pet = 200 (180ml)",
+   "pegs": [
+    "30ml=35(105%)",
+    "60ml=65(98%)",
+    "90ml=100(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "magicmomentga",
+   "bottle": "Magic Moment G A (180 Ml) = 200 (180ml)",
+   "pegs": [
+    "90ml=100(100%)",
+    "60ml=67(100%)",
+    "30ml=33(99%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "magicmomentl",
+   "bottle": "Magic Moment L (180 Ml) = 220 (180ml)",
+   "pegs": [
+    "30ml=37(101%)",
+    "60ml=73(100%)",
+    "90ml=110(100%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "magicmomento",
+   "bottle": "Magic Moment O (180 Ml) = 220 (180ml)",
+   "pegs": [
+    "30ml=37(101%)",
+    "60ml=73(100%)",
+    "90ml=110(100%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "magicmomentp",
+   "bottle": "Magic Moment P (180 Ml) = 240 (180ml)",
+   "pegs": [
+    "30ml=40(100%)",
+    "60ml=80(100%)",
+    "90ml=120(100%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "magicmomentschoclate",
+   "bottle": "Magic moments choclate 750ml = 620 (750ml)",
+   "pegs": [
+    "60ml=160(323%)",
+    "90ml=180(242%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "magicmomentsorange",
+   "bottle": "Magic moments orange 750ml = 600 (750ml)",
+   "pegs": [
+    "60ml=149(310%)",
+    "90ml=169(235%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "magicmomentsplain",
+   "bottle": "Magic moments plain 750ml = 560 (750ml)",
+   "pegs": [
+    "60ml=137(306%)",
+    "90ml=155(231%)",
+    "90ml=110(164%)",
+    "60ml=73(163%)",
+    "30ml=37(165%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "mastersdelight",
+   "bottle": "Masters delight 750ml = 790 (750ml)",
+   "pegs": [
+    "60ml=192(304%)",
+    "90ml=218(230%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "mcdowellr",
+   "bottle": "Mc Dowell R 180ml Pet = 250 (180ml)",
+   "pegs": [
+    "30ml=40(96%)",
+    "60ml=85(102%)",
+    "90ml=125(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "mcdowellsluxury",
+   "bottle": "Mcdowell's Luxury 180ml pet = 260 (180ml)",
+   "pegs": [
+    "30ml=45(104%)",
+    "60ml=85(98%)",
+    "90ml=130(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "mcno1whisky",
+   "bottle": "Mc No. 1 Whisky (180 Ml) = 170 (180ml)",
+   "pegs": [
+    "30ml=28(99%)",
+    "90ml=85(100%)",
+    "60ml=57(101%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "mcrum",
+   "bottle": "Mc Rum (180 Ml) = 155 (180ml)",
+   "pegs": [
+    "90ml=78(101%)",
+    "60ml=52(101%)",
+    "30ml=26(101%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "mcwhiskyo",
+   "bottle": "Mc Whisky O 180ml Pet = 250 (180ml)",
+   "pegs": [
+    "30ml=40(96%)",
+    "60ml=85(102%)",
+    "90ml=125(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "mmapple",
+   "bottle": "MM Apple = 320 (180ml)",
+   "pegs": [
+    "60ml=161(151%)",
+    "90ml=181(113%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "mmcranberry",
+   "bottle": "MM Cranberry 180ml = 330 (180ml)",
+   "pegs": [
+    "60ml=162(147%)",
+    "90ml=182(110%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "mmcranberryverve",
+   "bottle": "MM Cranberry Verve 180ml = 450 (180ml)",
+   "pegs": [
+    "30ml=75(100%)",
+    "60ml=150(100%)",
+    "90ml=225(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "mmjamun",
+   "bottle": "MM Jamun 180ml Pet = 320 (180ml)",
+   "pegs": [
+    "60ml=148(139%)",
+    "90ml=168(105%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "mumbaimalt",
+   "bottle": "Mumbai Malt 180 Ml = 200 (180ml)",
+   "pegs": [
+    "30ml=35(105%)",
+    "60ml=65(98%)",
+    "90ml=100(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "oakenglow",
+   "bottle": "Oaken glow 750ml = 1120 (750ml)",
+   "pegs": [
+    "60ml=274(306%)",
+    "90ml=310(231%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "oaksmithgold",
+   "bottle": "Oaksmith gold 750ml = 1070 (750ml)",
+   "pegs": [
+    "60ml=128(150%)",
+    "90ml=193(150%)",
+    "90ml=260(202%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "oaksmithnagomi",
+   "bottle": "Oaksmith Nagomi 180ml pet = 600 (180ml)",
+   "pegs": [
+    "30ml=100(100%)",
+    "60ml=200(100%)",
+    "90ml=300(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "oaksmithsilver",
+   "bottle": "Oaksmith silver 750ml = 1000 (750ml)",
+   "pegs": [
+    "60ml=85(106%)",
+    "90ml=128(107%)",
+    "30ml=43(108%)",
+    "90ml=200(167%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "oc",
+   "bottle": "O C (180 Ml) = 155 (180ml)",
+   "pegs": [
+    "90ml=78(101%)",
+    "60ml=52(101%)",
+    "30ml=26(101%)",
+    "30ml=40(155%)",
+    "60ml=85(165%)",
+    "90ml=125(161%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "ocblue",
+   "bottle": "Oc blue 750ml = 910 (750ml)",
+   "pegs": [
+    "30ml=28(77%)",
+    "90ml=85(78%)",
+    "60ml=57(78%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "officerchoice",
+   "bottle": "Officer Choice 750ml = 560 (750ml)",
+   "pegs": [
+    "60ml=137(306%)",
+    "90ml=155(231%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "oldbombay",
+   "bottle": "Old bombay 750ml = 840 (750ml)",
+   "pegs": [
+    "60ml=205(305%)",
+    "90ml=233(231%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "oldmonk",
+   "bottle": "Old Monk (180 Ml) = 165 (180ml)",
+   "pegs": [
+    "60ml=55(100%)",
+    "90ml=83(101%)",
+    "30ml=28(102%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "parsovguava",
+   "bottle": "Parsov Guava 180ml Pet = 240 (180ml)",
+   "pegs": [
+    "30ml=40(100%)",
+    "60ml=80(100%)",
+    "90ml=120(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "pernod",
+   "bottle": "Pernod 750ml = 685 (750ml)",
+   "pegs": [
+    "60ml=170(310%)",
+    "90ml=192(234%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "riagin",
+   "bottle": "Ria Gin (180 Ml) = 120 (180ml)",
+   "pegs": [
+    "90ml=60(100%)",
+    "60ml=40(100%)",
+    "30ml=20(100%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "rockfordclassic",
+   "bottle": "Rockford classic 750ml = 930 (750ml)",
+   "pegs": [
+    "60ml=231(310%)",
+    "90ml=261(234%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "rockfordreserve",
+   "bottle": "Rockford Reserve 180ml = 500 (180ml)",
+   "pegs": [
+    "30ml=85(102%)",
+    "60ml=165(99%)",
+    "90ml=250(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "romanovapple",
+   "bottle": "Romanov Apple 180ml = 260 (180ml)",
+   "pegs": [
+    "30ml=32(74%)",
+    "60ml=63(73%)",
+    "90ml=95(73%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "romanovjamun",
+   "bottle": "Romanov jamun 750ml = 550 (750ml)",
+   "pegs": [
+    "60ml=136(309%)",
+    "90ml=154(233%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "romanovplain",
+   "bottle": "Romanov Plain 180ml = 260 (180ml)",
+   "pegs": [
+    "90ml=90(69%)",
+    "60ml=60(69%)",
+    "30ml=30(69%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "royalchallenge",
+   "bottle": "Royal Challenge (180 Ml) = 200 (180ml)",
+   "pegs": [
+    "30ml=33(99%)",
+    "90ml=100(100%)",
+    "60ml=67(100%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "royalgreen",
+   "bottle": "Royal Green 180ml = 300 (180ml)",
+   "pegs": [
+    "60ml=73(73%)",
+    "90ml=110(73%)",
+    "30ml=37(74%)",
+    "30ml=50(100%)",
+    "60ml=100(100%)",
+    "90ml=150(100%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "royalstagbarrel",
+   "bottle": "Royal Stag Barrel (180 Ml) = 260 (180ml)",
+   "pegs": [
+    "30ml=43(99%)",
+    "60ml=87(100%)",
+    "90ml=130(100%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "rs",
+   "bottle": "RS 180ml = 300 (180ml)",
+   "pegs": [
+    "60ml=67(67%)",
+    "90ml=100(67%)",
+    "30ml=33(66%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "rsb",
+   "bottle": "RSB 750ml = 660 (750ml)",
+   "pegs": [
+    "60ml=163(309%)",
+    "90ml=185(234%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "rustomrum",
+   "bottle": "Rustom Rum 180ml = 200 (180ml)",
+   "pegs": [
+    "30ml=35(105%)",
+    "60ml=65(98%)",
+    "90ml=100(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "sgin",
+   "bottle": "S. GIN 750ml = 490 (750ml)",
+   "pegs": [
+    "60ml=122(311%)",
+    "90ml=138(235%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "shakyjamun",
+   "bottle": "Shaky Jamun 180ml = 200 (180ml)",
+   "pegs": [
+    "30ml=35(105%)",
+    "60ml=65(98%)",
+    "90ml=100(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "shakyvodka",
+   "bottle": "Shaky Vodka 180ml = 200 (180ml)",
+   "pegs": [
+    "30ml=35(105%)",
+    "60ml=65(98%)",
+    "90ml=100(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "signature",
+   "bottle": "Signature 750ml = 760 (750ml)",
+   "pegs": [
+    "60ml=190(313%)",
+    "90ml=214(235%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "simrnoffjamun",
+   "bottle": "Simrnoff jamun 750ml = 640 (750ml)",
+   "pegs": [
+    "60ml=162(316%)",
+    "90ml=182(237%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "smirnoffjamun",
+   "bottle": "Smirnoff Jamun 180ml Pet = 550 (180ml)",
+   "pegs": [
+    "30ml=90(98%)",
+    "60ml=185(101%)",
+    "90ml=275(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "smirnoffmango",
+   "bottle": "Smirnoff Mango 180ml = 550 (180ml)",
+   "pegs": [
+    "30ml=90(98%)",
+    "60ml=185(101%)",
+    "90ml=275(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "southerncomfort",
+   "bottle": "Southern Comfort 180ml = 450 (180ml)",
+   "pegs": [
+    "30ml=75(100%)",
+    "60ml=150(100%)",
+    "90ml=225(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "srum",
+   "bottle": "S. RUM 750ml = 470 (750ml)",
+   "pegs": [
+    "60ml=120(319%)",
+    "90ml=136(241%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "sterlingreserveb7",
+   "bottle": "Sterling Reserve B7 (180 Ml) = 67 (180ml)",
+   "pegs": [
+    "30ml=95(851%)",
+    "60ml=200(896%)",
+    "90ml=100(299%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "svodka",
+   "bottle": "S. VODKA 750ml = 550 (750ml)",
+   "pegs": [
+    "60ml=136(309%)",
+    "90ml=154(233%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "teachercream",
+   "bottle": "Teacher Cream 180ml pet = 900 (180ml)",
+   "pegs": [
+    "30ml=150(100%)",
+    "60ml=300(100%)",
+    "90ml=450(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "teachers",
+   "bottle": "Teachers 750ml = 1060 (750ml)",
+   "pegs": [
+    "60ml=260(307%)",
+    "90ml=294(231%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "warfield",
+   "bottle": "Warfield 180ml = 200 (180ml)",
+   "pegs": [
+    "90ml=100(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "whitemischiefcanberry",
+   "bottle": "White Mis Chief Canberry (180 Ml) = 200 (180ml)",
+   "pegs": [
+    "60ml=67(100%)",
+    "90ml=100(100%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "whitemischieforange",
+   "bottle": "White Mis Chief Orange (180 Ml) = 200 (180ml)",
+   "pegs": [
+    "60ml=67(100%)",
+    "90ml=100(100%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "whitemischiff",
+   "bottle": "White Mis Chiff (180 Ml) = 190 (180ml)",
+   "pegs": [
+    "90ml=95(100%)",
+    "60ml=63(99%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "x5",
+   "bottle": "X5 750ml = 520 (750ml)",
+   "pegs": [
+    "60ml=134(322%)",
+    "90ml=150(240%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "xclamationgin",
+   "bottle": "Xclamation Gin 180ml = 350 (180ml)",
+   "pegs": [
+    "30ml=60(103%)",
+    "60ml=115(99%)",
+    "90ml=175(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "xclamationwhisky",
+   "bottle": "Xclamation Whisky 180ml = 370 (180ml)",
+   "pegs": [
+    "30ml=60(97%)",
+    "60ml=125(101%)",
+    "90ml=185(100%)"
+   ],
+   "hidden": false
+  },
+  {
+   "brand": "xclbr",
+   "bottle": "XCL br 750ml = 1150 (750ml)",
+   "pegs": [
+    "60ml=276(300%)",
+    "90ml=314(228%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "xclgin",
+   "bottle": "XCL gin 750ml = 880 (750ml)",
+   "pegs": [
+    "60ml=218(310%)",
+    "90ml=246(233%)"
+   ],
+   "hidden": true
+  },
+  {
+   "brand": "xclrum",
+   "bottle": "XCL rum 750ml = 1030 (750ml)",
+   "pegs": [
+    "60ml=248(301%)",
+    "90ml=282(228%)"
+   ],
+   "hidden": true
+  }
+ ],
+ "invPegMrp": [
+  {
+   "id": 79,
+   "name": "Sterling B7 90ml",
+   "mrp": null,
+   "excise_class": "spirits",
+   "bottle_size_ml": 90
+  },
+  {
+   "id": 111,
+   "name": "G.m Cranberry Vodka 30ml",
+   "mrp": null,
+   "excise_class": "spirits",
+   "bottle_size_ml": 30
+  },
+  {
+   "id": 112,
+   "name": "G.m Cranberry Vodka 60ml",
+   "mrp": null,
+   "excise_class": "spirits",
+   "bottle_size_ml": 60
+  },
+  {
+   "id": 222,
+   "name": "Royal Stag 90ml",
+   "mrp": null,
+   "excise_class": "spirits",
+   "bottle_size_ml": 90
+  },
+  {
+   "id": 228,
+   "name": "Royal Green 90ml",
+   "mrp": null,
+   "excise_class": "spirits",
+   "bottle_size_ml": 90
+  },
+  {
+   "id": 234,
+   "name": "Rockford Res 60ml",
+   "mrp": null,
+   "excise_class": "spirits",
+   "bottle_size_ml": 60
+  },
+  {
+   "id": 237,
+   "name": "Rockford Classic 60ml",
+   "mrp": null,
+   "excise_class": "spirits",
+   "bottle_size_ml": 60
+  },
+  {
+   "id": 245,
+   "name": "Oaken Glow 90ml",
+   "mrp": null,
+   "excise_class": "spirits",
+   "bottle_size_ml": 90
+  },
+  {
+   "id": 249,
+   "name": "O.c Blue 90ml",
+   "mrp": null,
+   "excise_class": "spirits",
+   "bottle_size_ml": 90
+  },
+  {
+   "id": 278,
+   "name": "Imperial Blue 90ml",
+   "mrp": null,
+   "excise_class": "spirits",
+   "bottle_size_ml": 90
+  },
+  {
+   "id": 286,
+   "name": "G.m Melon Vodka 90ml",
+   "mrp": null,
+   "excise_class": "spirits",
+   "bottle_size_ml": 90
+  },
+  {
+   "id": 289,
+   "name": "G.m Cranberry Vodka 90ml",
+   "mrp": null,
+   "excise_class": "spirits",
+   "bottle_size_ml": 90
+  },
+  {
+   "id": 291,
+   "name": "G.m Blue 90ml",
+   "mrp": null,
+   "excise_class": "spirits",
+   "bottle_size_ml": 90
+  },
+  {
+   "id": 294,
+   "name": "Dsp Black 90ml",
+   "mrp": null,
+   "excise_class": "spirits",
+   "bottle_size_ml": 90
+  },
+  {
+   "id": 306,
+   "name": "Canada Vodka 90ml",
+   "mrp": null,
+   "excise_class": "spirits",
+   "bottle_size_ml": 90
+  }
+ ]
+}

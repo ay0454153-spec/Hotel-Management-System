@@ -1,0 +1,37 @@
+87	1008 Rice	null	store=-150	counter=0	Grocery
+407	7 Up 200 Ml	null	store=0	counter=0	Beverage
+430	Boiler Chicken	null	store=-200	counter=0	Non Veg
+86	Bombil	null	store=0	counter=0	Non Veg
+113	Boom Energy Drink 200ml	null	store=0	counter=0	Beverage
+472	Conflower	null	store=0	counter=0	Grocery
+429	Egg	null	store=-7	counter=0	Non Veg
+428	Fish	null	store=-24	counter=0	Non Veg
+110	Four Square	null	store=0	counter=0	Cigaratte
+361	Garlik (w)	null	store=0	counter=0	Vegetables
+88	Gav Komda	null	store=-70	counter=0	Non Veg
+109	Gold Flake	null	store=0	counter=0	Cigaratte
+108	Gold Flake Light	null	store=0	counter=0	Cigaratte
+421	Green Peas	null	store=0	counter=0	Dairy Product
+106	Jeera Soda	null	store=0	counter=0	Beverage
+474	Kabuli Chana	null	store=0	counter=0	Grocery
+478	Kaju (w)	null	store=0	counter=0	Grocery
+410	Maaza 600 Ml	null	store=0	counter=0	Beverage
+417	Mineral Water (500 Ml )	null	store=0	counter=0	Beverage
+418	Mineral Water 1000 Ml	null	store=0	counter=0	Beverage
+406	Mirinda 200 Ml	null	store=0	counter=0	Beverage
+431	Mutton	null	store=-20	counter=0	Non Veg
+500	Nagali Papad	null	store=0	counter=0	Grocery
+78	Onion Gravi	null	store=-5250	counter=0	Food
+426	Paneer	null	store=-100	counter=0	Dairy Product
+408	Pepsi 200 Ml	null	store=0	counter=0	Beverage
+395	Plastic Glass	null	store=0	counter=0	Disposable
+90	Red Bull 200ml	null	store=0	counter=0	Beverage
+435	Red Chilly Sauce (bottal)	null	store=0	counter=0	Grocery
+91	Rio Energy Drinks 200ml	null	store=0	counter=0	Beverage
+489	Shev	null	store=0	counter=0	Grocery
+98	Snacks	null	store=0	counter=0	Snacks
+434	Soya Saucs (bottal)	null	store=-30	counter=0	Grocery
+501	Soya Wadi	null	store=0	counter=0	Grocery
+93	Tandoor Aata	null	store=-55	counter=0	Grocery
+486	Udid Papad (big)	null	store=-2	counter=0	Grocery
+96	Wafers	null	store=0	counter=0	Snacks

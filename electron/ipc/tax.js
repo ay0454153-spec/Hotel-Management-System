@@ -1,6 +1,7 @@
 // electron/ipc/tax.js — configurable tax profiles
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
+const { deniedFor } = require('../utils/guard');
 const { TaxService } = require('../../services/commercial/TaxService');
 
 function registerTaxHandlers() {
@@ -15,6 +16,8 @@ function registerTaxHandlers() {
   });
 
   ipcMain.handle('tax:createProfile', (_, data) => {
+    const deny = deniedFor('tax:createProfile');
+    if (deny) return deny;
     const db = getDb();
     try {
       const profile = new TaxService(db).createProfile(data || {});
@@ -26,6 +29,8 @@ function registerTaxHandlers() {
   });
 
   ipcMain.handle('tax:updateProfile', (_, id, data) => {
+    const deny = deniedFor('tax:updateProfile');
+    if (deny) return deny;
     const db = getDb();
     try {
       const profile = new TaxService(db).updateProfile(id, data || {});
@@ -37,6 +42,8 @@ function registerTaxHandlers() {
   });
 
   ipcMain.handle('tax:deleteProfile', (_, id) => {
+    const deny = deniedFor('tax:deleteProfile');
+    if (deny) return deny;
     const db = getDb();
     try {
       const r = new TaxService(db).deleteProfile(id);
@@ -48,6 +55,8 @@ function registerTaxHandlers() {
   });
 
   ipcMain.handle('tax:setCategoryProfile', (_, categoryId, profileId) => {
+    const deny = deniedFor('tax:setCategoryProfile');
+    if (deny) return deny;
     const db = getDb();
     try {
       const r = new TaxService(db).setCategoryProfile(categoryId, profileId);

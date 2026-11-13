@@ -1,7 +1,10 @@
 // electron/ipc/menu.js
 const { ipcMain } = require('electron');
-const { getDb, saveDb } = require('../../database/db');
+const { getDb, saveDb, flushDbNow, getDbPath } = require('../../database/db');
 const { emitChanged } = require('../utils/events');
+const { deniedFor, actorHasRole } = require('../utils/guard');
+const XLSX = require('xlsx');
+const fs = require('fs');
 
 // saveDb + ping. 'menu-changed' reaches the LAN SSE sink (waiter phones,
 // client PCs) — desktop screens also listen for it as a window event, and
@@ -100,6 +103,8 @@ function registerMenuHandlers() {
   });
 
   ipcMain.handle('menu:addCategory', (_, data) => {
+    const deny = deniedFor('menu:addCategory');
+    if (deny) return deny;
     const db = getDb();
     const { name, icon, sort_order, item_type } = data;
     try {
@@ -107,8 +112,12 @@ function registerMenuHandlers() {
       dup.bind([name || '']);
       if (dup.step()) { const h = dup.getAsObject(); dup.free(); return { success: false, error: `Category "${h.name}" already exists` }; }
       dup.free();
-      const stmt = db.prepare('INSERT INTO categories (name, icon, sort_order, item_type) VALUES (?, ?, ?, ?)');
-      stmt.run([name, icon || '🍽️', sort_order || 0, item_type === 'bar' ? 'bar' : 'kitchen']);
+      // Station routing defaults to the type intent — caller may override
+      // both checkboxes (both on = dual ticket, both off = billed only).
+      const printKot = data.print_kot != null ? (data.print_kot ? 1 : 0) : (item_type === 'bar' ? 0 : 1);
+      const printBar = data.print_bar != null ? (data.print_bar ? 1 : 0) : (item_type === 'bar' ? 1 : 0);
+      const stmt = db.prepare('INSERT INTO categories (name, icon, sort_order, item_type, print_kot, print_bar) VALUES (?, ?, ?, ?, ?, ?)');
+      stmt.run([name, icon || '🍽️', sort_order || 0, item_type === 'bar' ? 'bar' : 'kitchen', printKot, printBar]);
       const id = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       stmt.free();
       saveMenuDb();
@@ -117,14 +126,20 @@ function registerMenuHandlers() {
   });
 
   ipcMain.handle('menu:updateCategory', (_, id, data) => {
+    const deny = deniedFor('menu:updateCategory');
+    if (deny) return deny;
     const db = getDb();
     try {
       const dup = db.prepare('SELECT id, name FROM categories WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND id != ? LIMIT 1');
       dup.bind([data.name || '', Number(id)]);
       if (dup.step()) { const h = dup.getAsObject(); dup.free(); return { success: false, error: `Category "${h.name}" already exists` }; }
       dup.free();
-      const stmt = db.prepare('UPDATE categories SET name=?, icon=?, sort_order=?, item_type=? WHERE id=?');
-      stmt.run([data.name, data.icon, data.sort_order || 0, data.item_type === 'bar' ? 'bar' : 'kitchen', id]);
+      // COALESCE on the print flags — callers that don't know about routing
+      // (older payloads) keep the existing checkboxes instead of zeroing them.
+      const stmt = db.prepare('UPDATE categories SET name=?, icon=?, sort_order=?, item_type=?, print_kot=COALESCE(?, print_kot), print_bar=COALESCE(?, print_bar) WHERE id=?');
+      stmt.run([data.name, data.icon, data.sort_order || 0, data.item_type === 'bar' ? 'bar' : 'kitchen',
+        data.print_kot == null ? null : (data.print_kot ? 1 : 0),
+        data.print_bar == null ? null : (data.print_bar ? 1 : 0), id]);
       stmt.free();
       saveMenuDb();
       return { success: true };
@@ -132,6 +147,8 @@ function registerMenuHandlers() {
   });
 
   ipcMain.handle('menu:deleteCategory', (_, id) => {
+    const deny = deniedFor('menu:deleteCategory');
+    if (deny) return deny;
     const db = getDb();
     try {
       // A deleted category orphans its items — NULL-category rows render in
@@ -143,6 +160,21 @@ function registerMenuHandlers() {
       if (n > 0) return { success: false, error: `Category still has ${n} item(s) — move or delete them first` };
       const stmt = db.prepare('DELETE FROM categories WHERE id=?');
       stmt.run([id]);
+      stmt.free();
+      saveMenuDb();
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // Station-routing checkboxes only (Settings → Hardware grid). Lightweight —
+  // doesn't touch name/icon/type, just where the category's tickets land.
+  ipcMain.handle('menu:setCategoryRouting', (_, id, printKot, printBar) => {
+    const deny = deniedFor('menu:setCategoryRouting');
+    if (deny) return deny;
+    const db = getDb();
+    try {
+      const stmt = db.prepare('UPDATE categories SET print_kot=?, print_bar=? WHERE id=?');
+      stmt.run([printKot ? 1 : 0, printBar ? 1 : 0, Number(id)]);
       stmt.free();
       saveMenuDb();
       return { success: true };
@@ -297,6 +329,13 @@ function registerMenuHandlers() {
       keepStmt.free();
       if (!keep || !keep.id) return { success: false, error: 'Menu item not found' };
 
+      // Price writes are owner-only — POS quick-edit rides this channel
+      // with price omitted, so a field-level gate keeps that flow intact
+      // while blocking a manager's direct reprice (same rule as menu:setPrice).
+      if (data.price !== undefined && Number(keep.price) !== Number(data.price) && !actorHasRole('owner')) {
+        return { success: false, code: 'FORBIDDEN', error: 'Owner sign-in required to change prices' };
+      }
+
       const pick = (k) => data[k] !== undefined ? data[k] : keep[k];
       const isPeg = pick('peg_size_ml') != null && pick('peg_size_ml') !== '' && Number(pick('peg_size_ml')) > 0;
       if (data.inventory_item_id !== undefined && data.inventory_item_id) {
@@ -351,6 +390,8 @@ function registerMenuHandlers() {
 
   // Lightweight price-only update for the bulk pricing workflow.
   ipcMain.handle('menu:setPrice', (_, id, price) => {
+    const deny = deniedFor('menu:setPrice');
+    if (deny) return deny;
     const db = getDb();
     try {
       const p = Number(price);
@@ -367,6 +408,8 @@ function registerMenuHandlers() {
   // menu item. 'mrp' mirrors onto the linked inventory SKU's mrp column so
   // Bar Stock's MRP view stays in sync. Empty/null price removes the tier.
   ipcMain.handle('menu:setTier', (_, menuItemId, tier, price) => {
+    const deny = deniedFor('menu:setTier');
+    if (deny) return deny;
     const db = getDb();
     try {
       const t = String(tier || '').trim().toLowerCase();
@@ -457,6 +500,8 @@ function registerMenuHandlers() {
   });
 
   ipcMain.handle('menu:deleteItem', (_, id) => {
+    const deny = deniedFor('menu:deleteItem');
+    if (deny) return deny;
     const db = getDb();
     try {
       // Tier prices are keyed by menu_item_id — drop them with the item so
@@ -560,6 +605,8 @@ function registerMenuHandlers() {
   // brand (e.g. "Royal Stag 750 pegs now drain the 375 bottle"). Peg rows
   // only; whole-unit rows never move.
   ipcMain.handle('menu:relinkItems', (_, data) => {
+    const deny = deniedFor('menu:relinkItems');
+    if (deny) return deny;
     const db = getDb();
     const { ids, inventory_item_id } = data || {};
     if (!Array.isArray(ids) || !ids.length || !inventory_item_id) {
@@ -588,6 +635,316 @@ function registerMenuHandlers() {
       db.exec('COMMIT');
       saveMenuDb();
       return { success: true, moved };
+    } catch (e) {
+      try { db.exec('ROLLBACK'); } catch (_) {}
+      return { success: false, error: e.message };
+    }
+  });
+
+  // ---------------------------------------------------------------------
+  // Menu CSV import — the Menu Items export doubles as the edit vehicle:
+  // client exports → changes names/prices/codes in Excel → re-imports.
+  // Columns are matched by HEADER NAME (order/case tolerant); the header
+  // row is located by an 'id'+'item' pair so the doc title/meta lines are
+  // skipped. ID present → update (blank/'—' = keep), blank ID → create.
+  // Every row re-runs the screen's own guards; SCM/Excise/Stock/Source
+  // columns are inventory-owned and ignored.
+  // ---------------------------------------------------------------------
+  // '—' shows up as mojibake (â€\u009d) when a client saves the CSV as ANSI
+  // — treat it as empty either way so it never lands as a literal value.
+  const MOJI_DASH = /^\s*(—|–|-|â€[\"\u2013\u2014]|\?)\s*$/;
+  const emptyCell = v => v == null || String(v).trim() === '' || MOJI_DASH.test(String(v).trim());
+  const strOrNull = v => emptyCell(v) ? null : String(v).trim();
+  const numOrNull = (v) => {
+    if (emptyCell(v)) return null;
+    // Strip ₹ (+ its cp1252 mojibake â‚¹/â¹) and commas, then require a
+    // clean numeric remainder — 'w=500' in a price column still errors.
+    const s = String(v).replace(/₹|â‚¹|â¹|â€™|,|\s/g, '').trim();
+    if (!s) return null;
+    if (!/^-?\d*\.?\d+$/.test(s)) return NaN;
+    return Number(s);
+  };
+  const parseSizeCell = (v) => {
+    if (emptyCell(v)) return null;
+    const s = String(v).trim().toLowerCase();
+    const m = s.match(/(\d+(?:\.\d+)?)\s*ml/);
+    if (!m) return { bad: s };
+    return { ml: Number(m[1]), peg: /\bpeg\b/.test(s) || /peg$|peg\b/.test(s) };
+  };
+  const parseStatusCell = (v) => {
+    if (emptyCell(v)) return null;
+    const s = String(v).trim().toLowerCase();
+    if (/^(unavailable|inactive|no|hidden|off|0|n)$/.test(s)) return 0;
+    if (/^(available|active|yes|on|1|y)$/.test(s)) return 1;
+    return undefined; // unrecognised token
+  };
+  const parseTierCell = (v) => {
+    // 'plus5=₹110, w=₹95' → {plus5:110, w:95}; '—'/blank → {}
+    const out = {}, bad = [];
+    if (emptyCell(v)) return { tiers: out, bad };
+    for (const part of String(v).split(/[,;]/)) {
+      const m = part.trim().match(/^([a-z0-9]+)\s*=\s*₹?\s*([\d.,]+)/i);
+      if (m) { const p = Number(String(m[2]).replace(/,/g, '')); if (Number.isFinite(p)) out[m[1].toLowerCase()] = p; else bad.push(part.trim()); }
+      else if (part.trim()) bad.push(part.trim());
+    }
+    return { tiers: out, bad };
+  };
+
+  function readMenuCsv(filePath) {
+    // Decode UTF-8 ourselves — XLSX guesses ANSI for BOM-less CSVs and
+    // mangles ₹/— into mojibake before we ever see the cells.
+    const text = fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
+    const wb = XLSX.read(text, { type: 'string' });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const grid = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, raw: true });
+    // Header = first row carrying both 'id' and 'item' cells.
+    let hi = -1;
+    for (let i = 0; i < Math.min(grid.length, 30); i++) {
+      const cells = (grid[i] || []).map(c => String(c ?? '').trim().toLowerCase());
+      if (cells.includes('id') && cells.includes('item')) { hi = i; break; }
+    }
+    if (hi < 0) return { error: 'No header row found — use a Menu Items export CSV' };
+    const head = (grid[hi] || []).map(c => String(c ?? '').trim().toLowerCase());
+    const col = (...names) => names.map(n => head.indexOf(n)).find(i => i >= 0) ?? -1;
+    const C = {
+      id: col('id', 'menu id'), item: col('item', 'name', 'item name'), type: col('type'),
+      category: col('category'), price: col('price', 'selling price'), mrp: col('mrp', 'mrp price'),
+      tiers: col('other tiers', 'tiers'), short: col('short code', 'shortcode', 'code'),
+      barcode: col('barcode', 'ean'), size: col('size', 'size (ml)'),
+      bottle: col('linked bottle', 'bottle', 'sku'), status: col('status', 'available'),
+      desc: col('description', 'desc'),
+    };
+    if (C.item < 0) return { error: "Header has no 'Item' column" };
+    const rows = [];
+    for (let i = hi + 1; i < grid.length; i++) {
+      const r = grid[i] || [];
+      const first = String(r[0] ?? '').trim();
+      if (/^total items/i.test(first)) break;                       // export footer
+      if (r.every(c => emptyCell(c))) continue;                     // blank spacer
+      const get = k => (C[k] >= 0 ? r[C[k]] : null);
+      rows.push({
+        row: i + 1, id: C.id >= 0 && !emptyCell(r[C.id]) ? Number(String(r[C.id]).replace(/\D/g, '')) : null,
+        name: strOrNull(get('item')), type: strOrNull(get('type')), category: strOrNull(get('category')),
+        price: get('price'), mrp: get('mrp'), tiers: get('tiers'), short: get('short'),
+        barcode: get('barcode'), size: get('size'), bottle: get('bottle'),
+        status: get('status'), desc: get('desc'),
+      });
+    }
+    return { rows };
+  }
+
+  // Lookups built once per import: category-by-name, inventory-by-name
+  // (name + display_name), menu-by-id, inventory-by-id.
+  function menuImportLookups(db) {
+    const catByName = new Map();
+    let s = db.prepare('SELECT id, name, item_type FROM categories');
+    while (s.step()) { const r = s.getAsObject(); catByName.set(String(r.name).toLowerCase().trim(), r); }
+    s.free();
+    const invById = new Map(), invByName = new Map();
+    s = db.prepare(`SELECT id, name, display_name, mrp, is_liquor${invSubBrandCols(db)} FROM inventory_items`);
+    const normInv = n => String(n || '').toLowerCase().trim();
+    while (s.step()) {
+      const r = s.getAsObject();
+      invById.set(r.id, r);
+      for (const n of [r.name, r.display_name]) {
+        const k = normInv(n);
+        if (!k) continue;
+        if (!invByName.has(k)) invByName.set(k, new Set());
+        invByName.get(k).add(r.id);
+      }
+    }
+    s.free();
+    const menuById = new Map();
+    s = db.prepare('SELECT * FROM menu_items');
+    while (s.step()) { const r = s.getAsObject(); menuById.set(r.id, r); }
+    s.free();
+    return { catByName, invById, invByName, menuById };
+  }
+
+  function classifyMenuCsvRow(db, rec, L) {
+    const out = { row: rec.row, name: rec.name || '', id: rec.id, action: 'skip', fields: {}, tiers: {}, changes: [], warnings: [], errors: [] };
+    const { fields, tiers, changes, warnings, errors } = out;
+    const cur = rec.id ? L.menuById.get(rec.id) : null;
+
+    if (rec.id && !cur) { errors.push(`ID ${rec.id} not found`); return out; }
+    // Name — required on create; blank keeps old on update.
+    if (!cur && emptyCell(rec.name)) { errors.push('Name required for a new item'); return out; }
+    if (cur && !emptyCell(rec.name) && rec.name !== cur.name) { fields.name = rec.name; changes.push({ field: 'Name', from: cur.name, to: rec.name }); }
+    if (!cur) { fields.name = rec.name; }
+
+    // Category — blank keeps; unknown name warns (update keeps old, create
+    // lands uncategorized so the row still lands and is fixable on-screen).
+    if (!emptyCell(rec.category)) {
+      const cat = L.catByName.get(rec.category.toLowerCase().trim());
+      if (!cat) warnings.push(`Category "${rec.category}" not found${cur ? ' — unchanged' : ' — created uncategorized'}`);
+      else if (!cur || cat.id !== cur.category_id) { fields.category_id = cat.id; if (cur) changes.push({ field: 'Category', from: cur.category_id, to: cat.id }); }
+    }
+
+    // Price — ₹/commas stripped; blank keeps; 0 allowed (unpriced queue).
+    const price = numOrNull(rec.price);
+    if (Number.isNaN(price)) errors.push(`Bad price "${rec.price}"`);
+    else if (price != null && (!cur || Number(cur.price) !== price)) { fields.price = price; if (cur) changes.push({ field: 'Price', from: cur.price, to: price }); }
+    if (!cur && price == null) { fields.price = 0; warnings.push('No price — added as unpriced'); }
+
+    // MRP → 'mrp' tier upsert (setTier semantics mirror to inventory).
+    const mrp = numOrNull(rec.mrp);
+    if (Number.isNaN(mrp)) errors.push(`Bad MRP "${rec.mrp}"`);
+    else if (mrp != null) { tiers.mrp = mrp; if (cur) changes.push({ field: 'MRP', from: 'tier', to: mrp }); }
+
+    // Other tiers — 'a=₹x, b=₹y'; only upserts (never deletes a tier).
+    const tt = parseTierCell(rec.tiers);
+    Object.assign(tiers, tt.tiers);
+    for (const b of tt.bad) warnings.push(`Tier "${b}" not parsed (want name=price)`);
+    for (const [t, p] of Object.entries(tt.tiers)) if (cur) changes.push({ field: `Tier ${t}`, to: p });
+
+    // Codes — '—'/blank clears (only way to clear via CSV); guards below.
+    const sc = strOrNull(rec.short);
+    if (!cur || (sc ?? null) !== (cur.short_code ?? null)) { fields.short_code = sc; if (cur) changes.push({ field: 'Short Code', from: cur.short_code, to: sc }); }
+    const bc = strOrNull(rec.barcode);
+    if (!cur || (bc ?? null) !== (cur.barcode ?? null)) { fields.barcode = bc; if (cur) changes.push({ field: 'Barcode', from: cur.barcode, to: bc }); }
+
+    // Size — '60ml peg' moves a peg row's pour size; sealed rows keep the
+    // bottle-derived size (a peg is a different kind of row, not an edit).
+    const size = parseSizeCell(rec.size);
+    if (size?.bad) warnings.push(`Size "${rec.size}" not parsed`);
+    else if (size) {
+      const curPeg = cur ? cur.peg_size_ml : null;
+      if (curPeg && size.ml !== curPeg) { fields.peg_size_ml = size.ml; changes.push({ field: 'Peg (ml)', from: curPeg, to: size.ml }); }
+      else if (!cur && size.peg) { fields.peg_size_ml = size.ml; }
+      else if (cur && !curPeg && size.peg) errors.push('Sealed bottle row cannot become a peg row');
+      else if (cur && !curPeg && !size.peg) { /* bottle size is bottle-derived — ignore */ }
+    }
+
+    // Linked bottle — resolves by inventory name/display_name; peg links
+    // rehome to the parent shell exactly like menu:addItem.
+    const resolveBottle = (label) => {
+      const ids = L.invByName.get(String(label).toLowerCase().trim());
+      if (!ids || !ids.size) return { err: `Bottle "${label}" not found` };
+      if (ids.size > 1) return { err: `Bottle "${label}" is ambiguous (${ids.size} SKUs)` };
+      return { inv: L.invById.get([...ids][0]) };
+    };
+    const willBePeg = (fields.peg_size_ml ?? cur?.peg_size_ml) != null;
+    if (!emptyCell(rec.bottle)) {
+      const r = resolveBottle(rec.bottle);
+      if (r.err) errors.push(r.err);
+      else {
+        let inv = r.inv;
+        if (willBePeg && inv.parent_item_id && L.invById.has(inv.parent_item_id)) inv = L.invById.get(inv.parent_item_id);
+        if (!cur || inv.id !== cur.inventory_item_id) { fields.inventory_item_id = inv.id; if (cur) changes.push({ field: 'Linked Bottle', from: cur.inventory_item_id, to: inv.id }); }
+        const linkErr = menuLinkError(inv, willBePeg ? (fields.peg_size_ml ?? cur?.peg_size_ml) : null);
+        if (linkErr) errors.push(linkErr);
+      }
+    }
+
+    // Status — tokens tolerated; blank keeps; unrecognised warns.
+    const st = parseStatusCell(rec.status);
+    if (st === undefined) warnings.push(`Status "${rec.status}" not understood (want Available/Unavailable)`);
+    else if (st != null && (!cur || Number(cur.is_available) !== st)) { fields.is_available = st; if (cur) changes.push({ field: 'Status', from: cur.is_available ? 'Available' : 'Unavailable', to: st ? 'Available' : 'Unavailable' }); }
+
+    // Description — export round-trips empty as ''; always applied.
+    const desc = strOrNull(rec.desc) ?? '';
+    if (!cur || desc !== (cur.description || '')) { fields.description = desc; if (cur && desc !== (cur.description || '')) changes.push({ field: 'Description', from: cur.description, to: desc }); }
+
+    // Merged-state guards — same checks the form path runs.
+    if (!errors.length) {
+      const merged = {
+        name: fields.name ?? cur?.name,
+        category_id: fields.category_id ?? cur?.category_id ?? null,
+        peg_size_ml: fields.peg_size_ml ?? cur?.peg_size_ml ?? null,
+        inventory_item_id: fields.inventory_item_id ?? cur?.inventory_item_id ?? null,
+      };
+      const dup = dupKindExists(db, { ...merged, excludeId: cur?.id ?? null });
+      if (dup) errors.push(`"${dup.name}" already exists in this category`);
+      const scv = fields.short_code !== undefined ? fields.short_code : cur?.short_code;
+      if (scv) {
+        const s = db.prepare(`SELECT id FROM menu_items WHERE short_code = ?${cur ? ' AND id != ?' : ''} LIMIT 1`);
+        s.bind(cur ? [String(scv), cur.id] : [String(scv)]);
+        if (s.step()) errors.push(`Short code "${scv}" is already used`);
+        s.free();
+      }
+      const bcv = fields.barcode !== undefined ? fields.barcode : cur?.barcode;
+      if (barcodeFamilyConflict(db, bcv, merged.inventory_item_id, cur?.id ?? null)) errors.push(`Barcode "${bcv}" is already used by another product`);
+    }
+
+    out.action = errors.length ? 'skip' : cur ? 'update' : 'create';
+    if (out.action === 'update' && !changes.length && !Object.keys(tiers).length) out.action = 'skip';
+    return out;
+  }
+
+  function applyMenuCsvRow(db, it, L) {
+    if (it.action === 'update') {
+      const cols = Object.keys(it.fields).filter(k => it.fields[k] !== undefined);
+      if (cols.length) {
+        const s = db.prepare(`UPDATE menu_items SET ${cols.map(c => `${c}=?`).join(', ')} WHERE id=?`);
+        s.run([...cols.map(c => it.fields[c]), it.id]);
+        s.free();
+      }
+    } else if (it.action === 'create') {
+      const f = it.fields;
+      const s = db.prepare('INSERT INTO menu_items (category_id, name, description, price, is_available, inventory_item_id, peg_size_ml, barcode, short_code) VALUES (?,?,?,?,?,?,?,?,?)');
+      s.run([f.category_id ?? null, f.name, f.description ?? '', f.price ?? 0, f.is_available ?? 1, f.inventory_item_id ?? null, f.peg_size_ml ?? null, f.barcode ?? null, f.short_code ?? null]);
+      it.id = db.exec('SELECT last_insert_rowid() as id')[0].values[0][0];
+      s.free();
+      // addItem parity — sealed row inherits the SKU MRP as its 'mrp' tier
+      // unless the CSV itself set one.
+      const inv = f.inventory_item_id ? L.invById.get(f.inventory_item_id) : null;
+      if (inv && !f.peg_size_ml && inv.mrp > 0 && it.tiers.mrp == null) {
+        db.run('INSERT INTO menu_item_prices (menu_item_id, tier, price) VALUES (?,?,?) ON CONFLICT(menu_item_id,tier) DO NOTHING', [it.id, 'mrp', Number(inv.mrp)]);
+      }
+    }
+    // Tier upserts — setTier semantics: 'mrp' also mirrors to inventory.mrp.
+    const invId = it.fields.inventory_item_id ?? (it.id ? (L.menuById.get(it.id)?.inventory_item_id ?? null) : null);
+    for (const [t, p] of Object.entries(it.tiers || {})) {
+      if (!/^[a-z0-9]+$/.test(t)) continue;
+      db.run('INSERT INTO menu_item_prices (menu_item_id, tier, price) VALUES (?,?,?) ON CONFLICT(menu_item_id,tier) DO UPDATE SET price=excluded.price', [it.id, t, p]);
+      if (t === 'mrp' && invId) db.run('UPDATE inventory_items SET mrp=? WHERE id=?', [Number(p), invId]);
+    }
+  }
+
+  ipcMain.handle('menu:importPreview', (_, filePath) => {
+    const deny = deniedFor('menu:importPreview');
+    if (deny) return deny;
+    try {
+      if (!filePath || !fs.existsSync(filePath)) return { success: false, error: 'File not found' };
+      const parsed = readMenuCsv(filePath);
+      if (parsed.error) return { success: false, error: parsed.error };
+      if (!parsed.rows.length) return { success: false, error: 'File has no data rows' };
+      const db = getDb();
+      const L = menuImportLookups(db);
+      const items = parsed.rows.map(rec => classifyMenuCsvRow(db, rec, L));
+      const c = (a) => items.filter(i => i.action === a).length;
+      const errs = items.reduce((n, i) => n + i.errors.length, 0);
+      return {
+        success: true, total: items.length,
+        updates: c('update'), creates: c('create'), skips: c('skip'), errors: errs, items,
+      };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('menu:commitImport', (_, payload) => {
+    const deny = deniedFor('menu:commitImport');
+    if (deny) return deny;
+    const db = getDb();
+    try {
+      const items = (payload?.items || []).filter(i => (i.action === 'update' || i.action === 'create') && !(i.errors || []).length);
+      if (!items.length) return { success: false, error: 'Nothing to apply — every row was skipped or unchanged' };
+      // Snapshot before bulk write — same file-level pattern as the reset flow.
+      flushDbNow();
+      const dbPath = getDbPath();
+      const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      fs.copyFileSync(dbPath, `${dbPath}.pre-menu-import-${ts}.bak`);
+
+      const L = menuImportLookups(db);
+      const errors = [];
+      let updated = 0, created = 0;
+      db.exec('BEGIN');
+      for (const it of items) {
+        try { applyMenuCsvRow(db, it, L); if (it.action === 'update') updated++; else created++; }
+        catch (e) { errors.push({ row: it.row, name: it.name, error: e.message }); }
+      }
+      db.exec('COMMIT');
+      saveMenuDb();
+      return { success: true, updated, created, skipped: (payload?.items?.length || 0) - items.length, errors };
     } catch (e) {
       try { db.exec('ROLLBACK'); } catch (_) {}
       return { success: false, error: e.message };

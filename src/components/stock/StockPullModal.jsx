@@ -28,7 +28,7 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
   const navigate = useNavigate()
   const godown = mode === 'godown'
   const poolOf = (i) => pools[i.id] || {}
-  const chipsFor = (i) => <PoolChips tp={poolOf(i).tp} ntp={poolOf(i).non_tp} priority={poolOf(i).priority} hideNtp={hideNtp} />
+  const chipsFor = (i) => <PoolChips tp={poolOf(i).tp} ntp={poolOf(i).non_tp} priority={poolOf(i).priority} hideNtp={hideNtp} sizeMl={poolOf(i).bottle_size_ml} />
 
   // ---- row model ----------------------------------------------------------
   // counter: par>0 && counter<par. godown: every real item (par editable).

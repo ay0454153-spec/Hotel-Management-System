@@ -4,6 +4,7 @@ const { getDb, saveDb } = require('../../database/db');
 const { openingPourCorrection, getStockPools, invalidateStockPools } = require('../../services/excise/ExciseReportService');
 const { altVisible, ALT_REASON } = require('../utils/ledger');
 const { requireOwnerPin } = require('../utils/pinGuard');
+const { actorHasRole } = require('../utils/guard');
 const { writeAudit } = require('../utils/audit');
 
 // Owner-only visibility mode (settings.hide_non_tp). Read-only presentation
@@ -471,6 +472,15 @@ function registerInventoryHandlers() {
       const updMrp = data.mrp !== undefined
         ? ((data.mrp !== '' && data.mrp !== null) ? Number(data.mrp) : null)
         : (keep ? keep.mrp : null);
+
+      // Selling-price fields are owner-only — mrp feeds MRP/wholesale billing
+      // and commission_* are payout rates. Cost price + stock stay open for
+      // the manager's stock-edit flow. Only real changes are denied.
+      const mrpChanged = (updMrp != null ? Number(updMrp) : null) !== (keep?.mrp != null ? Number(keep.mrp) : null);
+      const commChanged = updCommType !== (keep?.commission_type || 'fixed') || Number(updCommVal) !== Number(keep?.commission_value || 0);
+      if ((mrpChanged || commChanged) && !actorHasRole('owner')) {
+        return { success: false, code: 'FORBIDDEN', error: 'Owner sign-in required to change prices' };
+      }
 
       const stmt = db.prepare(`
         UPDATE inventory_items SET name=?, category=?, unit=?, min_stock_level=?,

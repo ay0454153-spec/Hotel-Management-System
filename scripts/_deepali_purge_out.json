@@ -1,0 +1,15 @@
+{
+ "deleted": 23,
+ "remainingHidden": 40,
+ "total": 538,
+ "avail": 498,
+ "orphanedRefs": {
+  "order_items": 287,
+  "kot_items": 23,
+  "bar_order_items": 62,
+  "bill_items": 218,
+  "recipes": 0,
+  "menu_item_prices": 0,
+  "price_change_audit": 0
+ }
+}

@@ -318,8 +318,12 @@ function registerBillingHandlers() {
 
     const itemsStmt = db.prepare(`
       SELECT oi.id, oi.item_name, oi.quantity, oi.unit_price, (oi.quantity * oi.unit_price) as total,
-        oi.original_price, oi.price_overridden
-      FROM order_items oi WHERE oi.order_id=? ORDER BY oi.id
+        oi.original_price, oi.price_overridden, oi.menu_item_id,
+        mi.barcode, mi.short_code, ii.barcode as inv_barcode, ii.scm_item_code
+      FROM order_items oi
+      LEFT JOIN menu_items mi ON oi.menu_item_id = mi.id
+      LEFT JOIN inventory_items ii ON mi.inventory_item_id = ii.id
+      WHERE oi.order_id=? ORDER BY oi.id
     `);
     itemsStmt.bind([bill.order_id]);
     const items = [];
@@ -360,6 +364,52 @@ function registerBillingHandlers() {
     } catch (_) { /* pools unavailable — lines stay unmarked */ }
     bill.pool = billPoolLabel(db, [bill.id]).get(bill.id) || null;
 
+    // Return state — bill_items carry the per-line cap the Return modal
+    // needs; returns[] is the credit-note trail. Guarded for pre-v103 DBs.
+    bill.bill_items = [];
+    bill.returns = [];
+    bill.returned_total = 0;
+    try {
+      const hasRetTbl = (() => {
+        const s = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='sales_returns'");
+        const ok = s.step(); s.free(); return ok;
+      })();
+      const retCol = hasRetTbl ? 'COALESCE(bi.returned_quantity,0) as returned_quantity,' : '0 as returned_quantity,';
+      const biStmt2 = db.prepare(
+        `SELECT bi.id as bill_item_id, bi.order_item_id, bi.menu_item_id, bi.inventory_item_id,
+                bi.item_name_snapshot as item_name, bi.quantity, bi.unit_price, bi.line_total,
+                ${retCol} bi.peg_size_ml
+         FROM bill_items bi WHERE bi.bill_id = ? ORDER BY bi.id`
+      );
+      biStmt2.bind([bill.id]);
+      const bItems = [];
+      while (biStmt2.step()) bItems.push(biStmt2.getAsObject());
+      biStmt2.free();
+      bill.bill_items = bItems;
+      if (hasRetTbl) {
+        const rStmt = db.prepare(
+          `SELECT r.id, r.return_number, r.grand_total, r.refund_method, r.reason, r.created_at,
+                  u.name as returned_by_name
+           FROM sales_returns r LEFT JOIN users u ON r.returned_by = u.id
+           WHERE r.bill_id = ? ORDER BY r.id`
+        );
+        rStmt.bind([bill.id]);
+        const rets = [];
+        while (rStmt.step()) rets.push(rStmt.getAsObject());
+        rStmt.free();
+        for (const r of rets) {
+          const riStmt = db.prepare('SELECT bill_item_id, item_name, quantity, unit_price, line_total FROM sales_return_items WHERE return_id = ?');
+          riStmt.bind([r.id]);
+          const rItems = [];
+          while (riStmt.step()) rItems.push(riStmt.getAsObject());
+          riStmt.free();
+          r.items = rItems;
+        }
+        bill.returns = rets;
+        bill.returned_total = rets.reduce((s, r) => s + Number(r.grand_total || 0), 0);
+      }
+    } catch (_) { /* pre-v103 — bill stays return-free */ }
+
     // Payments ledger — the authoritative split-payment breakdown.
     // paid_amount/remaining/payment_state are derived, never stored.
     const payStmt = db.prepare(
@@ -373,16 +423,24 @@ function registerBillingHandlers() {
     }
     payStmt.free();
     bill.payments = payments;
-    const paidTotal = payments
+    // Net collected = completed − refunded (refund rows ride the void + the
+    // new sales-return path). What the customer still owes is the bill total
+    // minus returned share minus net collected.
+    const completedTotal = payments
       .filter(p => p.status === 'completed')
       .reduce((s, p) => s + Number(p.amount || 0), 0);
-    bill.paid_amount = paidTotal;
-    bill.remaining = Math.max(0, Number(bill.grand_total) - paidTotal);
+    const refundedTotal = payments
+      .filter(p => p.status === 'refunded')
+      .reduce((s, p) => s + Number(p.amount || 0), 0);
+    bill.paid_amount = Math.max(0, completedTotal - refundedTotal);
+    const effectiveTotal = Math.max(0, Number(bill.grand_total) - bill.returned_total);
+    bill.effective_total = effectiveTotal;
+    bill.remaining = Math.max(0, effectiveTotal - bill.paid_amount);
     bill.payment_state = bill.is_voided
       ? 'voided'
-      : paidTotal >= Number(bill.grand_total) - 0.001
+      : bill.paid_amount >= effectiveTotal - 0.001
         ? 'paid'
-        : paidTotal > 0 ? 'partially_paid' : 'unpaid';
+        : bill.paid_amount > 0 ? 'partially_paid' : 'unpaid';
 
     return bill;
   });
@@ -1126,7 +1184,8 @@ function registerBillingHandlers() {
         ${hasCustomers ? 'c.name as cust_name, c.phone as cust_phone, c.address as cust_address,' : "NULL as cust_name, NULL as cust_phone, NULL as cust_address,"}
         ${hasGroupId ? 'c.group_id,' : 'NULL as group_id,'}
         ${hasGroups ? 'cg.name as group_name,' : 'NULL as group_name,'}
-        COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id AND p.status = 'completed'), 0) as collected
+        COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id AND p.status = 'completed'), 0) as collected,
+        COALESCE((SELECT SUM(r.grand_total) FROM sales_returns r WHERE r.bill_id = b.id), 0) as returned
       FROM bills b
       LEFT JOIN orders o ON b.order_id = o.id
       LEFT JOIN tables t ON o.table_id = t.id
@@ -1138,7 +1197,9 @@ function registerBillingHandlers() {
     const allBills = [];
     while (billsStmt.step()) {
       const r = billsStmt.getAsObject();
-      r.outstanding = Math.max(0, Number(r.grand_total) - Number(r.collected));
+      // A return against a Khata bill reduces what the customer owes — the
+      // uncollected share was never paid out as a refund, it just disappears.
+      r.outstanding = Math.max(0, Number(r.grand_total) - Number(r.collected) - Number(r.returned));
       allBills.push(r);
     }
     billsStmt.free();
@@ -1223,10 +1284,12 @@ function registerBillingHandlers() {
           COALESCE(b.paid_at, b.billed_at) as paid_at, b.khata_status,
           b.khata_customer_name,
           o.id as order_id, o.order_type,
+          ${hasColumn(db, 'orders', 'served_by') ? 'w.name' : 'NULL'} as waiter_name,
           COALESCE(b.table_label, t.table_number) as table_number, t.floor_name
         FROM bills b
         JOIN orders o ON b.order_id = o.id
         LEFT JOIN tables t ON o.table_id = t.id
+        ${hasColumn(db, 'orders', 'served_by') ? 'LEFT JOIN users w ON w.id = o.served_by' : ''}
         WHERE date(COALESCE(b.paid_at, b.billed_at)) BETWEEN date(?) AND date(?) ${visClause(db, 'bills', 'b')}
         ORDER BY COALESCE(b.paid_at, b.billed_at) DESC
       `);
@@ -1244,9 +1307,10 @@ function registerBillingHandlers() {
       for (const bill of bills) {
         // Get food items for this order
         const foodItemsStmt = db.prepare(`
-          SELECT oi.item_name, oi.quantity,
+          SELECT oi.item_name, oi.quantity, oi.menu_item_id,
             oi.unit_price, ii.is_liquor,
-            c.name as category_name${oiFlags}
+            c.name as category_name,
+            mi.barcode, mi.short_code, ii.barcode as inv_barcode, ii.scm_item_code${oiFlags}
           FROM order_items oi
           LEFT JOIN menu_items mi
             ON oi.menu_item_id = mi.id
@@ -1311,10 +1375,12 @@ function registerBillingHandlers() {
           COALESCE(b.paid_at, b.billed_at) as paid_at, b.khata_status,
           b.khata_customer_name,
           o.id as order_id, o.order_type,
+          ${hasColumn(db, 'orders', 'served_by') ? 'w.name' : 'NULL'} as waiter_name,
           COALESCE(b.table_label, t.table_number) as table_number, t.floor_name
         FROM bills b
         JOIN orders o ON b.order_id = o.id
         LEFT JOIN tables t ON o.table_id = t.id
+        ${hasColumn(db, 'orders', 'served_by') ? 'LEFT JOIN users w ON w.id = o.served_by' : ''}
         WHERE date(COALESCE(b.paid_at, b.billed_at)) BETWEEN date(?) AND date(?) ${visClause(db, 'bills', 'b')}
         ORDER BY COALESCE(b.paid_at, b.billed_at) DESC
       `);
@@ -1332,9 +1398,10 @@ function registerBillingHandlers() {
       for (const bill of bills) {
         // Get liquor items for this order
         const liquorItemsStmt = db.prepare(`
-          SELECT oi.item_name, oi.quantity,
+          SELECT oi.item_name, oi.quantity, oi.menu_item_id,
             oi.unit_price, mi.peg_size_ml,
-            ii.is_liquor${oiFlags}
+            ii.is_liquor,
+            mi.barcode, mi.short_code, ii.barcode as inv_barcode, ii.scm_item_code${oiFlags}
           FROM order_items oi
           LEFT JOIN menu_items mi ON oi.menu_item_id = mi.id
           LEFT JOIN inventory_items ii
@@ -1482,7 +1549,11 @@ function registerBillingHandlers() {
           b.is_voided, b.billed_at,
           o.id as order_id, o.status as order_status, o.customer_name,
           COALESCE((SELECT SUM(p.amount) FROM payments p
-                    WHERE p.bill_id = b.id AND p.status = 'completed'), 0) as paid_amount
+                    WHERE p.bill_id = b.id AND p.status = 'completed'), 0)
+          - COALESCE((SELECT SUM(p.amount) FROM payments p
+                    WHERE p.bill_id = b.id AND p.status = 'refunded'), 0) as paid_amount,
+          COALESCE((SELECT SUM(r.grand_total) FROM sales_returns r
+                    WHERE r.bill_id = b.id), 0) as returned_total
         FROM bills b
         JOIN orders o ON b.order_id = o.id
         WHERE o.table_id = ?
@@ -1495,9 +1566,9 @@ function registerBillingHandlers() {
       while (stmt.step()) {
         const row = stmt.getAsObject();
         const paid = Number(row.paid_amount || 0);
-        const total = Number(row.grand_total || 0);
-        row.remaining = Math.max(0, total - paid);
-        row.payment_state = paid >= total - 0.001 ? 'paid' : paid > 0 ? 'partially_paid' : 'unpaid';
+        const effective = Math.max(0, Number(row.grand_total || 0) - Number(row.returned_total || 0));
+        row.remaining = Math.max(0, effective - paid);
+        row.payment_state = paid >= effective - 0.001 ? 'paid' : paid > 0 ? 'partially_paid' : 'unpaid';
         bills.push(row);
       }
       stmt.free();
@@ -1649,6 +1720,91 @@ function registerBillingHandlers() {
     }
   });
 
+  // Sales return — credit-note against a settled bill. Owner-PIN gated like
+  // bill_void (returns are money-out + stock-in): the service transaction
+  // restores each line's own consumption movements, writes a 'refunded'
+  // payment capped at net collected (Khata remainder reduces outstanding),
+  // and caps cumulative returns per line on bill_items.returned_quantity.
+  ipcMain.handle('billing:returnItems', (_, { billId, items, pin, reason = null, refundMethod = 'cash', idempotencyKey = null } = {}) => {
+    const db = getDb();
+    const scope = 'sales_return';
+    try {
+      const gate = requireOwnerPin(db, pin, scope);
+      if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
+
+      const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
+      const billingTx = new BillingTransactionService(db);
+      const result = billingTx.returnBillItems({
+        billId, items,
+        returnedBy: gate.owner.id,
+        reason: reason ? String(reason).slice(0, 200) : null,
+        refundMethod,
+        idempotencyKey
+      });
+
+      const billRow = db.prepare('SELECT bill_number FROM bills WHERE id=?');
+      billRow.bind([billId]);
+      const billNum = billRow.step() ? billRow.getAsObject().bill_number : `#${billId}`;
+      billRow.free();
+      writeAudit(db, {
+        actorId: gate.owner.id, actorName: gate.owner.name,
+        action: 'sales_return', entityType: 'bill', entityId: billId,
+        entityLabel: `${result.returnNumber} ← ${billNum}`,
+        detail: reason ? String(reason).slice(0, 200) : null,
+        amount: result.refundTotal,
+      });
+
+      flushDbNow(); // stock + money moved — persist now, not on the debounce
+      emitChanged('service-changed', { scope: 'bills' });
+      emitChanged('tables-changed');
+      return { success: true, ...result };
+    } catch (e) {
+      return { success: false, error: e.message, code: e.code || null };
+    }
+  });
+
+  // Credit-note trail for one bill (or a date range when billId is null) —
+  // powers the Return modal's "already returned" state and the returns log.
+  ipcMain.handle('billing:getReturns', (_, billId = null, dateFilter = null) => {
+    const db = getDb();
+    try {
+      const rf = (dateFilter && typeof dateFilter === 'object') ? dateFilter : {};
+      const where = billId
+        ? 'WHERE r.bill_id = ?'
+        : (rf.from || rf.to)
+          ? 'WHERE date(r.created_at) BETWEEN date(?) AND date(?)'
+          : '';
+      const params = billId ? [billId] : (rf.from || rf.to) ? [rf.from || rf.to, rf.to || rf.from] : [];
+      const stmt = db.prepare(`
+        SELECT r.id, r.return_number, r.bill_id, r.order_id,
+               r.subtotal, r.tax_reversal, r.grand_total, r.refund_method,
+               r.reason, r.created_at,
+               b.bill_number, u.name as returned_by_name
+        FROM sales_returns r
+        LEFT JOIN bills b ON r.bill_id = b.id
+        LEFT JOIN users u ON r.returned_by = u.id
+        ${where}
+        ORDER BY r.id DESC
+        LIMIT 200
+      `);
+      stmt.bind(params);
+      const rows = [];
+      while (stmt.step()) rows.push(stmt.getAsObject());
+      stmt.free();
+      for (const r of rows) {
+        const iStmt = db.prepare('SELECT bill_item_id, item_name, quantity, unit_price, line_total FROM sales_return_items WHERE return_id = ?');
+        iStmt.bind([r.id]);
+        const items = [];
+        while (iStmt.step()) items.push(iStmt.getAsObject());
+        iStmt.free();
+        r.items = items;
+      }
+      return rows;
+    } catch (e) {
+      return [];
+    }
+  });
+
   // On-screen UPI QR for the pay modal. Returns the QR data-URL built from the
   // authoritative bill (grand_total + bill_number) and the configured merchant
   // UPI ID. DISPLAY-ONLY — records nothing and never marks the bill paid.
@@ -1776,6 +1932,7 @@ function getBillData(db, billId) {
       b.customer_address,
       COALESCE(b.table_label, t.table_number) as table_number, t.floor_name,
       u.name as cashier_name,
+      ${hasColumn(db, 'orders', 'served_by') ? 'w.name' : 'NULL'} as waiter_name,
       rs.value as restaurant_name,
       ra.value as restaurant_address,
       rp.value as restaurant_phone,
@@ -1788,6 +1945,7 @@ function getBillData(db, billId) {
     LEFT JOIN orders o ON b.order_id = o.id
     LEFT JOIN tables t ON o.table_id = t.id
     LEFT JOIN users u ON b.created_by = u.id
+    ${hasColumn(db, 'orders', 'served_by') ? 'LEFT JOIN users w ON w.id = o.served_by' : ''}
     LEFT JOIN settings rs ON rs.key='restaurant_name'
     LEFT JOIN settings ra ON ra.key='restaurant_address'
     LEFT JOIN settings rp ON rp.key='restaurant_phone'

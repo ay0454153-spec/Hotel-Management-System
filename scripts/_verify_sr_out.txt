@@ -1,0 +1,31 @@
+DB: current schema version: 102
+DB: running migration 103: sales_returns + sales_return_items + bill_items.returned_quantity
+DB: migration 103 completed
+  PASS  runMigrations clean through v103
+  PASS  schema_version = 103
+  PASS  table sales_returns exists
+  PASS  table sales_return_items exists
+  PASS  bill_items.returned_quantity exists
+  PASS  liquor fixture SKU found
+  PASS  food fixture SKU found
+  PASS  returnNumber minted (RTN-####)
+  PASS  proportional refund = 540
+  PASS  khataCredit = 0 on paid bill
+  PASS  sales_returns row persisted
+  PASS  2 return items persisted
+  PASS  refunded payment row = 540 cash
+  PASS  liquor counter_stock +0.04
+  PASS  food store_stock +1
+  PASS  2 sales_return movements
+  PASS  bill_items.returned_quantity = 1
+  PASS  replay returns same result
+  PASS  replay does NOT re-restore stock
+  PASS  replay does NOT duplicate items
+  PASS  over-return rejected (RETURN_EXCEEDS_REMAINING)
+  PASS  voided bill rejected
+  PASS  khata refundAmount = 0 (nothing collected)
+  PASS  khataCredit = 100
+  PASS  refund_method = khata_adjust
+  PASS  no refund payment written for khata
+
+26 pass / 0 fail

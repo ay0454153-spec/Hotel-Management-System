@@ -59,7 +59,10 @@ async function saveTextWithDialog(win, content, { title, defaultName, ext = 'csv
   if (saveResult.canceled || !saveResult.filePath) {
     return { success: false, canceled: true };
   }
-  fs.writeFileSync(saveResult.filePath, content, 'utf8');
+  // UTF-8 BOM — without it Excel opens CSVs as ANSI and mangles ₹/—,
+  // which then round-trips back as mojibake on import.
+  const withBom = String(content).charCodeAt(0) === 0xFEFF ? String(content) : '\uFEFF' + String(content);
+  fs.writeFileSync(saveResult.filePath, withBom, 'utf8');
   return { success: true, path: saveResult.filePath };
 }
 

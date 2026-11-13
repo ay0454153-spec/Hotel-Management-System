@@ -3,13 +3,29 @@ const { ipcMain } = require('electron');
 const { liveTableLabelSql } = require('../utils/tableLabel');
 const { getDb, saveDb, flushDbNow } = require('../../database/db');
 const { visClause, hasLedger, hasColumn } = require('../utils/ledger');
-const { releaseOrderPours, reconcileOrderPours } = require('../utils/pourConsume');
+const { releaseOrderPours, reconcileOrderPours, consumeForTicket } = require('../utils/pourConsume');
 const { rateFlags } = require('../utils/rateFlags');
 const { emitChanged } = require('../utils/events');
 const { getActor } = require('../utils/session');
+const { actorHasRole } = require('../utils/guard');
 const { hasRevision, getOrderRevision, bumpOrderRevision } = require('../utils/orderRev');
 const { IdempotencyService } = require('../../services/commercial/IdempotencyService');
 const { CommercialDomainError } = require('../../services/commercial/domain-errors');
+
+// Price-override gate — a charged rate matching neither the menu price nor
+// any listed tier is a hand-typed override (rateFlags.flag=1); only an owner
+// may write it. On-list rates — menu price or a billing tier like wholesale —
+// stay open for staff so normal billing is unaffected.
+function deniedPriceOverride(db, itemList) {
+  if (actorHasRole('owner')) return null;
+  for (const it of itemList || []) {
+    if (it?.unit_price == null) continue;
+    if (rateFlags(db, it).flag === 1) {
+      return { success: false, code: 'FORBIDDEN', error: `Owner sign-in required to override the price of "${it.name || 'item'}"` };
+    }
+  }
+  return null;
+}
 
 function registerOrdersHandlers() {
   ipcMain.handle('orders:create', (_, data) => {
@@ -112,6 +128,8 @@ function registerOrdersHandlers() {
         return { success: false, error: 'items must be an array' };
       }
       const itemList = Array.isArray(items) ? items : [];
+      const priceDeny = deniedPriceOverride(db, itemList);
+      if (priceDeny) return priceDeny;
 
       const hasShiftCol = hasColumn(db, 'orders', 'opened_shift_id');
       const hasServedByCol = hasColumn(db, 'orders', 'served_by');
@@ -211,10 +229,12 @@ function registerOrdersHandlers() {
   ipcMain.handle('orders:getById', (_, id) => {
     const db = getDb();
     const orderStmt = db.prepare(`
-      SELECT o.*, ${liveTableLabelSql('t')} as table_number, t.floor_name, u.name as user_name
+      SELECT o.*, ${liveTableLabelSql('t')} as table_number, t.floor_name, u.name as user_name,
+        ${hasColumn(db, 'orders', 'served_by') ? 'w.name' : 'NULL'} as waiter_name
       FROM orders o
       LEFT JOIN tables t ON o.table_id = t.id
       LEFT JOIN users u ON o.user_id = u.id
+      ${hasColumn(db, 'orders', 'served_by') ? 'LEFT JOIN users w ON w.id = o.served_by' : ''}
       WHERE o.id=? ${visClause(db, 'orders', 'o')}
     `);
     orderStmt.bind([id]);
@@ -261,9 +281,11 @@ function registerOrdersHandlers() {
       if (!owned) return null;
     }
     const orderStmt = db.prepare(`
-      SELECT o.*, ${liveTableLabelSql('t')} as table_number
+      SELECT o.*, ${liveTableLabelSql('t')} as table_number,
+        ${hasColumn(db, 'orders', 'served_by') ? 'w.name' : 'NULL'} as waiter_name
       FROM orders o
       LEFT JOIN tables t ON o.table_id = t.id
+      ${hasColumn(db, 'orders', 'served_by') ? 'LEFT JOIN users w ON w.id = o.served_by' : ''}
       WHERE o.table_id=?
         AND o.status IN ('open','held') ${visClause(db, 'orders', 'o')}
       ORDER BY o.created_at DESC LIMIT 1
@@ -308,6 +330,8 @@ function registerOrdersHandlers() {
         }
       }
       const oiFlags = hasColumn(db, 'order_items', 'price_overridden');
+      const priceDeny = deniedPriceOverride(db, items);
+      if (priceDeny) return priceDeny;
       // Inserts + bill resync commit together — on a billed order, a resync
       // failure must not leave orphan items against a stale bill.
       db.run('BEGIN');
@@ -383,6 +407,8 @@ function registerOrdersHandlers() {
         }
       }
 
+      const priceDeny = deniedPriceOverride(db, items);
+      if (priceDeny) return priceDeny;
       // Atomic — DELETE+rebuild+status+table+pour reconcile commit together.
       // A mid-loop throw must never leave the order emptied.
       db.run('BEGIN');
@@ -491,6 +517,15 @@ function registerOrdersHandlers() {
       owner.bind([itemId]);
       const ownerRow = owner.step() ? owner.getAsObject() : null;
       owner.free();
+      // An off-list rate is a hand-typed override — owner sign-in required.
+      // Quantity/notes edits (no unit_price) are unaffected.
+      let rf = null;
+      if (hasPrice) {
+        rf = rateFlags(db, { menu_item_id: ownerRow?.menu_item_id, unit_price: data.unit_price, original_price: data.original_price });
+        if (rf.flag === 1 && !actorHasRole('owner')) {
+          return { success: false, code: 'FORBIDDEN', error: 'Owner sign-in required to override an item price' };
+        }
+      }
       // Update + resync/reconcile commit together — a billed-order resync
       // failure must not leave the item change committed against a stale bill.
       let resynced = null;
@@ -501,7 +536,6 @@ function registerOrdersHandlers() {
           // Price write → restamp the override flag from the live menu/tier list.
           const binds = [data.quantity, data.notes || '', Number(data.unit_price)];
           if (oiFlags) {
-            const rf = rateFlags(db, { menu_item_id: ownerRow?.menu_item_id, unit_price: data.unit_price, original_price: data.original_price });
             binds.push(rf.original, rf.flag);
           }
           binds.push(itemId);
@@ -774,6 +808,222 @@ function registerOrdersHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
+  // Move single LINES (cart rows) to another table's newest active order —
+  // the per-item "send it to T5" action. Whole-order moves use
+  // orders:transfer; this splits at order_items granularity in ONE tx:
+  //   open source  → the line's unclaimed pours are re-tagged to the target
+  //     order, so stock stays out and the target's billing claims them;
+  //   billed source → resync drops the lines + releases claims, then the
+  //     lines re-consume on the target (fresh order pours the target's
+  //     bill/ledger claims on generate).
+  ipcMain.handle('orders:moveLines', (_, data) => {
+    const db = getDb();
+    try {
+      const { fromOrderId, toTableId, lines } = data || {};
+      if (!fromOrderId || !toTableId || !Array.isArray(lines) || !lines.length) {
+        return { success: false, error: 'fromOrderId, toTableId and lines[] are required' };
+      }
+
+      const orderLedgerCol = hasLedger(db, 'orders');
+      const tHasLedger = hasLedger(db, 'tables');
+      const one = (sql, params) => {
+        const s = db.prepare(sql);
+        s.bind(params);
+        const r = s.step() ? s.getAsObject() : null;
+        s.free();
+        return r;
+      };
+
+      const src = one(`SELECT id, table_id, user_id, status ${orderLedgerCol ? ', ledger' : ''} FROM orders WHERE id=?`, [fromOrderId]);
+      if (!src || !src.id) return { success: false, error: 'Source order not found' };
+      if (!['open', 'held', 'billed'].includes(src.status)) {
+        return { success: false, error: `Cannot move items off a ${src.status} order` };
+      }
+      if (Number(src.table_id) === Number(toTableId)) {
+        return { success: false, error: 'Order is already on that table' };
+      }
+
+      // Merge member → the host owns the order (same rule as seat transfers).
+      let tRow = one(`SELECT id, status, merged_into ${tHasLedger ? ', ledger' : ''} FROM tables WHERE id=?`, [toTableId]);
+      if (!tRow || !tRow.id) return { success: false, error: 'Target table not found' };
+      if (tRow.merged_into) {
+        tRow = one(`SELECT id, status, merged_into ${tHasLedger ? ', ledger' : ''} FROM tables WHERE id=?`, [tRow.merged_into]) || tRow;
+      }
+      if (orderLedgerCol && tHasLedger && (Number(tRow.ledger) || 0) !== (Number(src.ledger) || 0)) {
+        return { success: false, error: 'Cannot move items across registers' };
+      }
+
+      // Match the source's order_items rows for each requested line. Cart rows
+      // map 1:1 onto order_items (replaceItems mirrors the cart), so identity
+      // is menu_item_id + item_name + unit_price — custom lines match by
+      // name+price with NULL menu_item_id.
+      const oiAll = [];
+      const oiStmt = db.prepare('SELECT * FROM order_items WHERE order_id=?');
+      oiStmt.bind([fromOrderId]);
+      while (oiStmt.step()) oiAll.push(oiStmt.getAsObject());
+      oiStmt.free();
+      const usedIds = new Set();
+      const movedRows = [];
+      for (const ln of lines) {
+        const mid = ln.menu_item_id == null ? null : Number(ln.menu_item_id);
+        const price = Number(ln.unit_price) || 0;
+        const name = String(ln.item_name || ln.name || '');
+        const hit = oiAll.find(r => !usedIds.has(r.id)
+          && (mid == null ? r.menu_item_id == null : Number(r.menu_item_id) === mid)
+          && String(r.item_name) === name
+          && Math.abs((Number(r.unit_price) || 0) - price) < 0.005);
+        if (hit) { usedIds.add(hit.id); movedRows.push(hit); }
+      }
+      if (!movedRows.length) return { success: false, error: 'No matching items found on the source order' };
+
+      // Target order: newest OPEN first (a live bill gets its own '+ Bill' —
+      // a moved line lands on the open ticket); billed only when nothing
+      // else is running. 'held' is skipped — parked parties stay parked.
+      let dst = one(
+        `SELECT id, status FROM orders WHERE table_id=? AND status IN ('open','billed')
+         ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, created_at DESC LIMIT 1`,
+        [tRow.id]);
+
+      const hasShiftCol = hasColumn(db, 'orders', 'opened_shift_id');
+      const hasServedByCol = hasColumn(db, 'orders', 'served_by');
+      const { resolvePegSource } = require('../../services/stock/pegResolve');
+      const hasParent = hasColumn(db, 'inventory_items', 'is_parent_brand');
+
+      // Per-SKU consumption the moved lines need on the target — same
+      // resolution math as consumeForTicket.
+      const needBySku = new Map();
+      for (const r of movedRows) {
+        const mid = r.menu_item_id;
+        if (!mid) continue;
+        const mi = one('SELECT inventory_item_id, peg_size_ml FROM menu_items WHERE id=?', [mid]);
+        if (!mi || !mi.inventory_item_id) continue;
+        const inv = one(
+          `SELECT id, is_liquor, bottle_size_ml${hasParent ? ', is_parent_brand' : ', 0 AS is_parent_brand'} FROM inventory_items WHERE id=?`,
+          [mi.inventory_item_id]);
+        if (!inv) continue;
+        const invId = resolvePegSource(db, inv, Number(r.quantity) || 0, mi.peg_size_ml, inv.bottle_size_ml);
+        if (!invId) continue;
+        const peg = Number(mi.peg_size_ml) || 0;
+        const bottle = Number(inv.bottle_size_ml) || 0;
+        const consumed = Number(inv.is_liquor) === 1 && peg > 0 && bottle > 0
+          ? ((Number(r.quantity) || 0) * peg) / bottle
+          : (Number(r.quantity) || 0);
+        if (consumed > 0) needBySku.set(invId, (needBySku.get(invId) || 0) + consumed);
+      }
+
+      let createdOrder = false;
+      db.run('BEGIN');
+      db._inTx = true;
+      try {
+        if (!dst || !dst.id) {
+          const cols = `(table_id, user_id${hasServedByCol ? ', served_by' : ''}, status, order_type, customer_name, customer_phone, delivery_address, customer_id, notes${orderLedgerCol ? ', ledger' : ''}${hasShiftCol ? ', opened_shift_id' : ''})`;
+          let shiftId = null;
+          try {
+            const sh = db.prepare('SELECT id FROM shifts WHERE closing_time IS NULL ORDER BY opening_time DESC LIMIT 1');
+            if (sh.step()) shiftId = sh.getAsObject().id;
+            sh.free();
+          } catch (_) {}
+          const ins = db.prepare(
+            `INSERT INTO orders ${cols} VALUES (?, ?${hasServedByCol ? ', ?' : ''}, 'open', 'dine_in', NULL, NULL, NULL, NULL, ?${orderLedgerCol ? ', ?' : ''}${hasShiftCol ? ', ?' : ''})`
+          );
+          const binds = [tRow.id, src.user_id || null];
+          if (hasServedByCol) binds.push(null);
+          binds.push('moved-line');
+          if (orderLedgerCol) binds.push(Number(src.ledger) || 0);
+          if (hasShiftCol) binds.push(shiftId);
+          ins.run(binds);
+          ins.free();
+          const newId = db.exec('SELECT last_insert_rowid() as id')[0].values[0][0];
+          dst = { id: newId, status: 'open' };
+          createdOrder = true;
+        }
+
+        if (src.status !== 'billed') {
+          // Open/held source — carry the line's unclaimed pours across
+          // (oldest-first, whole movements; any tiny overshoot is trimmed by
+          // the source reconcile below). Claimed pours can't exist here.
+          for (const [sku, need0] of needBySku) {
+            let need = need0;
+            const mv = db.prepare(
+              `SELECT id, quantity FROM stock_movements
+               WHERE reference_type='order' AND reference_id=? AND movement_type='out'
+                 AND is_reversal=0 AND bill_item_id IS NULL AND inventory_item_id=?
+               ORDER BY id ASC`);
+            mv.bind([fromOrderId, sku]);
+            const ids = [];
+            while (mv.step()) { const r = mv.getAsObject(); ids.push(r); }
+            mv.free();
+            const retag = db.prepare('UPDATE stock_movements SET reference_id=? WHERE id=?');
+            for (const m of ids) {
+              if (need <= 1e-9) break;
+              retag.run([dst.id, m.id]);
+              need -= Number(m.quantity) || 0;
+            }
+            retag.free();
+          }
+        }
+
+        // Move the rows.
+        const mvRow = db.prepare('UPDATE order_items SET order_id=? WHERE id=?');
+        for (const r of movedRows) mvRow.run([dst.id, r.id]);
+        mvRow.free();
+
+        const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
+        if (src.status === 'billed') {
+          // Bill drops the lines; their claimed pours release back to stock…
+          new BillingTransactionService(db).resyncBillFromOrderItems(src.id);
+          // …then the lines re-consume on the target so the shelf stays honest.
+          consumeForTicket(db, {
+            orderId: dst.id,
+            items: movedRows.map(r => ({ menu_item_id: r.menu_item_id, quantity: r.quantity })),
+            altLedger: Number(src.ledger) === 1,
+          });
+        } else {
+          reconcileOrderPours(db, src.id);
+        }
+        if (dst.status === 'billed') {
+          new BillingTransactionService(db).resyncBillFromOrderItems(dst.id);
+        }
+
+        bumpOrderRevision(db, src.id);
+        bumpOrderRevision(db, dst.id);
+
+        // Table statuses — source frees only when nothing active remains
+        // (merged members release with the host, same as orders:cancel).
+        const rem = one(`SELECT id FROM orders WHERE table_id=? AND status IN ('open','held','billed')`, [src.table_id]);
+        if (src.table_id && !rem) {
+          const free = db.prepare("UPDATE tables SET status='available' WHERE id=?");
+          free.run([src.table_id]);
+          free.free();
+          const rel = db.prepare("UPDATE tables SET merged_into=NULL, status='available' WHERE merged_into=?");
+          rel.run([src.table_id]);
+          rel.free();
+        }
+        const occ = db.prepare("UPDATE tables SET status=CASE WHEN status='billing' THEN 'billing' ELSE ? END WHERE id=?");
+        occ.run([dst.status === 'billed' ? 'billing' : 'occupied', tRow.id]);
+        occ.free();
+
+        db.run('COMMIT');
+        db._inTx = false;
+      } catch (txErr) {
+        try { db.run('ROLLBACK'); } catch (_) {}
+        db._inTx = false;
+        throw txErr;
+      }
+
+      flushDbNow(); // stock moved between orders — disk now, not on the debounce
+      emitChanged('tables-changed');
+      emitChanged('service-changed');
+      return {
+        success: true,
+        moved: movedRows.length,
+        toOrderId: dst.id,
+        createdOrder,
+        sourceRevision: getOrderRevision(db, src.id) ?? 0,
+      };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
   // Latest active quick order (takeaway/delivery) — table-less orders
   ipcMain.handle('orders:getActiveQuickBill', (_, orderType) => {
     const db = getDb();
@@ -843,7 +1093,11 @@ function registerOrdersHandlers() {
           b.id as bill_id, b.bill_number, b.grand_total, b.paid_at,
           b.payment_method, b.khata_status, b.is_voided,
           COALESCE((SELECT SUM(p.amount) FROM payments p
-                    WHERE p.bill_id = b.id AND p.status = 'completed'), 0) as paid_amount,
+                    WHERE p.bill_id = b.id AND p.status = 'completed'), 0)
+          - COALESCE((SELECT SUM(p.amount) FROM payments p
+                    WHERE p.bill_id = b.id AND p.status = 'refunded'), 0) as paid_amount,
+          COALESCE((SELECT SUM(r.grand_total) FROM sales_returns r
+                    WHERE r.bill_id = b.id), 0) as returned_total,
           (SELECT COALESCE(SUM(oi.quantity * oi.unit_price), 0)
              FROM order_items oi WHERE oi.order_id = o.id) as order_total
         FROM orders o
@@ -858,9 +1112,9 @@ function registerOrdersHandlers() {
         const row = stmt.getAsObject();
         if (row.bill_id) {
           const paid = Number(row.paid_amount || 0);
-          const total = Number(row.grand_total || 0);
-          row.remaining = Math.max(0, total - paid);
-          row.payment_state = paid >= total - 0.001 ? 'paid' : paid > 0 ? 'partially_paid' : 'unpaid';
+          const effective = Math.max(0, Number(row.grand_total || 0) - Number(row.returned_total || 0));
+          row.remaining = Math.max(0, effective - paid);
+          row.payment_state = paid >= effective - 0.001 ? 'paid' : paid > 0 ? 'partially_paid' : 'unpaid';
         } else {
           row.remaining = null;
           row.payment_state = null;

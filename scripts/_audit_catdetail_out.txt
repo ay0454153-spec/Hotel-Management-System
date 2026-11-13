@@ -1,0 +1,89 @@
+== MENU ITEMS under Liquor cat (id 3) ==
+Brandy        180    Mansion House 180ml => TI Mansion House French Brandy 180ml
+Brandy        30     Mansion House 30ml => TI Mansion House French Brandy 180ml
+Brandy        60     Mansion House 60ml => TI Mansion House French Brandy 180ml
+Brandy        90     Mansion House 90ml => TI Mansion House French Brandy 180ml
+Gin           60     Goa Gin 60ml => Radico NV Goa Classic Gin & Lime Duet 180ml Pet
+Gin           90     Goa Gin 90ml => Radico NV Goa Classic Gin & Lime Duet 180ml Pet
+Rum           60     Bacardi Black 60ml => Black by Bacardi Ultra Deluxe Original Premium Crafted Rum 180ml
+Scotch        60     Rockford Classic 60ml => Rockford Classic Finest Blended Whisky 180ml
+Scotch        90     Rockford Classic 90ml => Rockford Classic Finest Blended Whisky 180ml
+Strong Beer   500    KJ Strong 500ml => KJ STRONG BEER 650ml
+Strong Beer   500    Kingfisher Strong 500ml => Kingfisher Strong Premium Beer 650ml
+Vodka         60     MM Apple 60ml => M2 MAGIC MOMENTS REMIX SMOOTH FLAVOURED VODKA GREEN APPLE 180ml Pet
+Vodka         90     MM Apple 90ml => M2 MAGIC MOMENTS REMIX SMOOTH FLAVOURED VODKA GREEN APPLE 180ml Pet
+Vodka         60     MM Cranberry 60ml => M2 MAGIC MOMENTS REMIX CRANBERRY VIVID FLAVOURED VODKA 180ml
+Vodka         90     MM Cranberry 90ml => M2 MAGIC MOMENTS REMIX CRANBERRY VIVID FLAVOURED VODKA 180ml
+Vodka         60     MM Jamun 60ml => M2 MAGIC MOMENTS Jamun Spicy Mint VIVID FLAVOURED VODKA 180ml Pet
+Vodka         90     MM Jamun 90ml => M2 MAGIC MOMENTS Jamun Spicy Mint VIVID FLAVOURED VODKA 180ml Pet
+Vodka         180    Magic moments plain 180ml => MAGIC MOMENTS PURE GRAIN VODKA 180ml Pet
+Vodka         60     Magic moments plain 60ml => MAGIC MOMENTS PURE GRAIN VODKA 180ml Pet
+Vodka         90     Magic moments plain 90ml => MAGIC MOMENTS PURE GRAIN VODKA 180ml Pet
+Vodka         60     Romanov Jamun 60ml => Premium Romanov Flavoured Vodka Jazzy Jamun Mint 180ml
+Vodka         90     Romanov Jamun 90ml => Premium Romanov Flavoured Vodka Jazzy Jamun Mint 180ml
+Whisky        60     Derby 60ml => Derby Special Deluxe Whisky 180ml
+Whisky        90     Derby 90ml => Derby Special Deluxe Whisky 180ml
+Whisky        60     Green Label 60ml => VIN Green Label Barrel Special Classic Whisky 180ml
+Whisky        90     Green Label 90ml => VIN Green Label Barrel Special Classic Whisky 180ml
+Whisky        60     Iconiq White 60ml => ICONIQ WHITE FINEST INTERNATIONAL GRAIN WHISKY 180ml
+Whisky        90     Iconiq White 90ml => ICONIQ WHITE FINEST INTERNATIONAL GRAIN WHISKY 180ml
+Whisky        60     Jim Beam 60ml => JIM BEAM KENTUCKY STRAIGHT BOURBON WHISKEY(w) 180ml
+Whisky        90     Jim Beam 90ml => JIM BEAM KENTUCKY STRAIGHT BOURBON WHISKEY(w) 180ml
+Whisky        375    Oaksmith gold 375ml => OAKSMITH GOLD INTERNATIONAL BLENDED WHISKY 180ml Pet
+Whisky        60     Signature 60ml => Signature Rare Aged Whisky 180ml Pet
+Whisky        90     Signature 90ml => Signature Rare Aged Whisky 180ml Pet
+
+== BRANDY SKU ==
+[{"id":576,"name":"TI Mansion House French Brandy 180ml","current_stock":3,"store_stock":3,"counter_stock":0}]
+
+== MENU CATS of items linked to orphan-cat liquor SKUs ==
+Brandy        -> menucat: Liquor     (4)  eg: Mansion House 180ml; Mansion House 30ml; Mansion House 60ml; Mansion House 90ml
+Mild Beer     -> menucat: Beer       (7)  eg: Carlsberg Mild 650ml; Budweiser Mild 650ml; Kingfisher Strong 500ml can; Corona 
+Mild Beer     -> menucat: Whisky     (1)  eg: OC 60ml
+Strong Beer   -> menucat: Beer       (21)  eg: Kingfisher Strong 650ml; Tuborg Strong 500ml can; Tuborg Strong 650ml; KJ Strong
+Strong Beer   -> menucat: Liquor     (2)  eg: Kingfisher Strong 500ml; KJ Strong 500ml
+Strong Beer   -> menucat: Whisky     (1)  eg: King Steven 60ml
+Wines         -> menucat: Wine       (26)  eg: Manthan Red  750ml; Sidus Wine 180ml; Amora Red Wine 375ml; Amora White Wine 375
+
+== UNLINKED liquor SKUs (no menu row references them) ==
+Strong Beer   1
+Whisky        3
+Wines         1
+
+== KITCHEN ORPHAN-CAT SKUs ΓÇö dish shadow or raw material? ==
+menu-linked Beverage       0        Red Bull 200ml
+menu-linked Beverage       0        Rio Energy Drinks 200ml
+menu-linked Cigaratte      0        Four Square
+menu-linked Cigaratte      0        Gold Flake
+menu-linked Cigaratte      0        Gold Flake Light
+stock-only  Beverage       0        7 Up 200 Ml
+stock-only  Beverage       0        Boom Energy Drink 200ml
+stock-only  Beverage       0        Jeera Soda
+stock-only  Beverage       0        Maaza 600 Ml
+stock-only  Beverage       0        Mineral Water (500 Ml )
+stock-only  Beverage       0        Mineral Water 1000 Ml
+stock-only  Beverage       0        Mirinda 200 Ml
+stock-only  Beverage       0        Pepsi 200 Ml
+stock-only  Dairy Product  0        Green Peas
+stock-only  Dairy Product  -100     Paneer
+stock-only  Disposable     0        Plastic Glass
+stock-only  Food           -5250    Onion Gravi
+stock-only  Grocery        0        1008 Rice
+stock-only  Grocery        0        Conflower
+stock-only  Grocery        0        Kabuli Chana
+stock-only  Grocery        0        Kaju (w)
+stock-only  Grocery        0        Nagali Papad
+stock-only  Grocery        0        Red Chilly Sauce (bottal)
+stock-only  Grocery        0        Shev
+stock-only  Grocery        0        Soya Saucs (bottal)
+stock-only  Grocery        0        Soya Wadi
+stock-only  Grocery        -55      Tandoor Aata
+stock-only  Grocery        -2       Udid Papad (big)
+stock-only  Vegetables     0        Garlik (w)
+
+== liquor SKU name list under orphan cats (stock>0 only) ==
+Brandy             3 TI Mansion House French Brandy 180ml
+Strong Beer       36 Godfather The Legendary Classic Strong Beer(W) 650ml
+Wines             12 DING DONG FORTIFIED WINE 180ml
+Wines             24 DYNAMITE XXX FORTIFIED WINE 180ml
+Wines             12 GO APPLE GREEN FORTIFIED WINE 180ml

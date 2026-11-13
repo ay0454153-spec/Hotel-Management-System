@@ -1,0 +1,993 @@
+{
+ "summary": {
+  "masterMatched": 148,
+  "masterMissing": 0,
+  "masterPriceDiff": 0,
+  "masterMrpDiff": 1,
+  "masterHidden": 0,
+  "masterNoPrice": 1,
+  "foodMatched": 89,
+  "foodMissing": 1,
+  "foodPriceDiff": 0,
+  "foodHidden": 0,
+  "pegGaps": 74,
+  "dbOnlyAvailable": 47
+ },
+ "master": {
+  "missing": [],
+  "priceDiff": [],
+  "mrpDiff": [
+   {
+    "id": 868,
+    "name": "Kingfisher Strong 500ml can",
+    "invMrp": 150,
+    "xlsxMrp": 160
+   }
+  ],
+  "matched": 148,
+  "noPriceXlsx": [
+   {
+    "name": "Classic Gold 180ml",
+    "size": 180
+   }
+  ],
+  "hiddenInDb": []
+ },
+ "menu": {
+  "missing": [
+   {
+    "name": "Barcodes are internal EAN-13 codes (prefix 200 = in-store use). Scan the QR/barcode labels from the PDF; scanner sends the same 13-digit number.",
+    "sell": null,
+    "cat": null,
+    "barcode": null
+   }
+  ],
+  "priceDiff": [],
+  "matched": 89,
+  "hiddenInDb": []
+ },
+ "pegCheck": [
+  {
+   "xlsx": "Amora Red Wine 375ml",
+   "dbBrand": "amoraredwine",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Amora White Wine 375ml",
+   "dbBrand": "amorawhitewine",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Bacardi Limon 180ml Pet",
+   "dbBrand": "bacardilimonpet",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Breezer Jamaican 275ml",
+   "dbBrand": "breezerjamaican",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Breezer Cranberry 275ml",
+   "dbBrand": "breezercranberry",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Breezer Blueberry 275ml",
+   "dbBrand": "breezerblueberry",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Budweiser Mild 650ml",
+   "dbBrand": "budweisermild",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Budweiser Mild 500ml can",
+   "dbBrand": "budweisermildcan",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Bullet Strong 650ml",
+   "dbBrand": "bulletstrong",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Carlsberg Strong 650ml",
+   "dbBrand": "carlsbergstrong",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Carlsberg Strong 500ml can",
+   "dbBrand": "carlsbergstrongcan",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Carlsberg Mild 650ml",
+   "dbBrand": "carlsbergmild",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Corona 330ml",
+   "dbBrand": "corona",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Dia Red 250ml",
+   "dbBrand": "diared",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Dia White 250ml",
+   "dbBrand": "diawhite",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Ding Dong 180ml",
+   "dbBrand": "dingdong",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Dynamite 180ml",
+   "dbBrand": "dynamite",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Tuk Tuk Jamun 180ml",
+   "dbBrand": "tuktukjamun",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Shotgun Strong 180ml",
+   "dbBrand": "shotgunstrong",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Shotgun Berryblast 330ml",
+   "dbBrand": "shotgunberryblast",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Shotgun Jamun 330ml",
+   "dbBrand": "shotgunjamun",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Shotgun Mango 330ml",
+   "dbBrand": "shotgunmango",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Shotgun Patiala 330ml",
+   "dbBrand": "shotgunpatiala",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "G9 Wine 750ml",
+   "dbBrand": "g9wine",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "G9 Wine 375ml",
+   "dbBrand": "g9wine",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Go Apple 180ml",
+   "dbBrand": "goapple",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Godfather Strong 650ml",
+   "dbBrand": "godfatherstrong",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Haywards 2000 Strong 500ml can",
+   "dbBrand": "haywards2000strongcan",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "High Voltage 650ml",
+   "dbBrand": "highvoltage",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Hoegaarden Rosee 500ml can",
+   "dbBrand": "hoegaardenroseecan",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Kangaro Mild 500ml can",
+   "dbBrand": "kangaromildcan",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "King Steven 180ml Pet",
+   "dbBrand": "kingstevenpet",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Kingfisher Strong 650ml",
+   "dbBrand": "kingfisherstrong",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Kingfisher Strong 500ml can",
+   "dbBrand": "kingfisherstrongcan",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Kingfisher Strong 500ml can",
+   "dbBrand": "kingfisherstrongcan",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "KJ Strong 650ml",
+   "dbBrand": "kjstrong",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "KJ Strong 500ml can",
+   "dbBrand": "kjstrongcan",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Kangaro 10000 Strong 650ml",
+   "dbBrand": "kangaro10000strong",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Kangaro 10000 Strong 500ml can",
+   "dbBrand": "kangaro10000strongcan",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Little Little Jamun 180ml pet",
+   "dbBrand": "littlelittlejamunpet",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "LP Strong 650ml",
+   "dbBrand": "lpstrong",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "LP Strong 500ml can",
+   "dbBrand": "lpstrongcan",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "MM Jamun 180ml Pet",
+   "dbBrand": "mmjamunpet",
+   "missingPegs": [
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Madera White 750ml",
+   "dbBrand": "maderawhite",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Madera White 375ml",
+   "dbBrand": "maderawhite",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Madera Red 750ml",
+   "dbBrand": "maderared",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Madera Red 375ml",
+   "dbBrand": "maderared",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Magic Moments Plain 180ml Pet",
+   "dbBrand": "magicmomentsplainpet",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Manthan Red  750ml",
+   "dbBrand": "manthanred",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Mcdowell's Luxury 180ml pet",
+   "dbBrand": "mcdowellsluxurypet",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Mc Whisky O 180ml Pet",
+   "dbBrand": "mcwhiskyopet",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Mc Dowell R 180ml Pet",
+   "dbBrand": "mcdowellrpet",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Oaksmith Gold 180ml pet",
+   "dbBrand": "oaksmithgoldpet",
+   "missingPegs": [
+    60
+   ]
+  },
+  {
+   "xlsx": "Oaksmith Silver 180ml Pet",
+   "dbBrand": "oaksmithsilverpet",
+   "missingPegs": [
+    30,
+    60
+   ]
+  },
+  {
+   "xlsx": "Oaksmith Nagomi 180ml pet",
+   "dbBrand": "oaksmithnagomipet",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "OC 180ml Pet",
+   "dbBrand": "ocpet",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Parsov Guava 180ml Pet",
+   "dbBrand": "parsovguavapet",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Goa Gin 180ml Pet",
+   "dbBrand": "goaginpet",
+   "missingPegs": [
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Rio Gold 500ml can",
+   "dbBrand": "riogoldcan",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Rio Red 500ml can",
+   "dbBrand": "rioredcan",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "RC Strong 650ml",
+   "dbBrand": "rcstrong",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Royal Green 180ml Pet",
+   "dbBrand": "royalgreenpet",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Samara Red 375ml",
+   "dbBrand": "samarared",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Samara White  375ml",
+   "dbBrand": "samarawhite",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Sidus Wine 180ml",
+   "dbBrand": "siduswine",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Signature 180ml Pet",
+   "dbBrand": "signaturepet",
+   "missingPegs": [
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Smirnoff Jamun 180ml Pet",
+   "dbBrand": "smirnoffjamunpet",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Madera Red375ml",
+   "dbBrand": "maderared",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Madera White 375ml",
+   "dbBrand": "maderawhite",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Teacher Cream 180ml pet",
+   "dbBrand": "teachercreampet",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Tuborg Classic 650ml",
+   "dbBrand": "tuborgclassic",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Tuborg Strong 650ml",
+   "dbBrand": "tuborgstrong",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Tuborg Strong 500ml can",
+   "dbBrand": "tuborgstrongcan",
+   "missingPegs": [
+    30,
+    60,
+    90
+   ]
+  },
+  {
+   "xlsx": "Warfield 180ml",
+   "dbBrand": "warfield",
+   "missingPegs": [
+    90
+   ]
+  }
+ ],
+ "dbOnly": [
+  {
+   "id": 104,
+   "name": "Goa Gin 60ml",
+   "cat": "Liquor",
+   "price": 67
+  },
+  {
+   "id": 105,
+   "name": "Goa Gin 90ml",
+   "cat": "Liquor",
+   "price": 100
+  },
+  {
+   "id": 134,
+   "name": "MM Jamun 60ml",
+   "cat": "Liquor",
+   "price": 107
+  },
+  {
+   "id": 135,
+   "name": "MM Jamun 90ml",
+   "cat": "Liquor",
+   "price": 160
+  },
+  {
+   "id": 159,
+   "name": "Magic moments plain 60ml",
+   "cat": "Liquor",
+   "price": 107
+  },
+  {
+   "id": 160,
+   "name": "Magic moments plain 90ml",
+   "cat": "Liquor",
+   "price": 160
+  },
+  {
+   "id": 279,
+   "name": "Oaksmith Gold 60ml",
+   "cat": "Whisky",
+   "price": 128
+  },
+  {
+   "id": 280,
+   "name": "Oaksmith Gold 90ml",
+   "cat": "Whisky",
+   "price": 193
+  },
+  {
+   "id": 284,
+   "name": "Oaksmith Silver (60 Ml)",
+   "cat": "Whisky",
+   "price": 133
+  },
+  {
+   "id": 285,
+   "name": "Oaksmith Silver (90 Ml)",
+   "cat": "Whisky",
+   "price": 200
+  },
+  {
+   "id": 324,
+   "name": "Signature 60ml",
+   "cat": "Liquor",
+   "price": 167
+  },
+  {
+   "id": 325,
+   "name": "Signature 90ml",
+   "cat": "Liquor",
+   "price": 250
+  },
+  {
+   "id": 621,
+   "name": "Oaksmith Silver (30 Ml)",
+   "cat": "Whisky",
+   "price": 67
+  },
+  {
+   "id": 722,
+   "name": "O C (90 Ml)",
+   "cat": "Whisky",
+   "price": 125
+  },
+  {
+   "id": 723,
+   "name": "O C (60 Ml)",
+   "cat": "Whisky",
+   "price": 83
+  },
+  {
+   "id": 724,
+   "name": "O C (30 Ml)",
+   "cat": "Whisky",
+   "price": 42
+  },
+  {
+   "id": 733,
+   "name": "Magic Moments Plain 90ml",
+   "cat": "Vodka",
+   "price": 110
+  },
+  {
+   "id": 734,
+   "name": "Magic Moments Plain 60ml",
+   "cat": "Vodka",
+   "price": 73
+  },
+  {
+   "id": 735,
+   "name": "Magic Moments Plain 30ml",
+   "cat": "Vodka",
+   "price": 37
+  },
+  {
+   "id": 869,
+   "name": "Kingfisher Strong 500ml can (OS)",
+   "cat": "Beer",
+   "price": 200
+  },
+  {
+   "id": 874,
+   "name": "Little Little Jamun 30ml",
+   "cat": "Vodka",
+   "price": 35
+  },
+  {
+   "id": 875,
+   "name": "Little Little Jamun 60ml",
+   "cat": "Vodka",
+   "price": 65
+  },
+  {
+   "id": 876,
+   "name": "Little Little Jamun 90ml",
+   "cat": "Vodka",
+   "price": 100
+  },
+  {
+   "id": 890,
+   "name": "Mcdowell's Luxury 30ml",
+   "cat": "Whisky",
+   "price": 45
+  },
+  {
+   "id": 891,
+   "name": "Mcdowell's Luxury 60ml",
+   "cat": "Whisky",
+   "price": 85
+  },
+  {
+   "id": 892,
+   "name": "Mcdowell's Luxury 90ml",
+   "cat": "Whisky",
+   "price": 130
+  },
+  {
+   "id": 894,
+   "name": "Mc Whisky O 30ml",
+   "cat": "Whisky",
+   "price": 40
+  },
+  {
+   "id": 895,
+   "name": "Mc Whisky O 60ml",
+   "cat": "Whisky",
+   "price": 85
+  },
+  {
+   "id": 896,
+   "name": "Mc Whisky O 90ml",
+   "cat": "Whisky",
+   "price": 125
+  },
+  {
+   "id": 898,
+   "name": "Mc Dowell R 30ml",
+   "cat": "Whisky",
+   "price": 40
+  },
+  {
+   "id": 899,
+   "name": "Mc Dowell R 60ml",
+   "cat": "Whisky",
+   "price": 85
+  },
+  {
+   "id": 900,
+   "name": "Mc Dowell R 90ml",
+   "cat": "Whisky",
+   "price": 125
+  },
+  {
+   "id": 909,
+   "name": "Oaksmith Nagomi 30ml",
+   "cat": "Whisky",
+   "price": 100
+  },
+  {
+   "id": 910,
+   "name": "Oaksmith Nagomi 60ml",
+   "cat": "Whisky",
+   "price": 200
+  },
+  {
+   "id": 911,
+   "name": "Oaksmith Nagomi 90ml",
+   "cat": "Whisky",
+   "price": 300
+  },
+  {
+   "id": 913,
+   "name": "OC 30ml",
+   "cat": "Whisky",
+   "price": 40
+  },
+  {
+   "id": 914,
+   "name": "OC 60ml",
+   "cat": "Whisky",
+   "price": 85
+  },
+  {
+   "id": 915,
+   "name": "OC 90ml",
+   "cat": "Whisky",
+   "price": 125
+  },
+  {
+   "id": 918,
+   "name": "Parsov Guava 30ml",
+   "cat": "Vodka",
+   "price": 40
+  },
+  {
+   "id": 919,
+   "name": "Parsov Guava 60ml",
+   "cat": "Vodka",
+   "price": 80
+  },
+  {
+   "id": 920,
+   "name": "Parsov Guava 90ml",
+   "cat": "Vodka",
+   "price": 120
+  },
+  {
+   "id": 956,
+   "name": "Smirnoff Jamun 30ml",
+   "cat": "Vodka",
+   "price": 90
+  },
+  {
+   "id": 957,
+   "name": "Smirnoff Jamun 60ml",
+   "cat": "Vodka",
+   "price": 185
+  },
+  {
+   "id": 958,
+   "name": "Smirnoff Jamun 90ml",
+   "cat": "Vodka",
+   "price": 275
+  },
+  {
+   "id": 972,
+   "name": "Teacher Cream 30ml",
+   "cat": "Scotch",
+   "price": 150
+  },
+  {
+   "id": 973,
+   "name": "Teacher Cream 60ml",
+   "cat": "Scotch",
+   "price": 300
+  },
+  {
+   "id": 974,
+   "name": "Teacher Cream 90ml",
+   "cat": "Scotch",
+   "price": 450
+  }
+ ]
+}

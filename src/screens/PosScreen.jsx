@@ -23,6 +23,7 @@ import { EBillModal } from '../components/pos/EBillModal'
 import { TableBillsModal } from '../components/pos/TableBillsModal'
 import { SplitUpiQr } from '../components/pos/SplitUpiQr'
 import { ClampedMenu } from '../components/ClampedMenu'
+import { fmtBtlMl } from '../utils/stockFmt'
 import {
   fmtPrice, normalizeLiquorFamily, chargePrice, tierForContext,
   foodGroupCatIds, barGroupCatIds, isBarExtraCat, groupByBrand, mlLadderSort,
@@ -39,6 +40,21 @@ import {
 //   /pos/quick/:type     → 'takeaway' | 'delivery' (table-less)
 // All cart state lives in posCartRegistry so it survives navigation to
 // TablesScreen and back. Business logic is ported verbatim from TablesPOS.
+
+// Station routing for a menu item — resolved from its CATEGORY's print flags
+// (v104): {kot} → KOT ticket, {bar} → BOT ticket, both → fires at both
+// stations, neither → billed only (no station ticket). Items with no
+// category fall back to the pre-v104 rule (is_liquor → bar).
+function routeOf(allMenuItems, categories, menuItemId) {
+  const mi = allMenuItems.find(m => m.id === menuItemId)
+  const cat = mi && categories.find(c => Number(c.id) === Number(mi.category_id))
+  if (cat && (cat.print_kot != null || cat.print_bar != null)) {
+    return { kot: cat.print_kot === 1 || cat.print_kot === true, bar: cat.print_bar === 1 || cat.print_bar === true }
+  }
+  const liq = !!(mi && (mi.is_liquor === 1 || mi.is_liquor === true || mi.peg_size_ml))
+  return { kot: !liq, bar: liq }
+}
+
 export function PosScreen() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -52,6 +68,9 @@ export function PosScreen() {
   const { foodGst, liquorGst, currency, settings } = useSettingsStore(s => ({
     foodGst: s.foodGst(), liquorGst: s.liquorGst(), currency: s.currency(), settings: s.settings
   }))
+  // Owner's NTP-visibility gate — when non-TP figures are hidden, the
+  // TP/NTP switch must not leak pool existence on the POS screen either.
+  const hideNonTp = settings?.hide_non_tp === true || settings?.hide_non_tp === 'true' || settings?.hide_non_tp === '1'
 
   // Cart column ~34% (clamp 400–560px) — locked layout, no drag-resize.
   // Compact register rows need less width; the rest goes to the grid.
@@ -347,6 +366,12 @@ export function PosScreen() {
   const [priceOverride, setPriceOverride] = useState(null)
   const [priceOverrideValue, setPriceOverrideValue] = useState('')
   const [tileMenu, setTileMenu] = useState(null) // { group, single, x, y } — brand-tile right-click options
+  // TP/NTP sell-order switch (liquor right-click): inventory_item_id →
+  // { tp, non_tp, priority } + the house default, lazily loaded when a
+  // liquor menu opens. Same getStockPools IPC as Bar Stock/TP/NTP screens.
+  const [posPools, setPosPools] = useState({})
+  const [poolDefault, setPoolDefault] = useState('ntp')
+  const [poolBusy, setPoolBusy] = useState(false)
   // Right-click → ⚡ Quick Edit: the daily-touch popup shared with Menu Items.
   // Inventory list is fetched lazily on open (POS doesn't keep it loaded).
   const [quickEdit, setQuickEdit] = useState(null)
@@ -369,6 +394,7 @@ export function PosScreen() {
     setTileMenu({ food: item, x, y })
   }
   const [cartLineMenu, setCartLineMenu] = useState(null) // { item, idx, x, y } — cart-line right-click menu
+  const [moveLineModal, setMoveLineModal] = useState(null) // { item, idx } — move-line table picker
   const [addPegModal, setAddPegModal] = useState(null) // { group, x, y } — quick add-peg popup
   const [addPegMl, setAddPegMl] = useState('')
   const [addPegPrice, setAddPegPrice] = useState('')
@@ -764,6 +790,7 @@ export function PosScreen() {
       // Esc is consistent across every popup on the screen.
       if (tileMenu) { setTileMenu(null); return }
       if (cartLineMenu) { setCartLineMenu(null); return }
+      if (moveLineModal) { setMoveLineModal(null); return }
       if (addPegModal) { setAddPegModal(null); return }
       if (priceOverride) { setPriceOverride(null); return }
       if (ctxSwitcherOpen) { setCtxSwitcherOpen(false); return }
@@ -771,12 +798,12 @@ export function PosScreen() {
     }
     window.addEventListener('keydown', handleEscape)
     return () => window.removeEventListener('keydown', handleEscape)
-  }, [showHeldModal, showPayModal, ctxSwitcherOpen, tileMenu, cartLineMenu, addPegModal, priceOverride])
+  }, [showHeldModal, showPayModal, ctxSwitcherOpen, tileMenu, cartLineMenu, moveLineModal, addPegModal, priceOverride])
 
   // Keep a ref in sync with latest state so the barcode listener (registered once) always reads fresh values
   useEffect(() => {
     scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId, allMenuItems, menuTiers, mrpMode: settings.price_display_mode === 'mrp', areaTier, barcodeEnabled: settings.barcode_scanner_enabled !== 'false',
-      modalOpen: !!(completedBill || eBillId || showTableBills || showHeldModal || confirmRegenerateBill || showCustomerModal || variationModal || showShortcuts || tileMenu || cartLineMenu || addPegModal || priceOverride),
+      modalOpen: !!(completedBill || eBillId || showTableBills || showHeldModal || confirmRegenerateBill || showCustomerModal || variationModal || showShortcuts || tileMenu || cartLineMenu || moveLineModal || addPegModal || priceOverride),
       clearSearch: () => { setSearch(''); setHighlightedIdx(-1) } }
   })
 
@@ -911,7 +938,7 @@ export function PosScreen() {
       ctxSwitcherOpen, setCtxSwitcherOpen,
       // Any modal/overlay open → grid keys stay out (Enter during the
       // bill-complete popup would otherwise add the first search result).
-      modalOpen: !!(completedBill || eBillId || showTableBills || showHeldModal || confirmRegenerateBill || showCustomerModal || variationModal || showShortcuts || tileMenu || cartLineMenu || addPegModal || priceOverride),
+      modalOpen: !!(completedBill || eBillId || showTableBills || showHeldModal || confirmRegenerateBill || showCustomerModal || variationModal || showShortcuts || tileMenu || cartLineMenu || moveLineModal || addPegModal || priceOverride),
     }
   })
 
@@ -1663,6 +1690,88 @@ export function PosScreen() {
     setEditingQtyValue('')
   }
 
+  // Lazy-load pool data the first time a liquor context menu opens —
+  // same getStockPools + pool_default_priority as TpStock/NtpStock.
+  const loadPosPools = () => {
+    if (!window.api.inventory?.getStockPools) return
+    Promise.all([
+      window.api.inventory.getStockPools().catch(() => []),
+      window.api.settings?.get ? window.api.settings.get('pool_default_priority').catch(() => null) : Promise.resolve(null),
+    ]).then(([list, def]) => {
+      const map = {}
+      ;(Array.isArray(list) ? list : []).forEach(p => { map[Number(p.inventory_item_id)] = p })
+      setPosPools(map)
+      if (def != null) setPoolDefault(def === 'tp' ? 'tp' : 'ntp')
+    }).catch(() => {})
+  }
+  useEffect(() => {
+    if (tileMenu || cartLineMenu) loadPosPools()
+  }, [tileMenu?.group?.label, tileMenu?.x, tileMenu?.y, cartLineMenu?.idx, cartLineMenu?.x, cartLineMenu?.y]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const priorityOfInv = (invId) => posPools[Number(invId)]?.priority || poolDefault
+
+  // Switch the sell-order pool (Option A: which stock drains first).
+  // Writes a forward-only marker per inventory item — the excise pool
+  // replay picks it up in place, history never rewrites. Only linked,
+  // non-shell items can take a marker (setPoolPriority rejects shells).
+  const applyPoolMode = async (invIds, label, mode) => {
+    const ids = [...new Set(invIds.map(Number).filter(Boolean))]
+    if (!ids.length || poolBusy) return
+    setPoolBusy(true)
+    try {
+      for (const id of ids) {
+        const r = await window.api.inventory.setPoolPriority(id, mode, user?.id)
+        if (!r?.success) { toast.error(r?.error || t('tp.failed')); return }
+      }
+      toast.success(`${label || ''} sales will use ${mode === 'tp' ? 'TP' : 'non-TP'} stock first`.trim())
+      window.dispatchEvent(new Event('menu-changed'))
+      loadPosPools()
+    } catch (e) {
+      toast.error(e.message)
+    } finally {
+      setPoolBusy(false)
+    }
+  }
+
+  // Move ONE cart line to another table — the per-item "send it to T5".
+  // Order-backed lines go through the atomic host move (order_items rehome,
+  // pours re-tag/re-consume, bills resync); a '#new' draft has no order rows
+  // anywhere, so it moves inside the cart registry only.
+  const moveLineToTable = async (item, idx, targetTable) => {
+    setMoveLineModal(null)
+    const lineKey = item.line_key || item.menu_item_id
+    if (currentOrderId) {
+      const res = await window.api.orders.moveLines(currentOrderId, targetTable.id, [{
+        menu_item_id: item.menu_item_id ?? null,
+        item_name: item.item_name,
+        quantity: item.quantity,
+        unit_price: item.unit_price,
+      }])
+      if (!res?.success) { toast.error(res?.error || 'Move failed'); return }
+      // Host bumped the source order's revision — re-seed so the debounced
+      // replaceItems resync doesn't trip ORDER_REVISION_CONFLICT.
+      if (res.sourceRevision != null) orderRevRef.current[currentOrderId] = res.sourceRevision
+      if (sentQtyByCart.current[cartKey]) delete sentQtyByCart.current[cartKey][lineKey]
+      setLocalCart(prev => prev.filter((_, i) => i !== idx))
+      await loadTables()
+      toast.success(`${item.item_name || 'Item'} → ${targetTable.table_number}`)
+      return
+    }
+    // Unsent draft — move the registry slot; the target's '#new' cart picks
+    // the line up when that table opens.
+    const tgtKey = orderCartKey(targetTable.id, null)
+    const target = cartsByTable.current[tgtKey] || []
+    const ex = target.findIndex(x => (x.line_key || x.menu_item_id) === lineKey)
+    if (ex >= 0) target[ex] = { ...target[ex], quantity: target[ex].quantity + item.quantity }
+    else target.push({ ...item })
+    cartsByTable.current[tgtKey] = target
+    if (!cartStartTime.current[tgtKey]) cartStartTime.current[tgtKey] = new Date().toISOString()
+    const act = new Set(getActiveCartTables()); act.add(tgtKey); setActiveCartTablesRegistry(act)
+    if (sentQtyByCart.current[cartKey]) delete sentQtyByCart.current[cartKey][lineKey]
+    setLocalCart(prev => prev.filter((_, i) => i !== idx))
+    toast.success(`${item.item_name || 'Item'} → ${targetTable.table_number}`)
+  }
+
   // Right-click a menu tile → open the temporary price popup at the cursor.
   // Works on any item (incl. no-price ones — the override supplies the price).
   const openPriceOverride = (item, x, y, group) => {
@@ -1868,12 +1977,8 @@ export function PosScreen() {
       toast.info(t('pos.nothingNewToSend'))
       return
     }
-    const isLiquorItem = (i) => {
-      const mi = allMenuItems.find(m => m.id === i.menu_item_id)
-      return mi && (mi.is_liquor === 1 || mi.is_liquor === true)
-    }
-    const foodDelta = delta.filter(i => !isLiquorItem(i))
-    const liquorDelta = delta.filter(i => isLiquorItem(i))
+    const foodDelta = delta.filter(i => routeOf(allMenuItems, categories, i.menu_item_id).kot)
+    const liquorDelta = delta.filter(i => routeOf(allMenuItems, categories, i.menu_item_id).bar)
 
     // One send-attempt identity per station — armed lazily so a retried send
     // after an ambiguous result replays the ticket instead of duplicating it.
@@ -1943,10 +2048,10 @@ export function PosScreen() {
       s + Math.max(0, i.quantity - (sentMap[i.line_key || i.menu_item_id] || 0)), 0)
   }, [localCart, cartKey, sentTick])
 
-  // Any liquor items in the cart → show the bartender selector
+  // Any bar-routed items in the cart → show the bartender selector
   const hasLiquorInCart = useMemo(() =>
-    localCart.some(i => allMenuItems.find(m => m.id === i.menu_item_id)?.is_liquor),
-    [localCart, allMenuItems])
+    localCart.some(i => routeOf(allMenuItems, categories, i.menu_item_id).bar),
+    [localCart, allMenuItems, categories])
 
   // Line keys of liquor items — CartPanel uses this for the indigo rail.
   const liquorLineKeys = useMemo(() => new Set(
@@ -2774,6 +2879,11 @@ export function PosScreen() {
             Tables
             <kbd className="text-[9px] font-black bg-white/70 text-amber-700 border border-amber-200 rounded px-1 leading-4">F3</kbd>
           </button>
+          {liveTableRow?.waiter_name && (
+            <div className="text-[11px] text-blue-800 bg-blue-100 border border-blue-200 px-2.5 py-1.5 rounded-lg font-bold whitespace-nowrap">
+              {liveTableRow.waiter_name}
+            </div>
+          )}
           {selectedTable?.order_created_at && (
             <div className="text-[11px] text-amber-800 bg-amber-100 border border-amber-200 px-2.5 py-1.5 rounded-lg font-bold whitespace-nowrap">
               {formatDistanceToNow(parseISO(selectedTable.order_created_at), { addSuffix: true })}
@@ -3279,21 +3389,68 @@ export function PosScreen() {
             <div className="px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-gray-400 truncate">
               {tileMenu.food ? tileMenu.food.name : tileMenu.item ? tileMenu.item.name : tileMenu.group.label}
             </div>
-            {/* Change price — the popup locks to the exact row/chip clicked;
-                only a tile-level right-click (no specific item) gets the
-                size picker inside the popup. */}
-            <button
-              onClick={() => {
-                const g = tileMenu.group
-                const specific = tileMenu.food || tileMenu.item
-                const it = specific || g?.items?.[0]
-                if (it) openPriceOverride(it, tileMenu.x, tileMenu.y, specific ? undefined : g)
-                setTileMenu(null)
-              }}
-              className="w-full text-left px-3 py-2 text-[12.5px] font-semibold text-gray-700 hover:bg-amber-50 hover:text-amber-700 transition-colors"
-            >
-              ₹ Change price
-            </button>
+            {/* Liquor right-click → TP/NTP sell-order switch (replaces the old
+                Change price slot): applies to every linked, non-shell SKU of
+                the brand so the whole brand drains one pool. Forward-only
+                marker per item — same setPoolPriority as Bar Stock. */}
+            {tileMenu.group && !hideNonTp && (() => {
+              const g = tileMenu.group
+              const invIds = [...new Set(
+                [...(g.items || []), ...(g.bottles || [])]
+                  .filter(i => i.inventory_item_id && !i.is_parent_brand)
+                  .map(i => Number(i.inventory_item_id))
+              )]
+              if (!invIds.length) return null
+              const cur = priorityOfInv(invIds[0])
+              const btn = (mode, label, on, off) => (
+                <button
+                  key={mode}
+                  disabled={poolBusy}
+                  onClick={() => applyPoolMode(invIds, g.label, mode)}
+                  className={`flex-1 px-2 py-1.5 text-[11.5px] font-extrabold transition-colors ${cur === mode ? on : off}`}
+                >{label}</button>
+              )
+              return (
+                <div className="px-3 py-2">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-gray-400 mb-1">
+                    Sell stock first
+                  </div>
+                  <div className="flex rounded-lg border border-gray-300 overflow-hidden">
+                    {btn('tp', 'TP', 'bg-indigo-600 text-white', 'text-indigo-700 hover:bg-indigo-50')}
+                    {btn('ntp', 'NTP', 'bg-rose-600 text-white border-l border-gray-300', 'text-rose-700 hover:bg-rose-50 border-l border-gray-300')}
+                  </div>
+                  {/* Per-SKU counts — "6 + 60ml" style; sums across sizes can't
+                      express a single open bottle, so each size gets a line. */}
+                  <div className="mt-1.5 space-y-0.5 max-h-20 overflow-y-auto">
+                    {invIds.map(id => {
+                      const p = posPools[id]
+                      const sz = Number(p?.bottle_size_ml) || 0
+                      const tp = Number(p?.tp) || 0
+                      const ntp = Number(p?.non_tp) || 0
+                      if (!p || (tp <= 0 && ntp <= 0)) return null
+                      return (
+                        <div key={id} className="text-[10px] text-gray-400 tabular-nums">
+                          {sz ? `${sz}ml` : (p.name || '')} · TP {fmtBtlMl(sz, tp)}{ntp !== 0 ? ` · NTP ${fmtBtlMl(sz, ntp)}` : ''}
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+            })()}
+            {/* Change price (food only — liquor rows switch stock pool instead)
+                — the popup locks to the exact row/chip clicked. */}
+            {tileMenu.food && (
+              <button
+                onClick={() => {
+                  openPriceOverride(tileMenu.food, tileMenu.x, tileMenu.y)
+                  setTileMenu(null)
+                }}
+                className="w-full text-left px-3 py-2 text-[12.5px] font-semibold text-gray-700 hover:bg-amber-50 hover:text-amber-700 transition-colors"
+              >
+                ₹ Change price
+              </button>
+            )}
             {canEditMenu && (
               <button
                 onClick={() => {
@@ -3377,19 +3534,91 @@ export function PosScreen() {
             <div className="px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-gray-400 truncate">
               {cartLineMenu.item.item_name || 'Custom line'}
             </div>
-            <button
-              onClick={() => {
-                const { item, idx } = cartLineMenu
-                setEditingQtyIdx(null); setEditingQtyValue('')
-                setEditingRateIdx(idx); setEditingRateValue(String(item.unit_price ?? ''))
-                setCartLineMenu(null)
-              }}
-              className="w-full text-left px-3 py-2 text-[12.5px] font-semibold text-gray-700 hover:bg-amber-50 hover:text-amber-700 transition-colors"
-            >
-              ₹ Change price
-            </button>
+            {/* Liquor cart line → per-item TP/NTP sell-order switch; other
+                lines keep the inline rate editor. */}
+            {(() => {
+              const mi = allMenuItems.find(m => m.id === cartLineMenu.item.menu_item_id)
+              const invId = mi ? Number(mi.inventory_item_id) : null
+              const liquor = mi && (mi.is_liquor || mi.peg_size_ml)
+              if (liquor && invId && !hideNonTp) {
+                const cur = priorityOfInv(invId)
+                const btn = (mode, label, on, off) => (
+                  <button
+                    key={mode}
+                    disabled={poolBusy}
+                    onClick={() => { applyPoolMode([invId], mi.name, mode); setCartLineMenu(null) }}
+                    className={`flex-1 px-2 py-1.5 text-[11.5px] font-extrabold transition-colors ${cur === mode ? on : off}`}
+                  >{label}</button>
+                )
+                return (
+                  <div className="px-3 py-2">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-gray-400 mb-1">
+                      Sell stock first
+                    </div>
+                    <div className="flex rounded-lg border border-gray-300 overflow-hidden">
+                      {btn('tp', 'TP', 'bg-indigo-600 text-white', 'text-indigo-700 hover:bg-indigo-50')}
+                      {btn('ntp', 'NTP', 'bg-rose-600 text-white border-l border-gray-300', 'text-rose-700 hover:bg-rose-50 border-l border-gray-300')}
+                    </div>
+                    <div className="text-[10px] text-gray-400 mt-1 tabular-nums">
+                      TP {fmtBtlMl(posPools[invId]?.bottle_size_ml, Number(posPools[invId]?.tp) || 0)}
+                      {' · '}NTP {fmtBtlMl(posPools[invId]?.bottle_size_ml, Number(posPools[invId]?.non_tp) || 0)} in stock
+                    </div>
+                  </div>
+                )
+              }
+              return (
+                <button
+                  onClick={() => {
+                    const { item, idx } = cartLineMenu
+                    setEditingQtyIdx(null); setEditingQtyValue('')
+                    setEditingRateIdx(idx); setEditingRateValue(String(item.unit_price ?? ''))
+                    setCartLineMenu(null)
+                  }}
+                  className="w-full text-left px-3 py-2 text-[12.5px] font-semibold text-gray-700 hover:bg-amber-50 hover:text-amber-700 transition-colors"
+                >
+                  ₹ Change price
+                </button>
+              )
+            })()}
+            {/* Dine-in only — quick/parcel lines have no table to move to. */}
+            {tableCtx && (
+              <button
+                onClick={() => { setMoveLineModal({ item: cartLineMenu.item, idx: cartLineMenu.idx }); setCartLineMenu(null) }}
+                className="w-full text-left px-3 py-2 text-[12.5px] font-semibold text-gray-700 hover:bg-sky-50 hover:text-sky-700 transition-colors border-t border-gray-100"
+              >
+                ⇄ Move to table
+              </button>
+            )}
           </ClampedMenu>
         </>
+      )}
+
+      {/* Move-to-table picker — every table except the current merged group. */}
+      {moveLineModal && tableCtx && (
+        <Modal isOpen size="sm" title={`Move to table — ${moveLineModal.item.item_name || 'Item'}`} onClose={() => setMoveLineModal(null)}>
+          <div className="grid grid-cols-3 gap-2 max-h-[50vh] overflow-y-auto">
+            {tables
+              .filter(tb => tb.id !== tableCtx.id && !(liveTableRow?.merged_members || []).some(m => m.id === tb.id))
+              .sort((a, b) => String(a.table_number).localeCompare(String(b.table_number), undefined, { numeric: true }))
+              .map(tb => (
+                <button
+                  key={tb.id}
+                  onClick={() => moveLineToTable(moveLineModal.item, moveLineModal.idx, tb)}
+                  className={`px-2 py-2.5 rounded-lg border text-[12px] font-extrabold transition-colors ${
+                    tb.status === 'available'
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                      : tb.status === 'billing'
+                        ? 'border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100'
+                        : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'}`}
+                >
+                  {tb.table_number}
+                  <span className="block text-[9px] font-bold uppercase opacity-70">
+                    {tb.status === 'available' ? 'free' : tb.status}
+                  </span>
+                </button>
+              ))}
+          </div>
+        </Modal>
       )}
 
       {/* Right-click → Add peg ml popup (bottle picker + auto price) */}

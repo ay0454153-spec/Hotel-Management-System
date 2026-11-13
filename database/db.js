@@ -15,6 +15,12 @@ const { MIGRATIONS: phase10Migrations } = require('./phase10_daily_register_migr
 
 let db = null;
 let SQL = null;
+// Session-pinned DB path. initDb resolves client.json ONCE; every flush,
+// backup and file read afterwards must target the file we actually loaded.
+// Without this, editing client.json mid-session (client switch) redirected
+// debounced flushes into the NEW client's file and clobbered it (incident
+// 2026-11-13: deepali image written over clients\sarovar\samindra.db).
+let activeDbPath = null;
 
 function reconcileOrderAndTableState() {
   if (!db) return;
@@ -161,6 +167,7 @@ function migrateLegacyDbIfNeeded() {
 }
 
 function getDbPath() {
+  if (activeDbPath) return activeDbPath
   const key = getActiveClientKey() || 'default'
   const dir = path.join(getClientsRoot(), key)
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
@@ -2112,6 +2119,74 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         db.run('CREATE INDEX IF NOT EXISTS idx_inventory_store_sort ON inventory_items(store_sort)')
       }
     },
+    {
+      // SALES RETURN — credit-note style returns against settled bills.
+      // The bill row stays immutable (grand_total never mutates); returns are
+      // their own document (RTN-####) whose items carry what came back.
+      // bill_items.returned_quantity caps cumulative returns per line.
+      // Must stay LAST — runner applies in array order.
+      version: 103,
+      description: 'sales_returns + sales_return_items + bill_items.returned_quantity',
+      up: (db) => {
+        db.run(`
+          CREATE TABLE IF NOT EXISTS sales_returns (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            return_number TEXT UNIQUE,
+            bill_id INTEGER NOT NULL,
+            order_id INTEGER,
+            subtotal REAL NOT NULL DEFAULT 0,
+            tax_reversal REAL NOT NULL DEFAULT 0,
+            grand_total REAL NOT NULL DEFAULT 0,
+            refund_method TEXT,
+            reason TEXT,
+            returned_by INTEGER,
+            idempotency_key TEXT,
+            created_at TEXT DEFAULT (datetime('now','localtime')),
+            period_id INTEGER
+          )
+        `);
+        db.run(`
+          CREATE TABLE IF NOT EXISTS sales_return_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            return_id INTEGER NOT NULL REFERENCES sales_returns(id),
+            bill_item_id INTEGER NOT NULL,
+            menu_item_id INTEGER,
+            inventory_item_id INTEGER,
+            item_name TEXT,
+            quantity REAL NOT NULL,
+            unit_price REAL NOT NULL,
+            line_total REAL NOT NULL
+          )
+        `);
+        db.run('CREATE INDEX IF NOT EXISTS idx_sr_bill ON sales_returns(bill_id)');
+        db.run('CREATE INDEX IF NOT EXISTS idx_sri_return ON sales_return_items(return_id)');
+        db.run('CREATE INDEX IF NOT EXISTS idx_sri_billitem ON sales_return_items(bill_item_id)');
+        db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_sr_idem ON sales_returns(idempotency_key) WHERE idempotency_key IS NOT NULL');
+        if (!hasColumn(db, 'bill_items', 'returned_quantity')) {
+          db.run('ALTER TABLE bill_items ADD COLUMN returned_quantity REAL DEFAULT 0')
+        }
+      }
+    },
+    // v104 — ticket-station routing ON THE CATEGORY. print_kot/print_bar are
+    // independent checkboxes: both = item fires KOT and BOT, neither = billed
+    // only (no station ticket). Old routing keyed off menu_items.is_liquor,
+    // which sent bar-typed non-liquor categories (Beverages, Cigarettes,
+    // General) to the kitchen on desktop — seeding from item_type fixes that
+    // while preserving every existing category's intent.
+    {
+      version: 104,
+      description: 'categories.print_kot/print_bar — KOT/BOT routing checkboxes per category',
+      up: (db) => {
+        if (!hasColumn(db, 'categories', 'print_kot')) {
+          db.run('ALTER TABLE categories ADD COLUMN print_kot INTEGER NOT NULL DEFAULT 0')
+        }
+        if (!hasColumn(db, 'categories', 'print_bar')) {
+          db.run('ALTER TABLE categories ADD COLUMN print_bar INTEGER NOT NULL DEFAULT 0')
+        }
+        db.run("UPDATE categories SET print_kot=1 WHERE item_type='kitchen' AND print_kot=0")
+        db.run("UPDATE categories SET print_bar=1 WHERE item_type='bar' AND print_bar=0")
+      }
+    },
   ]
 
   const currentVersion = getSchemaVersion(db)
@@ -2315,6 +2390,7 @@ async function initDb() {
   // then resolve the active client's db path.
   migrateLegacyDbIfNeeded();
   const dbPath = getDbPath();
+  activeDbPath = dbPath;
   console.log('DB: active client dbPath: ' + dbPath);
 
   // Load existing database or create new one
@@ -2801,6 +2877,7 @@ function closeDb() {
     db.close();
     db = null;
   }
+  activeDbPath = null;
 }
 
 function reloadDb({ flush = true } = {}) {

@@ -192,6 +192,7 @@ contextBridge.exposeInMainWorld('api', {
     getCategories: () => invoke('menu:getCategories'),
     addCategory: (data) => invoke('menu:addCategory', data),
     updateCategory: (id, data) => invoke('menu:updateCategory', id, data),
+    setCategoryRouting: (id, printKot, printBar) => invoke('menu:setCategoryRouting', id, printKot, printBar),
     deleteCategory: (id) => invoke('menu:deleteCategory', id),
     getItems: (categoryId) => invoke('menu:getItems', categoryId),
     addItem: (data) => invoke('menu:addItem', data),
@@ -203,6 +204,8 @@ contextBridge.exposeInMainWorld('api', {
     getUnpriced: () => invoke('menu:getUnpriced'),
     deleteItem: (id) => invoke('menu:deleteItem', id),
     toggleAvailable: (id) => invoke('menu:toggleAvailable', id),
+    importPreview: (filePath) => invoke('menu:importPreview', filePath),
+    commitImport: (payload) => invoke('menu:commitImport', payload),
     calculatePrice: (data) => invoke('menu:calculatePrice', data),
     relinkItems: (data) => invoke('menu:relinkItems', data),
     // Host-side ping (ipcRenderer) or LAN SSE — both land through the same cb.
@@ -244,6 +247,8 @@ contextBridge.exposeInMainWorld('api', {
     cancel: (orderId) => invoke('orders:cancel', orderId),
     transfer: (orderId, newTableId) => invoke('orders:transfer', orderId, newTableId),
     transferAll: (fromTableId, newTableId) => invoke('orders:transferAll', fromTableId, newTableId),
+    // Move individual cart lines to another table's order (atomic).
+    moveLines: (fromOrderId, toTableId, lines) => invoke('orders:moveLines', { fromOrderId, toTableId, lines }),
     getHeld: () => invoke('orders:getHeld'),
     getTableOrders: (tableId) => invoke('orders:getTableOrders', tableId),
   },
@@ -254,6 +259,8 @@ contextBridge.exposeInMainWorld('api', {
     cancelBill: (billId, opts) => invoke('billing:cancelBill', billId, opts),
     voidBill: (billId, pin, reason, reopen) => invoke('billing:voidBill', { billId, pin, reason, reopen }),
     unvoidBill: (billId, pin, reason) => invoke('billing:unvoidBill', { billId, pin, reason }),
+    returnItems: (payload) => invoke('billing:returnItems', payload),
+    getReturns: (billId, dateFilter) => invoke('billing:getReturns', billId, dateFilter),
     getBill: (id) => invoke('billing:getBill', id),
     getRecent: (limit) => invoke('billing:getRecent', limit),
     getByDateRange: (start, end) => invoke('billing:getByDateRange', start, end),
@@ -366,6 +373,7 @@ contextBridge.exposeInMainWorld('api', {
     tpSales: (start, end) => invoke('reports:tpSales', start, end),
     recipeConsumption: (start, end) => invoke('reports:recipeConsumption', start, end),
     waiterPayments: (start, end, waiterId = null) => invoke('reports:waiterPayments', start, end, waiterId),
+    waiterTables: (start, end, waiterId = null) => invoke('reports:waiterTables', start, end, waiterId),
   },
 
   waiterTasks: {

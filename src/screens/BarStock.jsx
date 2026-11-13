@@ -14,6 +14,7 @@ import { useT } from '../hooks/useT'
 import { ExportMenu } from '../components/reports/ExportMenu'
 import { BottleStockInput, splitBottleStock, joinBottleStock } from '../components/BottleStockInput'
 import { caseSizeFor } from '../utils/units'
+import { fmtBtlMl } from '../utils/stockFmt'
 import { OpeningStockImport } from '../components/stock/OpeningStockImport'
 import { StockCellEdit } from '../components/stock/StockCellEdit'
 import { ROW_BAND } from '../utils/rowNav'
@@ -1363,7 +1364,8 @@ export function BarStock() {
       const pack = (item.purchase_unit || 'cs').toLowerCase()
       return { main: (q / cs).toFixed(1), unit: pack, sub: `= ${q.toFixed(2)} btl` }
     }
-    return { main: q.toFixed(2), unit: 'btl', sub: null }
+    // '4 + 280ml' — one stock layout everywhere (shared stockFmt).
+    return { main: fmtBtlMl(item, q), unit: 'btl', sub: null }
   }
 
   // Filtered list — shared by the table render and arrow-key nav
@@ -1932,7 +1934,6 @@ export function BarStock() {
                       <div className="text-[10px] font-bold text-gray-400">
                         {item.store_stock < 0 ? <span className="text-red-500">NEGATIVE</span> : f.unit}
                         {f.sub && ` · ${f.sub}`}
-                        {unitMode === 'btl' && item.store_stock > 0 && (() => { const s = splitBottleStock(item.store_stock, item.bottle_size_ml); return s.openMl > 0 ? ` · +${s.openMl}ml open` : null })()}
                       </div>
                     </>) })()}
                     </div>
@@ -1953,7 +1954,6 @@ export function BarStock() {
                             <div className="text-[10px] font-bold text-gray-400">
                               {item.counter_stock < 0 ? <span className="text-red-500">NEGATIVE</span> : item.counter_stock === 0 ? 'empty' : f.unit}{par > 0 ? ` / par ${par} btl` : ''}
                               {f.sub && ` · ${f.sub}`}
-                              {unitMode === 'btl' && item.counter_stock > 0 && (() => { const s = splitBottleStock(item.counter_stock, item.bottle_size_ml); return s.openMl > 0 ? ` · +${s.openMl}ml` : null })()}
                             </div>
                           </>) })()}
                           {par > 0 && (
@@ -1977,7 +1977,6 @@ export function BarStock() {
                       <div className="text-[10px] font-bold text-gray-400">
                         {item.current_stock < 0 ? <span className="text-red-500">NEGATIVE</span> : f.unit}
                         {f.sub && ` · ${f.sub}`}
-                        {unitMode === 'btl' && item.current_stock > 0 && (() => { const s = splitBottleStock(item.current_stock, item.bottle_size_ml); return s.openMl > 0 ? ` · +${s.openMl}ml open` : null })()}
                       </div>
                     </>) })()}
                     </div>
@@ -3017,7 +3016,7 @@ export function BarStock() {
           anchorEl={cellEdit.anchorEl}
           title={dn(cellEdit.item)}
           fieldLabel={cellEdit.field === 'total' ? 'Total stock' : cellEdit.field === 'store' ? 'Store stock' : 'Counter stock'}
-          currentText={`${(cellEdit.displayQty || 0).toFixed(2)} btl`}
+          currentText={`${fmtBtlMl(cellEdit.item, cellEdit.displayQty || 0)} btl`}
           initialQty={cellEdit.displayQty || 0}
           bottleSizeMl={cellEdit.item.bottle_size_ml}
           caseSize={cellEdit.item.case_size || cellEdit.item.conversion_qty}

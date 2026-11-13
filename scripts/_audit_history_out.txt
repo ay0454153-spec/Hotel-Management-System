@@ -1,0 +1,159 @@
+bills cols: id,order_id,bill_number,subtotal,food_subtotal,liquor_subtotal,gst_percent,gst_amount,food_gst_percent,food_gst_amount,liquor_excise_percent,liquor_excise_amount,discount_type,discount_value,discount_amount,grand_total,payment_method,paid_at,created_by,khata_customer_name,khata_status,collected_at,collected_by,collection_method,billed_at,is_voided,tax_profile_id,tax_breakdown,customer_id,customer_name,customer_phone,customer_address,table_label,ledger,voided_by,voided_at,void_reason,period_id
+== BILLS: count + total by month ==
+  {"mo":"2026-07","voided":0,"n":20,"amt":12080}
+  {"mo":"2026-08","voided":0,"n":12,"amt":4851}
+  {"mo":"2026-09","voided":8,"n":40,"amt":123357}
+  {"mo":"2026-10","voided":1,"n":23,"amt":54370}
+  {"mo":"2026-11","voided":0,"n":2,"amt":485}
+bills total: {"n":97,"amt":195143}
+
+== bills detail sample (first 5 + last 5) ==
+  {"id":1,"bill_number":"BILL-0001","grand_total":150,"paid_at":"2026-07-04 15:46:04","payment_method":"cash","is_voided":0,"billed_at":null,"created_by":1,"table_label":null}
+  {"id":2,"bill_number":"BILL-0002","grand_total":3070,"paid_at":"2026-07-04 15:47:34","payment_method":"cash","is_voided":0,"billed_at":null,"created_by":1,"table_label":null}
+  {"id":3,"bill_number":"BILL-0003","grand_total":680,"paid_at":"2026-07-04 15:48:43","payment_method":"cash","is_voided":0,"billed_at":null,"created_by":1,"table_label":null}
+  {"id":4,"bill_number":"BILL-0004","grand_total":210,"paid_at":"2026-07-04 16:02:54","payment_method":"cash","is_voided":0,"billed_at":null,"created_by":1,"table_label":null}
+  {"id":5,"bill_number":"BILL-0005","grand_total":120,"paid_at":"2026-07-04 16:07:38","payment_method":"cash","is_voided":0,"billed_at":null,"created_by":1,"table_label":null}
+  {"id":97,"bill_number":"BILL-0097","grand_total":235,"paid_at":"2026-11-13 08:56:43","payment_method":"cash","is_voided":0,"billed_at":"2026-11-13 08:56:19","created_by":1,"table_label":null}
+  {"id":96,"bill_number":"BILL-0096","grand_total":250,"paid_at":"2026-11-13 08:50:38","payment_method":"upi","is_voided":0,"billed_at":"2026-11-13 08:50:10","created_by":1,"table_label":null}
+  {"id":93,"bill_number":"BILL-0093","grand_total":1760,"paid_at":"2026-10-31 16:26:42","payment_method":"upi","is_voided":0,"billed_at":"2026-10-26 13:57:34","created_by":1,"table_label":null}
+  {"id":95,"bill_number":"BILL-0095","grand_total":418,"paid_at":"2026-10-30 02:14:37","payment_method":"cash","is_voided":0,"billed_at":"2026-10-30 02:14:29","created_by":1,"table_label":"G2 + C4 + G1 + G10"}
+  {"id":94,"bill_number":"BILL-0094","grand_total":4030,"paid_at":"2026-10-29 23:18:26","payment_method":"cash","is_voided":0,"billed_at":"2026-10-29 23:18:20","created_by":1,"table_label":null}
+
+== ORDERS by month ==
+  {"mo":"2026-07","n":21}
+  {"mo":"2026-08","n":16}
+  {"mo":"2026-09","n":49}
+  {"mo":"2026-10","n":51}
+  {"mo":"2026-11","n":2}
+
+== PURCHASES (all ΓÇö are these real supplier bills?) ==
+  {"id":1,"supplier_id":1,"invoice_number":"rgverhtrhtrh","status":"confirmed","total_amount":0,"created_at":"2026-08-29 13:06:25","invoice_date":"2026-08-29","tp_number":"ergbethbeth"}
+  {"id":2,"supplier_id":2,"invoice_number":"FL119755-040726/11097","status":"confirmed","total_amount":9300,"created_at":"2026-09-19 14:24:13","invoice_date":"2026-07-04","tp_number":"FL119755-040726/11097"}
+  {"id":3,"supplier_id":3,"invoice_number":"FL119854-020926/3172","status":"paid","total_amount":3600,"created_at":"2026-09-27 16:36:15","invoice_date":"2026-09-02","tp_number":"FL119854-020926/3172"}
+  {"id":4,"supplier_id":4,"invoice_number":"FL1307-080926/13066","status":"paid","total_amount":6350,"created_at":"2026-09-28 02:40:16","invoice_date":"2026-09-08","tp_number":"FL1307-080926/13066"}
+  {"id":6,"supplier_id":5,"invoice_number":"OCT-TP-6093","status":"confirmed","total_amount":0,"created_at":"2026-10-07 12:00:00","invoice_date":"2026-10-07","tp_number":"FL119891-071026/6093"}
+  {"id":7,"supplier_id":6,"invoice_number":"OCT-TP-7786","status":"confirmed","total_amount":0,"created_at":"2026-10-07 12:00:00","invoice_date":"2026-10-07","tp_number":"FL119813-071026/7786"}
+  {"id":8,"supplier_id":6,"invoice_number":"OCT-TP-7847","status":"confirmed","total_amount":0,"created_at":"2026-10-08 12:00:00","invoice_date":"2026-10-08","tp_number":"FL119813-081026/7847"}
+  {"id":9,"supplier_id":7,"invoice_number":"OCT-TP-1888","status":"confirmed","total_amount":0,"created_at":"2026-10-10 12:00:00","invoice_date":"2026-10-10","tp_number":"FL119873-101026/1888"}
+  {"id":10,"supplier_id":3,"invoice_number":"OCT-TP-4279","status":"confirmed","total_amount":0,"created_at":"2026-10-10 12:00:00","invoice_date":"2026-10-10","tp_number":"FL119854-101026/4279"}
+  {"id":11,"supplier_id":8,"invoice_number":"OCT-TP-3286","status":"confirmed","total_amount":0,"created_at":"2026-10-12 12:00:00","invoice_date":"2026-10-12","tp_number":"FL119880-121026/3286"}
+  {"id":12,"supplier_id":4,"invoice_number":"OCT-TP-15778","status":"confirmed","total_amount":0,"created_at":"2026-10-13 12:00:00","invoice_date":"2026-10-13","tp_number":"FL1307-131026/15778"}
+  {"id":13,"supplier_id":4,"invoice_number":"OCT-TP-16574","status":"confirmed","total_amount":0,"created_at":"2026-10-23 12:00:00","invoice_date":"2026-10-23","tp_number":"FL1307-231026/16574"}
+  {"id":14,"supplier_id":9,"invoice_number":"OCT-TP-924","status":"confirmed","total_amount":0,"created_at":"2026-10-23 12:00:00","invoice_date":"2026-10-23","tp_number":"FL119893-231026/924"}
+  {"id":15,"supplier_id":10,"invoice_number":"OCT-TP-18006","status":"confirmed","total_amount":0,"created_at":"2026-10-23 12:00:00","invoice_date":"2026-10-23","tp_number":"FL119752-231026/18006"}
+  {"id":16,"supplier_id":2,"invoice_number":"OCT-TP-22054","status":"confirmed","total_amount":0,"created_at":"2026-10-24 12:00:00","invoice_date":"2026-10-24","tp_number":"FL119755-241026/22054"}
+  {"id":17,"supplier_id":2,"invoice_number":"OCT-TP-22042","status":"confirmed","total_amount":0,"created_at":"2026-10-24 12:00:00","invoice_date":"2026-10-24","tp_number":"FL119755-241026/22042"}
+  {"id":18,"supplier_id":11,"invoice_number":"OCT-TP-7655","status":"confirmed","total_amount":0,"created_at":"2026-10-26 12:00:00","invoice_date":"2026-10-26","tp_number":"FL1177-261026/7655"}
+  {"id":19,"supplier_id":5,"invoice_number":"OCT-TP-6853","status":"confirmed","total_amount":0,"created_at":"2026-10-28 12:00:00","invoice_date":"2026-10-28","tp_number":"FL119891-281026/6853"}
+  {"id":20,"supplier_id":3,"invoice_number":"OCT-TP-4769","status":"confirmed","total_amount":0,"created_at":"2026-10-28 12:00:00","invoice_date":"2026-10-28","tp_number":"FL119854-281026/4769"}
+  {"id":21,"supplier_id":3,"invoice_number":"OCT-TP-4768","status":"confirmed","total_amount":0,"created_at":"2026-10-28 12:00:00","invoice_date":"2026-10-28","tp_number":"FL119854-281026/4768"}
+  {"id":22,"supplier_id":6,"invoice_number":"OCT-TP-8626","status":"confirmed","total_amount":0,"created_at":"2026-10-28 12:00:00","invoice_date":"2026-10-28","tp_number":"FL119813-281026/8626"}
+  {"id":5,"supplier_id":3,"invoice_number":"","status":"paid","total_amount":72000,"created_at":"2026-10-29 18:54:33","invoice_date":"2026-10-29","tp_number":""}
+  {"id":23,"supplier_id":8,"invoice_number":"OCT-TP-3630","status":"confirmed","total_amount":0,"created_at":"2026-10-30 12:00:00","invoice_date":"2026-10-30","tp_number":"FL119880-301026/3630"}
+
+== STOCK_MOVEMENTS by reason/kind ==
+cols: id,inventory_item_id,movement_type,quantity,reference_type,reference_id,notes,created_at,created_by,is_reversal,related_movement_id,reversal_group_id,order_item_id,bill_item_id,purchase_item_id,reason,tp_number,tp_date
+  {"k":"adjustment","n":168}
+  {"k":"in","n":61}
+  {"k":"out","n":59}
+  {"k":"issue_to_counter","n":1}
+  {"r":"pool_tp_first","n":83}
+  {"r":"pool_ntp_first","n":83}
+  {"r":"purchase","n":60}
+  {"r":null,"n":33}
+  {"r":"sale","n":26}
+  {"r":"stock_zero_reset","n":2}
+  {"r":"pour","n":2}
+  day {"d":"2026-09-18","n":5}
+  day {"d":"2026-09-19","n":3}
+  day {"d":"2026-09-20","n":2}
+  day {"d":"2026-09-21","n":2}
+  day {"d":"2026-09-24","n":3}
+  day {"d":"2026-09-27","n":12}
+  day {"d":"2026-09-28","n":3}
+  day {"d":"2026-09-30","n":1}
+  day {"d":"2026-10-07","n":4}
+  day {"d":"2026-10-08","n":7}
+  day {"d":"2026-10-10","n":7}
+  day {"d":"2026-10-12","n":3}
+  day {"d":"2026-10-13","n":7}
+  day {"d":"2026-10-14","n":20}
+  day {"d":"2026-10-19","n":1}
+  day {"d":"2026-10-23","n":10}
+  day {"d":"2026-10-24","n":5}
+  day {"d":"2026-10-26","n":176}
+  day {"d":"2026-10-28","n":9}
+  day {"d":"2026-10-29","n":3}
+  day {"d":"2026-10-30","n":1}
+  day {"d":"2026-11-13","n":5}
+
+== BAR ORDERS / KOT by month ==
+  bar_orders {"mo":"2026-09","n":9}
+  bar_orders {"mo":"2026-10","n":30}
+  kots {"mo":"2026-09","n":4}
+  kots {"mo":"2026-10","n":17}
+
+== SHIFTS ==
+  {"id":1,"opened_by":1,"closed_by":1,"shift_name":"Day Shift","opening_time":"2026-08-29 13:01:00","closing_time":"2026-08-29 13:01:00","opening_cash":0,"closing_cash":0,"expected_closing_cash":0,"cash_variance":0,"shift_
+  {"id":2,"opened_by":1,"closed_by":1,"shift_name":"Day Shift","opening_time":"2026-08-29 13:01:02","closing_time":"2026-08-29 13:01:02","opening_cash":0,"closing_cash":0,"expected_closing_cash":0,"cash_variance":0,"shift_
+  {"id":3,"opened_by":1,"closed_by":1,"shift_name":"Day Shift","opening_time":"2026-08-29 13:01:03","closing_time":"2026-08-29 13:01:03","opening_cash":0,"closing_cash":0,"expected_closing_cash":0,"cash_variance":0,"shift_
+  {"id":4,"opened_by":1,"closed_by":1,"shift_name":"Day Shift","opening_time":"2026-10-09 12:48:21","closing_time":"2026-10-09 12:48:59","opening_cash":0,"closing_cash":200000,"expected_closing_cash":113522,"cash_variance"
+  {"id":5,"opened_by":1,"closed_by":1,"shift_name":"Day Shift","opening_time":"2026-10-09 12:48:59","closing_time":"2026-10-12 11:48:08","opening_cash":195000,"closing_cash":150000,"expected_closing_cash":195000,"cash_vari
+  {"id":6,"opened_by":1,"closed_by":1,"shift_name":"Day Shift","opening_time":"2026-10-12 11:48:08","closing_time":"2026-10-26 13:57:11","opening_cash":150000,"closing_cash":150000,"expected_closing_cash":166567,"cash_vari
+  {"id":7,"opened_by":1,"closed_by":null,"shift_name":"Day Shift","opening_time":"2026-10-26 13:57:11","closing_time":null,"opening_cash":135000,"closing_cash":0,"expected_closing_cash":0,"cash_variance":0,"shift_notes":""
+
+== USERS / CUSTOMERS / LAN DEVICES ==
+  users cols: id,name,email,password_hash,pin,role,is_active,created_at,pin_hash
+  user {"id":1,"name":"Tushar Bhosale","email":"Tusharbhosale68664@gmail.com","password_hash":"$2a$10$NCZ4aeemLpFXYIjOkKVbkupvFNf37cBBsL7kaAvZCaHATfsUU6Xdi","role":"owner","is_active":1,"created_at":"2026-07
+  user {"id":2,"name":"Ravi Waiter","email":"ravi.waiter@local","password_hash":"$2a$10$dRbXR6WCBP1CL.JwXcrnSOWb2lGkEM7Azz4.gODMkhoEQjdfvr.Fy","role":"waiter","is_active":1,"created_at":"2026-11-05 18:40:52"
+  cust {"id":1,"name":"vvbje","phone":"9307614309","address":"cjcvckxkyyk","permit_holder":0,"permit_number":null,"notes":"","created_at":"2026-09-18 11:39:53","updated_at":null,"is_active":1,"group_id":null}
+  cust {"id":2,"name":"bdfb db d","phone":"","address":"","permit_holder":0,"permit_number":null,"notes":"","created_at":"2026-09-27 20:33:39","updated_at":null,"is_active":1,"group_id":null}
+  cust {"id":3,"name":"vgdb  c","phone":"","address":"","permit_holder":0,"permit_number":null,"notes":"","created_at":"2026-09-27 20:34:27","updated_at":null,"is_active":1,"group_id":null}
+  cust {"id":4,"name":"rk","phone":"","address":"\n\n","permit_holder":0,"permit_number":null,"notes":"","created_at":"2026-10-26 12:35:15","updated_at":null,"is_active":1,"group_id":4}
+  dev {"id":1,"device_id":"dev-mvotqxcv-8fa0z3ex","label":"waiter-phone","first_user_id":1,"first_seen":"2026-10-26 11:07:04","last_seen":"2026-10-26 11:07:04","last_user_id":1,"last_ip":"127.0.0.1","revoked":0,"revoked_at":nu
+  dev {"id":2,"device_id":"dev-mvow7leq-t3i6o9i6","label":"waiter-phone","first_user_id":1,"first_seen":"2026-10-26 12:15:59","last_seen":"2026-10-26 12:15:59","last_user_id":1,"last_ip":"192.168.1.3","revoked":0,"revoked_at":
+  dev {"id":3,"device_id":"dev-mvowd8y4-nz7vmrwc","label":"waiter-phone","first_user_id":1,"first_seen":"2026-10-26 12:20:20","last_seen":"2026-10-26 13:33:28","last_user_id":1,"last_ip":"192.168.1.6","revoked":0,"revoked_at":
+  grp {"id":1,"name":"indian oil","is_active":1,"created_at":"2026-09-19 09:56:27","updated_at":null}
+  grp {"id":2,"name":"Red","is_active":1,"created_at":"2026-09-19 09:57:03","updated_at":null}
+  grp {"id":3,"name":"Green","is_active":1,"created_at":"2026-09-19 09:57:13","updated_at":null}
+  grp {"id":4,"name":"Yellow","is_active":1,"created_at":"2026-09-19 09:57:26","updated_at":null}
+
+== bill_sequences ==
+  {"id":2,"prefix":"BILL-","next_number":98,"updated_at":"2026-11-13 08:56:19"}
+  {"id":3,"prefix":"C-","next_number":1,"updated_at":"2026-10-08 13:34:46"}
+
+== expenses ==
+  {"id":1,"expense_number":"EXP-0001","expense_date":"2026-10-26","category_id":13,"payee":"w4tgw4","supplier_id":null,"amount":8000,"payment_method":"cash","status":"paid","bill_ref":"","attachment_path":"","shift_id":6,"
+
+== customer_groups / suppliers (first few) ==
+  grp {"id":1,"name":"indian oil","is_active":1,"created_at":"2026-09-19 09:56:27","updated_at":null}
+  grp {"id":2,"name":"Red","is_active":1,"created_at":"2026-09-19 09:57:03","updated_at":null}
+  grp {"id":3,"name":"Green","is_active":1,"created_at":"2026-09-19 09:57:13","updated_at":null}
+  grp {"id":4,"name":"Yellow","is_active":1,"created_at":"2026-09-19 09:57:26","updated_at":null}
+  sup {"id":1,"name":"4whaethatr"}
+  sup {"id":2,"name":"RAJASTHAN LIQUORS LIMITED"}
+  sup {"id":3,"name":"TIIPSYY LIQUOR TRADERS"}
+  sup {"id":4,"name":"VIRAT SPIRIT LLP"}
+  sup {"id":5,"name":"ROYAL ALCOBEV LLP"}
+  sup {"id":6,"name":"SAMRIDHHI ALCOBEV PVT. LTD."}
+  sup {"id":7,"name":"MANSHA AGENCIES PRIVATE LIMITED"}
+  sup {"id":8,"name":"TRIVARA LIQUOR LLP"}
+  sup {"id":9,"name":"SATYAM SPIRITS PVT LTD"}
+  sup {"id":10,"name":"SUNDER WINES"}
+  sup {"id":11,"name":"YASH WINES PVT. LTD."}
+  sup {"id":12,"name":"HONEST MARKETING"}
+  sup {"id":13,"name":"UNITED DISTRIBUTORS"}
+  sup {"id":14,"name":"H.H. TRADERS PVT. LTD."}
+  sup {"id":15,"name":"GULSHAN TRADERS"}
+  sup {"id":16,"name":"SAPHALYA ALCOBEV AND CONSULTANCY PVT LTD"}
+
+== today (Nov 13) activity ΓÇö last test run? ==
+  {"t":"bill","id":96,"v":250,"ts":"2026-11-13 08:50:38"}
+  {"t":"bill","id":97,"v":235,"ts":"2026-11-13 08:56:43"}
+  {"t":"order","id":138,"v":0,"ts":"2026-11-13 08:50:05"}
+  {"t":"order","id":139,"v":0,"ts":"2026-11-13 08:55:57"}
+  {"t":"movt","id":1135,"v":0.16666666666666666,"ts":"2026-11-13 08:50:10"}
+  {"t":"movt","id":1136,"v":0.3333333333333333,"ts":"2026-11-13 08:50:10"}
+  {"t":"movt","id":1137,"v":0.5,"ts":"2026-11-13 08:50:10"}
+  {"t":"movt","id":1138,"v":1,"ts":"2026-11-13 08:56:19"}
+  {"t":"movt","id":1139,"v":0.16666666666666666,"ts":"2026-11-13 08:56:19"}

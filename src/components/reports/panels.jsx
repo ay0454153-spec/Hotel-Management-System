@@ -2611,6 +2611,25 @@ export function WaiterPerformancePanel({ onBack }) {
     sales: a.sales + (r.total_sales || 0),
   }), { orders: 0, tables: 0, sales: 0 })
 
+  // Waiter × table section breakdown — same range/filter as the summary.
+  const { data: tableData } = useReport(
+    () => window.api.reports.waiterTables(range.start, range.end, waiterFilter || null),
+    [range, waiterFilter])
+  const tableRows = Array.isArray(tableData) ? tableData : []
+  const tTot = tableRows.reduce((a, r) => ({
+    bills: a.bills + (r.bill_count || 0),
+    items: a.items + (Number(r.items_qty) || 0),
+    sales: a.sales + (r.total_sales || 0),
+  }), { bills: 0, items: 0, sales: 0 })
+  const tableHead = [
+    { label: 'Waiter' },
+    { label: 'Table' },
+    { label: 'Bills', right: true },
+    { label: 'Orders', right: true },
+    { label: 'Items', right: true },
+    { label: 'Sales', right: true },
+  ]
+
   const head = [
     { label: 'Waiter' },
     { label: 'Orders', right: true },
@@ -2620,19 +2639,35 @@ export function WaiterPerformancePanel({ onBack }) {
     { label: 'Pay rate', right: true },
   ]
 
-  const doc = reportDoc({
-    title: 'Waiter Performance', subtitle: 'Billed sales by waiter (bill date). Pay rate = configured salary.',
+  const doc = reportDocMulti({
+    title: 'Waiter Performance', subtitle: 'Billed sales by waiter + table-wise breakdown (bill date).',
     meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
-    head,
-    rows: rows.map((r) => [
-      r.waiter_name || '—',
-      r.order_count,
-      r.tables_served,
-      fmtC(r.avg_order_value, currency),
-      fmtC(r.total_sales, currency),
-      fmtWaiterPay(r, currency),
-    ]),
-    foot: [['Total', tot.orders, tot.tables, '', fmtC(tot.sales, currency), '']],
+    tables: [
+      {
+        head,
+        rows: rows.map((r) => [
+          r.waiter_name || '—',
+          r.order_count,
+          r.tables_served,
+          fmtC(r.avg_order_value, currency),
+          fmtC(r.total_sales, currency),
+          fmtWaiterPay(r, currency),
+        ]),
+        foot: [['Total', tot.orders, tot.tables, '', fmtC(tot.sales, currency), '']],
+      },
+      {
+        head: tableHead,
+        rows: tableRows.map((r) => [
+          r.waiter_name || '—',
+          r.table_number || '—',
+          r.bill_count,
+          r.order_count,
+          r.items_qty,
+          fmtC(r.total_sales, currency),
+        ]),
+        foot: [['Total', '', tTot.bills, '', tTot.items, fmtC(tTot.sales, currency)]],
+      },
+    ],
   })
 
   return (
@@ -2685,6 +2720,36 @@ export function WaiterPerformancePanel({ onBack }) {
           </tr>
         ))}
       </ReportTable>
+      {tableRows.length > 0 && (
+        <>
+          <div className="mt-6 mb-2 text-xs font-bold text-gray-500 uppercase tracking-wide">Table-wise</div>
+          <ReportTable
+            head={tableHead}
+            footer={
+              <tfoot>
+                <tr className="border-t-2 border-gray-200">
+                  <Td bold>Total</Td>
+                  <Td />
+                  <Td right bold>{tTot.bills}</Td>
+                  <Td />
+                  <Td right bold>{tTot.items}</Td>
+                  <Td right bold>{fmtC(tTot.sales, currency)}</Td>
+                </tr>
+              </tfoot>
+            }>
+            {tableRows.map((r, i) => (
+              <tr key={i} className="border-b border-gray-100 last:border-0">
+                <Td bold>{r.waiter_name || '—'}</Td>
+                <Td>{r.table_number || '—'}</Td>
+                <Td right>{r.bill_count}</Td>
+                <Td right>{r.order_count}</Td>
+                <Td right>{r.items_qty}</Td>
+                <Td right bold>{fmtC(r.total_sales, currency)}</Td>
+              </tr>
+            ))}
+          </ReportTable>
+        </>
+      )}
     </ReportShell>
   )
 }

@@ -1,0 +1,247 @@
+{
+ "categories": [
+  {
+   "name": "Liquor",
+   "n": 278,
+   "avail": 1
+  },
+  {
+   "name": "Gin",
+   "n": 9,
+   "avail": 5
+  },
+  {
+   "name": "Rum",
+   "n": 25,
+   "avail": 16
+  },
+  {
+   "name": "Vodka",
+   "n": 112,
+   "avail": 71
+  },
+  {
+   "name": "Whisky",
+   "n": 144,
+   "avail": 77
+  },
+  {
+   "name": "Wine",
+   "n": 30,
+   "avail": 27
+  },
+  {
+   "name": "Cold Drinks",
+   "n": 10,
+   "avail": 10
+  },
+  {
+   "name": "Snacks",
+   "n": 3,
+   "avail": 3
+  },
+  {
+   "name": "Cigarettes",
+   "n": 3,
+   "avail": 3
+  },
+  {
+   "name": "Veg",
+   "n": 38,
+   "avail": 38
+  },
+  {
+   "name": "Non Veg",
+   "n": 35,
+   "avail": 35
+  },
+  {
+   "name": "Beer",
+   "n": 38,
+   "avail": 25
+  },
+  {
+   "name": "Scotch",
+   "n": 33,
+   "avail": 27
+  },
+  {
+   "name": "Breezer",
+   "n": 12,
+   "avail": 11
+  }
+ ],
+ "noCategory": 0,
+ "hidden": 421,
+ "noInventoryLink": 82,
+ "pegRows": {
+  "n": 681,
+  "sizes": 13
+ },
+ "inventory": 664,
+ "invWithStock": 50,
+ "shortCodes": 124,
+ "suspiciousLiquorInFood": [
+  {
+   "id": 69,
+   "name": "Old Monk (60 Ml)",
+   "cat": "Rum"
+  },
+  {
+   "id": 250,
+   "name": "Dsp (90 Ml)",
+   "cat": "Whisky"
+  },
+  {
+   "id": 251,
+   "name": "Dsp (180 Ml)",
+   "cat": "Whisky"
+  },
+  {
+   "id": 326,
+   "name": "Signature 180ml Pet",
+   "cat": "Whisky"
+  },
+  {
+   "id": 617,
+   "name": "8 Pm Whisky (30 Ml)",
+   "cat": "Whisky"
+  },
+  {
+   "id": 618,
+   "name": "8 Pm Whisky (60 Ml)",
+   "cat": "Whisky"
+  },
+  {
+   "id": 619,
+   "name": "8 Pm Whisky (90 Ml)",
+   "cat": "Whisky"
+  },
+  {
+   "id": 620,
+   "name": "8 Pm Whisky (180 Ml)",
+   "cat": "Whisky"
+  },
+  {
+   "id": 623,
+   "name": "Royal Stag Barrel (180 Ml)",
+   "cat": "Whisky"
+  },
+  {
+   "id": 630,
+   "name": "Bacardi Black Rum (30 Ml)",
+   "cat": "Whisky"
+  },
+  {
+   "id": 667,
+   "name": "Bacardi Black Rum (60 Ml)",
+   "cat": "Whisky"
+  },
+  {
+   "id": 668,
+   "name": "Royal Stag Barrel (30 Ml)",
+   "cat": "Whisky"
+  },
+  {
+   "id": 669,
+   "name": "Royal Stag Barrel (60 Ml)",
+   "cat": "Whisky"
+  },
+  {
+   "id": 670,
+   "name": "Royal Stag Barrel (90 Ml)",
+   "cat": "Whisky"
+  },
+  {
+   "id": 688,
+   "name": "Mc No. 1 Whisky (30 Ml)",
+   "cat": "Whisky"
+  }
+ ],
+ "sample": [
+  {
+   "id": 4,
+   "name": "Masala Papad",
+   "price": 60,
+   "is_available": 1,
+   "peg_size_ml": null
+  },
+  {
+   "id": 13,
+   "name": "Paneer Masala",
+   "price": 170,
+   "is_available": 1,
+   "peg_size_ml": null
+  },
+  {
+   "id": 15,
+   "name": "Shev Bhaji",
+   "price": 120,
+   "is_available": 1,
+   "peg_size_ml": null
+  },
+  {
+   "id": 21,
+   "name": "RS 180ml",
+   "price": 300,
+   "is_available": 1,
+   "peg_size_ml": 180
+  },
+  {
+   "id": 25,
+   "name": "IB 180ml",
+   "price": 260,
+   "is_available": 1,
+   "peg_size_ml": 180
+  },
+  {
+   "id": 27,
+   "name": "IB 750ml",
+   "price": 950,
+   "is_available": 1,
+   "peg_size_ml": 750
+  },
+  {
+   "id": 29,
+   "name": "Royal Green 180ml",
+   "price": 300,
+   "is_available": 1,
+   "peg_size_ml": 180
+  },
+  {
+   "id": 53,
+   "name": "Bacardi Black 180ml",
+   "price": 300,
+   "is_available": 1,
+   "peg_size_ml": 180
+  },
+  {
+   "id": 64,
+   "name": "RS 60ml",
+   "price": 67,
+   "is_available": 1,
+   "peg_size_ml": 60
+  },
+  {
+   "id": 66,
+   "name": "Royal Green 60ml",
+   "price": 73,
+   "is_available": 1,
+   "peg_size_ml": 60
+  },
+  {
+   "id": 67,
+   "name": "Royal Barrel 60ml",
+   "price": 0,
+   "is_available": 0,
+   "peg_size_ml": 60
+  },
+  {
+   "id": 69,
+   "name": "Old Monk (60 Ml)",
+   "price": 55,
+   "is_available": 0,
+   "peg_size_ml": 60
+  }
+ ]
+}

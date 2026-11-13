@@ -1,0 +1,129 @@
+TABLES: 56 
+
+audit_events                           0
+bar_order_items                       73
+bar_orders                            39  created_at: 2026-09-18 10:41:57 .. 2026-10-26 12:33:44
+bill_items                           250
+bill_sequences                         2  updated_at: 2026-10-08 13:34:46 .. 2026-11-13 08:56:19
+bills                                 97  paid_at: 2026-07-04 15:46:04 .. 2026-11-13 08:56:43
+categories                            19  created_at: 2026-07-23 01:38:57 .. 2026-11-13 09:05:51
+cloud_uploads                          3  created_at: 2026-10-29T13:16:27.179Z .. 2026-10-29T13:16:27.208Z
+commercial_idempotency_keys          117  created_at: 2026-09-18 10:03:59 .. 2026-11-13 08:56:43
+customer_groups                        4  created_at: 2026-09-19 09:56:27 .. 2026-09-19 09:57:26
+customers                              4  created_at: 2026-09-18 11:39:53 .. 2026-10-26 12:35:15
+daily_register_items                   0
+daily_register_reports                 0
+daily_stock_verifications              0
+excise_archive_items                 201  created_at: 2026-10-31 10:22:53 .. 2026-10-31 10:22:53
+excise_archive_movements             980  created_at: 2026-10-31 10:22:53 .. 2026-10-31 10:22:53
+expense_categories                    22
+expense_templates                      0
+expenses                               1  created_at: 2026-10-26 13:22:56 .. 2026-10-26 13:22:56
+inventory_items                      187  created_at: 2026-07-03 23:31:01 .. 2026-11-04 19:34:22
+kot_items                             28
+kot_tickets                           21  created_at: 2026-09-18 21:27:18 .. 2026-10-26 11:07:15
+lan_devices                            3
+legacy_anomalies                       8
+legacy_payment_reviews                13  created_at: 2026-09-18 07:02:20 .. 2026-09-18 07:02:20
+menu_item_prices                       0
+menu_items                           505  created_at: 2026-07-03 23:31:01 .. 2026-11-12 18:17:34
+mrp_history                          109
+order_items                          412
+order_v2_status                       65  updated_at: 2026-09-18 10:04:07 .. 2026-11-13 08:56:43
+orders                               139  created_at: 2026-07-04 15:46:04 .. 2026-11-13 08:55:57
+payment_corrections                    0
+payments                              78  created_at: 2026-07-04 16:35:12 .. 2026-11-13 08:56:43
+price_change_audit                     0
+purchase_items                        61
+purchases                             23  created_at: 2026-08-29 13:06:25 .. 2026-10-30 12:00:00
+recipe_ingredients                   123
+recipes                               82  created_at: 2026-09-18 07:02:21 .. 2026-09-18 07:02:21
+reconciliation_runs                    0
+reporting_periods                      1  created_at: 2026-10-29 18:55:30 .. 2026-10-29 18:55:30
+schema_version                        89
+scm_code_map                         205  created_at: 2026-09-28 00:37:19 .. 2026-10-31 10:22:53
+settings                              58  updated_at: 2026-07-03 23:31:01 .. 2026-11-13 11:38:27
+shifts                                 7
+staff                                  0
+staff_attendance                       0
+stock_movements                      289  created_at: 2026-09-18 21:27:32 .. 2026-11-13 08:56:19
+stock_transfer_items                   0
+stock_transfers                        0
+suppliers                             16  created_at: 2026-08-29 13:05:52 .. 2026-11-05 01:04:22
+tables                                44  created_at: 2026-07-03 23:31:01 .. 2026-10-08 13:34:46
+tax_profile_components                 6
+tax_profiles                           4  created_at: 2026-09-18 07:02:21 .. 2026-09-18 07:02:21
+transfer_receivers                     0
+users                                  2  created_at: 2026-07-04 10:16:10 .. 2026-11-05 18:40:52
+waiter_tasks                           0
+
+== current_stock != 0 (all inventory) ==
+  Brandy          TI Mansion House French Brandy 180ml                     180    stock=3  mrp=330
+  Breezer         BREEZER Tangy CRANBERRY FLAVOUR 275ml                    275    stock=23  mrp=150
+  Mild Beer       Budweiser Premium King of Beer 500ml                     500    stock=-1  mrp=150
+  Mild Beer       Carlsberg Smooth Premium Lager 650ml                     650    stock=-1  mrp=245
+  Rum             Black by Bacardi Ultra Deluxe Original Premium Crafted   180    stock=-4.5  mrp=260
+  Rum             Mad Rum Premium 180ml                                    180    stock=24  mrp=150
+  Rum             WARFIELD Original Dark Rum 180ml                         180    stock=24  mrp=150
+  Scotch          BALLANTINE'S FINEST SCOTCH 200ml                         200    stock=6  mrp=600
+  Scotch          Dewar's Blended Scotch Whisky White Label Classic(OS) 1  180    stock=10  mrp=635
+  Scotch          TEACHER'S HIGHLAND CREAM BLENDED SCOTCH WHISKY(w) 180ml  180    stock=6  mrp=720
+  Strong Beer     Godfather The Legendary Classic Strong Beer(W) 650ml     650    stock=36  mrp=200
+  Vodka           Gold Medal Jamun Mint Vodka 180ml Pet                    180    stock=12  mrp=150
+  Vodka           Grand Master's Mango Platinum Vodka 180ml                180    stock=40  mrp=300
+  Vodka           Grand Master's Melon Platinum Vodka 180ml                180    stock=40  mrp=300
+  Vodka           Grand Master's Minty Jamun Platinum Vodka 180ml          180    stock=28  mrp=300
+  Vodka           M2 MAGIC MOMENTS AAM PANNA VIVID FLAVOURED VODKA 180ml   180    stock=6  mrp=270
+  Vodka           M2 MAGIC MOMENTS Jamun Spicy Mint VIVID FLAVOURED VODKA  180    stock=24  mrp=270
+  Vodka           M2 MAGIC MOMENTS REMIX LEMON VIVID FLAVOURED VODKA 180m  180    stock=6  mrp=270
+  Vodka           M2 MAGIC MOMENTS REMIX SMOOTH FLAVOURED VODKA GREEN APP  180    stock=24  mrp=270
+  Vodka           M2 Magic Moments Alphonso Mango Vivid Flavoured Vodka 1  180    stock=12  mrp=270
+  Vodka           MAGIC MOMENTS PURE GRAIN VODKA 180ml Pet                 180    stock=12  mrp=270
+  Vodka           PARSOV 100 PURE GRAIN VODKA JAMUN 180ml                  180    stock=6  mrp=200
+  Vodka           PARSOV MANGO CHILLI - PARTY EDITION VODKA 180ml Pet      180    stock=24  mrp=200
+  Whisky          AB Classic Gold Whisky 180ml                             180    stock=24  mrp=-
+  Whisky          ALL SEASONS DOUBLE CASK COLLECTION RESERVE WHISKY 180ml  180    stock=24  mrp=250
+  Whisky          Derby Special Deluxe Whisky 180ml                        180    stock=36  mrp=150
+  Whisky          GLENSTAR BLUE PREMIUM WHISKY 180ml                       180    stock=48  mrp=150
+  Whisky          Irish Blend Premium Grain Whisky 180ml                   180    stock=48  mrp=150
+  Whisky          JIM BEAM KENTUCKY STRAIGHT BOURBON WHISKEY(w) 180ml      180    stock=2  mrp=800
+  Whisky          KING STEVEN BLUE STELLAR DELUXE WHISKY 180ml             180    stock=48  mrp=150
+  Whisky          KING STEVEN BLUE STELLAR DELUXE WHISKY 750ml             750    stock=12  mrp=640
+  Whisky          KING STEVEN RED THE ROYAL WHISKY 180ml Pet               180    stock=96  mrp=170
+  Whisky          MUMBAI MALT WHISKY 180ml                                 180    stock=-1.1666666666666667  mrp=150
+  Whisky          McDowell's No.1 Reserve Whisky Original 180ml Pet        180    stock=-1  mrp=210
+  Whisky          OAKSMITH GOLD INTERNATIONAL BLENDED WHISKY 180ml Pet     180    stock=6  mrp=400
+  Whisky          OAKSMITH GOLD INTERNATIONAL BLENDED WHISKY 90ml Pet      90     stock=6  mrp=210
+  Whisky          OAKSMITH INTERNATIONAL BLENDED WHISKY 180ml Pet          180    stock=12  mrp=330
+  Whisky          OAKSMITH INTERNATIONAL BLENDED WHISKY 90ml Pet           90     stock=6  mrp=165
+  Whisky          Royal Challenge                                          750    stock=-4.74  mrp=-
+  Whisky          Royal Challenge 180ml                                    180    stock=-1  mrp=-
+  Whisky          Royal Green Supreme Blended Whisky 180ml                 180    stock=-2  mrp=260
+  Whisky          STORY 9 PREMIUM WHISKY 180ml                             180    stock=6  mrp=150
+  Whisky          Seagram's Blenders Pride Ultra Premium Whisky 180ml      180    stock=6  mrp=380
+  Whisky          Seagram's Blenders Pride Ultra Premium Whisky 90ml       90     stock=6  mrp=190
+  Whisky          Seagram's Imperial Blue Superior Grain Whisky 180ml      180    stock=144  mrp=220
+  Whisky          Seagram's Imperial Blue Superior Grain Whisky 750ml      750    stock=1  mrp=850
+  Whisky          Seagram's Royal Stag Barrel Select Whisky 180ml          180    stock=12  mrp=300
+  Whisky          Seagram's Royal Stag Deluxe Whisky 180ml                 180    stock=144  mrp=250
+  Whisky          THE EDITION Blue WHISKY 180ml                            180    stock=6  mrp=150
+  Whisky          VIN Green Label Barrel Special Classic Whisky 180ml      180    stock=6  mrp=220
+  Whisky          Warfield Blue Blended Whisky 180ml                       180    stock=48  mrp=150
+  Whisky          Warfield no.1 Premium whisky 180ml                       180    stock=576  mrp=150
+  Whisky          Warfield no.1 Premium whisky 90ml Pet                    90     stock=10  mrp=75
+  Wine            DING DONG FORTIFIED WINE 180ml                           180    stock=12  mrp=60
+  Wine            DYNAMITE XXX FORTIFIED WINE 180ml                        180    stock=24  mrp=60
+  Wine            GO APPLE GREEN FORTIFIED WINE 180ml                      180    stock=12  mrp=60
+  Wine            SIDUS PORT WINE 180ml                                    180    stock=-3  mrp=60
+  Dairy Product   Paneer                                                          stock=-100  mrp=-
+  Grocery         Onion Gravi                                                     stock=-5250  mrp=-
+  Grocery         Tandoor Aata                                                    stock=-55  mrp=-
+  Grocery         Udid Papad (big)                                                stock=-2  mrp=-
+  Non Veg         Egg                                                             stock=-7  mrp=-
+  Non Veg         Fish                                                            stock=-24  mrp=-
+  Non Veg         Gav Komda                                                       stock=-70  mrp=-
+  Non Veg         Mutton                                                          stock=-20  mrp=-
+
+== store_stock / counter_stock if present ==
+-- store_stock: (absent)
+-- counter_stock: (absent)
