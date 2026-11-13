@@ -1,0 +1,24 @@
+
+== Deepali Hotel Stock with SCM 151 rows ==
+  r0: ["αñªαÑÇαñ¬αñ╛αñ▓αÑÇ αñ╣αÑïαñƒαñ▓ - αñ╕αÑìαñƒαÑëαñò αñ░αñ┐αñ¬αÑïαñ░αÑìαñƒ αñ╡αñ┐αñÑ SCM αñòαÑïαñíαÑìαñ╕ (Hotel Deepali Stock Report with SCM Codes)","","","","","",""]
+  r1: ["","","","","","",""]
+  r2: ["Brand Name (αñ¼αÑìαñ░αñ╛αñéαñí αñòαñ╛ αñ¿αñ╛αñ«)","Size (αñ╕αñ╛αñçαÑ¢)","SCM Code (αñÅαñ╕αñ╕αÑÇαñÅαñ« αñòαÑïαñí)","Opening Stock (αñôαñ¬αñ¿αñ┐αñéαñù αñ╕αÑìαñƒαÑëαñò)","Received Stock (αñ░αñ┐αñ╕αÑÇαñ╡αÑìαñí αñ╕αÑìαñƒαÑëαñò)","Sold Stock (αñ╕αÑïαñ▓αñí αñ╕αÑìαñƒαÑëαñò)","Closing Stock (αñòαÑìαñ▓αÑïαñ£αñ┐αñéαñù αñ╕αÑìαñƒαÑëαñò)"]
+  r3: ["AB Classic Gold Whisky","180 ML","SCMPL0043362",0,24,0,24]
+  r4: ["ABSOLUT VODKA","200 ML (24)","SCMLS0019493",1,0,0,1]
+  r5: ["ABSOLUT VODKA MANDARIN","200 ML (24)","SCMLS0030592",3,0,0,3]
+  r6: ["ABSOLUT VODKA RASPBERRI","200 ML (24)","SCMLS0030593",4,0,0,4]
+  r7: ["ALL SEASONS DOUBLE CASK COLLECTION RESERVE WHISKY","180 ML","SCMPL0041503",0,24,0,24]
+  header row 2 : Brand Name (αñ¼αÑìαñ░αñ╛αñéαñí αñòαñ╛ αñ¿αñ╛αñ«) | Size (αñ╕αñ╛αñçαÑ¢) | SCM Code (αñÅαñ╕αñ╕αÑÇαñÅαñ« αñòαÑïαñí) | Opening Stock (αñôαñ¬αñ¿αñ┐αñéαñù αñ╕αÑìαñƒαÑëαñò) | Received Stock (αñ░αñ┐αñ╕αÑÇαñ╡αÑìαñí αñ╕αÑìαñƒαÑëαñò) | Sold Stock (αñ╕αÑïαñ▓αñí αñ╕αÑìαñƒαÑëαñò) | Closing Stock (αñòαÑìαñ▓αÑïαñ£αñ┐αñéαñù αñ╕αÑìαñƒαÑëαñò)
+  NO Category column
+
+== Actual Stock 149 rows ==
+  r0: ["Brand Name (αñ¼αÑìαñ░αñ╛αñéαñí αñòαñ╛ αñ¿αñ╛αñ«)","Size (αñ╕αñ╛αñçαÑ¢)","SCM Code (αñÅαñ╕αñ╕αÑÇαñÅαñ« αñòαÑïαñí)","Actual Counter","Godown","Total"]
+  r1: ["AB Classic Gold Whisky","180 ML","SCMPL0043362",11,"",11]
+  r2: ["ABSOLUT VODKA","200 ML (24)","SCMLS0019493",1,"",1]
+  r3: ["ABSOLUT VODKA MANDARIN","200 ML (24)","SCMLS0030592",0,"",0]
+  r4: ["ABSOLUT VODKA RASPBERRI","200 ML (24)","SCMLS0030593",4,"",4]
+  r5: ["ALL SEASONS DOUBLE CASK COLLECTION RESERVE WHISKY","180 ML","SCMPL0041503",1,"",1]
+  r6: ["American Wolf Double Gold Blended Whiskey","180 ML","SCMKS0046834",15,"",15]
+  r7: ["Amora Red Wine","375 ML","SCMWN0020397",0,"",0]
+  header row 0 : Brand Name (αñ¼αÑìαñ░αñ╛αñéαñí αñòαñ╛ αñ¿αñ╛αñ«) | Size (αñ╕αñ╛αñçαÑ¢) | SCM Code (αñÅαñ╕αñ╕αÑÇαñÅαñ« αñòαÑïαñí) | Actual Counter | Godown | Total
+  NO Category column

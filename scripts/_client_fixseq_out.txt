@@ -1,0 +1,5 @@
+existing: []
+inserted BILL- -> 1
+inserted C- -> 1
+seq: [[1,"BILL-",1],[2,"C-",1]]
+bills: [[0]] | integrity: [["ok"]] | fk: []

@@ -1,0 +1,24 @@
+xlsx lookups: scm 148 names 276
+backup: C:\Users\sachR\AppData\Roaming\samindra\clients\hotel-deepali\samindra.pre-excisecats-2026-11-13T12-37-20.bak
+cat ids: {"IMFL":45,"MML":46,"Wines":47,"Fermated Laqours":48,"Mild Laqour":49,"Food":50,"Cold Drinks":28,"Snacks":31,"Cigarettes":33}
+deleted: Gin
+deleted: Rum
+deleted: Vodka
+deleted: Whisky
+deleted: Wine
+deleted: Scotch
+deleted: Breezer
+deleted: Veg
+deleted: Non Veg
+deleted: Strong Beer
+deleted: Mild Beer
+deleted: Brandy
+deleted: Grocery
+deleted: Vegetables
+deleted: Dairy Product
+deleted: Disposable
+wrote: C:\Users\sachR\AppData\Roaming\samindra\clients\hotel-deepali\samindra.db
+integrity: {"integrity_check":"ok"} | fk: 0
+final: [{"name":"IMFL","item_type":"bar","n":262},{"name":"MML","item_type":"bar","n":98},{"name":"Wines","item_type":"bar","n":26},{"name":"Fermated Laqours","item_type":"bar","n":23},{"name":"Mild Laqour","item_type":"bar","n":7},{"name":"Cold Drinks","item_type":"kitchen","n":10},{"name":"Snacks","item_type":"kitchen","n":3},{"name":"Cigarettes","item_type":"kitchen","n":3},{"name":"Food","item_type":"kitchen","n":73}]
+inv cats: [{"category":"Cigarettes","COUNT(*)":3},{"category":"Cold Drinks","COUNT(*)":10},{"category":"Fermated Laqours","COUNT(*)":18},{"category":"Food","COUNT(*)":22},{"category":"IMFL","COUNT(*)":71},{"category":"MML","COUNT(*)":27},{"category":"Mild Laqour","COUNT(*)":7},{"category":"Snacks","COUNT(*)":2},{"category":"Wines","COUNT(*)":27}]
+handover: C:\Users\sachR\Downloads\Hotel_Deepali\samindra.db

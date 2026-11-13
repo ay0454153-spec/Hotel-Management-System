@@ -1,0 +1,6 @@
+users: [[1,"Tushar Bhosale","owner",1,60,60]]
+integrity: [["ok"]] | fk: 0
+menu: [[505]] | inv: [[187]] | archive: [[201]] [[980]]
+stock nonzero: [[0]]
+schema v: [[104]]
+handover: C:\Users\sachR\Downloads\Hotel_Deepali\samindra.db 1310720 bytes + client.json

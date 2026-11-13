@@ -1,0 +1,6 @@
+sheets: Dipali Hotel Menu
+
+== Dipali Hotel Menu 151 rows ==
+  r0: ["Sr. No.","Brand Name (αñªαÑÇαñ¬αñ╛αñ▓αÑÇ αñ╣αÑïαñƒαñ▓)","HSN / SCM Code","Size","Menu Name","MRP (Γé╣)","Selling Price (Γé╣)","Category","Short Code","Barcode","Traders"]
+  headers: Sr. No. | Brand Name (αñªαÑÇαñ¬αñ╛αñ▓αÑÇ αñ╣αÑïαñƒαñ▓) | HSN / SCM Code | Size | Menu Name | MRP (Γé╣) | Selling Price (Γé╣) | Category | Short Code | Barcode | Traders
+  <<Category>> exact: {"MML":27,"IMFL":69,"Wines":27,"Mild Laqour":7,"Fermated Laqours":18}

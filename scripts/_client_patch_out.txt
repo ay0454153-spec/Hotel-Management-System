@@ -1,0 +1,22 @@
+xlsx lookups: 148 scm / 276 names
+bills before: 97 | schema v: 102
+cat cols: id,name,icon,sort_order,created_at,tax_profile_id,item_type
+cat ids: {"IMFL":38,"MML":39,"Wines":40,"Fermated Laqours":41,"Mild Laqour":42,"Food":43,"Cold Drinks":28,"Snacks":31,"Cigarettes":33}
+menu rehomed: 505 | unlinked oldBar->Food: 0
+  refs in expenses: [{"category_id":13,"n":1}]
+deleted: Liquor
+deleted: Gin
+deleted: Rum
+deleted: Vodka
+deleted: Whisky
+deleted: Wine
+deleted: Beer
+deleted: Scotch
+deleted: Breezer
+deleted: Veg
+deleted: Non Veg
+wrote: C:\Users\sachR\Downloads\Hotel_Deepali_forClient\samindra.db 1310720
+bills after: 97
+integrity: {"integrity_check":"ok"} | fk: 0
+final cats: [{"name":"Fermated Laqours","item_type":"bar","n":24},{"name":"IMFL","item_type":"bar","n":261},{"name":"MML","item_type":"bar","n":97},{"name":"Mild Laqour","item_type":"bar","n":8},{"name":"Wines","item_type":"bar","n":26},{"name":"Cigarettes","item_type":"kitchen","n":3},{"name":"Cold Drinks","item_type":"kitchen","n":10},{"name":"Food","item_type":"kitchen","n":73},{"name":"Snacks","item_type":"kitchen","n":3}]
+district: [{"value":"Nashik"}] | identity: [{"value":"HOTEL DEEPALI"}]

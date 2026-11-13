@@ -1,0 +1,5 @@
+schema_version: [[104]]
+cat cols: id,name,icon,sort_order,created_at,tax_profile_id,item_type,print_kot,print_bar
+cats: [[28,"Cold Drinks","kitchen",1,0],[31,"Snacks","kitchen",1,0],[33,"Cigarettes","kitchen",1,0],[45,"IMFL","bar",0,0],[46,"MML","bar",0,0],[47,"Wines","bar",0,0],[48,"Fermated Laqours","bar",0,0],[49,"Mild Laqour","bar",0,0],[50,"Food","kitchen",0,0]]
+activation/install keys: [["activation_key",""],["excise_district","Nashik"],["install_date",""]]
+ERR no such column: username

@@ -1,0 +1,5 @@
+wiped bar_orders: 39
+wiped bar_order_items: 73
+fk: 0 {}
+integrity: {"integrity_check":"ok"}
+bills: 0 | bar_orders: 0

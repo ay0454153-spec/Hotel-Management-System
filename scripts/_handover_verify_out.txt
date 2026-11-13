@@ -1,0 +1,12 @@
+sha256 live   : 8d991e45c6fa3218970c17ba72596cabb777de7b346adac96902ae4cc9fe3d4c
+sha256 sendout: 8d991e45c6fa3218970c17ba72596cabb777de7b346adac96902ae4cc9fe3d4c
+MATCH: true
+client.json: { "active": "hotel-deepali" }
+schema v: [[104]]
+categories: [["Cigarettes","kitchen",1,0,3],["Cold Drinks","kitchen",1,0,10],["Food","kitchen",1,0,73],["Snacks","kitchen",1,0,3],["Fermated Laqours","bar",0,1,23],["IMFL","bar",0,1,262],["MML","bar",0,1,98],["Mild Laqour","bar",0,1,7],["Wines","bar",0,1,26]]
+any item outside 9 cats: [[0]]
+uncategorised items: [[0]]
+integrity: [["ok"]] | fk: 0
+identity: [["activation_key",""],["excise_district","Nashik"],["install_date",""],["restaurant_name","HOTEL DEEPALI"]]
+owner: [["Tushar Bhosale","owner",1]]
+stock nonzero: [[0]] | menu: [[505]] | inv: [[187]] | archive: [[201]] [[980]]

@@ -1,0 +1,31 @@
+
+########## Menu.xlsx ΓÇö sheets: Sheet2
+  [Sheet2] 90 rows ΓÇö cols: Food | Category | mrp | Selling Price | Barcode | Barcode Image
+    <<Category>>: {"Food":72,"Cold Drinks":10,"Snacks":3,"Cigaratte":3}
+
+########## αñªαÑÇαñ¬αñ╛αñ▓αÑÇ αñ╣αÑïαñƒαñ▓ αñ╡αñ┐αñÑ SCM αñòαÑïαñíαÑìαñ╕.xlsx ΓÇö sheets: Deepali Hotel Stock with SCM, Actual Stock
+  [Deepali Hotel Stock with SCM] 149 rows ΓÇö cols: αñªαÑÇαñ¬αñ╛αñ▓αÑÇ αñ╣αÑïαñƒαñ▓ - αñ╕αÑìαñƒαÑëαñò αñ░αñ┐αñ¬αÑïαñ░αÑìαñƒ αñ╡αñ┐αñÑ SCM αñòαÑïαñíαÑìαñ╕ (Hotel Deepali Stock Report with SCM Codes) | __EMPTY | __EMPTY_1 | __EMPTY_2 | __EMPTY_3 | __EMPTY_4 | __EMPTY_5
+  [Actual Stock] 148 rows ΓÇö cols: Brand Name (αñ¼αÑìαñ░αñ╛αñéαñí αñòαñ╛ αñ¿αñ╛αñ«) | Size (αñ╕αñ╛αñçαÑ¢) | SCM Code (αñÅαñ╕αñ╕αÑÇαñÅαñ« αñòαÑïαñí) | Actual Counter | Godown | Total
+
+########## DB categories (menu_items counts):
+   [40,"Brandy",4]
+   [26,"Breezer",11]
+   [33,"Cigarettes",3]
+   [28,"Cold Drinks",10]
+   [43,"Dairy Product",0]
+   [44,"Disposable",0]
+   [5,"Gin",8]
+   [41,"Grocery",0]
+   [39,"Mild Beer",7]
+   [37,"Non Veg",35]
+   [6,"Rum",25]
+   [25,"Scotch",45]
+   [31,"Snacks",3]
+   [38,"Strong Beer",23]
+   [36,"Veg",38]
+   [42,"Vegetables",0]
+   [7,"Vodka",119]
+   [8,"Whisky",148]
+   [9,"Wine",26]
+
+DB inventory_items.category text values: [["Brandy",1],["Breezer",5],["Cigarettes",3],["Cold Drinks",10],["Dairy Product",2],["Disposable",1],["Gin",2],["Grocery",12],["Mild Beer",7],["Non Veg",6],["Rum",7],["Scotch",12],["Snacks",2],["Strong Beer",18],["Vegetables",1],["Vodka",29],["Whisky",42],["Wine",27]]

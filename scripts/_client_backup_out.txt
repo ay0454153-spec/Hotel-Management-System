@@ -1,0 +1,8 @@
+exists: true | size: 1310720 | mtime: 2026-11-13T13:51:07.691Z
+schema_version: [[102]]
+identity: [["activation_key",""],["excise_district","Jalna"],["install_date",""],["restaurant_name","HOTEL DEEPALI"],["setup_complete","true"]]
+users: [[1,"Tushar Bhosale","owner",1]]
+counts menu/inv/cats/bills: [[505,187,14,97]]
+cats: [["Beer"],["Breezer"],["Cigarettes"],["Cold Drinks"],["Gin"],["Liquor"],["Non Veg"],["Rum"],["Scotch"],["Snacks"],["Veg"],["Vodka"],["Whisky"],["Wine"]]
+cat cols: ["id","name","icon","sort_order","created_at","tax_profile_id","item_type"]
+integrity: [["ok"]]

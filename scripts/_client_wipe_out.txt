@@ -1,0 +1,26 @@
+backup: C:\Users\sachR\Downloads\Hotel_Deepali_forClient\samindra.prewipe.bak
+wiped bills: 97
+wiped bill_items: 250
+wiped payments: 78
+wiped bill_sequences: 2
+wiped orders: 139
+wiped order_items: 412
+wiped order_v2_status: 65
+wiped kot_tickets: 21
+wiped kot_items: 28
+wiped shifts: 7
+wiped stock_movements: 289
+wiped reporting_periods: 1
+wiped expenses: 1
+wiped purchases: 23
+wiped purchase_items: 61
+wiped cloud_uploads: 3
+wiped lan_devices: 3
+stock cols: current_stock,store_stock,counter_stock,min_stock_level
+wrote: C:\Users\sachR\Downloads\Hotel_Deepali_forClient\samindra.db 1310720
+tx counts: {"bills":0,"bill_items":0,"payments":0,"orders":0,"order_items":0,"shifts":0,"stock_movements":0,"expenses":0,"purchases":0,"purchase_items":0}
+nonzero stock: 0
+kept ΓÇö menu: 505 | cats: 9 | suppliers: 16 | users: 1 | tables: 44 | archive: 201
+cats: [{"name":"Cigarettes"},{"name":"Cold Drinks"},{"name":"Fermated Laqours"},{"name":"Food"},{"name":"IMFL"},{"name":"MML"},{"name":"Mild Laqour"},{"name":"Snacks"},{"name":"Wines"}]
+identity: [{"key":"excise_district","value":"Nashik"},{"key":"restaurant_name","value":"HOTEL DEEPALI"}]
+integrity: {"integrity_check":"ok"} | fk: 39 | schema v: 102

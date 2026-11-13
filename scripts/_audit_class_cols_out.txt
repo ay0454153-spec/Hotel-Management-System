@@ -1,0 +1,9 @@
+inventory_items cols: id,name,category,current_stock,store_stock,counter_stock,unit,min_stock_level,cost_per_unit,is_liquor,bottle_size_ml,commission_type,commission_value,barcode,created_at,updated_at,excise_class,origin,case_size,mrp,abv_percent,scm_item_code,purchase_unit,consumption_unit,conversion_qty,counter_par,counter_auto,display_name,is_parent_brand,parent_item_id,pour_priority,store_par,preferred_supplier_id,counter_sort,store_sort
+scm_code_map cols: code,brand,size_label,size_ml,created_at,updated_at
+scm sample: [["SCMLS0019493","ABSOLUT VODKA .","200 ML (24)",200,"2026-09-28 00:37:19","2026-09-28 00:37:19"],["SCMLS0030592","ABSOLUT VODKA MANDARIN .","200 ML (24)",200,"2026-09-28 00:37:20","2026-09-28 00:37:20"],["SCMLS0030593","ABSOLUT VODKA RASPBERRI .","200 ML (24)",200,"2026-09-28 00:37:20","2026-09-28 00:37:20"]]
+excise/class/scm tables: scm_code_map,excise_archive_items,excise_archive_movements
+ scm_code_map: code,brand,size_label,size_ml,created_at,updated_at | rows: [ 205 ]
+ excise_archive_items: id,scm_item_code,name,size_label,size_ml,excise_class,origin,vv_pct,mrp,class_source,created_at,updated_at | rows: [ 201 ]
+   <<excise_class>>: [["fermented",25],["mild",16],["mml",3],["spirits",113],["wine",44]]
+   <<class_source>>: [["live-item",36],["prefix",130],["prefix+keyword",3],["prefix+vv",27],["rtd-rule",5]]
+ excise_archive_movements: id,archive_item_id,move_date,kind,qty_bottles,bulk_litres,tp_no,party_name,batch_no,mfg_month,mrp,vv_pct,source_ref,created_at | rows: [ 980 ]
