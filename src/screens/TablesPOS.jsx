@@ -13,7 +13,7 @@ import { useLangStore } from '../store/langStore'
 import { useToast } from '../components/Toast'
 import { useT } from '../hooks/useT'
 import { formatDistanceToNow, parseISO } from 'date-fns'
-import { normalizeIndianPhone, buildBillShareText, waMeUrl, smsUrl } from '../utils/billShare'
+import { normalizeIndianPhone, buildBillShareText, paymentSummaryLine, waMeUrl, smsUrl } from '../utils/billShare'
 import { mlLadderSort, chargePrice, tierForContext } from '../components/pos/posUtils'
 import { TILE_BAND } from '../utils/rowNav'
 import {
@@ -1746,6 +1746,18 @@ export function TablesPOS() {
       await syncAll()
       await loadTodayStats()
 
+      // 4b. Settled-bill ledger — share panel + eBill must show the real
+      // paid/pending split, not a single-method label.
+      let settledBill = null
+      try { settledBill = await window.api.billing.getBill(generatedBillId) } catch (_) {}
+      const payLine = paymentSummaryLine({
+        payments: settledBill?.payments,
+        paidAmount: settledBill?.paid_amount,
+        remaining: settledBill?.remaining,
+        paymentMethod: actualPaymentMethod,
+        total: grandTotal,
+      })
+
       // 5. Deselect table/quick-bill LAST
       setSelectedTable(null)
       setQuickBill(null)
@@ -1767,7 +1779,7 @@ export function TablesPOS() {
             (generatedBillNumber ? `Bill ${generatedBillNumber}\n` : '') +
             `${lines}\n` +
             `Total: Rs.${grandTotal.toFixed(2)}\n` +
-            `Paid via ${String(paymentMethod).toUpperCase()}\nThank you!`
+            `${payLine || `Paid via ${String(paymentMethod).toUpperCase()}`}\nThank you!`
           )
           window.api.app?.openExternal?.(`https://wa.me/${waPhone}?text=${text}`)
         } catch (e) {
@@ -1781,6 +1793,9 @@ export function TablesPOS() {
         billNumber: generatedBillNumber || null,
         grandTotal,
         paymentMethod: actualPaymentMethod,
+        payments: settledBill?.payments || [],
+        paidAmount: settledBill?.paid_amount ?? null,
+        remaining: settledBill?.remaining ?? null,
         customerPhone: customerForm.customer_phone || null,
         customerName: customerForm.customer_name || khataCustomerName || null,
       })
@@ -1807,6 +1822,9 @@ export function TablesPOS() {
     date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
     total: completedBill?.grandTotal,
     paymentMethod: completedBill?.paymentMethod,
+    payments: completedBill?.payments,
+    paidAmount: completedBill?.paidAmount,
+    remaining: completedBill?.remaining,
   })
 
   const sharePrint = async () => {
@@ -5203,7 +5221,13 @@ export function TablesPOS() {
             )}
             <div className="text-2xl font-bold text-gray-900">{fmtPrice(completedBill?.grandTotal, currency)}</div>
             <div className="text-xs text-gray-500 mt-1">
-              {completedBill?.paymentMethod === 'khata' ? 'Added to Khata' : `Paid via ${String(completedBill?.paymentMethod || '').toUpperCase()}`}
+              {paymentSummaryLine({
+                payments: completedBill?.payments,
+                paidAmount: completedBill?.paidAmount,
+                remaining: completedBill?.remaining,
+                paymentMethod: completedBill?.paymentMethod,
+                total: completedBill?.grandTotal,
+              }) || (completedBill?.paymentMethod === 'khata' ? 'Added to Khata' : `Paid via ${String(completedBill?.paymentMethod || '').toUpperCase()}`)}
               {completedBill?.customerName ? ` · ${completedBill.customerName}` : ''}
             </div>
           </div>

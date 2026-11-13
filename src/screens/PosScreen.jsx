@@ -10,7 +10,7 @@ import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { useToast } from '../components/Toast'
 import { useT } from '../hooks/useT'
-import { buildBillShareText, waMeUrl, smsUrl } from '../utils/billShare'
+import { buildBillShareText, paymentSummaryLine, waMeUrl, smsUrl } from '../utils/billShare'
 import { MenuBrowser } from '../components/pos/MenuBrowser'
 import { QuickEditMenu } from '../components/menu/QuickEditMenu'
 import { CartPanel } from '../components/pos/CartPanel'
@@ -2447,6 +2447,19 @@ export function PosScreen() {
     await syncAll()
     await loadTodayStats()
 
+    // 4b. Settled-bill ledger — share panel + eBill must show the real
+    // paid/pending split, not a single-method label (e.g. 1500 cash + 585
+    // khata must not print "Paid via KHATA 2085").
+    let settledBill = null
+    try { settledBill = await window.api.billing.getBill(generatedBillId) } catch (_) {}
+    const payLine = paymentSummaryLine({
+      payments: settledBill?.payments,
+      paidAmount: settledBill?.paid_amount,
+      remaining: settledBill?.remaining,
+      paymentMethod: methodLabel,
+      total: grandTotal,
+    })
+
     // 5. eBill — WhatsApp the bill to the customer (quick orders with phone)
     if (quickBill && customerForm.customer_phone) {
       try {
@@ -2460,7 +2473,7 @@ export function PosScreen() {
           (generatedBillNumber ? `Bill ${generatedBillNumber}\n` : '') +
           `${lines}\n` +
           `Total: Rs.${grandTotal.toFixed(2)}\n` +
-          `Paid via ${String(methodLabel).toUpperCase()}\nThank you!`
+          `${payLine || `Paid via ${String(methodLabel).toUpperCase()}`}\nThank you!`
         )
         window.api.app?.openExternal?.(`https://wa.me/${waPhone}?text=${text}`)
       } catch (e) {
@@ -2476,13 +2489,23 @@ export function PosScreen() {
       billNumber: generatedBillNumber || null,
       grandTotal,
       paymentMethod: methodLabel,
+      payments: settledBill?.payments || [],
+      paidAmount: settledBill?.paid_amount ?? null,
+      remaining: settledBill?.remaining ?? null,
       customerPhone: customerForm.customer_phone || null,
       customerName: customerForm.customer_name || khataCustomerName || null,
       tableId: paidTableId || null,
     })
 
-    // 7. Toast
-    if (methodLabel === 'khata') {
+    // 7. Toast — reflect what actually settled: a khata-charged remainder
+    // is still pending, so "payment complete" would mislead the cashier.
+    const leftover = Number(settledBill?.remaining || 0)
+    if (leftover > 0.005) {
+      toast.success(
+        `Paid ${fmtPrice(Number(settledBill?.paid_amount || 0), currency)} — ` +
+        `${fmtPrice(leftover, currency)} pending${methodLabel.includes('khata') ? ' (Khata)' : ''}`
+      )
+    } else if (methodLabel === 'khata') {
       toast.success(
         `Khata added — ₹${grandTotal.toFixed(0)} pending` +
         (khataCustomerName ? ` for ${khataCustomerName}` : '')
@@ -2587,6 +2610,9 @@ export function PosScreen() {
     date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
     total: completedBill?.grandTotal,
     paymentMethod: completedBill?.paymentMethod,
+    payments: completedBill?.payments,
+    paidAmount: completedBill?.paidAmount,
+    remaining: completedBill?.remaining,
   })
 
   // Done path — shared by the button, Esc (Modal) and Enter below.

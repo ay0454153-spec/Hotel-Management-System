@@ -152,6 +152,42 @@ describe('Khata + Customer + Bill Sharing', () => {
       expect(t).toContain('1250.00');
       expect(t).toContain('CASH');
     });
+    it('split pay cash + khata remainder shows paid parts and pending (BILL-0005 regression)', () => {
+      const t = buildBillShareText({
+        restaurantName: 'Deepali', billNumber: 'BILL-0005', date: '13 Nov', total: 2085,
+        paymentMethod: 'khata',
+        payments: [{ method: 'cash', amount: 1500, status: 'completed' }],
+        paidAmount: 1500, remaining: 585,
+      });
+      expect(t).toContain('Paid: CASH ₹1500.00');
+      expect(t).toContain('Pending: ₹585.00 (Khata)');
+      expect(t).not.toContain('Paid via KHATA');
+    });
+    it('multi-tender settled bill lists every method, no pending', () => {
+      const t = buildBillShareText({
+        total: 1250, paymentMethod: 'cash+upi',
+        payments: [
+          { method: 'cash', amount: 800, status: 'completed' },
+          { method: 'upi', amount: 450, status: 'completed' },
+        ],
+        paidAmount: 1250, remaining: 0,
+      });
+      expect(t).toContain('Paid: CASH ₹800.00 + UPI ₹450.00');
+      expect(t).not.toContain('Pending');
+    });
+    it('whole-bill khata (no payment rows) prints On Khata pending, not Paid', () => {
+      const t = buildBillShareText({
+        total: 2085, paymentMethod: 'khata',
+        payments: [], paidAmount: 0, remaining: 2085,
+      });
+      expect(t).toContain('On Khata: ₹2085.00 pending');
+      expect(t).not.toContain('Paid via KHATA');
+    });
+    it('legacy callers without a ledger still get the single-method line', () => {
+      const t = buildBillShareText({ total: 500, paymentMethod: 'cash' });
+      expect(t).toContain('Paid via CASH');
+      expect(t).not.toContain('Pending');
+    });
     it('waMeUrl builds a click-to-chat link; null without phone', () => {
       expect(waMeUrl('9876543210', 'Hi')).toBe('https://wa.me/919876543210?text=Hi');
       expect(waMeUrl('', 'Hi')).toBeNull();

@@ -19,15 +19,57 @@ export function normalizeIndianPhone(raw) {
   return null;                                     // too short — not a phone
 }
 
+// One-line truth about how a bill was settled. `payments` is the bill's
+// payments-ledger rows (billing:getBill), `paidAmount`/`remaining` the derived
+// totals. Handles split tender and partial pay — a bill that is 1500 cash +
+// 585 khata must never print "Paid via KHATA 2085".
+// Falls back to the legacy single-method label when no ledger is supplied.
+export function paymentSummaryLine({ payments, paidAmount, remaining, paymentMethod, total }) {
+  const done = (payments || []).filter(p => p.status === 'completed' && Number(p.amount) > 0);
+  const paidSum = paidAmount != null
+    ? Number(paidAmount)
+    : done.reduce((s, p) => s + Number(p.amount || 0), 0);
+  // Only trust a caller-supplied `remaining` — deriving it from total−paid
+  // would mislabel legacy callers that pass no ledger (paid bills showing
+  // as fully pending).
+  const rem = remaining != null ? Number(remaining) : null;
+
+  // Ledger-backed paths — trusted only when we actually have rows/amounts.
+  if (done.length || rem != null) {
+    const parts = done.map(p => `${String(p.method).toUpperCase()} ₹${Number(p.amount).toFixed(2)}`);
+    // Charged-to-khata remainder is named so the customer sees credit, not a
+    // mystery balance. Suffix only when a real positive remaining exists.
+    const pend = rem != null && rem > 0.005
+      ? ` · Pending: ₹${rem.toFixed(2)}${paymentMethod === 'khata' ? ' (Khata)' : ''}`
+      : '';
+    if (parts.length > 1) {
+      return `Paid: ${parts.join(' + ')}` + pend;
+    }
+    if (parts.length === 1) {
+      return `Paid: ${parts[0]}` + pend;
+    }
+    // No completed payment rows — everything outstanding (khata/credit).
+    if (rem != null && rem > 0.005) {
+      return paymentMethod === 'khata' || paidSum <= 0.005
+        ? `On Khata: ₹${Number(rem).toFixed(2)} pending`
+        : `Pending: ₹${Number(rem).toFixed(2)}`;
+    }
+  }
+
+  // Legacy single-method fallback (callers without the ledger).
+  if (paymentMethod === 'khata') return 'On Khata (credit)';
+  return paymentMethod ? `Paid via ${String(paymentMethod).toUpperCase()}` : null;
+}
+
 // Concise bill summary shared via WhatsApp/SMS. Plain text, no PII beyond the
 // bill itself (no address). Kept short for SMS.
-export function buildBillShareText({ restaurantName, billNumber, date, total, paymentMethod }) {
+export function buildBillShareText({ restaurantName, billNumber, date, total, paymentMethod, payments, paidAmount, remaining }) {
   const lines = [
     restaurantName || 'HotelBarDost',
     billNumber ? `Bill #${billNumber}` : null,
     date ? `Date: ${date}` : null,
     `Total: ₹${Number(total || 0).toFixed(2)}`,
-    paymentMethod ? `Paid via ${String(paymentMethod).toUpperCase()}` : null,
+    paymentSummaryLine({ payments, paidAmount, remaining, paymentMethod, total }),
     'Thank you for visiting.'
   ].filter(Boolean);
   return lines.join('\n');

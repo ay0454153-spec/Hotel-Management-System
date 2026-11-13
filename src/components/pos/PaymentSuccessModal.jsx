@@ -3,7 +3,7 @@ import { Printer, Send, Smartphone } from 'lucide-react'
 import { Modal } from '../Modal'
 import { Button } from '../shared/Button'
 import { fmtPrice } from './posUtils'
-import { normalizeIndianPhone } from '../../utils/billShare'
+import { normalizeIndianPhone, paymentSummaryLine } from '../../utils/billShare'
 
 // Bill complete — share actions (post-commit, non-blocking).
 export function PaymentSuccessModal({ completedBill, onClose, onPrint, onSharePdf, onWhatsApp, onSms, currency }) {
@@ -22,7 +22,13 @@ export function PaymentSuccessModal({ completedBill, onClose, onPrint, onSharePd
           )}
           <div className="text-2xl font-bold text-gray-900">{fmtPrice(completedBill?.grandTotal, currency)}</div>
           <div className="text-xs text-gray-500 mt-1">
-            {completedBill?.paymentMethod === 'khata' ? 'Added to Khata' : `Paid via ${String(completedBill?.paymentMethod || '').toUpperCase()}`}
+            {paymentSummaryLine({
+              payments: completedBill?.payments,
+              paidAmount: completedBill?.paidAmount,
+              remaining: completedBill?.remaining,
+              paymentMethod: completedBill?.paymentMethod,
+              total: completedBill?.grandTotal,
+            }) || (completedBill?.paymentMethod === 'khata' ? 'Added to Khata' : `Paid via ${String(completedBill?.paymentMethod || '').toUpperCase()}`)}
             {completedBill?.customerName ? ` · ${completedBill.customerName}` : ''}
           </div>
         </div>
