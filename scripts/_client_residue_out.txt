@@ -1,0 +1,49 @@
+=== tables nonzero->0 (wiped) ===
+  orders: 139 -> 0
+  order_items: 412 -> 0
+  bills: 97 -> 0
+  kot_tickets: 21 -> 0
+  kot_items: 28 -> 0
+  bar_orders: 39 -> 0
+  bar_order_items: 73 -> 0
+  stock_movements: 289 -> 0
+  purchase_items: 61 -> 0
+  shifts: 7 -> 0
+  bill_items: 250 -> 0
+  payments: 78 -> 0
+  purchases: 23 -> 0
+  order_v2_status: 65 -> 0
+  expenses: 1 -> 0
+  lan_devices: 3 -> 0
+  cloud_uploads: 3 -> 0
+  reporting_periods: 1 -> 0
+=== tables in orig missing in new ===
+=== sequence/config-ish tables in new ===
+  sqlite_sequence: orig=36 new=20
+  bill_sequences: orig=2 new=2
+  lan_devices: orig=3 new=0
+  reporting_periods: orig=1 new=0
+  daily_register_items: orig=0 new=0
+  daily_register_reports: orig=0 new=0
+orig reporting_periods: [{"period_id":1,"started_at":"2026-07-04 15:46:04","ended_at":null,"state":"open","recon_run_id":null,"created_at":"2026-10-29 18:55:30"}]
+=== settings id/state keys in new ===
+[{"key":"bill_prefix","value":"BILL"},{"key":"bill_starting_number","value":"1"},{"key":"thermal_auto_print_on_bill","value":"false"},{"key":"upi_id","value":"9307614309-2@ibl"},{"key":"cycle_period_days","value":"15"}]
+=== customers cols === ["id","name","phone","address","permit_holder","permit_number","notes","created_at","updated_at","is_active","group_id"]
+=== tables cols === ["id","table_number","capacity","status","floor_name","created_at","merged_into","ledger","current_waiter_id"]
+=== loose *_id ref scan (non-wiped tables with rows) ===
+  legacy_payment_reviews.bill_id: 13 non-null
+  legacy_payment_reviews.order_id: 13 non-null
+=== masters intact ===
+  menu_items: orig=505 new=505
+  menu_item_prices: orig=0 new=0
+  categories: orig=14 new=9
+  tax_profiles: orig=4 new=4
+  suppliers: orig=16 new=16
+  users: orig=1 new=1
+  tables: orig=44 new=44
+  customers: orig=4 new=4
+  settings: orig=58 new=58
+  excise_archive_items: orig=201 new=201
+  excise_archive_movements: orig=980 new=980
+  daily_register_items: orig=0 new=0
+  scm_code_map: orig=205 new=205

@@ -1,0 +1,25 @@
+function verifyOwnerPin(db, pin) {
+  if (!/^\d{4}$/.test(String(pin || ''))) return false;
+  const stmt = db.prepare("SELECT pin FROM users WHERE role='owner' AND is_active=1");
+  const owners = [];
+  while (stmt.step()) owners.push(stmt.getAsObject());
+  stmt.free();
+  return owners.length > 0 && owners.some(o => pinMatches(o.pin, pin));
+}
+
+// Scope ΓåÆ delete list in FK-safe child-first order. Explicit deletes ΓÇö we do
+// not rely on ON DELETE CASCADE firing in sql.js.
+const SCOPES = {
+  bills:     ['legacy_payment_reviews', 'legacy_anomalies', 'payments', 'bill_items', 'bills'],
+  orders:    ['bar_order_items', 'bar_orders', 'kot_items', 'kot_tickets', 'order_items', 'orders'],
+  customers: ['customers', 'customer_groups'],
+  expenses:  ['expenses'],
+  shifts:    ['shifts'],
+  staff:     [],   // special-cased: DELETE FROM users WHERE role<>'owner'
+  layout:    ['tables'],
+};
+const SCOPE_ORDER = ['bills', 'orders', 'expenses', 'shifts', 'customers', 'staff', 'layout'];
+
+function tableExists(db, name) {
+  const s = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?");
+  s.bind([name]);

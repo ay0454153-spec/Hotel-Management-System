@@ -1,0 +1,8 @@
+origin/client-upgrade:PHASE1_MIGRATION/apply-migration.js
+origin/client-upgrade:PHASE1_MIGRATION/post-migration-verification.json
+origin/client-upgrade:database/phase1_foundation_migrations.js
+origin/client-upgrade:electron/ipc/maintenance.js
+origin/client-upgrade:resources/seed/samindra.db
+origin/client-upgrade:scripts/_reset-scope-audit.js
+origin/client-upgrade:scripts/_verify-reset.js
+origin/client-upgrade:tests/phase1.migration.test.js

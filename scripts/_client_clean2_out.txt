@@ -1,0 +1,7 @@
+devices to restore: 3 ["dev-mvotqxcv-8fa0z3ex","dev-mvow7leq-t3i6o9i6","dev-mvowd8y4-nz7vmrwc"]
+wiped legacy_payment_reviews: 13
+wiped legacy_anomalies: 8
+wrote: C:\Users\sachR\Downloads\Hotel_Deepali_forClient\samindra.db 1310720
+lan_devices now: [{"device_id":"dev-mvotqxcv-8fa0z3ex","label":"waiter-phone","revoked":0},{"device_id":"dev-mvow7leq-t3i6o9i6","label":"waiter-phone","revoked":0},{"device_id":"dev-mvowd8y4-nz7vmrwc","label":"waiter-phone","revoked":0}]
+legacy_reviews: [{"COUNT(*)":0}] | anomalies: [{"COUNT(*)":0}]
+integrity: [{"integrity_check":"ok"}] | fk: []
