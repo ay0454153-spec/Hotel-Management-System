@@ -117,6 +117,11 @@ export function TablesScreen() {
   const [showAreaManager, setShowAreaManager] = useState(false)
   const [areaDraft, setAreaDraft] = useState([]) // [{name, tables}] editable copy
   const [savingAreas, setSavingAreas] = useState(false)
+  // Save-in-progress gate — while a Manage Areas save runs, the self-heal
+  // effect below must not write floor_order: the mid-save render can see
+  // renamed floor names on reloaded tables against the old order and
+  // clobber the just-persisted sequence (reorder reverts on next mount).
+  const savingAreasRef = useRef(false)
 
   // Shift history
   const [showShiftHistory, setShowShiftHistory] = useState(false)
@@ -834,7 +839,7 @@ export function TablesScreen() {
   // re-sorting differently every time the floor set changes. Append unseen
   // floors once so every area keeps a stable position forever.
   useEffect(() => {
-    if (!floorsReady) return
+    if (!floorsReady || savingAreasRef.current) return
     const missing = areaGroups.map(g => g.name).filter(n => !floorOrder.includes(n))
     if (!missing.length) return
     const next = [...floorOrder, ...missing]
@@ -930,6 +935,7 @@ export function TablesScreen() {
     const names = areaDraft.map(a => a.name.trim())
     if (names.some(n => !n)) { toast.error('Area name cannot be empty'); return }
     if (new Set(names).size !== names.length) { toast.error('Duplicate area names'); return }
+    savingAreasRef.current = true
     setSavingAreas(true)
     try {
       // Apply renames first — each draft row carries its original name so
@@ -971,6 +977,7 @@ export function TablesScreen() {
     } catch (e) {
       toast.error('Save failed: ' + e.message)
     }
+    savingAreasRef.current = false
     setSavingAreas(false)
   }
 
