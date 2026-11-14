@@ -85,6 +85,11 @@ function freshDb() {
   db.run(`INSERT INTO users (id, name,email,password_hash,role) VALUES (1,'Own','own@t.com',?,'owner'), (2,'Wait','wait@t.com',?,'cashier')`, [ownerHash, bcrypt.hashSync('waitpw', 4)]);
   db.run("UPDATE users SET pin='1234' WHERE id=2");
   db.run("UPDATE users SET pin='4321' WHERE id=1"); // owner PIN — gated ops (bill void) need it
+  // Menu rows keyed by price — a custom line (menu_item_id NULL + unit_price)
+  // is an owner-only override now, so fixtures ride real menu items instead.
+  db.run(`INSERT OR REPLACE INTO menu_items (id, name, price, category_id, is_available) VALUES
+    (950,'Item20',20,1,1),(951,'Item60',60,1,1),(952,'Item1',1,1,1),
+    (953,'Item120',120,1,1),(954,'Item200',200,1,1),(955,'Item100',100,1,1),(956,'Item180',180,1,1)`);
   currentDb = db;
   return db;
 }
@@ -118,6 +123,18 @@ describe('Mobile waiter PWA + LAN contract', () => {
         revoked_at TEXT DEFAULT NULL,
         revoked_by INTEGER)`,
       'ALTER TABLE tables ADD COLUMN merged_into INTEGER',
+      // v103 — orders:getTableOrders subqueries sales_returns.grand_total.
+      `CREATE TABLE IF NOT EXISTS sales_returns (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        return_number TEXT UNIQUE,
+        bill_id INTEGER NOT NULL,
+        order_id INTEGER,
+        grand_total REAL,
+        status TEXT,
+        reason TEXT,
+        created_by INTEGER,
+        created_at TEXT DEFAULT (datetime('now','localtime')),
+        idempotency_key TEXT)`,
     ]) { try { db.run(s); } catch (_) {} }
     for (const s of [
       'ALTER TABLE kot_items ADD COLUMN unit_price REAL DEFAULT NULL',
@@ -253,7 +270,7 @@ describe('Mobile waiter PWA + LAN contract', () => {
     const tok = login.body.token;
     const payload = {
       table_id: 901, order_type: 'dine_in',
-      items: [{ menu_item_id: null, name: 'Test Tea', quantity: 1, unit_price: 20 }],
+      items: [{ menu_item_id: 950, name: 'Test Tea', quantity: 1, unit_price: 20 }],
       idempotency_key: 'mob-create-1',
     };
     const a = await invoke('orders:create', [payload], tok);
@@ -271,7 +288,7 @@ describe('Mobile waiter PWA + LAN contract', () => {
     const tok = login.body.token;
     const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [] }], tok);
     const orderId = mk.body.orderId;
-    const add = [{ menu_item_id: null, name: 'Fries', quantity: 2, unit_price: 60 }];
+    const add = [{ menu_item_id: 951, name: 'Fries', quantity: 2, unit_price: 60 }];
     const a = await invoke('orders:addItems', [orderId, add, 'mob-add-1'], tok);
     const b = await invoke('orders:addItems', [orderId, add, 'mob-add-1'], tok);
     expect(a.body.success).toBe(true);
@@ -289,7 +306,7 @@ describe('Mobile waiter PWA + LAN contract', () => {
     expect(a.body.success).toBe(true);
     // Different order, same key — must not silently replay.
     const b = await invoke('orders:create', [{
-      table_id: 901, order_type: 'takeaway', items: [{ menu_item_id: null, name: 'Z', quantity: 1, unit_price: 1 }], idempotency_key: 'mob-x',
+      table_id: 901, order_type: 'takeaway', items: [{ menu_item_id: 952, name: 'Z', quantity: 1, unit_price: 1 }], idempotency_key: 'mob-x',
     }], tok);
     expect(b.body.success).toBe(false);
     expect(b.body.code).toBe('IDEMPOTENCY_CONFLICT');
@@ -413,12 +430,12 @@ describe('Mobile waiter PWA + LAN contract', () => {
       table_id: 901, order_type: 'dine_in', items, idempotency_key: key, ...extra,
     }], tok);
 
-    const o1 = (await mk([{ menu_item_id: null, name: 'Dal', quantity: 1, unit_price: 120 }], 'hist-o1')).body.orderId;
-    const o2 = (await mk([{ menu_item_id: null, name: 'Rum', quantity: 1, unit_price: 200 }], 'hist-o2', { allow_additional: true })).body.orderId;
+    const o1 = (await mk([{ menu_item_id: 953, name: 'Dal', quantity: 1, unit_price: 120 }], 'hist-o1')).body.orderId;
+    const o2 = (await mk([{ menu_item_id: 954, name: 'Rum', quantity: 1, unit_price: 200 }], 'hist-o2', { allow_additional: true })).body.orderId;
     expect(o1).not.toBe(o2);
 
-    await invoke('kot:create', [{ order_id: o1, table_id: 901, items: [{ menu_item_id: null, name: 'Dal', quantity: 1, unit_price: 120 }], idempotency_key: 'hist-k1' }], tok);
-    await invoke('bar:create', [{ order_id: o2, table_id: 901, items: [{ menu_item_id: null, name: 'Rum', quantity: 1, unit_price: 200 }], idempotency_key: 'hist-b1' }], tok);
+    await invoke('kot:create', [{ order_id: o1, table_id: 901, items: [{ menu_item_id: 953, name: 'Dal', quantity: 1, unit_price: 120 }], idempotency_key: 'hist-k1' }], tok);
+    await invoke('bar:create', [{ order_id: o2, table_id: 901, items: [{ menu_item_id: 954, name: 'Rum', quantity: 1, unit_price: 200 }], idempotency_key: 'hist-b1' }], tok);
 
     const kots = await invoke('kot:getHistory', [{ order_id: o1 }], tok);
     expect(kots.body.length).toBe(1);
@@ -443,7 +460,7 @@ describe('Mobile waiter PWA + LAN contract', () => {
 
     const extra = await invoke('orders:create', [{
       table_id: 901, order_type: 'dine_in', allow_additional: true,
-      items: [{ menu_item_id: null, name: 'Tea', quantity: 1, unit_price: 20 }],
+      items: [{ menu_item_id: 950, name: 'Tea', quantity: 1, unit_price: 20 }],
     }], tok);
     expect(extra.body.success).toBe(true);
     expect(extra.body.orderId).not.toBe(first.body.orderId);
@@ -458,13 +475,13 @@ describe('Mobile waiter PWA + LAN contract', () => {
     const tok = login.body.token;
     const mk = await invoke('orders:create', [{
       table_id: 901, order_type: 'dine_in',
-      items: [{ menu_item_id: null, name: 'Paneer', quantity: 1, unit_price: 180 }],
+      items: [{ menu_item_id: 956, name: 'Paneer', quantity: 1, unit_price: 180 }],
     }], tok);
     const orderId = mk.body.orderId;
 
     const bill = await invoke('billing:generateBill', [{
       order_id: orderId, table_id: 901,
-      items: [{ menu_item_id: null, name: 'Paneer', quantity: 1, unit_price: 180 }],
+      items: [{ menu_item_id: 956, name: 'Paneer', quantity: 1, unit_price: 180 }],
       subtotal: 180, food_subtotal: 180, liquor_subtotal: 0,
       gst_percent: 5, gst_amount: 9, food_gst_percent: 5, food_gst_amount: 9,
       liquor_excise_percent: 0, liquor_excise_amount: 0,
@@ -488,7 +505,7 @@ describe('Mobile waiter PWA + LAN contract', () => {
     const login = await invoke('auth:loginWithPin', [{ userId: 2, pin: '1234' }]);
     const tok = login.body.token;
     currentDb.run("INSERT OR REPLACE INTO tables (id, table_number, floor_name, status, capacity) VALUES (902, 'T902', 'Hall', 'available', 4)");
-    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: null, name: 'Dal', quantity: 1, unit_price: 100 }] }], tok);
+    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: 955, name: 'Dal', quantity: 1, unit_price: 100 }] }], tok);
 
     // perm is authoritative when declared — the cashier preset grants
     // pos.hold_transfer, so roles no longer act as a separate ceiling.
@@ -520,8 +537,8 @@ describe('Mobile waiter PWA + LAN contract', () => {
   it('kot:reprint is LAN-allowed and reaches the print boundary', async () => {
     const login = await invoke('auth:loginWithPin', [{ userId: 2, pin: '1234' }]);
     const tok = login.body.token;
-    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: null, name: 'Dal', quantity: 1, unit_price: 100 }] }], tok);
-    const kot = await invoke('kot:create', [{ order_id: mk.body.orderId, table_id: 901, items: [{ menu_item_id: null, name: 'Dal', quantity: 1, unit_price: 100 }], idempotency_key: 'rp-k' }], tok);
+    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: 955, name: 'Dal', quantity: 1, unit_price: 100 }] }], tok);
+    const kot = await invoke('kot:create', [{ order_id: mk.body.orderId, table_id: 901, items: [{ menu_item_id: 955, name: 'Dal', quantity: 1, unit_price: 100 }], idempotency_key: 'rp-k' }], tok);
     expect(kot.body.success).toBe(true);
     const hist = await invoke('kot:getHistory', [{ order_id: mk.body.orderId }], tok);
     const rp = await invoke('kot:reprint', [hist.body[0].id], tok);
@@ -536,11 +553,11 @@ describe('Mobile waiter PWA + LAN contract', () => {
   it('billing:completePayment over LAN settles the bill and replays on retry', async () => {
     const login = await invoke('auth:loginWithPin', [{ userId: 2, pin: '1234' }]);
     const tok = login.body.token;
-    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: null, name: 'Paneer', quantity: 1, unit_price: 180 }] }], tok);
+    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: 956, name: 'Paneer', quantity: 1, unit_price: 180 }] }], tok);
     const orderId = mk.body.orderId;
     const bill = await invoke('billing:generateBill', [{
       order_id: orderId, table_id: 901,
-      items: [{ menu_item_id: null, name: 'Paneer', quantity: 1, unit_price: 180 }],
+      items: [{ menu_item_id: 956, name: 'Paneer', quantity: 1, unit_price: 180 }],
       subtotal: 180, grand_total: 189, payment_method: 'cash',
       idempotency_key: 'pay-bill-1',
     }, false], tok);
@@ -558,10 +575,10 @@ describe('Mobile waiter PWA + LAN contract', () => {
   it('billing:getUpiQr degrades cleanly when UPI is not configured', async () => {
     const login = await invoke('auth:loginWithPin', [{ userId: 2, pin: '1234' }]);
     const tok = login.body.token;
-    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: null, name: 'Paneer', quantity: 1, unit_price: 180 }] }], tok);
+    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: 956, name: 'Paneer', quantity: 1, unit_price: 180 }] }], tok);
     const bill = await invoke('billing:generateBill', [{
       order_id: mk.body.orderId, table_id: 901,
-      items: [{ menu_item_id: null, name: 'Paneer', quantity: 1, unit_price: 180 }],
+      items: [{ menu_item_id: 956, name: 'Paneer', quantity: 1, unit_price: 180 }],
       subtotal: 180, grand_total: 189, payment_method: 'cash', idempotency_key: 'qr-bill-1',
     }, false], tok);
     const r = await invoke('billing:getUpiQr', [bill.body.billId], tok);
@@ -574,7 +591,7 @@ describe('Mobile waiter PWA + LAN contract', () => {
   it('orders:getHeld lists held orders for the tables-screen resume row', async () => {
     const login = await invoke('auth:loginWithPin', [{ userId: 2, pin: '1234' }]);
     const tok = login.body.token;
-    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: null, name: 'Dal', quantity: 2, unit_price: 100 }] }], tok);
+    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: 955, name: 'Dal', quantity: 2, unit_price: 100 }] }], tok);
     await invoke('orders:hold', [mk.body.orderId], tok);
     const held = await invoke('orders:getHeld', [], tok);
     const row = held.body.find(o => o.id === mk.body.orderId);
@@ -587,10 +604,10 @@ describe('Mobile waiter PWA + LAN contract', () => {
   it('billing:generateBill over LAN stores discount and recomputes grand_total', async () => {
     const login = await invoke('auth:loginWithPin', [{ userId: 2, pin: '1234' }]);
     const tok = login.body.token;
-    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: null, name: 'Paneer', quantity: 2, unit_price: 100 }] }], tok);
+    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: 955, name: 'Paneer', quantity: 2, unit_price: 100 }] }], tok);
     const bill = await invoke('billing:generateBill', [{
       order_id: mk.body.orderId, table_id: 901,
-      items: [{ menu_item_id: null, name: 'Paneer', quantity: 2, unit_price: 100 }],
+      items: [{ menu_item_id: 955, name: 'Paneer', quantity: 2, unit_price: 100 }],
       subtotal: 200,
       discount_type: 'percent', discount_value: 10, discount_amount: 20,
       payment_method: 'cash', idempotency_key: 'disc-bill-1',
@@ -607,10 +624,10 @@ describe('Mobile waiter PWA + LAN contract', () => {
   it('billing:completePayment with a partial amount leaves remaining balance', async () => {
     const login = await invoke('auth:loginWithPin', [{ userId: 2, pin: '1234' }]);
     const tok = login.body.token;
-    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: null, name: 'Paneer', quantity: 1, unit_price: 100 }] }], tok);
+    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: 955, name: 'Paneer', quantity: 1, unit_price: 100 }] }], tok);
     const bill = await invoke('billing:generateBill', [{
       order_id: mk.body.orderId, table_id: 901,
-      items: [{ menu_item_id: null, name: 'Paneer', quantity: 1, unit_price: 100 }],
+      items: [{ menu_item_id: 955, name: 'Paneer', quantity: 1, unit_price: 100 }],
       subtotal: 100, payment_method: 'cash', idempotency_key: 'partial-bill-1',
     }, false], tok);
     expect(bill.body.success).toBe(true);
@@ -631,10 +648,10 @@ describe('Mobile waiter PWA + LAN contract', () => {
   it('billing:cancelBill over LAN cancels an unpaid bill and its order', async () => {
     const login = await invoke('auth:loginWithPin', [{ userId: 2, pin: '1234' }]);
     const tok = login.body.token;
-    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: null, name: 'Paneer', quantity: 1, unit_price: 100 }] }], tok);
+    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: 955, name: 'Paneer', quantity: 1, unit_price: 100 }] }], tok);
     const bill = await invoke('billing:generateBill', [{
       order_id: mk.body.orderId, table_id: 901,
-      items: [{ menu_item_id: null, name: 'Paneer', quantity: 1, unit_price: 100 }],
+      items: [{ menu_item_id: 955, name: 'Paneer', quantity: 1, unit_price: 100 }],
       subtotal: 100, payment_method: 'cash', idempotency_key: 'cancel-bill-1',
     }, false], tok);
     const r = await invoke('billing:cancelBill', [bill.body.billId, { pin: '4321' }], tok);
@@ -647,10 +664,10 @@ describe('Mobile waiter PWA + LAN contract', () => {
   it('khata charge lands on paid order; getBillByOrder still returns it; collectKhata settles', async () => {
     const login = await invoke('auth:loginWithPin', [{ userId: 2, pin: '1234' }]);
     const tok = login.body.token;
-    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: null, name: 'Paneer', quantity: 1, unit_price: 100 }] }], tok);
+    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: 955, name: 'Paneer', quantity: 1, unit_price: 100 }] }], tok);
     const bill = await invoke('billing:generateBill', [{
       order_id: mk.body.orderId, table_id: 901,
-      items: [{ menu_item_id: null, name: 'Paneer', quantity: 1, unit_price: 100 }],
+      items: [{ menu_item_id: 955, name: 'Paneer', quantity: 1, unit_price: 100 }],
       subtotal: 100, payment_method: 'cash', idempotency_key: 'khata-bill-1',
     }, false], tok);
     const kh = await invoke('billing:completePayment', [bill.body.billId, 'khata', 'Ramu', null, null, 'kh-pay-1'], tok);
@@ -670,10 +687,10 @@ describe('Mobile waiter PWA + LAN contract', () => {
   it('billing:printBill is LAN-reachable for OMC (host print boundary)', async () => {
     const login = await invoke('auth:loginWithPin', [{ userId: 2, pin: '1234' }]);
     const tok = login.body.token;
-    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: null, name: 'Paneer', quantity: 1, unit_price: 100 }] }], tok);
+    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: 955, name: 'Paneer', quantity: 1, unit_price: 100 }] }], tok);
     const bill = await invoke('billing:generateBill', [{
       order_id: mk.body.orderId, table_id: 901,
-      items: [{ menu_item_id: null, name: 'Paneer', quantity: 1, unit_price: 100 }],
+      items: [{ menu_item_id: 955, name: 'Paneer', quantity: 1, unit_price: 100 }],
       subtotal: 100, payment_method: 'cash', idempotency_key: 'print-bill-1',
     }, false], tok);
     const r = await invoke('billing:printBill', [bill.body.billId], tok);
@@ -693,10 +710,10 @@ describe('Mobile waiter PWA + LAN contract', () => {
     // voidBill is owner-only at the LAN policy layer — a cashier token is 403.
     const login = await invoke('auth:loginWithPin', [{ userId: 1, pin: '9999' }]);
     const tok = login.body.token;
-    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: null, name: 'Paneer', quantity: 1, unit_price: 100 }] }], tok);
+    const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: 955, name: 'Paneer', quantity: 1, unit_price: 100 }] }], tok);
     const bill = await invoke('billing:generateBill', [{
       order_id: mk.body.orderId, table_id: 901,
-      items: [{ menu_item_id: null, name: 'Paneer', quantity: 1, unit_price: 100 }],
+      items: [{ menu_item_id: 955, name: 'Paneer', quantity: 1, unit_price: 100 }],
       subtotal: 100, payment_method: 'cash', idempotency_key: 'void-bill-1',
     }, false], tok);
     await invoke('billing:completePayment', [bill.body.billId, 'cash', null, null, null, 'void-pay-1'], tok);

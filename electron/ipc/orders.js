@@ -9,6 +9,7 @@ const { emitChanged } = require('../utils/events');
 const { getActor } = require('../utils/session');
 const { writeAudit } = require('../utils/audit');
 const { actorHasRole, deniedFor } = require('../utils/guard');
+const { waiterTableDenied, waiterOrderDenied, waiterScopeSql } = require('../utils/waiterScope');
 const { hasRevision, getOrderRevision, bumpOrderRevision } = require('../utils/orderRev');
 const { IdempotencyService } = require('../../services/commercial/IdempotencyService');
 const { CommercialDomainError } = require('../../services/commercial/domain-errors');
@@ -66,6 +67,8 @@ function registerOrdersHandlers() {
           return { success: false, error: 'Invalid table ID' };
         }
         orderLedger = Number(table.ledger) || 0;
+        const scopeDeny = waiterTableDenied(db, table_id);
+        if (scopeDeny) return scopeDeny;
       }
 
       if (user_id) {
@@ -245,6 +248,7 @@ function registerOrdersHandlers() {
     const order = orderStmt.getAsObject();
     orderStmt.free();
     if (!order || !order.id) return null;
+    if (waiterOrderDenied(db, id)) return null; // read scope — no other-section peek
     const itemsStmt = db.prepare(`
       SELECT oi.*, mi.name as menu_item_name
       FROM order_items oi
@@ -334,6 +338,8 @@ function registerOrdersHandlers() {
           throw ie;
         }
       }
+      const scopeDeny = waiterOrderDenied(db, orderId);
+      if (scopeDeny) return scopeDeny;
       const oiFlags = hasColumn(db, 'order_items', 'price_overridden');
       const priceDeny = deniedPriceOverride(db, items);
       if (priceDeny) return priceDeny;
@@ -395,6 +401,13 @@ function registerOrdersHandlers() {
 
       if (!order || !orderId) {
         return { success: false, error: 'Order not found' };
+      }
+      const scopeDeny = waiterOrderDenied(db, orderId);
+      if (scopeDeny) return scopeDeny;
+      // A settled/dead order's lines are history — billing resync covers
+      // 'billed' edits; paid/cancelled must not be rewritten.
+      if (['paid', 'cancelled'].includes(order.status)) {
+        return { success: false, error: `Order is ${order.status} — items can no longer change` };
       }
 
       const hasRev = hasRevision(db);
@@ -548,6 +561,17 @@ function registerOrdersHandlers() {
       owner.bind([itemId]);
       const ownerRow = owner.step() ? owner.getAsObject() : null;
       owner.free();
+      if (ownerRow) {
+        const scopeDeny = waiterOrderDenied(db, ownerRow.order_id);
+        if (scopeDeny) return scopeDeny;
+        const os = db.prepare('SELECT status FROM orders WHERE id=?');
+        os.bind([ownerRow.order_id]);
+        const par = os.step() ? os.getAsObject() : null;
+        os.free();
+        if (par && ['paid', 'cancelled'].includes(par.status)) {
+          return { success: false, error: `Order is ${par.status} — items can no longer change` };
+        }
+      }
       // An off-list rate is a hand-typed override — owner sign-in required.
       // Quantity/notes edits (no unit_price) are unaffected.
       let rf = null;
@@ -618,6 +642,17 @@ function registerOrdersHandlers() {
       owner.bind([itemId]);
       const ownerRow = owner.step() ? owner.getAsObject() : null;
       owner.free();
+      if (ownerRow) {
+        const scopeDeny = waiterOrderDenied(db, ownerRow.order_id);
+        if (scopeDeny) return scopeDeny;
+        const os = db.prepare('SELECT status FROM orders WHERE id=?');
+        os.bind([ownerRow.order_id]);
+        const par = os.step() ? os.getAsObject() : null;
+        os.free();
+        if (par && ['paid', 'cancelled'].includes(par.status)) {
+          return { success: false, error: `Order is ${par.status} — items can no longer change` };
+        }
+      }
       // Delete + resync/reconcile commit together — a billed-order resync
       // failure must not leave the line gone while the bill keeps charging it.
       let resynced = null;
@@ -658,6 +693,18 @@ function registerOrdersHandlers() {
     if (deny) return deny;
     const db = getDb();
     try {
+      // Hold is an open-order action — without the status check a call could
+      // resurrect paid/cancelled orders or un-bill a live one.
+      const cur = db.prepare('SELECT status FROM orders WHERE id=?');
+      cur.bind([orderId]);
+      const row = cur.step() ? cur.getAsObject() : null;
+      cur.free();
+      if (!row) return { success: false, error: 'Order not found' };
+      const scopeDeny = waiterOrderDenied(db, orderId);
+      if (scopeDeny) return scopeDeny;
+      if (row.status !== 'open') {
+        return { success: false, error: `Order is ${row.status} — only open orders can be held` };
+      }
       const stmt = db.prepare("UPDATE orders SET status='held', updated_at=datetime('now','localtime') WHERE id=?");
       stmt.run([orderId]);
       stmt.free();
@@ -675,6 +722,8 @@ function registerOrdersHandlers() {
     if (deny) return deny;
     const db = getDb();
     try {
+      const scopeDeny = waiterOrderDenied(db, orderId);
+      if (scopeDeny) return scopeDeny;
       const stmt = db.prepare("UPDATE orders SET status='open', updated_at=datetime('now','localtime') WHERE id=? AND status='held'");
       stmt.run([orderId]);
       stmt.free();
@@ -696,6 +745,8 @@ function registerOrdersHandlers() {
       const order = orderStmt.getAsObject();
       orderStmt.free();
       if (!order || !order.id) return { success: false, error: 'Order not found' };
+      const scopeDeny = waiterOrderDenied(db, orderId);
+      if (scopeDeny) return scopeDeny;
 
       // Never order-cancel a billed order — the order would exit every
       // active-order join (table turns 'available'/green) while its unpaid,
@@ -756,6 +807,11 @@ function registerOrdersHandlers() {
       const order = orderStmt.getAsObject();
       orderStmt.free();
       if (!order || !order.id) return { success: false, error: 'Order not found' };
+      // Only live orders move — transferring a paid/cancelled order would
+      // occupy the target with a ghost and free the source incorrectly.
+      if (!['open', 'held', 'billed'].includes(order.status)) {
+        return { success: false, error: `Order is ${order.status} — nothing live to transfer` };
+      }
 
       const tHasLedger = hasLedger(db, 'tables');
       const tStmt = db.prepare(`SELECT id, status ${tHasLedger ? ', ledger' : ''} FROM tables WHERE id=?`);
@@ -1122,6 +1178,8 @@ function registerOrdersHandlers() {
     if (deny) return deny;
     const db = getDb();
     try {
+      const scopeDeny = waiterOrderDenied(db, orderId);
+      if (scopeDeny) return scopeDeny;
       const stmt = db.prepare(`
         UPDATE orders
         SET customer_name = ?, customer_phone = ?, delivery_address = ?, customer_id = ?,
@@ -1169,6 +1227,7 @@ function registerOrdersHandlers() {
         ORDER BY o.created_at DESC
       `);
       stmt.bind([tableId]);
+      if (waiterTableDenied(db, tableId)) { stmt.free(); return []; } // read scope
       const orders = [];
       while (stmt.step()) {
         const row = stmt.getAsObject();
@@ -1198,7 +1257,7 @@ function registerOrdersHandlers() {
   ipcMain.handle('orders:getSentQuantities', (_, orderId) => {
     const db = getDb();
     const out = {};
-    if (!orderId) return out;
+    if (!orderId || waiterOrderDenied(db, orderId)) return out; // read scope
     try {
       const k = db.prepare(
         `SELECT ki.menu_item_id mid, SUM(ki.quantity) q FROM kot_items ki
@@ -1235,14 +1294,16 @@ function registerOrdersHandlers() {
 
   ipcMain.handle('orders:getHeld', () => {
     const db = getDb();
+    const scope = waiterScopeSql(db, 'o'); // waiters see only their section's held orders
     const stmt = db.prepare(`
       SELECT o.*, ${liveTableLabelSql('t')} as table_number,
         (SELECT SUM(oi.quantity * oi.unit_price) FROM order_items oi WHERE oi.order_id=o.id) as total
       FROM orders o
       LEFT JOIN tables t ON o.table_id=t.id
-      WHERE o.status='held' ${visClause(db, 'orders', 'o')}
+      WHERE o.status='held' ${visClause(db, 'orders', 'o')}${scope.sql}
       ORDER BY o.updated_at DESC
     `);
+    if (scope.params.length) stmt.bind(scope.params);
     const orders = [];
     while (stmt.step()) {
       orders.push(stmt.getAsObject());
@@ -1268,17 +1329,29 @@ function registerOrdersHandlers() {
       const order = stmt.getAsObject();
       stmt.free();
       if (!order || !order.id) return { success: false, error: 'Order not found' };
+      const scopeDeny = waiterOrderDenied(db, orderId);
+      if (scopeDeny) return scopeDeny;
       if (!['open', 'held'].includes(order.status)) {
         return { success: false, error: `Order is ${order.status} — bill request not applicable` };
       }
       const turnOn = !order.bill_requested_at;
-      const upd = db.prepare("UPDATE orders SET bill_requested_at = ?, updated_at=datetime('now','localtime') WHERE id=?");
-      upd.run([turnOn ? new Date().toISOString() : null, orderId]);
+      // Toggle: second call clears the flag (waiter tapped by mistake / bill
+      // printed). Local time like every other timestamp column.
+      const upd = db.prepare(
+        turnOn
+          ? "UPDATE orders SET bill_requested_at = datetime('now','localtime'), updated_at=datetime('now','localtime') WHERE id=?"
+          : "UPDATE orders SET bill_requested_at = NULL, updated_at=datetime('now','localtime') WHERE id=?"
+      );
+      upd.run([orderId]);
       upd.free();
       bumpOrderRevision(db, orderId);
       saveDb();
       emitChanged('tables-changed');
-      return { success: true, requested: turnOn, bill_requested_at: turnOn ? new Date().toISOString() : null };
+      const back = db.prepare('SELECT bill_requested_at FROM orders WHERE id=?');
+      back.bind([orderId]);
+      const stamped = back.step() ? back.getAsObject().bill_requested_at : null;
+      back.free();
+      return { success: true, requested: turnOn, bill_requested_at: turnOn ? stamped : null };
     } catch (e) { return { success: false, error: e.message }; }
   });
 }

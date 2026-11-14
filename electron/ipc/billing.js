@@ -393,8 +393,6 @@ function registerBillingHandlers() {
   ipcMain.handle('billing:getRecent', (_, limit) => {
     const db = getDb();
     const stmt = db.prepare(`
-    const poolLabels = billPoolLabel(db, bills.map(b => b.id));
-    for (const b of bills) b.pool = poolLabels.get(b.id) || null;
       SELECT b.*, COALESCE(b.table_label, t.table_number) as table_number, u.name as cashier_name
       FROM bills b
       LEFT JOIN orders o ON b.order_id = o.id
@@ -410,6 +408,8 @@ function registerBillingHandlers() {
       bills.push(stmt.getAsObject());
     }
     stmt.free();
+    const poolLabels = billPoolLabel(db, bills.map(b => b.id));
+    for (const b of bills) b.pool = poolLabels.get(b.id) || null;
     return bills;
   });
 
@@ -464,6 +464,12 @@ function registerBillingHandlers() {
       pmStmt.free();
       if ((pm.n || 0) > 1) return { success: false, error: 'Split payment — void and re-bill to correct' };
 
+      // corrected_by is the audit trail — take it from the signed-in actor,
+      // not the client arg (a renderer could otherwise attribute the edit to
+      // anyone). The arg stays only as an unsigned-in fallback.
+      const actor = getActor();
+      const corrBy = actor && actor.id != null ? actor.id : correctedBy;
+
       db.run('BEGIN TRANSACTION');
       try {
         const u1 = db.prepare('UPDATE bills SET payment_method = ? WHERE id = ?');
@@ -473,7 +479,7 @@ function registerBillingHandlers() {
         const u3 = db.prepare(
           'INSERT INTO payment_corrections (bill_id, old_method, new_method, amount, corrected_by, reason) VALUES (?,?,?,?,?,?)'
         );
-        u3.run([billId, bill.payment_method, m, bill.grand_total, correctedBy, String(reason || '').trim()]);
+        u3.run([billId, bill.payment_method, m, bill.grand_total, corrBy, String(reason || '').trim()]);
         u3.free();
         db.run('COMMIT');
       } catch (e) {

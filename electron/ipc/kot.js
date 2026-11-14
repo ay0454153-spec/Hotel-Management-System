@@ -7,6 +7,7 @@ const { visCond, hasLedger, hasColumn } = require('../utils/ledger');
 const { emitChanged } = require('../utils/events');
 const { consumeForTicket, clampSendToOrder } = require('../utils/pourConsume');
 const { rateFlags } = require('../utils/rateFlags');
+const { waiterOrderDenied, waiterScopeSql } = require('../utils/waiterScope');
 const { bumpOrderRevision } = require('../utils/orderRev');
 const { IdempotencyService } = require('../../services/commercial/IdempotencyService');
 const { CommercialDomainError } = require('../../services/commercial/domain-errors');
@@ -256,6 +257,7 @@ function registerKotHandlers() {
 
       // Mobile waiter per-order lookups pass order_id — scoped fetch instead
       // of the whole history (sent-map + ticket list on every render).
+      if (rf.order_id && waiterOrderDenied(db, rf.order_id)) return []; // not their section
       const conditions = rf.order_id
         ? ['k.order_id = ?']
         : ['date(k.created_at) BETWEEN date(?) AND date(?)'];
@@ -263,6 +265,9 @@ function registerKotHandlers() {
       // Alt-register tickets stay hidden while the register is hidden.
       const cond = visCond(db, 'orders', 'o');
       if (cond !== '1=1') conditions.push(cond);
+      // Waiter scope — date-range history stays inside their section.
+      const scope = waiterScopeSql(db, 'o');
+      if (scope.sql) { conditions.push(scope.sql.replace(/^\s*AND\s*/, '')); params.push(...scope.params); }
 
       const stmt = db.prepare(`
         SELECT k.id, k.order_id, k.ticket_number, k.status, k.created_at,

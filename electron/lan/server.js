@@ -30,6 +30,18 @@ const PROTOCOL_VERSION = 1;
 let server = null;
 let startedPort = null;
 
+// Handler executions are serialized. The actor is a single module-level
+// slot swapped per request (withActor) — two in-flight requests could
+// interleave and leak one session's identity into another's role gates and
+// audit stamps. Handlers are mostly synchronous over the in-memory DB, so
+// the queue adds no real latency but makes the swap atomic.
+let handlerChain = Promise.resolve();
+function enqueueHandler(fn) {
+  const run = () => Promise.resolve().then(fn);
+  handlerChain = handlerChain.then(run, run);
+  return handlerChain;
+}
+
 // ---- Mobile PWA static hosting -------------------------------------------
 // The waiter app is plain files under public/mobile/ — served by this same
 // http server so a phone on the LAN needs only the host URL (same-origin
@@ -301,12 +313,12 @@ function startLanServer({ port, appName = 'HotelBarDost' }) {
           const callArgs = session ? applyActorArgs(channel, Array.isArray(args) ? args : [args], session) : (Array.isArray(args) ? args : [args]);
 
           const actor = session ? { id: session.userId, name: session.name, role: session.role } : null;
-          const result = await withActor(actor, () => handler({
+          const result = await enqueueHandler(() => withActor(actor, () => handler({
             __lan: true,
             clientName,
             __deviceId: deviceId,
             __ip: req.socket.remoteAddress || '',
-          }, ...callArgs));
+          }, ...callArgs)));
 
           // Mint/revoke tokens on the auth endpoints.
           if (channel === 'auth:login' || channel === 'auth:loginWithPin') {

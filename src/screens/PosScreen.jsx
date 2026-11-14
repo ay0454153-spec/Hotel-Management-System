@@ -55,6 +55,30 @@ function routeOf(allMenuItems, categories, menuItemId) {
   return { kot: !liq, bar: liq }
 }
 
+// Seed the per-line sent map from the server's AGGREGATE per-item totals.
+// The server tracks sent quantities by menu_item_id and cannot tell duplicate
+// cart lines (same item, different notes/peg) apart, so its total is allocated
+// across same-item lines in cart order — earlier lines count as sent first.
+// serverSent=null means the whole order is already fired (billed); lines
+// without a menu_item_id are custom lines the server cannot track → treat as
+// sent so a reopen never re-fires them. Existing entries win via Math.max so
+// a re-seed can never un-send a line.
+function seedSentQty(cart, serverSent, existing) {
+  const map = { ...(existing || {}) }
+  const pools = {}
+  for (const i of cart) {
+    const k = i.line_key ?? i.menu_item_id ?? i.item_name
+    const mi = i.menu_item_id
+    if (!(mi in pools)) {
+      pools[mi] = (!serverSent || mi == null) ? Infinity : (Number(serverSent[mi]) || 0)
+    }
+    const s = Math.min(Number(i.quantity) || 0, pools[mi])
+    pools[mi] -= s
+    map[k] = Math.max(map[k] || 0, s)
+  }
+  return map
+}
+
 export function PosScreen() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -596,7 +620,7 @@ export function PosScreen() {
                 restoredBillId = bill.id
                 restoredBillNumber = bill.bill_number
                 restoredOrderId = bill.order_id
-                restoredCart = bill.items || []
+                restoredCart = (bill.items || []).map(item => item.id != null ? { ...item, line_key: 'bi' + item.id } : item)
                 if (!billedToastShownRef.current.has(bill.id)) {
                   billedToastShownRef.current.add(bill.id)
                   toast.info(`Bill ${bill.bill_number} — ${t('pos.billFoundPay')}`)
@@ -606,6 +630,7 @@ export function PosScreen() {
               restoredOrderId = quickOrder.id
               restoredCart = (quickOrder.items || []).map(item => ({
                 menu_item_id: item.menu_item_id,
+                line_key: item.id != null ? 'oi' + item.id : undefined,
                 item_name: item.item_name,
                 quantity: item.quantity,
                 unit_price: item.unit_price,
@@ -652,7 +677,7 @@ export function PosScreen() {
               restoredBillId = bill.id
               restoredBillNumber = bill.bill_number
               restoredOrderId = bill.order_id
-              restoredCart = bill.items || []
+              restoredCart = (bill.items || []).map(item => item.id != null ? { ...item, line_key: 'bi' + item.id } : item)
               if (!billedToastShownRef.current.has(bill.id)) {
                 billedToastShownRef.current.add(bill.id)
                 toast.info(
@@ -671,6 +696,7 @@ export function PosScreen() {
               orderRevRef.current[openOrder.id] = openOrder.revision ?? 0
               restoredCart = (openOrder.items || []).map(item => ({
                 menu_item_id: item.menu_item_id,
+                line_key: item.id != null ? 'oi' + item.id : undefined,
                 item_name: item.item_name,
                 quantity: item.quantity,
                 unit_price: item.unit_price,
@@ -694,15 +720,19 @@ export function PosScreen() {
       cartsByTable.current[slotKey] = restoredCart
       rekeyCart(key, slotKey)
       const finalCart = cartsByTable.current[slotKey] || restoredCart
-      // Items restored from a persisted order were already dispatched (or are
-      // being billed) — merge into the sent map so Send doesn't duplicate them.
+      // Merge the persisted order's sent quantities into the sent map so Send
+      // doesn't duplicate what already fired (billed = everything fired).
       if (restoredOrderId) {
-        const sentMap = sentQtyByCart.current[slotKey] || {}
-        for (const i of restoredCart) {
-          const k = i.line_key || i.menu_item_id
-          sentMap[k] = Math.max(sentMap[k] || 0, i.quantity)
+        // Seed from the server's aggregate sent totals — a billed order is
+        // fully fired; an open one uses KOT/BOT truth so lines added but
+        // never sent still dispatch on reopen. An empty map on fetch
+        // failure marks all unsent — the station-side clamp dedupes.
+        let srv = null
+        if (!restoredBillId) {
+          srv = {}
+          try { srv = await window.api.orders.getSentQuantities(restoredOrderId) || {} } catch (_) {}
         }
-        sentQtyByCart.current[slotKey] = sentMap
+        sentQtyByCart.current[slotKey] = seedSentQty(restoredCart, srv, sentQtyByCart.current[slotKey])
       }
       setCurrentOrderId(restoredOrderId)
       setGeneratedBillId(restoredBillId)
@@ -1297,6 +1327,7 @@ export function PosScreen() {
             // Server state wins — the cart mirrors the real order again.
             const serverCart = (fresh.items || []).map(i => ({
               menu_item_id: i.menu_item_id,
+              line_key: i.id != null ? 'oi' + i.id : undefined,
               item_name: i.item_name,
               quantity: i.quantity,
               unit_price: i.unit_price,
@@ -1305,18 +1336,14 @@ export function PosScreen() {
             cartsByTable.current[cartKey] = serverCart
             setLocalCart(serverCart)
             // Same sent-baseline rule as hydration: billed = all sent
-            // (pours already claimed), open = server's authoritative totals.
-            let serverSent = {}
+            // (pours already claimed), open = server's aggregate totals
+            // allocated across duplicate lines in cart order.
+            let serverSent = null
             if (!generatedBillId && currentOrderId) {
+              serverSent = {}
               try { serverSent = await window.api.orders.getSentQuantities(currentOrderId) || {} } catch (_) {}
             }
-            const sentMap = sentQtyByCart.current[cartKey] || {}
-            for (const i of serverCart) {
-              const k = i.line_key || i.menu_item_id
-              const srv = (generatedBillId || !i.menu_item_id) ? i.quantity : (serverSent[i.menu_item_id] || 0)
-              sentMap[k] = Math.max(sentMap[k] || 0, Math.min(srv, i.quantity))
-            }
-            sentQtyByCart.current[cartKey] = sentMap
+            sentQtyByCart.current[cartKey] = seedSentQty(serverCart, serverSent, sentQtyByCart.current[cartKey])
           }
         } catch (_) {}
         return
@@ -2331,11 +2358,10 @@ export function PosScreen() {
       try {
         const bill = await window.api.billing.getBillByOrder(o.order_id)
         if (bill?.id) {
-          const cart = bill.items || []
+          const cart = (bill.items || []).map(item => item.id != null ? { ...item, line_key: 'bi' + item.id } : item)
           cartsByTable.current[key] = cart
-          const sentMap = sentQtyByCart.current[key] || {}
-          for (const i of cart) { const k = i.line_key || i.menu_item_id; sentMap[k] = Math.max(sentMap[k] || 0, i.quantity) }
-          sentQtyByCart.current[key] = sentMap
+          // Billed = fully fired; mark every line sent.
+          sentQtyByCart.current[key] = seedSentQty(cart, null, sentQtyByCart.current[key])
           setCurrentOrderId(bill.order_id)
           setGeneratedBillId(bill.id)
           setGeneratedBillNumber(bill.bill_number || null)
@@ -2349,6 +2375,7 @@ export function PosScreen() {
         if (order?.id) {
           const cart = (order.items || []).map(item => ({
             menu_item_id: item.menu_item_id,
+            line_key: item.id != null ? 'oi' + item.id : undefined,
             item_name: item.item_name,
             quantity: item.quantity,
             unit_price: item.unit_price,
@@ -2356,9 +2383,12 @@ export function PosScreen() {
             price_overridden: item.price_overridden ?? 0,
           }))
           cartsByTable.current[key] = cart
-          const sentMap = sentQtyByCart.current[key] || {}
-          for (const i of cart) { const k = i.line_key || i.menu_item_id; sentMap[k] = Math.max(sentMap[k] || 0, i.quantity) }
-          sentQtyByCart.current[key] = sentMap
+          // Open order — seed the server's real sent totals so lines added
+          // but never fired still dispatch; the station clamp dedupes when
+          // the fetch failed (empty map = everything unsent).
+          let srv = {}
+          try { srv = await window.api.orders.getSentQuantities(order.id) || {} } catch (_) {}
+          sentQtyByCart.current[key] = seedSentQty(cart, srv, sentQtyByCart.current[key])
           setCurrentOrderId(order.id)
           setGeneratedBillId(null)
           setGeneratedBillNumber(null)

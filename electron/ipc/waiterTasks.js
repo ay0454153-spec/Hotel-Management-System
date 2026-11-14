@@ -38,6 +38,13 @@ function registerWaiterTasksHandlers() {
     const db = getDb();
     try {
       if (!tableReady(db)) return { success: false, error: 'Waiter tasks not available on this database version' };
+      // Dispatch is a floor-management action — update/complete already gate
+      // on manager-or-owner; assign must too (LAN enforces OM at dispatch,
+      // local IPC doesn't).
+      const actor = getActor();
+      if (!isManager(actor)) {
+        return { success: false, code: 'FORBIDDEN', error: 'Only owner/manager can assign tasks' };
+      }
       const waiterId = Number(data.waiter_id);
       if (!waiterId) return { success: false, error: 'Waiter required' };
       const taskType = String(data.task_type || 'serve');
@@ -53,7 +60,6 @@ function registerWaiterTasksHandlers() {
       if (!waiter) return { success: false, error: 'Invalid waiter user' };
 
       const tableId = data.table_id ? Number(data.table_id) : null;
-      const actor = getActor();
       const assignedBy = actor?.id || null;
 
       const stmt = db.prepare(`

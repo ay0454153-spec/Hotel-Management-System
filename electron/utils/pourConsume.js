@@ -97,9 +97,13 @@ function consumeForTicket(db, { orderId, items, altLedger = false }) {
 function releaseOrderPours(db, orderId) {
   if (!orderId) return 0;
   const rev = new ReversalService(db);
+  // Claimed pours (bill_item_id set, reference_type may still be 'order')
+  // belong to the bill's own reversal path — never free them here, or a
+  // cancel would restore stock for liquor already charged on a live bill.
+  const claimedGuard = _hasCol(db, 'stock_movements', 'bill_item_id') ? ' AND bill_item_id IS NULL' : '';
   const s = db.prepare(
     `SELECT id FROM stock_movements
-     WHERE reference_type = 'order' AND reference_id = ? AND movement_type = 'out' AND is_reversal = 0`
+     WHERE reference_type = 'order' AND reference_id = ? AND movement_type = 'out' AND is_reversal = 0${claimedGuard}`
   );
   s.bind([orderId]);
   const ids = [];

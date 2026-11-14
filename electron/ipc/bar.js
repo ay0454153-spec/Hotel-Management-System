@@ -6,6 +6,7 @@ const { liveTableLabelSql } = require('../utils/tableLabel');
 const { visCond, hasLedger, hasColumn } = require('../utils/ledger');
 const { consumeForTicket, clampSendToOrder } = require('../utils/pourConsume');
 const { rateFlags } = require('../utils/rateFlags');
+const { waiterOrderDenied, waiterScopeSql } = require('../utils/waiterScope');
 const { emitChanged } = require('../utils/events');
 const { bumpOrderRevision } = require('../utils/orderRev');
 const { IdempotencyService } = require('../../services/commercial/IdempotencyService');
@@ -259,12 +260,16 @@ function registerBarHandlers() {
 
       // Mobile waiter per-order lookups pass order_id — scoped fetch instead
       // of the whole history.
+      if (rf.order_id && waiterOrderDenied(db, rf.order_id)) return []; // not their section
       const conditions = rf.order_id
         ? ['bo.order_id = ?']
         : ['date(bo.created_at) BETWEEN date(?) AND date(?)'];
       const params = rf.order_id ? [Number(rf.order_id)] : [from, to];
       const cond = visCond(db, 'orders', 'o');
       if (cond !== '1=1') conditions.push(cond);
+      // Waiter scope — date-range history stays inside their section.
+      const scope = waiterScopeSql(db, 'o');
+      if (scope.sql) { conditions.push(scope.sql.replace(/^\s*AND\s*/, '')); params.push(...scope.params); }
 
       const stmt = db.prepare(`
         SELECT bo.id, bo.order_id, bo.status, bo.created_at,

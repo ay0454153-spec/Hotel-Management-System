@@ -140,8 +140,8 @@ describe('Phase 0 Single-PC Hardening', () => {
     });
     it('manager actor passes OM ops; unguarded ops unaffected', () => {
       setActor({ id: 3, role: 'manager' });
-      expect(deniedFor('users:add')).toBeNull();
-      expect(deniedFor('orders:create')).toBeNull(); // roles include manager? registry STAFF
+      expect(deniedFor('tables:add')).toBeNull();   // OM policy — manager passes
+      expect(deniedFor('orders:create')).toBeNull(); // WSTAFF includes manager
     });
     it('owner-only ops exclude manager', () => {
       setActor({ id: 3, role: 'manager' });
@@ -247,6 +247,8 @@ describe('Phase 0 Single-PC Hardening', () => {
       const db = freshDb();
       const orderId = seedOrder(db);
       expect(hasRevision(db)).toBe(true);
+      // On-list price — an unmatched rate is an owner-only override now.
+      db.run("INSERT OR REPLACE INTO menu_items (id, name, price, category_id, is_available) VALUES (901,'P0 Item',100,1,1)");
       // Handler binds item.name (renderer sends name, not item_name).
       const items = [{ menu_item_id: 901, name: 'P0 Item', quantity: 1, unit_price: 100 }];
 
