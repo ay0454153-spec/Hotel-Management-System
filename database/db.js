@@ -2187,6 +2187,34 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         db.run("UPDATE categories SET print_bar=1 WHERE item_type='bar' AND print_bar=0")
       }
     },
+    {
+      // v105 — reconciliation for v85 (expenses bank/UPI/txn_ref/paid_date).
+      // Version stamps can't be trusted across client lineages: a DB stamped
+      // >=85 by another branch never ran our v85, so expenses lacks the
+      // columns and expenses:getSummary dies with 'no such column:
+      // e.paid_date'. Re-check actual columns and heal — same pattern as
+      // the v46 price_overridden reconciliation. Idempotent no-op where v85
+      // really applied.
+      version: 105,
+      description: 'expenses v85 column reconciliation — heal stamped-but-unapplied DBs (paid_date et al)',
+      up: (db) => {
+        if (hasColumn(db, 'expenses', 'id')) {
+          for (const [col, def] of [
+            ['bank_account', 'TEXT DEFAULT NULL'],
+            ['ifsc', 'TEXT DEFAULT NULL'],
+            ['upi_id', 'TEXT DEFAULT NULL'],
+            ['txn_ref', 'TEXT DEFAULT NULL'],
+            ['paid_date', 'TEXT DEFAULT NULL'],
+          ]) {
+            if (!hasColumn(db, 'expenses', col)) {
+              db.run(`ALTER TABLE expenses ADD COLUMN ${col} ${def}`)
+            }
+          }
+          db.run(`UPDATE expenses SET paid_date = date(updated_at)
+                  WHERE status = 'paid' AND paid_date IS NULL AND updated_at IS NOT NULL`)
+        }
+      }
+    },
   ]
 
   const currentVersion = getSchemaVersion(db)
