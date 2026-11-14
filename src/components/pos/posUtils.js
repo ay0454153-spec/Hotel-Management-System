@@ -151,6 +151,16 @@ export const normalizeLiquorFamily = (value) => {
   return 'Other'
 }
 
+// Effective family for an item. Class-named registries ('IMFL', 'MML',
+// 'Fermated Laqours'...) normalize to 'Other' — retry on the bottle/item
+// name where the real family word lives ('8PM Whisky' → Whisky). Genuine
+// unclassifiables still land 'Other'.
+export const liquorFamilyOf = (item) => {
+  const fam = normalizeLiquorFamily(item?.liquor_family || item?.category_name || '')
+  if (fam !== 'Other') return fam
+  return normalizeLiquorFamily(item?.bottle_name || item?.name || '')
+}
+
 // Brand grouping — one tile per brand across ALL its sellable pours.
 // Key prefers the source-bottle name (cleaner than menu names) and strips
 // every size token: "Royal Stag (90 Ml)" and bottle "Royal Stag 180ml"
@@ -176,7 +186,7 @@ export const brandKey = (item) =>
 const STRIP_FAMILY_WORDS = /\s*\b(whisky|whiskey|scotch|bourbon|rum|vodka|gin|brandy|beer|wine|lager|ale|tequila|liquor)\b/gi
 export const pegBrandKey = (item) => {
   const src = item.bottle_name || item.name
-  const fam = String(item.liquor_family || normalizeLiquorFamily(src)).toLowerCase()
+  const fam = liquorFamilyOf(item).toLowerCase()
   const cleaned = cleanName(src).replace(STRIP_FAMILY_WORDS, ' ').replace(/\s+/g, ' ').trim()
   const base = (cleaned || cleanName(src)).toLowerCase().replace(/\s+/g, '')
   return `${fam}|${base}`
@@ -230,7 +240,7 @@ export const groupByBrand = (items) => {
       items: g.items,
       bottles,
       sizes,
-      family: normalizeLiquorFamily(first?.liquor_family || first?.category_name || first?.name || ''),
+      family: liquorFamilyOf(first),
       minPrice: prices.length ? Math.min(...prices) : 0,
       sizeCount: g.items.length,
     }
@@ -251,10 +261,14 @@ export const classifyFoodCat = (name) => {
   if (n.includes('VEG')) return 'veg'
   if (n.includes('EGG') || n.includes('BIRYANI')) return 'nonveg'
   if (n.includes('ROTI') || n.includes('NAAN')) return 'roti'
+  // Catch-all 'Food' cat (mixed-dish registries like deepali) gets its own
+  // rail group instead of being misfiled under Snacks.
+  if (n === 'FOOD' || n === 'FOODS' || n === 'FOOD ITEMS') return 'food'
   return 'snacks'
 }
 
 export const FOOD_GROUP_DEFS = [
+  { key: 'food', label: 'Food', icon: '🍽️' },
   { key: 'veg', label: 'Veg', icon: '🥬' },
   { key: 'nonveg', label: 'Non-Veg', icon: '🍗' },
   { key: 'snacks', label: 'Snacks', icon: '🍟' },
@@ -274,8 +288,10 @@ export const foodGroupCatIds = (foodCats) => {
 // Bar rail groups — VIRTUAL categories, excise_class-driven. Labels are
 // cashier terms; the class underneath matches the excise register.
 //   spirits → Hard Liquor · fermented → Beer · wine → Wine · mild → Mild
-// Non-liquor bar-counter cats are name-matched in (CIGARETTES/BEVERAGES).
-export const BAR_EXTRA_CAT_NAMES = { CIGARETTES: 'cigs', BEVERAGES: 'cold' }
+//   mml → MML (country liquor — deepali licenses under this class)
+// Non-liquor bar-counter cats are name-matched in (CIGARETTES/BEVERAGES/
+// COLD DRINKS).
+export const BAR_EXTRA_CAT_NAMES = { CIGARETTES: 'cigs', BEVERAGES: 'cold', 'COLD DRINKS': 'cold' }
 
 export const isBarExtraCat = (name) => !!BAR_EXTRA_CAT_NAMES[(name || '').toUpperCase()]
 
@@ -287,6 +303,7 @@ export const classifyBarCat = (exciseClass, name) => {
   if (e === 'fermented') return 'beer'
   if (e === 'wine') return 'wine'
   if (e === 'mild') return 'mild'
+  if (e === 'mml') return 'mml'
   if (n.includes('BEER')) return 'beer'   // empty-cat name fallback
   return 'other'
 }
@@ -296,6 +313,7 @@ export const BAR_GROUP_DEFS = [
   { key: 'beer', label: 'Beer', icon: '🍺' },
   { key: 'wine', label: 'Wine', icon: '🍷' },
   { key: 'mild', label: 'Mild & Breezer', icon: '🥤' },
+  { key: 'mml', label: 'MML', icon: '🍶' },
   { key: 'cigs', label: 'Cigarettes', icon: '🚬' },
   { key: 'cold', label: 'Cold Drinks', icon: '🧊' },
   { key: 'other', label: 'Other', icon: '🍹' },

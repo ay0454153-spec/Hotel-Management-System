@@ -698,12 +698,12 @@ function registerReportsHandlers() {
   // basis 'mrp'    = sealed bottles recomputed at MRP(+₹10) — statutory
   // vend view. Pegs/pours always report on billed price (no MRP basis).
   const VAT_CLASS = {
-    spirits: 'IMFL', country: 'Country Liquor',
+    spirits: 'IMFL', country: 'Country Liquor', mml: 'Country Liquor',
     fermented: 'Beer / Mild', mild: 'Beer / Mild',
     wine: 'Wine',
   };
-  const VAT_RATE = { spirits: 50, country: 50, fermented: 50, mild: 50, wine: 40 };
-  const VAT_MRP_MARKUP = { spirits: 10, country: 10 }; // ₹/sealed bottle
+  const VAT_RATE = { spirits: 50, country: 50, mml: 50, fermented: 50, mild: 50, wine: 40 };
+  const VAT_MRP_MARKUP = { spirits: 10, country: 10, mml: 10 }; // ₹/sealed bottle
 
   const round2 = (n) => Math.round(n * 100) / 100;
   const round3 = (n) => Math.round(n * 1000) / 1000;

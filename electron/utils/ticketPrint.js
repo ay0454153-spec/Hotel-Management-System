@@ -6,6 +6,7 @@
 // qty × item lines only.
 
 const { liveTableLabelSql } = require('./tableLabel');
+const { isVirtualPrinter } = require('./silentPrint');
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
   .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -128,19 +129,45 @@ async function printTicket(db, { station, ticketLabel, tableLabel, items, create
   // deviceName Windows can't resolve can crash the process outright; skip
   // those and fall back to the system default if EVERY requested name is bad,
   // so the ticket still lands on paper somewhere.
+  let installed = null;
   let installedNames = null;
   try {
     const wc = (win && win.webContents) || BrowserWindow.getAllWindows()[0]?.webContents;
-    if (wc) installedNames = new Set((await wc.getPrintersAsync()).map(pr => pr.name));
-  } catch (_) { installedNames = null; }
+    if (wc) {
+      installed = await wc.getPrintersAsync();
+      installedNames = new Set(installed.map(pr => pr.name));
+    }
+  } catch (_) { installed = null; installedNames = null; }
 
   const targets = [];
   const invalidNames = [];
+  const virtualNames = [];
   for (const n of printers) {
-    if (n && installedNames && !installedNames.has(n)) invalidNames.push(n);
+    if (!n) {
+      // OS default requested (no station printer configured). Resolve the
+      // real default name so a virtual default is guarded the same way —
+      // Chromium can't be trusted to pick a safe one on its own.
+      const def = installed && (installed.find(p => p.isDefault) || installed[0]);
+      if (def && isVirtualPrinter(def.name)) virtualNames.push(def.name);
+      else targets.push(def ? def.name : '');
+    }
+    // A silent job to a dialog-driven virtual driver (PDF/OneNote/AnyDesk …)
+    // pops a hidden Save-As or faults the native pipeline — never risk it.
+    else if (isVirtualPrinter(n)) virtualNames.push(n);
+    // A stored name that isn't installed — or can't be verified because
+    // enumeration failed — can kill the process in the native print path.
+    else if (!installedNames || !installedNames.has(n)) invalidNames.push(n);
     else targets.push(n);
   }
-  if (targets.length === 0 && invalidNames.length > 0) targets.push('');
+  if (targets.length === 0 && (invalidNames.length || virtualNames.length)) {
+    // Everything requested was unsafe — land on the OS default, but only if
+    // it's a real installed device. No printer list at all: last-resort ''
+    // (Chromium resolves the default itself).
+    const def = installed && (installed.find(p => p.isDefault) || installed[0]);
+    if (def && !isVirtualPrinter(def.name)) targets.push(def.name);
+    else if (def) virtualNames.push(def.name);
+    else targets.push('');
+  }
 
   const errors = [];
   let successCount = 0;
@@ -200,7 +227,10 @@ async function printTicket(db, { station, ticketLabel, tableLabel, items, create
   }
 
   if (invalidNames.length) {
-    errors.push(`not installed, skipped: ${invalidNames.map(n => `"${n}"`).join(', ')}`);
+    errors.push(`not installed/unverifiable, skipped: ${invalidNames.map(n => `"${n}"`).join(', ')}`);
+  }
+  if (virtualNames.length) {
+    errors.push(`virtual driver (silent print unsafe), skipped: ${virtualNames.map(n => `"${n}"`).join(', ')}`);
   }
 
   if (win && !win.isDestroyed()) win.focus();

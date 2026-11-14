@@ -355,7 +355,7 @@ export function NtpStock() {
       )}
 
       {/* Filter bar */}
-      <div className="px-6 py-3 flex items-center gap-3">
+      <div className="px-6 py-3 flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 max-w-sm">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input

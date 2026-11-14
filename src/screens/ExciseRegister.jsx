@@ -433,7 +433,7 @@ export function ExciseRegister() {
           : monthlyMode === 'litre' ? !!litreData
           : !!monthlyData
         return (
-          <div className="px-6 py-3 bg-white border-b border-gray-200 flex items-center gap-3 no-print">
+          <div className="px-6 py-3 bg-white border-b border-gray-200 flex items-center gap-3 no-print flex-wrap">
             <button onClick={() => setActiveTab('home')} className="flex items-center gap-1 px-3 py-2 rounded-lg text-sm font-bold text-gray-600 bg-white border-2 border-gray-200 hover:border-amber-400 hover:text-amber-700 transition-all">
               <ChevronLeft className="w-4 h-4" /> {t('excise.back')}
             </button>
@@ -441,7 +441,7 @@ export function ExciseRegister() {
               <div className="text-sm font-bold text-gray-900">{title.title}</div>
               <div className="text-[11px] text-gray-500">{title.sub}</div>
             </div>
-            <div className="ml-auto flex items-center gap-2">
+            <div className="ml-auto flex items-center gap-2 flex-wrap">
               {showSearch && (
                 <div className="relative">
                   <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
@@ -522,7 +522,7 @@ export function ExciseRegister() {
                   <ChevronRight className="w-5 h-5" />
                 </button>
                 {registerData && (
-                  <div className="ml-auto flex items-center gap-5 text-sm">
+                  <div className="ml-auto flex items-center gap-5 text-sm flex-wrap">
                     <div><span className="text-gray-500">{t('excise.sold')} </span><span className="font-bold text-gray-900">{Math.round(registerData.register.reduce((s, r) => s + r.sold_today, 0))} btl</span></div>
                     <div><span className="text-gray-500">{t('excise.stockIn')} </span><span className="font-bold text-gray-900">{fmtCell(registerData.register.reduce((s, r) => s + r.purchased_today, 0))} btl</span></div>
                     <div><span className="text-gray-500">{t('excise.closing')} </span><span className="font-bold text-gray-900">{fmtCell(registerData.register.reduce((s, r) => s + r.closing_stock, 0))} btl</span></div>

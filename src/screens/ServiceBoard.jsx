@@ -624,7 +624,7 @@ export function ServiceBoard() {
             <div className="text-[13px] font-extrabold text-gray-700">
               {(() => { const nT = filteredHistory.filter(b => b.isTicket).length; const nB = filteredHistory.length - nT; return `${nB} ${nB === 1 ? 'bill' : 'bills'}${nT ? ` · ${nT} ticket${nT !== 1 ? 's' : ''}` : ''}${payFilter !== 'all' ? ` (${payFilter.toUpperCase()})` : ''}` })()}
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 flex-wrap">
               <ExportMenu doc={historyDoc} dateTag={dateFrom === dateTo ? dateFrom : `${dateFrom}_to_${dateTo}`} />
               <div className="text-base font-extrabold text-gray-900 tabular-nums">
                 {fmtPrice(filteredHistory.reduce((s, b) => s + Number(b.grand_total), 0))}

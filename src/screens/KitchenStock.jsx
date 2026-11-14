@@ -66,12 +66,20 @@ export function KitchenStock() {
   const [newMatOpen, setNewMatOpen] = useState(false)
   const [newMatBusy, setNewMatBusy] = useState(false)
   const [newMat, setNewMat] = useState({ name: '', unit: 'Kg', rate: '', category: '' })
+  const [newMatCatNew, setNewMatCatNew] = useState(false)
   const localTodayStr = () => new Date().toLocaleDateString('en-CA')
   const [buyForm, setBuyForm] = useState({ payee: 'Bazaar', payment_method: 'cash', category_id: '', date: '' })
   const emptyBuyLine = () => ({ inventory_item_id: '', quantity: '', amount: '' })
   const [buyLines, setBuyLines] = useState([emptyBuyLine()])
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', quantity: '', notes: '' })
-  const [form, setForm] = useState({ name: '', display_name: '', category: 'Vegetables', current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false, purchase_unit: '', conversion_qty: '' })
+  const [form, setForm] = useState({ name: '', display_name: '', category: '', current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false, purchase_unit: '', conversion_qty: '' })
+  // Category field: dropdown of existing categories; '+ New category' flips
+  // back to free text for a genuinely new one (same pattern as Bar Stock).
+  const [catNewMode, setCatNewMode] = useState(false)
+  const catOptions = [...new Set([...categories.filter(c => c !== 'all'), form.category].filter(Boolean))]
+  const defaultCat = () => categories.find(c => c !== 'all') || ''
+  const emptyItemForm = () => ({ name: '', display_name: '', category: defaultCat(), current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false, purchase_unit: '', conversion_qty: '' })
+  const openAddItem = () => { setEditItem(null); setForm(emptyItemForm()); setCatNewMode(false); setShowAdd(true) }
   // Operator-facing name — display_name wins, falls back to the legal name.
   const dn = (i) => (i?.display_name || '').trim() || (i?.name || '')
 
@@ -141,7 +149,7 @@ export function KitchenStock() {
         if (buyOpen && r.id) pickItemIntoBuyLine(r.id)
       }
       setShowAdd(false); setEditItem(null)
-      setForm({ name: '', category: 'Vegetables', current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false, purchase_unit: '', conversion_qty: '' })
+      setForm(emptyItemForm()); setCatNewMode(false)
       await load()
     } catch (e) { toast.error(e.message) } finally { setSaving(false) }
   }
@@ -200,11 +208,18 @@ export function KitchenStock() {
   // Pick an item: prefill Paid from the last known rate (qty×cost) when the
   // operator hasn't typed an amount yet, and auto-append a fresh line when
   // the LAST line gets its item — multi-item buys flow without "+ Add line".
+  // Stored rate is per purchase unit (pack) when pack fields exist —
+  // buy-line qty is in stock units, so the suggestion converts first.
+  const perStockRate = (it) => {
+    const cpu = Number(it?.cost_per_unit) || 0
+    const conv = Number(it?.conversion_qty) || 0
+    return it?.purchase_unit && conv > 0 ? cpu / conv : cpu
+  }
   const pickBuyItem = (i, id) => setBuyLines(list => {
     const l = [...list]
     const it = stockItems.find(x => x.id === Number(id))
     const suggest = it && Number(l[i].quantity) > 0 && it.cost_per_unit > 0
-      ? (it.cost_per_unit * Number(l[i].quantity)).toFixed(0) : ''
+      ? (perStockRate(it) * Number(l[i].quantity)).toFixed(0) : ''
     l[i] = { ...l[i], inventory_item_id: id, amount: l[i].amount || suggest }
     if (id && i === l.length - 1) l.push(emptyBuyLine())
     return l
@@ -216,7 +231,7 @@ export function KitchenStock() {
     const l = [...list]
     const it = stockItems.find(x => x.id === Number(l[i].inventory_item_id))
     const suggest = !l[i].amount && it?.cost_per_unit > 0 && Number(v) > 0
-      ? (it.cost_per_unit * Number(v)).toFixed(0) : l[i].amount
+      ? (perStockRate(it) * Number(v)).toFixed(0) : l[i].amount
     l[i] = { ...l[i], quantity: v, amount: suggest }
     return l
   })
@@ -235,7 +250,8 @@ export function KitchenStock() {
   // (name, unit, rate). Anything deeper (packs, min level, recipe) is edited
   // later from the main Add/Edit form.
   const openNewMat = () => {
-    setNewMat({ name: '', unit: 'Kg', rate: '', category: '' })
+    setNewMat({ name: '', unit: 'Kg', rate: '', category: defaultCat() })
+    setNewMatCatNew(false)
     setNewMatOpen(true)
   }
   const saveNewMat = async () => {
@@ -327,8 +343,9 @@ export function KitchenStock() {
     toast.success(t('kstock.stockUpdated')); setCellEdit(null); load()
   }
 
-  const openEdit = (item) => { 
-    setEditItem(item); 
+  const openEdit = (item) => {
+    setEditItem(item)
+    setCatNewMode(false)
     setForm({ 
       name: item.name, 
       display_name: item.display_name || '',
@@ -444,7 +461,7 @@ export function KitchenStock() {
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm shadow-emerald-200 transition-colors">
               <ShoppingBasket className="w-3.5 h-3.5" /> Daily Buy
             </button>
-            <Button size="sm" icon={Plus} onClick={() => { setEditItem(null); setShowAdd(true) }}>Add Item</Button>
+            <Button size="sm" icon={Plus} onClick={openAddItem}>Add Item</Button>
           </div>
         }
       />
@@ -517,7 +534,7 @@ export function KitchenStock() {
           <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
         ) : stockItems.length === 0 ? (
           <div className="p-6">
-            <EmptyState icon={UtensilsCrossed} title="No raw materials yet" description="Add ingredients (chicken, oil, masala…) or use Daily Buy to stock in and book the expense in one step" action={() => setShowAdd(true)} actionLabel="Add Item" actionIcon={Plus} />
+            <EmptyState icon={UtensilsCrossed} title="No raw materials yet" description="Add ingredients (chicken, oil, masala…) or use Daily Buy to stock in and book the expense in one step" action={openAddItem} actionLabel="Add Item" actionIcon={Plus} />
           </div>
         ) : (
           <table className="w-full">
@@ -626,7 +643,7 @@ export function KitchenStock() {
                       ))}
                     </select>
                     {it && it.cost_per_unit > 0 && (
-                      <div className="text-[10px] text-gray-400 pl-1 mt-0.5">last {currency}{Number(it.cost_per_unit).toFixed(2)}/{it.unit || 'unit'}</div>
+                      <div className="text-[10px] text-gray-400 pl-1 mt-0.5">last {currency}{Number(it.cost_per_unit).toFixed(2)}/{it.purchase_unit || it.unit || 'unit'}</div>
                     )}
                   </div>
                   <input
@@ -728,10 +745,26 @@ export function KitchenStock() {
               ))}
             </div>
           </div>
-          <Input label="Rate — ₹ per unit (optional)" type="number" min="0" step="0.01" placeholder="Last/expected price — pre-fills Paid"
+          <Input label={`Rate — ₹ per ${newMat.unit || 'unit'} (optional)`} type="number" min="0" step="0.01" placeholder="Last/expected price — pre-fills Paid"
             value={newMat.rate} onChange={e => setNewMat(f => ({ ...f, rate: e.target.value }))} />
-          <Input label="Category (optional)" placeholder="e.g., Meat & Fish, Vegetables" value={newMat.category}
-            onChange={e => setNewMat(f => ({ ...f, category: e.target.value }))} />
+          {!newMatCatNew ? (
+            <Select label="Category" value={catOptions.includes(newMat.category) ? newMat.category : ''}
+              onChange={e => {
+                if (e.target.value === '__new__') { setNewMatCatNew(true); setNewMat(f => ({ ...f, category: '' })); return }
+                setNewMat(f => ({ ...f, category: e.target.value }))
+              }}>
+              <option value="">— Select category —</option>
+              {categories.filter(c => c !== 'all').map(c => <option key={c} value={c}>{c}</option>)}
+              <option value="__new__">+ New category…</option>
+            </Select>
+          ) : (
+            <div>
+              <Input label="Category — new" placeholder="Type the new category name" value={newMat.category}
+                onChange={e => setNewMat(f => ({ ...f, category: e.target.value }))} />
+              <button type="button" onClick={() => setNewMatCatNew(false)}
+                className="mt-1 text-[11px] font-semibold text-amber-600 hover:text-amber-700">← pick from existing</button>
+            </div>
+          )}
           <p className="text-[11px] text-gray-400">Lands straight into your buy line — add packs, min level etc. later from Edit.</p>
         </div>
       </Modal>
@@ -744,7 +777,25 @@ export function KitchenStock() {
         <div className="grid grid-cols-2 gap-4">
           <div className="col-span-2"><Input label="Item Name *" placeholder="e.g., Tomatoes" value={form.name} onChange={e => setForm(f=>({...f,name:e.target.value}))} /></div>
           <div className="col-span-2"><Input label="Short Name — shown on screens" placeholder="Optional · leave blank to use the item name" value={form.display_name || ''} onChange={e => setForm(f=>({...f,display_name:e.target.value}))} /></div>
-          <Input label="Category" placeholder="e.g., Vegetables" value={form.category} onChange={e => setForm(f=>({...f,category:e.target.value}))} />
+          <div>
+            {!catNewMode ? (
+              <Select label="Category" value={catOptions.includes(form.category) ? form.category : ''}
+                onChange={e => {
+                  if (e.target.value === '__new__') { setCatNewMode(true); setForm(f => ({ ...f, category: '' })); return }
+                  setForm(f => ({ ...f, category: e.target.value }))
+                }}>
+                <option value="">— Select category —</option>
+                {catOptions.map(c => <option key={c} value={c}>{c}</option>)}
+                <option value="__new__">+ New category…</option>
+              </Select>
+            ) : (
+              <div>
+                <Input label="Category — new" placeholder="Type the new category name" value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value }))} />
+                <button type="button" onClick={() => setCatNewMode(false)}
+                  className="mt-1 text-[11px] font-semibold text-amber-600 hover:text-amber-700">← pick from existing</button>
+              </div>
+            )}
+          </div>
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Unit *</label>
             <div className="flex gap-2 mb-2 flex-wrap">

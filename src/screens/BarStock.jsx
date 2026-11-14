@@ -202,6 +202,13 @@ export function BarStock() {
     'Wines': { excise_class: 'wine', origin: 'im' }, 'Wine': { excise_class: 'wine', origin: 'im' },
     'Strong Beer': { excise_class: 'fermented', origin: 'im' }, 'Beer': { excise_class: 'fermented', origin: 'im' },
     'Mild Beer': { excise_class: 'mild', origin: 'im' },
+    // Excise-license names (deepali register) — same suggestions, no manual pick.
+    'IMFL': { excise_class: 'spirits', origin: 'im' },
+    'MML': { excise_class: 'mml', origin: 'im' },
+    'Fermated Laqours': { excise_class: 'fermented', origin: 'im' },
+    'Fermented Liquors': { excise_class: 'fermented', origin: 'im' },
+    'Mild Laqour': { excise_class: 'mild', origin: 'im' },
+    'Mild Liquor': { excise_class: 'mild', origin: 'im' },
   }
   const onCategoryChange = (v) => setForm(f => ({ ...f, category: v, ...(EXCISE_SUGGEST[v] || {}) }))
   // Category field: dropdown of existing categories; '+ New category' flips

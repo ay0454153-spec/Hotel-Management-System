@@ -6,6 +6,7 @@
 const { BaseService } = require('./BaseService');
 const { StockService } = require('../stock/StockService');
 const { ReversalService } = require('./ReversalService');
+const { normalizeUnit } = require('../stock/RecipeService');
 const {
   CommercialDomainError,
   entityNotFound,
@@ -93,15 +94,27 @@ class PurchaseService extends BaseService {
       }
 
       // Item-master sync — same transaction as the stock movements.
-      // cost_per_unit tracks the last purchase rate (feeds recipe costing);
+      // cost_per_unit is stored per PURCHASE unit (recipe costing divides by
+      // conversion_qty). A line priced in stock units (e.g. Daily Buy qty in
+      // PIC) converts up by the pack factor; a line already priced per pack
+      // (or per bottle, 'bottles'≡'bottel') keeps its rate unchanged.
       // mrp only fills when the item has none — imported/curated MRPs are
       // never overwritten by a purchase line.
+      const canonUnit = (u) => normalizeUnit(u).toLowerCase().replace(/s$/, '');
       for (const it of stockItems) {
         const rate = Number(it.rate) || 0;
         if (rate > 0) {
+          const inv = this._one(
+            'SELECT unit, purchase_unit, conversion_qty FROM inventory_items WHERE id = ?',
+            [it.inventory_item_id]
+          );
+          const conv = Number(inv?.conversion_qty) || 0;
+          const lineU = canonUnit(it.unit), stockU = canonUnit(inv?.unit), packU = canonUnit(inv?.purchase_unit);
+          const costRate = (packU && conv > 0 && lineU === stockU && lineU !== packU)
+            ? rate * conv : rate;
           this._exec(
             "UPDATE inventory_items SET cost_per_unit = ?, updated_at = datetime('now','localtime') WHERE id = ?",
-            [rate, it.inventory_item_id]
+            [costRate, it.inventory_item_id]
           );
         }
         const mrp = Number(it.mrp) || 0;

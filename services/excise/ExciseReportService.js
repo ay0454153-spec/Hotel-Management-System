@@ -31,6 +31,7 @@ const SECTION_DEFS = [
   { key: 'wine-imp',      label: 'Wines Imported',      cls: 'wine',      origin: 'imp', grid: GRID_STANDARD },
   { key: 'fermented',     label: 'Fermented Liquors',   cls: 'fermented', origin: null,  grid: GRID_STANDARD },
   { key: 'mild',          label: 'Mild Liquors',        cls: 'mild',      origin: null,  grid: GRID_STANDARD },
+  { key: 'mml',           label: 'MML (Country Liquor)', cls: 'mml',      origin: null,  grid: GRID_SPIRITS },
   { key: 'bitters',       label: 'Bitters',             cls: 'bitters',   origin: null,  grid: GRID_STANDARD },
   { key: 'unclassified',  label: 'Unclassified',        cls: null,        origin: null,  grid: GRID_SPIRITS },
 ];
@@ -45,6 +46,7 @@ const FLR4_GROUPS = [
   { key: 'wn_im',  parent: 'Wine',            sub: 'Indian Made', cls: 'wine',      origin: 'im',  sizes: [330, 750, 375, 180] },
   { key: 'fer',    parent: 'Fermented Liquor', sub: null,         cls: 'fermented', origin: null,  sizes: [650, 500, 330, 275] },
   { key: 'mild',   parent: 'Mild Liquor',     sub: null,          cls: 'mild',      origin: null,  sizes: [650, 500, 330, 275] },
+  { key: 'mml',    parent: 'MML',             sub: null,          cls: 'mml',       origin: null,  sizes: null },
   { key: 'bit',    parent: 'Bitters',         sub: null,          cls: 'bitters',   origin: null,  sizes: null },
   { key: 'rem',    parent: 'Rem.',            sub: null,          cls: null,        origin: null,  sizes: null },
 ];

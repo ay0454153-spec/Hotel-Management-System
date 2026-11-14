@@ -2063,9 +2063,10 @@ export function PosScreen() {
     for (const r of results) {
       if (r.res?.printWarning) toast.error(r.res.printWarning)
     }
-    // Stay on the bill — the counter operator keeps adding items and settles
-    // payment here. The table tile still reflects the live order via
-    // posCartRegistry, no navigation needed.
+    // Back to the table layout immediately — the dispatched order lives in
+    // posCartRegistry and the table tile reflects the active order there.
+    // (client-upgrade behavior: counter staff send and move to the next table.)
+    navigate('/tables')
   }
 
   // Items in cart not yet sent to kitchen/bar

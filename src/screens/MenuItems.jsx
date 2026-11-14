@@ -653,7 +653,7 @@ export function MenuItems() {
         {/* Items table */}
         <div className="flex-1 flex flex-col overflow-hidden">
           {/* Search bar */}
-          <div className="p-3 bg-white border-b border-gray-200 flex items-center gap-3">
+          <div className="p-3 bg-white border-b border-gray-200 flex items-center gap-3 flex-wrap">
             <div className="relative flex-1 max-w-xs">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
               <input
@@ -700,7 +700,7 @@ export function MenuItems() {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto" style={{ scrollPaddingTop: 52, scrollPaddingBottom: 72 }}>
+          <div className="flex-1 overflow-auto" style={{ scrollPaddingTop: 52, scrollPaddingBottom: 72 }}>
             {loading ? (
               <div className="flex items-center justify-center h-48">
                 <div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" />

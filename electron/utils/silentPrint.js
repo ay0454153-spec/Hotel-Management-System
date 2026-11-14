@@ -4,10 +4,12 @@
 // native job settles (destroying mid-print crashes the process).
 
 // Virtual printers (Print to PDF, XPS, OneNote, Fax) can NEVER print
-// silently — the driver pops a Save-As dialog anyway. Detect them so every
-// print path can route them through the OS print dialog instead.
+// silently — the driver pops a Save-As dialog anyway. Remote-support drivers
+// (AnyDesk, TeamViewer …) are worse: a silent job to them can fault the
+// Chromium print pipeline and take the whole process down. Detect them so
+// every print path can route or skip them instead.
 function isVirtualPrinter(name) {
-  return /pdf|xps|onenote|fax/i.test(String(name || ''))
+  return /pdf|xps|onenote|fax|anydesk|teamviewer/i.test(String(name || ''))
 }
 
 // Resolve where a print would actually land: the configured name, else the

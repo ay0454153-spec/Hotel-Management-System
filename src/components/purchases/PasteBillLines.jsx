@@ -220,7 +220,7 @@ export function PasteBillLines({ isOpen, onClose, items = [], currency = '₹', 
             </div>
           )}
 
-          <div className="border border-gray-200 rounded-lg overflow-hidden max-h-[380px] overflow-y-auto">
+          <div className="border border-gray-200 rounded-lg overflow-auto max-h-[380px]">
             <table className="w-full">
               <thead className="bg-gray-50 sticky top-0">
                 <tr>
