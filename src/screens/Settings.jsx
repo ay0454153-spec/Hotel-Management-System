@@ -452,6 +452,10 @@ export function Settings() {
                 <option value="classic">Classic ledger — dashed rules</option>
                 <option value="compact">Compact — paper saver</option>
                 <option value="modern">Modern — bold bands</option>
+                <option value="folio">Folio — invoice look, boxed total</option>
+                <option value="docket">Docket — big bill no + total, fast stub</option>
+                <option value="contour">Contour — minimal, no rules</option>
+                <option value="register">Register — ruled grid, dense</option>
               </Select>
             </div>
             <div className="flex items-end">

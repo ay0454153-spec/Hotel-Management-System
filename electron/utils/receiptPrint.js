@@ -1,11 +1,15 @@
 // electron/utils/receiptPrint.js
 // Canonical customer-bill renderer + thermal print plumbing.
 //
-// One builder, four operator-selectable layouts (settings.receipt_layout):
+// One builder, eight operator-selectable layouts (settings.receipt_layout):
 //   'sections' — premium: BAR MENU / FOOD MENU banded sections (default)
 //   'classic'  — old-school mono ledger, dashed rules, plain subtotal rows
 //   'compact'  — paper-saver: smallest footprint, single-line items
 //   'modern'   — sans-serif, inverted bands, two-line item rows
+//   'folio'    — invoice look: serial-numbered items, boxed grand total
+//   'docket'   — counter stub: huge bill no + total, single-line items
+//   'contour'  — minimal sans: zero rules, whitespace-separated blocks
+//   'register' — ruled ledger grid, every row lined, most rows per roll
 //
 // Presentation only — this module reads a bill object and emits HTML / print
 // jobs. It never writes to the database and never recreates transactions.
@@ -209,8 +213,7 @@ ${_itemsTable(list)}
 @page { size: ${o.pageSizeMm} auto; margin: 0; }
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body { font-family: 'Consolas','Lucida Console','Courier New',monospace; font-size: ${o.baseFontSize}px;
-       /* ~8mm of the roll isn't printable on real heads — keep content inside the safe zone or the AMT column clips */
-       width: ${o.widthMm - 8}mm; margin: 0 auto; padding: 2mm 1mm 2mm 2mm; color: #000; background: #fff; line-height: 1.3; }
+       width: ${o.widthMm}mm; margin: 0 auto; padding: 2mm 2mm 2mm 3mm; color: #000; background: #fff; line-height: 1.3; }
 .center { text-align: center; }
 .name { font-size: ${o.baseFontSize + 5}px; font-weight: 900; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 1px; }
 .quiet { font-size: ${o.baseFontSize - 1}px; }
@@ -415,6 +418,260 @@ ${foot}
 }
 
 // ---------------------------------------------------------------------------
+// LAYOUT 5 — 'folio' — invoice look. Serial-numbered items, thin rules,
+// boxed GRAND TOTAL, Customer Copy tag. For clients who hand the bill out
+// as a quasi-invoice.
+// ---------------------------------------------------------------------------
+function _buildFolio(bill, o, d) {
+  const { head, metaTable, foot } = _chrome({ bill, d, ...o });
+  let n = 0;
+  const item = (i) => `
+<tr>
+  <td class="c sno">${++n}.</td>
+  <td style="text-align:left;padding:1.5px 0 0;vertical-align:top;word-break:break-word">${esc(i.name)}${i.peg ? ` <span class="quiet">${esc(i.peg)}</span>` : ''}</td>
+  <td class="c" style="width:10%">${i.qty}</td>
+  <td class="r" style="width:19%;white-space:nowrap">${_money(i.rate)}</td>
+  <td class="r" style="width:24%;white-space:nowrap">${_money(i.total)}</td>
+</tr>`;
+  const sec = (label, list, sub) => `
+<div class="sec">${label}</div>
+<table><tbody>
+  ${list.map(item).join('')}
+  <tr><td colspan="4" class="r sub-l">${label.split(' ')[0]} Subtotal</td><td class="r sub-v">${_money(sub)}</td></tr>
+</tbody></table>`;
+
+  const body = d.showSections
+    ? `${d.hasBar ? sec('BAR MENU', d.barItems, d.barSub) : ''}${d.hasFood ? sec('FOOD MENU', d.foodItems, d.foodSub) : ''}`
+    : `<table><thead><tr style="font-weight:700"><th class="l">#</th><th class="l">ITEM</th><th class="c" style="width:10%">QTY</th><th class="r" style="width:19%">RATE</th><th class="r" style="width:24%">AMT</th></tr></thead><tbody>${[...d.barItems, ...d.foodItems].map(item).join('')}</tbody></table>`;
+
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+@page { size: ${o.pageSizeMm} auto; margin: 0; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Consolas','Lucida Console','Courier New',monospace; font-size: ${o.baseFontSize}px;
+       width: ${o.widthMm}mm; margin: 0 auto; padding: 2mm 2mm; color: #000; background: #fff; line-height: 1.3; }
+.center { text-align: center; }
+.name { font-size: ${o.baseFontSize + 4}px; font-weight: 900; letter-spacing: 1.5px; text-transform: uppercase; }
+.quiet { font-size: ${o.baseFontSize - 1}px; }
+.l { text-align: left; } .c { text-align: center; } .r { text-align: right; }
+.rule { border-top: 1px solid #000; margin: 3px 0; }
+.sec { font-weight: 800; text-transform: uppercase; letter-spacing: 1px; font-size: ${o.baseFontSize}px;
+       border-bottom: 1px solid #000; padding: 2px 0 1px; margin-top: 3px; }
+table { width: 100%; border-collapse: collapse; font-size: ${o.baseFontSize}px; }
+td { vertical-align: top; }
+.meta td { vertical-align: top; padding: 0.5px 0; font-size: ${o.baseFontSize - 1}px; }
+.meta .l { width: 55%; } .meta .r { width: 45%; text-align: right; white-space: nowrap; }
+.sno { width: 8%; color: #000; }
+.sub-l { font-weight: 700; border-top: 1px dashed #000; padding-top: 1px; }
+.sub-v { font-weight: 700; border-top: 1px dashed #000; white-space: nowrap; }
+.tot td { padding: 1px 0; } .tot .amt { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.box { border: 2px solid #000; margin-top: 3px; }
+.box td { padding: 4px 6px; }
+.net { font-size: ${o.baseFontSize + (o.is58 ? 4 : 6)}px; font-weight: 900; letter-spacing: 0.5px; }
+.copy { text-align: center; font-size: ${o.baseFontSize - 1}px; letter-spacing: 2px; margin-top: 2px; }
+.qr { display: flex; align-items: center; gap: 5mm; margin: 3px 0; }
+.powered { font-size: ${o.baseFontSize - 2}px; }
+</style></head><body>
+${head}
+<div class="rule"></div>
+${metaTable}
+<div class="rule"></div>
+${body}
+<table class="tot">
+  <tr><td>Total Qty</td><td class="amt">${d.totalQty}</td></tr>
+  <tr><td>Subtotal</td><td class="amt">${_money(d.subtotal)}</td></tr>
+  ${d.adjRows.map(([l, v]) => `<tr><td>${esc(l)}</td><td class="amt">${esc(v)}</td></tr>`).join('')}
+</table>
+<table class="tot box"><tr><td class="net">GRAND TOTAL</td><td class="amt net">₹${_money(bill.grand_total)}</td></tr></table>
+<table class="tot">${_payRows(d)}</table>
+<div class="copy">· CUSTOMER COPY ·</div>
+${foot}
+</body></html>`;
+}
+
+// ---------------------------------------------------------------------------
+// LAYOUT 6 — 'docket' — counter speed stub. Huge bill number + huge total,
+// single-line items, minimal chrome. Shortest readable hand-off.
+// ---------------------------------------------------------------------------
+function _buildDocket(bill, o, d) {
+  const { head, metaTable, foot } = _chrome({ bill, d, ...o });
+  const line = (i) => `<tr><td style="padding:0.5px 0;vertical-align:top;word-break:break-word">${i.qty}× ${esc(i.name)}${i.peg ? ` ${esc(i.peg)}` : ''}</td><td class="r" style="width:26%;white-space:nowrap">${_money(i.total)}</td></tr>`;
+  const sec = (label, list, sub) => `
+<tr><td colspan="2" class="sec">${label}</td></tr>
+${list.map(line).join('')}
+<tr><td class="r" style="font-weight:700">${label.split(' ')[0]} subtotal</td><td class="r" style="font-weight:700;white-space:nowrap">${_money(sub)}</td></tr>`;
+
+  const rows = d.showSections
+    ? `${d.hasBar ? sec('BAR ITEMS', d.barItems, d.barSub) : ''}${d.hasFood ? sec('FOOD ITEMS', d.foodItems, d.foodSub) : ''}`
+    : [...d.barItems, ...d.foodItems].map(line).join('');
+
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+@page { size: ${o.pageSizeMm} auto; margin: 0; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Consolas','Lucida Console','Courier New',monospace; font-size: ${o.baseFontSize}px;
+       width: ${o.widthMm}mm; margin: 0 auto; padding: 2mm 2mm; color: #000; background: #fff; line-height: 1.22; }
+.center { text-align: center; }
+.name { font-size: ${o.baseFontSize + 3}px; font-weight: 900; text-transform: uppercase; }
+.quiet { font-size: ${o.baseFontSize - 1}px; }
+.r { text-align: right; }
+.billno { text-align: center; font-size: ${o.baseFontSize + (o.is58 ? 5 : 7)}px; font-weight: 900;
+          letter-spacing: 1px; border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; padding: 3px 0; margin: 3px 0; }
+.rule { border-top: 1px dashed #000; margin: 3px 0; }
+.sec { font-weight: 800; padding: 1.5px 0 0.5px; letter-spacing: 1px; }
+table { width: 100%; border-collapse: collapse; font-size: ${o.baseFontSize}px; }
+.meta td { vertical-align: top; padding: 0; font-size: ${o.baseFontSize - 1}px; }
+.meta .l { width: 55%; } .meta .r { width: 45%; text-align: right; white-space: nowrap; }
+.tot td { padding: 0.5px 0; } .tot .amt { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.giant { text-align: center; font-size: ${o.baseFontSize + (o.is58 ? 8 : 11)}px; font-weight: 900;
+         border-top: 2px solid #000; border-bottom: 2px solid #000; padding: 3px 0; margin: 3px 0; }
+.qr { display: flex; align-items: center; gap: 4mm; margin: 2px 0; }
+.powered { font-size: ${o.baseFontSize - 2}px; }
+</style></head><body>
+${head}
+<div class="billno">BILL ${esc(bill.bill_number || '')}</div>
+${metaTable}
+<div class="rule"></div>
+<table><tbody>${rows}</tbody></table>
+<div class="rule"></div>
+<table class="tot">
+  <tr><td>Qty ${d.totalQty} · Subtotal</td><td class="amt">${_money(d.subtotal)}</td></tr>
+  ${d.adjRows.map(([l, v]) => `<tr><td>${esc(l)}</td><td class="amt">${esc(v)}</td></tr>`).join('')}
+</table>
+<div class="giant">₹${_money(bill.grand_total)}</div>
+<table class="tot">${_payRows(d)}</table>
+${foot}
+</body></html>`;
+}
+
+// ---------------------------------------------------------------------------
+// LAYOUT 7 — 'contour' — modern minimal sans. Zero rules and dashes;
+// whitespace separates blocks. Name+amount rows with a quiet qty×rate
+// under-line. Cleanest customer-facing skin.
+// ---------------------------------------------------------------------------
+function _buildContour(bill, o, d) {
+  const { head, metaTable, foot } = _chrome({ bill, d, ...o });
+  const item = (i) => `
+<tr>
+  <td style="padding:2px 0 0;vertical-align:top;word-break:break-word;font-weight:600">${esc(i.name)}${i.peg ? ` <span class="quiet">${esc(i.peg)}</span>` : ''}</td>
+  <td class="r" rowspan="2" style="vertical-align:top;padding:2px 0 0;width:26%;white-space:nowrap;font-weight:700">₹${_money(i.total)}</td>
+</tr>
+<tr><td class="quiet" style="padding:0 0 2px">${i.qty} × ${_money(i.rate)}</td></tr>`;
+  const sec = (label, list, sub) => `
+<div class="sec">${label}</div>
+<table>${list.map(item).join('')}
+<tr><td class="quiet" style="text-align:right;padding:2px 0 0">${label.split(' ')[0]} subtotal</td><td class="r" style="font-weight:700;white-space:nowrap;padding:2px 0 0">₹${_money(sub)}</td></tr>
+</table>`;
+
+  const body = d.showSections
+    ? `${d.hasBar ? sec('Bar', d.barItems, d.barSub) : ''}${d.hasFood ? sec('Food', d.foodItems, d.foodSub) : ''}`
+    : `<table>${[...d.barItems, ...d.foodItems].map(item).join('')}</table>`;
+
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+@page { size: ${o.pageSizeMm} auto; margin: 0; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Segoe UI','Nirmala UI',Arial,sans-serif; font-size: ${o.baseFontSize}px;
+       width: ${o.widthMm}mm; margin: 0 auto; padding: 2.5mm 2.5mm; color: #000; background: #fff; line-height: 1.32; }
+.center { text-align: center; }
+.name { font-size: ${o.baseFontSize + 5}px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; }
+.quiet { font-size: ${o.baseFontSize - 1}px; color: #333; }
+.r { text-align: right; }
+.sec { font-size: ${o.baseFontSize - 1}px; font-weight: 800; letter-spacing: 3px; text-transform: uppercase;
+       color: #000; margin: 5px 0 1px; }
+table { width: 100%; border-collapse: collapse; font-size: ${o.baseFontSize}px; }
+td { vertical-align: top; }
+.meta td { vertical-align: top; padding: 0.5px 0; font-size: ${o.baseFontSize - 1}px; }
+.meta .l { width: 55%; } .meta .r { width: 45%; text-align: right; white-space: nowrap; }
+.tot td { padding: 1.5px 0; } .tot .amt { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.net { font-size: ${o.baseFontSize + (o.is58 ? 5 : 7)}px; font-weight: 800; letter-spacing: 0.5px; }
+.space { height: 4px; }
+.qr { display: flex; align-items: center; gap: 5mm; margin: 4px 0; }
+.powered { font-size: ${o.baseFontSize - 2}px; }
+</style></head><body>
+${head}
+<div class="space"></div>
+${metaTable}
+<div class="space"></div>
+${body}
+<div class="space"></div>
+<table class="tot">
+  <tr><td class="quiet">Total Qty</td><td class="amt">${d.totalQty}</td></tr>
+  <tr><td class="quiet">Subtotal</td><td class="amt">₹${_money(d.subtotal)}</td></tr>
+  ${d.adjRows.map(([l, v]) => `<tr><td class="quiet">${esc(l)}</td><td class="amt">${esc(v)}</td></tr>`).join('')}
+  <tr><td class="net">GRAND TOTAL</td><td class="amt net">₹${_money(bill.grand_total)}</td></tr>
+  ${_payRows(d)}
+</table>
+<div class="space"></div>
+${foot}
+</body></html>`;
+}
+
+// ---------------------------------------------------------------------------
+// LAYOUT 8 — 'register' — ruled ledger grid. Every cell bordered, serial
+// numbers, section rows inside the grid. Most rows per roll; excise-book
+// look for scrutiny-heavy counters.
+// ---------------------------------------------------------------------------
+function _buildRegister(bill, o, d) {
+  const { head, metaTable, foot } = _chrome({ bill, d, ...o });
+  let n = 0;
+  const item = (i) => `
+<tr>
+  <td class="c">${++n}</td>
+  <td style="text-align:left;word-break:break-word">${esc(i.name)}${i.peg ? ` ${esc(i.peg)}` : ''}</td>
+  <td class="c">${i.qty}</td>
+  <td class="r">${_money(i.rate)}</td>
+  <td class="r">${_money(i.total)}</td>
+</tr>`;
+  const grp = (label, list, sub) => `
+<tr><td colspan="5" class="grp">${label}</td></tr>
+${list.map(item).join('')}
+<tr><td colspan="4" class="r grp-sub">${label.split(' ')[0]} Subtotal</td><td class="r grp-sub">${_money(sub)}</td></tr>`;
+
+  const rows = d.showSections
+    ? `${d.hasBar ? grp('BAR MENU', d.barItems, d.barSub) : ''}${d.hasFood ? grp('FOOD MENU', d.foodItems, d.foodSub) : ''}`
+    : [...d.barItems, ...d.foodItems].map(item).join('');
+
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+@page { size: ${o.pageSizeMm} auto; margin: 0; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Consolas','Lucida Console','Courier New',monospace; font-size: ${o.baseFontSize - 1}px;
+       width: ${o.widthMm}mm; margin: 0 auto; padding: 2mm 1.5mm; color: #000; background: #fff; line-height: 1.25; }
+.center { text-align: center; }
+.name { font-size: ${o.baseFontSize + 4}px; font-weight: 900; letter-spacing: 1px; text-transform: uppercase; }
+.quiet { font-size: ${o.baseFontSize - 1}px; }
+.c { text-align: center; } .r { text-align: right; }
+.rule { border-top: 1.5px solid #000; margin: 3px 0; }
+table { width: 100%; border-collapse: collapse; font-size: ${o.baseFontSize - 1}px; }
+.grid th, .grid td { border: 1px solid #000; padding: 1.5px 3px; vertical-align: top; }
+.grid th { font-weight: 800; text-transform: uppercase; font-size: ${o.baseFontSize - 2}px; letter-spacing: 0.5px; }
+.grp { font-weight: 800; text-transform: uppercase; letter-spacing: 1px; text-align: center; }
+.grp-sub { font-weight: 700; border-top: 1px solid #000; white-space: nowrap; }
+.meta td { vertical-align: top; padding: 0.5px 0; font-size: ${o.baseFontSize - 1}px; border: none; }
+.meta .l { width: 55%; } .meta .r { width: 45%; text-align: right; white-space: nowrap; }
+.tot td { padding: 1px 0; border: none; } .tot .amt { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.net { font-size: ${o.baseFontSize + (o.is58 ? 3 : 5)}px; font-weight: 900; }
+.gnet td { border-top: 2px solid #000; border-bottom: 2px solid #000; padding: 3px 0; }
+.qr { display: flex; align-items: center; gap: 4mm; margin: 3px 0; }
+.powered { font-size: ${o.baseFontSize - 2}px; }
+</style></head><body>
+${head}
+<div class="rule"></div>
+${metaTable}
+<div class="rule"></div>
+<table class="grid">
+<thead><tr><th style="width:8%">#</th><th style="text-align:left">ITEM</th><th style="width:9%">QTY</th><th style="width:18%;text-align:right">RATE</th><th style="width:23%;text-align:right">AMT</th></tr></thead>
+<tbody>${rows}</tbody>
+</table>
+<table class="tot">
+  <tr><td>Total Qty</td><td class="amt">${d.totalQty}</td></tr>
+  <tr><td>Subtotal</td><td class="amt">${_money(d.subtotal)}</td></tr>
+  ${d.adjRows.map(([l, v]) => `<tr><td>${esc(l)}</td><td class="amt">${esc(v)}</td></tr>`).join('')}
+  <tr class="gnet"><td class="net">GRAND TOTAL</td><td class="amt net">₹${_money(bill.grand_total)}</td></tr>
+  ${_payRows(d)}
+</table>
+${foot}
+</body></html>`;
+}
+
+// ---------------------------------------------------------------------------
 // Public builder
 // ---------------------------------------------------------------------------
 function buildReceiptHTML(bill, { paperSize = '80mm', fontSize = 'medium', footerText = '', upiQrDataUrl = null, layout = 'sections' } = {}) {
@@ -433,6 +690,10 @@ function buildReceiptHTML(bill, { paperSize = '80mm', fontSize = 'medium', foote
     case 'classic': return _buildClassic(bill, o, d);
     case 'compact': return _buildCompact(bill, o, d);
     case 'modern': return _buildModern(bill, o, d);
+    case 'folio': return _buildFolio(bill, o, d);
+    case 'docket': return _buildDocket(bill, o, d);
+    case 'contour': return _buildContour(bill, o, d);
+    case 'register': return _buildRegister(bill, o, d);
     case 'sections':
     default: return _buildSections(bill, o, d);
   }
