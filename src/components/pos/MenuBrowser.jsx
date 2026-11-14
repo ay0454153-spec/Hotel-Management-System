@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { Plus, Search, Trash2, Grid3X3, Settings, PanelLeftClose, PanelLeftOpen, Wine, Table, SlidersHorizontal, MoreVertical } from 'lucide-react'
 import { EmptyState } from '../EmptyState'
-import { fmtPrice, LIQUOR_FAMILY_ORDER, LIQUOR_FAMILY_META, FOOD_GROUP_DEFS, BAR_GROUP_DEFS, foodGroupCatIds, barGroupCatIds, isBarExtraCat } from './posUtils'
+import { fmtPrice, LIQUOR_FAMILY_ORDER, LIQUOR_FAMILY_META, FOOD_GROUP_DEFS, BAR_GROUP_DEFS, isBarExtraCat } from './posUtils'
 import { TILE_BAND, INSET_BAND } from '../../utils/rowNav'
 
 // Menu browser — search, category pills, liquor family pills and
@@ -50,57 +50,44 @@ export function MenuBrowser({
   // Explicitly bar-typed cats are bar-side even with no liquor items yet.
   categories.forEach(c => { if (c.item_type === 'bar') liquorCatIds.add(c.id) })
   if (liquorCatId) liquorCatIds.add(liquorCatId)
-  // Bar rail = VIRTUAL group buttons (excise_class-driven — see posUtils).
-  // CIGARETTES/BEVERAGES are bar-counter cats: name-matched out of food.
-  const barGroupIds = barGroupCatIds(categories, liquorCatIds, allMenuItems)
-  const barGroups = BAR_GROUP_DEFS
-    .map(g => ({
-      ...g,
-      count: [...(barGroupIds[g.key] || [])].reduce((s, id) => s + (categoryCounts[id] || 0), 0),
-    }))
-    .filter(g => g.count > 0)
+  // Rails show the REAL categories — the same names/order as the Menu
+  // Items screen. Bar-side = cats holding liquor (or item_type 'bar') plus
+  // bar-counter extras (CIGARETTES/BEVERAGES/COLD DRINKS name-matched out
+  // of food). The virtual excise group buttons were cashier-friendly but
+  // renamed the client's categories — dropped per client request.
+  const barCats = categories.filter(c => liquorCatIds.has(c.id) || isBarExtraCat(c.name))
   const foodCats = categories.filter(c => !liquorCatIds.has(c.id) && !isBarExtraCat(c.name))
+  const catCount = (c) => categoryCounts[c.id] || 0
 
-  // Food rail = VIRTUAL group buttons (Veg / Non-Veg / Snacks / Roti-Naan).
-  // One tap shows every item from all member categories — the 20 real food
-  // cats never render as rail buttons. Bar grouping is a later phase.
-  const foodGroupIds = foodGroupCatIds(foodCats)
-  const foodGroups = FOOD_GROUP_DEFS
-    .map(g => ({
-      ...g,
-      count: [...(foodGroupIds[g.key] || [])].reduce((s, id) => s + (categoryCounts[id] || 0), 0),
-    }))
-    .filter(g => g.count > 0)
-
-  const renderGroupButton = (g) => {
-    const active = activeCat === `grp:${g.key}`
+  const renderCatButton = (c) => {
+    const active = activeCat === c.id
     return (
       <button
-        key={g.key}
-        onClick={() => onCategoryChange(`grp:${g.key}`)}
+        key={c.id}
+        onClick={() => onCategoryChange(c.id)}
         className={`w-[calc(100%-8px)] mx-1 flex items-center justify-between px-2.5 py-2.5 text-left text-[13.5px] rounded-lg transition-all ${
           active
             ? 'bg-amber-500 text-white font-bold shadow-sm shadow-amber-200'
             : 'font-semibold text-gray-600 hover:bg-gray-100'
         }`}
       >
-        <span className="truncate">{g.icon} {g.label}</span>
-        <span className={`text-[11px] font-bold flex-shrink-0 ml-1 ${active ? 'text-amber-100' : 'text-gray-400'}`}>{g.count}</span>
+        <span className="truncate">{c.name}</span>
+        <span className={`text-[11px] font-bold flex-shrink-0 ml-1 ${active ? 'text-amber-100' : 'text-gray-400'}`}>{catCount(c)}</span>
       </button>
     )
   }
 
-  const renderGroupButtonCollapsed = (g) => (
+  const renderCatButtonCollapsed = (c) => (
     <button
-      key={g.key}
-      onClick={() => onCategoryChange(`grp:${g.key}`)}
-      title={g.label}
+      key={c.id}
+      onClick={() => onCategoryChange(c.id)}
+      title={c.name}
       className={`w-full flex flex-col items-center py-1.5 border-l-4 transition-colors ${
-        activeCat === `grp:${g.key}` ? 'bg-amber-50 border-amber-500' : 'border-transparent hover:bg-gray-50'
+        activeCat === c.id ? 'bg-amber-50 border-amber-500' : 'border-transparent hover:bg-gray-50'
       }`}
     >
-      <span className="text-base leading-none">{g.icon}</span>
-      <span className="text-[10px] font-bold text-gray-400 mt-0.5">{g.count}</span>
+      <span className="text-[10px] font-extrabold text-gray-500 leading-none uppercase">{String(c.name || '').slice(0, 3)}</span>
+      <span className="text-[10px] font-bold text-gray-400 mt-0.5">{catCount(c)}</span>
     </button>
   )
 
@@ -292,10 +279,10 @@ export function MenuBrowser({
               <Grid3X3 className="w-4 h-4 text-gray-600" />
               <span className="text-[9px] font-bold text-gray-400 mt-0.5">{allMenuItems.filter(i => i.is_available).length}</span>
             </button>
-            {foodGroups.length > 0 && <div className="border-t border-emerald-100 my-1" />}
-            {foodGroups.map(renderGroupButtonCollapsed)}
-            {barGroups.length > 0 && <div className="border-t border-amber-100 my-1" />}
-            {barGroups.map(renderGroupButtonCollapsed)}
+            {foodCats.length > 0 && <div className="border-t border-emerald-100 my-1" />}
+            {foodCats.map(renderCatButtonCollapsed)}
+            {barCats.length > 0 && <div className="border-t border-amber-100 my-1" />}
+            {barCats.map(renderCatButtonCollapsed)}
           </>
         ) : (
           <>
@@ -318,10 +305,10 @@ export function MenuBrowser({
                 {allMenuItems.filter(i => i.is_available).length}
               </span>
             </button>
-            {foodGroups.length > 0 && renderSectionHeader('🍽️ Food', 'text-emerald-600 bg-emerald-50/60', foodGroups.reduce((s, g) => s + g.count, 0))}
-            {foodGroups.map(renderGroupButton)}
-            {barGroups.length > 0 && renderSectionHeader('🥃 Bar', 'text-amber-600 bg-amber-50/60', barGroups.reduce((s, g) => s + g.count, 0))}
-            {barGroups.map(renderGroupButton)}
+            {foodCats.length > 0 && renderSectionHeader('🍽️ Food', 'text-emerald-600 bg-emerald-50/60', foodCats.reduce((s, c) => s + catCount(c), 0))}
+            {foodCats.map(renderCatButton)}
+            {barCats.length > 0 && renderSectionHeader('🥃 Bar', 'text-amber-600 bg-amber-50/60', barCats.reduce((s, c) => s + catCount(c), 0))}
+            {barCats.map(renderCatButton)}
           </>
         )}
       </div>

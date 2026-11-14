@@ -1399,8 +1399,11 @@ export function PosScreen() {
     categories.find(c => c.name === 'Liquor')?.id
   , [categories])
 
-  // Liquor browsing view = legacy Liquor cat OR the Hard Liquor group.
+  // Liquor browsing view = legacy Liquor cat, the Hard Liquor group (kept
+  // for any saved grp: state), or ANY real bar-side category id — the rail
+  // now emits real cat ids and liquor cats must keep the brand-tile view.
   const isLiquorCategoryActive = activeCat === liquorCatId || activeCat === 'grp:hard'
+    || (typeof activeCat === 'number' && liquorCatIds.has(activeCat))
 
   // Items in the liquor scope BEFORE the family pill filter — family counts
   // must be computed over the full scope, not the filtered result.
@@ -1410,7 +1413,9 @@ export function PosScreen() {
       const ids = barGroupIds.hard
       return ids ? allMenuItems.filter(i => i.is_available && ids.has(i.category_id)) : []
     }
-    return allMenuItems.filter(i => i.is_available && i.category_id === liquorCatId)
+    // Numeric scope covers the legacy Liquor cat and any real bar category.
+    const scopeId = typeof activeCat === 'number' ? activeCat : liquorCatId
+    return allMenuItems.filter(i => i.is_available && i.category_id === scopeId)
   }, [allMenuItems, isLiquorCategoryActive, activeCat, barGroupIds, liquorCatId])
 
   const liquorFamilyCounts = useMemo(() => {
