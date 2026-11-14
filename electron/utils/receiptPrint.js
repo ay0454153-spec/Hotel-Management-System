@@ -209,7 +209,8 @@ ${_itemsTable(list)}
 @page { size: ${o.pageSizeMm} auto; margin: 0; }
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body { font-family: 'Consolas','Lucida Console','Courier New',monospace; font-size: ${o.baseFontSize}px;
-       width: ${o.widthMm}mm; margin: 0 auto; padding: 2mm 2mm 2mm 3mm; color: #000; background: #fff; line-height: 1.3; }
+       /* ~8mm of the roll isn't printable on real heads — keep content inside the safe zone or the AMT column clips */
+       width: ${o.widthMm - 8}mm; margin: 0 auto; padding: 2mm 1mm 2mm 2mm; color: #000; background: #fff; line-height: 1.3; }
 .center { text-align: center; }
 .name { font-size: ${o.baseFontSize + 5}px; font-weight: 900; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 1px; }
 .quiet { font-size: ${o.baseFontSize - 1}px; }
