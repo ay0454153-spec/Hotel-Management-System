@@ -3550,12 +3550,17 @@ export function PosScreen() {
                 </div>
               )
             })()}
-            {/* Change price (food only — liquor rows switch stock pool instead)
-                — the popup locks to the exact row/chip clicked. */}
-            {tileMenu.food && (
+            {/* Change price — the popup locks to the exact row/chip clicked;
+                only a tile-level right-click (no specific item) gets the
+                size picker inside the popup. Works on liquor AND food —
+                the TP/NTP pool switch above is unrelated. */}
+            {(tileMenu.food || tileMenu.item || tileMenu.group) && (
               <button
                 onClick={() => {
-                  openPriceOverride(tileMenu.food, tileMenu.x, tileMenu.y)
+                  const g = tileMenu.group
+                  const specific = tileMenu.food || tileMenu.item
+                  const it = specific || g?.items?.[0]
+                  if (it) openPriceOverride(it, tileMenu.x, tileMenu.y, specific ? undefined : g)
                   setTileMenu(null)
                 }}
                 className="w-full text-left px-3 py-2 text-[12.5px] font-semibold text-gray-700 hover:bg-amber-50 hover:text-amber-700 transition-colors"
