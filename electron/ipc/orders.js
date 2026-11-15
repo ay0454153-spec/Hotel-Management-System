@@ -7,6 +7,7 @@ const { releaseOrderPours, reconcileOrderPours, consumeForTicket } = require('..
 const { rateFlags } = require('../utils/rateFlags');
 const { emitChanged } = require('../utils/events');
 const { getActor } = require('../utils/session');
+const { writeAudit } = require('../utils/audit');
 const { actorHasRole } = require('../utils/guard');
 const { hasRevision, getOrderRevision, bumpOrderRevision } = require('../utils/orderRev');
 const { IdempotencyService } = require('../../services/commercial/IdempotencyService');
@@ -513,7 +514,7 @@ function registerOrdersHandlers() {
       const stmt = hasPrice
         ? db.prepare(`UPDATE order_items SET quantity=?, notes=?, unit_price=?${oiFlags ? ', original_price=?, price_overridden=?' : ''} WHERE id=?`)
         : db.prepare('UPDATE order_items SET quantity=?, notes=? WHERE id=?');
-      const owner = db.prepare('SELECT order_id, menu_item_id FROM order_items WHERE id=?');
+      const owner = db.prepare('SELECT order_id, menu_item_id, item_name, unit_price FROM order_items WHERE id=?');
       owner.bind([itemId]);
       const ownerRow = owner.step() ? owner.getAsObject() : null;
       owner.free();
@@ -551,6 +552,18 @@ function registerOrdersHandlers() {
           resynced = new BillingTransactionService(db).resyncBillFromOrderItems(ownerRow.order_id);
           if (!resynced) reconcileOrderPours(db, ownerRow.order_id);
           bumpOrderRevision(db, ownerRow.order_id);
+        }
+        // Off-list rate write = a manual price override — log old→new so the
+        // owner audit report can trace every touched rate to a person.
+        if (hasPrice && rf && rf.flag === 1) {
+          const actor = getActor();
+          writeAudit(db, {
+            actorId: actor?.id ?? null, actorName: actor?.name ?? null,
+            action: 'price_override', entityType: 'order_item', entityId: itemId,
+            entityLabel: ownerRow?.item_name || `order_item ${itemId}`,
+            detail: `₹${ownerRow?.unit_price ?? '?'} → ₹${Number(data.unit_price)}`,
+            amount: Number(data.unit_price),
+          });
         }
         db.run('COMMIT');
         db._inTx = false;
@@ -1154,6 +1167,21 @@ function registerOrdersHandlers() {
       b.free();
     } catch (_) { /* pre-ticket schema — empty map is the safe answer */ }
     return out;
+  });
+
+  // Lightweight liveness check — the POS dead-order guard polls this after
+  // tables-changed so a bill voided under an open cart flips to the dead
+  // banner instead of erroring on Generate Bill.
+  ipcMain.handle('orders:statusOf', (_, orderId) => {
+    const db = getDb();
+    try {
+      const revCol = hasRevision(db) ? ', revision' : '';
+      const stmt = db.prepare(`SELECT id, status, table_id, updated_at${revCol} FROM orders WHERE id=?`);
+      stmt.bind([orderId]);
+      const row = stmt.step() ? stmt.getAsObject() : null;
+      stmt.free();
+      return row || null;
+    } catch (e) { return null; }
   });
 
   ipcMain.handle('orders:getHeld', () => {

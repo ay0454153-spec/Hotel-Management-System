@@ -3,6 +3,8 @@ const { ipcMain } = require('electron');
 const { getDb, saveDb, flushDbNow, getDbPath } = require('../../database/db');
 const { emitChanged } = require('../utils/events');
 const { deniedFor, actorHasRole } = require('../utils/guard');
+const { writeAudit } = require('../utils/audit');
+const { getActor } = require('../utils/session');
 const XLSX = require('xlsx');
 const fs = require('fs');
 
@@ -383,6 +385,18 @@ function registerMenuHandlers() {
         pick('barcode') || null, pick('short_code') || null, id
       ]);
       stmt.free();
+      // Menu rate change — audit old→new so the owner report traces every
+      // price touch to a person (owner-only gate already applied above).
+      if (data.price !== undefined && Number(keep.price) !== Number(data.price)) {
+        const actor = getActor();
+        writeAudit(db, {
+          actorId: actor?.id ?? null, actorName: actor?.name ?? null,
+          action: 'menu_price_change', entityType: 'menu_item', entityId: Number(id),
+          entityLabel: keep.name,
+          detail: `₹${keep.price ?? '?'} → ₹${Number(data.price)}`,
+          amount: Number(data.price),
+        });
+      }
       saveMenuDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
@@ -396,9 +410,23 @@ function registerMenuHandlers() {
     try {
       const p = Number(price);
       if (!Number.isFinite(p) || p < 0) return { success: false, error: 'Invalid price' };
+      const prev = db.prepare('SELECT name, price FROM menu_items WHERE id=?');
+      prev.bind([id]);
+      const prevRow = prev.step() ? prev.getAsObject() : null;
+      prev.free();
       const stmt = db.prepare('UPDATE menu_items SET price=? WHERE id=?');
       stmt.run([p, id]);
       stmt.free();
+      if (prevRow && Number(prevRow.price) !== p) {
+        const actor = getActor();
+        writeAudit(db, {
+          actorId: actor?.id ?? null, actorName: actor?.name ?? null,
+          action: 'menu_price_change', entityType: 'menu_item', entityId: Number(id),
+          entityLabel: prevRow.name,
+          detail: `₹${prevRow.price ?? '?'} → ₹${p}`,
+          amount: p,
+        });
+      }
       saveMenuDb();
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }

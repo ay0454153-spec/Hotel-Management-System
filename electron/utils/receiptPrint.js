@@ -109,6 +109,7 @@ function prepBill(bill) {
   ].filter(Boolean);
   const metaRights = [
     `Bill No: ${bill.bill_number || ''}`,
+    bill.replaces_bill_number ? `Replaces: ${bill.replaces_bill_number} (voided)` : '',
     `Date: ${_fmtD(outTime)}`,
     `Time: ${_fmtT(outTime)}`,
   ].filter(Boolean);

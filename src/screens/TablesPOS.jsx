@@ -254,6 +254,10 @@ export function TablesPOS() {
   const [currentOrderId, setCurrentOrderId] = useState(null)
   const [generatedBillId, setGeneratedBillId] = useState(null)
   const [generatedBillNumber, setGeneratedBillNumber] = useState(null) // display no. (BILL-0012) — billId alone can't render it
+  // Dead-order guard — the persisted order under this cart went
+  // cancelled/paid/billed elsewhere (a bill void kills the order). Banner +
+  // one-click re-bill instead of 'Invalid order state transition'.
+  const [deadOrder, setDeadOrder] = useState(null) // { orderId, status } | null
   // Payments ledger for the open bill — {paid_amount, remaining, payments[]}
   // derived server-side via billing:getBill (same source PosScreen uses).
   const [billPayments, setBillPayments] = useState(null)
@@ -510,6 +514,45 @@ export function TablesPOS() {
     const off = window.api.tables?.onChanged?.(loadTables)
     return () => { if (typeof off === 'function') off() }
   }, [loadTables])
+
+  // Dead-order liveness — a bill voided while this cart is open leaves the
+  // order 'cancelled' underneath it (items still render). Poll the real
+  // status whenever the host mutates and show the dead banner instead of
+  // letting Generate Bill throw.
+  useEffect(() => {
+    const check = async () => {
+      if (!currentOrderId || generatedBillId) { setDeadOrder(null); return }
+      try {
+        const o = await window.api.orders.statusOf(currentOrderId)
+        if (!o || !o.id) { setDeadOrder(null); return }
+        if (['open', 'held', 'kot_sent', 'bar_sent'].includes(o.status)) {
+          setDeadOrder(null)
+        } else {
+          setDeadOrder({ orderId: currentOrderId, status: o.status })
+        }
+      } catch (_) { /* advisory — never break the cart */ }
+    }
+    check()
+    const off = window.api.tables?.onChanged?.(check)
+    return () => { if (typeof off === 'function') off() }
+  }, [currentOrderId, generatedBillId])
+
+  // Detach the dead order — the table-keyed cart stays; the next Generate
+  // Bill mints a fresh order that links the voided bill automatically.
+  const handleDeadOrderRebill = () => {
+    if (cartKey) delete sentQtyByCart.current[cartKey]
+    setCurrentOrderId(null)
+    setDeadOrder(null)
+  }
+  const handleDeadOrderClear = () => {
+    setLocalCart([])
+    if (cartKey) {
+      cartsByTable.current[cartKey] = []
+      delete sentQtyByCart.current[cartKey]
+    }
+    setCurrentOrderId(null)
+    setDeadOrder(null)
+  }
 
   // Load bartenders once — for assigning bar orders
   useEffect(() => {
@@ -1662,7 +1705,13 @@ export function TablesPOS() {
         })
       }
     } else {
-      toast.error(billRes.error)
+      // Voided/paid-underneath errors get the dead banner, not jargon.
+      if (currentOrderId && /cancelled|paid|billed|settled|closed/i.test(billRes.error || '')) {
+        setDeadOrder({ orderId: currentOrderId, status: 'cancelled' })
+        toast.error('This order was voided — its bill is dead. Use "New bill with same items".')
+      } else {
+        toast.error(billRes.error)
+      }
     }
   }
 
@@ -3694,6 +3743,28 @@ export function TablesPOS() {
             <>
               {/* Order items */}
               <div className="flex-1 overflow-y-auto p-3">
+                {deadOrder && (
+                  <div className="mb-2 rounded-xl border-2 border-rose-300 bg-rose-50 px-3 py-2.5">
+                    <div className="text-xs font-extrabold text-rose-700">
+                      {deadOrder.status === 'billed'
+                        ? `Order #${deadOrder.orderId} was already billed — this cart can no longer be billed.`
+                        : `Order #${deadOrder.orderId} was voided — its bill is dead.`}
+                    </div>
+                    <div className="text-[11px] text-rose-600 mt-0.5">
+                      Your items are still below. Start a fresh bill with them — the voided bill stays in history linked to the new one.
+                    </div>
+                    <div className="flex gap-2 mt-2">
+                      <button
+                        onClick={handleDeadOrderRebill}
+                        className="flex-1 px-2.5 py-2 rounded-lg bg-amber-500 text-white text-xs font-extrabold hover:bg-amber-600 transition-colors"
+                      >New bill with same items</button>
+                      <button
+                        onClick={handleDeadOrderClear}
+                        className="px-2.5 py-2 rounded-lg border border-rose-300 text-rose-700 text-xs font-bold hover:bg-rose-100 transition-colors"
+                      >Clear cart</button>
+                    </div>
+                  </div>
+                )}
                 {localCart.length === 0 ? (
                   <div style={{
                     display: 'flex',

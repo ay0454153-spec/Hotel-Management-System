@@ -123,6 +123,20 @@ class BillService extends BaseService {
         ]
       );
       const billId = this._lastId();
+      // Bill lineage — when this order was voided before, the replacement
+      // bill carries replaces_bill_id → newest voided sibling. Receipts print
+      // "Replaces BILL-XXXX (voided)" and the audit trail keeps the chain.
+      // Guarded for schemas pre-dating the v106 column.
+      try {
+        if (orderId) {
+          this._exec(
+            `UPDATE bills SET replaces_bill_id = (
+               SELECT id FROM bills WHERE order_id = ? AND is_voided = 1 AND id != ?
+               ORDER BY id DESC LIMIT 1) WHERE id = ?`,
+            [orderId, billId, billId]
+          );
+        }
+      } catch { /* replaces_bill_id column absent on older schemas */ }
       // Link the bill to the order's customer + snapshot the customer's
       // name/phone/address onto the bill (immutable — survives later profile
       // edits). Guarded so it no-ops on schemas lacking the columns.

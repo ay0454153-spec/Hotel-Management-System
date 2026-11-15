@@ -21,7 +21,7 @@ const { esc } = require('./genericDoc');
 function buildThermalDocHtml(biz, doc, paperSize = '80mm') {
   const is58 = paperSize === '58mm';
   const widthMm = is58 ? 58 : 80;
-  const base = is58 ? 9 : 10; // base px font on the roll
+  const base = is58 ? 10 : 11; // base px font on the roll
 
   const tables = Array.isArray(doc?.tables) ? doc.tables : [];
   const maxCols = Math.max(2, ...tables.map((t) => (t.head || []).length));
@@ -61,7 +61,7 @@ function buildThermalDocHtml(biz, doc, paperSize = '80mm') {
     .rsub { font-size: ${base - 1}px; text-align: center; padding: 1px 0 3px; }
     .meta { width: 100%; border-collapse: collapse; }
     .meta td { padding: 0; font-size: ${base - 1}px; }
-    .meta .l { font-weight: 400; }
+    .meta .l { font-weight: 600; }
     .meta .r { text-align: right; font-weight: 700; white-space: nowrap; }
     /* Section band for multi-table docs — dashed frame owns its table. */
     .band { font-weight: 900; text-transform: uppercase; text-align: center;
@@ -72,8 +72,9 @@ function buildThermalDocHtml(biz, doc, paperSize = '80mm') {
                  font-size: ${base + colAdj}px; margin-bottom: 5px; }
     .main th { font-weight: 900; text-align: left; border-bottom: 2px solid #000;
                padding: ${cellPad}; }
-    .main td { padding: ${cellPad}; vertical-align: top; }
+    .main td { padding: ${cellPad}; vertical-align: top; font-weight: 600; }
     .main td.r, .main th.r { text-align: right; white-space: nowrap; }
+    .main td.r { font-weight: 700; }
     .main td:first-child { max-width: ${Math.round(widthMm * 0.45)}mm;
                            overflow-wrap: anywhere; }
     /* Subtotals — every foot row gets a top rule + bold. */

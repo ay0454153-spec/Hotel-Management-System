@@ -2215,6 +2215,30 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         }
       }
     },
+    {
+      // v106 — bill lineage + v2-status drift heal.
+      // 1) bills.replaces_bill_id: when a bill is generated on an order that
+      //    still has voided bills, the newest voided one is stamped here so
+      //    receipts/history show "replaces BILL-XXXX (voided)". The voided
+      //    number is never reused — lineage, not resurrection.
+      // 2) billing:voidBill's reopen path used a raw orders UPDATE that never
+      //    touched order_v2_status — live DBs can hold rows where
+      //    orders.status='open' but v2 still says 'cancelled' (v2 readers see
+      //    a dead order). Repair every drifted row.
+      version: 106,
+      description: 'bills.replaces_bill_id + order_v2_status reopen-drift heal',
+      up: (db) => {
+        if (!hasColumn(db, 'bills', 'replaces_bill_id')) {
+          db.run('ALTER TABLE bills ADD COLUMN replaces_bill_id INTEGER')
+        }
+        try {
+          db.run(`UPDATE order_v2_status
+                  SET status='open', updated_at=datetime('now','localtime')
+                  WHERE status='cancelled'
+                    AND order_id IN (SELECT id FROM orders WHERE status='open')`)
+        } catch (_) { /* pre-v39 schema — no order_v2_status table */ }
+      }
+    },
   ]
 
   const currentVersion = getSchemaVersion(db)

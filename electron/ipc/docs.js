@@ -8,7 +8,7 @@ const { getDb } = require('../../database/db');
 const { getBizMeta, buildGenericDocHtml } = require('../../services/docs/genericDoc');
 const { savePdfWithDialog, saveTextWithDialog, previewHtml } = require('../utils/docExport');
 const { buildThermalDocHtml } = require('../../services/docs/thermalDoc');
-const { thermalPrintSettings } = require('../utils/silentPrint');
+const { thermalPrintSettings, silentPrintHtml } = require('../utils/silentPrint');
 
 function senderWindow(event) {
   return BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getAllWindows()[0];
@@ -68,6 +68,22 @@ function registerDocsHandlers() {
       });
     } catch (e) {
       console.error('docs:printThermal error:', e.message);
+      return { success: false, error: e.message };
+    }
+  });
+
+  // docs:printThermalDirect — same 58/80mm layout, but prints STRAIGHT to the
+  // configured thermal printer (silent; OS dialog only if the resolved target
+  // is a virtual driver). One click, no preview — for paper you always want.
+  ipcMain.handle('docs:printThermalDirect', async (_event, doc) => {
+    try {
+      const db = getDb();
+      const biz = getBizMeta(db);
+      const opts = thermalPrintSettings(db);
+      const html = buildThermalDocHtml(biz, doc || {}, opts.paperSize);
+      return await silentPrintHtml(html, opts);
+    } catch (e) {
+      console.error('docs:printThermalDirect error:', e.message);
       return { success: false, error: e.message };
     }
   });

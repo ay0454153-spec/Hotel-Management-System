@@ -10,6 +10,7 @@ const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, req
 const { writeAudit } = require('../utils/audit');
 const { getActor } = require('../utils/session');
 const { emitChanged } = require('../utils/events');
+const { bumpOrderRevision } = require('../utils/orderRev');
 const { getSaleLinePools } = require('../../services/excise/ExciseReportService');
 
 // Per-bill TP/NTP badge — aggregates the excise pool replay's per-line
@@ -205,6 +206,8 @@ function registerBillingHandlers() {
         COALESCE(b.customer_name, o.customer_name) as customer_name,
         COALESCE(b.customer_phone, o.customer_phone) as customer_phone,
         b.customer_address,
+        ${hasColumn(db, 'bills', 'replaces_bill_id') ? 'rb.bill_number' : 'NULL'} as replaces_bill_number,
+        ${hasColumn(db, 'bills', 'replaces_bill_id') ? 'nb.bill_number' : 'NULL'} as replaced_by_number,
         rs.value as restaurant_name,
         ra.value as restaurant_address,
         rp.value as restaurant_phone,
@@ -213,6 +216,8 @@ function registerBillingHandlers() {
       LEFT JOIN orders o ON b.order_id = o.id
       LEFT JOIN tables t ON o.table_id = t.id
       LEFT JOIN users u ON b.created_by = u.id
+      ${hasColumn(db, 'bills', 'replaces_bill_id') ? 'LEFT JOIN bills rb ON rb.id = b.replaces_bill_id' : ''}
+      ${hasColumn(db, 'bills', 'replaces_bill_id') ? 'LEFT JOIN bills nb ON nb.replaces_bill_id = b.id AND COALESCE(nb.is_voided,0) = 0' : ''}
       LEFT JOIN settings rs ON rs.key='restaurant_name'
       LEFT JOIN settings ra ON ra.key='restaurant_address'
       LEFT JOIN settings rp ON rp.key='restaurant_phone'
@@ -1311,6 +1316,14 @@ function registerBillingHandlers() {
 
       if (reopen && result.orderId) {
         db.prepare("UPDATE orders SET status='open', updated_at=datetime('now','localtime') WHERE id=?").run([result.orderId]);
+        // Keep the v2 shadow status in step — the raw UPDATE above bypasses
+        // OrderService.transition, and a stale 'cancelled' v2 row made the
+        // order look dead to every v2 reader (the 2026-11-14 incident).
+        try {
+          db.prepare(`INSERT INTO order_v2_status (order_id, status) VALUES (?, 'open')
+             ON CONFLICT(order_id) DO UPDATE SET status='open', updated_at=datetime('now','localtime')`).run([result.orderId]);
+        } catch (_) { /* pre-v39 schema — no v2 table */ }
+        bumpOrderRevision(db, result.orderId);
         const tq = db.prepare('SELECT table_id FROM orders WHERE id=?');
         tq.bind([result.orderId]);
         const orow = tq.step() ? tq.getAsObject() : null;
@@ -1318,6 +1331,13 @@ function registerBillingHandlers() {
         if (orow?.table_id) {
           db.prepare("UPDATE tables SET status='occupied' WHERE id=?").run([orow.table_id]);
         }
+        writeAudit(db, {
+          actorId: owner.id, actorName: owner.name,
+          action: 'order_reopen', entityType: 'order', entityId: result.orderId,
+          entityLabel: voidBillRow?.bill_number ? `← ${voidBillRow.bill_number}` : `#${result.orderId}`,
+          detail: 'void+reopen — order back on floor for re-billing',
+          amount: voidBillRow?.grand_total,
+        });
       }
 
       flushDbNow();
@@ -1460,6 +1480,93 @@ function registerBillingHandlers() {
   // On-screen UPI QR for the pay modal. Returns the QR data-URL built from the
   // authoritative bill (grand_total + bill_number) and the configured merchant
   // UPI ID. DISPLAY-ONLY — records nothing and never marks the bill paid.
+  // Owner Bill & Money Audit — every money-editing event in a range, grouped:
+  // voids (with re-bill lineage), reopens, restores, returns, discounts,
+  // price overrides and menu rate changes. Audit events carry actor + when;
+  // voided bills join the void actor via voided_by and the successor via
+  // replaces_bill_id.
+  ipcMain.handle('billing:getAuditTrail', (_, range = {}) => {
+    const db = getDb();
+    try {
+      const from = range.from || range.start || '2000-01-01';
+      const to = range.to || range.end || '2100-01-01';
+      const between = (col) => `date(${col}) BETWEEN date(?) AND date(?)`;
+      const rows = (sql, binds = [from, to]) => {
+        try {
+          const st = db.prepare(sql);
+          st.bind(binds);
+          const out = [];
+          while (st.step()) out.push(st.getAsObject());
+          st.free();
+          return out;
+        } catch (_) { return []; }
+      };
+      const hasReplaces = hasColumn(db, 'bills', 'replaces_bill_id');
+      const hasVoidedBy = hasColumn(db, 'bills', 'voided_by');
+
+      const voids = rows(`
+        SELECT b.id, b.bill_number, b.grand_total, b.voided_at, b.void_reason,
+               COALESCE(b.table_label, t.table_number) as table_number,
+               ${hasVoidedBy ? 'u.name' : 'NULL'} as voided_by_name,
+               ${hasReplaces ? 'nb.bill_number' : 'NULL'} as replaced_by,
+               o.id as order_id, o.status as order_status
+        FROM bills b
+        LEFT JOIN orders o ON o.id = b.order_id
+        LEFT JOIN tables t ON t.id = o.table_id
+        ${hasVoidedBy ? 'LEFT JOIN users u ON u.id = b.voided_by' : ''}
+        ${hasReplaces ? 'LEFT JOIN bills nb ON nb.replaces_bill_id = b.id' : ''}
+        WHERE COALESCE(b.is_voided,0) = 1 AND ${between('b.voided_at')}
+        ORDER BY b.voided_at DESC`);
+
+      const events = rows(`
+        SELECT id, created_at, actor_name, action, entity_type, entity_id,
+               entity_label, detail, amount
+        FROM audit_events
+        WHERE ${between('created_at')}
+          AND action IN ('bill_void','bill_unvoid','order_reopen','bill_discount',
+                         'sales_return','price_override','menu_price_change')
+        ORDER BY created_at DESC`);
+
+      const discounts = rows(`
+        SELECT b.id, b.bill_number, b.discount_type, b.discount_amount,
+               b.grand_total, b.billed_at,
+               COALESCE(b.table_label, t.table_number) as table_number
+        FROM bills b
+        LEFT JOIN orders o ON o.id = b.order_id
+        LEFT JOIN tables t ON t.id = o.table_id
+        WHERE COALESCE(b.is_voided,0) = 0 AND COALESCE(b.discount_amount,0) > 0
+          AND ${between('b.billed_at')}
+        ORDER BY b.billed_at DESC`);
+
+      const returns = rows(`
+        SELECT r.id, r.return_number, r.bill_id, b.bill_number,
+               r.grand_total, r.created_at, r.reason,
+               (SELECT GROUP_CONCAT(ri.item_name_snapshot || ' ×' || ri.quantity, ', ')
+                FROM sales_return_items ri WHERE ri.return_id = r.id) as items
+        FROM sales_returns r
+        LEFT JOIN bills b ON b.id = r.bill_id
+        WHERE ${between('r.created_at')}
+        ORDER BY r.created_at DESC`);
+
+      const overrides = rows(`
+        SELECT oi.id, oi.item_name, oi.original_price, oi.unit_price,
+               oi.quantity, o.id as order_id,
+               COALESCE(t.table_number, 'Quick') as table_number,
+               b.bill_number, o.updated_at
+        FROM order_items oi
+        JOIN orders o ON o.id = oi.order_id
+        LEFT JOIN tables t ON t.id = o.table_id
+        LEFT JOIN bills b ON b.order_id = o.id AND COALESCE(b.is_voided,0) = 0
+        WHERE COALESCE(oi.price_overridden,0) = 1 AND ${between('o.updated_at')}
+        ORDER BY o.updated_at DESC`);
+
+      return { success: true, voids, events, discounts, returns, overrides };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // On-screen UPI QR for the pay modal. Returns the QR data-URL built from the
+  // authoritative bill (grand_total + bill_number) and the configured merchant
+  // UPI ID. DISPLAY-ONLY — records nothing and never marks the bill paid.
   ipcMain.handle('billing:getUpiQr', async (_, billId, amount = null) => {
     const db = getDb();
     try {
@@ -1585,6 +1692,7 @@ function getBillData(db, billId) {
       COALESCE(b.table_label, t.table_number) as table_number, t.floor_name,
       u.name as cashier_name,
       ${hasColumn(db, 'orders', 'served_by') ? 'w.name' : 'NULL'} as waiter_name,
+      ${hasColumn(db, 'bills', 'replaces_bill_id') ? 'rb.bill_number' : 'NULL'} as replaces_bill_number,
       rs.value as restaurant_name,
       ra.value as restaurant_address,
       rp.value as restaurant_phone,
@@ -1598,6 +1706,7 @@ function getBillData(db, billId) {
     LEFT JOIN tables t ON o.table_id = t.id
     LEFT JOIN users u ON b.created_by = u.id
     ${hasColumn(db, 'orders', 'served_by') ? 'LEFT JOIN users w ON w.id = o.served_by' : ''}
+    ${hasColumn(db, 'bills', 'replaces_bill_id') ? 'LEFT JOIN bills rb ON rb.id = b.replaces_bill_id' : ''}
     LEFT JOIN settings rs ON rs.key='restaurant_name'
     LEFT JOIN settings ra ON ra.key='restaurant_address'
     LEFT JOIN settings rp ON rp.key='restaurant_phone'

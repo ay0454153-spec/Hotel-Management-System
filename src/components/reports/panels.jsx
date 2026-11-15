@@ -2918,3 +2918,117 @@ export function RecipeConsumptionPanel({ onBack }) {
     </ReportShell>
   )
 }
+
+// ---------- Bill & Money Audit (owner) ----------
+// One chronological ledger for every money-editing event: voids (with the
+// re-bill lineage), returns, discounts, per-line rate overrides, restores,
+// order reopens and menu rate changes. Audit events add the actor for
+// restores/reopens/menu-rate rows; structured tables carry the amounts.
+const AUDIT_KIND = {
+  'Void':          'bg-rose-100 text-rose-700',
+  'Return':        'bg-orange-100 text-orange-700',
+  'Discount':      'bg-sky-100 text-sky-700',
+  'Rate override': 'bg-violet-100 text-violet-700',
+  'Restore':       'bg-emerald-100 text-emerald-700',
+  'Re-open':       'bg-emerald-100 text-emerald-700',
+  'Menu rate':     'bg-indigo-100 text-indigo-700',
+}
+export function BillAuditPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const [range, setRange] = useState(defaultRange())
+  const { data, loading, error } = useReport(
+    () => window.api.billing.getAuditTrail({ from: range.start, to: range.end }),
+    [range])
+
+  const voids = data?.voids || []
+  const returns = data?.returns || []
+  const discounts = data?.discounts || []
+  const overrides = data?.overrides || []
+  const events = (data?.events || []).filter(e =>
+    ['bill_unvoid', 'order_reopen', 'menu_price_change'].includes(e.action))
+  const eventKind = { bill_unvoid: 'Restore', order_reopen: 'Re-open', menu_price_change: 'Menu rate' }
+
+  const rows = useMemo(() => {
+    const m = []
+    for (const v of voids) m.push({
+      when: v.voided_at, kind: 'Void', ref: v.bill_number, where: v.table_number,
+      detail: [v.void_reason, v.replaced_by ? `re-billed as ${v.replaced_by}` : ''].filter(Boolean).join(' · '),
+      amount: -(Number(v.grand_total) || 0), by: v.voided_by_name,
+    })
+    for (const r of returns) m.push({
+      when: r.created_at, kind: 'Return', ref: r.return_number || `#${r.id}`, where: '',
+      detail: `${r.items || 'items'} ← ${r.bill_number || 'bill #' + r.bill_id}${r.reason ? ' · ' + r.reason : ''}`,
+      amount: -(Number(r.grand_total) || 0), by: '',
+    })
+    for (const d of discounts) m.push({
+      when: d.billed_at, kind: 'Discount', ref: d.bill_number, where: d.table_number,
+      detail: d.discount_type && d.discount_type !== 'none' ? d.discount_type : '',
+      amount: -(Number(d.discount_amount) || 0), by: '',
+    })
+    for (const o of overrides) m.push({
+      when: o.updated_at, kind: 'Rate override', ref: o.bill_number || `order ${o.order_id}`, where: o.table_number,
+      detail: `${o.item_name} — ₹${o.original_price ?? '?'} → ₹${o.unit_price}`,
+      amount: (Number(o.unit_price) - Number(o.original_price || o.unit_price)) * (Number(o.quantity) || 1), by: '',
+    })
+    for (const e of events) m.push({
+      when: e.created_at, kind: eventKind[e.action] || e.action,
+      ref: e.entity_label || '', where: '',
+      detail: e.detail || '', amount: null, by: e.actor_name,
+    })
+    m.sort((a, b) => String(b.when || '').localeCompare(String(a.when || '')))
+    return m
+  }, [voids, returns, discounts, overrides, events])
+
+  const voidTotal = voids.reduce((s, v) => s + (Number(v.grand_total) || 0), 0)
+  const returnTotal = returns.reduce((s, r) => s + (Number(r.grand_total) || 0), 0)
+  const discTotal = discounts.reduce((s, d) => s + (Number(d.discount_amount) || 0), 0)
+  const reBilled = voids.filter(v => v.replaced_by).length
+
+  const doc = reportDoc({
+    title: 'Bill & Money Audit', subtitle: 'Every void, re-bill, return, discount, override and rate change',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    landscape: true,
+    head: [{ label: 'When' }, { label: 'Event' }, { label: 'Ref' }, { label: 'Where' }, { label: 'Detail' }, { label: 'Amount', right: true }, { label: 'By' }],
+    rows: rows.map((r) => [
+      fmtDateTime(r.when), r.kind, r.ref, r.where || '—', r.detail || '—',
+      r.amount == null ? '—' : `${r.amount < 0 ? '−' : '+'}${fmtC(Math.abs(r.amount), currency)}`,
+      r.by || '—',
+    ]),
+    foot: [['', '', '', '', 'Voided value', `−${fmtC(voidTotal, currency)}`, ''],
+           ['', '', '', '', 'Returns', `−${fmtC(returnTotal, currency)}`, ''],
+           ['', '', '', '', 'Discounts', `−${fmtC(discTotal, currency)}`, '']],
+  })
+
+  return (
+    <ReportShell title="Bill & Money Audit" description="Every void, re-bill, return, discount, override and rate change — one ledger"
+      onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      stats={[
+        { label: 'Events', value: rows.length },
+        { label: 'Voided', value: `${voids.length} · −${fmtC(voidTotal, currency)}`, tone: voids.length ? 'bad' : 'neutral' },
+        { label: 'Re-billed', value: reBilled, tone: reBilled ? 'good' : 'neutral' },
+        { label: 'Returns', value: `${returns.length} · −${fmtC(returnTotal, currency)}`, tone: returns.length ? 'bad' : 'neutral' },
+        { label: 'Discounts', value: `−${fmtC(discTotal, currency)}`, tone: 'neutral' },
+        { label: 'Rate overrides', value: overrides.length, tone: overrides.length ? 'bad' : 'neutral' },
+      ]}
+      emptyText="No money-editing events in this range"
+      filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
+      <ReportTable
+        head={[{ label: 'When' }, { label: 'Event' }, { label: 'Ref' }, { label: 'Where' }, { label: 'Detail' }, { label: 'Amount', right: true }, { label: 'By' }]}>
+        {rows.map((r, i) => (
+          <tr key={i} className="border-b border-gray-100 last:border-0">
+            <Td className="whitespace-nowrap text-gray-500">{fmtDateTime(r.when)}</Td>
+            <Td><span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-extrabold ${AUDIT_KIND[r.kind] || 'bg-gray-100 text-gray-600'}`}>{r.kind}</span></Td>
+            <Td bold>{r.ref || '—'}</Td>
+            <Td>{r.where || '—'}</Td>
+            <Td className="text-gray-600">{r.detail || '—'}</Td>
+            <Td right><span className={r.amount == null ? 'text-gray-400' : r.amount < 0 ? 'text-rose-600 font-bold' : 'text-emerald-600 font-bold'}>
+              {r.amount == null ? '—' : `${r.amount < 0 ? '−' : '+'}${fmtC(Math.abs(r.amount), currency)}`}
+            </span></Td>
+            <Td>{r.by || '—'}</Td>
+          </tr>
+        ))}
+      </ReportTable>
+    </ReportShell>
+  )
+}

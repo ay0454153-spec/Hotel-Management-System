@@ -252,6 +252,7 @@ contextBridge.exposeInMainWorld('api', {
     getHeld: () => invoke('orders:getHeld'),
     getTableOrders: (tableId) => invoke('orders:getTableOrders', tableId),
     getSentQuantities: (orderId) => invoke('orders:getSentQuantities', orderId),
+    statusOf: (orderId) => invoke('orders:statusOf', orderId),
   },
 
   billing: {
@@ -285,6 +286,7 @@ contextBridge.exposeInMainWorld('api', {
     getBillByOrder: (orderId) => invoke('billing:getBillByOrder', orderId),
     getTableBills: (tableId) => invoke('billing:getTableBills', tableId),
     getUpiQr: (billId, amount = null) => invoke('billing:getUpiQr', billId, amount),
+    getAuditTrail: (range) => invoke('billing:getAuditTrail', range),
   },
 
   kot: {
@@ -501,6 +503,7 @@ contextBridge.exposeInMainWorld('api', {
     pdf: (doc, fileName) => invoke('docs:pdf', doc, fileName),
     print: (doc) => invoke('docs:print', doc),
     printThermal: (doc) => invoke('docs:printThermal', doc),
+    printThermalDirect: (doc) => invoke('docs:printThermalDirect', doc),
     saveCsv: (csvText, fileName) => invoke('docs:saveCsv', csvText, fileName),
   },
 

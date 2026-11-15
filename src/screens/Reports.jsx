@@ -17,6 +17,7 @@ import {
   ExpensesPanel, TransfersPanel, PurchaseRegisterPanel, RateChangesPanel,
   AreaSalesPanel, KhataOutstandingPanel, KhataCollectionsPanel, CustomerHistoryPanel,
   StockSnapshotPanel, StockMovementPanel, VatPanel, TpSalesPanel, WaiterPerformancePanel, TaskCompletionPanel, RecipeConsumptionPanel,
+  BillAuditPanel,
 } from '../components/reports/panels'
 import { CategorySalesPanel } from '../components/reports/CategorySalesPanel'
 import { EodPanel } from '../components/reports/EodPanel'
@@ -59,6 +60,7 @@ const PANELS = {
   exppayouts: (p) => <ExpensesPanel {...p} initialTab="payouts" />,
   expkitchen: (p) => <ExpensesPanel {...p} initialTab="kitchen" />,
   directpurchases: DirectPurchasesPanel,
+  billaudit: BillAuditPanel,
 }
 
 // Reports Centre information architecture.
@@ -118,6 +120,7 @@ const GROUPS = [
     { key: 'expkitchen', icon: Wallet, label: 'Expenses · Kitchen', desc: 'Kitchen-category spend split' },
     { key: 'discount', icon: Percent, label: 'Discount Summary', desc: 'Discounts given per day' },
     { key: 'ratechanges', icon: IndianRupee, label: 'Rate Changes', desc: 'Bill lines charged above/below list price' },
+    { key: 'billaudit', icon: History, label: 'Bill & Money Audit', desc: 'Voids, re-bills, returns, discounts, overrides & rate changes — one ledger' },
   ]},
   { title: 'Excise / Regulatory', items: [
     { to: '/excise', state: { tab: 'daily' }, icon: FileText, label: 'Excise Daily Register', desc: 'FLR-1/A daily liquor register', badge: 'FL-3A' },

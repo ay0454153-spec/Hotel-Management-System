@@ -32,8 +32,10 @@ export function ExportMenu({ doc, dateTag, disabled, label = 'Export', extra = [
       if (kind === 'pdf') r = await window.api.docs.pdf(doc, name)
       else if (kind === 'print') r = await window.api.docs.print(doc)
       else if (kind === 'thermal') r = await window.api.docs.printThermal(doc)
+      else if (kind === 'thermalDirect') r = await window.api.docs.printThermalDirect(doc)
       else r = await window.api.docs.saveCsv(docToCsv(doc), name)
       if (r?.success && kind === 'thermal') toast.success('Opened 80mm preview')
+      else if (r?.success && kind === 'thermalDirect') toast.success('Sent to 80mm printer')
       else if (r?.success && kind !== 'print') toast.success(`Saved: ${r.path}`)
       else if (!r?.success && !r?.canceled) toast.error(r?.error || 'Export failed')
     } catch (e) {
@@ -55,6 +57,7 @@ export function ExportMenu({ doc, dateTag, disabled, label = 'Export', extra = [
             ['pdf', FileText, 'PDF (A4)'],
             ['print', Printer, 'Print'],
             ['thermal', Printer, 'Print 80mm'],
+            ['thermalDirect', Printer, '80mm Direct'],
             ['csv', FileSpreadsheet, 'CSV'],
           ].map(([k, Icon, label]) => (
             <button key={k} onClick={() => run(k)}

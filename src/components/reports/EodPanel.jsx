@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Share2, Play, Square, Banknote, XCircle, ArrowLeftRight, AlertTriangle, ExternalLink, FileSpreadsheet } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Share2, Play, Square, Banknote, XCircle, ArrowLeftRight, AlertTriangle, ExternalLink, FileSpreadsheet, Printer } from 'lucide-react'
 import { ReportShell, fmtC } from './ReportShell'
 import { reportDocMulti } from '../../utils/reportDoc'
 import { Button } from '../shared/Button'
@@ -526,6 +526,87 @@ export function EodPanel({ onBack }) {
     } catch (e) { toast.error(e.message) }
   }
 
+  // Cash Book as a printable doc — same numbers as the CSV, rendered through
+  // the docs pipeline so it can preview + print on the 80mm roll.
+  const buildCashBookDoc = () => {
+    const d = eodData
+    if (!d) return null
+    const num = (v) => Number(v) || 0
+    const money = (v) => fmtC(num(v), currency)
+    const closedShifts = (d.dayShifts || []).filter(s => s.closing_time)
+    const earliest = (d.dayShifts || []).length ? d.dayShifts[d.dayShifts.length - 1] : null
+    const openingBal = earliest ? num(earliest.opening_cash) : 0
+    const cashSale = num((d.paymentBreakdown || []).find(p => p.payment_method === 'cash')?.total)
+    const cashOut = (d.cashExpenses || []).reduce((s, e) => s + num(e.amount), 0)
+    const sumOf = (f) => closedShifts.reduce((s, x) => s + num(x[f]), 0)
+    const METHOD_LABEL = { cash: 'Cash Sale', upi: 'UPI Sale', card: 'Card Sale', khata_pending: 'Khata Sale (credit)' }
+    const allExp = [...(d.cashExpenses || []), ...(d.nonCashExpenses || [])]
+    const merged = {}
+    for (const s of d.dayShifts || []) {
+      try { (JSON.parse(s.cash_denoms || '[]') || []).forEach(x => { merged[x.d] = (merged[x.d] || 0) + Number(x.n || 0) }) } catch { /* bad json */ }
+    }
+    const denKeys = Object.keys(merged).map(Number).filter(k => merged[k] > 0).sort((a, b) => b - a)
+    const latest = closedShifts.slice().sort((a, b) => String(b.closing_time).localeCompare(String(a.closing_time)))[0]
+    return reportDocMulti({
+      title: 'Daily Cash Book',
+      subtitle: 'Drawer money in / out — full-day ledger',
+      meta: [['Date', new Date(d.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })]],
+      tables: [
+        {
+          head: [{ label: 'Particulars' }, { label: 'Amount', right: true }],
+          rows: [
+            ['Opening balance', money(openingBal)],
+            ...(d.paymentBreakdown || []).map(p => [METHOD_LABEL[p.payment_method] || `${p.payment_method} Sale`, money(p.total)]),
+            ['Total Sale', money(d.totalSales?.grand_total)],
+            ['Total Discount', money(d.totalSales?.total_discount)],
+          ],
+        },
+        {
+          head: [{ label: 'Expenses' }, { label: 'Payee' }, { label: 'Method' }, { label: 'Amount', right: true }],
+          rows: allExp.map(e => [e.notes || e.category_name, e.payee || '—', e.payment_method, money(e.amount)]),
+          foot: [
+            ['Total Expenses', '', '', money(allExp.reduce((s, e) => s + num(e.amount), 0))],
+            ['of which cash (left drawer)', '', '', money(cashOut)],
+          ],
+        },
+        ...((d.discounts || []).length ? [{
+          head: [{ label: 'Discounts' }, { label: 'Bill Amt', right: true }, { label: 'Discount', right: true }, { label: 'Type' }],
+          rows: d.discounts.map(x => [x.bill_number, money(x.grand_total), money(x.discount_amount), x.discount_type || '']),
+          foot: [['Total Discount', '', money(d.discounts.reduce((s, x) => s + num(x.discount_amount), 0)), '']],
+        }] : []),
+        ...(denKeys.length ? [{
+          head: [{ label: 'Denominations' }, { label: 'Count', right: true }, { label: 'Value', right: true }],
+          rows: denKeys.map(k => [`₹${k}`, merged[k], money(k * merged[k])]),
+          foot: [['Total Cash (counted)', '', money(denKeys.reduce((s, k) => s + k * merged[k], 0))]],
+        }] : []),
+        {
+          head: [{ label: 'Settlement' }, { label: 'Amount', right: true }],
+          rows: closedShifts.length ? [
+            ['Expected drawer', money(sumOf('expected_closing_cash'))],
+            ['Counted', money(sumOf('closing_cash'))],
+            ['Variance', money(sumOf('cash_variance'))],
+            ['Taken home', money(sumOf('cash_withdrawn'))],
+            ['Closing balance (carried)', money(latest?.cash_carried)],
+          ] : [['Shift still open — drawer not yet counted', '']],
+          foot: [
+            ['Grand Total (Opening + Cash sales)', money(openingBal + cashSale)],
+            ['Total (Cash out + counted)', money(cashOut + sumOf('closing_cash'))],
+          ],
+        },
+      ],
+    })
+  }
+
+  const printCashBook = async () => {
+    const doc = buildCashBookDoc()
+    if (!doc) { toast.error('No data for this date'); return }
+    try {
+      const r = await window.api.docs.printThermal(doc)
+      if (r?.success) toast.success('Opened 80mm preview')
+      else if (r && !r.canceled) toast.error(r.error || 'Print failed')
+    } catch (e) { toast.error(e.message) }
+  }
+
   const handleShareText = () => {
     if (!eodData) return
     const d = eodData
@@ -556,6 +637,7 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
       actions={
         <div className="flex items-center gap-2">
           <Button variant="secondary" size="sm" icon={FileSpreadsheet} onClick={exportCashBook}>Cash Book</Button>
+          <Button variant="secondary" size="sm" icon={Printer} onClick={printCashBook}>Cash Book 80mm</Button>
           <Button variant="secondary" size="sm" icon={Share2} onClick={handleShareText}>Share as Text</Button>
         </div>
       }

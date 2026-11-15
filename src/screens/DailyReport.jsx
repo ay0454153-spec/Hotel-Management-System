@@ -971,11 +971,12 @@ function DayBillsModal({ date, locked, isOwner, onClose, onChanged }) {
     setBusy(true)
     try {
       const restore = voidFor.mode === 'restore'
+      const reopen = !restore && !!voidFor.reopen
       const r = restore
         ? await window.api.billing.unvoidBill(voidFor.id, pin, reason || null)
-        : await window.api.billing.voidBill(voidFor.id, pin, reason || null, false)
+        : await window.api.billing.voidBill(voidFor.id, pin, reason || null, reopen)
       if (!r?.success) { toast.error(r?.error || (restore ? t('dreg.restoreFailed') : t('dreg.voidFailed'))); setBusy(false); return }
-      toast.success(`${voidFor.bill_number} ${restore ? t('dreg.restored') : t('dreg.voided')}`)
+      toast.success(restore ? `${voidFor.bill_number} ${t('dreg.restored')}` : reopen ? `${voidFor.bill_number} voided — order reopened for re-billing` : `${voidFor.bill_number} ${t('dreg.voided')}`)
       setVoidFor(null); setPin(''); setReason('')
       await refresh()
       onChanged()
@@ -1030,7 +1031,7 @@ function DayBillsModal({ date, locked, isOwner, onClose, onChanged }) {
                     type="button"
                     disabled={!isOwner || (locked && !isOwner)}
                     title={isOwner ? 'Void this bill (owner PIN required)' : 'Owner only'}
-                    onClick={() => { setVoidFor({ ...b, mode: 'void' }); setPin(''); setReason('') }}
+                    onClick={() => { setVoidFor({ ...b, mode: 'void', reopen: false }); setPin(''); setReason('') }}
                     className="text-xs font-bold text-rose-600 border border-rose-200 rounded-lg px-2 py-1 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed"
                   >Void</button>
                 )}
@@ -1060,8 +1061,20 @@ function DayBillsModal({ date, locked, isOwner, onClose, onChanged }) {
               placeholder="Reason (optional)"
               className="flex-1 px-3 py-2 border border-rose-200 rounded-lg text-sm outline-none focus:border-rose-400"
             />
+            {voidFor.mode === 'void' && (
+              <label className="flex items-center gap-1.5 text-[11px] font-bold text-amber-700 whitespace-nowrap cursor-pointer select-none"
+                title="Void this bill and reopen its order for correction — the next bill links back to this one">
+                <input
+                  type="checkbox"
+                  checked={!!voidFor.reopen}
+                  onChange={() => setVoidFor(v => ({ ...v, reopen: !v.reopen }))}
+                  className="accent-amber-600"
+                />
+                Re-bill
+              </label>
+            )}
             <Button variant={voidFor.mode === 'restore' ? 'primary' : 'danger'} size="sm" onClick={doVoid} loading={busy}>
-              {voidFor.mode === 'restore' ? 'Restore bill' : 'Void bill'}
+              {voidFor.mode === 'restore' ? 'Restore bill' : voidFor.reopen ? 'Void & re-bill' : 'Void bill'}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setVoidFor(null)} disabled={busy}>Cancel</Button>
           </div>

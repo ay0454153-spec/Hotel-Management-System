@@ -41,23 +41,29 @@ function buildTicketHTML({ station, ticketLabel, tableLabel, items, createdAt, p
     width: ${widthMm}mm;
     font-family: 'Courier New', monospace;
     font-size: 12px;
+    font-weight: 600;
     color: #000;
-    padding: 2mm 3mm;
+    padding: 1.5mm 2.5mm 2mm;
+    line-height: 1.25;
     -webkit-print-color-adjust: exact;
   }
-  .station { text-align: center; font-size: 15px; font-weight: bold; letter-spacing: 1px; }
-  .ticket { text-align: center; font-size: 11px; margin-top: 0.5mm; }
-  .sep { border-top: 1px dashed #000; margin: 1.5mm 0; }
+  /* Station — inverted band, the one thing the rail must scan instantly. */
+  .station { background: #000; color: #fff; text-align: center; font-size: 15px;
+             font-weight: 900; letter-spacing: 1.5px; text-transform: uppercase;
+             padding: 2px 1px; }
+  .ticket { text-align: center; font-size: 11px; font-weight: 700; margin-top: 0.8mm; }
+  .sep { border-top: 1px dashed #000; margin: 1mm 0; }
   .meta { display: flex; justify-content: space-between; align-items: baseline; }
-  .meta .tbl { font-size: 13px; font-weight: bold; }
-  .meta .time { font-size: 10px; }
+  .meta .tbl { font-size: 15px; font-weight: 900; }
+  .meta .time { font-size: 10px; font-weight: 700; }
   table { width: 100%; border-collapse: collapse; }
-  td { vertical-align: top; padding: 0.8mm 0; }
-  .qty { width: 7mm; font-size: 14px; font-weight: bold; text-align: right; }
-  .x { width: 4mm; text-align: center; }
-  .name { font-size: 12px; word-break: break-word; }
-  .peg { font-size: 10px; font-weight: bold; }
-  .note { font-size: 10px; font-style: italic; margin-left: 2mm; }
+  td { vertical-align: top; padding: 0.5mm 0; }
+  .qty { width: 8mm; font-size: 16px; font-weight: 900; text-align: right; }
+  .x { width: 4mm; text-align: center; font-weight: 700; }
+  .name { font-size: 13px; font-weight: 700; word-break: break-word; }
+  .peg { font-size: 10px; font-weight: 900; }
+  .note { font-size: 10px; font-weight: 400; font-style: italic; margin-left: 3mm; }
+  .cut { text-align: center; letter-spacing: 4px; font-size: 10px; margin-top: 1mm; }
 </style></head><body>
   <div class="station">${title}</div>
   <div class="ticket">${esc(ticketLabel || '')}${reprint ? ' · REPRINT' : ''}</div>
@@ -65,7 +71,7 @@ function buildTicketHTML({ station, ticketLabel, tableLabel, items, createdAt, p
   <div class="meta"><span class="tbl">${esc(tableLabel || '—')}</span><span class="time">${esc(dateStr)} ${esc(timeStr)}</span></div>
   <div class="sep"></div>
   <table>${rows}</table>
-  <div class="sep"></div>
+  <div class="cut">&#9986; - - - - - - - -</div>
 </body></html>`;
 }
 
@@ -190,7 +196,9 @@ async function printTicket(db, { station, ticketLabel, tableLabel, items, create
               printBackground: true,
               deviceName: printerName || undefined,
               copies: 1,
-              pageSize: { width: paperSize === '58mm' ? 58000 : 80000, height: 200000 },
+              // 297mm = the driver's native roll form (same as receipts);
+              // a non-standard height can fault thermal drivers mid-spool.
+              pageSize: { width: paperSize === '58mm' ? 58000 : 80000, height: 297000 },
               margins: { marginType: 'custom', top: 0, bottom: 0, left: 0, right: 0 },
             },
             (success, reason) => {

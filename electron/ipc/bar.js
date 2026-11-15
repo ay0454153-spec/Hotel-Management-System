@@ -268,7 +268,11 @@ function registerBarHandlers() {
           ${liveTableLabelSql('t')} as table_number, t.floor_name,
           o.order_type, u.name as bartender_name,
           (SELECT b.bill_number FROM bills b
-            WHERE b.order_id = bo.order_id AND b.is_voided = 0 LIMIT 1) as linked_bill_number
+            WHERE b.order_id = bo.order_id ORDER BY b.id DESC LIMIT 1) as linked_bill_number,
+          (SELECT b.id FROM bills b
+            WHERE b.order_id = bo.order_id ORDER BY b.id DESC LIMIT 1) as linked_bill_id,
+          (SELECT b.is_voided FROM bills b
+            WHERE b.order_id = bo.order_id ORDER BY b.id DESC LIMIT 1) as linked_bill_voided
         FROM bar_orders bo
         LEFT JOIN tables t ON bo.table_id = t.id
         LEFT JOIN orders o ON bo.order_id = o.id
