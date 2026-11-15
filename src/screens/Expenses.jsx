@@ -815,7 +815,7 @@ export function Expenses() {
           </div>
 
           {/* Table */}
-          <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+          <div className="rounded-xl border border-gray-200 bg-white overflow-x-auto">
             {loading ? (
               <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
             ) : filtered.length === 0 ? (

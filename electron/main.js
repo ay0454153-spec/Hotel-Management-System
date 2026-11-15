@@ -127,8 +127,10 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
-    minWidth: 1200,
-    minHeight: 700,
+    // Below common low-res/scaled displays (1366×768@125% ≈ 1093 DIP):
+    // the window must never be forced wider than the client's screen.
+    minWidth: 960,
+    minHeight: 640,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -162,6 +164,10 @@ function createWindow() {
   }
 
   mainWindow.once('ready-to-show', () => {
+    // Electron persists webContents zoom across launches — one accidental
+    // Ctrl+= makes every screen render larger than the window forever.
+    // Always boot at 100% so the layout always matches the real display.
+    mainWindow.webContents.setZoomFactor(1);
     mainWindow.show();
     mainWindow.maximize();
   });

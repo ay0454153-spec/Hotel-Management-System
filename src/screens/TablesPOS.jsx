@@ -94,12 +94,26 @@ export function TablesPOS() {
   const { lang, toggleLang } = useLangStore()
   const cart = useCartStore()
 
-  // Column widths (resizable)
+  // Column widths (resizable). Saved widths are clamped to the live
+  // viewport — a layout widened on a bigger monitor must leave the middle
+  // column >= 360px on a smaller/zoomed screen, else panels clip off-edge.
+  const clampColWidths = (w) => {
+    const minMid = 360
+    const room = Math.max(420, (window.innerWidth || 1440) - minMid)
+    let left = Math.min(Math.max(w.left || 240, 220), 320)
+    let right = Math.min(Math.max(w.right || 240, 200), 380)
+    if (left + right > room) {
+      const shrink = (left + right - room) / 2
+      left = Math.max(220, left - shrink)
+      right = Math.max(200, right - shrink)
+    }
+    return { left, right }
+  }
   const [colWidths, setColWidths] = useState(() => {
     const saved = localStorage.getItem('samindra_col_widths')
     if (saved) {
       try {
-        return JSON.parse(saved)
+        return clampColWidths(JSON.parse(saved))
       } catch (e) {
         return { left: 240, right: 240 }
       }
