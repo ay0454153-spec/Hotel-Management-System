@@ -48,6 +48,7 @@ const OPS = {
   'orders:getHeld':        { lan: true,  roles: null },
   'orders:getTableOrders': { lan: true,  roles: null },
   'orders:getSentQuantities': { lan: true, roles: null },
+  'orders:statusOf':       { lan: true,  roles: null },
   'orders:replaceItems':   { lan: true,  roles: WSTAFF, needsRevision: true, perm: 'pos.order' },
   'orders:addItems':       { lan: true,  roles: WSTAFF, perm: 'pos.order' },
   'orders:updateItem':     { lan: true,  roles: WSTAFF, perm: 'pos.order' },
@@ -100,6 +101,9 @@ const OPS = {
   'billing:getReturns':    { lan: true,  roles: OMC },
   'billing:updatePaymentMethod': { lan: true, roles: OMC, perm: 'billing.method_edit' },         // EOD payment-method correction
   'billing:getPaymentCorrections': { lan: true, roles: OMC },       // corrections audit list
+  'billing:applyBillDiscount': { lan: true, roles: OMC, perm: 'pos.discount' },
+  'billing:getAuditTrail': { lan: true,  roles: OMC },
+  'billing:previewReceipt': { lan: false, electronCoupled: true },  // preview window — host-local
   'billing:printBill':     { lan: true,  roles: OMC, electronCoupled: true, perm: 'pos.pay' }, // executes on host — prints host-side
   'billing:testPrint':     { lan: false, electronCoupled: true },
   'billing:billToPDF':     { lan: false, electronCoupled: true },
@@ -218,6 +222,7 @@ const OPS = {
   'expenses:update':       { lan: true,  roles: OM, perm: 'expenses.edit' },
   'expenses:updateStatus': { lan: true,  roles: OM, perm: 'expenses.edit' },               // void path double-checked in handler
   'purchases:recordPayment': { lan: true, roles: OM, needsKey: true, perm: 'purchases.pay' },
+  'expenses:templates':    { lan: true,  roles: OMC },
   'expenses:delete':       { lan: true,  roles: OM, perm: 'expenses.edit' }, // PIN inside handler
   'expenses:pickAttachment': { lan: false, electronCoupled: true },
   'expenses:openAttachment': { lan: false, electronCoupled: true },
@@ -346,6 +351,11 @@ const OPS = {
   // signed-in user); config + run are owner-only and PIN-gated inside.
   'cycle:status':          { lan: false },
   'cycle:setConfig':       { lan: false, roles: OWNER, perm: 'data.reset' }, // PIN inside
+  'cloud:getStatus':       { lan: false, roles: OM },
+  'cloud:pair':            { lan: false, roles: OWNER },
+  'cloud:unpair':          { lan: false, roles: OWNER },
+  'cloud:setEnabled':      { lan: false, roles: OWNER },
+
   'cycle:run':             { lan: false, roles: OWNER, electronCoupled: true, perm: 'data.reset' }, // PIN inside, touches files
 
   // --- license / registry / misc (host-local) ---
@@ -397,6 +407,9 @@ const OPS = {
   'dailyRegister:exportCsv':   { lan: false, perm: 'screen.daily_register' },
 
   // --- staff (inside Expenses screen) ---
+  'staff:list':             { lan: false, roles: OM },
+  'staff:attendance':       { lan: false, roles: OM },
+  'staff:getSalaryDay':     { lan: false, roles: OM },
   'staff:add':              { lan: false, perm: 'expenses.edit' },
   'staff:update':           { lan: false, perm: 'expenses.edit' },
   'staff:setAttendance':    { lan: false, perm: 'expenses.edit' },

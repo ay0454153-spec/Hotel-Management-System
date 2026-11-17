@@ -2,7 +2,7 @@
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin } = require('../utils/pinGuard');
-const { actorHasRole } = require('../utils/guard');
+const { actorHasRole, deniedFor } = require('../utils/guard');
 const { emitChanged } = require('../utils/events');
 const { invalidateStockPools } = require('../../services/excise/ExciseReportService');
 
