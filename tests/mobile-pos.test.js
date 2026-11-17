@@ -484,21 +484,26 @@ describe('Mobile waiter PWA + LAN contract', () => {
   });
 
   // ---- order actions added for desktop parity ----
-  it('orders:transfer is owner/manager only and moves the order', async () => {
+  it('orders:transfer honors pos.hold_transfer (preset allows, override=0 denies)', async () => {
     const login = await invoke('auth:loginWithPin', [{ userId: 2, pin: '1234' }]);
     const tok = login.body.token;
     currentDb.run("INSERT OR REPLACE INTO tables (id, table_number, floor_name, status, capacity) VALUES (902, 'T902', 'Hall', 'available', 4)");
     const mk = await invoke('orders:create', [{ table_id: 901, order_type: 'dine_in', items: [{ menu_item_id: null, name: 'Dal', quantity: 1, unit_price: 100 }] }], tok);
 
-    // cashier role is denied by LAN policy
-    const denied = await invoke('orders:transfer', [mk.body.orderId, 902], tok);
-    expect(denied.body.success).toBe(false);
-
-    const own = await invoke('auth:login', [{ email: 'own@t.com', password: 'ownerpw' }]);
-    const moved = await invoke('orders:transfer', [mk.body.orderId, 902], own.body.token);
+    // perm is authoritative when declared — the cashier preset grants
+    // pos.hold_transfer, so roles no longer act as a separate ceiling.
+    const moved = await invoke('orders:transfer', [mk.body.orderId, 902], tok);
     expect(moved.body.success).toBe(true);
-    const row = one(currentDb, 'SELECT table_id FROM orders WHERE id=?', [mk.body.orderId]);
+    let row = one(currentDb, 'SELECT table_id FROM orders WHERE id=?', [mk.body.orderId]);
     expect(row.table_id).toBe(902);
+
+    // An explicit override=0 on the key denies — resolved live from the row.
+    // (fixture may predate the v106 permissions column — add it if missing)
+    try { currentDb.run('ALTER TABLE users ADD COLUMN permissions TEXT') } catch (_) {}
+    currentDb.run("UPDATE users SET permissions='{\"preset\":\"cashier\",\"overrides\":{\"pos.hold_transfer\":0}}' WHERE id=2");
+    const denied = await invoke('orders:transfer', [mk.body.orderId, 901], tok);
+    expect(denied.body.success).toBe(false);
+    currentDb.run('UPDATE users SET permissions=NULL WHERE id=2');
   });
 
   it('orders:updateCustomer writes name/phone onto the order', async () => {

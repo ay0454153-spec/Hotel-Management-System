@@ -75,12 +75,30 @@ async function rawRemoteInvoke(channel, args) {
   return res.json();
 }
 
+// LAN infrastructure denies ({success:false, code}) are OBJECTS — truthy, so
+// every `res || []` guard lets them through into `.map` → renderer crash.
+// Normalizing them to an EMPTY ARRAY carrying the same fields makes both
+// contracts safe at once:
+//   • Array.isArray(r) → true, r.map → []        → no render crash
+//   • r?.success → false, r.error → real message → callers still toast the deny
+// Business errors ({success:false, error} WITHOUT a code) keep flowing so
+// callers see the real reason (wrong PIN, stock short, etc.).
+const LAN_INFRA_CODES = new Set([
+  'LAN_DENIED', 'FORBIDDEN', 'NOT_AUTHENTICATED', 'MAINTENANCE',
+  'DEVICE_REVOKED', 'UNKNOWN_CHANNEL', 'DUAL_HOST',
+]);
+const lanDenyArray = (body) => Object.assign([], body);
+
 async function remoteInvoke(channel, args) {
   if (_dualHost) {
-    return { success: false, code: 'DUAL_HOST', error: 'Two host PCs detected on the network — resolve before continuing' };
+    return lanDenyArray({ success: false, code: 'DUAL_HOST', error: 'Two host PCs detected on the network — resolve before continuing' });
   }
   if (isQueueable(channel)) return _queue.invoke(channel, args);
-  return rawRemoteInvoke(channel, args);
+  const data = await rawRemoteInvoke(channel, args);
+  if (data && data.success === false && LAN_INFRA_CODES.has(data.code)) {
+    return lanDenyArray(data);
+  }
+  return data;
 }
 
 // These must always run on THIS machine, whatever mode it is in.
@@ -345,12 +363,12 @@ contextBridge.exposeInMainWorld('api', {
     getMovements: (itemId, limit) => invoke('inventory:getMovements', itemId, limit),
     getLowStockCount: () => invoke('inventory:getLowStockCount'),
     getCategories: () => invoke('inventory:getCategories'),
-    issueToCounter: (data) => invoke('inventory:issueToCounter', data),
-    returnToStore: (data) => invoke('inventory:returnToStore', data),
+    issueToCounter: (data, pin = null) => pinGate(p => invoke('inventory:issueToCounter', data, p), pin),
+    returnToStore: (data, pin = null) => pinGate(p => invoke('inventory:returnToStore', data, p), pin),
     getLowCounterStockCount: () => invoke('inventory:getLowCounterStockCount'),
     getCounterStatus: () => invoke('inventory:getCounterStatus'),
-    issueAllToPar: (userId) => invoke('inventory:issueAllToPar', userId),
-    setCounterPar: (itemId, par, auto) => invoke('inventory:setCounterPar', itemId, par, auto),
+    issueAllToPar: (userId, pin = null) => pinGate(p => invoke('inventory:issueAllToPar', userId, p), pin),
+    setCounterPar: (itemId, par, auto, pin = null) => pinGate(p => invoke('inventory:setCounterPar', itemId, par, auto, p), pin),
     getStockPools: () => invoke('inventory:getStockPools'),
     setPoolPriority: (itemId, mode, userId) => invoke('inventory:setPoolPriority', itemId, mode, userId),
   },
@@ -382,6 +400,7 @@ contextBridge.exposeInMainWorld('api', {
     updateTp: (id, tpNumber, tpDate, pin = null) => pinGate(p => invoke('purchases:updateTp', id, tpNumber, tpDate, p), pin),
     delete: (id, pin = null) => pinGate(p => invoke('purchases:delete', id, p), pin),
     deleteSupplier: (id) => invoke('purchases:deleteSupplier', id),
+    mergeSupplier: (fromId, toId) => invoke('purchases:mergeSupplier', fromId, toId),
     listSupplierDues: (supplierId) => invoke('purchases:listSupplierDues', supplierId),
     addSupplierDue: (data, userId) => invoke('purchases:addSupplierDue', data, userId),
     cancelSupplierDue: (id) => invoke('purchases:cancelSupplierDue', id),
@@ -419,6 +438,7 @@ contextBridge.exposeInMainWorld('api', {
 
   users: {
     getAll: () => invoke('users:getAll'),
+    listStaff: () => invoke('users:listStaff'),
     add: (data) => invoke('users:add', data),
     update: (id, data) => invoke('users:update', id, data),
     toggleActive: (id) => invoke('users:toggleActive', id),

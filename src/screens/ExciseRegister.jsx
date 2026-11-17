@@ -102,7 +102,8 @@ export function ExciseRegister() {
     setLoading(true)
     try {
       const data = await window.api.excise.getDailyRegister(selectedDate)
-      setRegisterData(data)
+      if (data && data.success === false) { toast.error(data.error || 'Insufficient permission for this action'); setRegisterData(null) }
+      else setRegisterData(data)
     } catch (e) {
       console.error(e)
       toast.error(e.message || 'Failed to load daily register')
@@ -114,7 +115,8 @@ export function ExciseRegister() {
     setLoading(true)
     try {
       const data = await window.api.excise.getMonthlyStatement(selectedYear, selectedMonth)
-      setMonthlyData(data)
+      if (data && data.success === false) { toast.error(data.error || 'Insufficient permission for this action'); setMonthlyData(null) }
+      else setMonthlyData(data)
     } catch (e) {
       console.error(e)
       toast.error(e.message || 'Failed to load monthly statement')
@@ -126,7 +128,8 @@ export function ExciseRegister() {
     setLoading(true)
     try {
       const data = await window.api.excise.getLitreStatement(selectedYear, selectedMonth)
-      setLitreData(data)
+      if (data && data.success === false) { toast.error(data.error || 'Insufficient permission for this action'); setLitreData(null) }
+      else setLitreData(data)
     } catch (e) {
       console.error(e)
       toast.error(e.message || 'Failed to load litre statement')
@@ -138,7 +141,8 @@ export function ExciseRegister() {
     setLoading(true)
     try {
       const data = await window.api.excise.getChatai(chataiFrom, chataiTo)
-      setChataiData(data)
+      if (data && data.success === false) { toast.error(data.error || 'Insufficient permission for this action'); setChataiData(null) }
+      else setChataiData(data)
     } catch (e) {
       console.error(e)
       toast.error(e.message || 'Failed to load chatai register')
@@ -150,7 +154,8 @@ export function ExciseRegister() {
     setLoading(true)
     try {
       const data = await window.api.excise.getFLR4(selectedYear, selectedMonth)
-      setFlr4Data(data)
+      if (data && data.success === false) { toast.error(data.error || 'Insufficient permission for this action'); setFlr4Data(null) }
+      else setFlr4Data(data)
     } catch (e) {
       console.error(e)
       toast.error(e.message || 'Failed to load FLR-4 return')

@@ -20,6 +20,21 @@ function registerUsersHandlers() {
     return users;
   });
 
+  // Roster-lite for task/table assignment pickers — deliberately NOT users:getAll.
+  // getAll is gated by the Users-screen admin perm, so trimming a manager's
+  // access blanked every roster picker while the waiters stayed in the DB.
+  // This returns only what a picker needs; any signed-in staff role may read it.
+  ipcMain.handle('users:listStaff', () => {
+    const deny = deniedFor('users:listStaff');
+    if (deny) return deny;
+    const db = getDb();
+    const stmt = db.prepare('SELECT id, name, role, is_active FROM users ORDER BY name');
+    const rows = [];
+    while (stmt.step()) rows.push(stmt.getAsObject());
+    stmt.free();
+    return rows;
+  });
+
   ipcMain.handle('users:add', async (_, data) => {
     const deny = deniedFor('users:add');
     if (deny) return deny;

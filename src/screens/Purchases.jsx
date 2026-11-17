@@ -216,7 +216,15 @@ export function Purchases() {
         window.api.purchases.lastRates(),
         window.api.menu.getItems(),
       ])
-      setPurchases(p); setSuppliers(s); setInventoryItems((Array.isArray(inv) ? inv : []).filter(i => !i.is_parent_brand)); setLastRates(lr || {}); setMenuItems(mi || [])
+      // Gated reads return { success:false, ... } on deny — never store them
+      // as data; filter/map would crash on a non-array envelope.
+      const denied = [p, s, inv, lr, mi].find(r => r && r.success === false)
+      if (denied) toast.error(denied.error || 'Insufficient permission for this action')
+      setPurchases(Array.isArray(p) ? p : [])
+      setSuppliers(Array.isArray(s) ? s : [])
+      setInventoryItems((Array.isArray(inv) ? inv : []).filter(i => !i.is_parent_brand))
+      setLastRates(lr && lr.success !== false ? lr : {})
+      setMenuItems(Array.isArray(mi) ? mi : [])
     } catch (e) {
       // Surface the failure — never leave the spinner stuck or present
       // stale state as a fresh load.

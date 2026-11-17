@@ -72,7 +72,9 @@ export function Backup() {
       window.api.admin?.resetPreview ? window.api.admin.resetPreview() : Promise.resolve(null),
       window.api.cycle?.status ? window.api.cycle.status() : Promise.resolve(null),
     ])
-    setInfo(i); setBackups(b); setResetPreview(p); hydrateCycle(c)
+    // LAN client: backup:list is host-local (lan:false) → error object, not an
+    // array. Guard before it reaches backups.map in the render below.
+    setInfo(i); setBackups(Array.isArray(b) ? b : []); setResetPreview(p); hydrateCycle(c)
   }
 
   useEffect(() => { load() }, [])

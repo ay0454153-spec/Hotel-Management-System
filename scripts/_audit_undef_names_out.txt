@@ -1,0 +1,9 @@
+CHECKED 228 files ΓÇö 7 undefined-name findings
+
+electron\ipc\inventory.js:517:34  TS2304  Cannot find name 'hasColumn'.
+electron\ipc\settings.js:162:18  TS2304  Cannot find name 'deniedFor'.
+electron\ipc\settings.js:201:18  TS2304  Cannot find name 'deniedFor'.
+public\mobile\app.js:1459:52  TS2304  Cannot find name 'cancelOrderSheet'.
+public\mobile\app.js:2031:71  TS2552  Cannot find name 'sendDraft'. Did you mean 'setDraft'?
+public\mobile\app.js:2182:23  TS2304  Cannot find name 'doLogout'.
+src\screens\TablesPOS.jsx:5304:7  TS2304  Cannot find name 'div'.

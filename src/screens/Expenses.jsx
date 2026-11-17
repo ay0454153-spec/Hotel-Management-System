@@ -136,8 +136,13 @@ export function Expenses() {
         window.api.staff?.list?.() || Promise.resolve([]),
         window.api.expenses.templates?.() || Promise.resolve([]),
       ])
-      setExpenses(e); setCategories(c); setSuppliers(s); setSummary(sum)
-      setStaffList(st || []); setTemplates(tp || [])
+      // Gated reads return { success:false, ... } on deny — truthy objects,
+      // so || [] is NOT a guard; Array.isArray is.
+      const denied = [e, c, s, sum, st, tp].find(r => r && r.success === false)
+      if (denied) toast.error(denied.error || 'Insufficient permission for this action')
+      setExpenses(Array.isArray(e) ? e : []); setCategories(Array.isArray(c) ? c : [])
+      setSuppliers(Array.isArray(s) ? s : []); setSummary(sum && sum.success !== false ? sum : null)
+      setStaffList(Array.isArray(st) ? st : []); setTemplates(Array.isArray(tp) ? tp : [])
       try { setSalaryDay(await window.api.staff?.getSalaryDay?.() || 1) } catch (_) {}
       // users:getAll is owner/manager only — don't fail Expenses for cashiers
       try {
@@ -783,7 +788,7 @@ export function Expenses() {
                         {t.category_name ? ` · ${t.category_name}` : ''}
                       </div>
                     </div>
-                    {t.is_active && !t.postedop&n (
+                    {t.is_active && !t.posted && (
                       <button onClick={() => setPostingTpl({ tpl: t, amount: t.amount > 0 ? String(t.amount) : '', method: 'cash' })}
                         className="ml-1 px-2 py-1 rounded-lg text-[11px] font-extrabold text-white bg-violet-600 hover:bg-violet-700">Post</button>
                     )}

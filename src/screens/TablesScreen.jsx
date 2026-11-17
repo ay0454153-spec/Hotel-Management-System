@@ -179,12 +179,12 @@ export function TablesScreen() {
     }
   }, [])
 
-  // Load waiters for assignment
+  // Load waiters for assignment — users:listStaff is the staff-scoped roster;
+  // getAll is admin-gated and a denial object there silently emptied this list.
   const loadWaiters = useCallback(async () => {
     try {
-      const allUsers = await window.api.users.getAll()
-      // users:getAll returns is_active (0/1), not `active`
-      const waiterList = (allUsers || []).filter(u => u.role === 'waiter' && u.is_active)
+      const allUsers = await window.api.users.listStaff()
+      const waiterList = (Array.isArray(allUsers) ? allUsers : []).filter(u => u.role === 'waiter' && u.is_active)
       setWaiters(waiterList)
     } catch (e) {
       console.error('Failed to load waiters:', e)
@@ -836,15 +836,15 @@ export function TablesScreen() {
 
   // Self-heal the saved order — a floor created outside the Area Manager
   // (add/edit table) isn't in floor_order and would float to the end,
-  // re-sorting differently every time the floor set changes. Append unseen
-  // floors once so every area keeps a stable position forever.
+  // re-sorting differently every time the floor set changes. Appending to
+  // STATE keeps the display stable; the setting itself is written ONLY by
+  // handleSaveAreas — auto-writing here raced with that save (stale order
+  // re-appending over the user's drag) and is gone deliberately.
   useEffect(() => {
     if (!floorsReady || savingAreasRef.current) return
     const missing = areaGroups.map(g => g.name).filter(n => !floorOrder.includes(n))
     if (!missing.length) return
-    const next = [...floorOrder, ...missing]
-    setFloorOrder(next)
-    window.api.settings.set('floor_order', JSON.stringify(next)).catch(() => {})
+    setFloorOrder(prev => [...prev, ...missing])
   }, [areaGroups, floorOrder, floorsReady])
 
   // Group + search filtering — fully client-side

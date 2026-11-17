@@ -5386,6 +5386,3 @@ export function TablesPOS() {
     </div>
   )
 }
-    </div>
-  )
-}

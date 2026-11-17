@@ -55,7 +55,12 @@ export function PurchaseHistory() {
         window.api.purchases.getAll(),
         window.api.purchases.getSuppliers(),
       ])
-      setPurchases(p); setSuppliers(s)
+      // Gated reads return { success:false, ... } on deny — truthy objects,
+      // so || [] would not have caught them; filter/map would crash.
+      const denied = [p, s].find(r => r && r.success === false)
+      if (denied) toast.error(denied.error || 'Insufficient permission for this action')
+      setPurchases(Array.isArray(p) ? p : [])
+      setSuppliers(Array.isArray(s) ? s : [])
     } catch (e) {
       toast.error(e?.message || 'Failed to load purchases')
     } finally {

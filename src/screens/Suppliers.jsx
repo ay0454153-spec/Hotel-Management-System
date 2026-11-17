@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Truck, Plus, Search, Pencil, Trash2, X, ShoppingCart, Link2, AlertTriangle, IndianRupee, Receipt, Ban, Undo2, History, ChevronDown, ChevronUp } from 'lucide-react'
+import { Truck, Plus, Search, Pencil, Trash2, X, ShoppingCart, Link2, AlertTriangle, IndianRupee, Receipt, Ban, Undo2, History, Merge, ChevronDown, ChevronUp } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -73,6 +73,9 @@ export function Suppliers() {
   const [formOpen, setFormOpen] = useState(false)
   const [editSupplier, setEditSupplier] = useState(null)
   const [confirmDel, setConfirmDel] = useState(null)   // supplier pending delete
+  const [mergeOpen, setMergeOpen] = useState(null)     // supplier being merged away
+  const [mergeTarget, setMergeTarget] = useState('')   // keeper supplier id
+  const [mergeBusy, setMergeBusy] = useState(false)
   // Dues & payments ledger (v100)
   const [supDues, setSupDues] = useState([])
   const [supPayments, setSupPayments] = useState([])
@@ -98,13 +101,17 @@ export function Suppliers() {
         window.api.purchases.listSupplierDues?.(),
         window.api.purchases.listSupplierPayments?.(),
       ])
-      setSuppliers(s || [])
+      // Gated reads return { success:false, ... } on deny — truthy objects,
+      // so || [] is NOT a guard; Array.isArray is.
+      const denied = [s, inv, p, lr, so, du, pm].find(r => r && r.success === false)
+      if (denied) toast.error(denied.error || 'Insufficient permission for this action')
+      setSuppliers(Array.isArray(s) ? s : [])
       setInventoryItems((Array.isArray(inv) ? inv : []).filter(i => !i.is_parent_brand))
-      setPurchases(p || [])
-      setLastRates(lr || {})
-      setSold(so || {})
-      setSupDues(du || [])
-      setSupPayments(pm || [])
+      setPurchases(Array.isArray(p) ? p : [])
+      setLastRates(lr && lr.success !== false ? lr : {})
+      setSold(so && so.success !== false ? so : {})
+      setSupDues(Array.isArray(du) ? du : [])
+      setSupPayments(Array.isArray(pm) ? pm : [])
     } catch (e) {
       toast.error(e?.message || 'Failed to load suppliers')
     } finally {
@@ -332,6 +339,28 @@ export function Suppliers() {
     load()
   }
 
+  const mergeSupplier = async () => {
+    const s = mergeOpen
+    const toId = Number(mergeTarget)
+    if (!s || !toId || mergeBusy) return
+    setMergeBusy(true)
+    const r = await window.api.purchases.mergeSupplier(s.id, toId)
+    setMergeBusy(false)
+    if (!r?.success) { toast.error(r?.error || 'Merge failed'); return }
+    const m = r.moved || {}
+    const bits = [
+      m.purchases && `${m.purchases} bills`,
+      m.dues && `${m.dues} dues`,
+      m.payments && `${m.payments} payments`,
+      m.expenses && `${m.expenses} expenses`,
+      m.items && `${m.items} brands`,
+    ].filter(Boolean).join(', ')
+    toast.success(`${t('sup.mergedToast')} ${r.mergedInto}${bits ? ` — ${bits}` : ''}`)
+    setMergeOpen(null); setMergeTarget('')
+    if (Number(selectedId) === Number(s.id)) setSelectedId(toId)
+    load()
+  }
+
   const openEdit = (s) => { setEditSupplier(s); setFormOpen(true) }
   const openNew = () => { setEditSupplier(null); setFormOpen(true) }
   const newPurchase = (s) => navigate('/purchases', { state: { supplierId: String(s.id), from: '/suppliers' } })
@@ -489,6 +518,10 @@ export function Suppliers() {
                         onClick={openPay}>{t('sup.pay')}</Button>
                     )}
                     <Button size="sm" icon={ShoppingCart} onClick={() => newPurchase(sel)}>{t('sup.newPurchase')}</Button>
+                    <button type="button" title={t('sup.mergeHint')} onClick={() => { setMergeOpen(sel); setMergeTarget('') }}
+                      className="p-2 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors">
+                      <Merge className="w-4 h-4" />
+                    </button>
                     <button type="button" title={t('sup.deleteHint')} onClick={() => setConfirmDel(sel)}
                       className="p-2 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors">
                       <Trash2 className="w-4 h-4" />
@@ -892,6 +925,30 @@ export function Suppliers() {
         message={`${t('sup.deleteMsgPre')} ${confirmDel?.name}? ${t('sup.deleteMsgPost')}`}
         confirmLabel={t('sup.deleteBtn')}
       />
+
+      {/* Merge supplier — folds a duplicate into the keeper, moves all refs */}
+      <Modal isOpen={!!mergeOpen} onClose={() => { setMergeOpen(null); setMergeTarget('') }} title={t('sup.mergeTitle')} size="sm">
+        <div className="space-y-4">
+          <p className="text-sm text-gray-600 leading-relaxed">
+            <b>{mergeOpen?.name}</b> {t('sup.mergeWarnPost')}
+          </p>
+          <div>
+            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">{t('sup.mergeInto')}</label>
+            <p className="text-[11px] text-gray-400 mb-1.5">{t('sup.mergePick')}</p>
+            <select value={mergeTarget} onChange={e => setMergeTarget(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:border-amber-500 outline-none bg-white">
+              <option value="">—</option>
+              {suppliers.filter(s => Number(s.id) !== Number(mergeOpen?.id)).map(s => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          </div>
+          <div className="flex gap-2">
+            <Button variant="secondary" className="flex-1" onClick={() => { setMergeOpen(null); setMergeTarget('') }}>{t('sup.cancel')}</Button>
+            <Button className="flex-1" icon={Merge} loading={mergeBusy} disabled={!mergeTarget} onClick={mergeSupplier}>{t('sup.mergeConfirm')}</Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   )
 }

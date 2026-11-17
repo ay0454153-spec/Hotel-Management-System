@@ -21,7 +21,7 @@ function useReport(load, deps) {
     let live = true
     setLoading(true); setError(false)
     Promise.resolve(load())
-      .then(d => { if (live) { setData(d); setLoading(false) } })
+      .then(d => { if (live) { d && d.success === false ? setError(true) : setData(d); setLoading(false) } })
       .catch(() => { if (live) { setError(true); setLoading(false) } })
     return () => { live = false }
   }, deps) // eslint-disable-line react-hooks/exhaustive-deps

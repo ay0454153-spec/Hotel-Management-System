@@ -84,6 +84,15 @@ function AppShell() {
     updateLastActivity()
   }, [location.pathname, refreshSession, isSessionValid, updateLastActivity, user, settings])
 
+  // Perm grants made while a session is live should take effect without a
+  // re-login — re-resolve the map whenever the window regains focus (cheap
+  // single-row IPC; no-ops for owner and signed-out states).
+  useEffect(() => {
+    const onFocus = () => useAuthStore.getState().refreshPerms()
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [])
+
   // Idle detection - track user activity. Throttled: mousemove fires every
   // frame — a localStorage write per event is needless churn.
   const lastActivityWrite = useRef(0)

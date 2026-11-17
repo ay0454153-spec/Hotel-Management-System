@@ -4,6 +4,8 @@ const { getDb, saveDb } = require('../../database/db');
 const { PurchaseService } = require('../../services/commercial/PurchaseService');
 const { insertExpense, payExpenseRow } = require('./expenses');
 const { emitChanged } = require('../utils/events');
+const { writeAudit } = require('../utils/audit');
+const { getActor } = require('../utils/session');
 const { deniedFor, permGate } = require('../utils/guard');
 
 function hasExciseExemptCol(db) {
@@ -1056,8 +1058,14 @@ function registerPurchasesHandlers() {
         eStmt.bind([id]); eStmt.step();
         const c = eStmt.getAsObject().c; eStmt.free(); return c;
       })() : 0;
-      if (purchaseRefs > 0 || expenseRefs > 0) {
-        return { success: false, error: `Supplier has ${purchaseRefs} purchase${purchaseRefs !== 1 ? 's' : ''} and ${expenseRefs} expense${expenseRefs !== 1 ? 's' : ''} — cannot delete.` };
+      const refCount = (table) => {
+        const st = db.prepare(`SELECT COUNT(*) c FROM ${table} WHERE supplier_id = ?`);
+        st.bind([id]); st.step(); const c = st.getAsObject().c; st.free(); return c;
+      };
+      const duesRefs = hasSupplierDuesTable(db) ? refCount('supplier_dues') : 0;
+      const payRefs = hasSupplierPaymentsTable(db) ? refCount('supplier_payments') : 0;
+      if (purchaseRefs > 0 || expenseRefs > 0 || duesRefs > 0 || payRefs > 0) {
+        return { success: false, error: `Supplier has ${purchaseRefs} purchase(s), ${duesRefs} due(s), ${payRefs} payment(s) and ${expenseRefs} expense(s) — merge it into another supplier instead of deleting.` };
       }
       // Unpin preferred-supplier links so items survive cleanly.
       if (hasColumnCheck(db, 'inventory_items', 'preferred_supplier_id')) {
@@ -1067,6 +1075,61 @@ function registerPurchasesHandlers() {
       emitChanged('service-changed', { scope: 'purchases' });
       saveDb();
       return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // Merge one supplier INTO another — every FK (purchases, dues, payments,
+  // expenses, pinned brands) re-points to the keeper in ONE transaction,
+  // then the loser row is deleted. This is the self-serve path for
+  // duplicate supplier rows that plain delete can never touch.
+  ipcMain.handle('purchases:mergeSupplier', (_, fromId, toId) => {
+    const deny = deniedFor('purchases:mergeSupplier'); if (deny) return deny;
+    const db = getDb();
+    try {
+      fromId = Number(fromId); toId = Number(toId);
+      if (!fromId || !toId) throw new Error('Pick both suppliers');
+      if (fromId === toId) throw new Error('Cannot merge a supplier into itself');
+      const from = queryRows(db, 'SELECT id, name FROM suppliers WHERE id=?', [fromId])[0];
+      const to = queryRows(db, 'SELECT id, name FROM suppliers WHERE id=?', [toId])[0];
+      if (!from || !to) throw new Error('Supplier not found');
+
+      const countRefs = (sql) => {
+        const st = db.prepare(sql); st.bind([fromId]); st.step();
+        const c = st.getAsObject().c; st.free(); return c;
+      };
+      const hasExp = hasColumnCheck(db, 'expenses', 'supplier_id');
+      const hasPin = hasColumnCheck(db, 'inventory_items', 'preferred_supplier_id');
+      const moved = {
+        purchases: countRefs('SELECT COUNT(*) c FROM purchases WHERE supplier_id=?'),
+        dues: hasSupplierDuesTable(db) ? countRefs('SELECT COUNT(*) c FROM supplier_dues WHERE supplier_id=?') : 0,
+        payments: hasSupplierPaymentsTable(db) ? countRefs('SELECT COUNT(*) c FROM supplier_payments WHERE supplier_id=?') : 0,
+        expenses: hasExp ? countRefs('SELECT COUNT(*) c FROM expenses WHERE supplier_id=?') : 0,
+        items: hasPin ? countRefs('SELECT COUNT(*) c FROM inventory_items WHERE preferred_supplier_id=?') : 0,
+      };
+
+      db.run('BEGIN TRANSACTION');
+      try {
+        db.run('UPDATE purchases SET supplier_id=? WHERE supplier_id=?', [toId, fromId]);
+        if (hasSupplierDuesTable(db)) db.run('UPDATE supplier_dues SET supplier_id=? WHERE supplier_id=?', [toId, fromId]);
+        if (hasSupplierPaymentsTable(db)) db.run('UPDATE supplier_payments SET supplier_id=? WHERE supplier_id=?', [toId, fromId]);
+        if (hasExp) db.run('UPDATE expenses SET supplier_id=? WHERE supplier_id=?', [toId, fromId]);
+        if (hasPin) db.run('UPDATE inventory_items SET preferred_supplier_id=? WHERE preferred_supplier_id=?', [toId, fromId]);
+        db.run('DELETE FROM suppliers WHERE id=?', [fromId]);
+        const actor = getActor();
+        writeAudit(db, {
+          actorId: actor?.id || null, actorName: actor?.name || null,
+          action: 'supplier_merge', entityType: 'supplier', entityId: toId,
+          entityLabel: `${from.name} → ${to.name}`,
+          detail: `moved ${moved.purchases} purchases, ${moved.dues} dues, ${moved.payments} payments, ${moved.expenses} expenses, ${moved.items} pinned items`,
+        });
+        db.run('COMMIT');
+      } catch (e) {
+        try { db.run('ROLLBACK') } catch (_) {}
+        throw e;
+      }
+      emitChanged('service-changed', { scope: 'purchases' });
+      saveDb();
+      return { success: true, moved, mergedInto: to.name };
     } catch (e) { return { success: false, error: e.message }; }
   });
 }

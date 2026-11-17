@@ -52,7 +52,9 @@ export function Dashboard() {
 
     try {
       const d = await window.api.reports.dashboard()
-      setData(d)
+      // Deny envelope ({success:false}) is not dashboard data — keep null so
+      // the loading/empty path renders instead of crashing on .slice/.map.
+      setData(d && d.success === false ? null : d)
     } catch (e) {
       console.error(e)
     } finally {

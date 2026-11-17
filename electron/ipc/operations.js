@@ -106,6 +106,7 @@ const OPS = {
   'billing:previewReceipt': { lan: false, electronCoupled: true },  // preview window — host-local
   'billing:printBill':     { lan: true,  roles: OMC, electronCoupled: true, perm: 'pos.pay' }, // executes on host — prints host-side
   'billing:testPrint':     { lan: false, electronCoupled: true },
+  'billing:previewReceipt': { lan: false, electronCoupled: true },
   'billing:billToPDF':     { lan: false, electronCoupled: true },
   'billing:khataStatementToPDF': { lan: false, electronCoupled: true },
   'billing:getPrinters':   { lan: false, electronCoupled: true },
@@ -120,7 +121,7 @@ const OPS = {
   'tables:delete':         { lan: true,  roles: OM, perm: 'tables.admin' }, // PIN inside handler
   'tables:mergeGroup':     { lan: true,  roles: OM, perm: 'tables.admin' },
   'tables:unmerge':        { lan: true,  roles: OM, perm: 'tables.admin' },
-  'tables:renameFloor':    { lan: true,  roles: OM, perm: 'tables.admin' },
+  'tables:renameFloor':    { lan: true,  roles: OM },   // Manage-areas rename — OM gate only, no extra perm (was silently dropping renames for managers without tables.admin)
   'tables:forceReset':     { lan: true,  roles: OM, perm: 'tables.admin' }, // PIN verified inside handler
   'tables:setWaiter':      { lan: true,  roles: OM, perm: 'tables.admin' },
     'tables:assignWaiter':    { lan: true,  roles: OM, perm: 'tables.admin' },
@@ -140,10 +141,10 @@ const OPS = {
   'menu:getTiers':         { lan: true,  roles: null },
   'menu:getAllTiers':      { lan: true,  roles: null },
   'menu:getUnpriced':      { lan: true,  roles: null },
-  'menu:addCategory':      { lan: true,  roles: OM, perm: 'menu.edit' },
-  'menu:updateCategory':   { lan: true,  roles: OM, perm: 'menu.edit' },
-  'menu:setCategoryRouting': { lan: true, roles: OM, perm: 'menu.edit' },             // KOT/BOT station checkboxes
-  'menu:deleteCategory':   { lan: true,  roles: OM, perm: 'menu.edit' },
+  'menu:addCategory':      { lan: true,  roles: OM, perm: 'menu.categories' },
+  'menu:updateCategory':   { lan: true,  roles: OM, perm: 'menu.categories' },
+  'menu:setCategoryRouting': { lan: true, roles: OM, perm: 'menu.categories' },       // KOT/BOT station checkboxes
+  'menu:deleteCategory':   { lan: true,  roles: OM, perm: 'menu.categories' },
   'menu:addItem':          { lan: true,  roles: STAFF, perm: 'menu.edit' },           // POS add-peg flow uses this
   'menu:updateItem':       { lan: true,  roles: STAFF, perm: 'menu.edit' },           // POS quick-edit uses this — price field is owner-gated inside the handler
   'menu:deleteItem':       { lan: true,  roles: OWNER, perm: 'menu.delete' },
@@ -162,26 +163,29 @@ const OPS = {
   'inventory:getStockPools': { lan: true, roles: null },
   'inventory:getLowStockCount': { lan: true, roles: null },
   'inventory:getLowCounterStockCount': { lan: true, roles: null },
-  'inventory:add':         { lan: true,  roles: OM, perm: 'stock.edit' },
-  'inventory:addBatch':    { lan: true,  roles: OM, perm: 'stock.edit' },
+  'inventory:add':         { lan: true,  roles: OM, perm: 'stock.create' },
+  'inventory:addBatch':    { lan: true,  roles: OM, perm: 'stock.create' },
   'inventory:update':      { lan: true,  roles: STAFF, perm: 'stock.edit' },           // POS quick-edit stock flow — mrp/commission owner-gated inside
   'inventory:adjust':      { lan: true,  roles: OM, perm: 'stock.adjust' },
   'inventory:setStock':    { lan: true,  roles: OM, perm: 'stock.set' },
   'inventory:setStockBulk': { lan: true, roles: OM, perm: 'stock.set' },
-  'inventory:issueToCounter': { lan: true, roles: OM, perm: 'stock.issue' },
-  'inventory:issueAllToPar': { lan: true, roles: OM, perm: 'stock.issue' },
-  'inventory:returnToStore': { lan: true, roles: OM, perm: 'stock.issue' },
-  'inventory:setCounterPar': { lan: true, roles: OM, perm: 'stock.issue' },
+  // roles:STAFF (was OM) — the stock.issue perm key is the real gate, so a
+  // per-user grant to cashier/bar actually reaches the handler. Waiters stay
+  // out: stock movement is a back-bar job.
+  'inventory:issueToCounter': { lan: true, roles: STAFF, perm: 'stock.issue' },
+  'inventory:issueAllToPar': { lan: true, roles: STAFF, perm: 'stock.issue' },
+  'inventory:returnToStore': { lan: true, roles: STAFF, perm: 'stock.issue' },
+  'inventory:setCounterPar': { lan: true, roles: STAFF, perm: 'stock.issue' },
   'inventory:setPoolPriority': { lan: true, roles: OM, perm: 'stock.pool' },
   'inventory:delete':      { lan: true,  roles: OM, perm: 'stock.delete' }, // PIN inside handler
   'inventory:zeroAll':     { lan: true,  roles: OM, perm: 'stock.zero' },   // PIN inside handler
 
   // --- purchases / suppliers ---
-  'purchases:getAll':      { lan: true,  roles: OM, perm: 'screen.purchase_history' },
-  'purchases:getById':     { lan: true,  roles: OM, perm: 'screen.purchase_history' },
+  'purchases:getAll':      { lan: true,  roles: OM, perm: ['screen.purchases', 'screen.purchase_history', 'screen.suppliers'] },  // shared read: Purchases entry, History, Suppliers
+  'purchases:getById':     { lan: true,  roles: OM, perm: ['screen.purchases', 'screen.purchase_history'] },
   'purchases:getSuppliers': { lan: true, roles: OMC },             // shared: purchases + expenses + transfers
-  'purchases:lastRates':   { lan: true,  roles: OM, perm: 'screen.purchases' },
-  'purchases:soldSince':   { lan: true,  roles: OM, perm: 'screen.purchases' },
+  'purchases:lastRates':   { lan: true,  roles: OM, perm: ['screen.purchases', 'screen.suppliers'] },
+  'purchases:soldSince':   { lan: true,  roles: OM, perm: ['screen.purchases', 'screen.suppliers'] },
   'purchases:lastOrderItems': { lan: true, roles: OM, perm: 'screen.purchases' },
   'purchases:create':      { lan: true,  roles: OM, needsKey: true, perm: 'screen.purchases' },
   'purchases:update':      { lan: true,  roles: OM, perm: 'screen.purchases' },
@@ -192,6 +196,7 @@ const OPS = {
   'purchases:addSupplier': { lan: true,  roles: OM, perm: 'screen.purchases' },
   'purchases:updateSupplier': { lan: true, roles: OM, perm: 'screen.purchases' },
   'purchases:deleteSupplier': { lan: true, roles: OM, perm: 'screen.suppliers' },
+  'purchases:mergeSupplier': { lan: true, roles: OM, perm: 'screen.suppliers' },
   'purchases:listSupplierDues': { lan: true, roles: OMC },
   'purchases:addSupplierDue': { lan: true, roles: OM, perm: 'screen.suppliers' },
   'purchases:cancelSupplierDue': { lan: true, roles: OM, perm: 'screen.suppliers' },
@@ -331,6 +336,7 @@ const OPS = {
   // --- users (privileged) --- account administration is owner-only;
   // a manager must never promote themselves or reset an owner's password.
   'users:getAll':          { lan: true,  roles: OM, perm: 'screen.users' },
+  'users:listStaff':       { lan: true,  roles: WSTAFF },                 // roster-lite for pickers — not the admin list
   'users:add':             { lan: true,  roles: OWNER, perm: 'users.admin' },
   'users:update':          { lan: true,  roles: OWNER, perm: 'users.admin' },
   'users:toggleActive':    { lan: true,  roles: OWNER, perm: 'users.admin' },

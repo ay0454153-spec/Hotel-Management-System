@@ -39,7 +39,8 @@ export function Users() {
   const load = useCallback(async () => {
     setLoading(true)
     const data = await window.api.users.getAll()
-    setUsers(data); setLoading(false)
+    if (data && data.success === false) toast.error(data.error || 'Insufficient permission for this action')
+    setUsers(Array.isArray(data) ? data : []); setLoading(false)
   }, [])
 
   useEffect(() => { load() }, [])

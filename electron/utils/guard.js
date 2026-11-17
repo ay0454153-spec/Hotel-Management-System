@@ -44,6 +44,13 @@ function effectivePerm(actor, key) {
 
 // Return a denial object when the current actor may not run `channel`,
 // otherwise null. Denials are plain objects so handlers can `return deny`.
+//
+// Precedence: when a channel declares `perm`, the resolved effective
+// permission is authoritative — the Access drawer's preset/overrides are the
+// single source of truth, so a preset elevation (cashier → manager) or a
+// per-key grant genuinely works end-to-end. `roles` applies only to channels
+// that declare no perm key. `perm` may be an array — the actor passes when
+// ANY listed key allows (shared reads feeding more than one screen).
 function deniedFor(channel) {
   const policy = getOpPolicy(channel);
   if (!policy || (!policy.roles && !policy.perm)) return null; // open op
@@ -51,11 +58,12 @@ function deniedFor(channel) {
   if (!actor) {
     return { success: false, code: 'NOT_AUTHENTICATED', error: 'Sign in required for this action' };
   }
-  // Effective permission AND role ceiling — both must pass when both are
-  // configured. An override can narrow or widen within the role list, but a
-  // grant can never let an actor bypass the channel's role restriction.
-  if (policy.perm && effectivePerm(actor, policy.perm) === 0) {
-    return { success: false, code: 'FORBIDDEN', error: 'Insufficient permission for this action' };
+  if (policy.perm) {
+    const keys = Array.isArray(policy.perm) ? policy.perm : [policy.perm];
+    if (keys.every(k => effectivePerm(actor, k) === 0)) {
+      return { success: false, code: 'FORBIDDEN', error: 'Insufficient permission for this action' };
+    }
+    return null;
   }
   if (policy.roles && !policy.roles.includes(actor.role)) {
     return { success: false, code: 'FORBIDDEN', error: 'Insufficient permission for this action' };
@@ -72,7 +80,7 @@ function permGate(channel, pin, scope) {
   const deny = deniedFor(channel);
   if (deny) return deny;
   const policy = getOpPolicy(channel);
-  const key = policy && policy.perm;
+  const key = policy && (Array.isArray(policy.perm) ? policy.perm[0] : policy.perm);
   if (!key) return null;
   const def = PERM_DEFS[key];
   if (!def) return null;

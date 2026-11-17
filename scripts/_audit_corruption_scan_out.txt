@@ -1,0 +1,10 @@
+SCANNED 270 files
+
+=== SYNTAX FAILURES ===
+src\screens\TablesPOS.jsx
+   Transform failed with 1 error:
+
+=== PATTERN HITS ===
+electron\ipc\menu.js:659  [mojibake]  // 'ΓÇö' shows up as mojibake (├óΓé¼\u009d) when a client saves the CSV as ANSI
+electron\ipc\menu.js:661  [mojibake]  const MOJI_DASH = /^\s*(ΓÇö|ΓÇô|-|├óΓé¼[\"\u2013\u2014]|\?)\s*$/;
+electron\ipc\menu.js:668  [mojibake]  const s = String(v).replace(/Γé╣|├óΓÇÜ┬╣|├ó┬╣|├óΓé¼Γäó|,|\s/g, '').trim();

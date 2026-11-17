@@ -39,30 +39,35 @@ function isAllowed(channel) {
 function deniedRole(channel, session) {
   const policy = getOpPolicy(channel);
   if (!session) return null;
-  // Role ceiling applies first — a perm grant never bypasses the channel's
-  // role list. Within that ceiling the per-user effective permission decides.
+  // Precedence mirrors guard.js deniedFor: a declared `perm` is authoritative
+  // (preset/overrides in the Access drawer are the source of truth — a preset
+  // elevation or per-key grant works over LAN too); `roles` applies only to
+  // channels without a perm key. `perm` may be an array — ANY-of allows.
   const { roles, perm } = policy;
-  if (roles && !roles.includes(session.role)) {
-    return `Forbidden: requires ${roles.join('/')}`;
+  if (!perm) {
+    if (roles && !roles.includes(session.role)) {
+      return `Forbidden: requires ${roles.join('/')}`;
+    }
+    return null;
   }
-  if (perm) {
-    if (session.role === 'owner') return null;
-    try {
-      const { getDb } = require('../../database/db');
-      const db = getDb();
-      const stmt = db.prepare('SELECT role, permissions FROM users WHERE id=?');
-      stmt.bind([session.userId]);
-      const row = stmt.step() ? stmt.getAsObject() : null;
-      stmt.free();
-      if (resolveUserPerm(row || { role: session.role }, perm) === 0) {
-        return `Forbidden: missing permission ${perm}`;
-      }
-    } catch (_) {
-      // DB hiccup (e.g. pre-v106 schema without the permissions column) —
-      // resolve against the session role's preset rather than fail open.
-      if (resolveUserPerm({ role: session.role }, perm) === 0) {
-        return `Forbidden: missing permission ${perm}`;
-      }
+  if (session.role === 'owner') return null;
+  const keys = Array.isArray(perm) ? perm : [perm];
+  try {
+    const { getDb } = require('../../database/db');
+    const db = getDb();
+    const stmt = db.prepare('SELECT role, permissions FROM users WHERE id=?');
+    stmt.bind([session.userId]);
+    const row = stmt.step() ? stmt.getAsObject() : null;
+    stmt.free();
+    const base = row || { role: session.role };
+    if (keys.every(k => resolveUserPerm(base, k) === 0)) {
+      return `Forbidden: missing permission ${keys[0]}`;
+    }
+  } catch (_) {
+    // DB hiccup (e.g. pre-v106 schema without the permissions column) —
+    // resolve against the session role's preset rather than fail open.
+    if (keys.every(k => resolveUserPerm({ role: session.role }, k) === 0)) {
+      return `Forbidden: missing permission ${keys[0]}`;
     }
   }
   return null;

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
-import { Wine, Plus, Minus, ArrowRight, History, RefreshCw, Search, AlertTriangle, Info, Repeat, PenLine } from 'lucide-react'
+import { Wine, Plus, Minus, ArrowRight, History, RefreshCw, Search, AlertTriangle, Info, Repeat, PenLine, ClipboardList, Package } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -11,6 +11,7 @@ import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
 import { BottleStockInput, joinBottleStock } from '../components/BottleStockInput'
 import { fmtBtlMl } from '../utils/stockFmt'
+import { StockPullModal } from '../components/stock/StockPullModal'
 
 // Labeled action pill — text + icon so operators don't have to guess
 // what a bare symbol does (title stays as a hover fallback).
@@ -49,6 +50,7 @@ export function NtpStock() {
   // mechanics must not leak in that mode (same gate as the sidebar).
   const hideNonTp = useSettingsStore(s => s.getSetting('hide_non_tp')) === 'true'
   const screenOff = useSettingsStore(s => s.getSetting('screen_ntp_stock')) === 'false'
+  const currency = useSettingsStore(s => s.currency())
 
   const [items, setItems] = useState([])        // liquor items (stockable only)
   const [pools, setPools] = useState({})        // itemId → {physical, tp, non_tp, priority}
@@ -58,6 +60,8 @@ export function NtpStock() {
   // Default ON — opening an NTP screen means the operator cares about
   // rows that hold NTP stock; the toggle reveals the full catalogue.
   const [onlyWithNtp, setOnlyWithNtp] = useState(true)
+  // Load Counter / Load Godown — same StockPullModal Bar Stock opens.
+  const [pullMode, setPullMode] = useState(null)  // 'counter' | 'godown'
 
   const [addOpen, setAddOpen] = useState(false)
   const [addForm, setAddForm] = useState({ itemId: '', stock_full: '', stock_open_ml: '', notes: '' })
@@ -113,6 +117,10 @@ export function NtpStock() {
   const priorityOf = (item) => pools[item.id]?.priority || poolDefault
   const storeOf = (item) => Number(item.store_stock) || 0
   const counterOf = (item) => Number(item.counter_stock) || 0
+  const dn = (i) => (i?.display_name || '').trim() || (i?.name || '')
+  // Pull-list badges — same par logic Bar Stock shows on the buttons.
+  const belowParCount = items.filter(i => (Number(i.counter_par) || 0) > 0 && Number(i.counter_stock) < Number(i.counter_par)).length
+  const belowStoreParCount = items.filter(i => (Number(i.store_par) || 0) > 0 && Number(i.store_stock) < Number(i.store_par)).length
 
   // "4 + 280ml" — shared stockFmt, never a decimal.
   const btlMl = fmtBtlMl
@@ -320,6 +328,10 @@ export function NtpStock() {
                 className={`px-3 py-1.5 transition-colors ${poolDefault === 'tp' ? 'bg-indigo-500 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'}`}
               >{t('ntp.tpFirst')}</button>
             </div>
+            <Button size="sm" icon={ClipboardList} onClick={() => setPullMode('counter')}
+              title="Morning check — counter bottles below par; editable pull list, prints A4 / 80mm">Load Counter{belowParCount > 0 ? ` · ${belowParCount}` : ''}</Button>
+            <Button variant="blue" size="sm" icon={Package} onClick={() => setPullMode('godown')}
+              title="Godown = store stock — purchase list for items below store par; editable par + need, cases computed, prints A4 / 80mm">Load Godown{belowStoreParCount > 0 ? ` · ${belowStoreParCount}` : ''}</Button>
             <Button size="sm" icon={Plus} onClick={() => openAdd(null)}>{t('ntp.addStock')}</Button>
             <Button variant="secondary" size="sm" icon={RefreshCw} onClick={load} disabled={loading}>{t('common.refresh')}</Button>
           </>
@@ -602,6 +614,11 @@ export function NtpStock() {
         confirmLabel={t('ntp.flipBtn')}
         confirmVariant="blue"
       />
+
+      {/* Load Counter / Load Godown — same checklist modal as Bar Stock */}
+      <StockPullModal mode={pullMode || 'counter'} isOpen={!!pullMode} onClose={() => setPullMode(null)}
+        items={items} user={user} dn={dn} currency={currency} onChanged={load}
+        pools={pools} hideNtp={hideNonTp} />
     </div>
   )
 }

@@ -1248,13 +1248,15 @@ export function BarStock() {
     setNewRecvMode(false)
     setNewRecv({ name: '', phone: '', address: '' })
     setShowTransfer(true)
-    try { setReceivers(await window.api.transfers.listReceivers() || []) } catch { setReceivers([]) }
+    // role-gated (OM) — a denied call returns {success:false}, not an array
+    try { const r = await window.api.transfers.listReceivers(); setReceivers(Array.isArray(r) ? r : []) } catch { setReceivers([]) }
   }
   const saveReceiver = async () => {
     if (!newRecv.name.trim()) { toast.error(t('bstock.hotelNameRequired')); return }
     const res = await window.api.transfers.addReceiver(newRecv)
     if (!res?.success) { toast.error(res?.error || t('bstock.receiverSaveFailed')); return }
-    setReceivers(await window.api.transfers.listReceivers() || [])
+    const rl = await window.api.transfers.listReceivers()
+    setReceivers(Array.isArray(rl) ? rl : [])
     setTransferForm(f => ({ ...f, receiver_id: String(res.receiver.id) }))
     setNewRecvMode(false)
     toast.success(`Receiver "${res.receiver.name}" saved`)

@@ -36,13 +36,14 @@ const PERM_LIST = [
   { key: 'screen.service',      group: 'operations', label: 'Service Board (K/B/History)',  perms: [1,1,1,1,1,0] },
   { key: 'service.status',      group: 'operations', label: 'Update ticket status',         perms: [1,1,0,1,1,0] },
   { key: 'tables.admin',        group: 'operations', label: 'Table admin (edit/merge/reset)',perms: [1,1,0,0,0,0] },
-  { key: 'screen.expenses',     group: 'operations', label: 'Expenses register',            perms: [1,1,1,1,1,1] },
-  { key: 'expenses.edit',       group: 'operations', label: 'Edit / pay / void expense',    dangerous: true, pinCapable: true, perms: [1,1,1,1,1,1] },
+  { key: 'screen.expenses',     group: 'operations', label: 'Expenses register',            perms: [1,1,1,0,0,0] },
+  { key: 'expenses.edit',       group: 'operations', label: 'Edit / pay / void expense',    dangerous: true, pinCapable: true, perms: [1,1,1,0,0,0] },
   { key: 'screen.khata',        group: 'operations', label: 'Khata ledger',                 perms: [1,1,1,0,0,0] },
 
   // ---- Menu ----------------------------------------------------------------
   { key: 'screen.menu',         group: 'menu', label: 'Menu Items screen',                 perms: [1,1,0,0,0,0] },
   { key: 'menu.edit',           group: 'menu', label: 'Add/edit item (non-price fields)',  perms: [1,1,1,1,1,0] },
+  { key: 'menu.categories',     group: 'menu', label: 'Manage categories & routing',       perms: [1,1,0,0,0,0] },
   { key: 'menu.price',          group: 'menu', label: 'Set price / tiers / MRP',           dangerous: true, pinCapable: true, perms: [1,0,0,0,0,0] },
   { key: 'menu.delete',         group: 'menu', label: 'Delete menu item',                  dangerous: true, pinCapable: true, perms: [1,0,0,0,0,0] },
   { key: 'menu.relink',         group: 'menu', label: 'Change peg pour-source',            perms: [1,0,0,0,0,0] },
@@ -56,18 +57,19 @@ const PERM_LIST = [
   { key: 'screen.tp',           group: 'inventory', label: 'TP Stock screen',                     perms: [1,1,0,0,0,0] },
   { key: 'screen.kitchen_stock',group: 'inventory', label: 'Kitchen Stock screen',                perms: [1,1,0,0,0,0] },
   { key: 'stock.edit',          group: 'inventory', label: 'Add SKU / edit fields / pars',        perms: [1,1,1,1,1,0] },
+  { key: 'stock.create',        group: 'inventory', label: 'Create new SKU / batch',              perms: [1,1,0,0,0,0] },
   { key: 'stock.adjust',        group: 'inventory', label: 'Stock in/out adjustments',            pinCapable: true, perms: [1,1,0,0,0,0] },
   { key: 'stock.set',           group: 'inventory', label: 'Set exact stock (count)',             pinCapable: true, perms: [1,1,0,0,0,0] },
-  { key: 'stock.issue',         group: 'inventory', label: 'Issue to counter / return / par',     perms: [1,1,0,0,0,0] },
+  { key: 'stock.issue',         group: 'inventory', label: 'Issue to counter / return / par',     pinCapable: true, perms: [1,1,0,0,0,0] },
   { key: 'stock.pool',          group: 'inventory', label: 'TP-first / NTP-first sell order',     perms: [1,1,0,0,0,0] },
   { key: 'stock.zero',          group: 'inventory', label: 'Zero all stock',                      dangerous: true, alwaysPin: true, perms: [1,1,0,0,0,0] },
   { key: 'stock.delete',        group: 'inventory', label: 'Delete SKU',                          dangerous: true, alwaysPin: true, perms: [1,1,0,0,0,0] },
-  { key: 'screen.daily_register',group:'inventory', label: 'Daily Bar Register screen',           perms: [1,1,1,1,1,1] },
-  { key: 'register.count',      group: 'inventory', label: 'Enter counts / apply corrections',    perms: [1,1,1,1,1,1] },
-  { key: 'register.stock_ops',  group: 'inventory', label: 'Quick receive / record out',          perms: [1,1,1,1,1,1] },
-  { key: 'register.close',      group: 'inventory', label: 'Verify / close day',                  perms: [1,1,1,1,1,1] },
-  { key: 'register.reopen',     group: 'inventory', label: 'Reopen closed day',                   dangerous: true, pinCapable: true, perms: [1,1,1,1,1,1] },
-  { key: 'register.catalog',    group: 'inventory', label: 'Configure register catalogue',        perms: [1,1,1,1,1,1] },
+  { key: 'screen.daily_register',group:'inventory', label: 'Daily Bar Register screen',           perms: [1,1,1,0,1,0] },
+  { key: 'register.count',      group: 'inventory', label: 'Enter counts / apply corrections',    perms: [1,1,1,0,1,0] },
+  { key: 'register.stock_ops',  group: 'inventory', label: 'Quick receive / record out',          perms: [1,1,1,0,1,0] },
+  { key: 'register.close',      group: 'inventory', label: 'Verify / close day',                  perms: [1,1,1,0,1,0] },
+  { key: 'register.reopen',     group: 'inventory', label: 'Reopen closed day',                   dangerous: true, pinCapable: true, perms: [1,1,1,0,1,0] },
+  { key: 'register.catalog',    group: 'inventory', label: 'Configure register catalogue',        perms: [1,1,1,0,1,0] },
   { key: 'screen.purchases',    group: 'inventory', label: 'Purchases entry screen',              perms: [1,1,0,0,0,0] },
   { key: 'screen.purchase_history',group:'inventory', label: 'Purchase History screen',           perms: [1,1,0,0,0,0] },
   { key: 'screen.suppliers',    group: 'inventory', label: 'Suppliers screen (dues/payments)',    perms: [1,1,0,0,0,0] },
@@ -91,15 +93,15 @@ const PERM_LIST = [
   { key: 'users.admin',         group: 'admin', label: 'Manage users + access control',       perms: [1,0,0,0,0,0] },
   { key: 'screen.settings',     group: 'admin', label: 'Settings screen',                     perms: [1,0,0,0,0,0] },
   { key: 'settings.sensitive',  group: 'admin', label: 'UPI / identity / excise keys',        dangerous: true, perms: [1,0,0,0,0,0] },
-  { key: 'screen.backup',       group: 'admin', label: 'Backup screen',                       perms: [1,1,1,1,1,1] },
-  { key: 'backup.create',       group: 'admin', label: 'Create backup',                       perms: [1,1,1,1,1,1] },
+  { key: 'screen.backup',       group: 'admin', label: 'Backup screen',                       perms: [1,0,0,0,0,0] },
+  { key: 'backup.create',       group: 'admin', label: 'Create backup',                       perms: [1,0,0,0,0,0] },
   { key: 'backup.export',       group: 'admin', label: 'Export DB file',                      dangerous: true, pinCapable: true, perms: [1,0,0,0,0,0] },
   { key: 'backup.restore',      group: 'admin', label: 'Restore backup (replaces data)',      dangerous: true, alwaysPin: true, perms: [1,0,0,0,0,0] },
   { key: 'screen.diagnostics',  group: 'admin', label: 'Diagnostics',                         perms: [1,1,0,0,0,0] },
-  { key: 'view.non_tp',         group: 'admin', label: 'Toggle non-TP visibility',            dangerous: true, alwaysPin: true, perms: [1,1,1,1,1,1] },
-  { key: 'view.alt_ledger',     group: 'admin', label: 'Alt-ledger visibility toggle',        dangerous: true, alwaysPin: true, perms: [1,1,1,1,1,1] },
+  { key: 'view.non_tp',         group: 'admin', label: 'Toggle non-TP visibility',            dangerous: true, alwaysPin: true, perms: [1,1,0,0,0,0] },
+  { key: 'view.alt_ledger',     group: 'admin', label: 'Alt-ledger visibility toggle',        dangerous: true, alwaysPin: true, perms: [1,1,0,0,0,0] },
   { key: 'device.manage',       group: 'admin', label: 'LAN devices / maintenance',           perms: [1,1,0,0,0,0] },
-  { key: 'data.reset',          group: 'admin', label: 'Data reset / price reconciliation',   dangerous: true, alwaysPin: true, perms: [1,1,1,1,1,1] },
+  { key: 'data.reset',          group: 'admin', label: 'Data reset / price reconciliation',   dangerous: true, alwaysPin: true, perms: [1,0,0,0,0,0] },
 ];
 
 const PERM_DEFS = Object.fromEntries(PERM_LIST.map(d => [d.key, d]));
@@ -139,4 +141,5 @@ function resolvePermsMap(row) {
 function isValidPreset(name) { return ROLE_ORDER.includes(name) && name !== 'owner'; }
 function isValidOverride(v) { return v === 0 || v === 1 || v === 2; }
 
+module.exports = { PERM_LIST, PERM_DEFS, ROLE_ORDER, resolveUserPerm, resolvePermsMap, isValidPreset, isValidOverride };
 module.exports = { PERM_LIST, PERM_DEFS, ROLE_ORDER, resolveUserPerm, resolvePermsMap, isValidPreset, isValidOverride };

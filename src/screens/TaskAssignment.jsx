@@ -6,6 +6,7 @@ import { Badge } from '../components/shared/Badge'
 import { Modal } from '../components/Modal'
 import { Input, Select } from '../components/shared/Input'
 import { useToast } from '../components/Toast'
+import { useAuthStore } from '../store/authStore'
 
 const TASK_TYPES = [
   { value: 'serve', label: 'Serve Table' },
@@ -41,6 +42,10 @@ const ROLE_LABEL = { owner: 'Owner', manager: 'Manager', cashier: 'Cashier', kit
 
 export function TaskAssignment() {
   const toast = useToast()
+  const { user } = useAuthStore()
+  // users:add is owner-only in the ops map — the Add Waiter affordances are
+  // hidden for non-owners rather than failing at the server.
+  const isOwner = user?.role === 'owner'
   const [tasks, setTasks] = useState([])
   const [waiters, setWaiters] = useState([])
   const [tables, setTables] = useState([])
@@ -84,11 +89,19 @@ export function TaskAssignment() {
 
   const loadWaiters = async () => {
     try {
-      const users = await window.api.users.getAll()
-      setWaiters((users || [])
+      // users:listStaff is the staff-scoped roster — getAll is admin-gated and
+      // a denial object there silently emptied this list.
+      const users = await window.api.users.listStaff()
+      if (!Array.isArray(users)) {
+        toast.error(users?.error || 'Could not load the staff roster')
+        setWaiters([])
+        return
+      }
+      setWaiters(users
         .filter(u => u.is_active !== 0)
         .sort((a, b) => (ROLE_ORDER.indexOf(a.role) + 9) - (ROLE_ORDER.indexOf(b.role) + 9) || a.name.localeCompare(b.name)))
     } catch (_) {
+      toast.error('Could not load the staff roster')
       setWaiters([])
     }
   }
@@ -190,7 +203,7 @@ export function TaskAssignment() {
         subtitle="Assign and track waiter tasks"
         actions={
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="secondary" icon={UserPlus} onClick={() => setShowWaiter(true)}>Add Waiter</Button>
+            {isOwner && <Button size="sm" variant="secondary" icon={UserPlus} onClick={() => setShowWaiter(true)}>Add Waiter</Button>}
             <Button size="sm" variant="secondary" icon={LayoutGrid} onClick={openTableAssign}>Assign Tables</Button>
             <Button size="sm" icon={Plus} onClick={() => setShowAssign(true)}>Assign Task</Button>
           </div>
@@ -241,13 +254,15 @@ export function TaskAssignment() {
                 </button>
               )
             })}
-            <button
-              type="button"
-              onClick={() => setShowWaiter(true)}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold border border-dashed border-gray-300 text-gray-500 hover:text-blue-600 hover:border-blue-400"
-            >
-              <UserPlus className="w-3.5 h-3.5" /> Add Waiter
-            </button>
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => setShowWaiter(true)}
+                className="flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold border border-dashed border-gray-300 text-gray-500 hover:text-blue-600 hover:border-blue-400"
+              >
+                <UserPlus className="w-3.5 h-3.5" /> Add Waiter
+              </button>
+            )}
           </div>
         </div>
         {/* Selected waiter's section — the actual table list behind the
@@ -286,8 +301,8 @@ export function TaskAssignment() {
               <Users className="w-7 h-7 text-gray-400" />
             </div>
             <div className="text-sm font-semibold text-gray-700">No waiters on the roster</div>
-            <div className="text-xs text-gray-400 mt-1 mb-4">Add your first waiter to start assigning tasks.</div>
-            <Button size="sm" icon={UserPlus} onClick={() => setShowWaiter(true)}>Add Waiter</Button>
+            <div className="text-xs text-gray-400 mt-1 mb-4">{isOwner ? 'Add your first waiter to start assigning tasks.' : 'Ask the owner to add waiters from the Users screen.'}</div>
+            {isOwner && <Button size="sm" icon={UserPlus} onClick={() => setShowWaiter(true)}>Add Waiter</Button>}
           </div>
         ) : (() => {
           const visible = filterWaiter ? tasks.filter(t => String(t.waiter_id) === filterWaiter) : tasks
@@ -387,9 +402,11 @@ export function TaskAssignment() {
           {waiters.length === 0 && (
             <div className="flex items-center justify-between -mt-1 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2">
               <p className="text-xs text-amber-700">No waiters yet.</p>
-              <button type="button" className="text-xs font-semibold text-blue-600 hover:underline" onClick={() => { setShowAssign(false); setShowWaiter(true); }}>
-                Add Waiter
-              </button>
+              {isOwner && (
+                <button type="button" className="text-xs font-semibold text-blue-600 hover:underline" onClick={() => { setShowAssign(false); setShowWaiter(true); }}>
+                  Add Waiter
+                </button>
+              )}
             </div>
           )}
           <Select

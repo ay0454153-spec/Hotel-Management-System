@@ -81,7 +81,11 @@ export function Settings() {
       window.api.billing.getPrinters(),
       window.api.tax.listProfiles(),
     ])
-    setSettings(s); setCategories(cats); setPrinters(pr)
+    // LAN client: getPrinters is host-local (lan:false) → error object, not an
+    // array. Guard before it reaches printers.map in the render below.
+    setSettings(s)
+    setCategories(Array.isArray(cats) ? cats : [])
+    setPrinters(Array.isArray(pr) ? pr : [])
     setTaxProfiles(Array.isArray(tp) ? tp : [])
     setLoading(false)
   }

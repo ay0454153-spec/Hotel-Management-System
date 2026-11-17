@@ -31,26 +31,44 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
   const chipsFor = (i) => <PoolChips tp={poolOf(i).tp} ntp={poolOf(i).non_tp} priority={poolOf(i).priority} hideNtp={hideNtp} sizeMl={poolOf(i).bottle_size_ml} />
 
   // ---- row model ----------------------------------------------------------
-  // counter: par>0 && counter<par. godown: every real item (par editable).
-  const rows = useMemo(() => {
+  // counter: par>0 && counter<par — split further by what the godown can
+  // actually give. Client rule: only available stock is loadable, so
+  // store-empty brands drop into the read-only noGodownRows footer (never
+  // ticked, printed, or issued). godown: every real item (par editable).
+  const { rows, noGodownRows } = useMemo(() => {
     const list = godown
       ? items.filter(i => !i.is_parent_brand)
       : items.filter(i => !i.is_parent_brand && (Number(i.counter_par) || 0) > 0 && Number(i.counter_stock) < Number(i.counter_par))
     if (godown) {
       // Godown order = store_sort (imported from the client's godown
       // register). Unsorted rows (NULL/0) tail off by name.
-      return list.slice().sort((a, b) =>
-        (Number(a.store_sort) > 0 ? 0 : 1) - (Number(b.store_sort) > 0 ? 0 : 1)
-        || (Number(a.store_sort) || 0) - (Number(b.store_sort) || 0)
-        || String(dn(a)).localeCompare(String(dn(b))))
+      return {
+        rows: list.slice().sort((a, b) =>
+          (Number(a.store_sort) > 0 ? 0 : 1) - (Number(b.store_sort) > 0 ? 0 : 1)
+          || (Number(a.store_sort) || 0) - (Number(b.store_sort) || 0)
+          || String(dn(a)).localeCompare(String(dn(b)))),
+        noGodownRows: [],
+      }
     }
-    return list.slice().sort((a, b) => (a.category || '').localeCompare(b.category || '') || String(dn(a)).localeCompare(String(dn(b))))
+    const sorted = list.slice().sort((a, b) => (a.category || '').localeCompare(b.category || '') || String(dn(a)).localeCompare(String(dn(b))))
+    return {
+      rows: sorted.filter(i => Math.floor(Number(i.store_stock) || 0) > 0),
+      noGodownRows: sorted.filter(i => !(Math.floor(Number(i.store_stock) || 0) > 0)),
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, godown, isOpen])
 
   const parOf = i => Number(godown ? i.store_par : i.counter_par) || 0
   const stockOf = i => Number(godown ? i.store_stock : i.counter_stock) || 0
-  const calcNeed = i => { const p = parOf(i); return p > 0 ? Math.max(0, Math.ceil(p - stockOf(i))) : 0 }
+  // Godown bottles available to pull — store_stock covers TP + NTP godown.
+  const godownAvail = i => Math.max(0, Math.floor(Number(i.store_stock) || 0))
+  const calcNeed = i => {
+    const p = parOf(i)
+    if (p <= 0) return 0
+    const short = Math.max(0, Math.ceil(p - stockOf(i)))
+    // Pull need can never exceed what the godown holds.
+    return godown ? short : Math.min(short, godownAvail(i))
+  }
 
   const [needs, setNeeds] = useState({})       // id -> qty override
   const [checked, setChecked] = useState({})   // id -> bool
@@ -308,21 +326,22 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
         ['TP', bill.excise_exempt ? 'DIRECT (no TP)' : (bill.tp_number || 'to follow')],
       ] : []),
       [godown ? 'Items to order' : 'Items to pull', sel.length],
+      ...(!godown && noGodownRows.length ? [['Skipped — no godown stock', noGodownRows.length]] : []),
       ...(godown && totalCases > 0 ? [['Total cases', +totalCases.toFixed(2)]] : []),
       ['Total bottles', totalNeed],
       ...(godown && totalValue > 0 ? [['Est value', `${currency}${Math.round(totalValue).toLocaleString('en-IN')}`]] : []),
     ],
     head: godown
       ? [{ label: 'Brand' }, { label: 'Size' }, { label: 'In Godown', right: true }, { label: 'Cases', right: true }, { label: 'Qty (btl)', right: true }, { label: 'Rate ₹', right: true }, { label: 'Amount ₹', right: true }]
-      : [{ label: 'Brand' }, { label: 'Size' }, { label: 'Par', right: true }, { label: 'On Counter', right: true }, { label: 'Need (btl)', right: true }],
+      : [{ label: 'Brand' }, { label: 'Size' }, { label: 'Par', right: true }, { label: 'On Counter', right: true }, { label: 'In Godown', right: true }, { label: 'Need (btl)', right: true }],
     rows: (godown
       ? sel.slice().sort((a, b) => supName(supOf(a)).localeCompare(supName(supOf(b))))
       : sel).map(i => godown
       ? [dn(i), `${i.bottle_size_ml || ''}ml`, stockOf(i), csOf(i) > 0 ? +(effNeed(i) / csOf(i)).toFixed(2) : '—', effNeed(i), rateOf(i) || '—', effNeed(i) * rateOf(i) || '—']
-      : [dn(i), `${i.bottle_size_ml || ''}ml`, parOf(i), stockOf(i), need(i)]),
+      : [dn(i), `${i.bottle_size_ml || ''}ml`, parOf(i), stockOf(i), godownAvail(i), need(i)]),
     foot: godown
       ? [['Total', '', '', totalCases > 0 ? +totalCases.toFixed(2) : '', totalNeed, '', Math.round(totalValue)]]
-      : [['Total', '', '', '', totalNeed]],
+      : [['Total', '', '', '', '', totalNeed]],
   })
 
   const doExport = async kind => {
@@ -456,9 +475,12 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
         <td className="px-3 py-2 text-xs text-gray-500">{i.bottle_size_ml ? `${i.bottle_size_ml}ml` : '—'}</td>
         <td className="px-3 py-2 text-center"><span className="text-[13px] font-bold text-gray-700">{parOf(i)}</span></td>
         <td className={`px-3 py-2 text-center text-[13px] font-bold ${stockOf(i) <= 0 ? 'text-red-600' : 'text-gray-700'}`}>{stockOf(i)}</td>
+        <td className={`px-3 py-2 text-center text-[13px] font-bold ${godownAvail(i) <= 0 ? 'text-red-600' : 'text-emerald-700'}`}
+          title="Bottles available in godown (TP + NTP)">{godownAvail(i)}</td>
         <td className="px-3 py-2 text-center">
-          <input type="number" min="0" step="1" value={need(i)}
-            onChange={e => setNeeds(s => ({ ...s, [i.id]: e.target.value === '' ? '' : Number(e.target.value) }))}
+          <input type="number" min="0" max={godownAvail(i)} step="1" value={need(i)}
+            onChange={e => setNeeds(s => ({ ...s, [i.id]: e.target.value === '' ? '' : Math.min(Number(e.target.value), godownAvail(i)) }))}
+            title={`Cannot exceed godown stock — ${godownAvail(i)} available`}
             className={`w-20 text-center text-[13px] font-extrabold rounded-md py-1 border outline-none focus:border-amber-500 ${short ? 'text-amber-700 border-amber-300 bg-amber-50' : 'text-gray-500 border-gray-200'}`} />
         </td>
       </tr>
@@ -587,7 +609,7 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
             title="Top every below-par brand up to its counter par — whole bottles from store">Issue to par</Button>
         )}
       </>}>
-      {rows.length === 0 ? (
+      {rows.length === 0 && (godown || noGodownRows.length === 0) ? (
         <div className="py-10 text-center text-sm font-semibold text-gray-500">
           {godown ? 'No liquor items found.' : 'Counter is at par — nothing missing today.'}
         </div>
@@ -768,31 +790,56 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
           </div>
         ))}
       </>) : (<>
-        {/* Counter mode — unchanged morning pull list. */}
-        <div className="flex items-center gap-2 mb-2">
-          <button onClick={() => {
-            const next = {}; for (const i of rows) next[i.id] = !allChecked
-            setChecked(next)
-          }} className="text-[11px] font-bold text-amber-700 hover:underline">
-            {allChecked ? 'Uncheck all' : 'Check all'}
-          </button>
-          <span className="text-[11px] text-gray-400">— tick the rows the runner should pull; edit Need before printing</span>
-        </div>
-        <div className="border border-gray-200 rounded-xl overflow-hidden max-h-[52vh] overflow-y-auto">
-          <table className="w-full">
-            <thead><tr className="bg-gray-50 border-b border-gray-200">
-              <th className={`${headCell} w-8`}></th>
-              <th className={headCell}>Brand</th>
-              <th className={`${headCell} w-16`}>Size</th>
-              <th className={`${headCell} w-20 text-center`}>Par</th>
-              <th className={`${headCell} w-20 text-center`}>On Counter</th>
-              <th className={`${headCell} w-24 text-center`}>Need</th>
-            </tr></thead>
-            <tbody className="divide-y divide-gray-100">
-              {rows.map(renderRow)}
-            </tbody>
-          </table>
-        </div>
+        {/* Counter mode — morning pull list. Rows are godown-available only;
+            store-empty brands sit in the collapsed footer below. */}
+        {rows.length === 0 ? (
+          <div className="py-8 text-center text-sm font-semibold text-gray-500">
+            Every below-par brand has an empty godown — nothing to pull.
+          </div>
+        ) : (<>
+          <div className="flex items-center gap-2 mb-2">
+            <button onClick={() => {
+              const next = {}; for (const i of rows) next[i.id] = !allChecked
+              setChecked(next)
+            }} className="text-[11px] font-bold text-amber-700 hover:underline">
+              {allChecked ? 'Uncheck all' : 'Check all'}
+            </button>
+            <span className="text-[11px] text-gray-400">— tick the rows the runner should pull; edit Need before printing</span>
+          </div>
+          <div className="border border-gray-200 rounded-xl overflow-hidden max-h-[52vh] overflow-y-auto">
+            <table className="w-full">
+              <thead><tr className="bg-gray-50 border-b border-gray-200">
+                <th className={`${headCell} w-8`}></th>
+                <th className={headCell}>Brand</th>
+                <th className={`${headCell} w-16`}>Size</th>
+                <th className={`${headCell} w-20 text-center`}>Par</th>
+                <th className={`${headCell} w-20 text-center`}>On Counter</th>
+                <th className={`${headCell} w-20 text-center`} title="Bottles available to pull from the godown">In Godown</th>
+                <th className={`${headCell} w-24 text-center`}>Need</th>
+              </tr></thead>
+              <tbody className="divide-y divide-gray-100">
+                {rows.map(renderRow)}
+              </tbody>
+            </table>
+          </div>
+        </>)}
+        {/* Store-empty below-par brands — read-only so the runner knows the
+            shortfall exists; they can only be filled by purchasing first. */}
+        {noGodownRows.length > 0 && (
+          <details className="mt-2 border border-amber-200 rounded-lg bg-amber-50/50">
+            <summary className="px-3 py-2 text-[11px] font-extrabold text-amber-700 cursor-pointer select-none">
+              {noGodownRows.length} below-par brand{noGodownRows.length === 1 ? '' : 's'} skipped — no godown stock, buy first
+            </summary>
+            <div className="px-3 pb-2.5 -mt-0.5 space-y-1">
+              {noGodownRows.map(i => (
+                <div key={i.id} className="flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-gray-700 truncate">{dn(i)} <span className="font-medium text-gray-400">{i.category}</span></span>
+                  <span className="text-gray-500 flex-shrink-0 pl-3">par {parOf(i)} · counter {stockOf(i)} · godown 0</span>
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
       </>)}
 
       {/* Quick-add supplier — stays inside the flow; created vendor auto-picked. */}

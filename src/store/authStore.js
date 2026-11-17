@@ -81,9 +81,10 @@ export const useAuthStore = create((set, get) => ({
         return null
       }
       set({ session })
-      // Stale session (pre-permissions build) — hydrate the map in the
-      // background; screens gate optimistically until it lands.
-      if (!session.user?.perms) get().refreshPerms()
+      // Always re-resolve in the background — the map is stamped at login,
+      // so an owner's grant made while this session was asleep would stay
+      // invisible until the next login without this.
+      get().refreshPerms()
       return session
     } catch (e) {
       localStorage.removeItem(SESSION_KEY)

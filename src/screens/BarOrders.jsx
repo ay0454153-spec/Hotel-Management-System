@@ -33,8 +33,9 @@ export function BarOrders() {
         window.api.billing.getBarHistory(selectedDate),
         window.api.bar.getHistory(range),
       ])
-      setBills(data || [])
-      setTickets(tks || [])
+      // LAN error envelopes are truthy objects — || [] alone lets them through.
+      setBills(Array.isArray(data) ? data : [])
+      setTickets(Array.isArray(tks) ? tks : [])
     } catch (e) {
       console.error(e)
       toast.error('Failed to load bar history')

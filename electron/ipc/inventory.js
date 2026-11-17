@@ -2,7 +2,7 @@
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { openingPourCorrection, getStockPools, invalidateStockPools } = require('../../services/excise/ExciseReportService');
-const { altVisible, ALT_REASON } = require('../utils/ledger');
+const { altVisible, ALT_REASON, hasColumn } = require('../utils/ledger');
 const { requireOwnerPin } = require('../utils/pinGuard');
 const { actorHasRole, deniedFor, permGate } = require('../utils/guard');
 const { writeAudit } = require('../utils/audit');
@@ -974,8 +974,8 @@ function registerInventoryHandlers() {
     return categories;
   });
 
-  ipcMain.handle('inventory:issueToCounter', (_, data) => {
-    const deny = deniedFor('inventory:issueToCounter');
+  ipcMain.handle('inventory:issueToCounter', (_, data, pin = null) => {
+    const deny = permGate('inventory:issueToCounter', pin);
     if (deny) return deny;
     const db = getDb();
     const { inventory_item_id, quantity, notes, created_by } = data;
@@ -1045,8 +1045,8 @@ function registerInventoryHandlers() {
     }
   });
 
-  ipcMain.handle('inventory:returnToStore', (_, data) => {
-    const deny = deniedFor('inventory:returnToStore');
+  ipcMain.handle('inventory:returnToStore', (_, data, pin = null) => {
+    const deny = permGate('inventory:returnToStore', pin);
     if (deny) return deny;
     const db = getDb();
     const { inventory_item_id, quantity, notes, created_by } = data;
@@ -1135,8 +1135,8 @@ function registerInventoryHandlers() {
   // counter_par gets whole bottles from store (ceil of the shortfall,
   // capped by floor(store_stock)). Manual trigger — ignores counter_auto.
   // One transaction; store-empty items are skipped and reported.
-  ipcMain.handle('inventory:issueAllToPar', (_, userId) => {
-    const deny = deniedFor('inventory:issueAllToPar');
+  ipcMain.handle('inventory:issueAllToPar', (_, userId, pin = null) => {
+    const deny = permGate('inventory:issueAllToPar', pin);
     if (deny) return deny;
     const db = getDb();
     try {
@@ -1182,8 +1182,8 @@ function registerInventoryHandlers() {
 
   // Lightweight par setter — only counter_par + counter_auto. The issue
   // modal's inline control can't use inventory:update (full payload).
-  ipcMain.handle('inventory:setCounterPar', (_, itemId, counterPar, counterAuto) => {
-    const deny = deniedFor('inventory:setCounterPar');
+  ipcMain.handle('inventory:setCounterPar', (_, itemId, counterPar, counterAuto, pin = null) => {
+    const deny = permGate('inventory:setCounterPar', pin);
     if (deny) return deny;
     const db = getDb();
     try {
