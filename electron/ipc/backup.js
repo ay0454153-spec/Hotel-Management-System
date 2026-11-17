@@ -26,6 +26,8 @@ async function readDbMeta(filePath) {
 
 function registerBackupHandlers() {
   ipcMain.handle('backup:getInfo', () => {
+    const deny = deniedFor('backup:getInfo');
+    if (deny) return deny;
     const dbPath = getDbFilePath();
     try {
       const stats = fs.statSync(dbPath);
@@ -41,6 +43,8 @@ function registerBackupHandlers() {
   });
 
   ipcMain.handle('backup:create', async () => {
+    const deny = deniedFor('backup:create');
+    if (deny) return deny;
     const dbPath = getDbFilePath();
 
     // Local backup directory (survives reinstall, does not survive Windows reset)

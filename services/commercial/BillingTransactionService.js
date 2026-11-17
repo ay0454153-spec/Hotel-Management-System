@@ -156,6 +156,16 @@ class BillingTransactionService extends BaseService {
         kept.set(`${r.menu_item_id}|${Number(r.unit_price)}`, r);
       }
     }
+    // order_items ids are unstable — this rebuild DELETEs every row and
+    // re-inserts, so any stock_movements.order_item_id pointing at the old
+    // rows would dangle (the Sarovar audit found 177 orphans this way).
+    // Capture the old rows; after the reinsert each movement is remapped
+    // onto the surviving line with the same item+price, or NULLed when the
+    // line left the order.
+    const oldRows = this._all(
+      'SELECT id, menu_item_id, unit_price FROM order_items WHERE order_id = ? ORDER BY id',
+      [orderId]
+    );
     this._exec('DELETE FROM order_items WHERE order_id = ?', [orderId]);
     const orderItemIds = [];
     for (const item of items) {
@@ -176,7 +186,36 @@ class BillingTransactionService extends BaseService {
       );
       orderItemIds.push(this._lastId());
     }
+    this._remapOrderItemRefs(orderId, oldRows);
     return orderItemIds;
+  }
+
+  // Remap stock_movements.order_item_id after an order_items rebuild.
+  // Old rows match new rows FIFO per (menu_item_id, unit_price) — the same
+  // key the resync uses to keep bill_items stable. Unmatched old rows mean
+  // the line left the order: the movement link is NULLed rather than left
+  // dangling at a dead id (which rowid reuse could misattach later).
+  _remapOrderItemRefs(orderId, oldRows) {
+    if (!this._hasColumn('stock_movements', 'order_item_id') || !oldRows.length) return;
+    const newRows = this._all(
+      'SELECT id, menu_item_id, unit_price FROM order_items WHERE order_id = ? ORDER BY id',
+      [orderId]
+    );
+    const pool = new Map();
+    for (const n of newRows) {
+      const k = `${n.menu_item_id}|${Number(n.unit_price)}`;
+      if (!pool.has(k)) pool.set(k, []);
+      pool.get(k).push(n.id);
+    }
+    for (const o of oldRows) {
+      const q = pool.get(`${o.menu_item_id}|${Number(o.unit_price)}`);
+      const newId = q && q.length ? q.shift() : null;
+      if (newId) {
+        this._exec('UPDATE stock_movements SET order_item_id = ? WHERE order_item_id = ?', [newId, o.id]);
+      } else {
+        this._exec('UPDATE stock_movements SET order_item_id = NULL WHERE order_item_id = ?', [o.id]);
+      }
+    }
   }
 
   _getInventoryItem(inventoryItemId) {
@@ -499,12 +538,14 @@ class BillingTransactionService extends BaseService {
         if (!opts.forceVoid) {
           throw new CommercialDomainError('BILL_HAS_PAYMENTS', `Bill ${billId} has recorded payments and cannot be cancelled`);
         }
+        const refundHasPeriod = this._hasColumn('payments', 'period_id');
+        const refundPeriodId = refundHasPeriod ? this._currentPeriodId() : null;
         this._exec(
-          `INSERT INTO payments (bill_id, amount, method, reference, status, created_at, completed_at)
+          `INSERT INTO payments (bill_id, amount, method, reference, status, created_at, completed_at${refundHasPeriod ? ', period_id' : ''})
            SELECT bill_id, amount, method, 'bill_void', 'refunded',
-                  datetime('now','localtime'), datetime('now','localtime')
+                  datetime('now','localtime'), datetime('now','localtime')${refundHasPeriod ? ', ?' : ''}
            FROM payments WHERE bill_id = ? AND status = 'completed'`,
-          [billId]
+          refundHasPeriod ? [refundPeriodId, billId] : [billId]
         );
       }
 
@@ -893,15 +934,18 @@ class BillingTransactionService extends BaseService {
       const method = ['cash', 'upi', 'card'].includes(refundMethod) ? refundMethod : 'cash';
 
       const returnNumber = this.billService.allocateNextBillNumber('RTN');
+      const returnHasPeriod = this._hasColumn('sales_returns', 'period_id');
+      const returnPeriodId = returnHasPeriod ? this._currentPeriodId() : null;
       this._exec(
         `INSERT INTO sales_returns
            (return_number, bill_id, order_id, subtotal, tax_reversal, grand_total,
-            refund_method, reason, returned_by, idempotency_key, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'))`,
+            refund_method, reason, returned_by, idempotency_key, created_at${returnHasPeriod ? ', period_id' : ''})
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now','localtime')${returnHasPeriod ? ', ?' : ''})`,
         [returnNumber, billId, bill.order_id,
          Math.round(returnedSubtotal * 100) / 100, taxReversal, grandTotal,
          refundAmount > 0.0005 ? method : 'khata_adjust',
-         reason ? String(reason).slice(0, 200) : null, returnedBy, idempotencyKey]
+         reason ? String(reason).slice(0, 200) : null, returnedBy, idempotencyKey,
+         ...(returnHasPeriod ? [returnPeriodId] : [])]
       );
       const returnId = this._lastId();
 

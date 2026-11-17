@@ -111,6 +111,12 @@ function patchFixtureSchema(db) {
     ['bills', 'customer_name', 'TEXT DEFAULT NULL'],
     ['bills', 'customer_phone', 'TEXT DEFAULT NULL'],
     ['bills', 'customer_address', 'TEXT DEFAULT NULL'],
+    // counter display order (v101) — DailyRegisterService ORDER BY reads it
+    ['inventory_items', 'counter_sort', 'INTEGER DEFAULT NULL'],
+    // menu short code (v29) — billing getBill SELECTs mi.short_code
+    ['menu_items', 'short_code', 'TEXT DEFAULT NULL'],
+    // returns linkage (v103)
+    ['bill_items', 'returned_quantity', 'REAL DEFAULT 0'],
   ];
   for (const [t, c, def] of cols) addCol(db, t, c, def);
   // Customers + groups — production v22/v25/v27 schema (permit fields,
@@ -144,6 +150,42 @@ function patchFixtureSchema(db) {
       is_active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
     )`);
+  }
+  // sales_returns (v103) — billing.js/orders.js query it unguarded for
+  // returned totals on bills. Mirrors the v103 CREATE TABLE verbatim.
+  if (!hasTable(db, 'sales_returns')) {
+    db.run(`CREATE TABLE sales_returns (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      return_number TEXT UNIQUE,
+      bill_id INTEGER NOT NULL,
+      order_id INTEGER,
+      subtotal REAL NOT NULL DEFAULT 0,
+      tax_reversal REAL NOT NULL DEFAULT 0,
+      grand_total REAL NOT NULL DEFAULT 0,
+      refund_method TEXT,
+      reason TEXT,
+      returned_by INTEGER,
+      idempotency_key TEXT,
+      created_at TEXT DEFAULT (datetime('now','localtime')),
+      period_id INTEGER
+    )`);
+    db.run('CREATE INDEX IF NOT EXISTS idx_sr_bill ON sales_returns(bill_id)');
+    db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_sr_idem ON sales_returns(idempotency_key) WHERE idempotency_key IS NOT NULL');
+  }
+  if (!hasTable(db, 'sales_return_items')) {
+    db.run(`CREATE TABLE sales_return_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      return_id INTEGER NOT NULL REFERENCES sales_returns(id),
+      bill_item_id INTEGER NOT NULL,
+      menu_item_id INTEGER,
+      inventory_item_id INTEGER,
+      item_name TEXT,
+      quantity REAL NOT NULL,
+      unit_price REAL NOT NULL,
+      line_total REAL NOT NULL
+    )`);
+    db.run('CREATE INDEX IF NOT EXISTS idx_sri_return ON sales_return_items(return_id)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_sri_billitem ON sales_return_items(bill_item_id)');
   }
 }
 

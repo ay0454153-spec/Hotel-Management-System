@@ -3,6 +3,7 @@ const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { getActor } = require('../utils/session');
 const { emitChanged } = require('../utils/events');
+const { deniedFor } = require('../utils/guard');
 
 const TASK_TYPES = new Set(['serve', 'take_order', 'clear_table', 'deliver_food', 'deliver_drinks', 'other']);
 const STATUSES = new Set(['pending', 'in_progress', 'completed', 'cancelled']);
@@ -32,6 +33,8 @@ function loadTask(db, id) {
 
 function registerWaiterTasksHandlers() {
   ipcMain.handle('waiterTasks:assign', (_, data = {}) => {
+    const deny = deniedFor('waiterTasks:assign');
+    if (deny) return deny;
     const db = getDb();
     try {
       if (!tableReady(db)) return { success: false, error: 'Waiter tasks not available on this database version' };

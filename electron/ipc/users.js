@@ -2,13 +2,16 @@
 const { ipcMain } = require('electron');
 const bcrypt = require('bcryptjs');
 const { getDb, saveDb } = require('../../database/db');
-const { deniedFor } = require('../utils/guard');
+const { deniedFor, actorHasRole } = require('../utils/guard');
 const { hashPin } = require('../utils/pinCrypto');
+const { PERM_LIST, PERM_DEFS, ROLE_ORDER, isValidPreset, isValidOverride } = require('../utils/permKeys');
 
 function registerUsersHandlers() {
   ipcMain.handle('users:getAll', () => {
+    const deny = deniedFor('users:getAll');
+    if (deny) return deny;
     const db = getDb();
-    const stmt = db.prepare('SELECT id, name, email, role, is_active, created_at FROM users ORDER BY created_at');
+    const stmt = db.prepare('SELECT id, name, email, role, is_active, created_at, permissions FROM users ORDER BY created_at');
     const users = [];
     while (stmt.step()) {
       users.push(stmt.getAsObject());
@@ -64,6 +67,21 @@ function registerUsersHandlers() {
         return { success: false, error: 'Invalid role' };
       }
       const role = data.role !== undefined ? data.role : keep.role;
+      // Role change re-baselines the stored preset to the new role — the
+      // owner's overrides survive, the stale preset doesn't.
+      if (role !== keep.role && role !== 'owner' && keep.role !== 'owner') {
+        try {
+          const pStmt = db.prepare('SELECT permissions FROM users WHERE id=?');
+          pStmt.bind([id]);
+          const prow = pStmt.step() ? pStmt.getAsObject() : null;
+          pStmt.free();
+          if (prow?.permissions) {
+            const p = JSON.parse(prow.permissions);
+            p.preset = role;
+            db.run('UPDATE users SET permissions=? WHERE id=?', [JSON.stringify(p), id]);
+          }
+        } catch (_) { /* malformed permissions — leave as-is */ }
+      }
       if (data.password) {
         const hash = bcrypt.hashSync(data.password, 10);
         const stmt = db.prepare('UPDATE users SET name=?, email=?, password_hash=?, role=? WHERE id=?');
@@ -102,6 +120,52 @@ function registerUsersHandlers() {
     updateStmt.free();
     saveDb();
     return { success: true, newState: user.is_active ? 0 : 1 };
+  });
+
+  // Permission catalog for the Access drawer — keys + labels + role presets.
+  // Any signed-in user may read it (the drawer is owner-gated anyway and the
+  // catalog holds no secrets); writes are strictly owner.
+  ipcMain.handle('users:getPermissionCatalog', () => {
+    const deny = deniedFor('users:getPermissionCatalog');
+    if (deny) return deny;
+    const presets = {};
+    for (const role of ROLE_ORDER) {
+      presets[role] = {};
+      for (const d of PERM_LIST) presets[role][d.key] = d.perms[ROLE_ORDER.indexOf(role)] || 0;
+    }
+    return { keys: PERM_LIST, presets, roleOrder: ROLE_ORDER };
+  });
+
+  // Save a user's access overrides. Owner-only, and the target can never be
+  // an owner account or the acting user themselves (self-lockout guard).
+  ipcMain.handle('users:setPermissions', (_, userId, payload = {}) => {
+    const deny = deniedFor('users:setPermissions');
+    if (deny) return deny;
+    if (!actorHasRole('owner')) {
+      return { success: false, code: 'FORBIDDEN', error: 'Owner sign-in required to edit access' };
+    }
+    const db = getDb();
+    const { getActor } = require('../utils/session');
+    const actor = getActor();
+    const target = db.prepare('SELECT id, role FROM users WHERE id=?');
+    target.bind([userId]);
+    const row = target.step() ? target.getAsObject() : null;
+    target.free();
+    if (!row) return { success: false, error: 'User not found' };
+    if (row.role === 'owner') return { success: false, error: 'Owner access is always full' };
+    if (actor && actor.id === row.id) return { success: false, error: 'You cannot edit your own access' };
+    const preset = String(payload.preset || row.role || 'cashier');
+    if (!isValidPreset(preset)) return { success: false, error: 'Invalid preset' };
+    const overrides = {};
+    for (const [k, v] of Object.entries(payload.overrides || {})) {
+      if (PERM_DEFS[k] && isValidOverride(v)) overrides[k] = v;
+    }
+    try {
+      db.run('UPDATE users SET permissions=? WHERE id=?',
+        [JSON.stringify({ preset, overrides }), row.id]);
+      saveDb();
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
   });
 
   ipcMain.handle('users:resetPassword', async (_, id, newPassword) => {

@@ -49,6 +49,25 @@ class BaseService {
     return !!row;
   }
 
+  // Open reporting period for stamping money-ledger rows (payments,
+  // sales_returns). Lazily creates the first one — period open/close stays
+  // owned by the recon flow; writers only need "which period is now".
+  // NULL when the schema predates reporting_periods.
+  _currentPeriodId() {
+    if (!this._hasTable('reporting_periods')) return null;
+    const open = this._one(
+      "SELECT period_id FROM reporting_periods WHERE state = 'open' ORDER BY period_id DESC LIMIT 1"
+    );
+    if (open) return open.period_id;
+    const first = this._one('SELECT MIN(paid_at) AS s FROM bills');
+    const start = (first && first.s) || new Date().toISOString().slice(0, 19).replace('T', ' ');
+    this._exec(
+      "INSERT INTO reporting_periods (started_at, state, created_at) VALUES (?, 'open', datetime('now','localtime'))",
+      [start]
+    );
+    return this._lastId();
+  }
+
   _inTransaction(fn) {
     const already = this.db._inTx;
     if (!already) {

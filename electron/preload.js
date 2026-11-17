@@ -153,7 +153,25 @@ async function lanPing(timeoutMs = 3000) {
 }
 // ---------------------------------------------------------------------------
 
+// ---- PIN gate -------------------------------------------------------------
+// window.api is deep-frozen by contextBridge, so renderer-side monkey
+// patching can't wrap these channels. The gate therefore lives here: the
+// renderer registers its permPin() (opens the global PinConfirmModal and
+// retries) through api.pinGate.install, and every gated channel below routes
+// through pinGate(). An explicit pin arg skips the gate — that screen already
+// collected a PIN. With nothing registered (tests, browser) calls pass
+// straight through with pin=null.
+let _permPinFn = null
+const pinGate = (thunk, explicitPin) =>
+  explicitPin != null ? thunk(explicitPin)
+    : _permPinFn ? _permPinFn(thunk)
+    : thunk(null)
+// ---------------------------------------------------------------------------
+
 contextBridge.exposeInMainWorld('api', {
+  pinGate: {
+    install: (fn) => { if (typeof fn === 'function') _permPinFn = fn },
+  },
   // Client-side helpers the UI uses for the offline/LAN banner and the
   // owner-side maintenance toggle.
   lan: {
@@ -183,6 +201,7 @@ contextBridge.exposeInMainWorld('api', {
     resetPin: (data) => invoke('auth:resetPin', data),
     resetPassword: (data) => invoke('auth:resetPassword', data),
     getActiveUsers: () => invoke('auth:getActiveUsers'),
+    getMyPerms: () => invoke('auth:getMyPerms'),
     // auth:checkSession removed — it restored any renderer-supplied userId
     // as the capability actor with no proof. Nothing called it.
     logout: () => dropToken(),
@@ -197,17 +216,17 @@ contextBridge.exposeInMainWorld('api', {
     getItems: (categoryId) => invoke('menu:getItems', categoryId),
     addItem: (data) => invoke('menu:addItem', data),
     updateItem: (id, data) => invoke('menu:updateItem', id, data),
-    setPrice: (id, price) => invoke('menu:setPrice', id, price),
-    setTier: (menuItemId, tier, price) => invoke('menu:setTier', menuItemId, tier, price),
+    setPrice: (id, price, pin = null) => pinGate(p => invoke('menu:setPrice', id, price, p), pin),
+    setTier: (menuItemId, tier, price, pin = null) => pinGate(p => invoke('menu:setTier', menuItemId, tier, price, p), pin),
     getTiers: (menuItemId) => invoke('menu:getTiers', menuItemId),
     getAllTiers: () => invoke('menu:getAllTiers'),
     getUnpriced: () => invoke('menu:getUnpriced'),
-    deleteItem: (id) => invoke('menu:deleteItem', id),
+    deleteItem: (id, pin = null) => pinGate(p => invoke('menu:deleteItem', id, p), pin),
     toggleAvailable: (id) => invoke('menu:toggleAvailable', id),
-    importPreview: (filePath) => invoke('menu:importPreview', filePath),
-    commitImport: (payload) => invoke('menu:commitImport', payload),
+    importPreview: (filePath, pin = null) => pinGate(p => invoke('menu:importPreview', filePath, p), pin),
+    commitImport: (payload, pin = null) => pinGate(p => invoke('menu:commitImport', payload, p), pin),
     calculatePrice: (data) => invoke('menu:calculatePrice', data),
-    relinkItems: (data) => invoke('menu:relinkItems', data),
+    relinkItems: (data, pin = null) => pinGate(p => invoke('menu:relinkItems', data, p), pin),
     // Host-side ping (ipcRenderer) or LAN SSE — both land through the same cb.
     onChanged: (callback) => onChangedRemote('menu-changed', callback),
     findByBarcode: (barcode) => invoke('menu:findByBarcode', barcode),
@@ -266,7 +285,7 @@ contextBridge.exposeInMainWorld('api', {
     getBill: (id) => invoke('billing:getBill', id),
     getRecent: (limit) => invoke('billing:getRecent', limit),
     getByDateRange: (start, end) => invoke('billing:getByDateRange', start, end),
-    updatePaymentMethod: (billId, method, correctedBy, reason) => invoke('billing:updatePaymentMethod', billId, method, correctedBy, reason),
+    updatePaymentMethod: (billId, method, correctedBy, reason, pin = null) => pinGate(p => invoke('billing:updatePaymentMethod', billId, method, correctedBy, reason, p), pin),
     getPaymentCorrections: (date) => invoke('billing:getPaymentCorrections', date),
     getTodayStats: () => invoke('billing:getTodayStats'),
     printBill: (billId) => invoke('billing:printBill', billId),
@@ -319,9 +338,9 @@ contextBridge.exposeInMainWorld('api', {
     addBatch: (data) => invoke('inventory:addBatch', data),
     update: (id, data) => invoke('inventory:update', id, data),
     delete: (id, pin) => invoke('inventory:delete', id, pin),
-    adjust: (data) => invoke('inventory:adjust', data),
-    setStock: (data) => invoke('inventory:setStock', data),
-    setStockBulk: (rows, userId) => invoke('inventory:setStockBulk', rows, userId),
+    adjust: (data, pin = null) => pinGate(p => invoke('inventory:adjust', data, p), pin),
+    setStock: (data, pin = null) => pinGate(p => invoke('inventory:setStock', data, p), pin),
+    setStockBulk: (rows, userId, pin = null) => pinGate(p => invoke('inventory:setStockBulk', rows, userId, p), pin),
     zeroAll: (scope, userId, pin) => invoke('inventory:zeroAll', scope, userId, pin),
     getMovements: (itemId, limit) => invoke('inventory:getMovements', itemId, limit),
     getLowStockCount: () => invoke('inventory:getLowStockCount'),
@@ -357,10 +376,17 @@ contextBridge.exposeInMainWorld('api', {
     create: (data) => invoke('purchases:create', data),
     kitchenBuy: (data) => invoke('purchases:kitchenBuy', data),
     update: (id, data) => invoke('purchases:update', id, data),
-    updateStatus: (id, status, userId, payOpts) => invoke('purchases:updateStatus', id, status, userId, payOpts),
-    recordPayment: (id, data) => invoke('purchases:recordPayment', id, data),
-    updateTp: (id, tpNumber, tpDate) => invoke('purchases:updateTp', id, tpNumber, tpDate),
-    delete: (id) => invoke('purchases:delete', id),
+    updateStatus: (id, status, userId, payOpts, pin = null) => pinGate(p => invoke('purchases:updateStatus', id, status, userId, payOpts, p), pin),
+    recordPayment: (id, data, pin = null) => pinGate(p => invoke('purchases:recordPayment', id, data, p), pin),
+    updateTp: (id, tpNumber, tpDate, pin = null) => pinGate(p => invoke('purchases:updateTp', id, tpNumber, tpDate, p), pin),
+    delete: (id, pin = null) => pinGate(p => invoke('purchases:delete', id, p), pin),
+    deleteSupplier: (id) => invoke('purchases:deleteSupplier', id),
+    listSupplierDues: (supplierId) => invoke('purchases:listSupplierDues', supplierId),
+    addSupplierDue: (data, userId) => invoke('purchases:addSupplierDue', data, userId),
+    cancelSupplierDue: (id) => invoke('purchases:cancelSupplierDue', id),
+    listSupplierPayments: (supplierId) => invoke('purchases:listSupplierPayments', supplierId),
+    recordSupplierPayment: (data, userId) => invoke('purchases:recordSupplierPayment', data, userId),
+    voidSupplierPayment: (receiptNo, reason) => invoke('purchases:voidSupplierPayment', receiptNo, reason),
   },
 
   reports: {
@@ -396,6 +422,8 @@ contextBridge.exposeInMainWorld('api', {
     update: (id, data) => invoke('users:update', id, data),
     toggleActive: (id) => invoke('users:toggleActive', id),
     resetPassword: (id, pwd) => invoke('users:resetPassword', id, pwd),
+    getPermissionCatalog: () => invoke('users:getPermissionCatalog'),
+    setPermissions: (id, payload) => invoke('users:setPermissions', id, payload),
   },
 
   settings: {
@@ -475,6 +503,7 @@ contextBridge.exposeInMainWorld('api', {
     getCatalog: () => ipcRenderer.invoke('dailyRegister:getCatalog'),
     suggestCatalog: () => ipcRenderer.invoke('dailyRegister:suggestCatalog'),
     saveCatalog: (payload) => ipcRenderer.invoke('dailyRegister:saveCatalog', payload),
+  addItem: (payload) => ipcRenderer.invoke('dailyRegister:addItem', payload),
     getHistory: (date) => ipcRenderer.invoke('dailyRegister:getHistory', date),
     savePhysical: (payload) => ipcRenderer.invoke('dailyRegister:savePhysical', payload),
     countAllAsSystem: (payload) => ipcRenderer.invoke('dailyRegister:countAllAsSystem', payload),
@@ -486,7 +515,7 @@ contextBridge.exposeInMainWorld('api', {
     createMissedSale: (payload) => ipcRenderer.invoke('dailyRegister:createMissedSale', payload),
     verifyDay: (payload) => ipcRenderer.invoke('dailyRegister:verifyDay', payload),
     closeDay: (payload) => ipcRenderer.invoke('dailyRegister:closeDay', payload),
-    reopenDay: (payload) => ipcRenderer.invoke('dailyRegister:reopenDay', payload),
+    reopenDay: (payload) => pinGate(pin => ipcRenderer.invoke('dailyRegister:reopenDay', { ...(payload || {}), pin }), payload?.pin),
     print: (date, opts) => ipcRenderer.invoke('dailyRegister:print', date, opts),
     exportPDF: (date, opts) => ipcRenderer.invoke('dailyRegister:exportPDF', date, opts),
     exportXlsx: (date, opts) => ipcRenderer.invoke('dailyRegister:exportXlsx', date, opts),
@@ -514,13 +543,13 @@ contextBridge.exposeInMainWorld('api', {
     getCategories: () => invoke('expenses:getCategories'),
     addCategory: (name, grp) => invoke('expenses:addCategory', name, grp),
     create: (data) => invoke('expenses:create', data),
-    update: (id, data) => invoke('expenses:update', id, data),
-    updateStatus: (id, status, userId, voidReason, opts) => invoke('expenses:updateStatus', id, status, userId, voidReason, opts),
+    update: (id, data, pin = null) => pinGate(p => invoke('expenses:update', id, data, p), pin),
+    updateStatus: (id, status, userId, voidReason, opts, pin = null) => pinGate(p => invoke('expenses:updateStatus', id, status, userId, voidReason, opts, p), pin),
     delete: (id, pin) => invoke('expenses:delete', id, pin),
     getSummary: (filters) => invoke('expenses:getSummary', filters),
     pickAttachment: (expenseId) => invoke('expenses:pickAttachment', expenseId),
     openAttachment: (fileName) => invoke('expenses:openAttachment', fileName),
-    removeAttachment: (id) => invoke('expenses:removeAttachment', id),
+    removeAttachment: (id, pin = null) => pinGate(p => invoke('expenses:removeAttachment', id, p), pin),
     templates: () => invoke('expenses:templates'),
     addTemplate: (data) => invoke('expenses:addTemplate', data),
     toggleTemplate: (id, active) => invoke('expenses:toggleTemplate', id, active),
@@ -533,6 +562,9 @@ contextBridge.exposeInMainWorld('api', {
     update: (id, data) => invoke('staff:update', id, data),
     markAttendance: (staffId, date, present, userId) => invoke('staff:setAttendance', staffId, date, present, userId),
     attendance: (from, to) => invoke('staff:attendance', from, to),
+    setSalaryDay: (day) => invoke('staff:setSalaryDay', day),
+    getSalaryDay: () => invoke('staff:getSalaryDay'),
+    linkExpense: (expenseId, staffId) => invoke('staff:linkExpense', expenseId, staffId),
   },
 
   tax: {

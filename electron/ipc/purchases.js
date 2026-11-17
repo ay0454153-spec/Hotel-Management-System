@@ -4,6 +4,7 @@ const { getDb, saveDb } = require('../../database/db');
 const { PurchaseService } = require('../../services/commercial/PurchaseService');
 const { insertExpense, payExpenseRow } = require('./expenses');
 const { emitChanged } = require('../utils/events');
+const { deniedFor, permGate } = require('../utils/guard');
 
 function hasExciseExemptCol(db) {
   const cols = db.exec('PRAGMA table_info(purchases)');
@@ -170,6 +171,8 @@ function registerPurchasesHandlers() {
   ];
 
   ipcMain.handle('purchases:addSupplier', (_, data) => {
+    const deny = deniedFor('purchases:addSupplier');
+    if (deny) return deny;
     const db = getDb();
     try {
       const cols = SUPPLIER_COLS.filter(([c]) => c === 'name' || hasColumnCheck(db, 'suppliers', c));
@@ -185,6 +188,8 @@ function registerPurchasesHandlers() {
   });
 
   ipcMain.handle('purchases:updateSupplier', (_, id, data) => {
+    const deny = deniedFor('purchases:updateSupplier');
+    if (deny) return deny;
     const db = getDb();
     try {
       const cols = SUPPLIER_COLS.filter(([c]) => c === 'name' || hasColumnCheck(db, 'suppliers', c));
@@ -200,6 +205,8 @@ function registerPurchasesHandlers() {
 
   // Purchases
   ipcMain.handle('purchases:getAll', () => {
+    const deny = deniedFor('purchases:getAll');
+    if (deny) return deny;
     const db = getDb();
     const hideNtp = nonTpHidden(db) && hasExciseExemptCol(db);
     const stmt = db.prepare(`
@@ -222,6 +229,8 @@ function registerPurchasesHandlers() {
   // (Phase B §8.5). Latest non-cancelled purchase line wins; no averaging,
   // no valuation. Returns { [inventory_item_id]: { rate, date, supplier_id } }.
   ipcMain.handle('purchases:lastRates', () => {
+    const deny = deniedFor('purchases:lastRates');
+    if (deny) return deny;
     const db = getDb();
     const stmt = db.prepare(`
       SELECT pi.inventory_item_id, pi.rate, p.invoice_date, p.supplier_id
@@ -247,6 +256,8 @@ function registerPurchasesHandlers() {
   // a bottle sale counts the full bottle size. Never-purchased items get
   // all-time sales. Returns { [inventory_item_id]: { bottles, lastBuy } }.
   ipcMain.handle('purchases:soldSince', () => {
+    const deny = deniedFor('purchases:soldSince');
+    if (deny) return deny;
     const db = getDb();
     const stmt = db.prepare(`
       SELECT ii.id AS iid, ii.bottle_size_ml AS bsm,
@@ -290,6 +301,8 @@ function registerPurchasesHandlers() {
   });
 
   ipcMain.handle('purchases:getById', (_, id) => {
+    const deny = deniedFor('purchases:getById');
+    if (deny) return deny;
     const db = getDb();
     const phoneSel = hasColumnCheck(db, 'suppliers', 'phone')
       ? 's.phone' : "''";
@@ -323,6 +336,8 @@ function registerPurchasesHandlers() {
   });
 
   ipcMain.handle('purchases:create', (_, data) => {
+    const deny = deniedFor('purchases:create');
+    if (deny) return deny;
     const db = getDb();
     const purchaseService = new PurchaseService(db);
     const {
@@ -471,6 +486,8 @@ function registerPurchasesHandlers() {
   // two ledgers can never disagree — either everything commits or nothing
   // does. Kitchen items only; liquor buys stay on the TP/purchase path.
   ipcMain.handle('purchases:kitchenBuy', (_, data) => {
+    const deny = deniedFor('purchases:kitchenBuy');
+    if (deny) return deny;
     const db = getDb();
     const purchaseService = new PurchaseService(db);
     const {
@@ -593,6 +610,8 @@ function registerPurchasesHandlers() {
   // replacement, atomic via PurchaseService.updateDraft. Non-draft bills
   // are rejected by the service (stock already moved or reversed).
   ipcMain.handle('purchases:update', (_, id, data) => {
+    const deny = deniedFor('purchases:update');
+    if (deny) return deny;
     const db = getDb();
     const purchaseService = new PurchaseService(db);
     try {
@@ -606,7 +625,9 @@ function registerPurchasesHandlers() {
   // remaining balance), method, paid date + optional transfer refs. The
   // money-out lands as a paid expense row so drawer, EOD and the register
   // all see it. Kitchen-buy bills reuse their pending payable row.
-  ipcMain.handle('purchases:recordPayment', (_, id, data = {}) => {
+  ipcMain.handle('purchases:recordPayment', (_, id, data = {}, pin = null) => {
+    const deny = permGate('purchases:recordPayment', pin);
+    if (deny) return deny;
     const db = getDb();
     try {
       const r = recordPurchasePayment(db, id, data);
@@ -616,7 +637,9 @@ function registerPurchasesHandlers() {
     } catch (e) { return { success: false, error: e.message, code: e.code }; }
   });
 
-  ipcMain.handle('purchases:updateStatus', (_, id, status, userId, payOpts = {}) => {
+  ipcMain.handle('purchases:updateStatus', (_, id, status, userId, payOpts = {}, pin = null) => {
+    const deny = permGate('purchases:updateStatus', pin);
+    if (deny) return deny;
     const db = getDb();
     const purchaseService = new PurchaseService(db);
     try {
@@ -659,7 +682,9 @@ function registerPurchasesHandlers() {
     } catch (e) { return { success: false, error: e.message, code: e.code }; }
   });
 
-  ipcMain.handle('purchases:delete', (_, id) => {
+  ipcMain.handle('purchases:delete', (_, id, pin = null) => {
+    const deny = permGate('purchases:delete', pin);
+    if (deny) return deny;
     const db = getDb();
     const purchaseService = new PurchaseService(db);
     try {
@@ -670,7 +695,9 @@ function registerPurchasesHandlers() {
     } catch (e) { return { success: false, error: e.message, code: e.code }; }
   });
 
-  ipcMain.handle('purchases:updateTp', (_, id, tpNumber, tpDate) => {
+  ipcMain.handle('purchases:updateTp', (_, id, tpNumber, tpDate, pin = null) => {
+    const deny = permGate('purchases:updateTp', pin);
+    if (deny) return deny;
     const db = getDb();
     try {
       // Supplying a real TP on a direct (excise-exempt) purchase clears the
@@ -686,6 +713,327 @@ function registerPurchasesHandlers() {
     } catch (e) {
       return { success: false, error: e.message };
     }
+  });
+
+  // ── Supplier dues & payments ledger (ported from wine-shop app, tables via migration v108) ──
+
+  const hasSupplierPaymentsTable = (db) => hasColumnCheck(db, 'supplier_payments', 'receipt_no');
+  const hasSupplierDuesTable = (db) => hasColumnCheck(db, 'supplier_dues', 'paid_amount');
+
+  const queryRows = (db, sql, params = []) => {
+    const stmt = db.prepare(sql);
+    stmt.bind(params);
+    const rows = [];
+    while (stmt.step()) rows.push(stmt.getAsObject());
+    stmt.free();
+    return rows;
+  };
+
+  const openPurchaseBalances = (db, supplierId) => queryRows(db, `
+    SELECT p.id, p.invoice_number, p.invoice_date, p.total_amount, p.paid_amount,
+           (p.total_amount - p.paid_amount) AS balance
+    FROM purchases p
+    WHERE p.supplier_id = ? AND p.status IN ('confirmed','paid')
+      AND (p.total_amount - p.paid_amount) > 0.005
+    ORDER BY p.invoice_date ASC, p.id ASC`, [supplierId]);
+
+  const openDueBalances = (db, supplierId) => hasSupplierDuesTable(db) ? queryRows(db, `
+    SELECT d.id, d.amount, d.paid_amount, d.due_date, d.notes,
+           (d.amount - d.paid_amount) AS balance
+    FROM supplier_dues d
+    WHERE d.supplier_id = ? AND d.status = 'open'
+      AND (d.amount - d.paid_amount) > 0.005
+    ORDER BY d.due_date ASC, d.id ASC`, [supplierId]) : [];
+
+  ipcMain.handle('purchases:listSupplierDues', (_, supplierId) => {
+    const deny = deniedFor('purchases:listSupplierDues'); if (deny) return deny;
+    const db = getDb();
+    if (!hasSupplierDuesTable(db)) return [];
+    const filter = supplierId ? 'WHERE d.supplier_id = ?' : '';
+    return queryRows(db, `
+      SELECT d.*, s.name AS supplier_name,
+             (d.amount - d.paid_amount) AS balance
+      FROM supplier_dues d
+      LEFT JOIN suppliers s ON s.id = d.supplier_id
+      ${filter}
+      ORDER BY d.status ASC, d.due_date ASC, d.id ASC`,
+      supplierId ? [supplierId] : []);
+  });
+
+  ipcMain.handle('purchases:addSupplierDue', (_, data, userId) => {
+    const deny = deniedFor('purchases:addSupplierDue'); if (deny) return deny;
+    const db = getDb();
+    try {
+      if (!hasSupplierDuesTable(db)) throw new Error('Supplier dues table missing — restart to apply migration');
+      const supplierId = Number(data?.supplierId || data?.supplier_id);
+      const amount = Number(data?.amount);
+      if (!supplierId) throw new Error('Supplier required');
+      if (!Number.isFinite(amount) || amount <= 0) throw new Error('Amount must be greater than zero');
+      const sup = queryRows(db, 'SELECT id FROM suppliers WHERE id = ?', [supplierId]);
+      if (!sup.length) throw new Error('Supplier not found');
+      db.run(`INSERT INTO supplier_dues (supplier_id, amount, due_date, notes, status, created_by)
+              VALUES (?,?,?,?,'open',?)`,
+        [supplierId, amount, String(data?.dueDate || data?.due_date || ''), String(data?.notes || '').slice(0, 300), userId || null]);
+      emitChanged('service-changed', { scope: 'purchases' });
+      saveDb();
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // Cancel a due — only while nothing has been paid against it.
+  ipcMain.handle('purchases:cancelSupplierDue', (_, id) => {
+    const deny = deniedFor('purchases:cancelSupplierDue'); if (deny) return deny;
+    const db = getDb();
+    try {
+      const d = queryRows(db, 'SELECT * FROM supplier_dues WHERE id = ?', [id])[0];
+      if (!d) throw new Error('Due not found');
+      if (d.status !== 'open') throw new Error(`Cannot cancel a ${d.status} due`);
+      if (Number(d.paid_amount) > 0.005) {
+        throw new Error('Payments already applied — void the payment receipt instead');
+      }
+      db.run("UPDATE supplier_dues SET status='cancelled' WHERE id=?", [id]);
+      emitChanged('service-changed', { scope: 'purchases' });
+      saveDb();
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('purchases:listSupplierPayments', (_, supplierId) => {
+    const deny = deniedFor('purchases:listSupplierPayments'); if (deny) return deny;
+    const db = getDb();
+    if (!hasSupplierPaymentsTable(db)) return [];
+    const filter = supplierId ? 'WHERE sp.supplier_id = ?' : '';
+    return queryRows(db, `
+      SELECT sp.*, s.name AS supplier_name,
+             COALESCE(NULLIF(p.invoice_number,''), 'PO-' || printf('%04d', p.id)) AS purchase_label,
+             d.notes AS due_notes,
+             u.name AS created_by_name
+      FROM supplier_payments sp
+      LEFT JOIN suppliers s ON s.id = sp.supplier_id
+      LEFT JOIN purchases p ON p.id = sp.purchase_id
+      LEFT JOIN supplier_dues d ON d.id = sp.due_id
+      LEFT JOIN users u ON u.id = sp.created_by
+      ${filter}
+      ORDER BY sp.paid_at DESC, sp.id DESC`,
+      supplierId ? [supplierId] : []);
+  });
+
+  // Record a payment. allocations = [{purchaseId|dueId, amount}] — omitted
+  // means auto: oldest open purchase bills first, then oldest open dues.
+  // Any leftover lands as an unallocated advance row.
+  ipcMain.handle('purchases:recordSupplierPayment', (_, data, userId) => {
+    const deny = deniedFor('purchases:recordSupplierPayment'); if (deny) return deny;
+    const db = getDb();
+    try {
+      if (!hasSupplierPaymentsTable(db)) throw new Error('Supplier payments table missing — restart to apply migration');
+      const supplierId = Number(data?.supplierId || data?.supplier_id);
+      const amount = Number(data?.amount);
+      const method = String(data?.method || 'cash').toLowerCase();
+      if (!supplierId) throw new Error('Supplier required');
+      if (!Number.isFinite(amount) || amount <= 0) throw new Error('Amount must be greater than zero');
+      const sup = queryRows(db, 'SELECT id, name FROM suppliers WHERE id = ?', [supplierId]);
+      if (!sup.length) throw new Error('Supplier not found');
+      const supName = String(sup[0].name || '').trim() || 'Supplier';
+
+      // Build the allocation plan — explicit or oldest-first auto.
+      const plan = [];
+      if (Array.isArray(data?.allocations) && data.allocations.length) {
+        const seen = new Set();
+        for (const a of data.allocations) {
+          const amt = Number(a?.amount);
+          if (!Number.isFinite(amt) || amt <= 0) continue;
+          if (a?.purchaseId) {
+            const key = `p${a.purchaseId}`;
+            if (seen.has(key)) continue; seen.add(key);
+            plan.push({ type: 'purchase', id: Number(a.purchaseId), amount: amt });
+          } else if (a?.dueId) {
+            const key = `d${a.dueId}`;
+            if (seen.has(key)) continue; seen.add(key);
+            plan.push({ type: 'due', id: Number(a.dueId), amount: amt });
+          }
+        }
+      } else {
+        let remaining = amount;
+        for (const p of openPurchaseBalances(db, supplierId)) {
+          if (remaining <= 0.005) break;
+          const a = Math.min(remaining, p.balance);
+          plan.push({ type: 'purchase', id: p.id, amount: a });
+          remaining -= a;
+        }
+        for (const d of openDueBalances(db, supplierId)) {
+          if (remaining <= 0.005) break;
+          const a = Math.min(remaining, d.balance);
+          plan.push({ type: 'due', id: d.id, amount: a });
+          remaining -= a;
+        }
+      }
+      const appliedTotal = plan.reduce((s, a) => s + a.amount, 0);
+      if (appliedTotal - amount > 0.005) throw new Error('Allocations exceed the payment amount');
+
+      // Receipt number — sequential per app DB (SP-0001…), void-safe.
+      const seq = queryRows(db, 'SELECT COUNT(DISTINCT receipt_no) AS c FROM supplier_payments')[0]?.c || 0;
+      const receiptNo = `SP-${String(seq + 1).padStart(4, '0')}`;
+      const paidAt = String(data?.paidAt || '').trim() || null;
+      const notes = String(data?.notes || '').slice(0, 300);
+
+      const applied = [];
+      let expenseBooked = null;
+      db.run('BEGIN TRANSACTION');
+      try {
+        const insertPay = db.prepare(`INSERT INTO supplier_payments
+          (receipt_no, supplier_id, amount, payment_method, paid_at, notes, purchase_id, due_id, voided, created_by)
+          VALUES (?,?,?,?,COALESCE(?, datetime('now','localtime')),?,?,?,0,?)`);
+        for (const a of plan) {
+          if (a.type === 'purchase') {
+            const p = queryRows(db,
+              "SELECT id, total_amount, paid_amount, status FROM purchases WHERE id=? AND supplier_id=?", [a.id, supplierId])[0];
+            if (!p) throw new Error(`Purchase #${a.id} not found for this supplier`);
+            const bal = Number(p.total_amount) - Number(p.paid_amount);
+            if (a.amount - bal > 0.005) throw new Error(`Payment exceeds balance on purchase #${a.id}`);
+            const newPaid = Number(p.paid_amount) + a.amount;
+            db.run(`UPDATE purchases SET paid_amount=?,
+                    status = CASE WHEN ? >= total_amount - 0.005 AND status='confirmed' THEN 'paid' ELSE status END
+                    WHERE id=?`, [newPaid, newPaid, a.id]);
+            insertPay.run([receiptNo, supplierId, a.amount, method, paidAt, notes, a.id, null, userId || null]);
+            applied.push({ purchaseId: a.id, amount: a.amount });
+          } else {
+            const d = queryRows(db,
+              "SELECT id, amount, paid_amount, status FROM supplier_dues WHERE id=? AND supplier_id=?", [a.id, supplierId])[0];
+            if (!d) throw new Error(`Due #${a.id} not found for this supplier`);
+            if (d.status !== 'open') throw new Error(`Due #${a.id} is ${d.status}`);
+            const bal = Number(d.amount) - Number(d.paid_amount);
+            if (a.amount - bal > 0.005) throw new Error(`Payment exceeds balance on due #${a.id}`);
+            const newPaid = Number(d.paid_amount) + a.amount;
+            db.run(`UPDATE supplier_dues SET paid_amount=?,
+                    status = CASE WHEN ? >= amount - 0.005 THEN 'paid' ELSE status END
+                    WHERE id=?`, [newPaid, newPaid, a.id]);
+            insertPay.run([receiptNo, supplierId, a.amount, method, paidAt, notes, null, a.id, userId || null]);
+            applied.push({ dueId: a.id, amount: a.amount });
+          }
+        }
+        const leftover = amount - appliedTotal;
+        if (leftover > 0.005) {
+          insertPay.run([receiptNo, supplierId, leftover, method, paidAt, notes ? `${notes} · advance` : 'advance', null, null, userId || null]);
+          applied.push({ advance: leftover });
+        }
+        insertPay.free();
+
+        // Money-out — the ledger tracks balances, but the drawer/EOD only see
+        // expense rows. Book ONE paid expense for the whole receipt (allocations
+        // are internal bookkeeping; the money left once). bill_ref = receipt_no
+        // so voidSupplierPayment can find and void the same row.
+        if (hasColumnCheck(db, 'expenses', 'expense_number')) {
+          let catId = oneRow(db, `SELECT id FROM expense_categories WHERE lower(name) = 'supplier payment'`)?.id
+            || oneRow(db, `SELECT id FROM expense_categories WHERE grp = 'finance' ORDER BY sort_order LIMIT 1`)?.id
+            || null;
+          if (catId == null && hasColumnCheck(db, 'expense_categories', 'name')) {
+            try {
+              db.run(`INSERT INTO expense_categories (name, grp, sort_order)
+                SELECT 'Supplier Payment', 'finance', COALESCE((SELECT MAX(sort_order) FROM expense_categories), 0) + 1`);
+              catId = db.exec('SELECT last_insert_rowid() AS id')[0].values[0][0];
+            } catch (_) { catId = null; }
+          }
+          const expMethod = PAY_METHODS.includes(method) ? method : 'bank';
+          const paidDay = String(paidAt || '').slice(0, 10) || new Date().toLocaleDateString('en-CA');
+          const { id: eid } = insertExpense(db, {
+            expense_date: paidDay,
+            category_id: catId,
+            payee: supName,
+            supplier_id: supplierId,
+            staff_id: null,
+            amount,
+            payment_method: expMethod,
+            status: 'paid',
+            paid_date: paidDay,
+            bill_ref: receiptNo,
+            notes: notes || `Supplier payment — ${receiptNo}`,
+            purchase_id: null,   // multi-target receipt — not a single bill's payable
+            created_by: userId || null,
+          });
+          expenseBooked = eid;
+        }
+        db.run('COMMIT');
+      } catch (e) {
+        db.run('ROLLBACK');
+        throw e;
+      }
+      emitChanged('service-changed', { scope: 'purchases' });
+      saveDb();
+      return { success: true, receipt_no: receiptNo, applied, expense_id: expenseBooked };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // Void a whole receipt — restores paid_amount on every target and flips
+  // auto-settled statuses back (paid bill → confirmed, paid due → open).
+  ipcMain.handle('purchases:voidSupplierPayment', (_, receiptNo, reason) => {
+    const deny = deniedFor('purchases:voidSupplierPayment'); if (deny) return deny;
+    const db = getDb();
+    try {
+      const rows = queryRows(db,
+        'SELECT * FROM supplier_payments WHERE receipt_no=? AND voided=0', [receiptNo]);
+      if (!rows.length) throw new Error('No live payment found for that receipt');
+      db.run('BEGIN TRANSACTION');
+      try {
+        for (const sp of rows) {
+          if (sp.purchase_id) {
+            db.run(`UPDATE purchases SET paid_amount = MAX(0, paid_amount - ?),
+                    status = CASE WHEN status='paid' AND total_amount - paid_amount + ? > 0.005 THEN 'confirmed' ELSE status END
+                    WHERE id=?`, [sp.amount, sp.amount, sp.purchase_id]);
+          }
+          if (sp.due_id) {
+            db.run(`UPDATE supplier_dues SET paid_amount = MAX(0, paid_amount - ?),
+                    status = CASE WHEN status='paid' AND amount - paid_amount + ? > 0.005 THEN 'open' ELSE status END
+                    WHERE id=?`, [sp.amount, sp.amount, sp.due_id]);
+          }
+        }
+        const why = String(reason || '').slice(0, 200);
+        db.run(`UPDATE supplier_payments SET voided=1,
+                notes = CASE WHEN ? != '' THEN COALESCE(notes,'') || ' · VOID: ' || ? ELSE notes END
+                WHERE receipt_no=? AND voided=0`, [why, why, receiptNo]);
+        // Hand the money back to the drawer/EOD — void the expense row this
+        // receipt booked (bill_ref match, never a purchase-linked payable).
+        if (hasColumnCheck(db, 'expenses', 'expense_number')) {
+          db.run(`UPDATE expenses SET status='void',
+                  voided_at = datetime('now','localtime'),
+                  void_reason = ?, updated_at = datetime('now','localtime')
+                  WHERE bill_ref = ? AND purchase_id IS NULL AND status = 'paid'`,
+            [why || `Voided receipt ${receiptNo}`, receiptNo]);
+        }
+        db.run('COMMIT');
+      } catch (e) {
+        db.run('ROLLBACK');
+        throw e;
+      }
+      emitChanged('service-changed', { scope: 'purchases' });
+      saveDb();
+      return { success: true, voided: rows.length };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('purchases:deleteSupplier', (_, id) => {
+    const deny = deniedFor('purchases:deleteSupplier'); if (deny) return deny;
+    const db = getDb();
+    try {
+      const pStmt = db.prepare('SELECT COUNT(*) c FROM purchases WHERE supplier_id = ?');
+      pStmt.bind([id]); pStmt.step();
+      const purchaseRefs = pStmt.getAsObject().c; pStmt.free();
+      const expenseRefs = hasColumnCheck(db, 'expenses', 'supplier_id') ? (() => {
+        const eStmt = db.prepare('SELECT COUNT(*) c FROM expenses WHERE supplier_id = ?');
+        eStmt.bind([id]); eStmt.step();
+        const c = eStmt.getAsObject().c; eStmt.free(); return c;
+      })() : 0;
+      if (purchaseRefs > 0 || expenseRefs > 0) {
+        return { success: false, error: `Supplier has ${purchaseRefs} purchase${purchaseRefs !== 1 ? 's' : ''} and ${expenseRefs} expense${expenseRefs !== 1 ? 's' : ''} — cannot delete.` };
+      }
+      // Unpin preferred-supplier links so items survive cleanly.
+      if (hasColumnCheck(db, 'inventory_items', 'preferred_supplier_id')) {
+        db.run('UPDATE inventory_items SET preferred_supplier_id = NULL WHERE preferred_supplier_id = ?', [id]);
+      }
+      db.run('DELETE FROM suppliers WHERE id = ?', [id]);
+      emitChanged('service-changed', { scope: 'purchases' });
+      saveDb();
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
   });
 }
 

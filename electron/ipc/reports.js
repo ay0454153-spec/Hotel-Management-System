@@ -3,9 +3,12 @@ const { ipcMain } = require('electron');
 const { getDb } = require('../../database/db');
 const { visClause } = require('../utils/ledger');
 const { getSaleLinePools } = require('../../services/excise/ExciseReportService');
+const { deniedFor } = require('../utils/guard');
 
 function registerReportsHandlers() {
   ipcMain.handle('reports:dashboard', () => {
+    const deny = deniedFor('reports:dashboard');
+    if (deny) return deny;
     const db = getDb();
     try {
       // Local date — toISOString() is UTC and reports yesterday's sales as
@@ -188,6 +191,8 @@ function registerReportsHandlers() {
   });
 
   ipcMain.handle('reports:salesByDate', (_, startDate, endDate) => {
+    const deny = deniedFor('reports:salesByDate');
+    if (deny) return deny;
     const db = getDb();
     try {
       const stmt = db.prepare(`
@@ -215,6 +220,8 @@ function registerReportsHandlers() {
   });
 
   ipcMain.handle('reports:paymentMethods', (_, startDate, endDate) => {
+    const deny = deniedFor('reports:paymentMethods');
+    if (deny) return deny;
     const db = getDb();
     try {
       const stmt = db.prepare(`
@@ -237,6 +244,8 @@ function registerReportsHandlers() {
   });
 
   ipcMain.handle('reports:topProducts', (_, startDate, endDate, limit) => {
+    const deny = deniedFor('reports:topProducts');
+    if (deny) return deny;
     const db = getDb();
     try {
       const stmt = db.prepare(`
@@ -267,6 +276,8 @@ function registerReportsHandlers() {
   });
 
   ipcMain.handle('reports:categoryRevenue', (_, startDate, endDate) => {
+    const deny = deniedFor('reports:categoryRevenue');
+    if (deny) return deny;
     const db = getDb();
     try {
       const stmt = db.prepare(`
@@ -295,6 +306,8 @@ function registerReportsHandlers() {
   });
 
   ipcMain.handle('reports:inventoryValue', () => {
+    const deny = deniedFor('reports:inventoryValue');
+    if (deny) return deny;
     const db = getDb();
     try {
       const stmt = db.prepare('SELECT name, current_stock, cost_per_unit, unit FROM inventory_items');
@@ -312,6 +325,8 @@ function registerReportsHandlers() {
   });
 
   ipcMain.handle('reports:exportCSV', (_, type, startDate, endDate) => {
+    const deny = deniedFor('reports:exportCSV');
+    if (deny) return deny;
     const db = getDb();
     try {
       let rows = [];
@@ -354,9 +369,12 @@ function registerReportsHandlers() {
   });
 
   ipcMain.handle('reports:liquorMargin', (_, startDate, endDate) => {
+    const deny = deniedFor('reports:liquorMargin');
+    if (deny) return deny;
     const db = getDb();
     try {
-      return db.prepare(`
+      // sql.js Statement has no .all() — bind + step loop like every other handler.
+      const stmt = db.prepare(`
       SELECT
         mi.name as item_name,
         ii.name as brand_name,
@@ -382,7 +400,12 @@ function registerReportsHandlers() {
         AND ii.is_liquor = 1 ${visClause(db, 'orders', 'o')}
       GROUP BY mi.id
         ORDER BY total_margin DESC
-      `).all(startDate, endDate);
+      `);
+      stmt.bind([startDate, endDate]);
+      const rows = [];
+      while (stmt.step()) rows.push(stmt.getAsObject());
+      stmt.free();
+      return rows;
     } catch (e) {
       console.error('reports:liquorMargin error:', e.message);
       return [];
@@ -390,6 +413,8 @@ function registerReportsHandlers() {
   });
 
   ipcMain.handle('reports:endOfDay', (_, date) => {
+    const deny = deniedFor('reports:endOfDay');
+    if (deny) return deny;
     const db = getDb();
     try {
       // Local date — toISOString() is UTC and is wrong 00:00–05:30 IST.
@@ -495,10 +520,11 @@ function registerReportsHandlers() {
     }
     topItemsStmt.free();
 
-    // Hourly breakdown
+    // Hourly breakdown — paid_at is already stored in local time, so no
+    // 'localtime' modifier (it would add another +5:30 and shift hours).
     const hourlyBreakdownStmt = db.prepare(`
       SELECT
-        strftime('%H', paid_at, 'localtime') as hour,
+        strftime('%H', paid_at) as hour,
         COUNT(*) as bill_count,
         SUM(grand_total) as total
       FROM bills
@@ -592,7 +618,10 @@ function registerReportsHandlers() {
     // Negative stock pools drift under the never-block-a-sale design —
     // list the worst offenders so EOD can catch the drift early.
     const negativeStockStmt = db.prepare(`
-      SELECT id, name, store_stock, counter_stock, current_stock, unit
+      SELECT id, name,
+        ROUND(store_stock, 3) as store_stock,
+        ROUND(counter_stock, 3) as counter_stock,
+        ROUND(current_stock, 3) as current_stock, unit
       FROM inventory_items
       WHERE store_stock < -0.001 OR counter_stock < -0.001
       ORDER BY (store_stock + counter_stock) ASC
@@ -655,6 +684,8 @@ function registerReportsHandlers() {
   // Line-level rate overrides — every bill item whose charged price differs
   // from list, with the diff and who/when. Old DBs lack the columns → empty.
   ipcMain.handle('reports:rateChanges', (_, startDate, endDate) => {
+    const deny = deniedFor('reports:rateChanges');
+    if (deny) return deny;
     const db = getDb();
     try {
       const { hasColumn } = require('../utils/ledger');
@@ -764,6 +795,8 @@ function registerReportsHandlers() {
   // invisible to excise and stays out of the VAT basis, the same rule the
   // FL-3A registers apply. Mixed lines contribute only their TP share.
   ipcMain.handle('reports:vat', (_, startDate, endDate, basis) => {
+    const deny = deniedFor('reports:vat');
+    if (deny) return deny;
     const db = getDb();
     const empty = { rows: [], warnings: { unattributed: 0, ntp_lines: 0, unclassified: 0 } };
     try {
@@ -823,6 +856,8 @@ function registerReportsHandlers() {
   // grouped per sold item (menu line). qty = units sold, bottles = stock
   // consumed, value = line_total share.
   ipcMain.handle('reports:tpSales', (_, startDate, endDate) => {
+    const deny = deniedFor('reports:tpSales');
+    if (deny) return deny;
     const db = getDb();
     try {
       const raw = loadLiquorSaleLines(db, startDate, endDate);
@@ -866,6 +901,8 @@ function registerReportsHandlers() {
   // base unit for piece goods). bottles_equiv = ml ÷ bottle_size_ml lets
   // the owner reconcile sales against physical stock drop.
   ipcMain.handle('reports:recipeConsumption', (_, startDate, endDate) => {
+    const deny = deniedFor('reports:recipeConsumption');
+    if (deny) return deny;
     const db = getDb();
     try {
       const stmt = db.prepare(`
@@ -907,6 +944,8 @@ function registerReportsHandlers() {
 
   // Waiter performance report — sales and order metrics by waiter
   ipcMain.handle('reports:waiterPayments', (_, startDate, endDate, waiterId = null) => {
+    const deny = deniedFor('reports:waiterPayments');
+    if (deny) return deny;
     const db = getDb();
     try {
       const { hasColumn } = require('../utils/ledger');
@@ -975,6 +1014,8 @@ function registerReportsHandlers() {
   // billed. Aggregates at bill level first (bill_items join would
   // duplicate grand_total per line).
   ipcMain.handle('reports:waiterTables', (_, startDate, endDate, waiterId = null) => {
+    const deny = deniedFor('reports:waiterTables');
+    if (deny) return deny;
     const db = getDb();
     try {
       const { hasColumn } = require('../utils/ledger');

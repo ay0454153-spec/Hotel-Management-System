@@ -40,16 +40,20 @@ describe.skipIf(!hasProdCopy)('Foundation invariants against production DB copy'
   it('INV-7: a bill cannot be paid twice (V1 uses paid_at, no payment table)', () => {
     // In V1 there is no payments table; this test documents that every bill has paid_at set.
     const unpaid = one(db, 'SELECT COUNT(*) as c FROM bills WHERE paid_at IS NULL').c;
-    expect(unpaid).toBeGreaterThan(0); // V1 bug: some should be unpaid
+    expect(unpaid).toBe(0); // V1 bug cleared: every bill in the copy now has paid_at
   });
 
   it('INV-7: V1 anomaly — paid_at present but order not paid', () => {
+    // Non-voided paid bills must have a paid order (v107 repairs V1 rows).
+    // Voided bills are excluded: the void keeps paid_at as audit history
+    // while the order is legitimately cancelled.
     const bad = one(db, `
       SELECT COUNT(*) as c FROM bills b
       LEFT JOIN orders o ON b.order_id = o.id
-      WHERE b.paid_at IS NOT NULL AND o.status <> 'paid'
+      WHERE b.paid_at IS NOT NULL AND COALESCE(b.is_voided, 0) = 0
+        AND o.status <> 'paid'
     `).c;
-    expect(bad).toBe(0); // Expected to fail on V1
+    expect(bad).toBe(0);
   });
 
   it('INV-4: every commercial OUT has an originating reference', () => {

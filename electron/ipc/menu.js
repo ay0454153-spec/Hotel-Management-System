@@ -2,7 +2,7 @@
 const { ipcMain } = require('electron');
 const { getDb, saveDb, flushDbNow, getDbPath } = require('../../database/db');
 const { emitChanged } = require('../utils/events');
-const { deniedFor, actorHasRole } = require('../utils/guard');
+const { deniedFor, permGate, actorHasRole } = require('../utils/guard');
 const { writeAudit } = require('../utils/audit');
 const { getActor } = require('../utils/session');
 const XLSX = require('xlsx');
@@ -227,6 +227,8 @@ function registerMenuHandlers() {
   });
 
   ipcMain.handle('menu:addItem', (_, data) => {
+    const deny = deniedFor('menu:addItem');
+    if (deny) return deny;
     const db = getDb();
     let { inventory_item_id } = data;
     const { category_id, name, description, price, is_available, peg_size_ml, barcode, short_code } = data;
@@ -320,6 +322,8 @@ function registerMenuHandlers() {
   });
 
   ipcMain.handle('menu:updateItem', (_, id, data) => {
+    const deny = deniedFor('menu:updateItem');
+    if (deny) return deny;
     const db = getDb();
     try {
       // Preserve-on-omit: fields the caller didn't send keep their stored
@@ -403,8 +407,8 @@ function registerMenuHandlers() {
   });
 
   // Lightweight price-only update for the bulk pricing workflow.
-  ipcMain.handle('menu:setPrice', (_, id, price) => {
-    const deny = deniedFor('menu:setPrice');
+  ipcMain.handle('menu:setPrice', (_, id, price, pin = null) => {
+    const deny = permGate('menu:setPrice', pin);
     if (deny) return deny;
     const db = getDb();
     try {
@@ -435,8 +439,8 @@ function registerMenuHandlers() {
   // Upsert an alternate price tier ('mrp', 'plus10', 'plus5', ...) for a
   // menu item. 'mrp' mirrors onto the linked inventory SKU's mrp column so
   // Bar Stock's MRP view stays in sync. Empty/null price removes the tier.
-  ipcMain.handle('menu:setTier', (_, menuItemId, tier, price) => {
-    const deny = deniedFor('menu:setTier');
+  ipcMain.handle('menu:setTier', (_, menuItemId, tier, price, pin = null) => {
+    const deny = permGate('menu:setTier', pin);
     if (deny) return deny;
     const db = getDb();
     try {
@@ -527,8 +531,8 @@ function registerMenuHandlers() {
     return out;
   });
 
-  ipcMain.handle('menu:deleteItem', (_, id) => {
-    const deny = deniedFor('menu:deleteItem');
+  ipcMain.handle('menu:deleteItem', (_, id, pin = null) => {
+    const deny = permGate('menu:deleteItem', pin);
     if (deny) return deny;
     const db = getDb();
     try {
@@ -546,6 +550,8 @@ function registerMenuHandlers() {
   });
 
   ipcMain.handle('menu:toggleAvailable', (_, id) => {
+    const deny = deniedFor('menu:toggleAvailable');
+    if (deny) return deny;
     const db = getDb();
     const stmt = db.prepare('SELECT is_available FROM menu_items WHERE id=?');
     stmt.bind([id]);
@@ -632,8 +638,8 @@ function registerMenuHandlers() {
   // Pour-source switch — point peg menu rows at a different SKU of the same
   // brand (e.g. "Royal Stag 750 pegs now drain the 375 bottle"). Peg rows
   // only; whole-unit rows never move.
-  ipcMain.handle('menu:relinkItems', (_, data) => {
-    const deny = deniedFor('menu:relinkItems');
+  ipcMain.handle('menu:relinkItems', (_, data, pin = null) => {
+    const deny = permGate('menu:relinkItems', pin);
     if (deny) return deny;
     const db = getDb();
     const { ids, inventory_item_id } = data || {};
@@ -929,8 +935,8 @@ function registerMenuHandlers() {
     }
   }
 
-  ipcMain.handle('menu:importPreview', (_, filePath) => {
-    const deny = deniedFor('menu:importPreview');
+  ipcMain.handle('menu:importPreview', (_, filePath, pin = null) => {
+    const deny = permGate('menu:importPreview', pin);
     if (deny) return deny;
     try {
       if (!filePath || !fs.existsSync(filePath)) return { success: false, error: 'File not found' };
@@ -949,8 +955,8 @@ function registerMenuHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
-  ipcMain.handle('menu:commitImport', (_, payload) => {
-    const deny = deniedFor('menu:commitImport');
+  ipcMain.handle('menu:commitImport', (_, payload, pin = null) => {
+    const deny = permGate('menu:commitImport', pin);
     if (deny) return deny;
     const db = getDb();
     try {

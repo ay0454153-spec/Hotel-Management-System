@@ -4,7 +4,7 @@ const { getDb, saveDb } = require('../../database/db');
 const { openingPourCorrection, getStockPools, invalidateStockPools } = require('../../services/excise/ExciseReportService');
 const { altVisible, ALT_REASON } = require('../utils/ledger');
 const { requireOwnerPin } = require('../utils/pinGuard');
-const { actorHasRole } = require('../utils/guard');
+const { actorHasRole, deniedFor, permGate } = require('../utils/guard');
 const { writeAudit } = require('../utils/audit');
 
 // Owner-only visibility mode (settings.hide_non_tp). Read-only presentation
@@ -125,6 +125,8 @@ function registerInventoryHandlers() {
   });
 
   ipcMain.handle('inventory:add', (_, data) => {
+    const deny = deniedFor('inventory:add');
+    if (deny) return deny;
     const db = getDb();
     const { name, category, current_stock, unit, min_stock_level, cost_per_unit, is_liquor, bottle_size_ml, commission_type, commission_value, store_stock, counter_stock, excise_class, origin, scm_item_code, mrp, counter_par, counter_auto, store_par, display_name, case_size, purchase_unit, consumption_unit, conversion_qty, is_parent_brand, parent_item_id, pour_priority, preferred_supplier_id } = data;
     try {
@@ -195,6 +197,8 @@ function registerInventoryHandlers() {
   // menu item (+ 'mrp' tier in menu_item_prices), named by its size-stripped
   // base so POS groups all sizes under one brand tile set.
   ipcMain.handle('inventory:addBatch', (_, data = {}) => {
+    const deny = deniedFor('inventory:addBatch');
+    if (deny) return deny;
     const db = getDb();
     const items = Array.isArray(data.items) ? data.items.filter(i => (i?.name || '').trim()) : [];
     if (!items.length) return { success: false, error: 'No items to add' };
@@ -305,6 +309,8 @@ function registerInventoryHandlers() {
   });
 
   ipcMain.handle('inventory:update', (_, id, data) => {
+    const deny = deniedFor('inventory:update');
+    if (deny) return deny;
     const db = getDb();
     try {
       // If current_stock is provided it is the TOTAL — counter_stock is
@@ -522,6 +528,8 @@ function registerInventoryHandlers() {
   });
 
   ipcMain.handle('inventory:delete', (_, id, pin) => {
+    const deny = deniedFor('inventory:delete');
+    if (deny) return deny;
     const db = getDb();
     try {
       const gate = requireOwnerPin(db, pin, 'item_delete');
@@ -568,7 +576,9 @@ function registerInventoryHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
-  ipcMain.handle('inventory:adjust', (_, data) => {
+  ipcMain.handle('inventory:adjust', (_, data, pin = null) => {
+    const deny = permGate('inventory:adjust', pin);
+    if (deny) return deny;
     const db = getDb();
     const { inventory_item_id, movement_type, quantity, notes, created_by, reason } = data;
     try {
@@ -708,7 +718,9 @@ function registerInventoryHandlers() {
 
   // Absolute stock set — used by linked-item stock editors (e.g. MenuItems).
   // Entered value is TOTAL stock; counter is preserved, store gets the rest.
-  ipcMain.handle('inventory:setStock', (_, data) => {
+  ipcMain.handle('inventory:setStock', (_, data, pin = null) => {
+    const deny = permGate('inventory:setStock', pin);
+    if (deny) return deny;
     const db = getDb();
     const { inventory_item_id, total_stock, notes, created_by } = data;
     const total = Number(total_stock);
@@ -762,7 +774,9 @@ function registerInventoryHandlers() {
   // one transaction for the whole batch, movements tagged 'opening_stock'
   // so seeding is distinguishable from later 'stock_set' corrections.
   // rows: [{ inventory_item_id, total_stock, name? }]
-  ipcMain.handle('inventory:setStockBulk', (_, rows, userId) => {
+  ipcMain.handle('inventory:setStockBulk', (_, rows, userId, pin = null) => {
+    const deny = permGate('inventory:setStockBulk', pin);
+    if (deny) return deny;
     const db = getDb();
     if (!Array.isArray(rows) || rows.length === 0) {
       return { success: false, error: 'No rows' };
@@ -829,6 +843,8 @@ function registerInventoryHandlers() {
   // 'adjustment' kind (excluded from opening math — closing derives from
   // live current_stock, so registers stay consistent).
   ipcMain.handle('inventory:zeroAll', (_, scope, userId, pin) => {
+    const deny = deniedFor('inventory:zeroAll');
+    if (deny) return deny;
     const db = getDb();
     const isLiquor = scope === 'bar' ? 1 : 0;
     try {
@@ -934,6 +950,8 @@ function registerInventoryHandlers() {
   });
 
   ipcMain.handle('inventory:issueToCounter', (_, data) => {
+    const deny = deniedFor('inventory:issueToCounter');
+    if (deny) return deny;
     const db = getDb();
     const { inventory_item_id, quantity, notes, created_by } = data;
 
@@ -1003,6 +1021,8 @@ function registerInventoryHandlers() {
   });
 
   ipcMain.handle('inventory:returnToStore', (_, data) => {
+    const deny = deniedFor('inventory:returnToStore');
+    if (deny) return deny;
     const db = getDb();
     const { inventory_item_id, quantity, notes, created_by } = data;
 
@@ -1091,6 +1111,8 @@ function registerInventoryHandlers() {
   // capped by floor(store_stock)). Manual trigger — ignores counter_auto.
   // One transaction; store-empty items are skipped and reported.
   ipcMain.handle('inventory:issueAllToPar', (_, userId) => {
+    const deny = deniedFor('inventory:issueAllToPar');
+    if (deny) return deny;
     const db = getDb();
     try {
       const rows = all(db, `
@@ -1136,6 +1158,8 @@ function registerInventoryHandlers() {
   // Lightweight par setter — only counter_par + counter_auto. The issue
   // modal's inline control can't use inventory:update (full payload).
   ipcMain.handle('inventory:setCounterPar', (_, itemId, counterPar, counterAuto) => {
+    const deny = deniedFor('inventory:setCounterPar');
+    if (deny) return deny;
     const db = getDb();
     try {
       if (isShell(db, itemId)) {
@@ -1192,6 +1216,8 @@ function registerInventoryHandlers() {
   // the excise pool replay reads it in place, so the new order applies to
   // sales from this timestamp on and never rewrites earlier days.
   ipcMain.handle('inventory:setPoolPriority', (_, itemId, mode, userId) => {
+    const deny = deniedFor('inventory:setPoolPriority');
+    if (deny) return deny;
     const db = getDb();
     if (!['tp', 'ntp'].includes(mode)) {
       return { success: false, error: 'mode must be tp or ntp' };

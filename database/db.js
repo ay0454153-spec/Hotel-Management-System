@@ -2239,6 +2239,219 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         } catch (_) { /* pre-v39 schema — no order_v2_status table */ }
       }
     },
+// v105 ΓÇö data-integrity repair (Sarovar audit, Nov-16 backup):
+    //   1. payments/sales_returns never stamped period_id ΓåÆ shift + period
+    //      cash math was blind (every row NULL).
+    //   2. order_items is DELETE+rebuilt on bill/edit, so movement links to
+    //      old ids dangle; detach what can't be re-pointed.
+    //   3. Phantom blank Γé╣0 bill_items (both FKs NULL) ΓÇö delete.
+    // Column-first so pre-period schemas stay runnable. Idempotent.
+    {
+      version: 107,
+      description: 'period_id backfill + movement-link orphan cleanup + phantom bill_items',
+      up: (db) => {
+        const tExists = (t) => {
+          const s = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?")
+          s.bind([t])
+          const ok = s.step()
+          s.free()
+          return ok
+        }
+        const all = (sql, params = []) => {
+          const s = db.prepare(sql)
+          s.bind(params)
+          const rows = []
+          while (s.step()) rows.push(s.getAsObject())
+          s.free()
+          return rows
+        }
+
+        // ---- columns (older schemas may predate them) --------------------
+        if (tExists('payments') && !hasColumn(db, 'payments', 'period_id')) {
+          db.run('ALTER TABLE payments ADD COLUMN period_id INTEGER DEFAULT NULL')
+        }
+        if (tExists('sales_returns') && !hasColumn(db, 'sales_returns', 'period_id')) {
+          db.run('ALTER TABLE sales_returns ADD COLUMN period_id INTEGER DEFAULT NULL')
+        }
+
+        // ---- period_id backfill ------------------------------------------
+        if (tExists('reporting_periods') && tExists('payments') && tExists('bills')) {
+          // Lazily open the first period (same boundary rule as
+          // reconciliation.currentPeriod) so legacy money rows have a home.
+          const open = db.prepare("SELECT period_id FROM reporting_periods WHERE state='open' ORDER BY period_id DESC LIMIT 1")
+          const hasOpen = open.step()
+          open.free()
+          if (!hasOpen) {
+            const f = db.prepare('SELECT MIN(paid_at) AS s FROM bills')
+            let start = null
+            if (f.step()) start = f.getAsObject().s
+            f.free()
+            if (start) {
+              const ins = db.prepare("INSERT INTO reporting_periods (started_at, state, created_at) VALUES (?, 'open', datetime('now','localtime'))")
+              ins.run([start])
+              ins.free()
+            }
+          }
+          // Period whose [started_at, ended_at) window contains the payment.
+          db.run(`
+            UPDATE payments SET period_id = (
+              SELECT rp.period_id FROM reporting_periods rp
+              WHERE rp.started_at <= payments.created_at
+                AND (rp.ended_at IS NULL OR payments.created_at < rp.ended_at)
+              ORDER BY rp.period_id DESC LIMIT 1)
+            WHERE period_id IS NULL AND created_at IS NOT NULL`)
+          // Pre-period stragglers land on the open period.
+          db.run(`
+            UPDATE payments SET period_id = (
+              SELECT rp.period_id FROM reporting_periods rp WHERE rp.state='open'
+              ORDER BY rp.period_id DESC LIMIT 1)
+            WHERE period_id IS NULL`)
+          if (tExists('sales_returns')) {
+            db.run(`
+              UPDATE sales_returns SET period_id = (
+                SELECT rp.period_id FROM reporting_periods rp
+                WHERE rp.started_at <= sales_returns.created_at
+                  AND (rp.ended_at IS NULL OR sales_returns.created_at < rp.ended_at)
+                ORDER BY rp.period_id DESC LIMIT 1)
+              WHERE period_id IS NULL AND created_at IS NOT NULL`)
+            db.run(`
+              UPDATE sales_returns SET period_id = (
+                SELECT rp.period_id FROM reporting_periods rp WHERE rp.state='open'
+                ORDER BY rp.period_id DESC LIMIT 1)
+              WHERE period_id IS NULL`)
+          }
+        }
+
+        // ---- dangling movement links --------------------------------------
+        if (tExists('stock_movements') && tExists('bill_items')) {
+          // Relink: same bill + same SKU + unclaimed snapshot ΓåÆ recover the
+          // reference the pre-fix resync orphaned.
+          if (hasColumn(db, 'stock_movements', 'bill_item_id')) {
+            const dangling = all(`
+              SELECT sm.id, sm.reference_id, sm.inventory_item_id
+              FROM stock_movements sm
+              WHERE sm.bill_item_id IS NOT NULL
+                AND sm.bill_item_id NOT IN (SELECT id FROM bill_items)
+                AND sm.reference_type = 'bill'`)
+            const find = db.prepare(`
+              SELECT id FROM bill_items
+              WHERE bill_id = ? AND inventory_item_id IS ?
+                AND id NOT IN (SELECT bill_item_id FROM stock_movements WHERE bill_item_id IS NOT NULL)
+              ORDER BY id LIMIT 1`)
+            const upd = db.prepare('UPDATE stock_movements SET bill_item_id = ? WHERE id = ?')
+            for (const m of dangling) {
+              find.bind([m.reference_id, m.inventory_item_id])
+              const bi = find.step() ? find.getAsObject() : null
+              find.reset()
+              upd.run([bi ? bi.id : null, m.id])
+            }
+            find.free()
+            upd.free()
+            // Anything still dangling ΓåÆ NULL (row is gone for good).
+            db.run('UPDATE stock_movements SET bill_item_id = NULL WHERE bill_item_id IS NOT NULL AND bill_item_id NOT IN (SELECT id FROM bill_items)')
+          }
+          if (hasColumn(db, 'stock_movements', 'order_item_id') && tExists('order_items')) {
+            db.run('UPDATE stock_movements SET order_item_id = NULL WHERE order_item_id IS NOT NULL AND order_item_id NOT IN (SELECT id FROM order_items)')
+          }
+        }
+
+        // ---- phantom blank Γé╣0 bill lines ----------------------------------
+        if (tExists('bill_items')) {
+          if (hasColumn(db, 'stock_movements', 'bill_item_id')) {
+            db.run(`UPDATE stock_movements SET bill_item_id = NULL
+                    WHERE bill_item_id IN (
+                      SELECT id FROM bill_items
+                      WHERE menu_item_id IS NULL AND inventory_item_id IS NULL
+                        AND COALESCE(line_total,0) = 0
+                        AND (item_name_snapshot IS NULL OR TRIM(item_name_snapshot) = ''))`)
+          }
+          db.run(`DELETE FROM bill_items
+                  WHERE menu_item_id IS NULL AND inventory_item_id IS NULL
+                    AND COALESCE(line_total,0) = 0
+                    AND (item_name_snapshot IS NULL OR TRIM(item_name_snapshot) = '')`)
+        }
+      }
+    },
+    // Per-user screen/feature permissions. NULL = role preset ΓÇö identical
+    // behavior to today. Owner sets overrides in Users ΓåÆ Access drawer:
+    // { preset: '<role>', overrides: { '<key>': 0|1|2 } }
+    //   0 = denied, 1 = allowed, 2 = allowed but owner PIN required at use.
+    {
+      version: 108,
+      description: 'users.permissions ΓÇö per-user screen/feature access overrides',
+      up: (db) => {
+        if (!hasColumn(db, 'users', 'permissions')) {
+          db.run('ALTER TABLE users ADD COLUMN permissions TEXT')
+        }
+      }
+    },
+    {
+      version: 109,
+      description: 'repair orders.status=paid for paid bills (V1 anomaly: paid_at stamped, order left billed)',
+      up: (db) => {
+        // V1 stamped bills.paid_at without transitioning the order, leaving
+        // 'billed' orders under fully-paid bills ΓÇö reports and getTableOrders
+        // then treat the table as unsettled. Only 'billed' ΓåÆ 'paid' is safe:
+        // 'cancelled' orders belong to voided bills (correct terminal state ΓÇö
+        // the void keeps paid_at as audit history) and must NOT be resurrected.
+        db.run(`UPDATE orders SET status = 'paid',
+                  updated_at = datetime('now','localtime')
+                WHERE status = 'billed'
+                  AND id IN (
+                    SELECT order_id FROM bills
+                    WHERE paid_at IS NOT NULL AND COALESCE(is_voided, 0) = 0
+                      AND order_id IS NOT NULL
+                  )`);
+      }
+    },
+    {
+      version: 110,
+      description: 'Supplier dues & payments ledger: supplier_dues + supplier_payments tables (port of wine-app phase12)',
+      up: (db) => {
+        // supplier_dues ΓÇö manual due entries (opening balance, freight,
+        // adjustmentΓÇª) not backed by a purchase bill. balance = amount -
+        // paid_amount; status flips to 'paid' once covered.
+        //
+        // supplier_payments ΓÇö the payment LEDGER. Every cash/UPI/cheque sent
+        // to a vendor is one or more rows sharing a receipt_no ΓÇö one row per
+        // allocation target (a purchase bill, a due entry, or NULL =
+        // unallocated advance/credit). Voiding a receipt restores paid_amount
+        // on every target it touched.
+        //
+        // Outstanding for a supplier =
+        //   ╬ú(purchase bill balances, non-cancelled)
+        //   + ╬ú(open supplier_dues balances)
+        //   ΓêÆ ╬ú(unallocated payment chunks still live)
+        db.run(`CREATE TABLE IF NOT EXISTS supplier_dues (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+          amount REAL NOT NULL DEFAULT 0,
+          paid_amount REAL NOT NULL DEFAULT 0,
+          due_date TEXT DEFAULT '',
+          notes TEXT DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','paid','cancelled')),
+          created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+          created_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+        )`);
+        db.run('CREATE INDEX IF NOT EXISTS idx_supplier_dues_supplier ON supplier_dues(supplier_id, status)');
+
+        db.run(`CREATE TABLE IF NOT EXISTS supplier_payments (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          receipt_no TEXT NOT NULL,
+          supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+          amount REAL NOT NULL DEFAULT 0,
+          payment_method TEXT NOT NULL DEFAULT 'cash',
+          paid_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+          notes TEXT DEFAULT '',
+          purchase_id INTEGER REFERENCES purchases(id) ON DELETE SET NULL,
+          due_id INTEGER REFERENCES supplier_dues(id) ON DELETE SET NULL,
+          voided INTEGER NOT NULL DEFAULT 0,
+          created_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+        )`);
+        db.run('CREATE INDEX IF NOT EXISTS idx_supplier_payments_supplier ON supplier_payments(supplier_id, voided)');
+        db.run('CREATE INDEX IF NOT EXISTS idx_supplier_payments_receipt ON supplier_payments(receipt_no)');
+      }
+    },
   ]
 
   const currentVersion = getSchemaVersion(db)

@@ -4,6 +4,7 @@
 const { ipcMain } = require('electron');
 const { getDb } = require('../../database/db');
 const { altVisible } = require('../utils/ledger');
+const { deniedFor } = require('../utils/guard');
 
 function registerLedgerHandlers() {
   // Private running totals for the Advanced panel — the only place the owner
@@ -11,6 +12,8 @@ function registerLedgerHandlers() {
   // visibility: when the register is hidden this answers like it doesn't
   // exist.
   ipcMain.handle('ledger:altSummary', () => {
+    const deny = deniedFor('ledger:altSummary');
+    if (deny) return deny;
     const db = getDb();
     try {
       if (!altVisible(db)) return {};

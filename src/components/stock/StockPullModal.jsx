@@ -23,7 +23,7 @@ const emptyBill = () => ({ tp_number: '', tp_date: format(new Date(), 'yyyy-MM-d
 //
 // Both reuse the docs.* export pipeline (A4 PDF / OS print / thermal preview)
 // so the printed list matches the on-screen numbers exactly.
-export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, user, dn, currency = '₹', onChanged, pools = {}, hideNtp = false }) {
+export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, user, dn, currency = '₹', onChanged, pools = {}, hideNtp = false, initialSupplier = null }) {
   const toast = useToast()
   const navigate = useNavigate()
   const godown = mode === 'godown'
@@ -98,7 +98,9 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
       c[i.id] = godown ? false : true
     }
     setNeeds(n); setChecked(c); setSupPick({}); setSent(false)
-    setRates({}); setAddQ(''); setStep('supplier'); setPickSup(null); setBill(emptyBill()); setPoIds([])
+    // initialSupplier (Suppliers screen) skips the card grid — straight to
+    // the order step for that vendor. Still reachable via the stepper.
+    setRates({}); setAddQ(''); setStep(initialSupplier ? 'items' : 'supplier'); setPickSup(initialSupplier || null); setBill(emptyBill()); setPoIds([])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, rows])
 

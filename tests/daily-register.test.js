@@ -18,6 +18,9 @@ function baseDb() {
   db.run(SCHEMA);
   for (const m of phase1) m.up(db);
   for (const m of phase10) m.up(db);
+  // The reduced chain predates dozens of inline db.js migrations (counter_sort
+  // etc.) — apply the shared fixture patch for any columns the service reads.
+  require('./_fixturePatch').patchFixtureSchema(db);
   // The reduced chain lacks parent-brand columns the service reads — add them.
   try { db.run('ALTER TABLE inventory_items ADD COLUMN is_parent_brand INTEGER NOT NULL DEFAULT 0'); } catch (e) {}
   try { db.run('ALTER TABLE inventory_items ADD COLUMN parent_item_id INTEGER DEFAULT NULL'); } catch (e) {}

@@ -6,6 +6,8 @@ const { TaxService } = require('../../services/commercial/TaxService');
 
 function registerTaxHandlers() {
   ipcMain.handle('tax:listProfiles', () => {
+    const deny = deniedFor('tax:listProfiles');
+    if (deny) return deny;
     const db = getDb();
     try {
       const svc = new TaxService(db);

@@ -257,7 +257,7 @@ function loadMovements(db, whereClause, params = []) {
 // Shared movement classification — reversal-pair exclusion, kind tagging,
 // per-item grouping, and the exempt (no-TP) pool attribution pass. One code
 // path for the full dataset and the per-item slice so both replay identically.
-function annotateMovements(movements, reversedOriginalIds, defPri = 'ntp') {
+function annotateMovements(movements, reversedOriginalIds, defPri = 'ntp', itemMap = null) {
   const effective = [];
   const excluded = [];
   for (const m of movements) {
@@ -309,35 +309,64 @@ function annotateMovements(movements, reversedOriginalIds, defPri = 'ntp') {
   // this movement. A stock_zero_reset adjustment wipes the pool too.
   for (const movs of byItem.values()) {
     let pool = 0;
+    // Physical on-hand, replayed in parallel — the 'tp' priority needs it to
+    // know when the excise side is actually empty so the excess spills to
+    // NTP (the register records the pool the bottle physically came from).
+    // Seed from current_stock minus net movement deltas: baseline stock that
+    // exists without a receipt/set movement (fixture seeds, legacy rows) is
+    // still physically on hand and counts as TP — exempt stock only ever
+    // enters through movements. Absolute stock_set/reset adjustments override
+    // the seed at their own timestamp, so it only shapes the pre-set replay.
+    const itemId = movs[0].inventory_item_id;
+    const netDelta = movs.reduce((n, m) => n + (
+      m.kind === 'receipt' || m.kind === 'sale_return' ? m.quantity :
+      m.kind === 'sale' || m.kind === 'breakage' || m.kind === 'other_out' ? -m.quantity : 0), 0);
+    let phys = itemMap ? (Number(itemMap.get(itemId)?.current_stock) || 0) - netDelta : 0;
     let priority = defPri; // house default — explicit markers override from their timestamp on
     for (const m of movs) {
       const rsn = (m.reason || '').toString().trim().toLowerCase();
-      if ((m.kind === 'receipt' || m.kind === 'sale_return') && m.exempt) {
-        pool += m.quantity;
+      if (m.kind === 'receipt' || m.kind === 'sale_return') {
+        phys += m.quantity;
+        if (m.exempt) pool += m.quantity;
       } else if (m.kind === 'sale' || m.kind === 'breakage' || m.kind === 'other_out') {
-        // 'clear_tp' and TP-first mode drain excise-tracked stock only —
-        // both bypass the exempt pool. Otherwise exempt stock goes first.
+        // 'clear_tp' drains excise-tracked stock only — bypasses the exempt
+        // pool by explicit operator choice. NTP-first mode takes
+        // min(pool, qty), so a dry NTP pool already spills the excess onto
+        // TP automatically. TP-first mode now mirrors that: when the TP
+        // side is physically exhausted (every bottle on hand is exempt),
+        // the overage draws exempt stock instead of driving the TP book
+        // negative while NTP sits untouched.
         // 'sale_ntp' (alt-register sales) is the mirror of 'clear_tp': the
         // WHOLE quantity is exempt-sourced — TP stock never moves for an
         // alt sale, regardless of balance or priority markers. If the NTP
-        // pool is dry the pool goes negative (register shows more excise
-        // stock than physical) — keeping NTP cover is the operator's job.
-        // 'transfer_out' (inter-hotel transfer) follows the same rule —
-        // NTP-only by client spec, negative allowed.
-        const take = (rsn === 'clear_tp' || priority === 'tp') ? 0
-          : (rsn === ALT_REASON || rsn === 'transfer_out' ? m.quantity : Math.min(pool, m.quantity));
+        // pool is dry the pool goes negative — keeping NTP cover is the
+        // operator's job. 'transfer_out' (inter-hotel transfer) follows the
+        // same rule — NTP-only by client spec, negative allowed.
+        let take;
+        if (rsn === ALT_REASON || rsn === 'transfer_out') {
+          take = m.quantity;
+        } else if (rsn === 'clear_tp') {
+          take = 0;
+        } else if (priority === 'tp') {
+          const tpAvail = Math.max(0, phys - pool); // TP stock = physical − exempt
+          take = Math.min(pool, Math.max(0, m.quantity - tpAvail));
+        } else {
+          take = Math.min(pool, m.quantity);
+        }
         m.exempt_out = take;
         pool -= take;
+        phys -= m.quantity;
       } else if (m.kind === 'adjustment') {
-        if (rsn === 'stock_zero_reset') pool = 0;
+        if (rsn === 'stock_zero_reset') { pool = 0; phys = 0; }
         // Absolute stock sets with pool tagging — Opening Stock import and
         // set-stock editors can declare the set quantity as exempt (NTP) or
         // TP. NTP assigns the full set qty to the pool; TP opening stock
         // declares zero exempt (absolute set = whole physical is TP).
         // Plain 'stock_set' is neutral — menu-editor corrections shouldn't
         // silently reclassify whatever exempt stock was on hand.
-        else if (rsn === 'opening_stock_ntp' || rsn === 'stock_set_ntp') pool = m.quantity;
-        else if (rsn === 'opening_stock' || rsn === 'stock_set_tp') pool = 0;
+        else if (rsn === 'opening_stock_ntp' || rsn === 'stock_set_ntp') { pool = m.quantity; phys = m.quantity; }
+        else if (rsn === 'opening_stock' || rsn === 'stock_set_tp') { pool = 0; phys = m.quantity; }
+        else if (rsn === 'stock_set') { phys = m.quantity; }
         // Priority markers — zero-qty ledger entries the operator writes to
         // switch which pool sales consume first, effective from this point
         // in the timeline (earlier movements keep their own attribution).
@@ -377,7 +406,7 @@ function buildExciseItemSlice(db, itemId) {
       .map((r) => r.id)
   );
   const movements = loadMovements(db, 'sm.inventory_item_id = ?', [itemId]);
-  const { byItem } = annotateMovements(movements, reversedOriginalIds, poolDefault(db));
+  const { byItem } = annotateMovements(movements, reversedOriginalIds, poolDefault(db), itemMap);
   return { itemMap, byItem };
 }
 
@@ -405,7 +434,7 @@ function buildExciseDataset(db) {
   );
 
   const movements = loadMovements(db, 'sm.inventory_item_id IN (SELECT id FROM inventory_items WHERE is_liquor = 1)');
-  const { effective, excluded, byItem } = annotateMovements(movements, reversedOriginalIds, poolDefault(db));
+  const { effective, excluded, byItem } = annotateMovements(movements, reversedOriginalIds, poolDefault(db), itemMap);
 
   // Data-quality warnings (surfaced in UI + reports; never silently fixed)
   const unclassified = items.filter((i) => i.section.key === 'unclassified')
@@ -579,8 +608,11 @@ function bucketsForRange(dataset, item, from, to) {
 // brands with nothing on the books.
 function hasActivity(b) {
   const nz = (v) => Math.abs(Number(v) || 0) >= 0.0005;
+  // exemptIn is intentionally excluded: an item whose only movement is
+  // exempt (no-TP) stock stays invisible on the excise register. exempt_in
+  // still shows on rows that have real excise-tracked activity.
   return nz(b.opening) || nz(b.receipts) || nz(b.sales)
-    || nz(b.breakage) || nz(b.otherOut) || nz(b.closing) || nz(b.exemptIn);
+    || nz(b.breakage) || nz(b.otherOut) || nz(b.closing);
 }
 
 // ---------------------------------------------------------------------------

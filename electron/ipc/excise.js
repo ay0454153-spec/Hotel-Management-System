@@ -6,6 +6,7 @@ const { getDb } = require('../../database/db');
 const svc = require('../../services/excise/ExciseReportService');
 const { savePdfWithDialog, saveBufferWithDialog, previewHtml } = require('../utils/docExport');
 const { hasColumn } = require('../utils/ledger');
+const { deniedFor } = require('../utils/guard');
 const XLSX = require('xlsx');
 
 // Report registry — one entry per excise document. PDF export and Print both
@@ -69,6 +70,8 @@ function registerExciseHandlers() {
   // --- Data handlers -------------------------------------------------------
 
   ipcMain.handle('excise:getDailyRegister', (_, date) => {
+    const deny = deniedFor('excise:getDailyRegister');
+    if (deny) return deny;
     const db = getDb();
     try {
       return svc.getDailyRegisterData(db, date);
@@ -79,6 +82,8 @@ function registerExciseHandlers() {
   });
 
   ipcMain.handle('excise:getMonthlyStatement', (_, year, month) => {
+    const deny = deniedFor('excise:getMonthlyStatement');
+    if (deny) return deny;
     const db = getDb();
     try {
       return svc.getMonthlyStatementData(db, year, month);
@@ -89,6 +94,8 @@ function registerExciseHandlers() {
   });
 
   ipcMain.handle('excise:getLitreStatement', (_, year, month) => {
+    const deny = deniedFor('excise:getLitreStatement');
+    if (deny) return deny;
     const db = getDb();
     try {
       return svc.getLitreStatementData(db, year, month);
@@ -99,6 +106,8 @@ function registerExciseHandlers() {
   });
 
   ipcMain.handle('excise:getChatai', (_, fromDate, toDate) => {
+    const deny = deniedFor('excise:getChatai');
+    if (deny) return deny;
     const db = getDb();
     try {
       return svc.getChataiData(db, fromDate, toDate);
@@ -109,6 +118,8 @@ function registerExciseHandlers() {
   });
 
   ipcMain.handle('excise:getFLR4', (_, year, month) => {
+    const deny = deniedFor('excise:getFLR4');
+    if (deny) return deny;
     const db = getDb();
     try {
       return svc.getFLR4Data(db, year, month);
@@ -119,6 +130,8 @@ function registerExciseHandlers() {
   });
 
   ipcMain.handle('excise:getDateRange', () => {
+    const deny = deniedFor('excise:getDateRange');
+    if (deny) return deny;
     const db = getDb();
     try {
       return all(db, `
@@ -176,6 +189,8 @@ function registerExciseHandlers() {
   // Export writes the SCM upload template: Sale Date | Local Item Code |
   // Brand Name | Size | Quantity(Case) | Quantity(Loose Bottle).
   ipcMain.handle('excise:scmSalesPreview', (_, date) => {
+    const deny = deniedFor('excise:scmSalesPreview');
+    if (deny) return deny;
     const db = getDb();
     try {
       return { success: true, ...svc.getScmSalesFileData(db, date) };
@@ -186,6 +201,8 @@ function registerExciseHandlers() {
   });
 
   ipcMain.handle('excise:exportScmSales', async (event, date) => {
+    const deny = deniedFor('excise:exportScmSales');
+    if (deny) return deny;
     try {
       const db = getDb();
       const data = svc.getScmSalesFileData(db, date);

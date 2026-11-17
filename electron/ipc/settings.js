@@ -159,6 +159,8 @@ function registerSettingsHandlers() {
   // the pin itself must match an active owner account. Toggles the flag
   // server-side and returns the new state.
   ipcMain.handle('settings:setNonTpHidden', (_, { pin } = {}) => {
+    const deny = deniedFor('settings:setNonTpHidden');
+    if (deny) return deny;
     const db = getDb();
     const scope = 'non_tp_hidden';
     try {
@@ -196,6 +198,8 @@ function registerSettingsHandlers() {
   // any alt order is still open/held/billed — a hidden unpaid bill would
   // strand its table.
   ipcMain.handle('settings:setAltLedgerVisible', (_, { pin } = {}) => {
+    const deny = deniedFor('settings:setAltLedgerVisible');
+    if (deny) return deny;
     const db = getDb();
     const scope = 'ledger_alt';
     try {

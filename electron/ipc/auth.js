@@ -6,6 +6,15 @@ const { setActor, getActor, clearActor } = require('../utils/session');
 const { hashPin, verifyPin } = require('../utils/pinCrypto');
 const { pinThrottleCheck, pinThrottleFail, pinThrottleReset } = require('../utils/pinGuard');
 const { actorHasRole } = require('../utils/guard');
+const { resolvePermsMap } = require('../utils/permKeys');
+
+// Resolved effective-permission map for the session user — shipped to the
+// renderer so route/sidebar/button gating needs no IPC round-trips. Server
+// gates never trust it (they re-read users.permissions per call).
+function sessionPerms(user) {
+  try { return resolvePermsMap({ role: user.role, permissions: user.permissions }); }
+  catch (_) { return {}; }
+}
 
 function registerAuthHandlers() {
   ipcMain.handle('auth:isSetupComplete', () => {
@@ -109,7 +118,7 @@ function registerAuthHandlers() {
     const valid = bcrypt.compareSync(password, user.password_hash);
     if (!valid) return { success: false, error: 'Invalid email or password' };
 
-    const sessionUser = { id: user.id, name: user.name, email: user.email, role: user.role };
+    const sessionUser = { id: user.id, name: user.name, email: user.email, role: user.role, perms: sessionPerms(user) };
     try {
       const { hasColumn } = require('../utils/ledger');
       if (hasColumn(db, 'staff', 'user_id')) {
@@ -133,7 +142,12 @@ function registerAuthHandlers() {
       ? String(evt.__deviceId || evt.__ip || 'lan')
       : 'local';
     const scope = `pin_login:u${userId}:${deviceKey}`;
-    const lockedFor = pinThrottleCheck(scope);
+    // Second, device-independent scope: X-Device-Id is client-supplied, so a
+    // per-device throttle alone lets an attacker mint a fresh 5-attempt window
+    // per invented device id. This per-account scope caps brute force at
+    // 5 tries/30s regardless of how the request is labelled.
+    const userScope = `pin_login_user:u${userId}`;
+    const lockedFor = Math.max(pinThrottleCheck(scope), pinThrottleCheck(userScope));
     if (lockedFor > 0) {
       return { success: false, error: `Too many attempts. Try again in ${lockedFor}s`, lockedFor };
     }
@@ -150,11 +164,13 @@ function registerAuthHandlers() {
     // verifyPin accepts bcrypt hashes (post-v61) AND legacy plaintext rows.
     if (!verifyPin(user.pin, pin)) {
       pinThrottleFail(scope);
+      pinThrottleFail(userScope);
       return { success: false, error: 'Incorrect PIN' };
     }
     pinThrottleReset(scope);
+    pinThrottleReset(userScope);
 
-    const sessionUser = { id: user.id, name: user.name, email: user.email, role: user.role };
+    const sessionUser = { id: user.id, name: user.name, email: user.email, role: user.role, perms: sessionPerms(user) };
     try {
       const { hasColumn } = require('../utils/ledger');
       if (hasColumn(db, 'staff', 'user_id')) {
@@ -284,6 +300,23 @@ function registerAuthHandlers() {
   // No renderer calls it: fresh launch always requires login (App.jsx), idle
   // resume goes through loginWithPin, and the actor survives renderer reloads
   // in main-process memory.
+
+  // Fresh perm map for the current actor — a session saved before the
+  // permissions column existed (or edited since) re-syncs through this.
+  ipcMain.handle('auth:getMyPerms', () => {
+    const actor = getActor();
+    if (!actor) return { success: false, error: 'NOT_AUTHENTICATED' };
+    try {
+      const db = getDb();
+      const stmt = db.prepare('SELECT role, permissions FROM users WHERE id=?');
+      stmt.bind([actor.id]);
+      const row = stmt.step() ? stmt.getAsObject() : null;
+      stmt.free();
+      return { success: true, perms: resolvePermsMap(row || { role: actor.role }) };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
 
   // Clears the main-process actor. Renderer logout also clears localStorage;
   // this is the main-process half so gated ops stop honoring a stale role.

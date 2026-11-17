@@ -5,7 +5,7 @@ import {
   Package, ShoppingCart, BarChart2, Users, Settings,
   Database, LogOut, UtensilsCrossed, FileText, BookOpen, LifeBuoy,
   Activity, Box, HelpCircle, Upload, Wallet,
-  BookOpenCheck, ClipboardList, Wine, Landmark,
+  BookOpenCheck, ClipboardList, Wine, Landmark, Truck,
 } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
@@ -17,46 +17,49 @@ import { useT } from '../hooks/useT'
 // Layout/IA matches hotel-sukhsagar; sarovar keeps Waiter Tasks + waiter on tables.
 // Exported so Settings → Sidebar Layout edits the same source of truth.
 // `gate` items are additionally hidden when their settings key is off.
+// `perm` = the screen.* catalog key for the item; items without one are
+// visible to every signed-in user (documentation/support).
 export const NAV_ITEMS = [
   { group: 'nav.operations', items: [
-    { to: '/dashboard', icon: LayoutDashboard, labelKey: 'nav.dashboard', roles: ['owner','manager','cashier'] },
-    { to: '/tables', icon: Grid3X3, labelKey: 'nav.tablesPos', roles: ['owner','manager','cashier','waiter'] },
-    { to: '/tasks', icon: ClipboardList, labelKey: 'nav.tasks', roles: ['owner','manager'] },
+    { to: '/dashboard', icon: LayoutDashboard, labelKey: 'nav.dashboard', roles: ['owner','manager','cashier'], perm: 'screen.dashboard' },
+    { to: '/tables', icon: Grid3X3, labelKey: 'nav.tablesPos', roles: ['owner','manager','cashier','waiter'], perm: 'screen.tables' },
+    { to: '/tasks', icon: ClipboardList, labelKey: 'nav.tasks', roles: ['owner','manager'], perm: 'screen.tasks' },
     // Single Service Board entry — the screen has Kitchen | Bar | History tabs;
     // match all three routes so the item stays highlighted on any of them.
-    { to: '/kitchen', icon: Activity, labelKey: 'nav.serviceBoard', match: ['/kitchen','/bar','/history'], roles: ['owner','manager','cashier','kitchen','bar'] },
-    { to: '/expenses', icon: Wallet, labelKey: 'nav.expenses', roles: ['owner','manager','cashier'] },
+    { to: '/kitchen', icon: Activity, labelKey: 'nav.serviceBoard', match: ['/kitchen','/bar','/history'], roles: ['owner','manager','cashier','kitchen','bar'], perm: 'screen.service' },
+    { to: '/expenses', icon: Wallet, labelKey: 'nav.expenses', roles: ['owner','manager','cashier'], perm: 'screen.expenses' },
   ]},
   { group: 'nav.menu', items: [
-    { to: '/menu', icon: UtensilsCrossed, labelKey: 'nav.menuItems', roles: ['owner','manager'] },
-    { to: '/recipes', icon: BookOpen, labelKey: 'nav.itemRecipes', roles: ['owner','manager'] },
+    { to: '/menu', icon: UtensilsCrossed, labelKey: 'nav.menuItems', roles: ['owner','manager'], perm: 'screen.menu' },
+    { to: '/recipes', icon: BookOpen, labelKey: 'nav.itemRecipes', roles: ['owner','manager'], perm: 'screen.recipes' },
   ]},
   { group: 'nav.inventory', items: [
-    { to: '/bar-stock', icon: Box, labelKey: 'nav.barStock', roles: ['owner','manager'] },
+    { to: '/bar-stock', icon: Box, labelKey: 'nav.barStock', roles: ['owner','manager'], perm: 'screen.bar_stock' },
     // Dedicated non-TP stock screen — hidden unless screen_ntp_stock is on
     // AND the client hasn't enabled hide_non_tp (owner-only visibility mode).
-    { to: '/ntp-stock', icon: Wine, labelKey: 'nav.ntpStock', roles: ['owner','manager'], gate: 'ntp' },
+    { to: '/ntp-stock', icon: Wine, labelKey: 'nav.ntpStock', roles: ['owner','manager'], gate: 'ntp', perm: 'screen.ntp' },
     // Excise-tracked pool view — intentionally NOT gated on hide_non_tp:
     // TP is the allowed pool in hidden mode.
-    { to: '/tp-stock', icon: Landmark, labelKey: 'nav.tpStock', roles: ['owner','manager'] },
-    { to: '/daily-report', icon: BookOpenCheck, labelKey: 'nav.dailyReport', roles: ['owner','manager'] },
-    { to: '/kitchen-stock', icon: Package, labelKey: 'nav.kitchenStock', roles: ['owner','manager'] },
-    { to: '/purchases', icon: ShoppingCart, labelKey: 'nav.purchases', roles: ['owner','manager'] },
-    { to: '/purchase-history', icon: Receipt, labelKey: 'nav.purchaseHistory', roles: ['owner','manager'] },
-    { to: '/import', icon: Upload, labelKey: 'nav.import', roles: ['owner','manager'] },
+    { to: '/tp-stock', icon: Landmark, labelKey: 'nav.tpStock', roles: ['owner','manager'], perm: 'screen.tp' },
+    { to: '/daily-report', icon: BookOpenCheck, labelKey: 'nav.dailyReport', roles: ['owner','manager'], perm: 'screen.daily_register' },
+    { to: '/kitchen-stock', icon: Package, labelKey: 'nav.kitchenStock', roles: ['owner','manager'], perm: 'screen.kitchen_stock' },
+    { to: '/purchases', icon: ShoppingCart, labelKey: 'nav.purchases', roles: ['owner','manager'], perm: 'screen.purchases' },
+    { to: '/purchase-history', icon: Receipt, labelKey: 'nav.purchaseHistory', roles: ['owner','manager'], perm: 'screen.purchase_history' },
+    { to: '/suppliers', icon: Truck, labelKey: 'nav.suppliers', roles: ['owner','manager'], perm: 'screen.suppliers' },
+    { to: '/import', icon: Upload, labelKey: 'nav.import', roles: ['owner','manager'], perm: 'screen.import' },
   ]},
   { group: 'nav.finance', items: [
-    { to: '/reports', icon: BarChart2, labelKey: 'nav.reports', roles: ['owner','manager','cashier'] },
-    { to: '/khata', icon: BookOpen, labelKey: 'nav.khata', roles: ['owner','manager','cashier'] },
-    { to: '/excise', icon: FileText, labelKey: 'nav.exciseRegister', roles: ['owner','manager'] },
+    { to: '/reports', icon: BarChart2, labelKey: 'nav.reports', roles: ['owner','manager','cashier'], perm: 'screen.reports' },
+    { to: '/khata', icon: BookOpen, labelKey: 'nav.khata', roles: ['owner','manager','cashier'], perm: 'screen.khata' },
+    { to: '/excise', icon: FileText, labelKey: 'nav.exciseRegister', roles: ['owner','manager'], perm: 'screen.excise' },
   ]},
   { group: 'nav.admin', items: [
-    { to: '/users', icon: Users, labelKey: 'nav.users', roles: ['owner','manager'] },
-    { to: '/settings', icon: Settings, labelKey: 'nav.settings', roles: ['owner'] },
-    { to: '/backup', icon: Database, labelKey: 'nav.backup', roles: ['owner'] },
+    { to: '/users', icon: Users, labelKey: 'nav.users', roles: ['owner','manager'], perm: 'screen.users' },
+    { to: '/settings', icon: Settings, labelKey: 'nav.settings', roles: ['owner'], perm: 'screen.settings' },
+    { to: '/backup', icon: Database, labelKey: 'nav.backup', roles: ['owner'], perm: 'screen.backup' },
     { to: '/documentation', icon: HelpCircle, labelKey: 'nav.documentation' },
     { to: '/support', icon: LifeBuoy, labelKey: 'nav.support' },
-    { to: '/diagnostics', icon: Activity, labelKey: 'nav.diagnostics', roles: ['owner','manager'] },
+    { to: '/diagnostics', icon: Activity, labelKey: 'nav.diagnostics', roles: ['owner','manager'], perm: 'screen.diagnostics' },
   ]},
 ]
 
@@ -72,7 +75,7 @@ function parseNavJson(raw) {
 }
 
 export function Sidebar() {
-  const { user, logout } = useAuthStore()
+  const { user, logout, permOf } = useAuthStore()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const restaurantName = useSettingsStore(s => s.restaurantName())
@@ -130,7 +133,11 @@ export function Sidebar() {
           .map(group => ({
             ...group,
             items: orderItems(group.items.filter(item => {
-              if (item.roles && !item.roles.includes(user?.role)) return false
+              // Effective perm wins in both directions — denied hides a
+              // screen the role would see, granted opens one the role lacks.
+              const eff = item.perm ? permOf(item.perm) : null
+              if (item.perm && eff === 0) return false
+              if (item.roles && !item.roles.includes(user?.role) && !(item.perm && eff !== 0)) return false
               return !gatedOff(item)
             })),
           }))

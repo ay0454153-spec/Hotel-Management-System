@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ShoppingCart, Plus, CheckCircle, Eye, Upload, FileUp, Search, History } from 'lucide-react'
+import { ShoppingCart, Plus, CheckCircle, Eye, Upload, FileUp, Search, History, Truck } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -73,6 +73,7 @@ export function Purchases() {
   const [showOpening, setShowOpening] = useState(false)
   const [headerLocked, setHeaderLocked] = useState(false)
   const [dupPending, setDupPending] = useState(false)
+  const [fromSuppliers, setFromSuppliers] = useState(false) // deep-linked from /suppliers → show ← Back
   // View mode — an existing purchase loaded read-only into the workstation.
   const [viewing, setViewing] = useState(null)
   // Generic "unsaved items" guard for New Bill / Close / open-existing.
@@ -227,14 +228,18 @@ export function Purchases() {
 
   useEffect(() => { load() }, [])
 
-  // Deep-link from Purchase History — state.editId loads a draft into the
-  // workstation for full editing; state.viewId opens read-only view mode.
+  // Deep-links — Purchase History: editId loads a draft for full editing,
+  // viewId opens read-only view mode. Suppliers: supplierId pre-picks the
+  // vendor on a fresh bill, from=/suppliers shows a Back button.
   useEffect(() => {
-    const { editId, viewId } = location.state || {}
-    if (!editId && !viewId) return
+    const { editId, viewId, supplierId, from } = location.state || {}
+    if (!editId && !viewId && !supplierId && !from) return
     navigate(location.pathname, { replace: true, state: {} })
+    if (from === '/suppliers') setFromSuppliers(true)
     if (editId) loadForEdit(editId)
     else if (viewId) window.api.purchases.getById(viewId).then(full => full && setViewing(full))
+    // Suppliers screen: "New Purchase" lands here with the vendor pre-picked.
+    if (supplierId) { setForm(f => ({ ...f, supplier_id: supplierId })); setHeaderLocked(true) }
   }, [location.state])
 
   // Menu price lookup — menu_items.price by inventory_item_id, with a
@@ -840,6 +845,13 @@ export function Purchases() {
       <TopBar title="Purchase Entry" subtitle="keyboard-first bill workstation"
         actions={
           <div className="flex items-center gap-2">
+            {fromSuppliers && (
+              <Button size="sm" variant="secondary" onClick={() => navigate('/suppliers')}>← Back</Button>
+            )}
+            <button onClick={() => navigate('/suppliers')} title="Suppliers — vendors, dues & payments"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 hover:border-teal-300 hover:bg-teal-50 text-xs font-bold text-gray-700 shadow-sm transition-colors">
+              <Truck className="w-3.5 h-3.5" /> Suppliers
+            </button>
             <div className="relative">
               <Button size="sm" variant="blue" icon={History} onClick={() => navigate('/purchase-history')}>
                 Bills

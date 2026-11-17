@@ -3,6 +3,7 @@
 // customers.group_id link; all totals are derived at runtime.
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
+const { deniedFor } = require('../utils/guard');
 
 function allRows(db, sql, params = []) {
   const stmt = db.prepare(sql);
@@ -46,6 +47,8 @@ function registerCustomerGroupHandlers() {
   });
 
   ipcMain.handle('customerGroups:create', (_, data) => {
+    const deny = deniedFor('customerGroups:create');
+    if (deny) return deny;
     const db = getDb();
     try {
       const name = String(data?.name || '').trim();
@@ -67,6 +70,8 @@ function registerCustomerGroupHandlers() {
 
   // Rename and/or change status. Never touches customers/bills/payments.
   ipcMain.handle('customerGroups:update', (_, id, data) => {
+    const deny = deniedFor('customerGroups:update');
+    if (deny) return deny;
     const db = getDb();
     try {
       const existing = oneRow(db, 'SELECT id FROM customer_groups WHERE id = ?', [id]);
@@ -98,6 +103,8 @@ function registerCustomerGroupHandlers() {
 
   // Deactivate: hidden from filters/pickers; members keep their link.
   ipcMain.handle('customerGroups:deactivate', (_, id) => {
+    const deny = deniedFor('customerGroups:deactivate');
+    if (deny) return deny;
     const db = getDb();
     try {
       db.run("UPDATE customer_groups SET is_active = 0, updated_at = datetime('now','localtime') WHERE id = ?", [id]);
@@ -109,6 +116,8 @@ function registerCustomerGroupHandlers() {
   });
 
   ipcMain.handle('customerGroups:reactivate', (_, id) => {
+    const deny = deniedFor('customerGroups:reactivate');
+    if (deny) return deny;
     const db = getDb();
     try {
       db.run("UPDATE customer_groups SET is_active = 1, updated_at = datetime('now','localtime') WHERE id = ?", [id]);

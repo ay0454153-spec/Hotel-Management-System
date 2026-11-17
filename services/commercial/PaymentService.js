@@ -72,16 +72,28 @@ class PaymentService extends BaseService {
       const remaining = Number(bill.grand_total) - completed;
       if (amount > remaining) throw paymentExceedsTotal(remaining);
 
+      const hasPeriod = this._hasColumn('payments', 'period_id');
+      const periodId = hasPeriod ? this._currentPeriodId() : null;
       this._exec(
-        `INSERT INTO payments (bill_id, order_id, amount, method, reference, status, created_at, completed_at, collected_by)
-         VALUES (?, ?, ?, ?, ?, 'completed', datetime('now','localtime'), datetime('now','localtime'), ?)`,
-        [billId, orderId, amount, method, reference, collectedBy]
+        `INSERT INTO payments (bill_id, order_id, amount, method, reference, status, created_at, completed_at, collected_by${hasPeriod ? ', period_id' : ''})
+         VALUES (?, ?, ?, ?, ?, 'completed', datetime('now','localtime'), datetime('now','localtime'), ?${hasPeriod ? ', ?' : ''})`,
+        hasPeriod
+          ? [billId, orderId, amount, method, reference, collectedBy, periodId]
+          : [billId, orderId, amount, method, reference, collectedBy]
       );
       const paymentId = this._lastId();
 
       const newCompleted = completed + amount;
       if (newCompleted >= Number(bill.grand_total)) {
         this._exec('UPDATE bills SET paid_at = datetime(\'now\',\'localtime\') WHERE id = ?', [billId]);
+        // A paid bill implies a paid order — stamp both so direct payBill
+        // callers (completePayment transitions too) can't leave an order
+        // 'billed' under a settled bill (INV-7 anomaly).
+        if (orderId) {
+          this._exec("UPDATE orders SET status='paid', updated_at=datetime('now','localtime') WHERE id = ? AND status = 'billed'", [orderId]);
+        } else if (bill.order_id) {
+          this._exec("UPDATE orders SET status='paid', updated_at=datetime('now','localtime') WHERE id = ? AND status = 'billed'", [bill.order_id]);
+        }
       }
 
       const result = { paymentId, billId, amount, status: 'completed' };
@@ -121,10 +133,14 @@ class PaymentService extends BaseService {
       if (collect > outstanding + 0.001) throw paymentExceedsTotal(outstanding);
 
       // Auditable collection record
+      const hasPeriod = this._hasColumn('payments', 'period_id');
+      const periodId = hasPeriod ? this._currentPeriodId() : null;
       this._exec(
-        `INSERT INTO payments (bill_id, order_id, amount, method, reference, status, created_at, completed_at, collected_by)
-         VALUES (?, ?, ?, ?, ?, 'completed', datetime('now','localtime'), datetime('now','localtime'), ?)`,
-        [billId, bill.order_id, collect, method, bill.khata_customer_name, collectedBy]
+        `INSERT INTO payments (bill_id, order_id, amount, method, reference, status, created_at, completed_at, collected_by${hasPeriod ? ', period_id' : ''})
+         VALUES (?, ?, ?, ?, ?, 'completed', datetime('now','localtime'), datetime('now','localtime'), ?${hasPeriod ? ', ?' : ''})`,
+        hasPeriod
+          ? [billId, bill.order_id, collect, method, bill.khata_customer_name, collectedBy, periodId]
+          : [billId, bill.order_id, collect, method, bill.khata_customer_name, collectedBy]
       );
       const paymentId = this._lastId();
 
@@ -175,10 +191,14 @@ class PaymentService extends BaseService {
       if (amount > completed) {
         throw new CommercialDomainError('REFUND_EXCEEDS_PAYMENT', 'Refund exceeds total payments');
       }
+      const hasPeriod = this._hasColumn('payments', 'period_id');
+      const periodId = hasPeriod ? this._currentPeriodId() : null;
       this._exec(
-        `INSERT INTO payments (bill_id, amount, method, reference, status, created_at, completed_at)
-         VALUES (?, ?, ?, ?, 'refunded', datetime('now','localtime'), datetime('now','localtime'))`,
-        [billId, amount, method, reference]
+        `INSERT INTO payments (bill_id, amount, method, reference, status, created_at, completed_at${hasPeriod ? ', period_id' : ''})
+         VALUES (?, ?, ?, ?, 'refunded', datetime('now','localtime'), datetime('now','localtime')${hasPeriod ? ', ?' : ''})`,
+        hasPeriod
+          ? [billId, amount, method, reference, periodId]
+          : [billId, amount, method, reference]
       );
       const paymentId = this._lastId();
 

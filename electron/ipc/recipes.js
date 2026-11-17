@@ -2,6 +2,7 @@
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { RecipeService } = require('../../services/stock/RecipeService');
+const { deniedFor } = require('../utils/guard');
 
 function registerRecipeHandlers() {
   ipcMain.handle('recipes:getForMenuItem', (_, menuItemId) => {
@@ -14,6 +15,8 @@ function registerRecipeHandlers() {
   });
 
   ipcMain.handle('recipes:upsert', (_, menuItemId, data) => {
+    const deny = deniedFor('recipes:upsert');
+    if (deny) return deny;
     const db = getDb();
     try {
       const recipe = new RecipeService(db).upsertRecipe(menuItemId, data || {});
@@ -25,6 +28,8 @@ function registerRecipeHandlers() {
   });
 
   ipcMain.handle('recipes:setExempt', (_, menuItemId, exempt) => {
+    const deny = deniedFor('recipes:setExempt');
+    if (deny) return deny;
     const db = getDb();
     try {
       const r = new RecipeService(db).setRecipeExempt(menuItemId, !!exempt);
@@ -36,6 +41,8 @@ function registerRecipeHandlers() {
   });
 
   ipcMain.handle('recipes:delete', (_, recipeId) => {
+    const deny = deniedFor('recipes:delete');
+    if (deny) return deny;
     const db = getDb();
     try {
       const r = new RecipeService(db).deleteRecipe(recipeId);
@@ -47,6 +54,8 @@ function registerRecipeHandlers() {
   });
 
   ipcMain.handle('recipes:theoretical', (_, menuItemId, servings) => {
+    const deny = deniedFor('recipes:theoretical');
+    if (deny) return deny;
     const db = getDb();
     try {
       return new RecipeService(db).theoreticalConsumption(menuItemId, servings || 1);
@@ -74,6 +83,8 @@ function registerRecipeHandlers() {
   });
 
   ipcMain.handle('recipes:listAll', (_, scope) => {
+    const deny = deniedFor('recipes:listAll');
+    if (deny) return deny;
     const db = getDb();
     try {
       return { success: true, items: new RecipeService(db).listAll(scope) };
@@ -83,6 +94,8 @@ function registerRecipeHandlers() {
   });
 
   ipcMain.handle('recipes:cost', (_, menuItemId) => {
+    const deny = deniedFor('recipes:cost');
+    if (deny) return deny;
     const db = getDb();
     try {
       return new RecipeService(db).recipeCost(menuItemId) || { cost: 0, incomplete: true };
@@ -94,6 +107,8 @@ function registerRecipeHandlers() {
   // Isolated consumption trigger — NOT wired to KOT. Called explicitly
   // (e.g. from billing when the client enables recipe deduction).
   ipcMain.handle('recipes:consume', (_, menuItemId, servings, opts) => {
+    const deny = deniedFor('recipes:consume');
+    if (deny) return deny;
     const db = getDb();
     try {
       const r = new RecipeService(db).consumeForMenuItem(menuItemId, servings || 1, opts || {});

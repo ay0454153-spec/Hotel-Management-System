@@ -6,7 +6,7 @@
 // day-close expected cash stays accurate.
 const { ipcMain, dialog, shell, app, BrowserWindow } = require('electron');
 const { getDb, saveDb, getDbFilePath } = require('../../database/db');
-const { deniedFor } = require('../utils/guard');
+const { deniedFor, permGate } = require('../utils/guard');
 const { requireOwnerPin } = require('../utils/pinGuard');
 const { writeAudit } = require('../utils/audit');
 const { emitChanged } = require('../utils/events');
@@ -218,12 +218,17 @@ function payExpenseRow(db, expenseId, opts = {}) {
 
 // Auto-created when staff is added with a monthly_salary — surfaces on the
 // "regular expenses" checklist; staff:update keeps it in sync.
+// day_of_month comes from the salary_day setting (this client pays on the 5th).
+const getSalaryDay = (db) => {
+  const v = parseInt(oneRow(db, `SELECT value FROM settings WHERE key = 'salary_day'`)?.value);
+  return (v >= 1 && v <= 31) ? v : 1;
+};
 function createSalaryTemplate(db, staffId, staffName, amount) {
   const cat = oneRow(db, `SELECT id FROM expense_categories WHERE lower(name) = 'staff salary'`)
     || oneRow(db, `SELECT id FROM expense_categories WHERE grp = 'staff' ORDER BY sort_order LIMIT 1`);
   const st = db.prepare(`INSERT INTO expense_templates (name, category_id, staff_id, payee, amount, recur, day_of_month)
-    VALUES (?, ?, ?, ?, ?, 'monthly', 1)`);
-  st.run([`Salary — ${staffName}`, cat ? cat.id : null, staffId, staffName, amount]);
+    VALUES (?, ?, ?, ?, ?, 'monthly', ?)`);
+  st.run([`Salary — ${staffName}`, cat ? cat.id : null, staffId, staffName, amount, getSalaryDay(db)]);
   st.free();
 }
 
@@ -240,21 +245,29 @@ const stripBlob = (row) => {
 function registerExpensesHandlers() {
 
   ipcMain.handle('expenses:getAll', () => {
+    const deny = deniedFor('expenses:getAll');
+    if (deny) return deny;
     const db = getDb();
     return allRows(db, `${BASE_SELECT} ORDER BY e.expense_date DESC, e.id DESC`).map(stripBlob);
   });
 
   ipcMain.handle('expenses:getById', (_, id) => {
+    const deny = deniedFor('expenses:getById');
+    if (deny) return deny;
     const db = getDb();
     return stripBlob(oneRow(db, `${BASE_SELECT} WHERE e.id = ?`, [id]));
   });
 
   ipcMain.handle('expenses:getCategories', () => {
+    const deny = deniedFor('expenses:getCategories');
+    if (deny) return deny;
     const db = getDb();
     return allRows(db, 'SELECT * FROM expense_categories ORDER BY sort_order, name');
   });
 
   ipcMain.handle('expenses:addCategory', (_, name, grp = 'admin') => {
+    const deny = deniedFor('expenses:addCategory');
+    if (deny) return deny;
     const db = getDb();
     const clean = String(name || '').trim();
     if (!clean) return { success: false, error: 'Category name required' };
@@ -279,6 +292,8 @@ function registerExpensesHandlers() {
   });
 
   ipcMain.handle('expenses:create', (_, data) => {
+    const deny = deniedFor('expenses:create');
+    if (deny) return deny;
     const db = getDb();
     const amount = round2(data.amount);
     if (!(amount > 0)) return { success: false, error: 'Amount must be greater than 0' };
@@ -322,8 +337,8 @@ function registerExpensesHandlers() {
     }
   });
 
-  ipcMain.handle('expenses:update', (_, id, data) => {
-    const deny = deniedFor('expenses:update');
+  ipcMain.handle('expenses:update', (_, id, data, pin = null) => {
+    const deny = permGate('expenses:update', pin);
     if (deny) return deny;
     const db = getDb();
     const row = oneRow(db, 'SELECT id, status, expense_date, category_id, payee, supplier_id, staff_id, bill_ref, notes, bank_account, ifsc, upi_id, txn_ref, paid_date, purchase_id FROM expenses WHERE id = ?', [id]);
@@ -404,8 +419,8 @@ function registerExpensesHandlers() {
   // opts (paid transition only): { payment_method, paid_date, bank_account,
   // ifsc, upi_id, txn_ref } — captured in the Mark Paid modal when money
   // actually leaves.
-  ipcMain.handle('expenses:updateStatus', (_, id, status, userId, voidReason = '', opts = {}) => {
-    const deny = deniedFor('expenses:updateStatus');
+  ipcMain.handle('expenses:updateStatus', (_, id, status, userId, voidReason = '', opts = {}, pin = null) => {
+    const deny = permGate('expenses:updateStatus', pin);
     if (deny) return deny;
     const db = getDb();
     const row = oneRow(db, 'SELECT id, status, purchase_id, amount FROM expenses WHERE id = ?', [id]);
@@ -486,6 +501,8 @@ function registerExpensesHandlers() {
   // Summary for chips + reports. `void` rows are excluded from all money
   // figures but counted separately for transparency.
   ipcMain.handle('expenses:getSummary', (_, filters = {}) => {
+    const deny = deniedFor('expenses:getSummary');
+    if (deny) return deny;
     const db = getDb();
     const where = [];
     const params = [];
@@ -678,6 +695,52 @@ function registerExpensesHandlers() {
     } catch (e) { return []; }
   });
 
+  // Pay day of the month (this client: 5th). One setting drives the auto
+  // salary templates' due day; writing it re-stamps existing monthly
+  // salary templates so next month's checklist lands on the right day.
+  ipcMain.handle('staff:setSalaryDay', (_, day) => {
+    const deny = deniedFor('staff:setSalaryDay');
+    if (deny) return deny;
+    const db = getDb();
+    const d = Math.min(31, Math.max(1, parseInt(day) || 0));
+    if (!d) return { success: false, error: 'Day must be 1–31' };
+    try {
+      db.run(`INSERT INTO settings (key, value) VALUES ('salary_day', ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [String(d)]);
+      db.run(`UPDATE expense_templates SET day_of_month = ?
+        WHERE staff_id IS NOT NULL AND recur = 'monthly'`, [d]);
+      persist();
+      return { success: true, day: d };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('staff:getSalaryDay', () => {
+    const db = getDb();
+    try { return getSalaryDay(db); } catch (e) { return 1; }
+  });
+
+  // Re-link an unlinked staff-group payout to a person — the "ganesh" /
+  // "KISHOR CHALAK" case from the ledger picker. staff_id only; the row's
+  // amount/date/category never change so totals can't shift under you.
+  ipcMain.handle('staff:linkExpense', (_, expenseId, staffId) => {
+    const deny = deniedFor('staff:linkExpense');
+    if (deny) return deny;
+    const db = getDb();
+    try {
+      const st = oneRow(db, 'SELECT id, name FROM staff WHERE id = ?', [staffId]);
+      if (!st) return { success: false, error: 'Staff not found' };
+      const row = oneRow(db, 'SELECT id, payee FROM expenses WHERE id = ?', [expenseId]);
+      if (!row) return { success: false, error: 'Expense not found' };
+      // Keep the typed payee when it exists — it may carry real info
+      // ("KISHOR CHALAK"); fill only when blank so staff_name joins still show.
+      db.run(`UPDATE expenses SET staff_id = ?, payee = CASE WHEN trim(payee) = '' THEN ? ELSE payee END,
+        updated_at = datetime('now','localtime') WHERE id = ?`, [st.id, st.name, expenseId]);
+      persist();
+      writeAudit(db, { action: 'staff.link_expense', entityType: 'expense', entityId: expenseId, entityLabel: st.name });
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
   // ---- Regular-expense templates (the "due this month" checklist) ----
 
   ipcMain.handle('expenses:templates', () => {
@@ -833,7 +896,9 @@ function registerExpensesHandlers() {
     }
   });
 
-  ipcMain.handle('expenses:removeAttachment', (_, id) => {
+  ipcMain.handle('expenses:removeAttachment', (_, id, pin = null) => {
+    const deny = permGate('expenses:removeAttachment', pin);
+    if (deny) return deny;
     const db = getDb();
     try {
       const clearCols = hasAttachCols(db) ? `, attachment_blob = NULL, attachment_name = NULL` : '';

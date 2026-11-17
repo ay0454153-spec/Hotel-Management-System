@@ -2,11 +2,14 @@
 const { ipcMain, app } = require('electron');
 const { getDb, saveDb, flushDbNow, getDbFilePath, isValidSQLiteDatabase, rotateBackups } = require('../../database/db');
 const { visClause } = require('../utils/ledger');
+const { deniedFor } = require('../utils/guard');
 const fs = require('fs');
 const path = require('path');
 
 function registerShiftHandlers() {
   ipcMain.handle('shifts:getHistory', () => {
+    const deny = deniedFor('shifts:getHistory');
+    if (deny) return deny;
     const db = getDb();
     const stmt = db.prepare(`
       SELECT s.*, u1.name as opened_by_name, u2.name as closed_by_name
@@ -42,6 +45,8 @@ function registerShiftHandlers() {
   });
 
   ipcMain.handle('shifts:open', (_, data) => {
+    const deny = deniedFor('shifts:open');
+    if (deny) return deny;
     const db = getDb();
     const { opened_by, shift_name, opening_cash, notes } = data;
     try {
@@ -67,6 +72,8 @@ function registerShiftHandlers() {
   });
 
   ipcMain.handle('shifts:close', (_, id, data) => {
+    const deny = deniedFor('shifts:close');
+    if (deny) return deny;
     const db = getDb();
     const { closed_by, closing_cash, expected_closing_cash, cash_variance, cash_withdrawn, cash_carried, shift_notes, cash_denoms } = data;
     try {
@@ -185,6 +192,8 @@ function registerShiftHandlers() {
   // Pre-v35 closes never recorded a carry — fall back to closing minus
   // withdrawn so the drawer count still prefills sensibly.
   ipcMain.handle('shifts:lastFloat', () => {
+    const deny = deniedFor('shifts:lastFloat');
+    if (deny) return deny;
     const db = getDb();
     const stmt = db.prepare(`
       SELECT cash_carried, closing_cash, cash_withdrawn
@@ -218,6 +227,8 @@ function registerShiftHandlers() {
   });
 
   ipcMain.handle('shifts:getStats', (_, shiftId) => {
+    const deny = deniedFor('shifts:getStats');
+    if (deny) return deny;
     if (!shiftId) return null;
     const db = getDb();
     const shiftStmt = db.prepare('SELECT opening_time, closing_time, opening_cash FROM shifts WHERE id=?');

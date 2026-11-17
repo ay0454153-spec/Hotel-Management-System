@@ -24,6 +24,39 @@ export const useAuthStore = create((set, get) => ({
 
   setLoading: (isLoading) => set({ isLoading }),
 
+  // ── Per-user permissions ──────────────────────────────────────────────
+  // session.user.perms = resolved map { key: 0|1|2 } stamped by auth at
+  // login. can() is UI-gating only — the main process re-resolves from the
+  // DB on every guarded call, so a stale map can never widen real access.
+  permOf: (key) => {
+    const u = get().session?.user
+    if (!u) return 0
+    if (u.role === 'owner') return 1 // owner can never lock themselves out
+    const v = u.perms?.[key]
+    return (v === 1 || v === 2) ? v : 0
+  },
+  can: (key) => get().permOf(key) !== 0,
+  // 2 = allowed but owner-PIN required — callers show the PIN dialog.
+  needsPin: (key) => get().permOf(key) === 2,
+
+  // Pull the live perm map from main (fresh login rows + sessions saved
+  // before the column existed get hydrated here). Called once at boot and
+  // after the owner edits the signed-in user's access.
+  refreshPerms: async () => {
+    const { session } = get()
+    if (!session?.user) return
+    try {
+      const res = await window.api?.auth?.getMyPerms?.()
+      if (!res?.success || !res.perms) return
+      const updated = {
+        ...session,
+        user: { ...session.user, perms: res.perms },
+      }
+      localStorage.setItem(SESSION_KEY, JSON.stringify(updated))
+      set({ session: updated })
+    } catch (_) { /* offline/old build — keep whatever the session has */ }
+  },
+
   saveSession: (user, restaurantName, timeoutHours = 12) => {
     const loginTime = Date.now()
     const expiresAt = loginTime + (timeoutHours * 60 * 60 * 1000)
@@ -48,6 +81,9 @@ export const useAuthStore = create((set, get) => ({
         return null
       }
       set({ session })
+      // Stale session (pre-permissions build) — hydrate the map in the
+      // background; screens gate optimistically until it lands.
+      if (!session.user?.perms) get().refreshPerms()
       return session
     } catch (e) {
       localStorage.removeItem(SESSION_KEY)

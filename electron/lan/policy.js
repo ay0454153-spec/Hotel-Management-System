@@ -10,6 +10,7 @@
 //               session's userId. ONLY acting-user fields — never target ids
 //               (auth:setPin.userId, users:update id stay untouched).
 const { getOpPolicy } = require('../ipc/operations');
+const { resolveUserPerm } = require('../utils/permKeys');
 
 // Pre-auth channels. A few are lan:false in OPS because they are "host-local
 // concepts", but a LAN client legitimately needs them to boot: its AppLoader
@@ -36,10 +37,33 @@ function isAllowed(channel) {
 // Roles the ops registry assigns the channel, applied to the SESSION role
 // (not whatever the request claims). null/absent = any authenticated user.
 function deniedRole(channel, session) {
-  const { roles } = getOpPolicy(channel);
-  if (!roles || !session) return null;
-  if (!roles.includes(session.role)) {
+  const policy = getOpPolicy(channel);
+  if (!session) return null;
+  // Role ceiling applies first — a perm grant never bypasses the channel's
+  // role list. Within that ceiling the per-user effective permission decides.
+  const { roles, perm } = policy;
+  if (roles && !roles.includes(session.role)) {
     return `Forbidden: requires ${roles.join('/')}`;
+  }
+  if (perm) {
+    if (session.role === 'owner') return null;
+    try {
+      const { getDb } = require('../../database/db');
+      const db = getDb();
+      const stmt = db.prepare('SELECT role, permissions FROM users WHERE id=?');
+      stmt.bind([session.userId]);
+      const row = stmt.step() ? stmt.getAsObject() : null;
+      stmt.free();
+      if (resolveUserPerm(row || { role: session.role }, perm) === 0) {
+        return `Forbidden: missing permission ${perm}`;
+      }
+    } catch (_) {
+      // DB hiccup (e.g. pre-v106 schema without the permissions column) —
+      // resolve against the session role's preset rather than fail open.
+      if (resolveUserPerm({ role: session.role }, perm) === 0) {
+        return `Forbidden: missing permission ${perm}`;
+      }
+    }
   }
   return null;
 }

@@ -3,6 +3,7 @@ import { HashRouter, Routes, Route, Navigate, Outlet, useLocation, useNavigate }
 import { ToastProvider } from './components/Toast'
 import { Sidebar } from './components/Sidebar'
 import { PinOverlay } from './components/PinOverlay'
+import { PinGateHost } from './components/PinGateHost'
 import { useAuthStore } from './store/authStore'
 import { useSettingsStore } from './store/settingsStore'
 import { useT } from './hooks/useT'
@@ -19,6 +20,7 @@ import { TpStock } from './screens/TpStock'
 import { KitchenStock } from './screens/KitchenStock'
 import { Purchases } from './screens/Purchases'
 import { PurchaseHistory } from './screens/PurchaseHistory'
+import { Suppliers } from './screens/Suppliers'
 import { Expenses } from './screens/Expenses'
 import { TaskAssignment } from './screens/TaskAssignment'
 import { Reports } from './screens/Reports'
@@ -157,6 +159,7 @@ function AppShell() {
         visible={showPinOverlay} 
         onDismiss={() => setShowPinOverlay(false)} 
       />
+      <PinGateHost />
       {showAboutDialog && <AboutDialog onClose={() => setShowAboutDialog(false)} />}
       </div>
     </>
@@ -170,10 +173,16 @@ function AuthGuard({ children, loginPath = '/login' }) {
   return children
 }
 
-function RoleGuard({ roles, children }) {
-  const { user } = useAuthStore()
+function RoleGuard({ roles, perm, children }) {
+  const { user, permOf } = useAuthStore()
   const t = useT()
-  if (roles && !roles.includes(user?.role)) {
+  // Effective perm wins over the static role list in BOTH directions:
+  // 0 hides a screen the role would see, 1/2 opens a screen the role lacks
+  // (explicit owner grant). Roles prop is the fallback for un-keyed screens.
+  const eff = perm ? permOf(perm) : null
+  const denied = (perm && eff === 0) ||
+    (roles && !roles.includes(user?.role) && !(perm && eff !== 0))
+  if (denied) {
     return (
       <div className="flex items-center justify-center h-full">
         <div className="text-center">
@@ -190,16 +199,32 @@ function RoleGuard({ roles, children }) {
 // Landing route per role — kitchen/bar staff land on their service board
 // (they have no dashboard access per the documented matrix).
 function RoleLanding() {
-  const { user } = useAuthStore()
-  const landing = { kitchen: '/kitchen', bar: '/bar', waiter: '/tables' }
-  return <Navigate to={landing[user?.role] || '/dashboard'} replace />
+  const { user, can } = useAuthStore()
+  // Ordered fallbacks — first allowed screen wins. Kitchen/bar staff keep
+  // their service-board landing; a role denied its usual screen (per-user
+  // override) walks down this list to the next screen it CAN open.
+  const candidates = [
+    user?.role === 'kitchen' && can('screen.service') && '/kitchen',
+    user?.role === 'bar' && can('screen.service') && '/bar',
+    user?.role === 'waiter' && can('screen.tables') && '/tables',
+    can('screen.dashboard') && '/dashboard',
+    can('screen.pos') && '/tables',          // POS workspace opens via tables
+    can('screen.service') && '/kitchen',
+    can('screen.khata') && '/khata',
+    can('screen.reports') && '/reports',
+    can('screen.daily_register') && '/daily-report',
+    can('screen.settings') && '/settings',
+  ]
+  return <Navigate to={candidates.find(Boolean) || '/tables'} replace />
 }
 
 // Wrap a screen element in ErrorBoundary + RoleGuard per the documented
 // 5-role permission matrix (docs/product-docs/04-USER-ROLES-PERMISSIONS.md §2).
-function guarded(roles, element) {
+// `perm` = the screen.* catalog key — a user override can widen or narrow
+// access beyond their role preset.
+function guarded(roles, element, perm) {
   return (
-    <RoleGuard roles={roles}>
+    <RoleGuard roles={roles} perm={perm}>
       <ErrorBoundary>{element}</ErrorBoundary>
     </RoleGuard>
   )
@@ -363,33 +388,34 @@ function AppLoader() {
         <Route path="/pin" element={<PinScreen />} />
         <Route path="/" element={<AuthGuard loginPath={loginPath}><AppShell /></AuthGuard>}>
           <Route index element={<RoleLanding />} />
-          <Route path="dashboard" element={guarded(['owner','manager','cashier'], <Dashboard />)} />
-          <Route path="tables" element={guarded(['owner','manager','cashier','waiter'], <TablesScreen />)} />
-          <Route path="pos/table/:tableId" element={guarded(['owner','manager','cashier','waiter'], <PosScreen />)} />
-          <Route path="pos/quick/:quickType" element={guarded(['owner','manager','cashier','waiter'], <PosScreen />)} />
-          <Route path="kitchen" element={guarded(['owner','manager','cashier','kitchen','bar'], <ServiceBoard />)} />
-          <Route path="bar" element={guarded(['owner','manager','cashier','kitchen','bar'], <ServiceBoard />)} />
-          <Route path="history" element={guarded(['owner','manager','cashier','kitchen','bar'], <ServiceBoard />)} />
-          <Route path="khata" element={guarded(['owner','manager','cashier'], <Khata />)} />
-          <Route path="bar-stock" element={guarded(['owner','manager'], <BarStock />)} />
-          <Route path="ntp-stock" element={guarded(['owner','manager'], <NtpStock />)} />
-          <Route path="tp-stock" element={guarded(['owner','manager'], <TpStock />)} />
-          <Route path="kitchen-stock" element={guarded(['owner','manager'], <KitchenStock />)} />
-          <Route path="purchase-history" element={guarded(['owner','manager'], <PurchaseHistory />)} />
-          <Route path="purchases" element={guarded(['owner','manager'], <Purchases />)} />
-          <Route path="expenses" element={guarded(['owner','manager','cashier'], <Expenses />)} />
-          <Route path="tasks" element={guarded(['owner','manager'], <TaskAssignment />)} />
-          <Route path="reports" element={guarded(['owner','manager','cashier'], <Reports />)} />
-          <Route path="import" element={guarded(['owner','manager'], <Import />)} />
-          <Route path="recipes" element={guarded(['owner','manager'], <Recipes />)} />
-          <Route path="menu" element={guarded(['owner','manager'], <MenuItems />)} />
-          <Route path="users" element={guarded(['owner','manager'], <Users />)} />
-          <Route path="settings" element={guarded(['owner'], <Settings />)} />
-          <Route path="backup" element={guarded(['owner'], <Backup />)} />
-          <Route path="excise" element={guarded(['owner','manager'], <ExciseRegister />)} />
-          <Route path="daily-report" element={guarded(['owner','manager'], <DailyReport />)} />
+          <Route path="dashboard" element={guarded(['owner','manager','cashier'], <Dashboard />, 'screen.dashboard')} />
+          <Route path="tables" element={guarded(['owner','manager','cashier','waiter'], <TablesScreen />, 'screen.tables')} />
+          <Route path="pos/table/:tableId" element={guarded(['owner','manager','cashier','waiter'], <PosScreen />, 'screen.pos')} />
+          <Route path="pos/quick/:quickType" element={guarded(['owner','manager','cashier','waiter'], <PosScreen />, 'screen.pos')} />
+          <Route path="kitchen" element={guarded(['owner','manager','cashier','kitchen','bar'], <ServiceBoard />, 'screen.service')} />
+          <Route path="bar" element={guarded(['owner','manager','cashier','kitchen','bar'], <ServiceBoard />, 'screen.service')} />
+          <Route path="history" element={guarded(['owner','manager','cashier','kitchen','bar'], <ServiceBoard />, 'screen.service')} />
+          <Route path="khata" element={guarded(['owner','manager','cashier'], <Khata />, 'screen.khata')} />
+          <Route path="bar-stock" element={guarded(['owner','manager'], <BarStock />, 'screen.bar_stock')} />
+          <Route path="ntp-stock" element={guarded(['owner','manager'], <NtpStock />, 'screen.ntp')} />
+          <Route path="tp-stock" element={guarded(['owner','manager'], <TpStock />, 'screen.tp')} />
+          <Route path="kitchen-stock" element={guarded(['owner','manager'], <KitchenStock />, 'screen.kitchen_stock')} />
+          <Route path="purchase-history" element={guarded(['owner','manager'], <PurchaseHistory />, 'screen.purchase_history')} />
+          <Route path="suppliers" element={guarded(['owner','manager'], <Suppliers />, 'screen.suppliers')} />
+          <Route path="purchases" element={guarded(['owner','manager'], <Purchases />, 'screen.purchases')} />
+          <Route path="expenses" element={guarded(['owner','manager','cashier'], <Expenses />, 'screen.expenses')} />
+          <Route path="tasks" element={guarded(['owner','manager'], <TaskAssignment />, 'screen.tasks')} />
+          <Route path="reports" element={guarded(['owner','manager','cashier'], <Reports />, 'screen.reports')} />
+          <Route path="import" element={guarded(['owner','manager'], <Import />, 'screen.import')} />
+          <Route path="recipes" element={guarded(['owner','manager'], <Recipes />, 'screen.recipes')} />
+          <Route path="menu" element={guarded(['owner','manager'], <MenuItems />, 'screen.menu')} />
+          <Route path="users" element={guarded(['owner','manager'], <Users />, 'screen.users')} />
+          <Route path="settings" element={guarded(['owner'], <Settings />, 'screen.settings')} />
+          <Route path="backup" element={guarded(['owner'], <Backup />, 'screen.backup')} />
+          <Route path="excise" element={guarded(['owner','manager'], <ExciseRegister />, 'screen.excise')} />
+          <Route path="daily-report" element={guarded(['owner','manager'], <DailyReport />, 'screen.daily_register')} />
           <Route path="support" element={<ErrorBoundary><ContactSupport /></ErrorBoundary>} />
-          <Route path="diagnostics" element={guarded(['owner','manager'], <Diagnostics />)} />
+          <Route path="diagnostics" element={guarded(['owner','manager'], <Diagnostics />, 'screen.diagnostics')} />
           <Route path="documentation" element={<ErrorBoundary><Documentation /></ErrorBoundary>} />
         </Route>
         <Route path="*" element={

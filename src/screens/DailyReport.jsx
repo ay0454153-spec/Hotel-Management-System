@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   ChevronLeft, ChevronRight, Calendar, Search, Printer, Download,
   FileSpreadsheet, ClipboardCheck, Lock, LockOpen, Settings2,
   AlertTriangle, RefreshCw, BookOpenCheck, FileText, Receipt,
-  MoreHorizontal, Plus, Minus, Maximize2, Minimize2,
+  MoreHorizontal, Plus, Minus, Maximize2, Minimize2, History,
 } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button, IconButton } from '../components/shared/Button'
@@ -13,7 +14,6 @@ import { useToast } from '../components/Toast'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
-import { PoolChips } from '../components/stock/PoolChips'
 import { normalizeLiquorFamily, LIQUOR_FAMILY_ORDER } from '../components/pos/posUtils'
 import { ROW_BAND } from '../utils/rowNav'
 
@@ -109,31 +109,49 @@ const VARIANCE_REASONS = ['Breakage', 'Complimentary', 'Staff', 'Theft-missing',
 // CountCell — the signature cell. Empty Enter fills the system value; typed
 // Enter saves; a nonzero variance opens the reason step; Esc reverts.
 // ---------------------------------------------------------------------------
-function CountCell({ row, locked, onSave, inputRef, onNav, onFocusRow }) {
-  const [text, setText] = useState('')
+// Twin boxes — [sealed btl] [open ml] — so the counter never writes '2+450'
+// grammar; the two numbers are separate, obvious fields. Nil commits 0 in
+// one tap (finished stock). Enter on either box commits the pair; empty
+// Enter on btl still accepts expected; Esc reverts; ↑/↓ walk rows.
+function CountCell({ row, locked, onSave, inputRef, onNav, onFocusRow, expectedHint }) {
+  const [btl, setBtl] = useState('')
+  const [ml, setMl] = useState('')
   const [state, setState] = useState('idle') // idle | editing | error
   const sys = row.closing_raw
   const ver = row.verification
+  const sealedOnly = row.sealed_only
 
-  // Reflect the saved value whenever the server payload refreshes (but not mid-typing).
+  // Reflect the saved value whenever the server payload refreshes (not mid-typing).
+  const reflect = (total) => {
+    const s = splitOf(total, row.bottle_size_ml)
+    setBtl(String(s.full))
+    setMl(!sealedOnly && s.openMl > 0 ? String(s.openMl) : '')
+  }
+  // Boxes carry the COMPUTED closing until a person counts — a bill or
+  // stock change rewrites them live; slate = unverified system figure,
+  // emerald = counted, rose = variance. Enter commits what's shown.
   useEffect(() => {
     if (state === 'editing') return
-    setText(ver ? splitText(ver.physical_closing, row.bottle_size_ml) : '')
+    if (ver) reflect(ver.physical_closing)
+    else reflect(Math.max(0, Number(sys) || 0))
     setState('idle')
-  }, [ver ? ver.physical_closing : null, ver ? ver.status : null])
+  }, [ver ? ver.physical_closing : null, ver ? ver.status : null, sys])
 
-  const sysSplit = splitOf(sys, row.bottle_size_ml)
-  const expectedHint = row.sealed_only
-    ? num(sys)
-    : sysSplit.openMl > 0 ? `${sysSplit.full}+${sysSplit.openMl}` : String(sysSplit.full)
-  const sealedOnly = row.sealed_only
   const hasVar = ver && nz(ver.variance)
-  // Typed-but-uncommitted: blurring without Enter used to silently keep the
-  // box looking saved. A dirty count wears a dashed amber ring + hint.
-  // Compare PARSED totals — '4 + 280' (spaces) commits cleanly, not dirty.
-  const parsedText = text.trim() ? parseCount(text, row.bottle_size_ml, row.case_size) : null
-  const dirty = parsedText != null && !parsedText.empty
-    && (!parsedText.ok || !ver || Math.abs(parsedText.total - ver.physical_closing) > EPS)
+
+  // Combined typed value → physical bottles (open ml is a bottle fraction).
+  const typed = btl.trim() !== '' || ml.trim() !== ''
+  const bN = btl.trim() === '' ? 0 : parseFloat(btl)
+  const mN = ml.trim() === '' ? 0 : parseFloat(ml)
+  const size = Number(row.bottle_size_ml) || 1
+  const typedTotal = Number.isFinite(bN) && Number.isFinite(mN)
+    ? bN + (sealedOnly ? 0 : mN / size)
+    : null
+  // Typed-but-uncommitted wears the dashed amber ring — dirty means the
+  // boxes differ from BOTH the saved count and the system figure (the
+  // prefilled expected is a baseline, not a change).
+  const baseline = ver ? ver.physical_closing : Math.max(0, Number(sys) || 0)
+  const dirty = typed && (typedTotal == null || Math.abs(typedTotal - baseline) > EPS)
   const done = ver && (ver.status === 'verified' || ver.status === 'corrected')
   const tone = locked
     ? 'bg-slate-50 text-slate-500 border-slate-200'
@@ -146,48 +164,68 @@ function CountCell({ row, locked, onSave, inputRef, onNav, onFocusRow }) {
           : 'border-slate-200 bg-white text-slate-900 shadow-sm'
 
   const commit = () => {
-    const parsed = parseCount(text, row.bottle_size_ml, row.case_size)
-    if (parsed.empty) {
+    if (!typed) {
       // Empty Enter = accept expected. Clamp at 0 — physical can't go below zero.
       const v = Math.max(0, Number(sys) || 0)
-      setText(splitText(v, row.bottle_size_ml)); onSave(row, v, ''); return
+      reflect(v); onSave(row, v, ''); return
     }
-    if (!parsed.ok || (sealedOnly && Math.abs(parsed.total - Math.round(parsed.total)) > EPS)) {
+    if (typedTotal == null || bN < 0 || mN < 0 || (sealedOnly && Math.abs(bN - Math.round(bN)) > EPS)) {
       setState('error')
       return
     }
-    const physical = sealedOnly ? Math.round(parsed.total) : parsed.total
     setState('idle')
-    onSave(row, physical, '')
+    onSave(row, sealedOnly ? Math.round(bN) : typedTotal, '')
   }
 
+  const boxCls = `text-right px-1.5 py-1.5 rounded-md border text-[13px] font-semibold font-mono tracking-tight
+    outline-none focus:ring-2 focus:ring-amber-400/60 focus:border-amber-400 ${tone}
+    ${state === 'error' ? 'ring-2 ring-rose-400 border-rose-400' : dirty ? 'ring-1 ring-amber-400 border-dashed border-amber-400' : ''}
+    placeholder:text-slate-300 placeholder:font-medium`
+  const onKey = (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); commit() }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); onNav?.(1) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); onNav?.(-1) }
+    else if (e.key === 'Escape') {
+      if (ver) reflect(ver.physical_closing); else { setBtl(''); setMl('') }
+      setState('idle'); e.target.blur()
+    }
+  }
+  const cellTitle = locked
+    ? 'Day is locked'
+    : dirty
+      ? 'Typed but not saved — Enter to commit, Esc to revert'
+      : `Physical count — sealed bottles + open-bottle ml. Expected ${expectedHint}. Empty Enter accepts expected; 0+Enter records nil.`
+
   return (
-    <input
-      ref={inputRef}
-      value={text}
-      disabled={locked}
-      spellCheck={false}
-      autoComplete="off"
-      placeholder={ver ? '' : 'Count'}
-      title={locked
-        ? 'Day is locked'
-        : dirty
-          ? 'Typed but not saved — Enter to commit, Esc to revert'
-          : `Physical count (bottles + open ml). Expected ${expectedHint}. Enter empty to accept expected.`}
-      onFocus={(e) => { setState('editing'); e.target.select(); onFocusRow?.(row.item_id) }}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={() => { if (state !== 'editing') setState('idle') }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') { e.preventDefault(); commit() }
-        else if (e.key === 'ArrowDown') { e.preventDefault(); onNav?.(1) }
-        else if (e.key === 'ArrowUp') { e.preventDefault(); onNav?.(-1) }
-        else if (e.key === 'Escape') { setText(ver ? splitText(ver.physical_closing, row.bottle_size_ml) : ''); setState('idle'); e.target.blur() }
-      }}
-      className={`w-[5.5rem] text-right px-2.5 py-1.5 rounded-md border text-[13px] font-semibold font-mono tracking-tight
-        outline-none focus:ring-2 focus:ring-amber-400/60 focus:border-amber-400 ${tone}
-        ${state === 'error' ? 'ring-2 ring-rose-400 border-rose-400' : dirty ? 'ring-1 ring-amber-400 border-dashed border-amber-400' : ''}
-        placeholder:text-slate-300 placeholder:font-medium`}
-    />
+    <div className="flex items-center justify-center gap-1" title={cellTitle}>
+      <input
+        ref={inputRef}
+        value={btl}
+        disabled={locked}
+        spellCheck={false}
+        autoComplete="off"
+        placeholder="0"
+        onFocus={(e) => { setState('editing'); e.target.select(); onFocusRow?.(row.item_id) }}
+        onChange={(e) => setBtl(e.target.value)}
+        onBlur={() => { if (state !== 'editing') setState('idle') }}
+        onKeyDown={onKey}
+        className={`w-10 ${boxCls}`}
+      />
+      {!sealedOnly && (
+        <input
+          value={ml}
+          disabled={locked}
+          spellCheck={false}
+          autoComplete="off"
+          placeholder="0"
+          onFocus={(e) => { setState('editing'); e.target.select(); onFocusRow?.(row.item_id) }}
+          onChange={(e) => setMl(e.target.value)}
+          onBlur={() => { if (state !== 'editing') setState('idle') }}
+          onKeyDown={onKey}
+          className={`w-12 ${boxCls}`}
+        />
+      )}
+    </div>
   )
 }
 
@@ -428,7 +466,7 @@ function CatalogueSetup({ onClose, onSaved }) {
 // Missed-sale modal — same-screen brand → peg/bottle bill so Sold + revenue
 // catch up when a rush order never hit the POS. Prefer this over FIX when
 // the shortfall is unpaid pours (FIX only adjusts stock, no bill).
-function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
+function MissedBillModal({ row, date, userId, locked, defaultPool = '', onClose, onSaved }) {
   const toast = useToast()
   const [options, setOptions] = useState(null)
   const [bills, setBills] = useState([])
@@ -437,7 +475,9 @@ function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
   const [pay, setPay] = useState('cash')
   const [tiers, setTiers] = useState({})   // {menu_item_id: {ac,hut,counter,restaurant,parcel}}
   const [tier, setTier] = useState('')     // '' = menu base rate
-  const [pool, setPool] = useState('')     // '' auto · 'tp' · 'ntp' — which stock pool this sale drains
+  const [pool, setPool] = useState(defaultPool) // '' auto · 'tp' · 'ntp' — which stock pool this sale drains
+  const [pourMl, setPourMl] = useState('') // open-pour ml — odd pours the menu pegs can't express
+  const [pourAmt, setPourAmt] = useState('')
   const [source, setSource] = useState(row.item_id) // SKU the pours come from
   const [sources, setSources] = useState([])        // same-brand bottle SKUs
   const [busy, setBusy] = useState(false)
@@ -496,15 +536,33 @@ function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
 
   const preview = lines.reduce((s, l) => s + l.quantity * l.unit_price, 0)
 
+  // Open-pour line — converts raw ml into a fractional line on the smallest
+  // peg (sealed bottle if no pegs). The service accepts fractional qty; the
+  // entered ₹ becomes the line's total via unit_price = amt ÷ qty.
+  const pourN = parseFloat(pourMl)
+  const pourAmtN = parseFloat(pourAmt)
+  let pourLine = null
+  if (Number.isFinite(pourN) && pourN > 0 && Number.isFinite(pourAmtN) && pourAmtN > 0) {
+    const po = (options || [])
+      .filter((o) => o.peg_size_ml).sort((a, b) => a.peg_size_ml - b.peg_size_ml)[0]
+      || (options || []).find((o) => !o.peg_size_ml)
+    const sz = po ? (po.peg_size_ml || po.bottle_size_ml || row.bottle_size_ml || 750) : 0
+    if (po && sz > 0 && pourN <= sz * 999) {
+      const q = pourN / sz
+      pourLine = { menu_item_id: po.menu_item_id, quantity: q, unit_price: Math.round((pourAmtN / q) * 100) / 100 }
+    }
+  }
+  const allLines = pourLine ? [...lines, pourLine] : lines
+
   const submit = async () => {
     if (locked) return
-    if (!lines.length) { setErr('Enter quantity for at least one size'); return }
+    if (!allLines.length) { setErr('Enter quantity for at least one size'); return }
     setBusy(true); setErr('')
     try {
       const res = await window.api.dailyRegister.createMissedSale({
         date, // eslint-disable-line — payload carries the register date
         itemId: row.item_id,
-        lines: lines.map(({ menu_item_id, quantity, unit_price }) => ({ menu_item_id, quantity, unit_price })),
+        lines: allLines.map(({ menu_item_id, quantity, unit_price }) => ({ menu_item_id, quantity, unit_price })),
         userId,
         paymentMethod: pay,
         pool: pool || null,
@@ -528,8 +586,8 @@ function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
       footer={(
         <div className="flex items-center justify-between gap-3 w-full">
           <div className="text-sm text-gray-500">
-            {lines.length
-              ? <>Est. <span className="text-xl font-black tabular-nums text-amber-700">{money(preview)}</span> · tax added on bill</>
+            {allLines.length
+              ? <>Est. <span className="text-xl font-black tabular-nums text-amber-700">{money(preview + (pourLine ? pourAmtN : 0))}</span> · tax added on bill</>
               : 'Pick peg or bottle qty'}
           </div>
           <div className="flex gap-2">
@@ -595,6 +653,40 @@ function MissedBillModal({ row, date, userId, locked, onClose, onSaved }) {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+        {/* Open pour — odd ml the menu pegs can't express ("45ml from the
+            open bottle"). Posted as a fractional line on the smallest peg:
+            stock drains the exact ml, the bill carries the price you set. */}
+        {options != null && options.length > 0 && (
+          <div className="flex items-center gap-2 rounded-xl border border-dashed border-amber-300 bg-amber-50/60 px-3 py-2">
+            <span className="text-xs font-extrabold tracking-wider text-amber-700 uppercase flex-shrink-0">Open pour</span>
+            <div className="flex items-center gap-1 flex-shrink-0">
+              <input
+                type="number" min="0" step="any" inputMode="decimal"
+                disabled={locked || busy}
+                value={pourMl}
+                onChange={(e) => setPourMl(e.target.value)}
+                placeholder="ml"
+                className="w-20 px-2 py-1.5 text-sm font-mono text-right border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 bg-white"
+              />
+              <span className="text-xs text-gray-400">ml</span>
+            </div>
+            <div className="flex items-center border border-gray-200 rounded-lg overflow-hidden bg-white flex-shrink-0"
+              title="Total price for the pour — e.g. 45ml @ ₹120">
+              <span className="pl-1.5 text-xs font-bold text-gray-400">₹</span>
+              <input
+                type="number" min="0" step="any" inputMode="decimal"
+                disabled={locked || busy}
+                value={pourAmt}
+                onChange={(e) => setPourAmt(e.target.value)}
+                placeholder="total"
+                className="w-16 py-1.5 text-sm font-mono text-right outline-none"
+              />
+            </div>
+            {pourLine
+              ? <span className="text-xs font-semibold text-emerald-700 truncate">{num(pourN)}ml drains as a line of {money(pourAmtN)}</span>
+              : (Number.isFinite(pourN) && pourN > 0) ? <span className="text-xs text-amber-600">set a ₹ total to include</span> : null}
           </div>
         )}
         {/* Pour source — which same-brand bottle the pegs actually drained.
@@ -947,11 +1039,18 @@ function Kpi({ label, value, sub, bar = 'border-l-slate-400', money: isMoney, va
 function DayBillsModal({ date, locked, isOwner, onClose, onChanged }) {
   const toast = useToast()
   const t = useT()
+  const { user } = useAuthStore()
   const [bills, setBills] = useState(null)
   const [voidFor, setVoidFor] = useState(null)   // bill row being voided
   const [pin, setPin] = useState('')
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
+  // Payment-method fix — mis-tagged cash/card/UPI gets corrected where the
+  // bill is actually spotted. Same audited IPC the EOD verify card uses;
+  // the global pinGate collects the owner PIN before the write lands.
+  const [fixFor, setFixFor] = useState(null)     // bill id with the method picker open
+  const [fixNote, setFixNote] = useState('')
+  const [fixBusy, setFixBusy] = useState(false)
 
   const refresh = async () => {
     try {
@@ -983,6 +1082,22 @@ function DayBillsModal({ date, locked, isOwner, onClose, onChanged }) {
     } catch (e) { toast.error(e.message); setBusy(false) }
   }
 
+  const fixMethod = async (b, method) => {
+    if (fixBusy) return
+    setFixBusy(true)
+    try {
+      const r = await window.api.billing.updatePaymentMethod(b.id, method, user?.id || null, fixNote.trim() || 'Bills book correction')
+      if (!r?.success) { toast.error(r?.error || 'Correction failed') }
+      else {
+        toast.success(`${b.bill_number} → ${method.toUpperCase()}`)
+        setFixFor(null); setFixNote('')
+        await refresh()
+        onChanged()
+      }
+    } catch (e) { toast.error(e.message) }
+    setFixBusy(false)
+  }
+
   const list = (bills || []).slice().sort((a, b) => String(b.billed_at || '').localeCompare(String(a.billed_at || '')))
 
   return (
@@ -995,8 +1110,10 @@ function DayBillsModal({ date, locked, isOwner, onClose, onChanged }) {
         <div className="max-h-[70vh] overflow-auto divide-y divide-slate-100 -mx-1">
           {list.map((b) => {
             const voided = !!Number(b.is_voided)
+            const canFix = isOwner && !voided && b.khata_status !== 'pending'
             return (
-              <div key={b.id} className={`px-1 py-2 flex items-center gap-3 ${voided ? 'opacity-50' : ''}`}>
+              <div key={b.id}>
+              <div className={`px-1 py-2 flex items-center gap-3 ${voided ? 'opacity-50' : ''}`}>
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-bold text-slate-800 truncate">
                     {b.bill_number}
@@ -1009,7 +1126,13 @@ function DayBillsModal({ date, locked, isOwner, onClose, onChanged }) {
                     {b.table_number ? <span className="ml-1.5 text-xs font-semibold text-slate-400">T-{b.table_number}</span> : null}
                   </div>
                   <div className="text-xs text-slate-400">
-                    {String(b.billed_at || '').slice(11, 16) || '—'} · {String(b.payment_method || '—').toUpperCase()}
+                    {String(b.billed_at || '').slice(11, 16) || '—'} · {canFix ? (
+                      <button type="button"
+                        onClick={() => { setFixFor(fixFor === b.id ? null : b.id); setFixNote('') }}
+                        title="Fix the payment method — owner only, PIN asked"
+                        className="font-bold text-slate-500 underline decoration-dotted underline-offset-2 hover:text-amber-600"
+                      >{String(b.payment_method || '—').toUpperCase()}</button>
+                    ) : String(b.payment_method || '—').toUpperCase()}
                     {voided ? ' · VOID' : ''}
                   </div>
                 </div>
@@ -1035,6 +1158,24 @@ function DayBillsModal({ date, locked, isOwner, onClose, onChanged }) {
                     className="text-xs font-bold text-rose-600 border border-rose-200 rounded-lg px-2 py-1 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed"
                   >Void</button>
                 )}
+              </div>
+              {fixFor === b.id && canFix && (
+                <div className="mx-1 mb-2 p-2.5 bg-amber-50 border border-amber-200 rounded-lg space-y-2">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Actually paid by:</span>
+                    {['cash', 'card', 'upi'].map((m) => (
+                      <button key={m} type="button" disabled={fixBusy}
+                        onClick={() => m !== b.payment_method && fixMethod(b, m)}
+                        title={m === b.payment_method ? 'current method' : `Mark as ${m.toUpperCase()}`}
+                        className={`px-2 py-1 rounded text-[11px] font-extrabold uppercase border transition-colors disabled:opacity-40 ${m === b.payment_method ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-500 border-slate-200 hover:border-amber-400 hover:text-amber-700'}`}
+                      >{m}</button>
+                    ))}
+                  </div>
+                  <input value={fixNote} onChange={(e) => setFixNote(e.target.value)}
+                    placeholder="Note for the audit log — e.g. customer actually paid UPI"
+                    className="w-full px-2.5 py-1.5 text-xs border border-amber-200 rounded-lg bg-white focus:border-amber-500 outline-none" />
+                </div>
+              )}
               </div>
             )
           })}
@@ -1085,12 +1226,87 @@ function DayBillsModal({ date, locked, isOwner, onClose, onChanged }) {
 }
 
 // ---------------------------------------------------------------------------
+// AddItemModal — "+ Item": surface a brand that isn't tracked yet as a
+// register row so it can be counted + billed without rebuilding the catalogue.
+// ---------------------------------------------------------------------------
+function AddItemModal({ userId, onClose, onSaved }) {
+  const toast = useToast()
+  const [list, setList] = useState(null)
+  const [q, setQ] = useState('')
+  const [busyId, setBusyId] = useState(null)
+  useEffect(() => {
+    let alive = true
+    window.api.dailyRegister.suggestCatalog()
+      .then((r) => { if (alive) setList((r?.items || []).filter((i) => !i.in_catalogue)) })
+      .catch(() => { if (alive) setList([]) })
+    return () => { alive = false }
+  }, [])
+  const shown = (list || []).filter((i) =>
+    !q || `${i.name} ${i.category || ''}`.toLowerCase().includes(q.toLowerCase()))
+  const add = async (i) => {
+    setBusyId(i.item_id)
+    try {
+      const res = await window.api.dailyRegister.addItem({ itemId: i.item_id, userId })
+      if (res?.success) {
+        toast.success(res.already ? `${i.name} already tracked` : `${i.name} added to the register`)
+        onSaved?.()
+        onClose()
+        return
+      }
+      toast.error(res?.errors?.[0] || res?.error || 'Could not add the item')
+    } catch (e) { toast.error(e.message || 'Could not add the item') }
+    setBusyId(null)
+  }
+  return (
+    <Modal isOpen onClose={onClose} title="Add item to the register" size="md">
+      <div className="relative mb-2">
+        <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+        <input
+          autoFocus
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search a brand to start tracking…"
+          className="w-full pl-8 pr-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:border-amber-400"
+        />
+      </div>
+      <div className="max-h-80 overflow-auto border border-slate-100 rounded-xl divide-y divide-slate-50">
+        {list == null ? (
+          <div className="py-8 text-center text-sm text-slate-400">Loading items…</div>
+        ) : shown.length === 0 ? (
+          <div className="py-8 text-center text-sm text-slate-400">
+            {list.length ? 'No untracked items match' : 'Every bar item is already tracked'}
+          </div>
+        ) : shown.map((i) => (
+          <button
+            key={i.item_id}
+            type="button"
+            disabled={busyId != null}
+            onClick={() => add(i)}
+            className="w-full text-left px-3 py-2.5 hover:bg-amber-50 flex items-center gap-3 disabled:opacity-50"
+          >
+            <span className="flex-1 min-w-0 text-sm font-semibold text-slate-800 line-clamp-2">
+              {i.name}{i.bottle_size_ml ? <span className="text-xs font-normal text-slate-400"> · {i.bottle_size_ml}ml</span> : ''}
+            </span>
+            <span className="text-xs text-slate-400">{i.category}</span>
+            <span className="text-xs font-bold text-amber-600">{busyId === i.item_id ? 'Adding…' : '+ Add'}</span>
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-slate-400">
+        Adds the item to the register for every day — it becomes countable and billable here.
+      </p>
+    </Modal>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // Main screen
 // ---------------------------------------------------------------------------
 export function DailyReport() {
   const t = useT()
   const toast = useToast()
   const { user } = useAuthStore()
+  const navigate = useNavigate()
   const isOwner = user?.role === 'owner'
 
   const [date, setDate] = useState(todayStr())
@@ -1129,6 +1345,9 @@ export function DailyReport() {
   }, [rowMenu])
   const hideNonTp = useSettingsStore(s => s.getSetting('hide_non_tp')) === 'true'
   const [openBottles, setOpenBottles] = useState(false)
+  // Journey columns (Open·Purch·Godown·→Ctr·Ctr op) — shown by default;
+  // the Flow toggle can hide them when the counter wants a lean grid.
+  const [showFlow, setShowFlow] = useState(true)
   const [collapsed, setCollapsed] = useState({})
   // KPI strip collapses to a one-line summary so the table owns the screen.
   const [kpiOpen, setKpiOpen] = useState(() => localStorage.getItem('hbd_dr_kpi') === '1')
@@ -1150,7 +1369,9 @@ export function DailyReport() {
   const [recvModal, setRecvModal] = useState(null)    // row → QuickReceiveModal
   const [outModal, setOutModal] = useState(null)      // row → RecordOutModal
   const [billsOpen, setBillsOpen] = useState(false)   // day's register-bills list + void
+  const [legendOpen, setLegendOpen] = useState(false) // '?' — what each column means
   const [verifyOpen, setVerifyOpen] = useState(false)
+  const [addOpen, setAddOpen] = useState(false)   // "+ Item" — track a non-catalogue brand mid-count
   const cellRefs = useRef({})
   const scrollRef = useRef(null)    // register scrollport — menu-flip measures against it
   const reloadTimer = useRef(null)
@@ -1370,8 +1591,8 @@ export function DailyReport() {
 
   const doExport = async (kind) => {
     setBusy(kind)
-    // Export what you're looking at — a TP/NTP view exports only that pool's rows.
-    const res = await window.api.dailyRegister[kind](date, { pool: poolView ? poolSeg : null })
+    // Export what you're looking at — a TP/NTP lens exports only that pool's rows.
+    const res = await window.api.dailyRegister[kind](date, { pool: !hideNonTp && poolSeg !== 'all' ? poolSeg : null })
     setBusy('')
     if (res && res.success === false) toast.error(res.error || t('dreg.exportFailed'))
   }
@@ -1394,37 +1615,18 @@ export function DailyReport() {
   // every book (a count is premises-level; the counter book is where staff
   // actually stand and count).
   const itemCell = (r) => (
-    <td className="py-2 pr-3 pl-3">
+    <td className="py-1.5 pr-2 pl-3">
       <div className="flex items-center gap-1.5">
-        <span className="text-sm font-extrabold text-slate-800 leading-tight tracking-tight flex-1 min-w-0 line-clamp-2" title={r.name}>{r.name}</span>
+        <span className="text-[13px] font-bold text-slate-800 leading-tight tracking-tight flex-1 min-w-0 line-clamp-2" title={r.name}>{r.name}</span>
       </div>
-      <div className="text-[12px] text-slate-400 mt-0.5 truncate">
-        {r.bottle_size_ml || '—'}ml{r.mrp ? ` · MRP ${money(r.mrp)}` : ''}
-        {r.pending_fraction > EPS ? <span className="text-amber-600 font-semibold"> · open ~{r.open_ml_est}ml</span> : ''}
+      {/* Meta keeps only what the row can't say elsewhere — category is
+          already in the section band, so it drops out. */}
+      <div className="text-[11px] text-slate-400 mt-px truncate">
+        {r.bottle_size_ml || '—'}ml
+        {r.pending_fraction > EPS ? <span className="text-amber-600 font-semibold"> · ~{r.open_ml_est}ml open</span> : ''}
         {r.unlinked_sales > EPS ? <span className="text-rose-500 font-semibold"> · {num(r.unlinked_sales)} unlinked</span> : ''}
         {r.levels_estimated ? <span className="text-amber-500 font-semibold" title="Manual stock-set touched this item — counter/godown split is approximate"> · ~est</span> : ''}
       </div>
-      {/* Reserved third line — PoolChips returns null for no-pool rows, and
-          that made those rows ~16px shorter → the band changed height row
-          to row. Fixed-height slot keeps every row identical. */}
-      <div className="h-[18px] mt-0.5">
-        <PoolChips
-          tp={poolView && poolSeg === 'ntp' ? 0 : r.tp_pool}
-          ntp={poolView && poolSeg === 'tp' ? 0 : r.ntp_pool}
-          priority={r.sell_priority} hideNtp={hideNonTp}
-          sizeMl={r.bottle_size_ml}
-        />
-      </div>
-    </td>
-  )
-
-  // Negative levels are a data flag, not a number to dim — pill them as
-  // 'short' so -4 reads as a problem, not a count.
-  const negCell = (v, sizeMl, tdCls = '') => (
-    <td className={`${numTd} ${tdCls}`}>
-      {(Number(v) || 0) < -EPS
-        ? <span className="px-1.5 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-600 font-bold" title="Negative stock — the book sold/issued more than it held. Count it, or reconcile missed pulls / unbilled sales.">{num(v)} short</span>
-        : zbtl(v, sizeMl)}
     </td>
   )
 
@@ -1438,38 +1640,64 @@ export function DailyReport() {
     const label = r.sealed_only
       ? `${num(r.closing_raw)} btl`
       : s.openMl > 0 ? `${s.full} btl + ${s.openMl}ml` : `${num(s.full)} btl`
+    // One line — the derivation stays on the tooltip; printing the math
+    // inside every row is what made the column read crowded.
     return (
-      <td className="text-right font-mono text-[12px] py-2 tabular-nums"
+      <td className="text-right font-mono text-[12px] py-1.5 pl-1 pr-2 tabular-nums !border-l-2 !border-indigo-300"
         title={`Expected closing = ${math} (counter + godown)`}>
         <div className={`font-bold ${neg ? 'text-rose-600' : 'text-slate-800'}`}>
           {neg ? `${num(r.closing_raw)} short` : label}
         </div>
-        <div className="text-xs font-normal text-slate-400 truncate">{math}</div>
       </td>
     )
   }
 
-  const countCellEl = (r) => (
-    <td className="text-center py-2 bg-amber-50/40">
-      <CountCell
-        row={r}
-        locked={locked}
-        inputRef={(el) => { cellRefs.current[r.item_id] = el }}
-        // The band rides the keyboard: arrows move the Count box AND the
-        // selection together (was: box walked down, band stuck on the
-        // clicked row). onFocusRow covers the same on click/Next→.
-        onNav={(dir) => walkRow(dir)}
-        onFocusRow={(id) => setSelRow(id)}
-        onSave={(row, phys) => saveCount(row, phys)}
-      />
-    </td>
-  )
+  // The checking cell IS the audit surface now: expected sits above the
+  // boxes (no separate Expected column), and Bill lives beside them —
+  // count → bill happens in the same cell; nil is 0 + Enter.
+  const countCellEl = (r) => {
+    const s = splitOf(r.closing_raw, r.bottle_size_ml)
+    const hint = r.sealed_only
+      ? num(r.closing_raw)
+      : s.openMl > 0 ? `${s.full}+${s.openMl}` : String(s.full)
+    return (
+      <td className="text-center py-1 bg-amber-50/40 !border-l-2 !border-indigo-300">
+        <div className="flex flex-col items-center gap-0.5">
+          <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400"
+            title={`Expected closing (system): ${hint} btl`}>exp {hint}</span>
+          <div className="flex items-center gap-1">
+            <CountCell
+              row={r}
+              locked={locked}
+              expectedHint={hint}
+              inputRef={(el) => { cellRefs.current[r.item_id] = el }}
+              // The band rides the keyboard: arrows move the Count box AND the
+              // selection together. onFocusRow covers the same on click/Next→.
+              onNav={(dir) => walkRow(dir)}
+              onFocusRow={(id) => setSelRow(id)}
+              onSave={(row, phys) => saveCount(row, phys)}
+            />
+            {!locked && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setMissedBillDate(date); setMissedBill(r) }}
+                title={`Bill a missed sale for ${r.name}`}
+                className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md bg-amber-500 border border-amber-500 text-white text-[10px] font-extrabold uppercase tracking-wide hover:bg-amber-600 hover:border-amber-600 transition-colors flex-shrink-0"
+              >
+                <Receipt className="w-3 h-3" /> Bill
+              </button>
+            )}
+          </div>
+        </div>
+      </td>
+    )
+  }
 
   const varCellEl = (r) => {
     const ver = r.verification
     const hasVar = ver && nz(ver.variance)
     return (
-      <td className="text-center py-2">
+      <td className="text-center py-1.5" title={ver?.reason || undefined}>
         {!ver ? (
           <span className="text-slate-200 text-xs">—</span>
         ) : hasVar ? (
@@ -1491,27 +1719,18 @@ export function DailyReport() {
         ) : (
           <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 text-xs font-bold">✓</span>
         )}
-        {ver?.reason ? <div className="text-xs text-slate-400 leading-tight mt-0.5 truncate" title={ver.reason}>{ver.reason}</div> : null}
+        {ver?.reason ? <div className="hidden" title={ver.reason} /> : null}
       </td>
     )
   }
 
-  // Act — the rightmost column on every book: the missed-sale BILL button
-  // (big enough to find, not a chip inside the name) + the ⋯ stock actions.
+  // Act — the ⋯ stock actions menu (Bill moved next to the count cell).
   // The menu flips UP when the row sits near the viewport bottom — the
   // scrollport would otherwise clip Receive/Out on the last rows.
   const actCellEl = (r) => (
-    <td className="py-2 pr-2 text-center">
+    <td className="py-1.5 pr-2 text-center">
       {!locked ? (
-        <div className="flex items-center justify-center gap-1.5">
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); setMissedBillDate(date); setMissedBill(r) }}
-            title={`Create a missed-sale bill for ${r.name}`}
-            className="inline-flex items-center gap-1 text-xs font-extrabold px-2 py-1 rounded-lg bg-amber-500 border border-amber-500 text-white hover:bg-amber-600 hover:border-amber-600 transition-colors flex-shrink-0"
-          >
-            <Receipt className="w-3.5 h-3.5" /> Bill
-          </button>
+        <div className="flex items-center justify-center">
           <span className="relative inline-block" data-rowmenu>
             <button
               type="button"
@@ -1548,13 +1767,21 @@ export function DailyReport() {
   )
 
   // tr borders are dead under border-separate — separators live on the tds.
+  // td+td = every column after Item gets a hairline — the uniform Excel
+  // gridline. Group seams override it with !-important thick partitions.
   const rowCls = 'group [&>td]:border-b [&>td]:border-slate-200 hover:bg-slate-50/80 transition-colors'
+  // Issue rows tint rose — a variance, a negative level, or unlinked sales
+  // must be visible before anyone clicks the row.
+  const rowHasIssue = (r) =>
+    (r.verification && nz(r.verification.variance) && r.verification.status !== 'corrected')
+    || [r.closing_raw, r.c_close, r.s_close, r.opening].some((v) => (Number(v) || 0) < -EPS)
+    || nz(r.unlinked_sales)
   // Click a row → thick amber band. Same height as neighbours — NO padding
   // change (the row must not jump mid-count). Clicking also moves keyboard
   // focus to that row's count input so ↑/↓ walk rows immediately.
   const rowClsFor = (r) => selRow === r.item_id
     ? `group ${ROW_BAND} transition-colors cursor-pointer`
-    : `${rowCls} cursor-pointer`
+    : `${rowCls} cursor-pointer ${rowHasIssue(r) ? 'bg-rose-50/40 hover:bg-rose-100/50' : ''}`
   // Row click = SELECT only — never toggle-off, and never from a click that
   // landed inside an input/button/menu (that's what made the band flicker
   // off while typing in the Count cell of an already-selected row).
@@ -1564,7 +1791,9 @@ export function DailyReport() {
     setSelRow(r.item_id)
     if (!locked) cellRefs.current[r.item_id]?.focus()
   }
-  const numTd = 'text-right font-mono text-[13px] py-2 tabular-nums font-semibold text-slate-700'
+  const numTd = 'text-right font-mono text-[13px] py-1.5 pl-1 pr-2 tabular-nums font-semibold text-slate-700'
+  // Pool sub-cols run narrower + a touch smaller — '0+570' must fit ~44px.
+  const poolTd = 'text-right font-mono text-[12px] py-1.5 pl-1 pr-1 tabular-nums font-semibold'
   const soldCell = (r) => (
     <td className={`${numTd} ${dim(r.sold)}`}>
       {zbtl(r.sold, r.bottle_size_ml)}
@@ -1572,73 +1801,84 @@ export function DailyReport() {
     </td>
   )
 
-  // Day book — the SUYOG register shape: PURCHASE · GODOWN · CTR RE · CTR OP
-  // carry the stock journey as plain columns; SALE and CLOSING are grouped
-  // headers that split into Total/TP/NTP when pools are visible. The count
-  // input lives inside CLOSING (✎) — what you counted vs what each pool says.
-  const poolPfx = poolSeg === 'tp' ? 'tp' : 'ntp'
-  const poolView = book === 'day' && poolSeg !== 'all' && !hideNonTp
-  const poolTd = (v, cls = '') => (
-    <td className={`${numTd} ${cls} ${(Number(v) || 0) < -EPS ? 'text-rose-600 font-bold' : ''}`}
-      title={(Number(v) || 0) < -EPS ? 'Negative — this pool went short today' : undefined}>{num(v)}</td>
-  )
+  // Day book — wine grammar: the stock journey stays plain columns, SOLD and
+  // CLOSING split into Total/TP/NTP sub-columns. The pool lens only hides the
+  // other pool's sub-column — the grid never swaps shape, so the eye always
+  // knows where each number lives. Sub-cols vanish entirely under hide_non_tp.
+  const showTpCols = !hideNonTp && poolSeg !== 'ntp'
+  const showNtpCols = !hideNonTp && poolSeg !== 'tp'
+  const nPoolCols = (showTpCols ? 1 : 0) + (showNtpCols ? 1 : 0)
+  // Pool lens — under TP/NTP every visible number is that pool's (no leaks).
+  // Godown/counter/pulls aren't tracked per pool, so those cells hide under
+  // a lens rather than print premises numbers that would lie.
+  const lens = hideNonTp ? 'all' : poolSeg
+  const flowCols = showFlow ? (lens === 'all' ? 5 : 2) : 0
+  // Nil pool figures print as a dim dash — an empty pool is '—', not '0'.
+  const poolFig = (v, sizeMl) => nz(v) ? zbtl(v, sizeMl) : <span className="text-slate-300">—</span>
+  // Missed-sale pool auto-pick — an item sitting in exactly ONE pool drains
+  // that pool; a mixed item falls back to '' (auto = house sell order).
+  const autoPoolFor = (r) => (r && nz(r.tp_pool) && !nz(r.ntp_pool)) ? 'tp'
+    : (r && nz(r.ntp_pool) && !nz(r.tp_pool)) ? 'ntp' : ''
+
   const renderDayRow = (r) => (
     <tr key={r.item_id} data-iid={r.item_id} className={rowClsFor(r)} onClick={selectRow(r)}>
       {itemCell(r)}
-      {poolView ? (
-        <>
-          {negCell(r[`${poolPfx}_open`], r.bottle_size_ml, 'font-semibold')}
-          <td className={`${numTd} font-bold text-emerald-700`} title={`${poolSeg === 'tp' ? 'TP (purchase) stock' : 'Non-TP (direct) stock'} received today`}>{zbtl(r[`${poolPfx}_recv`], r.bottle_size_ml)}</td>
-          <td className={`${numTd} font-bold text-gray-900`} title={`Sold from the ${poolSeg === 'tp' ? 'TP' : 'Non-TP'} pool today`}>{zbtl(r[`${poolPfx}_sold`], r.bottle_size_ml)}</td>
-          <td className={`${numTd} ${dim(r[`${poolPfx}_out`])}`} title={`Breakage/other outs from the ${poolSeg === 'tp' ? 'TP' : 'Non-TP'} pool`}>{zbtl(r[`${poolPfx}_out`], r.bottle_size_ml)}</td>
-          {/* Pool closing — the number that carries to tomorrow's pool
-              opening, with its open + in − sold − outs derivation under it. */}
-          <td className="text-right font-mono text-[13px] py-2 tabular-nums"
-            title={`${poolSeg === 'tp' ? 'TP' : 'Non-TP'} closing — carried to tomorrow's ${poolSeg === 'tp' ? 'TP' : 'Non-TP'} opening`}>
-            <div className={`font-bold ${(Number(r[`${poolPfx}_pool`]) || 0) < -EPS ? 'text-rose-600' : 'text-slate-800'}`}>
-              {(Number(r[`${poolPfx}_pool`]) || 0) < -EPS ? `${num(r[`${poolPfx}_pool`])} short` : zbtl(r[`${poolPfx}_pool`], r.bottle_size_ml)}
-            </div>
-            <div className="text-xs font-normal text-slate-400 truncate">
-              {`${num(r[`${poolPfx}_open`])}+${num(r[`${poolPfx}_recv`])}−${num(r[`${poolPfx}_sold`])}${nz(r[`${poolPfx}_out`]) ? `−${num(r[`${poolPfx}_out`])}` : ''}`}
-            </div>
-          </td>
-          {countCellEl(r)}
-          {varCellEl(r)}
-          <td className={`${numTd} font-semibold ${dim(r[`${poolPfx}_amount`])}`}
-            title={`Billed amount sold from the ${poolSeg === 'tp' ? 'TP' : 'Non-TP'} pool`}>{nz(r[`${poolPfx}_amount`]) ? money(r[`${poolPfx}_amount`]) : '—'}</td>
-          {actCellEl(r)}
-        </>
-      ) : (
-        <>
-          <td className={`${numTd} ${dim(r.opening)}`} title="Premises opening this morning (counter + godown)">{btl(r.opening, r.bottle_size_ml)}</td>
-          <td className={`${numTd} ${dim(r.received)}`} title="Purchases received into godown today">
-            {zbtl(r.received, r.bottle_size_ml)}
-            {r.received_cases ? <div className="text-xs font-normal text-gray-400">{r.received_cases}</div> : null}
-          </td>
+      {/* Journey columns — audit context, hidden until the Flow toggle.
+          Under a pool lens Open/Pur show that pool's figures; the godown /
+          counter cells hide entirely (movements don't tag pools per bucket,
+          so a premises number there would be a leak). */}
+      {(!groupedHead || showFlow) && (<>
+        <td className={`${numTd} ${dim(lens === 'all' ? r.opening : r[`${lens}_open`])}`}
+          title={lens === 'all' ? 'Premises opening this morning (counter + godown)' : `${lens.toUpperCase()} pool opening this morning`}
+        >{btl(lens === 'all' ? r.opening : r[`${lens}_open`], r.bottle_size_ml)}</td>
+        <td className={`${numTd} ${dim(lens === 'all' ? r.received : r[`${lens}_recv`])}`}
+          title={lens === 'all' ? 'Purchases received into godown today' : `${lens.toUpperCase()} pool received today`}
+        >
+          {zbtl(lens === 'all' ? r.received : r[`${lens}_recv`], r.bottle_size_ml)}
+          {lens === 'all' && r.received_cases ? <div className="text-xs font-normal text-gray-400">{r.received_cases}</div> : null}
+        </td>
+        {lens === 'all' && (<>
           <td className={`${numTd} ${dim(r.s_close)}`} title="Godown level now">{btl(r.s_close, r.bottle_size_ml)}</td>
           <td className={`${numTd} ${dim(r.c_in)}`} title="Bottles pulled godown → counter today">
             {zbtl(r.c_in, r.bottle_size_ml)}
             {r.c_pulls > 0 ? <div className="text-xs font-normal text-gray-400">×{r.c_pulls} pull{r.c_pulls > 1 ? 's' : ''}</div> : null}
           </td>
           <td className={`${numTd} ${dim(r.c_open)}`} title="Counter opening this morning">{btl(r.c_open, r.bottle_size_ml)}</td>
-          <td className={`${numTd} font-bold text-gray-900 ${dim(r.sold)} border-l border-slate-100`} title={nz(r.sold) && !hideNonTp ? `Sold today · TP ${num(r.tp_sold)} · NTP ${num(r.ntp_sold)}` : 'Sold today (billed + unbilled pours)'}>
-            {zbtl(r.sold, r.bottle_size_ml)}
-            {r.poured_ml > 0 ? <div className="text-xs font-normal text-gray-400">{r.poured_ml}ml</div> : null}
-          </td>
-          {expectedCell(r)}
-          {countCellEl(r)}
-          <td className="text-xs text-slate-400 py-2 pl-2">
-            <div className="truncate" title={r.rates?.length ? r.rates.map((x) => `${x.unit} ${money(x.rate)}×${num(x.units)}`).join(', ') : ''}>
-              {r.rates?.length ? r.rates.map((x) => `${x.unit} ${money(x.rate)}×${num(x.units)}`).join(', ') : '—'}
-            </div>
-          </td>
-          <td className={`${numTd} font-semibold ${dim(r.amount)}`}
-            title={nz(r.amount) && !hideNonTp ? `TP ${money(r.tp_amount)} · NTP ${money(r.ntp_amount)}` : undefined}
-          >{nz(r.amount) ? money(r.amount) : '—'}</td>
-          {varCellEl(r)}
-          {actCellEl(r)}
-        </>
+        </>)}
+      </>)}
+      {/* SOLD group — the total anchors the row; pool shares sit beside it. */}
+      <td className={`${numTd} !border-l-2 !border-indigo-300 ${nz(lens === 'all' ? r.sold : r[`${lens}_sold`]) ? 'bg-violet-50/60 text-violet-800 text-[15px] font-extrabold' : dim(lens === 'all' ? r.sold : r[`${lens}_sold`])}`}
+        title={lens === 'all'
+          ? (nz(r.sold) && !hideNonTp ? `Sold today · TP ${num(r.tp_sold)} · NTP ${num(r.ntp_sold)}` : 'Sold today (billed + unbilled pours)')
+          : `Sold today from the ${lens.toUpperCase()} pool`}>
+        {zbtl(lens === 'all' ? r.sold : r[`${lens}_sold`], r.bottle_size_ml)}
+        {lens === 'all' && r.poured_ml > 0 ? <div className="text-xs font-normal text-gray-400">{r.poured_ml}ml</div> : null}
+      </td>
+      {showTpCols && (
+        <td className={`${poolTd} text-indigo-700 !border-l !border-slate-200`} title="Sold from TP (excise-tracked) stock">{poolFig(r.tp_sold, r.bottle_size_ml)}</td>
       )}
+      {showNtpCols && (
+        <td className={`${poolTd} text-rose-700 !border-l !border-slate-200`} title="Sold from non-TP (direct) stock">{poolFig(r.ntp_sold, r.bottle_size_ml)}</td>
+      )}
+      {!groupedHead && expectedCell(r)}
+      {countCellEl(r)}
+      {/* CLOSING pool shares — computed; they become tomorrow's pool openings. */}
+      {showTpCols && (
+        <td className={`${poolTd} text-indigo-700 !border-l !border-slate-200`} title="Closing TP stock — tomorrow's TP opening">{poolFig(r.tp_pool, r.bottle_size_ml)}</td>
+      )}
+      {showNtpCols && (
+        <td className={`${poolTd} text-rose-700 !border-l !border-slate-200`} title="Closing non-TP stock — tomorrow's non-TP opening">{poolFig(r.ntp_pool, r.bottle_size_ml)}</td>
+      )}
+      <td className="text-xs text-slate-400 py-1.5 pl-2 !border-l-2 !border-indigo-300">
+        <div className="truncate" title={r.rates?.length ? r.rates.map((x) => `${x.unit} ${money(x.rate)}×${num(x.units)}`).join(', ') : ''}>
+          {r.rates?.length ? r.rates.map((x) => `${x.unit} ${money(x.rate)}×${num(x.units)}`).join(', ') : '—'}
+        </div>
+      </td>
+      <td className={`${numTd} font-semibold ${dim(lens === 'all' ? r.amount : r[`${lens}_amount`])}`}
+        title={lens === 'all' && nz(r.amount) && !hideNonTp ? `TP ${money(r.tp_amount)} · NTP ${money(r.ntp_amount)}` : undefined}
+      >{nz(lens === 'all' ? r.amount : r[`${lens}_amount`]) ? money(lens === 'all' ? r.amount : r[`${lens}_amount`]) : '—'}</td>
+      {varCellEl(r)}
+      {actCellEl(r)}
     </tr>
   )
 
@@ -1709,18 +1949,18 @@ export function DailyReport() {
   // Per-book column headers + per-section/total sums computed client-side
   // from the filtered rows (server subtotals are premises-level only).
   const sumOf = (rows, key) => rows.reduce((s, r) => s + (Number(r[key]) || 0), 0)
-  const POOL_COLS = ['Item', 'Open', 'In', 'Sold', 'Outs', 'Closing', 'Count', 'Var', 'Amount', 'Act']
   // Day book reads the audit sentence left→right: open + purchased − sold
-  // − outs = expected → count it → variance. TP/NTP splits live behind the
-  // pool pills (poolView grid) and in cell tooltips, not extra columns.
+  // − outs = expected → count it → variance. With pools visible the day book
+  // gets a grouped two-row header: SOLD → Total|TP|NTP, CLOSING → Count|TP|NTP.
   const BOOK_COLS = {
     day: ['Item', 'Open', 'Purch', 'Godown', '→Ctr', 'Ctr op', 'Sold', 'Expected', 'Count', 'Rate', 'Amount', 'Var', 'Act'],
     counter: ['Item', 'Open', 'From Godown', 'Sold', 'Brk/Out', 'Returned', 'Closing', 'Physical', 'Variance', 'Act'],
     godown: ['Item', 'Open', 'Purchased', 'To Counter', 'From Counter', 'Closing', 'Act'],
     total: ['Item', 'Opening', 'Received', 'Physical', 'Sold', 'Rate', 'Amount', 'Variance', 'Act'],
   }
-  const headCols = poolView ? POOL_COLS : BOOK_COLS[book]
-  const tableCols = headCols.length
+  const groupedHead = book === 'day' && !hideNonTp
+  const headCols = groupedHead ? null : BOOK_COLS[book]
+  const tableCols = groupedHead ? flowCols + 7 + 2 * nPoolCols : BOOK_COLS[book].length
   const CENTER_COLS = new Set(['Counted', 'Variance', 'Var', 'Physical', 'On hand', 'Count', 'Act'])
 
   // Option C — the header lives in a STICKY DIV holding its own table, the
@@ -1728,26 +1968,38 @@ export function DailyReport() {
   // column geometry is identical by construction — no scrollLeft syncing,
   // no sticky-th repaint bugs (Chromium drops cell-sticky under fast
   // scroll; a sticky div never does). Widths are px; Item takes the rest.
+  // Uniform grid — Item is FIXED 250px like every other column; leftover
+  // space becomes a clean right margin, not dead space inside the name.
   const COL_W = {
-    day13:    [null, 52, 52, 60, 52, 52, 52, 84, 104, 88, 82, 60, 90],
-    pool10:   [null, 66, 66, 66, 64, 84, 104, 60, 80, 88],
-    counter10:[null, 60, 94, 64, 64, 70, 78, 104, 60, 88],
-    godown7:  [null, 84, 96, 88, 92, 84, 88],
-    total9:   [null, 76, 76, 104, 76, 96, 116, 60, 88],
+    day13:    [250, 52, 52, 60, 52, 52, 52, 84, 104, 88, 82, 60, 90],
+    counter10:[250, 60, 94, 64, 64, 70, 78, 104, 60, 88],
+    godown7:  [250, 84, 96, 88, 92, 84, 88],
+    total9:   [250, 76, 76, 104, 76, 96, 116, 60, 88],
   }
-  const colKey = book === 'day'
-    ? (poolView ? 'pool10' : 'day13')
-    : book === 'counter' ? 'counter10' : book === 'godown' ? 'godown7' : 'total9'
-  const colW = COL_W[colKey]
-  // Item's floor keeps names + pool chips readable before h-scroll kicks in.
-  const colMinW = colW.reduce((s, w) => s + (w || 0), 0) + 240
+  // Pools-on day book: journey cols, SOLD group (Tot + pool sub-cols),
+  // Expected, CLOSING group (Count + pool sub-cols), Rate, Amount, Var, Act.
+  // Tuned so the pooled book fits ~1080px — the table must NOT h-scroll on
+  // a 1366 client PC (sidebar 224 + px-6 padding + scrollbar ≈ 290 chrome).
+  const dayPoolW = [
+    250, ...(showFlow ? (lens === 'all' ? [44, 44, 44, 44, 44] : [44, 44]) : []),
+    54, ...(showTpCols ? [46] : []), ...(showNtpCols ? [46] : []),
+    150, ...(showTpCols ? [46] : []), ...(showNtpCols ? [46] : []),
+    68, 68, 48, 34,
+  ]
+  const colW = groupedHead ? dayPoolW
+    : book === 'day' ? COL_W.day13
+    : book === 'counter' ? COL_W.counter10 : book === 'godown' ? COL_W.godown7 : COL_W.total9
+  // Every column is fixed — the table width IS the column sum; a wider
+  // viewport leaves a margin, a narrower one scrolls horizontally.
+  const colMinW = colW.reduce((s, w) => s + (w || 0), 0)
   const sharedCols = (
     <colgroup>{colW.map((w, i) => <col key={i} style={w ? { width: w } : undefined} />)}</colgroup>
   )
-  const secLine = (rows) => poolView
-    ? `O ${num(sumOf(rows, `${poolPfx}_open`))} · +${num(sumOf(rows, `${poolPfx}_recv`))} · S ${num(sumOf(rows, `${poolPfx}_sold`))} · C ${num(sumOf(rows, `${poolPfx}_pool`))} · ${money(sumOf(rows, `${poolPfx}_amount`))}`
-    : book === 'day'
-      ? `O ${num(sumOf(rows, 'opening'))} · +${num(sumOf(rows, 'received'))} · −${num(sumOf(rows, 'sold'))} · = ${num(sumOf(rows, 'closing_raw'))}`
+  const secLine = (rows) =>
+    book === 'day'
+      ? lens === 'all'
+        ? `O ${num(sumOf(rows, 'opening'))} · +${num(sumOf(rows, 'received'))} · −${num(sumOf(rows, 'sold'))} · = ${num(sumOf(rows, 'closing_raw'))}`
+        : `${lens.toUpperCase()} O ${num(sumOf(rows, `${lens}_open`))} · +${num(sumOf(rows, `${lens}_recv`))} · −${num(sumOf(rows, `${lens}_sold`))} · = ${num(sumOf(rows, `${lens}_pool`))}`
       : book === 'counter'
         ? `O ${num(sumOf(rows, 'c_open'))} · +${num(sumOf(rows, 'c_in'))} · S ${num(sumOf(rows, 'sold'))} · C ${num(sumOf(rows, 'c_close'))}`
         : book === 'godown'
@@ -1755,8 +2007,20 @@ export function DailyReport() {
           : `O ${num(sumOf(rows, 'opening'))} · R ${num(sumOf(rows, 'received'))} · S ${num(sumOf(rows, 'sold'))} · C ${num(sumOf(rows, 'closing'))} · ${money(sumOf(rows, 'amount'))}`
   // One value per column after Item — null = empty cell.
   const secTotalCells = (rows) => ({
-    day: poolView
-      ? [sumOf(rows, `${poolPfx}_open`), sumOf(rows, `${poolPfx}_recv`), sumOf(rows, `${poolPfx}_sold`), sumOf(rows, `${poolPfx}_out`), sumOf(rows, `${poolPfx}_pool`), null, null, sumOf(rows, `${poolPfx}_amount`), null]
+    day: groupedHead
+      ? [
+          ...(showFlow ? (lens === 'all'
+            ? [sumOf(rows, 'opening'), sumOf(rows, 'received'), sumOf(rows, 's_close'),
+              sumOf(rows, 'c_in'), sumOf(rows, 'c_open')]
+            : [sumOf(rows, `${lens}_open`), sumOf(rows, `${lens}_recv`)]) : []),
+          sumOf(rows, lens === 'all' ? 'sold' : `${lens}_sold`),
+          ...(showTpCols ? [sumOf(rows, 'tp_sold')] : []),
+          ...(showNtpCols ? [sumOf(rows, 'ntp_sold')] : []),
+          null,
+          ...(showTpCols ? [sumOf(rows, 'tp_pool')] : []),
+          ...(showNtpCols ? [sumOf(rows, 'ntp_pool')] : []),
+          null, sumOf(rows, lens === 'all' ? 'amount' : `${lens}_amount`), null, null,
+        ]
       : [sumOf(rows, 'opening'), sumOf(rows, 'received'), sumOf(rows, 's_close'), sumOf(rows, 'c_in'), sumOf(rows, 'c_open'), sumOf(rows, 'sold'), sumOf(rows, 'closing_raw'), null, null, sumOf(rows, 'amount'), null, null],
     counter: [sumOf(rows, 'c_open'), sumOf(rows, 'c_in'), sumOf(rows, 'sold'), sumOf(rows, 'breakage') + sumOf(rows, 'other_out'), sumOf(rows, 'c_ret'), sumOf(rows, 'c_close'), null, null, null],
     godown: [sumOf(rows, 's_open'), sumOf(rows, 's_in'), sumOf(rows, 'c_in'), sumOf(rows, 'c_ret'), sumOf(rows, 's_close'), null],
@@ -1765,7 +2029,7 @@ export function DailyReport() {
 
   // Columns that print as money rather than bottle counts — drives both the
   // section-total rows and the footer so ₹ never goes missing mid-table.
-  const moneyIdx = poolView ? 7 : book === 'day' ? 9 : book === 'total' ? 5 : -1
+  const moneyIdx = book === 'day' ? (groupedHead ? flowCols + 3 + 2 * nPoolCols : 9 + 2 * nPoolCols) : book === 'total' ? 5 : -1
 
   // --- views -----------------------------------------------------------------
   if (data?.status === 'setup_required') {
@@ -1921,10 +2185,10 @@ export function DailyReport() {
             type="button"
             onClick={() => setBillsOpen(true)}
             title="Bills recorded against this register day — open the list, void a wrong one"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 bg-white border border-slate-200 rounded-full px-2 py-0.5 hover:bg-amber-50 hover:border-amber-300 transition-colors"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-0.5 hover:bg-emerald-100 transition-colors"
           >
-            <Receipt className="w-3 h-3 text-slate-400" />
-            <span className="font-bold text-slate-800">{data.register_bills.count} · {money(data.register_bills.amount)}</span>
+            <Receipt className="w-3 h-3" />
+            <span className="font-bold">{data.register_bills.count} bills · {money(data.register_bills.amount)}</span>
           </button>
         )}
 
@@ -2052,16 +2316,20 @@ export function DailyReport() {
           ))}
         </div>
         {!hideNonTp && book === 'day' && (
-          <div className="flex bg-white border border-gray-200 rounded-lg overflow-hidden" title="Filter by stock pool — TP = excise-tracked · Non-TP = direct purchase">
-            {[['all', 'All'], ['tp', 'TP'], ['ntp', 'Non-TP']].map(([k, l]) => (
+          <div className="flex bg-white border border-gray-200 rounded-lg overflow-hidden" title="Stock pool lens — TP = excise-tracked · Non-TP = direct purchase. Buttons carry today's closing in each pool.">
+            {[
+              ['all', 'All pools', sumOf(items, 'tp_pool') + sumOf(items, 'ntp_pool')],
+              ['tp', 'TP', sumOf(items, 'tp_pool')],
+              ['ntp', 'NTP', sumOf(items, 'ntp_pool')],
+            ].map(([k, l, n]) => (
               <button
                 key={k}
                 onClick={() => setPoolSeg(k)}
-                className={`px-3 py-1.5 text-xs font-semibold transition-colors ${
+                className={`px-3 py-1.5 text-xs font-semibold transition-colors tabular-nums ${
                   poolSeg === k
                     ? k === 'tp' ? 'bg-indigo-600 text-white' : k === 'ntp' ? 'bg-rose-600 text-white' : 'bg-gray-700 text-white'
-                    : 'text-gray-600 hover:bg-gray-50'}`}
-              >{l}</button>
+                    : k === 'tp' ? 'text-indigo-700 hover:bg-indigo-50' : k === 'ntp' ? 'text-rose-700 hover:bg-rose-50' : 'text-gray-600 hover:bg-gray-50'}`}
+              >{l} {num(n)}</button>
             ))}
           </div>
         )}
@@ -2069,10 +2337,55 @@ export function DailyReport() {
           onClick={() => setOpenBottles((v) => !v)}
           className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors shadow-sm ${openBottles ? 'bg-violet-100 border-violet-300 text-violet-700' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}
         >Open bottles</button>
-        <span className="text-xs font-semibold text-slate-400 tabular-nums ml-auto">
-          {filtered.length}/{items.length} shown — totals unchanged by filters
-        </span>
-        <IconButton icon={RefreshCw} onClick={load} title="Refresh" />
+        {groupedHead && (
+          <button
+            onClick={() => setShowFlow((v) => !v)}
+            title="Show the stock journey columns — Open, Purch, Godown, →Ctr, Ctr op"
+            className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors shadow-sm ${showFlow ? 'bg-indigo-100 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+          >Flow</button>
+        )}
+        {!locked && (
+          <button
+            onClick={() => setAddOpen(true)}
+            title="Track a brand that isn't in the register — it becomes a countable, billable row"
+            className="px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors shadow-sm bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+          >+ Item</button>
+        )}
+        <div className="relative ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setLegendOpen((v) => !v)}
+            title="What each column means"
+            className={`w-5 h-5 rounded-full border text-[10px] font-extrabold transition-colors ${
+              legendOpen ? 'border-amber-400 text-amber-600 bg-amber-50' : 'border-slate-300 text-slate-400 hover:text-amber-600 hover:border-amber-400'}`}>?</button>
+          <button
+            type="button"
+            onClick={() => navigate('/history', { state: { date } })}
+            title={`Sales history for ${fmtDate(date)} — all bills posted on this day`}
+            className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-800 transition-colors"
+          >
+            <History className="w-3.5 h-3.5" /> Bill history
+          </button>
+          <span className="text-xs font-semibold text-slate-400 tabular-nums">
+            {filtered.length}/{items.length} shown — totals unchanged by filters
+          </span>
+          <IconButton icon={RefreshCw} onClick={load} title="Refresh" />
+          {legendOpen && (
+            <>
+              <div className="fixed inset-0 z-10" onClick={() => setLegendOpen(false)} />
+              <div className="absolute right-0 top-7 z-20 w-[36rem] bg-white border border-slate-200 rounded-xl shadow-xl p-4 text-[11px] text-slate-600 leading-relaxed grid grid-cols-2 gap-x-4 gap-y-2">
+                <span><b className="text-slate-800">Open / Purch / Godown / →Ctr / Ctr op</b> — the stock journey: morning level, purchases in, godown now, pulls to the counter, counter opening.</span>
+                <span><b className="text-slate-800">Sold Tot|TP|NTP</b> — billed + unbilled sales, split by pool. TP is excise-tracked, NTP is direct stock.</span>
+                <span><b className="text-slate-800">Expected</b> — open + purchased − sold − outs: what the book says should be on the premises.</span>
+                <span><b className="text-slate-800">Closing Count</b> — type your count (2+450 = 2 bottles + 450ml open; c = case). Enter empty accepts expected. TP/NTP beside it are the computed pool closings that carry to tomorrow.</span>
+                <span><b className="text-slate-800">Var</b> — count minus expected. Rose = shortfall; Fix posts an audited correction; ✓ = verified.</span>
+                <span><b className="text-slate-800">Amount</b> — bill-line value sold today at realized rates; hover for the TP/NTP split.</span>
+                {!locked && <span className="col-span-2"><b className="text-slate-800">Bill</b> — posts a missed sale onto this register day; receive/out live in the ⋯ menu.</span>}
+                <span className="col-span-2 text-slate-400">Rose-tinted row = variance, negative stock, or unlinked sales — look there first.</span>
+              </div>
+            </>
+          )}
+        </div>
       </div>
       )}
 
@@ -2100,13 +2413,49 @@ export function DailyReport() {
               <table className="w-full table-fixed border-separate border-spacing-0 bg-white" style={{ minWidth: colMinW }}>
                 {sharedCols}
                 <thead>
-                  {/* Single-row header — pinned by the DIV above it, so
-                      the cells themselves need no sticky at all. */}
+                {groupedHead ? (
+                  /* Wine grammar — two rows: group bands on top, sub-heads
+                     under SOLD and CLOSING. The pinned DIV above means the
+                     cells themselves need no sticky at all. */
+                  <>
+                    <tr className="text-xs uppercase tracking-[0.12em] text-slate-500">
+                      <th rowSpan={2} className="text-left px-3 py-2.5 font-bold border-b-2 border-slate-200 bg-slate-50 rounded-tl-2xl">Item</th>
+                      {showFlow && flowCols > 0 && (
+                        <th colSpan={flowCols} className="text-center py-1.5 font-bold border-b border-slate-200 border-l-2 border-indigo-300 bg-slate-50 text-slate-500" title="Stock journey this morning → tonight">Flow</th>
+                      )}
+                      <th colSpan={1 + nPoolCols} className="text-center py-1.5 font-bold border-b border-slate-200 border-l-2 border-indigo-300 bg-violet-50/50 text-violet-700">Sold</th>
+                      <th colSpan={1 + nPoolCols} className="text-center py-1.5 font-bold border-b border-slate-200 border-l-2 border-indigo-300 bg-amber-50 text-amber-700" title="Physical count — expected shows in-cell; Bill posts a missed sale; pool columns are the computed splits">Closing</th>
+                      <th rowSpan={2} className="text-left pl-2 py-2.5 font-bold border-b-2 border-slate-200 border-l-2 border-indigo-300 bg-slate-50">Rate</th>
+                      <th rowSpan={2} className="text-right pr-2 py-2.5 font-bold border-b-2 border-l border-slate-200 bg-slate-50">Amount</th>
+                      <th rowSpan={2} className="text-center py-2.5 font-bold border-b-2 border-l border-slate-200 bg-slate-50">Var</th>
+                      <th rowSpan={2} className="text-center py-2.5 font-bold border-b-2 border-l border-slate-200 bg-slate-50 rounded-tr-2xl">Act</th>
+                    </tr>
+                    <tr className="text-[10px] uppercase tracking-wider">
+                      {showFlow && (<>
+                        <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 border-l-2 border-indigo-300 text-slate-500 bg-slate-50" title={lens === 'all' ? 'Premises opening this morning (counter + godown)' : `${lens.toUpperCase()} pool opening`}>Open</th>
+                        <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-slate-500 bg-slate-50" title={lens === 'all' ? 'Purchases into godown today' : `${lens.toUpperCase()} pool received today`}>Pur</th>
+                        {lens === 'all' && (<>
+                          <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-slate-500 bg-slate-50" title="Godown level now">God</th>
+                          <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-slate-500 bg-slate-50" title="Bottles pulled godown → counter today">→Ct</th>
+                          <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-slate-500 bg-slate-50" title="Counter opening this morning">Cop</th>
+                        </>)}
+                      </>)}
+                      <th className="text-right pr-2 py-1.5 font-bold border-b-2 border-slate-200 border-l-2 border-indigo-300 text-violet-600 bg-violet-50/50" title="Total sold (billed + unbilled pours)">Tot</th>
+                      {showTpCols && <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-indigo-500 bg-indigo-50/40" title="Sold from TP (excise-tracked) stock">TP</th>}
+                      {showNtpCols && <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-rose-500 bg-rose-50/40" title="Sold from non-TP (direct) stock">NTP</th>}
+                      <th className="text-center py-1.5 font-bold border-b-2 border-slate-200 border-l-2 border-indigo-300 text-amber-600 bg-amber-50" title="Sealed bottles + open ml; Enter empty accepts expected; Bill posts a missed sale">Count<span className="block normal-case tracking-normal text-[9px] font-semibold text-amber-500">exp · btl+ml</span></th>
+                      {showTpCols && <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-indigo-500 bg-indigo-50/40" title="Closing TP stock — tomorrow's TP opening">TP</th>}
+                      {showNtpCols && <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-rose-500 bg-rose-50/40" title="Closing non-TP stock — tomorrow's non-TP opening">NTP</th>}
+                    </tr>
+                  </>
+                ) : (
+                  /* Single-row header — pinned by the DIV above it, so
+                     the cells themselves need no sticky at all. */
                 <tr className="text-xs uppercase tracking-[0.12em] text-slate-500">
                   {headCols.map((h, i) => (
                     <th
                       key={h}
-                      className={`py-2.5 font-bold border-b-2 border-slate-200 ${
+                      className={`py-2.5 font-bold border-b-2 border-slate-200 ${i === 0 ? '' : 'border-l border-slate-200'} ${
                         i === 0 ? 'text-left px-3 rounded-tl-2xl'
                           : i === headCols.length - 1 ? 'text-center rounded-tr-2xl'
                           : h === 'Rate' ? 'text-left pl-2'
@@ -2114,9 +2463,7 @@ export function DailyReport() {
                           : 'text-right pr-2'
                       } ${(h === 'Physical' || h === 'Count') ? 'text-amber-700 bg-amber-50' : 'bg-slate-50'} ${h === 'Expected' ? 'text-emerald-700 bg-emerald-50' : ''}`}
                       title={(h === 'Physical' || h === 'Count')
-                        ? (poolView
-                          ? 'Whole-premises physical count — a pool count is not tracked per pool'
-                          : 'Bottles, or bottles+open ml (e.g. 2+450); c = case')
+                        ? 'Bottles, or bottles+open ml (e.g. 2+450); c = case'
                         : h === 'Expected' ? 'Expected closing = open + purchased − sold − outs'
                         : h === 'Open' ? (book === 'day' ? 'Premises opening this morning (counter + godown)' : book === 'counter' ? 'Counter opening this morning' : 'Godown opening this morning')
                         : h === '→Ctr' ? 'Bottles pulled godown → counter today'
@@ -2125,11 +2472,12 @@ export function DailyReport() {
                         : undefined}
                     >{h}{(h === 'Physical' || h === 'Count') && (
                       <span className="block normal-case tracking-normal text-[9px] font-semibold text-amber-500">
-                        {poolView && h === 'Count' ? 'premises' : 'btl+ml'}
+                        btl+ml
                       </span>
                     )}</th>
                   ))}
                 </tr>
+                )}
                 </thead>
               </table>
             </div>
@@ -2177,7 +2525,7 @@ export function DailyReport() {
               })}
             </tbody>
             <tfoot>
-              <tr className="bg-slate-900 text-sm font-black text-white [&>td:first-child]:rounded-bl-2xl [&>td:last-child]:rounded-br-2xl">
+              <tr className="bg-slate-900 text-sm font-black text-white [&>td:first-child]:rounded-bl-2xl [&>td:last-child]:rounded-br-2xl [&>td+td]:border-l [&>td+td]:border-slate-700">
                 <td className="px-3 py-3">Totals ({items.length} products)</td>
                 {secTotalCells(items).map((v, i) => (
                   <td key={i} className="text-right font-mono tabular-nums pr-2 text-slate-200">{v == null ? '' : (i === moneyIdx ? money(v) : num(v))}</td>
@@ -2240,9 +2588,17 @@ export function DailyReport() {
           row={missedBill}
           date={missedBillDate || date}
           userId={user?.id}
+          defaultPool={poolSeg !== 'all' ? poolSeg : autoPoolFor(missedBill)}
           locked={missedBillDate === date || missedBillDate == null ? locked : false}
           onClose={() => setMissedBill(null)}
           onSaved={() => { setMissedBill(null); load() }}
+        />
+      )}
+      {addOpen && (
+        <AddItemModal
+          userId={user?.id}
+          onClose={() => setAddOpen(false)}
+          onSaved={() => load()}
         />
       )}
       {reasonModal && (

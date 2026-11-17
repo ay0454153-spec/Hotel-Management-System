@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react'
 import { ArrowLeft, Printer, Download, ArrowUpDown, Check, Search } from 'lucide-react'
 import { Button } from '../shared/Button'
 import { ExportMenu } from './ExportMenu'
-import { format, startOfMonth } from 'date-fns'
+import { format, startOfMonth, endOfMonth, subDays, subMonths, startOfDay } from 'date-fns'
 
 export const fmtC = (v, sym = '₹') => `${sym}${Number(v || 0).toLocaleString('en-IN')}`
 
@@ -11,9 +11,51 @@ export const defaultRange = () => ({
   end: format(new Date(), 'yyyy-MM-dd'),
 })
 
+const dFmt = 'yyyy-MM-dd'
+// 'All time' needs real far-bound dates — empty strings would make date(?)
+// NULL in server-side BETWEEN queries and show nothing at all.
+const ALL_START = '1900-01-01'
+const ALL_END = '2999-12-31'
+
+// One-tap preset ranges. The active preset highlights amber when the current
+// start/end match it exactly — any manual input edit just clears the highlight.
+const PRESETS = [
+  { key: 'today',     label: 'Today',      get: () => ({ s: new Date(), e: new Date() }) },
+  { key: 'yesterday', label: 'Yesterday',  get: () => ({ s: subDays(new Date(), 1), e: subDays(new Date(), 1) }) },
+  { key: 'last7',     label: 'Last 7 days',get: () => ({ s: subDays(new Date(), 6), e: new Date() }) },
+  { key: 'month',     label: 'This month', get: () => ({ s: startOfMonth(new Date()), e: new Date() }) },
+  { key: 'lastmonth', label: 'Last month', get: () => ({ s: startOfMonth(subMonths(new Date(), 1)), e: endOfMonth(subMonths(new Date(), 1)) }) },
+  { key: 'all',       label: 'All time',   get: () => ({ s: null, e: null }) },
+]
+
+const presetRange = ({ s, e }) => ({
+  start: s ? format(startOfDay(s), dFmt) : ALL_START,
+  end: e ? format(startOfDay(e), dFmt) : ALL_END,
+})
+
 export function DateRangeBar({ start, end, onChange }) {
+  const activeKey = PRESETS.find(p => {
+    const r = presetRange(p.get())
+    return start === r.start && end === r.end
+  })?.key
+
+  const pick = (p) => onChange(presetRange(p.get()))
+
   return (
-    <div className="flex items-center gap-2 no-print">
+    <div className="flex flex-wrap items-center gap-1.5 no-print">
+      {PRESETS.map(p => (
+        <button
+          key={p.key}
+          onClick={() => pick(p)}
+          className={`text-[11px] font-bold px-2.5 py-2 rounded-lg border transition-colors ${
+            activeKey === p.key
+              ? 'bg-amber-500 border-amber-500 text-white'
+              : 'bg-white border-gray-200 text-gray-600 hover:border-amber-400 hover:text-amber-700'
+          }`}
+        >
+          {p.label}
+        </button>
+      ))}
       <input
         type="date" value={start}
         onChange={e => onChange({ start: e.target.value, end })}

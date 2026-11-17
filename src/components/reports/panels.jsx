@@ -10,6 +10,8 @@ import { format, parseISO } from 'date-fns'
 
 const fmtDate = (v) => { try { return format(parseISO(v), 'd MMM yyyy') } catch { return v || '—' } }
 const fmtDateTime = (v) => { try { return format(parseISO(v), 'd MMM, h:mm a') } catch { return v || '—' } }
+const ordinal = (d) => (d === 1 ? 'st' : d === 2 ? 'nd' : d === 3 ? 'rd' : 'th')
+const fmtMonth = (ym) => { try { return format(parseISO(`${ym}-01`), 'MMMM yyyy') } catch { return ym || '—' } }
 
 function useReport(load, deps) {
   const [data, setData] = useState(null)
@@ -935,12 +937,16 @@ export function SupplierPurchasePanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
   const [sort, setSort] = useReportSort('supplier', SUPPLIER_SORTS, 'total')
   const [search, setSearch] = useState('')
+  const [range, setRange] = useState(defaultRange())
   const { data, loading, error } = useReport(() => window.api.purchases.getAll(), [])
 
   const groups = useMemo(() => {
     const q = search.trim().toLowerCase()
     const map = new Map()
     for (const p of data || []) {
+      const d = p.invoice_date || p.tp_date || (p.created_at || '').slice(0, 10)
+      if (range.start && d < range.start) continue
+      if (range.end && d > range.end) continue
       const key = p.supplier_name || 'Unknown Supplier'
       if (q && !key.toLowerCase().includes(q)) continue
       const g = map.get(key) || { supplier: key, invoices: 0, total: 0, confirmed: 0 }
@@ -952,10 +958,11 @@ export function SupplierPurchasePanel({ onBack }) {
     if (sort === 'name') list.sort((a, b) => a.supplier.localeCompare(b.supplier))
     else list.sort((a, b) => b.total - a.total)
     return list
-  }, [data, sort, search])
+  }, [data, sort, search, range])
 
   const doc = reportDoc({
     title: 'Supplier-wise Purchase', subtitle: 'Purchases grouped by supplier',
+    meta: [['Period', `${range.start} to ${range.end}`]],
     head: [{ label: 'Supplier' }, { label: 'Invoices', right: true }, { label: 'Confirmed', right: true }, { label: 'Total', right: true }],
     rows: groups.map((g) => [g.supplier, g.invoices, g.confirmed, fmtC(g.total, currency)]),
     foot: [['Grand Total', groups.reduce((s, g) => s + g.invoices, 0), groups.reduce((s, g) => s + g.confirmed, 0), fmtC(groups.reduce((s, g) => s + g.total, 0), currency)]],
@@ -969,9 +976,12 @@ export function SupplierPurchasePanel({ onBack }) {
         { label: 'Invoices', value: groups.reduce((s, g) => s + g.invoices, 0) },
         { label: 'Total', value: fmtC(groups.reduce((s, g) => s + g.total, 0), currency) },
       ]}
-      emptyText="No purchases recorded"
-      filters={<SortBar options={SUPPLIER_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search supplier…" />}
-      doc={doc}>
+      emptyText="No purchases in this period"
+      filters={<>
+        <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+        <SortBar options={SUPPLIER_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search supplier…" />
+      </>}
+      doc={doc} dateTag={`${range.start}_${range.end}`}>
       <ReportTable
         head={[{ label: 'Supplier' }, { label: 'Invoices', right: true }, { label: 'Confirmed', right: true }, { label: 'Total', right: true }]}
         footer={
@@ -1402,13 +1412,30 @@ export function TransfersPanel({ onBack }) {
 // ---------- Expense Register ----------
 // Money-out report: date range → category-wise totals + every entry.
 // Void rows are dropped entirely (they never moved money).
-export function ExpensesPanel({ onBack, initialTab = 'register' }) {
+export function ExpensesPanel({ onBack, initialTab = 'register', initialStaffId = null }) {
   const currency = useSettingsStore(s => s.currency())
+  const user = useAuthStore(s => s.user)
+  const toast = useToast()
   const [range, setRange] = useState(defaultRange())
   const [tab, setTab] = useState(initialTab)
-  const { data, loading, error } = useReport(() => window.api.expenses.getAll(), [])
-  const { data: staffRows } = useReport(() => (window.api.staff?.list?.() || Promise.resolve([])), [])
-  const { data: attRows } = useReport(() => (window.api.staff?.attendance?.(range.start, range.end) || Promise.resolve([])), [range.start, range.end])
+  const [tick, setTick] = useState(0) // bump to refetch after posting from the ledger
+  const { data, loading, error } = useReport(() => window.api.expenses.getAll(), [tick])
+  const { data: staffRows } = useReport(() => (window.api.staff?.list?.() || Promise.resolve([])), [tick])
+  const { data: attRows } = useReport(() => (window.api.staff?.attendance?.(range.start, range.end) || Promise.resolve([])), [range.start, range.end, tick])
+  const { data: catRows } = useReport(() => (window.api.expenses?.getCategories?.() || Promise.resolve([])), [])
+  const { data: salaryDay } = useReport(() => (window.api.staff?.getSalaryDay?.() || Promise.resolve(1)), [tick])
+
+  // ---- staff ledger state ----
+  const [ledgerStaff, setLedgerStaff] = useState('')        // staff id | 'unlinked' | ''
+  const [payForm, setPayForm] = useState(null)              // { kind:'advance'|'salary', amount, method }
+  const [linkSel, setLinkSel] = useState({})                // expenseId → staffId pick
+  const [payBusy, setPayBusy] = useState(false)
+
+  useEffect(() => {
+    if (initialStaffId) { setTab('ledger'); setLedgerStaff(String(initialStaffId)) }
+  }, [initialStaffId])
+
+  const openLedger = (sid) => { setTab('ledger'); setLedgerStaff(sid ? String(sid) : 'unlinked') }
 
   const rows = useMemo(() => (Array.isArray(data) ? data : [])
     .filter(e => e.status !== 'void')
@@ -1555,6 +1582,95 @@ export function ExpensesPanel({ onBack, initialTab = 'register' }) {
     }))
   }, [rows])
 
+  // ---- staff ledger — one person, every rupee, month-grouped ----
+  // Unlinked = staff-group expenses with a payee but no staff_id — the
+  // "ganesh" / "KISHOR CHALAK" rows that rot in the sheet if hidden.
+  const unlinkedRows = useMemo(
+    () => rows.filter(e => !e.staff_id && e.category_grp === 'staff'),
+  [rows])
+
+  const selStaff = useMemo(
+    () => (staffRows || []).find(s => String(s.id) === String(ledgerStaff)) || null,
+  [staffRows, ledgerStaff])
+
+  // Rows for the picked person — staff_id match OR payee-text match
+  // fallback (same rule the Salary tab uses) so mistyped-but-readable
+  // payouts still land on the right ledger.
+  const ledgerRows = useMemo(() => {
+    if (ledgerStaff === 'unlinked') return unlinkedRows
+    if (!selStaff) return []
+    const nameLc = String(selStaff.name || '').toLowerCase()
+    return rows.filter(e => e.staff_id === selStaff.id
+      || (!e.staff_id && e.category_grp === 'staff' && nameLc && String(e.payee || '').toLowerCase() === nameLc))
+  }, [rows, selStaff, ledgerStaff, unlinkedRows])
+
+  // Newest month first; inside a month, oldest → newest like a khata book.
+  const ledgerByMonth = useMemo(() => {
+    const m = new Map()
+    for (const e of ledgerRows) {
+      const k = String(e.expense_date || '').slice(0, 7) || '—'
+      if (!m.has(k)) m.set(k, [])
+      m.get(k).push(e)
+    }
+    return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([k, list]) => ({
+      k,
+      list: list.sort((a, b) => String(a.expense_date || '').localeCompare(String(b.expense_date || '')) || a.id - b.id),
+      total: list.reduce((s, e) => s + (Number(e.amount) || 0), 0),
+    }))
+  }, [ledgerRows])
+
+  // Header stats in client language: Salary → Given → To pay.
+  // "Given" counts ALL non-void payouts to the person (salary + advance +
+  // other) — matches how they read the physical register.
+  const ledgerStats = useMemo(() => {
+    if (!selStaff) return null
+    const isDaily = selStaff.pay_type === 'daily'
+    const accr = isDaily
+      ? { earned: (Number(selStaff.daily_rate) || 0) * (daysByStaff.get(selStaff.id) || 0), days: daysByStaff.get(selStaff.id) || 0 }
+      : accrueMonthly(Number(selStaff.monthly_salary) || 0, selStaff.joined_on, range.start, range.end)
+    const given = ledgerRows.reduce((s, e) => s + (Number(e.amount) || 0), 0)
+    const adv = ledgerRows.filter(e => payType(e) === 'advance').reduce((s, e) => s + (Number(e.amount) || 0), 0)
+    const sal = ledgerRows.filter(e => payType(e) === 'salary').reduce((s, e) => s + (Number(e.amount) || 0), 0)
+    const due = Math.max(0, accr.earned - sal - adv)
+    return { isDaily, earned: accr.earned, days: accr.days, given, adv, sal, due }
+  }, [selStaff, ledgerRows, daysByStaff, range])
+
+  // Staff Advance / Staff Salary category ids for quick-post — resolved by
+  // seeded name once so a renamed category can't double-post elsewhere.
+  const catIdOf = (name) => (catRows || []).find(c => String(c.name).toLowerCase() === name)?.id || null
+
+  const postPayout = async () => {
+    if (!payForm || !selStaff) return
+    const amt = Math.round((parseFloat(payForm.amount) || 0) * 100) / 100
+    if (!(amt > 0)) { toast.error('Enter an amount'); return }
+    setPayBusy(true)
+    const isAdv = payForm.kind === 'advance'
+    const r = await window.api.expenses.create({
+      category_id: catIdOf(isAdv ? 'staff advance' : 'staff salary'),
+      staff_id: selStaff.id,
+      payee: selStaff.name,
+      amount: amt,
+      payment_method: payForm.method || 'cash',
+      status: 'paid',
+      notes: payForm.notes || '',
+      created_by: user?.id,
+    })
+    setPayBusy(false)
+    if (!r.success) { toast.error(r.error || 'Save failed'); return }
+    toast.success(`${r.expense_number} — ${selStaff.name} ${isAdv ? 'advance' : 'salary'} ${currency}${amt}`)
+    setPayForm(null)
+    setTick(t => t + 1)
+  }
+
+  const linkPayout = async (expenseId) => {
+    const sid = linkSel[expenseId]
+    if (!sid) { toast.error('Pick a staff member first'); return }
+    const r = await window.api.staff.linkExpense(expenseId, Number(sid))
+    if (!r.success) { toast.error(r.error || 'Link failed'); return }
+    toast.success('Linked')
+    setTick(t => t + 1)
+  }
+
   const kitchenRows = useMemo(() => rows.filter(e => (e.category_grp || '') === 'kitchen'), [rows])
   const kitchenTotal = kitchenRows.reduce((s, e) => s + (Number(e.amount) || 0), 0)
 
@@ -1647,7 +1763,8 @@ export function ExpensesPanel({ onBack, initialTab = 'register' }) {
         },
       ],
     })
-  }, [tab, rows, total, byCategory, byDay, byMonthGrp, payrollRows, payoutsByDay, kitchenRows, kitchenTotal, range, currency])
+  }, [tab, rows, total, byCategory, byDay, byMonthGrp, payrollRows, payoutsByDay, kitchenRows, kitchenTotal, range, currency,
+      ledgerStaff, selStaff, ledgerStats, ledgerByMonth, salaryDay])
 
   return (
     <ReportShell title="Expense Register" description="Every rupee out — category split + per-entry list. Void entries excluded."
@@ -1663,7 +1780,7 @@ export function ExpensesPanel({ onBack, initialTab = 'register' }) {
 
       {/* Sub-tabs — same data, different cut. Export follows the active tab. */}
       <div className="flex gap-1.5 mb-4">
-        {[['register', 'Register'], ['daily', 'Daily'], ['monthly', 'Monthly'], ['salary', 'Salary'], ['payouts', 'Staff Payouts'], ['kitchen', 'Kitchen-wise']].map(([k, l]) => (
+        {[['register', 'Register'], ['daily', 'Daily'], ['monthly', 'Monthly'], ['salary', 'Salary'], ['ledger', 'Staff Ledger'], ['payouts', 'Staff Payouts'], ['kitchen', 'Kitchen-wise']].map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)}
             className={`px-3 py-1.5 rounded-full text-[11px] font-extrabold transition-colors ${
               tab === k ? 'bg-rose-600 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
@@ -1822,7 +1939,8 @@ export function ExpensesPanel({ onBack, initialTab = 'register' }) {
               <Td right bold>{fmtC(g.total, currency)}</Td>
             </tr>
             {g.list.map(e => (
-              <tr key={e.id} className="border-b border-gray-100 last:border-0">
+              <tr key={e.id} onClick={() => openLedger(e.staff_id)}
+                className="border-b border-gray-100 last:border-0 cursor-pointer hover:bg-rose-50/50 transition-colors">
                 <Td />
                 <Td><span className="font-mono text-[11px] font-bold text-rose-700">{e.expense_number}</span></Td>
                 <Td bold>{e.staff_name || e.payee || '—'}{e.staff_role ? <span className="ml-1 text-[10px] font-bold text-gray-400">{e.staff_role}</span> : null}</Td>
@@ -1836,6 +1954,186 @@ export function ExpensesPanel({ onBack, initialTab = 'register' }) {
             <tr><Td>No staff payouts in this period.</Td></tr>
           )}
         </ReportTable>
+      )}
+
+      {tab === 'ledger' && (<div className="space-y-4">
+        {/* Picker — all staff + Unlinked bucket for payee-only payouts */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <select value={ledgerStaff} onChange={e => setLedgerStaff(e.target.value)}
+            className="text-sm font-semibold border border-gray-200 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-rose-300 min-w-[220px]">
+            <option value="">Pick a person…</option>
+            {(staffRows || []).filter(s => s.is_active).map(s => (
+              <option key={s.id} value={String(s.id)}>{s.name}{s.role_label ? ` — ${s.role_label}` : ''}</option>
+            ))}
+            {(staffRows || []).filter(s => !s.is_active).map(s => (
+              <option key={s.id} value={String(s.id)}>{s.name} (inactive)</option>
+            ))}
+            {unlinkedRows.length > 0 && (
+              <option value="unlinked">⚠ Unlinked payouts ({unlinkedRows.length})</option>
+            )}
+          </select>
+          {selStaff && (
+            <div className="flex gap-2">
+              <button onClick={() => setPayForm({ kind: 'advance', amount: '', method: 'cash', notes: '' })}
+                className="px-3 py-2 rounded-lg text-xs font-extrabold bg-amber-100 text-amber-700 border border-amber-200 hover:bg-amber-200 transition-colors">
+                + Advance
+              </button>
+              {ledgerStats?.due > 0 && (
+                <button onClick={() => setPayForm({ kind: 'salary', amount: String(ledgerStats.due), method: 'cash', notes: '' })}
+                  className="px-3 py-2 rounded-lg text-xs font-extrabold bg-violet-600 text-white hover:bg-violet-700 transition-colors">
+                  Pay remaining {fmtC(ledgerStats.due, currency)}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Header card — Salary / Given / To pay, the khata-book view */}
+        {selStaff && ledgerStats && (
+          <div className="border border-rose-200 bg-rose-50/50 rounded-xl px-4 py-3">
+            <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
+              <div>
+                <span className="text-sm font-extrabold text-gray-900">{selStaff.name}</span>
+                <span className="ml-2 text-[11px] font-semibold text-gray-500">
+                  {selStaff.role_label || '—'} · {ledgerStats.isDaily ? `${fmtC(selStaff.daily_rate, currency)}/day` : `${fmtC(selStaff.monthly_salary, currency)}/month`}
+                  {selStaff.joined_on ? ` · joined ${fmtDate(selStaff.joined_on)}` : ''} · pay day: {salaryDay || 1}{ordinal(salaryDay || 1)}
+                </span>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {[
+                ['Salary', ledgerStats.isDaily ? `${fmtC(selStaff.daily_rate, currency)}/d × ${ledgerStats.days || 0}d` : fmtC(ledgerStats.earned, currency), 'text-gray-900'],
+                ['Given', fmtC(ledgerStats.given, currency), 'text-amber-700'],
+                ['To pay', ledgerStats.due > 0 ? fmtC(ledgerStats.due, currency) : 'settled', ledgerStats.due > 0 ? 'text-rose-600' : 'text-emerald-600'],
+              ].map(([l, v, c]) => (
+                <div key={l} className="px-3 py-1.5 bg-white border border-gray-200 rounded-lg min-w-[110px]">
+                  <div className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide">{l}</div>
+                  <div className={`text-sm font-extrabold tabular-nums ${c}`}>{v}</div>
+                </div>
+              ))}
+              {ledgerStats.adv > 0 && (
+                <div className="px-3 py-1.5 bg-white border border-gray-200 rounded-lg">
+                  <div className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide">of which advances</div>
+                  <div className="text-sm font-bold text-amber-600 tabular-nums">{fmtC(ledgerStats.adv, currency)}</div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Unlinked relink table */}
+        {ledgerStaff === 'unlinked' && (
+          unlinkedRows.length === 0 ? (
+            <div className="py-10 text-center text-sm text-gray-400">No unlinked staff payouts in this period.</div>
+          ) : (
+            <ReportTable
+              head={[{ label: 'Date' }, { label: 'EXP #' }, { label: 'Payee' }, { label: 'Category' }, { label: 'Amount', right: true }, { label: 'Link to' }, { label: '' }]}>
+              {unlinkedRows.map(e => (
+                <tr key={e.id} className="border-b border-gray-100 last:border-0">
+                  <Td>{fmtDate(e.expense_date)}</Td>
+                  <Td><span className="font-mono text-[11px] font-bold text-rose-700">{e.expense_number}</span></Td>
+                  <Td bold>{e.payee || '—'}</Td>
+                  <Td>{e.category_name || '—'}</Td>
+                  <Td right bold>{fmtC(e.amount, currency)}</Td>
+                  <Td>
+                    <select value={linkSel[e.id] || ''} onChange={ev => setLinkSel(m => ({ ...m, [e.id]: ev.target.value }))}
+                      className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-rose-300 max-w-[160px]">
+                      <option value="">Pick staff…</option>
+                      {(staffRows || []).map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+                    </select>
+                  </Td>
+                  <Td right>
+                    <button onClick={() => linkPayout(e.id)} disabled={!linkSel[e.id]}
+                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40">
+                      Link
+                    </button>
+                  </Td>
+                </tr>
+              ))}
+            </ReportTable>
+          )
+        )}
+
+        {/* Month-grouped payout list */}
+        {selStaff && (
+          ledgerByMonth.length === 0 ? (
+            <div className="py-10 text-center text-sm text-gray-400">No payouts to {selStaff.name} in this period.</div>
+          ) : ledgerByMonth.map(g => (
+            <div key={g.k}>
+              <div className="flex items-baseline justify-between mb-1.5">
+                <div className="text-xs font-extrabold text-gray-500 uppercase tracking-wider">{fmtMonth(g.k)}</div>
+                <div className="text-[11px] font-bold text-gray-500">given {fmtC(g.total, currency)}</div>
+              </div>
+              <ReportTable
+                head={[{ label: 'Date' }, { label: 'Type' }, { label: 'EXP #' }, { label: 'Paid via' }, { label: 'Ref' }, { label: 'Notes' }, { label: 'Amount', right: true }]}
+                footer={
+                  <tfoot>
+                    <tr className="border-t-2 border-gray-200">
+                      <Td bold>{fmtMonth(g.k)} total</Td><Td /><Td /><Td /><Td /><Td />
+                      <Td right bold>{fmtC(g.total, currency)}</Td>
+                    </tr>
+                  </tfoot>
+                }>
+                {g.list.map(e => (
+                  <tr key={e.id} className={`border-b border-gray-100 last:border-0 ${e.status === 'pending' ? 'opacity-70' : ''}`}>
+                    <Td bold>{fmtDate(e.expense_date)}{e.paid_date && e.paid_date !== e.expense_date && <div className="text-[10px] font-semibold text-gray-400">paid {fmtDate(e.paid_date)}</div>}</Td>
+                    <Td><span className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase ${payType(e) === 'salary' ? 'bg-violet-100 text-violet-700' : payType(e) === 'advance' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'}`}>{payType(e)}</span>{e.status === 'pending' && <span className="ml-1 text-[10px] font-bold text-amber-600 uppercase">pending</span>}</Td>
+                    <Td><span className="font-mono text-[11px] font-bold text-rose-700">{e.expense_number}</span></Td>
+                    <Td>{(e.payment_method || '').toUpperCase() || '—'}</Td>
+                    <Td>{e.txn_ref || e.bill_ref || '—'}</Td>
+                    <Td className="text-gray-500">{e.notes || '—'}</Td>
+                    <Td right bold>{fmtC(e.amount, currency)}</Td>
+                  </tr>
+                ))}
+              </ReportTable>
+            </div>
+          ))
+        )}
+
+        {!selStaff && ledgerStaff !== 'unlinked' && (
+          <div className="py-12 text-center text-sm text-gray-400">Pick a person to see their payout history.</div>
+        )}
+      </div>)}
+
+      {/* Pay modal — +Advance or Pay remaining. Salary posts land under
+          'Staff Salary' so month splits stay honest; amount prefills the
+          due so a post-advance settlement can never double-pay. */}
+      {payForm && selStaff && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => !payBusy && setPayForm(null)}>
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-5 space-y-4" onClick={e => e.stopPropagation()}>
+            <div className="text-sm font-extrabold text-gray-900">
+              {payForm.kind === 'advance' ? `Advance to ${selStaff.name}` : `Pay ${selStaff.name}`}
+            </div>
+            {ledgerStats && (
+              <div className="text-[11px] font-semibold text-gray-500">
+                {payForm.kind === 'salary'
+                  ? `Salary ${fmtC(ledgerStats.earned, currency)} − given ${fmtC(ledgerStats.given, currency)} = ${fmtC(ledgerStats.due, currency)} to pay`
+                  : `Given so far ${fmtC(ledgerStats.given, currency)} · salary ${fmtC(ledgerStats.earned, currency)}`}
+              </div>
+            )}
+            <input type="number" min="0" step="1" autoFocus value={payForm.amount}
+              onChange={e => setPayForm(f => ({ ...f, amount: e.target.value }))}
+              placeholder="Amount" className="w-full text-lg font-extrabold border border-gray-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-rose-300" />
+            <input type="text" value={payForm.notes} onChange={e => setPayForm(f => ({ ...f, notes: e.target.value }))}
+              placeholder="Note (optional)" className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-rose-300" />
+            <div className="flex gap-1.5">
+              {['cash', 'upi', 'card', 'bank'].map(m => (
+                <button key={m} onClick={() => setPayForm(f => ({ ...f, method: m }))}
+                  className={`flex-1 py-2 rounded-lg text-xs font-extrabold capitalize border transition-colors ${payForm.method === m ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-gray-600 border-gray-200 hover:border-rose-300'}`}>
+                  {m}
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => setPayForm(null)} disabled={payBusy}
+                className="px-4 py-2 text-xs font-bold text-gray-500 hover:text-gray-700">Cancel</button>
+              <button onClick={postPayout} disabled={payBusy}
+                className={`px-5 py-2 rounded-lg text-xs font-extrabold text-white transition-colors ${payForm.kind === 'advance' ? 'bg-amber-500 hover:bg-amber-600' : 'bg-violet-600 hover:bg-violet-700'} disabled:opacity-50`}>
+                {payBusy ? 'Saving…' : payForm.kind === 'advance' ? 'Give advance' : 'Pay'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {tab === 'kitchen' && (

@@ -47,3 +47,7 @@ yarn-error.log*
 # Electron
 out/
 dist-electron*/
+
+
+# Scratch dump created by bad %TEMP% expansion in-repo
+%TEMP%/

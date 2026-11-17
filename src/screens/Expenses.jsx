@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   Wallet, Plus, Search, Eye, Pencil, Trash2, XCircle,
   Paperclip, IndianRupee, AlertTriangle, FileText,
@@ -68,6 +69,7 @@ const emptyTplForm = () => ({ name: '', category_id: '', staff_id: '', payee: ''
 export function Expenses() {
   const toast = useToast()
   const t = useT()
+  const navigate = useNavigate()
   const { user } = useAuthStore()
   const currency = useSettingsStore(s => s.currency())
   const today = format(new Date(), 'yyyy-MM-dd')
@@ -91,6 +93,7 @@ export function Expenses() {
   const [staffFilter, setStaffFilter] = useState('')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
+  const [salaryDay, setSalaryDay] = useState(1)      // pay day of month (this client: 5th)
   const [staffForm, setStaffForm] = useState(null)   // add/edit staff
   const [tplForm, setTplForm] = useState(null)       // add regular expense
   const [postingTpl, setPostingTpl] = useState(null) // { tpl, amount } confirm
@@ -135,6 +138,7 @@ export function Expenses() {
       ])
       setExpenses(e); setCategories(c); setSuppliers(s); setSummary(sum)
       setStaffList(st || []); setTemplates(tp || [])
+      try { setSalaryDay(await window.api.staff?.getSalaryDay?.() || 1) } catch (_) {}
       // users:getAll is owner/manager only — don't fail Expenses for cashiers
       try {
         const users = await window.api.users?.getAll?.()
@@ -399,6 +403,18 @@ export function Expenses() {
     load()
   }
 
+  // Salary templates post the remaining due — if ₹3,500 in advances already
+  // went out this month, the settlement is ₹7,500 not the full ₹11,000.
+  const openPostTpl = (tpl) => {
+    let amount = tpl.amount > 0 ? String(tpl.amount) : ''
+    if (tpl.staff_id) {
+      const s = staffList.find(x => x.id === tpl.staff_id)
+      const due = Math.max(0, (Number(s?.monthly_salary) || 0) - (Number(s?.paid_this_month) || 0))
+      if (s && due < (Number(tpl.amount) || 0)) amount = due > 0 ? String(due) : ''
+    }
+    setPostingTpl({ tpl, amount, method: 'cash' })
+  }
+
   const postTpl = async () => {
     const tpl = postingTpl?.tpl
     if (!tpl) return
@@ -611,21 +627,48 @@ export function Expenses() {
             </div>
           </div>)}
 
-          {/* Due to pay — today's checklist from the Regular expenses */}
-          {simpleView && dueTpls.length > 0 && (
+          {/* Due to pay — today's checklist from the Regular expenses.
+              Monthly items whose due day hasn't arrived stay visible but
+              dimmed so the 5th-of-month salary run reads as "upcoming". */}
+          {simpleView && (dueTpls.length > 0 || !isCashier) && (
             <div className="rounded-xl border-2 border-violet-200 bg-violet-50/40 px-4 py-3">
               <div className="flex items-center gap-2 mb-2">
                 <Clock className="w-4 h-4 text-violet-500" />
                 <span className="text-sm font-extrabold text-gray-700">Due to pay</span>
+                <span className="flex-1" />
+                {!isCashier && (
+                  <label className="flex items-center gap-1.5 text-[11px] font-bold text-gray-500">
+                    Pay day
+                    <select value={salaryDay}
+                      onChange={async (e) => {
+                        const r = await window.api.staff.setSalaryDay(Number(e.target.value))
+                        if (r?.success) { setSalaryDay(r.day); load() }
+                        else toast.error(r?.error || 'Could not save')
+                      }}
+                      className="border border-gray-200 rounded-md px-1.5 py-1 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-violet-300">
+                      {Array.from({ length: 31 }, (_, i) => i + 1).map(d => <option key={d} value={d}>{d}</option>)}
+                    </select>
+                  </label>
+                )}
               </div>
               <div className="flex flex-wrap gap-2">
-                {dueTpls.map(t => (
-                  <button key={t.id} onClick={() => setPostingTpl({ tpl: t, amount: t.amount > 0 ? String(t.amount) : '', method: 'cash' })}
-                    className="flex items-center gap-2.5 px-4 py-2.5 rounded-lg border-2 border-violet-300 bg-white hover:border-violet-500 transition-colors">
-                    <span className="text-sm font-extrabold text-gray-800">{t.name}</span>
-                    {t.amount > 0 && <span className="text-sm font-bold text-gray-500 tabular-nums">{currency}{Number(t.amount).toFixed(0)}</span>}
-                    <span className="px-2 py-0.5 rounded-md bg-violet-600 text-white text-xs font-extrabold">Pay</span>
-                  </button>))}
+                {dueTpls.map(t => {
+                  const upcoming = t.recur === 'monthly' && (t.day_of_month || 1) > new Date().getDate()
+                  return (
+                    <button key={t.id} onClick={() => openPostTpl(t)}
+                      title={upcoming ? `Due on the ${t.day_of_month}th` : undefined}
+                      className={`flex items-center gap-2.5 px-4 py-2.5 rounded-lg border-2 transition-colors ${
+                        upcoming
+                          ? 'border-violet-200 bg-white/60 opacity-60 hover:opacity-100 hover:border-violet-400'
+                          : 'border-violet-300 bg-white hover:border-violet-500'}`}>
+                      <span className="text-sm font-extrabold text-gray-800">{t.name}</span>
+                      {upcoming && <span className="text-[10px] font-bold text-violet-400 uppercase">due {t.day_of_month}th</span>}
+                      {t.amount > 0 && <span className="text-sm font-bold text-gray-500 tabular-nums">{currency}{Number(t.amount).toFixed(0)}</span>}
+                      <span className="px-2 py-0.5 rounded-md bg-violet-600 text-white text-xs font-extrabold">Pay</span>
+                    </button>
+                  )
+                })}
+                {dueTpls.length === 0 && <span className="text-[11px] text-gray-400">Nothing due.</span>}
               </div>
             </div>)}
 
@@ -659,9 +702,10 @@ export function Expenses() {
                   const earned = isDaily ? rate * days : 0
                   const due = Math.max(0, (isDaily ? earned : sal) - paid)
                   return (
-                    <button key={s.id} onClick={() => setStaffFilter(staffFilter === String(s.id) ? '' : String(s.id))}
+                    <button key={s.id} title="Open payment history"
+                      onClick={() => navigate('/reports', { state: { report: 'staffledger', staffId: s.id } })}
                       className={`flex items-center gap-2.5 px-3 py-2 rounded-lg border text-left transition-colors ${
-                        staffFilter === String(s.id) ? 'border-rose-400 bg-rose-50 ring-1 ring-rose-300' : 'border-gray-200 bg-gray-50 hover:border-rose-200'}
+                        'border-gray-200 bg-gray-50 hover:border-rose-300 hover:bg-rose-50/60'}
                         ${s.is_active ? '' : 'opacity-50'}`}>
                       <span className="w-7 h-7 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center text-[11px] font-extrabold uppercase">
                         {(s.name || '?').slice(0, 1)}
@@ -739,7 +783,7 @@ export function Expenses() {
                         {t.category_name ? ` · ${t.category_name}` : ''}
                       </div>
                     </div>
-                    {t.is_active && !t.posted && (
+                    {t.is_active && !t.postedop&n (
                       <button onClick={() => setPostingTpl({ tpl: t, amount: t.amount > 0 ? String(t.amount) : '', method: 'cash' })}
                         className="ml-1 px-2 py-1 rounded-lg text-[11px] font-extrabold text-white bg-violet-600 hover:bg-violet-700">Post</button>
                     )}

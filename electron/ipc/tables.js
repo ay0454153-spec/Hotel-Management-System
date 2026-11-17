@@ -6,6 +6,8 @@ const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, req
 const { writeAudit } = require('../utils/audit');
 const { emitChanged } = require('../utils/events');
 const { getActor } = require('../utils/session');
+const { waiterTableDenied } = require('../utils/waiterScope');
+const { deniedFor } = require('../utils/guard');
 
 function registerTablesHandlers() {
   ipcMain.handle('tables:getAll', () => {
@@ -62,7 +64,6 @@ function registerTablesHandlers() {
                  created_at DESC
         LIMIT 1
       )
-      LEFT JOIN users ou ON ou.id = o.user_id
       WHERE 1=1 ${visClause(db, 'tables', 't')}${waiterScope}
       ORDER BY t.floor_name, t.table_number
     `);
@@ -93,26 +94,14 @@ function registerTablesHandlers() {
         : hostIds.has(row.id) ? 'occupied' : 'available';
 
       if (row.status !== projectedStatus) {
-        if (projectedStatus === 'available' && hasWaiterCol) {
-          const updateStmt = db.prepare('UPDATE tables SET status=?, current_waiter_id=NULL WHERE id=?');
-          updateStmt.run([projectedStatus, row.id]);
-          updateStmt.free();
-          row.current_waiter_id = null;
-          row.waiter_name = null;
-        } else {
-          const updateStmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
-          updateStmt.run([projectedStatus, row.id]);
-          updateStmt.free();
-        }
+        // Status projection only — current_waiter_id is a SECTION assignment,
+        // not a per-sitting marker. It survives table turnover (and free
+        // tables) so the tile name + waiter phone scope persist; only an
+        // explicit setWaiter/assignWaiter(null) unassigns.
+        const updateStmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
+        updateStmt.run([projectedStatus, row.id]);
+        updateStmt.free();
         row.status = projectedStatus;
-        changed = true;
-      } else if (projectedStatus === 'available' && hasWaiterCol && row.current_waiter_id) {
-        // Table already free but waiter name stuck from a prior sitting.
-        const clear = db.prepare('UPDATE tables SET current_waiter_id=NULL WHERE id=?');
-        clear.run([row.id]);
-        clear.free();
-        row.current_waiter_id = null;
-        row.waiter_name = null;
         changed = true;
       }
     }
@@ -124,17 +113,10 @@ function registerTablesHandlers() {
       if (!row.merged_into) continue;
       const host = byId.get(row.merged_into);
       if (!host) {
-        if (hasWaiterCol) {
-          const rel = db.prepare('UPDATE tables SET merged_into=NULL, status=?, current_waiter_id=NULL WHERE id=?');
-          rel.run(['available', row.id]);
-          rel.free();
-          row.current_waiter_id = null;
-          row.waiter_name = null;
-        } else {
-          const rel = db.prepare('UPDATE tables SET merged_into=NULL, status=? WHERE id=?');
-          rel.run(['available', row.id]);
-          rel.free();
-        }
+        const rel = db.prepare('UPDATE tables SET merged_into=NULL, status=? WHERE id=?');
+        rel.run(['available', row.id]);
+        rel.free();
+        // Section assignment survives the merge release — same ownership rule.
         row.merged_into = null;
         row.status = 'available';
         changed = true;
@@ -202,6 +184,8 @@ function registerTablesHandlers() {
   });
 
   ipcMain.handle('tables:add', (_, data) => {
+    const deny = deniedFor('tables:add');
+    if (deny) return deny;
     const db = getDb();
     const { table_number, capacity, floor_name } = data;
     try {
@@ -218,6 +202,8 @@ function registerTablesHandlers() {
   });
 
   ipcMain.handle('tables:update', (_, id, data) => {
+    const deny = deniedFor('tables:update');
+    if (deny) return deny;
     const db = getDb();
     try {
       const stmt = db.prepare(
@@ -232,6 +218,8 @@ function registerTablesHandlers() {
   });
 
   ipcMain.handle('tables:delete', (_, id, pin) => {
+    const deny = deniedFor('tables:delete');
+    if (deny) return deny;
     const db = getDb();
     // Check no active orders — 'billed' included: a bill generated but not
     // yet paid is still outstanding money sitting on this table.
@@ -265,6 +253,8 @@ function registerTablesHandlers() {
   });
 
   ipcMain.handle('tables:setStatus', (_, id, status) => {
+    const deny = deniedFor('tables:setStatus');
+    if (deny) return deny;
     const db = getDb();
     try {
       // occupied/billing are DERIVED from live orders (getAll pass 1 rewrites
@@ -273,6 +263,8 @@ function registerTablesHandlers() {
       if (!VALID.includes(status)) {
         return { success: false, error: `Cannot set '${status}' manually — it follows live orders` };
       }
+      const scopeDeny = waiterTableDenied(db, id); // waiter can't flip another section's table
+      if (scopeDeny) return scopeDeny;
       const stmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
       stmt.run([status, id]);
       stmt.free();
@@ -283,10 +275,16 @@ function registerTablesHandlers() {
   });
 
   ipcMain.handle('tables:setWaiter', (_, tableId, waiterId) => {
+    const deny = deniedFor('tables:setWaiter');
+    if (deny) return deny;
     const db = getDb();
     try {
       if (!hasColumn(db, 'tables', 'current_waiter_id')) {
         return { success: false, error: 'Waiter assignment not supported on this database version' };
+      }
+      const actor = getActor();
+      if (!actor || (actor.role !== 'owner' && actor.role !== 'manager')) {
+        return { success: false, error: 'Only owner/manager can assign waiters' };
       }
       const wid = waiterId === null || waiterId === undefined || waiterId === '' ? null : Number(waiterId);
       if (wid !== null) {
@@ -328,6 +326,8 @@ function registerTablesHandlers() {
   // Bulk section assignment — one waiter, many tables, single commit + emit.
   // Replaces N × tables:setWaiter round-trips from the roster UI.
   ipcMain.handle('tables:assignWaiter', (_, tableIds, waiterId) => {
+    const deny = deniedFor('tables:assignWaiter');
+    if (deny) return deny;
     const db = getDb();
     try {
       if (!hasColumn(db, 'tables', 'current_waiter_id')) {
@@ -373,6 +373,8 @@ function registerTablesHandlers() {
   });
 
   ipcMain.handle('tables:forceReset', async (_, id, pin = null) => {
+    const deny = deniedFor('tables:forceReset');
+    if (deny) return deny;
     const db = getDb();
     try {
       // Open/held orders cancel directly. BILLED orders need their live bill
@@ -479,22 +481,14 @@ function registerTablesHandlers() {
           cancelStmt.free();
         }
 
-        // Reset table status to available and clear waiter assignment
-        if (hasColumn(db, 'tables', 'current_waiter_id')) {
-          const tableStmt = db.prepare('UPDATE tables SET status=?, current_waiter_id=NULL WHERE id=?');
-          tableStmt.run(['available', id]);
-          tableStmt.free();
-          const rel = db.prepare("UPDATE tables SET merged_into=NULL, status='available', current_waiter_id=NULL WHERE merged_into=? OR id=?");
-          rel.run([id, id]);
-          rel.free();
-        } else {
-          const tableStmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
-          tableStmt.run(['available', id]);
-          tableStmt.free();
-          const rel = db.prepare("UPDATE tables SET merged_into=NULL, status='available' WHERE merged_into=? OR id=?");
-          rel.run([id, id]);
-          rel.free();
-        }
+        // Reset table status to available. The section assignment survives —
+        // a force-reset clears the sitting, not the staffing.
+        const tableStmt = db.prepare('UPDATE tables SET status=? WHERE id=?');
+        tableStmt.run(['available', id]);
+        tableStmt.free();
+        const rel = db.prepare("UPDATE tables SET merged_into=NULL, status='available' WHERE merged_into=? OR id=?");
+        rel.run([id, id]);
+        rel.free();
 
         db.run('COMMIT');
         db._inTx = false;
@@ -514,6 +508,8 @@ function registerTablesHandlers() {
   // combined order/bill; members mirror its status (tables:getAll) and open
   // the host's cart. Items are poured by the caller before linking.
   ipcMain.handle('tables:mergeGroup', (_, hostId, memberIds) => {
+    const deny = deniedFor('tables:mergeGroup');
+    if (deny) return deny;
     const db = getDb();
     try {
       const ids = (memberIds || []).map(Number).filter(n => n && n !== Number(hostId));
@@ -575,6 +571,8 @@ function registerTablesHandlers() {
   // Unlink one member (or the whole group when given the host). The combined
   // order stays on the host; released members go free.
   ipcMain.handle('tables:unmerge', (_, tableId) => {
+    const deny = deniedFor('tables:unmerge');
+    if (deny) return deny;
     const db = getDb();
     try {
       const stmt = db.prepare("UPDATE tables SET merged_into=NULL, status='available' WHERE id=? AND merged_into IS NOT NULL");
@@ -592,6 +590,8 @@ function registerTablesHandlers() {
   // Rename an area/floor — updates floor_name on every table in it so the
   // whole group (Garden, Hall…) renames in one shot.
   ipcMain.handle('tables:renameFloor', (_, oldName, newName) => {
+    const deny = deniedFor('tables:renameFloor');
+    if (deny) return deny;
     const db = getDb();
     try {
       const from = String(oldName || '').trim();

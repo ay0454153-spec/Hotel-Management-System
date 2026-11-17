@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ShoppingCart, Plus, Search, Eye, Pencil, CheckCircle, Trash2, XCircle, FileText, IndianRupee } from 'lucide-react'
+import { ShoppingCart, Plus, Search, Eye, Pencil, CheckCircle, Trash2, XCircle, FileText, IndianRupee, Truck } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -406,6 +406,10 @@ export function PurchaseHistory() {
         actions={
           <div className="flex items-center gap-2">
             <ExportMenu doc={registerDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
+            <button onClick={() => navigate('/suppliers')} title="Suppliers — vendors, dues & payments"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 hover:border-teal-300 hover:bg-teal-50 text-xs font-bold text-gray-700 shadow-sm transition-colors">
+              <Truck className="w-3.5 h-3.5" /> Suppliers
+            </button>
             <Button size="sm" icon={Plus} onClick={() => navigate('/purchases')}>New Bill</Button>
           </div>
         }

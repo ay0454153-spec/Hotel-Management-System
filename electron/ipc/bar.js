@@ -10,9 +10,12 @@ const { emitChanged } = require('../utils/events');
 const { bumpOrderRevision } = require('../utils/orderRev');
 const { IdempotencyService } = require('../../services/commercial/IdempotencyService');
 const { CommercialDomainError } = require('../../services/commercial/domain-errors');
+const { deniedFor } = require('../utils/guard');
 
 function registerBarHandlers() {
   ipcMain.handle('bar:create', async (_, data) => {
+    const deny = deniedFor('bar:create');
+    if (deny) return deny;
     const db = getDb();
     const { order_id, table_id, bartender_id, idempotency_key } = data;
     let items = data.items;
@@ -299,6 +302,8 @@ function registerBarHandlers() {
   });
 
   ipcMain.handle('bar:updateStatus', (_, id, status) => {
+    const deny = deniedFor('bar:updateStatus');
+    if (deny) return deny;
     const db = getDb();
     try {
       const stmt = db.prepare("UPDATE bar_orders SET status=?, updated_at=datetime('now','localtime') WHERE id=?");
@@ -335,6 +340,8 @@ function registerBarHandlers() {
   });
 
   ipcMain.handle('bar:reprint', async (_, barId) => {
+    const deny = deniedFor('bar:reprint');
+    if (deny) return deny;
     const db = getDb();
     try {
       const barReprintCond = visCond(db, 'orders', 'o');

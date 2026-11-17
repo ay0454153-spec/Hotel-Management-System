@@ -10,6 +10,7 @@ const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, req
 const { writeAudit } = require('../utils/audit');
 const { getActor } = require('../utils/session');
 const { emitChanged } = require('../utils/events');
+const { deniedFor, permGate } = require('../utils/guard');
 const { bumpOrderRevision } = require('../utils/orderRev');
 const { getSaleLinePools } = require('../../services/excise/ExciseReportService');
 
@@ -53,6 +54,8 @@ function registerBillingHandlers() {
   });
 
   ipcMain.handle('billing:generateBill', async (_, data, print = true) => {
+    const deny = deniedFor('billing:generateBill');
+    if (deny) return deny;
     const db = getDb()
     const {
       table_id, user_id, items, order_id,
@@ -112,6 +115,30 @@ function registerBillingHandlers() {
         }
       }
 
+      // Unbilled bar-queue check — items sent to the bar but no longer on
+      // the order (removed after send, or sent on a stale cart) still pour
+      // stock at bar:create and never reach a bill line. Surfaced as a soft
+      // warning, never a block: the bill the operator asked for is the truth.
+      let unservedBarItems = [];
+      try {
+        if (result.orderId) {
+          const u = db.prepare(`
+            SELECT bi.item_name, bi.quantity
+            FROM bar_order_items bi
+            JOIN bar_orders bo ON bo.id = bi.bar_order_id
+            WHERE bo.order_id = ?
+              AND bi.menu_item_id IS NOT NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM order_items oi
+                WHERE oi.order_id = bo.order_id AND oi.menu_item_id = bi.menu_item_id
+              )
+          `);
+          u.bind([result.orderId]);
+          while (u.step()) unservedBarItems.push(u.getAsObject());
+          u.free();
+        }
+      } catch (_) { /* pre-ticket schema — warning only */ }
+
       return {
         success: true,
         billId: result.billId,
@@ -119,6 +146,7 @@ function registerBillingHandlers() {
         orderId: result.orderId,
         lowCounterWarning: false,
         lowCounterItems: [],
+        unservedBarItems,
         printResult,
       }
 
@@ -149,6 +177,8 @@ function registerBillingHandlers() {
   }
 
   ipcMain.handle('billing:completePayment', (_, billId, paymentMethod, khataCustomerName = null, khataCustomerId = null, amount = null, idempotencyKey = null) => {
+    const deny = deniedFor('billing:completePayment');
+    if (deny) return deny;
     const db = getDb();
     try {
       // Phase 8: atomic payment — BillingTransactionService -> PaymentService.
@@ -390,8 +420,8 @@ function registerBillingHandlers() {
       FROM bills b
       LEFT JOIN orders o ON b.order_id = o.id
       LEFT JOIN tables t ON o.table_id = t.id
-      WHERE date(b.paid_at) BETWEEN date(?) AND date(?) ${visClause(db, 'bills', 'b')}
-      ORDER BY b.paid_at DESC
+      WHERE date(COALESCE(b.paid_at, b.billed_at)) BETWEEN date(?) AND date(?) ${visClause(db, 'bills', 'b')}
+      ORDER BY COALESCE(b.paid_at, b.billed_at) DESC
     `);
     stmt.bind([startDate, endDate]);
     const bills = [];
@@ -407,7 +437,9 @@ function registerBillingHandlers() {
   // one transaction: drawer cash math reads payments.method, so updating only
   // the bill would silently split the two truth sources. payment_corrections
   // (v68) is the audit trail — who, when, old→new, optional reason.
-  ipcMain.handle('billing:updatePaymentMethod', (_, billId, newMethod, correctedBy = null, reason = '') => {
+  ipcMain.handle('billing:updatePaymentMethod', (_, billId, newMethod, correctedBy = null, reason = '', pin = null) => {
+    const deny = permGate('billing:updatePaymentMethod', pin);
+    if (deny) return deny;
     const db = getDb();
     const VALID = ['cash', 'card', 'upi'];
     try {
@@ -541,6 +573,8 @@ function registerBillingHandlers() {
   });
 
   ipcMain.handle('billing:printBill', async (event, billId) => {
+    const deny = deniedFor('billing:printBill');
+    if (deny) return deny;
     const db = getDb();
 
     // Get full bill data
@@ -668,6 +702,8 @@ function registerBillingHandlers() {
   });
 
   ipcMain.handle('billing:getKhataBills', () => {
+    const deny = deniedFor('billing:getKhataBills');
+    if (deny) return deny;
     const db = getDb();
     const stmt = db.prepare(`
       SELECT b.*,
@@ -692,6 +728,8 @@ function registerBillingHandlers() {
   });
 
   ipcMain.handle('billing:collectKhata', (_, billId, collectedBy, collectionMethod, partialAmount = null, idempotencyKey = null) => {
+    const deny = deniedFor('billing:collectKhata');
+    if (deny) return deny;
     const db = getDb();
     try {
       // Phase 8: atomic Khata collection via PaymentService — auditable
@@ -719,6 +757,8 @@ function registerBillingHandlers() {
   // Khata collections log — every completed payment on a khata bill IS a
   // collection (the bill-time path records no payment row for credit sales).
   ipcMain.handle('billing:getKhataCollections', () => {
+    const deny = deniedFor('billing:getKhataCollections');
+    if (deny) return deny;
     const db = getDb();
     const stmt = db.prepare(`
       SELECT p.id, p.bill_id, p.amount, p.method, p.completed_at, p.created_at,
@@ -738,6 +778,8 @@ function registerBillingHandlers() {
   });
 
   ipcMain.handle('billing:getKhataSummary', () => {
+    const deny = deniedFor('billing:getKhataSummary');
+    if (deny) return deny;
     const db = getDb();
 
     // Pending khata bills with per-bill collected total + linked customer.
@@ -1233,6 +1275,8 @@ function registerBillingHandlers() {
   // opts.regenerate skips the owner-PIN gate and force-voids so bills with
   // recorded payments refund them inside the same tx. Plain voids still PIN.
   ipcMain.handle('billing:cancelBill', (_, billId, opts = {}) => {
+    const deny = deniedFor('billing:cancelBill');
+    if (deny) return deny;
     const db = getDb();
     try {
       const gate = opts.regenerate === true
@@ -1280,6 +1324,8 @@ function registerBillingHandlers() {
   // back to 'open' so its lines can be corrected and re-billed — the "edit a
   // settled bill" path (in-place item mutation is deliberately unsupported).
   ipcMain.handle('billing:voidBill', (_, { billId, pin, reason = null, reopen = false } = {}) => {
+    const deny = deniedFor('billing:voidBill');
+    if (deny) return deny;
     const db = getDb();
     const scope = 'bill_void';
     try {
@@ -1353,6 +1399,8 @@ function registerBillingHandlers() {
   // PIN gate + throttle + audit. cancelBill's synthetic 'refunded' rows are
   // cancelled and every bill movement is re-activated (stock re-deducted).
   ipcMain.handle('billing:unvoidBill', (_, { billId, pin, reason = null } = {}) => {
+    const deny = deniedFor('billing:unvoidBill');
+    if (deny) return deny;
     const db = getDb();
     const scope = 'bill_unvoid';
     try {
@@ -1398,6 +1446,8 @@ function registerBillingHandlers() {
   // payment capped at net collected (Khata remainder reduces outstanding),
   // and caps cumulative returns per line on bill_items.returned_quantity.
   ipcMain.handle('billing:returnItems', (_, { billId, items, pin, reason = null, refundMethod = 'cash', idempotencyKey = null } = {}) => {
+    const deny = deniedFor('billing:returnItems');
+    if (deny) return deny;
     const db = getDb();
     const scope = 'sales_return';
     try {

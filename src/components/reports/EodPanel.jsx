@@ -741,16 +741,11 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
             {showLiveShift ? (
               !settling ? (
                 <>
-                  {/* Live drawer position */}
-                  <div className="space-y-1.5 text-sm">
-                    <div className="flex justify-between"><span className="text-gray-600">Opened</span><span className="text-gray-900">{shiftOpen.opened_by_name || '—'} · {fmtWhen(shiftOpen.opening_time)}</span></div>
-                    <div className="flex justify-between"><span className="text-gray-600">Opening float</span><span className="font-semibold tabular-nums text-gray-900">{fmtC(opening, currency)}</span></div>
-                    <div className="flex justify-between"><span className="text-gray-600">+ Cash sales</span><span className="font-semibold tabular-nums text-gray-900">{fmtC(cashSales, currency)}</span></div>
-                    <div className="flex justify-between"><span className="text-gray-600">− Cash out</span><span className="font-semibold tabular-nums text-rose-600">− {fmtC(cashExp, currency)}</span></div>
-                    <div className="flex justify-between pt-1.5 border-t border-gray-100">
-                      <span className="font-bold text-amber-700">Expected in drawer</span>
-                      <span className="font-extrabold tabular-nums text-amber-700">{fmtC(expectedDrawer, currency)}</span>
-                    </div>
+                  {/* Drawer math lives once, in the hero banner above — the
+                      card keeps who opened it, carried tabs, and the action. */}
+                  <div className="flex justify-between text-sm">
+                    <span className="text-gray-600">Opened</span>
+                    <span className="text-gray-900">{shiftOpen.opened_by_name || '—'} · {fmtWhen(shiftOpen.opening_time)}</span>
                   </div>
                   {/* Carried tabs — visible on the live card too, so the
                       morning shift sees the handover before pressing Settle. */}

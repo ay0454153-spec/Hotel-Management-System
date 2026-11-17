@@ -357,6 +357,43 @@ function saveCatalog(db, { itemIds, expectedCount, userId } = {}) {
   return { success: true, count: itemIds.length };
 }
 
+// Single-item add — the quick "+ Item" path while counting. saveCatalog is a
+// full replace (too heavy for one-off adds); this only appends one row or
+// re-activates a dormant one.
+function addCatalogItem(db, { itemId, userId } = {}) {
+  const id = Number(itemId);
+  if (!Number.isFinite(id) || id <= 0) return { success: false, errors: ['Bad item'] };
+  const it = one(db, `SELECT id, name, is_liquor, ${hasColumn(db, 'inventory_items', 'is_parent_brand') ? 'is_parent_brand' : '0 AS is_parent_brand'} FROM inventory_items WHERE id = ?`, [id]);
+  if (!it) return { success: false, errors: ['Item not found'] };
+  if (!it.is_liquor) return { success: false, errors: [`"${it.name}" is not a bar item`] };
+  if (it.is_parent_brand) return { success: false, errors: [`"${it.name}" is a parent-brand shell (no stock)`] };
+  const existing = one(db,
+    'SELECT inventory_item_id, active FROM daily_register_items WHERE inventory_item_id = ?', [id]);
+  if (existing && Number(existing.active) === 1) return { success: true, already: true };
+  try {
+    if (existing) {
+      db.run('UPDATE daily_register_items SET active = 1 WHERE inventory_item_id = ?', [id]);
+    } else {
+      // Same ordering rule as saveCatalog — counter_sort first, else tail.
+      let sort = null;
+      if (hasColumn(db, 'inventory_items', 'counter_sort')) {
+        const r = one(db, 'SELECT counter_sort FROM inventory_items WHERE id = ?', [id]);
+        sort = r && Number(r.counter_sort) !== 0 ? Number(r.counter_sort) : null;
+      }
+      if (sort == null) {
+        const mx = one(db, 'SELECT MAX(sort_order) m FROM daily_register_items');
+        sort = 100000 + (Number(mx?.m) || 0) + 1;
+      }
+      db.run(`INSERT INTO daily_register_items
+        (inventory_item_id, sort_order, active, created_by) VALUES (?, ?, 1, ?)`,
+        [id, sort, userId || null]);
+    }
+  } catch (e) {
+    return { success: false, errors: [e.message] };
+  }
+  return { success: true };
+}
+
 // ---------------------------------------------------------------------------
 // Bill-money join — amount/rates per catalogue item for one date.
 // ---------------------------------------------------------------------------
@@ -1651,7 +1688,7 @@ module.exports = {
   EPS, VALID_DATE, CATEGORY_ORDER, categoryKeyOf, categoryRank, categoryLabel,
   fnv1a, wholeBottles, parseCountInput, formatCountSplit,
   fingerprintDataset, physicalBuckets, cumSaleMlPhysical,
-  suggestCatalog, getCatalog, saveCatalog,
+  suggestCatalog, getCatalog, saveCatalog, addCatalogItem,
   getReport, buildDayReport, systemClosingFor,
   savePhysical, countAllAsSystem, applyCorrection, setDayStatus, getHistory, getDates,
   quickReceive, recordOut,

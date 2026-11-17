@@ -10,9 +10,12 @@ const { rateFlags } = require('../utils/rateFlags');
 const { bumpOrderRevision } = require('../utils/orderRev');
 const { IdempotencyService } = require('../../services/commercial/IdempotencyService');
 const { CommercialDomainError } = require('../../services/commercial/domain-errors');
+const { deniedFor } = require('../utils/guard');
 
 function registerKotHandlers() {
   ipcMain.handle('kot:create', async (_, data) => {
+    const deny = deniedFor('kot:create');
+    if (deny) return deny;
     const db = getDb();
     const { order_id, table_id, idempotency_key } = data;
     let items = data.items;
@@ -296,6 +299,8 @@ function registerKotHandlers() {
   });
 
   ipcMain.handle('kot:updateStatus', (_, id, status) => {
+    const deny = deniedFor('kot:updateStatus');
+    if (deny) return deny;
     const db = getDb();
     try {
       const stmt = db.prepare("UPDATE kot_tickets SET status=?, updated_at=datetime('now','localtime') WHERE id=?");
@@ -334,6 +339,8 @@ function registerKotHandlers() {
   });
 
   ipcMain.handle('kot:reprint', async (_, kotId) => {
+    const deny = deniedFor('kot:reprint');
+    if (deny) return deny;
     const db = getDb();
     try {
       const kotReprintCond = visCond(db, 'orders', 'o');

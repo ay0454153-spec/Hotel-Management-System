@@ -2,6 +2,7 @@
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { visClause } = require('../utils/ledger');
+const { deniedFor } = require('../utils/guard');
 
 function allRows(db, sql, params = []) {
   const stmt = db.prepare(sql);
@@ -74,6 +75,8 @@ function registerCustomerHandlers() {
   });
 
   ipcMain.handle('customers:create', (_, data) => {
+    const deny = deniedFor('customers:create');
+    if (deny) return deny;
     const db = getDb();
     try {
       const name = String(data?.name || '').trim();
@@ -100,6 +103,8 @@ function registerCustomerHandlers() {
   });
 
   ipcMain.handle('customers:update', (_, id, data) => {
+    const deny = deniedFor('customers:update');
+    if (deny) return deny;
     const db = getDb();
     try {
       const gs = hasGroupSchema(db);
@@ -160,6 +165,8 @@ function registerCustomerHandlers() {
   // Customer history — all bills + their payments for one customer.
   // outstanding = grand_total − SUM(completed payments); grand_total immutable.
   ipcMain.handle('customers:history', (_, id) => {
+    const deny = deniedFor('customers:history');
+    if (deny) return deny;
     const db = getDb();
     try {
       const bills = allRows(db,

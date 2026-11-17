@@ -8,7 +8,7 @@ const { rateFlags } = require('../utils/rateFlags');
 const { emitChanged } = require('../utils/events');
 const { getActor } = require('../utils/session');
 const { writeAudit } = require('../utils/audit');
-const { actorHasRole } = require('../utils/guard');
+const { actorHasRole, deniedFor } = require('../utils/guard');
 const { hasRevision, getOrderRevision, bumpOrderRevision } = require('../utils/orderRev');
 const { IdempotencyService } = require('../../services/commercial/IdempotencyService');
 const { CommercialDomainError } = require('../../services/commercial/domain-errors');
@@ -30,6 +30,8 @@ function deniedPriceOverride(db, itemList) {
 
 function registerOrdersHandlers() {
   ipcMain.handle('orders:create', (_, data) => {
+    const deny = deniedFor('orders:create');
+    if (deny) return deny;
     const db = getDb();
     const { table_id, user_id, items, notes, order_type, customer_name, customer_phone, delivery_address, idempotency_key } = data;
     const orderType = ['dine_in', 'takeaway', 'delivery'].includes(order_type) ? order_type : 'dine_in';
@@ -313,6 +315,8 @@ function registerOrdersHandlers() {
   });
 
   ipcMain.handle('orders:addItems', (_, orderId, items, idempotency_key = null) => {
+    const deny = deniedFor('orders:addItems');
+    if (deny) return deny;
     const db = getDb();
     try {
       // Retry-safe append: same key replays the stored outcome instead of
@@ -379,6 +383,8 @@ function registerOrdersHandlers() {
   // draft can never silently clobber items another writer added. expectedRev
   // is required whenever the schema has orders.revision (v60+).
   ipcMain.handle('orders:replaceItems', (_, orderId, items, expectedRev = null, served_by = null) => {
+    const deny = deniedFor('orders:replaceItems');
+    if (deny) return deny;
     const db = getDb();
     try {
       const orderStmt = db.prepare('SELECT table_id, status FROM orders WHERE id=?');
@@ -415,6 +421,15 @@ function registerOrdersHandlers() {
       db.run('BEGIN');
       db._inTx = true; // nested _inTransaction (reconcileOrderPours) joins this tx
       try {
+        // The rebuild below mints fresh order_items ids — capture the old
+        // rows so stock_movements.order_item_id can be remapped after resync
+        // (resync's teardown still needs the old ids during its match pass).
+        const oldOiStmt = db.prepare('SELECT id, menu_item_id, unit_price FROM order_items WHERE order_id=? ORDER BY id');
+        oldOiStmt.bind([orderId]);
+        const oldOrderRows = [];
+        while (oldOiStmt.step()) oldOrderRows.push(oldOiStmt.getAsObject());
+        oldOiStmt.free();
+
         const deleteStmt = db.prepare('DELETE FROM order_items WHERE order_id=?');
         deleteStmt.run([orderId]);
         deleteStmt.free();
@@ -477,12 +492,25 @@ function registerOrdersHandlers() {
         // leftover unclaimed pours; without a live bill the plain reconcile
         // runs for sent-then-shrunk drafts (qty-down never leaks stock).
         let billResync = null;
+        let billingTx = null;
         if (order.status !== 'cancelled') {
           const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
-          billResync = new BillingTransactionService(db).resyncBillFromOrderItems(orderId);
+          billingTx = new BillingTransactionService(db);
+          billResync = billingTx.resyncBillFromOrderItems(orderId);
         }
         if (!billResync && !['billed', 'cancelled', 'paid'].includes(order.status)) {
           reconcileOrderPours(db, orderId);
+        }
+
+        // Repoint movement links at the rebuilt ids — dangling order_item_id
+        // refs are what orphaned 177 movements in the field. Runs after resync
+        // so teardown could still match movements by the old ids.
+        if (billingTx) {
+          billingTx._remapOrderItemRefs(orderId, oldOrderRows);
+        } else {
+          for (const o of oldOrderRows) {
+            db.run('UPDATE stock_movements SET order_item_id = NULL WHERE order_item_id = ?', [o.id]);
+          }
         }
 
         db.run('COMMIT');
@@ -504,6 +532,8 @@ function registerOrdersHandlers() {
   });
 
   ipcMain.handle('orders:updateItem', (_, itemId, data) => {
+    const deny = deniedFor('orders:updateItem');
+    if (deny) return deny;
     const db = getDb();
     try {
       // unit_price is optional — only updated when a valid number is passed,
@@ -580,6 +610,8 @@ function registerOrdersHandlers() {
   });
 
   ipcMain.handle('orders:removeItem', (_, itemId) => {
+    const deny = deniedFor('orders:removeItem');
+    if (deny) return deny;
     const db = getDb();
     try {
       const owner = db.prepare('SELECT order_id FROM order_items WHERE id=?');
@@ -604,6 +636,9 @@ function registerOrdersHandlers() {
           if (!resynced) reconcileOrderPours(db, ownerRow.order_id);
           bumpOrderRevision(db, ownerRow.order_id);
         }
+        // The deleted line's id is dead — drop movement links still pointing
+        // at it (resync already reversed/detached the consumed ones).
+        db.run('UPDATE stock_movements SET order_item_id = NULL WHERE order_item_id = ?', [itemId]);
         db.run('COMMIT');
         db._inTx = false;
       } catch (txErr) {
@@ -619,6 +654,8 @@ function registerOrdersHandlers() {
   });
 
   ipcMain.handle('orders:hold', (_, orderId) => {
+    const deny = deniedFor('orders:hold');
+    if (deny) return deny;
     const db = getDb();
     try {
       const stmt = db.prepare("UPDATE orders SET status='held', updated_at=datetime('now','localtime') WHERE id=?");
@@ -634,6 +671,8 @@ function registerOrdersHandlers() {
   // Reverse of hold — only flips held → open. Merge uses it so a held host
   // order wakes up live after all member items pour in.
   ipcMain.handle('orders:unhold', (_, orderId) => {
+    const deny = deniedFor('orders:unhold');
+    if (deny) return deny;
     const db = getDb();
     try {
       const stmt = db.prepare("UPDATE orders SET status='open', updated_at=datetime('now','localtime') WHERE id=? AND status='held'");
@@ -647,6 +686,8 @@ function registerOrdersHandlers() {
   });
 
   ipcMain.handle('orders:cancel', (_, orderId) => {
+    const deny = deniedFor('orders:cancel');
+    if (deny) return deny;
     const db = getDb();
     try {
       const orderStmt = db.prepare('SELECT id, table_id, status FROM orders WHERE id=?');
@@ -704,6 +745,8 @@ function registerOrdersHandlers() {
 
   // Move an open order to a different table — frees source, occupies target
   ipcMain.handle('orders:transfer', (_, orderId, newTableId) => {
+    const deny = deniedFor('orders:transfer');
+    if (deny) return deny;
     const db = getDb();
     try {
       const orderLedgerCol = hasLedger(db, 'orders');
@@ -768,6 +811,8 @@ function registerOrdersHandlers() {
   // Shift a WHOLE table — every active order (open/held/billed) moves to the
   // target in one go, so a multi-bill party never gets split across tables.
   ipcMain.handle('orders:transferAll', (_, fromTableId, newTableId) => {
+    const deny = deniedFor('orders:transferAll');
+    if (deny) return deny;
     const db = getDb();
     try {
       const tHasLedger = hasLedger(db, 'tables');
@@ -830,6 +875,8 @@ function registerOrdersHandlers() {
   //     lines re-consume on the target (fresh order pours the target's
   //     bill/ledger claims on generate).
   ipcMain.handle('orders:moveLines', (_, data) => {
+    const deny = deniedFor('orders:moveLines');
+    if (deny) return deny;
     const db = getDb();
     try {
       const { fromOrderId, toTableId, lines } = data || {};
@@ -1071,6 +1118,8 @@ function registerOrdersHandlers() {
 
   // Update customer/delivery details on an order (used by + Add Customer)
   ipcMain.handle('orders:updateCustomer', (_, orderId, data) => {
+    const deny = deniedFor('orders:updateCustomer');
+    if (deny) return deny;
     const db = getDb();
     try {
       const stmt = db.prepare(`
@@ -1206,6 +1255,8 @@ function registerOrdersHandlers() {
   // money or stock; the cashier still generates the real bill on the host.
   // A second call clears the flag (toggle), and billing/cancel clear it too.
   ipcMain.handle('orders:requestBill', (_, orderId) => {
+    const deny = deniedFor('orders:requestBill');
+    if (deny) return deny;
     const db = getDb();
     try {
       if (!hasColumn(db, 'orders', 'bill_requested_at')) {

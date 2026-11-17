@@ -7,6 +7,7 @@
 // register keeps it out of sales (other_out, not bill-linked).
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
+const { deniedFor } = require('../utils/guard');
 
 function one(db, sql, params = []) {
   const stmt = db.prepare(sql);
@@ -42,11 +43,15 @@ function nextTransferNo(db) {
 function registerTransferHandlers() {
   // --- Receivers -----------------------------------------------------------
   ipcMain.handle('transfers:listReceivers', () => {
+    const deny = deniedFor('transfers:listReceivers');
+    if (deny) return deny;
     const db = getDb();
     return all(db, 'SELECT * FROM transfer_receivers WHERE active = 1 ORDER BY name');
   });
 
   ipcMain.handle('transfers:addReceiver', (_, data) => {
+    const deny = deniedFor('transfers:addReceiver');
+    if (deny) return deny;
     const db = getDb();
     const name = String(data?.name || '').trim();
     if (!name) return { success: false, error: 'Receiver name is required' };
@@ -64,6 +69,8 @@ function registerTransferHandlers() {
 
   // --- Create --------------------------------------------------------------
   ipcMain.handle('transfers:create', (_, data) => {
+    const deny = deniedFor('transfers:create');
+    if (deny) return deny;
     const db = getDb();
     const receiverId = Number(data?.receiver_id);
     const receiver = receiverId
@@ -136,6 +143,8 @@ function registerTransferHandlers() {
 
   // --- List / detail --------------------------------------------------------
   ipcMain.handle('transfers:list', (_, filter = {}) => {
+    const deny = deniedFor('transfers:list');
+    if (deny) return deny;
     const db = getDb();
     const where = [];
     const params = [];
@@ -154,6 +163,8 @@ function registerTransferHandlers() {
   });
 
   ipcMain.handle('transfers:detail', (_, id) => {
+    const deny = deniedFor('transfers:detail');
+    if (deny) return deny;
     const db = getDb();
     const t = one(db,
       `SELECT t.*, r.name AS receiver_name, r.address AS receiver_address,
@@ -173,6 +184,8 @@ function registerTransferHandlers() {
 
   // --- Cancel — stock comes back via reversal movements ----------------------
   ipcMain.handle('transfers:cancel', (_, id, userId) => {
+    const deny = deniedFor('transfers:cancel');
+    if (deny) return deny;
     const db = getDb();
     const t = one(db, 'SELECT * FROM stock_transfers WHERE id = ?', [Number(id)]);
     if (!t) return { success: false, error: 'Transfer not found' };
@@ -228,6 +241,8 @@ function registerTransferHandlers() {
 
   // --- Report — register + per-receiver summary ------------------------------
   ipcMain.handle('transfers:report', (_, filter = {}) => {
+    const deny = deniedFor('transfers:report');
+    if (deny) return deny;
     const db = getDb();
     // Register lists every status — cancelled rows stay visible for audit.
     // The per-receiver summary and the panel's totals count confirmed only.

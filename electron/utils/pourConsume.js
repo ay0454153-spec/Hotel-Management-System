@@ -62,12 +62,23 @@ function consumeForTicket(db, { orderId, items, altLedger = false }) {
       const consumed = isLiquor && peg > 0 && bottle > 0 ? (qty * peg) / bottle : qty;
       if (!(consumed > 0)) continue;
 
+      // Line-level attribution when the order_items row is resolvable — the
+      // ticket item carries menu_item_id, not the line id, so pick the
+      // order's line for this item (FIFO if duplicated). NULL stays legal;
+      // billing claims pours by (order, SKU) regardless.
+      const oi = item.order_item_id
+        ? { id: item.order_item_id }
+        : _one(db,
+            'SELECT id FROM order_items WHERE order_id = ? AND menu_item_id = ? ORDER BY id LIMIT 1',
+            [orderId, item.menu_item_id]);
+
       const fn = isLiquor ? stock.consumeFromCounter.bind(stock) : stock.consumeFromStore.bind(stock);
       const r = fn({
         inventoryItemId: invId,
         quantity: consumed,
         referenceType: 'order',
         referenceId: orderId,
+        orderItemId: oi ? oi.id : null,
         reason: altLedger ? ALT_REASON : 'pour',
         allowNegative: true
       });

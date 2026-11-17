@@ -57,6 +57,7 @@ const PANELS = {
   expdaily: (p) => <ExpensesPanel {...p} initialTab="daily" />,
   expmonthly: (p) => <ExpensesPanel {...p} initialTab="monthly" />,
   expsalary: (p) => <ExpensesPanel {...p} initialTab="salary" />,
+  staffledger: (p) => <ExpensesPanel {...p} initialTab="ledger" />,
   exppayouts: (p) => <ExpensesPanel {...p} initialTab="payouts" />,
   expkitchen: (p) => <ExpensesPanel {...p} initialTab="kitchen" />,
   directpurchases: DirectPurchasesPanel,
@@ -115,6 +116,7 @@ const GROUPS = [
     { key: 'expenses', icon: Wallet, label: 'Expense Register', desc: 'Every money-out entry by date' },
     { key: 'expdaily', icon: Wallet, label: 'Expenses · Daily', desc: 'Money out grouped by day' },
     { key: 'expmonthly', icon: Wallet, label: 'Expenses · Monthly', desc: 'Month × category-group matrix' },
+    { key: 'staffledger', icon: Wallet, label: 'Staff Ledger', desc: 'One person — every advance & salary payout, due at a glance' },
     { key: 'expsalary', icon: Wallet, label: 'Salary Sheet', desc: 'Earned vs paid per staff member' },
     { key: 'exppayouts', icon: Wallet, label: 'Staff Payouts', desc: 'Salary / advance payouts given' },
     { key: 'expkitchen', icon: Wallet, label: 'Expenses · Kitchen', desc: 'Kitchen-category spend split' },
@@ -232,9 +234,14 @@ export function Reports() {
 
   // Deep link — /reports with { report: '<panel key>' } opens that panel
   // directly (TopBar/POS shift buttons land on End of Day this way).
+  // Optional { staffId } selects a person inside the staff ledger.
+  const [deepStaffId, setDeepStaffId] = useState(null)
   useEffect(() => {
     const key = location.state?.report
-    if (key && PANELS[key]) setActiveReport(key)
+    if (key && PANELS[key]) {
+      setActiveReport(key)
+      setDeepStaffId(location.state?.staffId ?? null)
+    }
   }, [location.state])
 
   // Esc inside a report returns to the hub — matches modal behaviour.
@@ -253,7 +260,7 @@ export function Reports() {
 
       <div className="flex-1 overflow-y-auto p-6">
         {Panel ? (
-          <Panel onBack={() => setActiveReport(null)} />
+          <Panel onBack={() => setActiveReport(null)} initialStaffId={deepStaffId} />
         ) : (
           <div className="space-y-6">
             <GlanceStrip data={glance} currency={currency} />

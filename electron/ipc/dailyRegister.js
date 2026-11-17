@@ -8,6 +8,7 @@ const svc = require('../../services/register/DailyRegisterService');
 const { invalidateStockPools, getExciseMeta } = require('../../services/excise/ExciseReportService');
 const { savePdfWithDialog, saveBufferWithDialog, previewHtml } = require('../utils/docExport');
 const { emitChanged } = require('../utils/events');
+const { deniedFor, permGate } = require('../utils/guard');
 const XLSX = require('xlsx');
 
 const VALID_DATE = svc.VALID_DATE;
@@ -28,6 +29,8 @@ const okDate = (d) => VALID_DATE.test(String(d || ''));
 function registerDailyRegisterHandlers() {
   // --- reads -------------------------------------------------------------
   ipcMain.handle('dailyRegister:getReport', (_, date) => {
+    const deny = deniedFor('dailyRegister:getReport');
+    if (deny) return deny;
     try {
       if (!okDate(date)) return { status: 'error', error: 'Bad date — expected YYYY-MM-DD' };
       return svc.getReport(getDb(), date);
@@ -38,21 +41,29 @@ function registerDailyRegisterHandlers() {
   });
 
   ipcMain.handle('dailyRegister:getDates', () => {
+    const deny = deniedFor('dailyRegister:getDates');
+    if (deny) return deny;
     try { return svc.getDates(getDb()); }
     catch (e) { console.error('dailyRegister:getDates error:', e.message); return { success: false, error: e.message, dates: [] }; }
   });
 
   ipcMain.handle('dailyRegister:getCatalog', () => {
+    const deny = deniedFor('dailyRegister:getCatalog');
+    if (deny) return deny;
     try { return svc.getCatalog(getDb()); }
     catch (e) { console.error('dailyRegister:getCatalog error:', e.message); return { success: false, error: e.message }; }
   });
 
   ipcMain.handle('dailyRegister:suggestCatalog', () => {
+    const deny = deniedFor('dailyRegister:suggestCatalog');
+    if (deny) return deny;
     try { return svc.suggestCatalog(getDb()); }
     catch (e) { console.error('dailyRegister:suggestCatalog error:', e.message); return { success: false, error: e.message }; }
   });
 
   ipcMain.handle('dailyRegister:getHistory', (_, date) => {
+    const deny = deniedFor('dailyRegister:getHistory');
+    if (deny) return deny;
     try {
       if (!okDate(date)) return bad('Bad date');
       return svc.getHistory(getDb(), date);
@@ -60,7 +71,20 @@ function registerDailyRegisterHandlers() {
   });
 
   // --- writes ------------------------------------------------------------
+  ipcMain.handle('dailyRegister:addItem', (_, payload) => {
+    const deny = deniedFor('dailyRegister:addItem');
+    if (deny) return deny;
+    const db = getDb();
+    try {
+      const res = svc.addCatalogItem(db, payload || {});
+      if (res.success) afterWrite();
+      return res;
+    } catch (e) { console.error('dailyRegister:addItem error:', e.message); return bad(e.message); }
+  });
+
   ipcMain.handle('dailyRegister:saveCatalog', (_, payload) => {
+    const deny = deniedFor('dailyRegister:saveCatalog');
+    if (deny) return deny;
     const db = getDb();
     try {
       const res = svc.saveCatalog(db, payload || {});
@@ -70,6 +94,8 @@ function registerDailyRegisterHandlers() {
   });
 
   ipcMain.handle('dailyRegister:savePhysical', (_, payload) => {
+    const deny = deniedFor('dailyRegister:savePhysical');
+    if (deny) return deny;
     const db = getDb();
     try {
       const p = payload || {};
@@ -81,6 +107,8 @@ function registerDailyRegisterHandlers() {
   });
 
   ipcMain.handle('dailyRegister:countAllAsSystem', (_, payload) => {
+    const deny = deniedFor('dailyRegister:countAllAsSystem');
+    if (deny) return deny;
     const db = getDb();
     try {
       const p = payload || {};
@@ -92,6 +120,8 @@ function registerDailyRegisterHandlers() {
   });
 
   ipcMain.handle('dailyRegister:applyCorrection', (_, payload) => {
+    const deny = deniedFor('dailyRegister:applyCorrection');
+    if (deny) return deny;
     const db = getDb();
     try {
       const p = payload || {};
@@ -105,6 +135,8 @@ function registerDailyRegisterHandlers() {
 
   // Missed sale — brand → peg/bottle bill from the register (stock + revenue).
   ipcMain.handle('dailyRegister:getItemSaleOptions', (_, itemId) => {
+    const deny = deniedFor('dailyRegister:getItemSaleOptions');
+    if (deny) return deny;
     try {
       return svc.getItemSaleOptions(getDb(), itemId);
     } catch (e) {
@@ -114,6 +146,8 @@ function registerDailyRegisterHandlers() {
   });
 
   ipcMain.handle('dailyRegister:getItemDayBills', (_, payload) => {
+    const deny = deniedFor('dailyRegister:getItemDayBills');
+    if (deny) return deny;
     try {
       const p = payload || {};
       if (!okDate(p.date)) return { success: false, error: 'Bad date', bills: [] };
@@ -125,6 +159,8 @@ function registerDailyRegisterHandlers() {
   });
 
   ipcMain.handle('dailyRegister:createMissedSale', (_, payload) => {
+    const deny = deniedFor('dailyRegister:createMissedSale');
+    if (deny) return deny;
     const db = getDb();
     try {
       const p = payload || {};
@@ -140,6 +176,8 @@ function registerDailyRegisterHandlers() {
 
   // Quick receive — bottles into godown from the register row (TP vs NTP pool).
   ipcMain.handle('dailyRegister:quickReceive', (_, payload) => {
+    const deny = deniedFor('dailyRegister:quickReceive');
+    if (deny) return deny;
     const db = getDb();
     try {
       const res = svc.quickReceive(db, payload || {});
@@ -150,6 +188,8 @@ function registerDailyRegisterHandlers() {
 
   // Record out — breakage/leak/etc write-off from the register row.
   ipcMain.handle('dailyRegister:recordOut', (_, payload) => {
+    const deny = deniedFor('dailyRegister:recordOut');
+    if (deny) return deny;
     const db = getDb();
     try {
       const res = svc.recordOut(db, payload || {});
@@ -158,19 +198,23 @@ function registerDailyRegisterHandlers() {
     } catch (e) { console.error('dailyRegister:recordOut error:', e.message); return bad(e.message); }
   });
 
-  const dayAction = (action) => (_, payload) => {
+  const dayAction = (action, channel, pinCapable) => (_, payload) => {
+    const p = payload || {};
+    const deny = pinCapable
+      ? permGate(channel, p.pin)
+      : deniedFor(channel);
+    if (deny) return deny;
     const db = getDb();
     try {
-      const p = payload || {};
       if (!okDate(p.date)) return bad('Bad date');
       const res = svc.setDayStatus(db, { date: p.date, action, userId: p.userId });
       if (res.success) afterWrite();
       return res;
     } catch (e) { console.error(`dailyRegister:${action} error:`, e.message); return bad(e.message); }
   };
-  ipcMain.handle('dailyRegister:verifyDay', dayAction('verifyDay'));
-  ipcMain.handle('dailyRegister:closeDay', dayAction('closeDay'));
-  ipcMain.handle('dailyRegister:reopenDay', dayAction('reopenDay'));
+  ipcMain.handle('dailyRegister:verifyDay', dayAction('verifyDay', 'dailyRegister:verifyDay'));
+  ipcMain.handle('dailyRegister:closeDay', dayAction('closeDay', 'dailyRegister:closeDay'));
+  ipcMain.handle('dailyRegister:reopenDay', dayAction('reopenDay', 'dailyRegister:reopenDay', true));
 
   // --- output ------------------------------------------------------------
   const reportOrError = (date, opts) => {
@@ -192,6 +236,8 @@ function registerDailyRegisterHandlers() {
   };
 
   ipcMain.handle('dailyRegister:print', async (_, date, opts) => {
+    const deny = deniedFor('dailyRegister:print');
+    if (deny) return deny;
     try {
       const { rep, meta, err, pool } = reportOrError(date, opts);
       if (err) return bad(err);
@@ -201,6 +247,8 @@ function registerDailyRegisterHandlers() {
   });
 
   ipcMain.handle('dailyRegister:exportPDF', async (event, date, opts) => {
+    const deny = deniedFor('dailyRegister:exportPDF');
+    if (deny) return deny;
     try {
       const { rep, meta, err, pool } = reportOrError(date, opts);
       if (err) return bad(err);
@@ -215,6 +263,8 @@ function registerDailyRegisterHandlers() {
   });
 
   ipcMain.handle('dailyRegister:exportXlsx', async (event, date, opts) => {
+    const deny = deniedFor('dailyRegister:exportXlsx');
+    if (deny) return deny;
     try {
       const { rep, meta, err, pool } = reportOrError(date, opts);
       if (err) return bad(err);
@@ -233,6 +283,8 @@ function registerDailyRegisterHandlers() {
   });
 
   ipcMain.handle('dailyRegister:exportCsv', async (event, date, opts) => {
+    const deny = deniedFor('dailyRegister:exportCsv');
+    if (deny) return deny;
     try {
       const { rep, meta, err, pool } = reportOrError(date, opts);
       if (err) return bad(err);
