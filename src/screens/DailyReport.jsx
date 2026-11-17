@@ -1838,7 +1838,20 @@ export function DailyReport() {
           {lens === 'all' && r.received_cases ? <div className="text-xs font-normal text-gray-400">{r.received_cases}</div> : null}
         </td>
         {lens === 'all' && (<>
-          <td className={`${numTd} ${dim(r.s_close)}`} title="Godown level now">{btl(r.s_close, r.bottle_size_ml)}</td>
+          <td className={`${numTd} ${dim(r.s_close)}`}
+            title={nz(r.s_in)
+              ? `Godown now — open ${num(r.s_open)} + ${num(r.s_in)} received − ${num(r.c_in)} to counter${nz(r.c_ret) ? ` + ${num(r.c_ret)} back` : ''} = ${num(r.s_close)}`
+              : 'Godown level now'}>
+            {btl(r.s_close, r.bottle_size_ml)}
+            {nz(r.s_in) ? (
+              <div className="mt-0.5">
+                <span className="px-1 py-px rounded bg-emerald-100 text-emerald-700 text-[10px] font-extrabold"
+                  title={`+${num(r.s_in)} received into godown today${r.received_cases ? ` · ${r.received_cases}` : ''}`}>
+                  +{zbtl(r.s_in, r.bottle_size_ml)}
+                </span>
+              </div>
+            ) : null}
+          </td>
           <td className={`${numTd} ${dim(r.c_in)}`} title="Bottles pulled godown → counter today">
             {zbtl(r.c_in, r.bottle_size_ml)}
             {r.c_pulls > 0 ? <div className="text-xs font-normal text-gray-400">×{r.c_pulls} pull{r.c_pulls > 1 ? 's' : ''}</div> : null}
@@ -1917,7 +1930,20 @@ export function DailyReport() {
       </td>
       <td className={`${numTd} ${dim(r.c_in)}`}>{zbtl(r.c_in, r.bottle_size_ml)}</td>
       <td className={`${numTd} ${dim(r.c_ret)}`}>{zbtl(r.c_ret, r.bottle_size_ml)}</td>
-      <td className={`${numTd} font-bold text-gray-900 ${dim(r.s_close)}`}>{btl(r.s_close, r.bottle_size_ml)}</td>
+      <td className={`${numTd} font-bold text-gray-900 ${dim(r.s_close)}`}
+        title={nz(r.s_in)
+          ? `Godown now — open ${num(r.s_open)} + ${num(r.s_in)} received − ${num(r.c_in)} to counter${nz(r.c_ret) ? ` + ${num(r.c_ret)} back` : ''} = ${num(r.s_close)}`
+          : 'Godown closing level'}>
+        {btl(r.s_close, r.bottle_size_ml)}
+        {nz(r.s_in) ? (
+          <div className="mt-0.5">
+            <span className="px-1 py-px rounded bg-emerald-100 text-emerald-700 text-[10px] font-extrabold font-normal"
+              title={`+${num(r.s_in)} received into godown today${r.received_cases ? ` · ${r.received_cases}` : ''}`}>
+              +{zbtl(r.s_in, r.bottle_size_ml)}
+            </span>
+          </div>
+        ) : null}
+      </td>
       {actCellEl(r)}
     </tr>
   )

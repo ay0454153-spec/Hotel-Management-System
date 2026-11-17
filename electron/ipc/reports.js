@@ -597,6 +597,46 @@ function registerReportsHandlers() {
     dayShiftsStmt.free();
     const shiftInfo = dayShifts[0] || null;
 
+    // Per-shift collections — same window rule as shifts:getStats (prev
+    // close → this close) so a day with several settles shows what each
+    // shift actually took in, method-wise, plus its discount total.
+    for (const s of dayShifts) {
+      if (!s.closing_time) continue;
+      s.payment_breakdown = [];
+      s.discount_total = 0;
+      try {
+        const pv = db.prepare(
+          `SELECT closing_time FROM shifts
+            WHERE id != ? AND closing_time IS NOT NULL AND closing_time <= ?
+            ORDER BY closing_time DESC LIMIT 1`);
+        pv.bind([s.id, s.opening_time]);
+        const pr = pv.step() ? pv.getAsObject() : null;
+        pv.free();
+        const wStart = pr?.closing_time || s.opening_time;
+        const pb = db.prepare(
+          `SELECT
+            CASE WHEN khata_status = 'pending' THEN 'khata_pending'
+                 ELSE payment_method END AS payment_method,
+            COUNT(*) as count,
+            COALESCE(SUM(grand_total), 0) as total,
+            COALESCE(SUM(discount_amount), 0) as discount_total
+          FROM bills
+          WHERE paid_at >= ? AND paid_at <= ?
+            AND COALESCE(is_voided, 0) = 0 ${visClause(db, 'bills')}
+          GROUP BY CASE WHEN khata_status = 'pending' THEN 'khata_pending'
+                        ELSE payment_method END
+          ORDER BY total DESC`);
+        pb.bind([wStart, s.closing_time]);
+        while (pb.step()) {
+          const r = pb.getAsObject();
+          s.discount_total += Number(r.discount_total) || 0;
+          delete r.discount_total;
+          s.payment_breakdown.push(r);
+        }
+        pb.free();
+      } catch (_) { /* breakdown stays empty — row still renders */ }
+    }
+
     // Bills generated but never completed — paid_at stays NULL so every
     // total above misses them; surface them or the revenue vanishes.
     const unpaidBillsStmt = db.prepare(`

@@ -16,6 +16,7 @@ import { BottleStockInput, splitBottleStock, joinBottleStock } from '../componen
 import { caseSizeFor } from '../utils/units'
 import { fmtBtlMl } from '../utils/stockFmt'
 import { OpeningStockImport } from '../components/stock/OpeningStockImport'
+import { ZeroStockModal } from '../components/stock/ZeroStockModal'
 import { StockCellEdit } from '../components/stock/StockCellEdit'
 import { ROW_BAND } from '../utils/rowNav'
 import { StockPullModal } from '../components/stock/StockPullModal'
@@ -111,7 +112,9 @@ export function BarStock() {
   const [editItem, setEditItem] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [showAdjust, setShowAdjust] = useState(null)
+  const [showZeroScope, setShowZeroScope] = useState(false)
   const [showZeroConfirm, setShowZeroConfirm] = useState(false)
+  const [zeroSel, setZeroSel] = useState(null) // {target, scopeText, count}
   const [showOpening, setShowOpening] = useState(false)
   const [zeroing, setZeroing] = useState(false)
   const [showParConfirm, setShowParConfirm] = useState(false)
@@ -842,12 +845,13 @@ export function BarStock() {
 
   const handleZeroAll = async (pin) => {
     setZeroing(true)
-    const r = await window.api.inventory.zeroAll('bar', user?.id, pin)
+    const r = await window.api.inventory.zeroAll('bar', user?.id, pin, zeroSel?.target)
     setZeroing(false)
     if (!r.success) { setPinErr(r.error || 'Zero failed'); return }
     setPinErr('')
     toast.success(`${t('kstock.stockZeroedFor')} ${r.count} ${t('kstock.itemsWord')}`)
     setShowZeroConfirm(false)
+    setZeroSel(null)
     load()
   }
 
@@ -1533,7 +1537,7 @@ export function BarStock() {
   // own onKeyDown so arrows work while typing too. Modals block both.
   const [highlightedIdx, setHighlightedIdx] = useState(-1)
   useEffect(() => { setHighlightedIdx(-1) }, [search, filter])
-  const modalOpen = showAdd || editItem || showAdjust || showIssueModal || showReturnModal || showMovements || deleteTarget || showZeroConfirm || showOpening || cellEdit
+  const modalOpen = showAdd || editItem || showAdjust || showIssueModal || showReturnModal || showMovements || deleteTarget || showZeroScope || showZeroConfirm || showOpening || cellEdit
   const navSearchKey = (e) => {
     if (modalOpen) return
     if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, orderedItems.length - 1)) }
@@ -1623,7 +1627,7 @@ export function BarStock() {
             </div>
           </div>
           <div className="w-px h-6 bg-gray-200 mx-1" />
-          <Button variant="danger" size="sm" icon={AlertTriangle} onClick={() => setShowZeroConfirm(true)}>Zero Stock</Button>
+          <Button variant="danger" size="sm" icon={AlertTriangle} onClick={() => setShowZeroScope(true)}>Zero Stock</Button>
           <Button size="sm" icon={ClipboardList} onClick={() => setPullMode('counter')}
             className="font-extrabold shadow-md shadow-amber-200"
             title="Morning check — counter bottles below par; editable pull list, prints A4 / 80mm">Load Counter{belowParCount > 0 ? ` · ${belowParCount}` : ''}</Button>
@@ -3012,8 +3016,20 @@ export function BarStock() {
       />
 
       <OpeningStockImport isOpen={showOpening} onClose={() => setShowOpening(false)} scope="bar" items={items} onApplied={() => load()} />
-      <PinConfirmModal isOpen={showZeroConfirm} onClose={() => { setShowZeroConfirm(false); setPinErr('') }} onSubmit={handleZeroAll} busy={zeroing} error={pinErr}
-        title="Zero All Bar Stock" message="Set store, counter and current stock to 0 for EVERY liquor item? Sales history is kept — only stock levels reset. This cannot be undone. Owner PIN required." confirmLabel="Zero Stock"
+      <ZeroStockModal
+        isOpen={showZeroScope}
+        onClose={() => setShowZeroScope(false)}
+        items={items}
+        catList={catList}
+        scopeLabel="bar"
+        onConfirm={(target, scopeText, count) => {
+          setZeroSel({ target, scopeText, count })
+          setShowZeroScope(false)
+          setShowZeroConfirm(true)
+        }}
+      />
+      <PinConfirmModal isOpen={showZeroConfirm} onClose={() => { setShowZeroConfirm(false); setZeroSel(null); setPinErr('') }} onSubmit={handleZeroAll} busy={zeroing} error={pinErr}
+        title={`Zero ${zeroSel?.scopeText || 'Bar Stock'}`} message={`Set store, counter and current stock to 0 for ${zeroSel?.scopeText || 'every liquor item'} (${zeroSel?.count ?? 0} item${(zeroSel?.count ?? 0) !== 1 ? 's' : ''})? Both pools wipe too. Sales history is kept — only stock levels reset. This cannot be undone. Owner PIN required.`} confirmLabel="Zero Stock"
       />
 
       {/* Inline cell editor — click any Store/Counter/Total number */}
@@ -3037,4 +3053,3 @@ export function BarStock() {
     </div>
   )
 }
-

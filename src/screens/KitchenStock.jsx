@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
-import { UtensilsCrossed, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, Search, ClipboardPaste, ShoppingBasket, X } from 'lucide-react'
+import { UtensilsCrossed, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, Search, ClipboardPaste, ShoppingBasket, X, History, ListChecks, BookOpen } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import { TopBar } from '../components/TopBar'
 import { Button, IconButton } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -13,6 +14,7 @@ import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
 import { fmtQty } from '../utils/units'
 import { OpeningStockImport } from '../components/stock/OpeningStockImport'
+import { ZeroStockModal } from '../components/stock/ZeroStockModal'
 import { StockCellEdit } from '../components/stock/StockCellEdit'
 import { ROW_BAND } from '../utils/rowNav'
 import { ExportMenu } from '../components/reports/ExportMenu'
@@ -35,6 +37,7 @@ function HealthBadge({ item, t }) {
 
 export function KitchenStock() {
   const toast = useToast()
+  const navigate = useNavigate()
   const t = useT()
   const { user } = useAuthStore()
   const currency = useSettingsStore(s => s.currency())
@@ -48,9 +51,20 @@ export function KitchenStock() {
   const [editItem, setEditItem] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [showAdjust, setShowAdjust] = useState(null)
+  const [showZeroScope, setShowZeroScope] = useState(false)
   const [showZeroConfirm, setShowZeroConfirm] = useState(false)
+  const [zeroSel, setZeroSel] = useState(null) // {target, scopeText, count}
   const [showOpening, setShowOpening] = useState(false)
   const [zeroing, setZeroing] = useState(false)
+  // Per-item movement audit log (same shape as Bar Stock's history modal).
+  const [showMovements, setShowMovements] = useState(null)
+  const [movements, setMovements] = useState([])
+  const [movementsLoading, setMovementsLoading] = useState(false)
+  // Recipe coverage — menu dishes with no BOM leak stock silently.
+  const [coverage, setCoverage] = useState([])
+  const [showCoverage, setShowCoverage] = useState(false)
+  // Rebuy list — below-min items, prefills Daily Buy lines.
+  const [showRebuy, setShowRebuy] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [saving, setSaving] = useState(false)
   const [pinErr, setPinErr] = useState('')
@@ -94,6 +108,11 @@ export function KitchenStock() {
         window.api.inventory.getAll('kitchen'),
       ])
       setItems(inv)
+      // Recipe coverage rides the same load — one query, non-fatal.
+      try {
+        const cov = await window.api.recipes.listAll('kitchen')
+        setCoverage(Array.isArray(cov?.items) ? cov.items : [])
+      } catch (_) { setCoverage([]) }
       // Pills derived from the kitchen items themselves — the shared
       // getCategories IPC has no scope filter and leaks liquor categories in.
       // Menu-linked dish shadows are excluded so 'Food' never wins the row.
@@ -165,13 +184,24 @@ export function KitchenStock() {
 
   const handleZeroAll = async (pin) => {
     setZeroing(true)
-    const r = await window.api.inventory.zeroAll('kitchen', user?.id, pin)
+    const r = await window.api.inventory.zeroAll('kitchen', user?.id, pin, zeroSel?.target)
     setZeroing(false)
     if (!r.success) { setPinErr(r.error); return }
     setPinErr('')
     toast.success(`${t('kstock.stockZeroedFor')} ${r.count} ${t('kstock.itemsWord')}`)
     setShowZeroConfirm(false)
+    setZeroSel(null)
     load()
+  }
+
+  // Per-item stock movement audit log
+  const openMovements = async (item) => {
+    setShowMovements(item); setMovementsLoading(true); setMovements([])
+    try {
+      const res = await window.api.inventory.getMovements(item.id, 100)
+      setMovements(Array.isArray(res) ? res : [])
+    } catch { setMovements([]) }
+    setMovementsLoading(false)
   }
 
   const handleAdjust = async () => {
@@ -375,8 +405,18 @@ export function KitchenStock() {
   const filteredItems = visibleItems.filter(i => {
     const q = search.trim().toLowerCase()
     if (q && !(`${i.name} ${i.display_name || ''} ${i.category}`.toLowerCase().includes(q))) return false
+    if (filter === 'neg') return (Number(i.current_stock) || 0) < 0
     return filter === 'all' || (filter === 'low' ? i.current_stock <= i.min_stock_level : i.category === filter)
   })
+
+  // Negative + low + coverage counts — the leak surfaces the plan demands.
+  const negCount = visibleItems.filter(i => (Number(i.current_stock) || 0) < 0).length
+  const unmappedDishes = coverage.filter(m => m.kind === 'none' && Number(m.is_available) && !m.shadow_link)
+  // Category counts for the pills — mirrors the bar's `IMFL · 71` style.
+  const catCounts = new Map()
+  for (const i of stockItems) catCounts.set(i.category || 'General', (catCounts.get(i.category || 'General') || 0) + 1)
+  // Rebuy candidates — below min (min must be set), suggestion = gap to min.
+  const rebuyItems = stockItems.filter(i => (Number(i.min_stock_level) || 0) > 0 && (Number(i.current_stock) || 0) <= Number(i.min_stock_level))
 
   // Unified export doc — mirrors the on-screen filtered table exactly.
   const filterLabel = filter === 'all' ? t('kstock.allKitchen') : filter === 'low' ? t('kstock.lowStock') : filter
@@ -409,12 +449,35 @@ export function KitchenStock() {
     ]],
   })
 
+  // Per-item movement audit doc — built only while the modal is open.
+  const movementsDoc = showMovements ? reportDoc({
+    title: `Stock Movement — ${dn(showMovements)}`,
+    subtitle: 'Per-item stock audit log',
+    meta: [
+      ['Item', dn(showMovements)],
+      ['Category', showMovements.category || '—'],
+      ['Entries', movements.length],
+    ],
+    head: [
+      { label: 'Type' }, { label: 'Reason' }, { label: 'Qty', right: true },
+      { label: 'Ref' }, { label: 'When' }, { label: 'By' },
+    ],
+    rows: movements.map(m => [
+      (m.movement_type || m.type || '').replace(/_/g, ' '),
+      m.reason || '—',
+      ['in', 'return_to_store', 'purchase'].includes(m.movement_type) ? `+${Math.abs(Number(m.quantity) || 0)}` : `−${Math.abs(Number(m.quantity) || 0)}`,
+      m.reference_type || '—',
+      m.created_at ? String(m.created_at).slice(0, 16) : '—',
+      m.created_by_name || '—',
+    ]),
+  }) : null
+
   // Arrow-key nav — ↑/↓ move the highlighted row, Enter opens edit.
   // The window listener covers non-input focus; the search input carries its
   // own onKeyDown so arrows work while typing too. Modals block both.
   const [highlightedIdx, setHighlightedIdx] = useState(-1)
   useEffect(() => { setHighlightedIdx(-1) }, [search, filter])
-  const modalOpen = showAdd || editItem || showAdjust || deleteTarget || showZeroConfirm || showOpening || cellEdit || buyOpen || newMatOpen
+  const modalOpen = showAdd || editItem || showAdjust || deleteTarget || showZeroScope || showZeroConfirm || showOpening || cellEdit || buyOpen || newMatOpen || showMovements || showCoverage || showRebuy
   const navSearchKey = (e) => {
     if (modalOpen) return
     if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filteredItems.length - 1)) }
@@ -456,7 +519,7 @@ export function KitchenStock() {
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shadow-sm shadow-violet-200 transition-colors">
               <ClipboardPaste className="w-3.5 h-3.5" /> Opening Stock
             </button>
-            <Button variant="danger" size="sm" icon={AlertTriangle} onClick={() => setShowZeroConfirm(true)}>Zero Stock</Button>
+            <Button variant="danger" size="sm" icon={AlertTriangle} onClick={() => setShowZeroScope(true)}>Zero Stock</Button>
             <button onClick={openBuy}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm shadow-emerald-200 transition-colors">
               <ShoppingBasket className="w-3.5 h-3.5" /> Daily Buy
@@ -515,11 +578,30 @@ export function KitchenStock() {
           onClick={() => setFilter('low')}
           className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter==='low' ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
         >Low Stock</button>
+        <button
+          onClick={() => setFilter('neg')}
+          title="Items whose stock went below zero — recipe consumption ran ahead of buying"
+          className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter==='neg' ? 'bg-red-600 text-white border-red-600' : 'bg-white text-red-600 border-red-200 hover:border-red-400'}`}
+        >Negative{negCount > 0 ? ` · ${negCount}` : ''}</button>
         {categories.filter(c=>c!=='all').map(c => (
           <button key={c} onClick={() => setFilter(c)}
             className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter===c ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}
-          >{c}</button>
+          >{c} <span className="opacity-60">· {catCounts.get(c) || 0}</span></button>
         ))}
+        {rebuyItems.length > 0 && (
+          <button onClick={() => setShowRebuy(true)}
+            title="Below-min items with suggested buy quantities — feeds Daily Buy"
+            className="px-3 py-1.5 text-xs font-bold rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-all inline-flex items-center gap-1">
+            <ListChecks className="w-3.5 h-3.5" /> Rebuy · {rebuyItems.length}
+          </button>
+        )}
+        {unmappedDishes.length > 0 && (
+          <button onClick={() => setShowCoverage(true)}
+            title="Menu dishes with no recipe — they sell but consume no stock"
+            className="px-3 py-1.5 text-xs font-bold rounded-lg border border-violet-300 bg-violet-50 text-violet-700 hover:bg-violet-100 transition-all inline-flex items-center gap-1">
+            <BookOpen className="w-3.5 h-3.5" /> Unmapped · {unmappedDishes.length}
+          </button>
+        )}
         {hiddenCount > 0 && (
           <label className="ml-auto flex items-center gap-1.5 text-[11px] font-semibold text-gray-500 cursor-pointer select-none"
             title="Dishes linked to the menu — they're sold, never stocked">
@@ -572,6 +654,7 @@ export function KitchenStock() {
                   <td className="px-5 py-3.5"><HealthBadge item={item} t={t} /></td>
                   <td className="px-5 py-3.5">
                     <div className="flex items-center gap-1">
+                      <IconButton icon={History} tone="blue" onClick={() => openMovements(item)} title="Stock History" />
                       <IconButton icon={ArrowUpDown} tone="blue" onClick={() => setShowAdjust(item)} title="Adjust Stock" />
                       <IconButton icon={Edit2} tone="amber" onClick={() => openEdit(item)} title="Edit" />
                       <IconButton icon={Trash2} tone="red" onClick={() => setDeleteTarget(item)} title="Delete" />
@@ -832,9 +915,117 @@ export function KitchenStock() {
       </Modal>
 
       <OpeningStockImport isOpen={showOpening} onClose={() => setShowOpening(false)} scope="kitchen" items={stockItems} onApplied={() => load()} />
-      <PinConfirmModal isOpen={showZeroConfirm} onClose={() => { setShowZeroConfirm(false); setPinErr('') }} onSubmit={handleZeroAll} busy={zeroing} error={pinErr}
-        title="Zero All Kitchen Stock" message="Set stock to 0 for EVERY kitchen item? Sales history is kept — only stock levels reset. This cannot be undone. Owner PIN required." confirmLabel="Zero Stock"
+      <ZeroStockModal
+        isOpen={showZeroScope}
+        onClose={() => setShowZeroScope(false)}
+        items={stockItems}
+        catList={categories.filter(c => c !== 'all')}
+        scopeLabel="kitchen"
+        onConfirm={(target, scopeText, count) => {
+          setZeroSel({ target, scopeText, count })
+          setShowZeroScope(false)
+          setShowZeroConfirm(true)
+        }}
       />
+      <PinConfirmModal isOpen={showZeroConfirm} onClose={() => { setShowZeroConfirm(false); setZeroSel(null); setPinErr('') }} onSubmit={handleZeroAll} busy={zeroing} error={pinErr}
+        title={`Zero ${zeroSel?.scopeText || 'Kitchen Stock'}`} message={`Set stock to 0 for ${zeroSel?.scopeText || 'every kitchen item'} (${zeroSel?.count ?? 0} item${(zeroSel?.count ?? 0) !== 1 ? 's' : ''})? Sales history is kept — only stock levels reset. This cannot be undone. Owner PIN required.`} confirmLabel="Zero Stock"
+      />
+
+      {/* Stock movement history modal — same audit view as Bar Stock */}
+      {showMovements && (
+        <Modal
+          isOpen={!!showMovements}
+          onClose={() => setShowMovements(null)}
+          title={`Stock History — ${dn(showMovements)}`}
+          size="xl"
+        >
+          {movementsLoading ? (
+            <div className="flex items-center justify-center h-32"><div className="w-6 h-6 border-2 border-emerald-500/30 border-t-emerald-500 rounded-full animate-spin" /></div>
+          ) : movements.length === 0 ? (
+            <div className="text-center text-gray-400 text-sm py-8">No stock movements recorded</div>
+          ) : (
+            <>
+            <div className="flex justify-end mb-2">
+              <ExportMenu doc={movementsDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
+            </div>
+            <div className="max-h-[70vh] overflow-y-auto divide-y divide-gray-100">
+              {movements.map((m, i) => (
+                <div key={m.id || i} className="flex items-center justify-between py-2 text-xs">
+                  <div>
+                    <span className="font-bold text-gray-800 capitalize">{(m.movement_type || m.type || '').replace(/_/g, ' ')}</span>
+                    {m.reason && <span className="ml-1 text-[10px] font-extrabold border rounded px-1 py-0.5 bg-gray-100 text-gray-600 border-gray-200">{String(m.reason).replace(/_/g, ' ')}</span>}
+                    {m.notes && <span className="text-gray-400 ml-2">{m.notes}</span>}
+                    <div className="text-[11px] text-gray-400">{m.created_at ? String(m.created_at).slice(0, 16) : ''}{m.created_by_name ? ` · ${m.created_by_name}` : ''}</div>
+                  </div>
+                  <span className={`font-bold ${['in','return_to_store','purchase'].includes(m.movement_type) ? 'text-emerald-600' : 'text-red-500'}`}>
+                    {['in','return_to_store','purchase'].includes(m.movement_type) ? '+' : '−'}{Math.abs(Number(m.quantity) || 0)}
+                  </span>
+                </div>
+              ))}
+            </div>
+            </>
+          )}
+        </Modal>
+      )}
+
+      {/* Recipe coverage — dishes with no BOM sell free of stock. */}
+      <Modal isOpen={showCoverage} onClose={() => setShowCoverage(false)} title={`Dishes with no recipe — ${unmappedDishes.length}`} size="lg">
+        <p className="text-xs text-gray-500 mb-3">
+          These menu items sell but consume <b>no stock</b> — the silent leak that
+          pushes ingredient counts wrong. Map a recipe on the Recipes screen.
+        </p>
+        <div className="max-h-[60vh] overflow-y-auto divide-y divide-gray-100 border border-gray-200 rounded-lg">
+          {unmappedDishes.map(m => (
+            <div key={m.id} className="flex items-center justify-between px-3 py-2 text-xs">
+              <div>
+                <span className="font-bold text-gray-800">{m.name}</span>
+                <span className="ml-2 text-gray-400">{m.category || '—'}</span>
+              </div>
+              <span className="font-extrabold text-amber-600">{currency}{Number(m.price || 0).toFixed(0)}</span>
+            </div>
+          ))}
+          {!unmappedDishes.length && <div className="px-3 py-6 text-center text-xs text-gray-400">Every available dish has a recipe — nothing leaks.</div>}
+        </div>
+        <div className="flex justify-end mt-3">
+          <Button variant="secondary" onClick={() => { setShowCoverage(false); navigate('/recipes') }}>Open Recipes</Button>
+        </div>
+      </Modal>
+
+      {/* Rebuy list — below-min items, prefilled into Daily Buy. */}
+      <Modal isOpen={showRebuy} onClose={() => setShowRebuy(false)} title={`Rebuy list — ${rebuyItems.length} below min`} size="lg"
+        footer={<>
+          <Button variant="secondary" onClick={() => setShowRebuy(false)}>Cancel</Button>
+          <Button onClick={() => {
+            const lines = rebuyItems.map(i => {
+              const gap = Math.max(1, Number(i.min_stock_level) - (Number(i.current_stock) || 0))
+              return {
+                inventory_item_id: String(i.id),
+                quantity: String(Math.ceil(gap * 100) / 100),
+                amount: i.cost_per_unit > 0 ? String(Math.round(gap * perStockRate(i) * 100) / 100) : '',
+              }
+            }).concat([emptyBuyLine()])
+            setShowRebuy(false)
+            openBuy()           // resets buyLines internally — prefill after it
+            setBuyLines(lines)
+          }}>Send to Daily Buy</Button>
+        </>}
+      >
+        <p className="text-xs text-gray-500 mb-3">Suggested qty = gap to min level. Sending fills the Daily Buy lines — adjust amounts before booking.</p>
+        <div className="max-h-[60vh] overflow-y-auto divide-y divide-gray-100 border border-gray-200 rounded-lg">
+          {rebuyItems.map(i => {
+            const gap = Math.max(0, (Number(i.min_stock_level) || 0) - (Number(i.current_stock) || 0))
+            return (
+              <div key={i.id} className="flex items-center gap-3 px-3 py-2 text-xs">
+                <span className="font-bold text-gray-800 flex-1 truncate">{dn(i)}</span>
+                <span className={`font-bold ${i.current_stock < 0 ? 'text-red-600' : 'text-orange-600'}`}>{fmtQty(i.current_stock, i.unit)}</span>
+                <span className="text-gray-400">min {fmtQty(i.min_stock_level, i.unit)}</span>
+                <span className="font-extrabold text-emerald-700">+{fmtQty(gap, i.unit)}</span>
+              </div>
+            )
+          })}
+          {!rebuyItems.length && <div className="px-3 py-6 text-center text-xs text-gray-400">Nothing below min level.</div>}
+        </div>
+      </Modal>
 
       {/* Inline cell editor — click the Stock number */}
       {cellEdit && (

@@ -300,6 +300,40 @@ function registerPurchasesHandlers() {
     return out;
   });
 
+  // Repeat-order memory: lines from the supplier's most recent non-cancelled
+  // purchase (drafts count — they ARE the last order intent). Load Godown
+  // pre-selects exactly these brands on the next pass.
+  // Returns { purchase_id, date, items: { [inventory_item_id]: { qty, rate } } }.
+  ipcMain.handle('purchases:lastOrderItems', (_, supplierId) => {
+    const deny = deniedFor('purchases:lastOrderItems');
+    if (deny) return deny;
+    const db = getDb();
+    const sid = Number(supplierId);
+    if (!sid) return { purchase_id: null, date: null, items: {} };
+    const ps = db.prepare(
+      `SELECT id, invoice_date FROM purchases
+        WHERE supplier_id = ? AND status != 'cancelled'
+        ORDER BY id DESC LIMIT 1`);
+    ps.bind([sid]);
+    let pid = null, pdate = null;
+    if (ps.step()) { const r = ps.getAsObject(); pid = r.id; pdate = r.invoice_date; }
+    ps.free();
+    const items = {};
+    if (pid) {
+      const stmt = db.prepare(
+        `SELECT inventory_item_id, COALESCE(NULLIF(ordered_qty,0), quantity) AS qty, rate
+           FROM purchase_items
+          WHERE purchase_id = ? AND inventory_item_id IS NOT NULL`);
+      stmt.bind([pid]);
+      while (stmt.step()) {
+        const r = stmt.getAsObject();
+        items[r.inventory_item_id] = { qty: Number(r.qty) || 0, rate: Number(r.rate) || 0 };
+      }
+      stmt.free();
+    }
+    return { purchase_id: pid, date: pdate, items };
+  });
+
   ipcMain.handle('purchases:getById', (_, id) => {
     const deny = deniedFor('purchases:getById');
     if (deny) return deny;

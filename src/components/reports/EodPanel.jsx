@@ -11,6 +11,10 @@ import { Modal } from '../Modal'
 
 // INR note denominations for the drawer count — mirrors the cash-book grid.
 const DENOMS = [500, 200, 100, 50, 20, 10, 5]
+// payment_method → settle-view label. khata_pending = billed on credit —
+// NOT money in the drawer, shown amber so it never reads as cash in hand.
+const PAY_LABEL = { cash: 'Cash', upi: 'UPI', card: 'Card', khata_pending: 'Khata (credit)' }
+const PAY_DOT = { cash: 'bg-emerald-500', upi: 'bg-sky-500', card: 'bg-violet-500', khata_pending: 'bg-amber-500' }
 
 // End of Day / Daily Collection — moved verbatim from the old Reports EOD tab.
 export function EodPanel({ onBack }) {
@@ -206,6 +210,22 @@ export function EodPanel({ onBack }) {
   const cashSales = Number(shiftStats?.cash_sales || 0)
   const cashExp = Number(shiftStats?.cash_expenses || 0)
   const expectedDrawer = opening + cashSales - cashExp
+  // Method-wise sales for the settle view — khata rows mean billed-on-credit.
+  const payBreak = Array.isArray(shiftStats?.payment_breakdown) ? shiftStats.payment_breakdown : []
+  const settleDiscount = Number(shiftStats?.discount_total || 0)
+  // Split the billed total: money actually received vs credit still owed.
+  const khataCredit = payBreak.filter(p => p.payment_method === 'khata_pending')
+    .reduce((s, p) => s + Number(p.total || 0), 0)
+  const inHand = payBreak.filter(p => p.payment_method !== 'khata_pending')
+    .reduce((s, p) => s + Number(p.total || 0), 0)
+  // Payments-ledger cash can exceed bill-method cash — earlier khata collected
+  // today and split bills land in the ledger without a same-window bill.
+  const cashBilled = Number(payBreak.find(p => p.payment_method === 'cash')?.total || 0)
+  const cashGap = cashSales - cashBilled
+  // This shift's cash-out entries — expenses auto-link to the open shift;
+  // unlinked same-day rows still count (created while it was running).
+  const shiftCashOuts = !shiftOpen ? [] : (eodData?.cashExpenses || []).filter(e =>
+    e.shift_id === shiftOpen.id || (e.shift_id == null && eodDate === today))
   // Physical count — blank means the drawer matches expectation (variance 0).
   const countedN = counted === '' ? null : (parseFloat(counted) || 0)
   const denomTotal = DENOMS.reduce((s, d) => s + d * (parseInt(denoms[d], 10) || 0), 0)
@@ -765,9 +785,17 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                     <div className="mt-3 pt-3 border-t border-amber-100 space-y-2">
                       <div className="text-[11px] font-bold text-gray-500 uppercase">Settled earlier on this date</div>
                       {settledSessions.map(s => (
-                        <div key={s.id} className="flex justify-between text-xs text-gray-600">
-                          <span>{fmtWhen(s.opening_time)} → {fmtWhen(s.closing_time)} · {s.closed_by_name || '—'}</span>
-                          <span className="tabular-nums">took {fmtC(s.cash_withdrawn || 0, currency)} · left {fmtC(s.cash_carried || 0, currency)}</span>
+                        <div key={s.id}>
+                          <div className="flex justify-between text-xs text-gray-600">
+                            <span>{fmtWhen(s.opening_time)} → {fmtWhen(s.closing_time)} · {s.closed_by_name || '—'}</span>
+                            <span className="tabular-nums">took {fmtC(s.cash_withdrawn || 0, currency)} · left {fmtC(s.cash_carried || 0, currency)}</span>
+                          </div>
+                          {(s.payment_breakdown || []).length > 0 && (
+                            <div className="text-[10px] text-gray-400 tabular-nums">
+                              {s.payment_breakdown.map(p => `${PAY_LABEL[p.payment_method] || p.payment_method} ${fmtC(p.total, currency)}`).join(' · ')}
+                              {Number(s.discount_total) > 0 && ` · discounts −${fmtC(s.discount_total, currency)}`}
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -787,12 +815,78 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                     </div>
                   )}
                   {carriedBlock}
+                  {/* Collections — method-wise sales in this shift's window,
+                      split into money received vs credit owed. Khata is billed
+                      on credit — it must never read as money in hand. */}
+                  {payBreak.length > 0 && (
+                    <div className="border border-gray-200 rounded-lg p-3">
+                      <div className="text-xs font-extrabold uppercase tracking-wide text-gray-500 mb-1.5">Collections this shift</div>
+                      <div className="space-y-1 text-sm">
+                        {payBreak.map(p => {
+                          const pending = p.payment_method === 'khata_pending'
+                          return (
+                            <div key={p.payment_method} className="flex justify-between items-center">
+                              <span className="flex items-center gap-1.5 text-gray-600">
+                                <span className={`w-2 h-2 rounded-full flex-shrink-0 ${PAY_DOT[p.payment_method] || 'bg-gray-300'}`} />
+                                {PAY_LABEL[p.payment_method] || p.payment_method}
+                                <span className="text-gray-400"> × {p.count}</span>
+                                {pending && <span className="ml-1 text-[10px] font-bold text-amber-600">· not collected</span>}
+                              </span>
+                              <span className={`font-semibold tabular-nums ${pending ? 'text-amber-700' : 'text-gray-900'}`}>{fmtC(p.total, currency)}</span>
+                            </div>
+                          )
+                        })}
+                        <div className="pt-1.5 mt-1 border-t border-gray-200 space-y-1">
+                          <div className="flex justify-between">
+                            <span className="font-bold text-emerald-700">Collected in hand</span>
+                            <span className="font-extrabold tabular-nums text-emerald-700">{fmtC(inHand, currency)}</span>
+                          </div>
+                          {khataCredit > 0 && (
+                            <div className="flex justify-between">
+                              <span className="text-amber-700">On khata — collect later</span>
+                              <span className="font-semibold tabular-nums text-amber-700">{fmtC(khataCredit, currency)}</span>
+                            </div>
+                          )}
+                          <div className="flex justify-between">
+                            <span className="text-gray-500">Total billed</span>
+                            <span className="font-semibold tabular-nums text-gray-700">{fmtC(shiftStats?.total_sales, currency)}</span>
+                          </div>
+                          {settleDiscount > 0 && (
+                            <div className="flex justify-between">
+                              <span className="text-gray-600">Discounts given</span>
+                              <span className="font-semibold tabular-nums text-red-500">− {fmtC(settleDiscount, currency)}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
                   <div className="bg-gray-50 rounded-lg p-3 space-y-1.5 text-sm">
                     <div className="flex justify-between"><span className="text-gray-600">Opening float</span><span className="font-semibold tabular-nums text-gray-900">{fmtC(opening, currency)}</span></div>
                     <div className="flex justify-between"><span className="text-gray-600">Cash sales</span><span className="font-semibold tabular-nums text-gray-900">{fmtC(cashSales, currency)}</span></div>
+                    {cashGap > 0.5 && (
+                      <div className="text-[10px] text-gray-400 -mt-1 pl-1">
+                        incl. {fmtC(cashGap, currency)} earlier collections — khata dues/splits paid this window
+                      </div>
+                    )}
                     <div className="flex justify-between"><span className="text-gray-600">Cash out</span><span className="font-semibold tabular-nums text-rose-600">− {fmtC(cashExp, currency)}</span></div>
+                    {shiftCashOuts.length > 0 && (
+                      <div className="pl-3 space-y-0.5">
+                        {shiftCashOuts.map(e => (
+                          <div key={e.id} className="flex justify-between text-[11px]">
+                            <span className="text-gray-500 truncate">{e.payee || '—'} <span className="text-gray-400">{e.category_name}{e.notes ? ` · ${e.notes}` : ''}</span></span>
+                            <span className="tabular-nums text-rose-500 shrink-0 pl-2">− {fmtC(e.amount, currency)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     <div className="flex justify-between pt-1.5 border-t border-gray-200"><span className="font-bold text-amber-700">Expected in drawer</span><span className="font-extrabold tabular-nums text-amber-700">{fmtC(expectedDrawer, currency)}</span></div>
                   </div>
+                  {eodData.nonCashExpenses?.length > 0 && (
+                    <div className="text-[11px] text-gray-400 px-1">
+                      Non-cash expenses today: {eodData.nonCashExpenses.map(e => `${e.payee || '—'} ${fmtC(e.amount, currency)}`).join(' · ')}
+                    </div>
+                  )}
                   <div className="border border-gray-200 rounded-lg p-3 space-y-2">
                     <span className="text-xs font-extrabold uppercase tracking-wide text-gray-500">Counted in drawer</span>
                     {/* Note-wise count — mirrors the cash-book grid. Any note
@@ -877,6 +971,20 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                             </div>
                             <div className="flex justify-between"><span className="text-gray-600">Owner took home</span><span className="tabular-nums text-gray-900">{fmtC(s.cash_withdrawn || 0, currency)}</span></div>
                             <div className="flex justify-between"><span className="text-gray-600">Carried to drawer</span><span className="tabular-nums text-gray-900">{fmtC(s.cash_carried || 0, currency)}</span></div>
+                            {(s.payment_breakdown || []).length > 0 && (
+                              <div className="flex justify-between gap-2">
+                                <span className="text-gray-600 shrink-0">Collected</span>
+                                <span className="tabular-nums text-gray-500 text-[11px] text-right">
+                                  {s.payment_breakdown.map(p => `${PAY_LABEL[p.payment_method] || p.payment_method} ${fmtC(p.total, currency)}`).join(' · ')}
+                                </span>
+                              </div>
+                            )}
+                            {Number(s.discount_total) > 0 && (
+                              <div className="flex justify-between">
+                                <span className="text-gray-600">Discounts given</span>
+                                <span className="tabular-nums text-red-500">−{fmtC(s.discount_total, currency)}</span>
+                              </div>
+                            )}
                             {(() => {
                               try {
                                 const dd = JSON.parse(s.cash_denoms || '[]')
@@ -1216,8 +1324,9 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                         onClick={() => scrollTo(verifyRef)}
                         title={pending ? 'Collect khata from the Khata screen' : 'Verify these bills in the list above'}
                         className={`w-full flex items-center justify-between text-sm rounded px-1 -mx-1 transition-colors ${pending ? 'cursor-default' : 'hover:bg-white cursor-pointer'}`}>
-                        <span className={`capitalize flex items-center gap-1 ${pending ? 'text-rose-600 font-semibold' : 'text-gray-700'}`}>
+                        <span className={`capitalize flex items-center gap-1.5 ${pending ? 'text-rose-600 font-semibold' : 'text-gray-700'}`}>
                           <ChevronRight className={`w-3.5 h-3.5 ${pending ? 'invisible' : ''}`} />
+                          <span className={`w-2 h-2 rounded-full ${PAY_DOT[p.payment_method] || 'bg-gray-300'}`} />
                           {pending ? 'Khata (pending)' : p.payment_method}
                         </span>
                         <span className={`font-bold ${pending ? 'text-rose-600' : 'text-gray-900'}`}>{fmtC(p.total, currency)} ({p.count} bills)</span>
@@ -1249,6 +1358,27 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                     </React.Fragment>
                   )
                 })}
+                {/* In-hand footer — collected money separated from credit due,
+                    same mental model as the settle-view Collections block. */}
+                {eodData.paymentBreakdown.length > 0 && (() => {
+                  const kh = eodData.paymentBreakdown.filter(p => p.payment_method === 'khata_pending')
+                    .reduce((s, p) => s + Number(p.total || 0), 0)
+                  const ih = eodData.paymentBreakdown.reduce((s, p) => s + Number(p.total || 0), 0) - kh
+                  return (
+                    <div className="pt-2 mt-1 border-t border-gray-200 space-y-0.5">
+                      <div className="flex justify-between text-sm">
+                        <span className="font-bold text-emerald-700">Collected in hand</span>
+                        <span className="font-extrabold tabular-nums text-emerald-700">{fmtC(ih, currency)}</span>
+                      </div>
+                      {kh > 0 && (
+                        <div className="flex justify-between text-sm">
+                          <span className="text-amber-700">Khata due — collect later</span>
+                          <span className="font-semibold tabular-nums text-amber-700">{fmtC(kh, currency)}</span>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })()}
               </div>
             </div>
           </div>

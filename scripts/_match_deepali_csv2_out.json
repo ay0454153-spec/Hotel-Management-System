@@ -1,0 +1,3254 @@
+{
+  "total": 158,
+  "matched1": 149,
+  "unmatched": [
+    {
+      "brand": "Brown Man 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 12,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 30,
+      "how": "",
+      "invIds": [],
+      "items": [],
+      "note": ""
+    },
+    {
+      "brand": "Orange City 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 10,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "",
+      "invIds": [],
+      "items": [],
+      "note": ""
+    }
+  ],
+  "multi": [
+    {
+      "brand": "Bullet Strong 500ml",
+      "category": "Fermated Laqours",
+      "size": "500ml",
+      "sizeMl": 500,
+      "tpC": 0,
+      "tpG": 48,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "fuzzy-multi",
+      "invIds": [
+        80,
+        99,
+        102,
+        127
+      ],
+      "items": [
+        "80:Carlsberg Elephant Strong Super Premium Beer 500ml",
+        "99:Tuborg Strong Premium Beer 500ml",
+        "102:King Fisher Strong 500ml",
+        "127:Kingfisher Strong Premium Beer 500ml (OS)"
+      ],
+      "note": "80@0.50,99@0.50,102@0.50,127@0.50"
+    },
+    {
+      "brand": "Madera Red 375ml",
+      "category": "Wines",
+      "size": "375ml",
+      "sizeMl": 375,
+      "tpC": 0,
+      "tpG": 3,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        184,
+        660
+      ],
+      "items": [
+        "184:MADERA NASHIK VALLEY-RW 375ml",
+        "660:Sula Madera Nashik Valley-RW 375ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Oaksmith Red 180ml pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 10,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "fuzzy-multi",
+      "invIds": [
+        243,
+        244,
+        591,
+        643
+      ],
+      "items": [
+        "243:OAKSMITH INTERNATIONAL BLENDED WHISKY 180ml Pet",
+        "244:OAKSMITH GOLD INTERNATIONAL BLENDED WHISKY 180ml Pet",
+        "591:KING STEVEN RED THE ROYAL WHISKY 180ml Pet",
+        "643:OAKSMITH NAGOMI INTERNATIONAL BLENDED WHISKY 180ml Pet"
+      ],
+      "note": "243@0.67,244@0.67,591@0.67,643@0.67"
+    },
+    {
+      "brand": "Romanov Orange 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 1,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "fuzzy-multi",
+      "invIds": [
+        231,
+        232,
+        531
+      ],
+      "items": [
+        "231:Premium Romanov Classic Vodka 180ml",
+        "232:Premium Romanov Vodka - Peppy Apple Flavoured 180ml",
+        "531:Premium Romanov Flavoured Vodka Jazzy Jamun Mint 180ml"
+      ],
+      "note": "231@0.50,232@0.50,531@0.50"
+    },
+    {
+      "brand": "Madera Red375ml",
+      "category": "Wines",
+      "size": "375ml",
+      "sizeMl": 375,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        184,
+        660
+      ],
+      "items": [
+        "184:MADERA NASHIK VALLEY-RW 375ml",
+        "660:Sula Madera Nashik Valley-RW 375ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Sahyadri Gold 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 2,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "fuzzy-multi",
+      "invIds": [
+        244,
+        603,
+        605,
+        607
+      ],
+      "items": [
+        "244:OAKSMITH GOLD INTERNATIONAL BLENDED WHISKY 180ml Pet",
+        "603:Gold Medal Jamun Mint Vodka 180ml Pet",
+        "605:AB Classic Gold Whisky 180ml",
+        "607:American Wolf Double Gold Blended Whiskey 180ml"
+      ],
+      "note": "244@0.50,603@0.50,605@0.50,607@0.50"
+    },
+    {
+      "brand": "Orange City  Jamun 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 10,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "fuzzy-multi",
+      "invIds": [
+        531,
+        532,
+        589,
+        594
+      ],
+      "items": [
+        "531:Premium Romanov Flavoured Vodka Jazzy Jamun Mint 180ml",
+        "532:M2 MAGIC MOMENTS Jamun Spicy Mint VIVID FLAVOURED VODKA 180ml Pet",
+        "589:Grand Master's Minty Jamun Platinum Vodka 180ml",
+        "594:PARSOV 100 PURE GRAIN VODKA JAMUN 180ml"
+      ],
+      "note": "531@0.33,532@0.33,589@0.33,594@0.33"
+    }
+  ],
+  "shared": [
+    [
+      661,
+      [
+        82,
+        138
+      ]
+    ],
+    [
+      521,
+      [
+        111,
+        113
+      ]
+    ],
+    [
+      599,
+      [
+        121,
+        122
+      ]
+    ]
+  ],
+  "rows": [
+    {
+      "brand": "Classic Gold 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        605
+      ],
+      "items": [
+        "605:AB Classic Gold Whisky 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Absolut Vodka 200ml",
+      "category": "IMFL",
+      "size": "200ml",
+      "sizeMl": 200,
+      "tpC": 1,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        328
+      ],
+      "items": [
+        "328:ABSOLUT VODKA 200ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Absolut Mandarin 200ml",
+      "category": "IMFL",
+      "size": "200ml",
+      "sizeMl": 200,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        330
+      ],
+      "items": [
+        "330:ABSOLUT VODKA MANDARIN 200ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Absolut Raspberri 200ml",
+      "category": "IMFL",
+      "size": "200ml",
+      "sizeMl": 200,
+      "tpC": 4,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        606
+      ],
+      "items": [
+        "606:ABSOLUT VODKA RASPBERRI 200ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "All Season 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 1,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        580
+      ],
+      "items": [
+        "580:ALL SEASONS DOUBLE CASK COLLECTION RESERVE WHISKY 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "American Wolf 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 9,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 120,
+      "how": "sealed",
+      "invIds": [
+        607
+      ],
+      "items": [
+        "607:American Wolf Double Gold Blended Whiskey 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Amora Red Wine 375ml",
+      "category": "Wines",
+      "size": "375ml",
+      "sizeMl": 375,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        608
+      ],
+      "items": [
+        "608:Amora Red Wine 375ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Amora White Wine 375ml",
+      "category": "Wines",
+      "size": "375ml",
+      "sizeMl": 375,
+      "tpC": 2,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        609
+      ],
+      "items": [
+        "609:Amora White Wine 375ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Bacardi Limon 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        323
+      ],
+      "items": [
+        "323:Bacardi Limon Ultra Deluxe Original citrus Rum 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Bacardi Limon 180ml Pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 4,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        610
+      ],
+      "items": [
+        "610:Bacardi Limon Ultra Deluxe Original citrus Rum 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Bacardi Mango 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        611
+      ],
+      "items": [
+        "611:BACARDI MANGO CHILLI ULTRA DELUXE ORIGINAL MANGO CHILLI RUM 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Ballantine 200ml",
+      "category": "IMFL",
+      "size": "200ml",
+      "sizeMl": 200,
+      "tpC": 6,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        518
+      ],
+      "items": [
+        "518:BALLANTINE'S FINEST SCOTCH 200ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Berclay 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        612
+      ],
+      "items": [
+        "612:BERCLAY MINT JAMUN VODKA 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Bacardi Black 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        524
+      ],
+      "items": [
+        "524:Black by Bacardi Ultra Deluxe Original Premium Crafted Rum 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Breezer Grapefruit 275ml",
+      "category": "IMFL",
+      "size": "275ml",
+      "sizeMl": 275,
+      "tpC": 1,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        613
+      ],
+      "items": [
+        "613:BREEZER BOLD EXTRA CLASSIC GRAPEFRUIT YUZU FLAVOURED 275ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Breezer Guava 275ml",
+      "category": "IMFL",
+      "size": "275ml",
+      "sizeMl": 275,
+      "tpC": 3,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        614
+      ],
+      "items": [
+        "614:BREEZER BOLD EXTRA CLASSIC GUAVA CHILLI FLAVOURED 275ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Breezer Jamaican 275ml",
+      "category": "IMFL",
+      "size": "275ml",
+      "sizeMl": 275,
+      "tpC": 5,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        310
+      ],
+      "items": [
+        "310:BREEZER Exotic JAMAICAN PASSION FLAVOUR 275ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Breezer Cranberry 275ml",
+      "category": "IMFL",
+      "size": "275ml",
+      "sizeMl": 275,
+      "tpC": 9,
+      "tpG": 24,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        311
+      ],
+      "items": [
+        "311:BREEZER Tangy CRANBERRY FLAVOUR 275ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Breezer Blueberry 275ml",
+      "category": "IMFL",
+      "size": "275ml",
+      "sizeMl": 275,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        312
+      ],
+      "items": [
+        "312:BREEZER Tasty BLUEBERRY FLAVOUR 275ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Budweiser Mild 500ml can",
+      "category": "Fermated Laqours",
+      "size": "500ml",
+      "sizeMl": 500,
+      "tpC": 4,
+      "tpG": 24,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        104
+      ],
+      "items": [
+        "104:Budweiser Magnum 500ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Budweiser Mild 650ml",
+      "category": "Mild Laqour",
+      "size": "650ml",
+      "sizeMl": 650,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        126
+      ],
+      "items": [
+        "126:Budweiser Premium King of Beer 650ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Bullet Strong 500ml",
+      "category": "Fermated Laqours",
+      "size": "500ml",
+      "sizeMl": 500,
+      "tpC": 0,
+      "tpG": 48,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "fuzzy-multi",
+      "invIds": [
+        80,
+        99,
+        102,
+        127
+      ],
+      "items": [
+        "80:Carlsberg Elephant Strong Super Premium Beer 500ml",
+        "99:Tuborg Strong Premium Beer 500ml",
+        "102:King Fisher Strong 500ml",
+        "127:Kingfisher Strong Premium Beer 500ml (OS)"
+      ],
+      "note": "80@0.50,99@0.50,102@0.50,127@0.50"
+    },
+    {
+      "brand": "Bullet Strong 650ml",
+      "category": "Fermated Laqours",
+      "size": "650ml",
+      "sizeMl": 650,
+      "tpC": 8,
+      "tpG": 12,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        615
+      ],
+      "items": [
+        "615:BULLET SUPER STRONG BEER 650ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Carlsberg Strong 500ml can",
+      "category": "Fermated Laqours",
+      "size": "500ml",
+      "sizeMl": 500,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        80
+      ],
+      "items": [
+        "80:Carlsberg Elephant Strong Super Premium Beer 500ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Carlsberg Strong 650ml",
+      "category": "Fermated Laqours",
+      "size": "650ml",
+      "sizeMl": 650,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        146
+      ],
+      "items": [
+        "146:Carlsberg Elephant Strong Super Premium Beer 650ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Carlsberg Mild 650ml",
+      "category": "Mild Laqour",
+      "size": "650ml",
+      "sizeMl": 650,
+      "tpC": 2,
+      "tpG": 12,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        124
+      ],
+      "items": [
+        "124:Carlsberg Smooth Premium Lager 650ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Corona 330ml",
+      "category": "Mild Laqour",
+      "size": "330ml",
+      "sizeMl": 330,
+      "tpC": 3,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        121
+      ],
+      "items": [
+        "121:Corona Extra Premium Beer 330ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Derby 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        552
+      ],
+      "items": [
+        "552:Derby Special Deluxe Whisky 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Dewar`s 60ml",
+      "category": "IMFL",
+      "size": "60ml",
+      "sizeMl": 60,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        616
+      ],
+      "items": [
+        "616:Dewar's Blended Scotch Whisky White Label Classic(OS) 60ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Dewar`s 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 9,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        573
+      ],
+      "items": [
+        "573:Dewar's Blended Scotch Whisky White Label Classic(OS) 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Dia Red 250ml",
+      "category": "Wines",
+      "size": "250ml",
+      "sizeMl": 250,
+      "tpC": 3,
+      "tpG": 16,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        617
+      ],
+      "items": [
+        "617:Dia Red Wine Sparkler 250ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Dia White 250ml",
+      "category": "Wines",
+      "size": "250ml",
+      "sizeMl": 250,
+      "tpC": 6,
+      "tpG": 32,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        618
+      ],
+      "items": [
+        "618:Dia White Wine Sparkler 250ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Ding Dong 180ml",
+      "category": "Wines",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        574
+      ],
+      "items": [
+        "574:DING DONG FORTIFIED WINE 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Dynamite 180ml",
+      "category": "Wines",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        191
+      ],
+      "items": [
+        "191:DYNAMITE XXX FORTIFIED WINE 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Tuk Tuk Jamun 180ml",
+      "category": "Wines",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        619
+      ],
+      "items": [
+        "619:ESTON TUKTUK MINTY JAMUN FORTIFIED WINE 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Shotgun Strong 180ml",
+      "category": "Wines",
+      "size": "330ml",
+      "sizeMl": 330,
+      "tpC": 0,
+      "tpG": 3,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        620
+      ],
+      "items": [
+        "620:FRATELLI SHOTGUN STRONG 330ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Shotgun Berryblast 330ml",
+      "category": "Wines",
+      "size": "330ml",
+      "sizeMl": 330,
+      "tpC": 1,
+      "tpG": 17,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        621
+      ],
+      "items": [
+        "621:FRATELLI SHOTGUN STRONG BERRY BLAST 330ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Shotgun Jamun 330ml",
+      "category": "Wines",
+      "size": "330ml",
+      "sizeMl": 330,
+      "tpC": 0,
+      "tpG": 18,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        622
+      ],
+      "items": [
+        "622:FRATELLI SHOTGUN STRONG JAMUN BLAST 330ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Shotgun Mango 330ml",
+      "category": "Wines",
+      "size": "330ml",
+      "sizeMl": 330,
+      "tpC": 1,
+      "tpG": 19,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        623
+      ],
+      "items": [
+        "623:FRATELLI SHOTGUN STRONG MANGO BLAST 330ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Shotgun Patiala 330ml",
+      "category": "Wines",
+      "size": "330ml",
+      "sizeMl": 330,
+      "tpC": 0,
+      "tpG": 3,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        624
+      ],
+      "items": [
+        "624:FRATELLI SHOTGUN STRONG PATIALA 330ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "G9 Wine 375ml",
+      "category": "Wines",
+      "size": "375ml",
+      "sizeMl": 375,
+      "tpC": 1,
+      "tpG": 14,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        190
+      ],
+      "items": [
+        "190:G-9 Port Wine 375ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "G9 Wine 750ml",
+      "category": "Wines",
+      "size": "750ml",
+      "sizeMl": 750,
+      "tpC": 2,
+      "tpG": 11,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        189
+      ],
+      "items": [
+        "189:G-9 Port Wine 750ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Glenstar Blue 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 9,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 90,
+      "how": "sealed",
+      "invIds": [
+        590
+      ],
+      "items": [
+        "590:GLENSTAR BLUE PREMIUM WHISKY 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Go Apple 180ml",
+      "category": "Wines",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 5,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        575
+      ],
+      "items": [
+        "575:GO APPLE GREEN FORTIFIED WINE 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Godfather Strong 650ml",
+      "category": "Fermated Laqours",
+      "size": "650ml",
+      "sizeMl": 650,
+      "tpC": 1,
+      "tpG": 12,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        586
+      ],
+      "items": [
+        "586:Godfather The Legendary Classic Strong Beer(W) 650ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Gold Medal 180ml pet",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        603
+      ],
+      "items": [
+        "603:Gold Medal Jamun Mint Vodka 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "GM Cranberry 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 5,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 30,
+      "how": "sealed",
+      "invIds": [
+        625
+      ],
+      "items": [
+        "625:Grand Master's Cranberry Platinum Vodka 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "GM Mango 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 3,
+      "tpG": 30,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        588
+      ],
+      "items": [
+        "588:Grand Master's Mango Platinum Vodka 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "GM Melon 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 5,
+      "tpG": 30,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        587
+      ],
+      "items": [
+        "587:Grand Master's Melon Platinum Vodka 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "GM Jamun 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 7,
+      "tpG": 16,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        589
+      ],
+      "items": [
+        "589:Grand Master's Minty Jamun Platinum Vodka 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Haywards 2000 Strong 500ml can",
+      "category": "Fermated Laqours",
+      "size": "500ml",
+      "sizeMl": 500,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        626
+      ],
+      "items": [
+        "626:Haywards 2000 Premium Strong Beer 500ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "High Voltage 650ml",
+      "category": "Fermated Laqours",
+      "size": "650ml",
+      "sizeMl": 650,
+      "tpC": 12,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        627
+      ],
+      "items": [
+        "627:HIGH VOLTAGE SUPER STRONG BEER 650ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Hoegaarden Rosee 500ml can",
+      "category": "Mild Laqour",
+      "size": "500ml",
+      "sizeMl": 500,
+      "tpC": 16,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        628
+      ],
+      "items": [
+        "628:Hoegaarden Witbier Rosee 500ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Iconiq White 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 4,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 30,
+      "how": "sealed",
+      "invIds": [
+        554
+      ],
+      "items": [
+        "554:ICONIQ WHITE FINEST INTERNATIONAL GRAIN WHISKY 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Irish Blend 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 1,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 120,
+      "how": "sealed",
+      "invIds": [
+        596
+      ],
+      "items": [
+        "596:Irish Blend Premium Grain Whisky 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Jameson Irish 200ml",
+      "category": "IMFL",
+      "size": "200ml",
+      "sizeMl": 200,
+      "tpC": 1,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        519
+      ],
+      "items": [
+        "519:JAMESON TRIPPLE DISTILLED IRISH WHISKY 200ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Jim Beam 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 4,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        272
+      ],
+      "items": [
+        "272:JIM BEAM KENTUCKY STRAIGHT BOURBON WHISKEY(w) 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Kangaro Mild 500ml can",
+      "category": "Mild Laqour",
+      "size": "500ml",
+      "sizeMl": 500,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        629
+      ],
+      "items": [
+        "629:KANGARO PREMIUM LAGER BEER 500ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Empire Jamun 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        630
+      ],
+      "items": [
+        "630:KARAN'S EMPIRE PLATINUM JAMUN SHOTZ VODKA 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Kingfisher Strong 500ml can",
+      "category": "Fermated Laqours",
+      "size": "500ml",
+      "sizeMl": 500,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        102
+      ],
+      "items": [
+        "102:King Fisher Strong 500ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "King Steven 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 48,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        593
+      ],
+      "items": [
+        "593:KING STEVEN BLUE STELLAR DELUXE WHISKY 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "King Steven 750ml",
+      "category": "MML",
+      "size": "750ml",
+      "sizeMl": 750,
+      "tpC": 9,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        592
+      ],
+      "items": [
+        "592:KING STEVEN BLUE STELLAR DELUXE WHISKY 750ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "King Steven 180ml Pet",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 9,
+      "tpG": 48,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        631
+      ],
+      "items": [
+        "631:KING STEVEN BLUE STELLAR DELUXE WHISKY 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "King Steven Red 180ml Pet",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        591
+      ],
+      "items": [
+        "591:KING STEVEN RED THE ROYAL WHISKY 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Kingfisher Strong 650ml",
+      "category": "Fermated Laqours",
+      "size": "650ml",
+      "sizeMl": 650,
+      "tpC": 15,
+      "tpG": 72,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        13
+      ],
+      "items": [
+        "13:Kingfisher Strong Premium Beer 650ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Kingfisher MIld 500ml can",
+      "category": "Mild Laqour",
+      "size": "500ml",
+      "sizeMl": 500,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "fuzzy-multi",
+      "invIds": [
+        127
+      ],
+      "items": [
+        "127:Kingfisher Strong Premium Beer 500ml (OS)"
+      ],
+      "note": "127@0.33"
+    },
+    {
+      "brand": "KJ Strong 500ml can",
+      "category": "Fermated Laqours",
+      "size": "500ml",
+      "sizeMl": 500,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        634
+      ],
+      "items": [
+        "634:KJ STRONG BEER 500ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "KJ Strong 650ml",
+      "category": "Fermated Laqours",
+      "size": "650ml",
+      "sizeMl": 650,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        16
+      ],
+      "items": [
+        "16:KJ STRONG BEER 650ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Legacy 180ml pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        268
+      ],
+      "items": [
+        "268:Legacy PREMIUM BLENDED WHISKY 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Kangaro 10000 Strong 500ml can",
+      "category": "Fermated Laqours",
+      "size": "500ml",
+      "sizeMl": 500,
+      "tpC": 5,
+      "tpG": 12,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        635
+      ],
+      "items": [
+        "635:Lila Kangaro 10000 Strong Beer 500ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Kangaro 10000 Strong 650ml",
+      "category": "Fermated Laqours",
+      "size": "650ml",
+      "sizeMl": 650,
+      "tpC": 6,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        139
+      ],
+      "items": [
+        "139:Lila Kangaro 10000 Strong Beer 650ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Little Little Jamun 180ml pet",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        636
+      ],
+      "items": [
+        "636:LITTLE LITTLE MINTY JAMUN VODKA 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "LP Strong 650ml",
+      "category": "Fermated Laqours",
+      "size": "650ml",
+      "sizeMl": 650,
+      "tpC": 3,
+      "tpG": 72,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        134
+      ],
+      "items": [
+        "134:London Pilsner Premium Strong Beer 650ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "LP Strong 500ml can",
+      "category": "Fermated Laqours",
+      "size": "500ml",
+      "sizeMl": 500,
+      "tpC": 17,
+      "tpG": 48,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        637
+      ],
+      "items": [
+        "637:London Pilsner Premium Strong Beer(s) 500ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "MM Aam Panna 180ml Pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 5,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        602
+      ],
+      "items": [
+        "602:M2 MAGIC MOMENTS AAM PANNA VIVID FLAVOURED VODKA 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "MM Mango 180ml Pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 7,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        600
+      ],
+      "items": [
+        "600:M2 Magic Moments Alphonso Mango Vivid Flavoured Vodka 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "MM Jamun 180ml Pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 6,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        532
+      ],
+      "items": [
+        "532:M2 MAGIC MOMENTS Jamun Spicy Mint VIVID FLAVOURED VODKA 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "MM Cranberry 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 5,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        534
+      ],
+      "items": [
+        "534:M2 MAGIC MOMENTS REMIX CRANBERRY VIVID FLAVOURED VODKA 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "MM Lemon 180ml Pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 3,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        601
+      ],
+      "items": [
+        "601:M2 MAGIC MOMENTS REMIX LEMON VIVID FLAVOURED VODKA 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "MM Apple",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 11,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 30,
+      "how": "sealed",
+      "invIds": [
+        535
+      ],
+      "items": [
+        "535:M2 MAGIC MOMENTS REMIX SMOOTH FLAVOURED VODKA GREEN APPLE 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "MM Cranberry Verve 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 1,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        638
+      ],
+      "items": [
+        "638:M2 Magic Moments Verve Cranberry Tease Premium Flavoured Vodka 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Mad Rum  180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 4,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 30,
+      "how": "sealed",
+      "invIds": [
+        585
+      ],
+      "items": [
+        "585:Mad Rum Premium 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Madera White 375ml",
+      "category": "Wines",
+      "size": "375ml",
+      "sizeMl": 375,
+      "tpC": 0,
+      "tpG": 3,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        661
+      ],
+      "items": [
+        "661:Sula Madera Nashik Valley-WW 375ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Madera White 750ml",
+      "category": "Wines",
+      "size": "750ml",
+      "sizeMl": 750,
+      "tpC": 2,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        181
+      ],
+      "items": [
+        "181:MADERA NASHIK VALLEY -WW 750ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Madera Red 375ml",
+      "category": "Wines",
+      "size": "375ml",
+      "sizeMl": 375,
+      "tpC": 0,
+      "tpG": 3,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        184,
+        660
+      ],
+      "items": [
+        "184:MADERA NASHIK VALLEY-RW 375ml",
+        "660:Sula Madera Nashik Valley-RW 375ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Madera Red 750ml",
+      "category": "Wines",
+      "size": "750ml",
+      "sizeMl": 750,
+      "tpC": 1,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        183
+      ],
+      "items": [
+        "183:MADERA NASHIK VALLEY-RW 750ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Magic Moments Plain 180ml Pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 4,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 30,
+      "how": "sealed",
+      "invIds": [
+        261
+      ],
+      "items": [
+        "261:MAGIC MOMENTS PURE GRAIN VODKA 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Manthan Red  750ml",
+      "category": "Wines",
+      "size": "750ml",
+      "sizeMl": 750,
+      "tpC": 1,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        71
+      ],
+      "items": [
+        "71:Manthan Red Wine 750ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Mcdowell's Luxury 180ml pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        639
+      ],
+      "items": [
+        "639:McDowell's No.1 Luxury Blended Whisky 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Mc Whisky O 180ml Pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 20,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 120,
+      "how": "sealed",
+      "invIds": [
+        640
+      ],
+      "items": [
+        "640:McDowell's No.1 Original Blended Whisky 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Mc Dowell R 180ml Pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        641
+      ],
+      "items": [
+        "641:McDowell's No.1 Reserve Whisky Original 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Mumbai Malt 180 Ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        642
+      ],
+      "items": [
+        "642:MUMBAI MALT WHISKY 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Oaksmith Gold 90 ML (Pet)",
+      "category": "IMFL",
+      "size": "90ml",
+      "sizeMl": 90,
+      "tpC": 5,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        578
+      ],
+      "items": [
+        "578:OAKSMITH GOLD INTERNATIONAL BLENDED WHISKY 90ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Oaksmith Gold 180ml pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 7,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 30,
+      "how": "sealed",
+      "invIds": [
+        244
+      ],
+      "items": [
+        "244:OAKSMITH GOLD INTERNATIONAL BLENDED WHISKY 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Oaksmith Silver 90ml Pet",
+      "category": "IMFL",
+      "size": "90ml",
+      "sizeMl": 90,
+      "tpC": 5,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        577
+      ],
+      "items": [
+        "577:OAKSMITH INTERNATIONAL BLENDED WHISKY 90ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Oaksmith Silver 180ml Pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 10,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        243
+      ],
+      "items": [
+        "243:OAKSMITH INTERNATIONAL BLENDED WHISKY 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Oaksmith Nagomi 180ml pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 10,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        643
+      ],
+      "items": [
+        "643:OAKSMITH NAGOMI INTERNATIONAL BLENDED WHISKY 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Oaksmith Red 180ml pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 10,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "fuzzy-multi",
+      "invIds": [
+        243,
+        244,
+        591,
+        643
+      ],
+      "items": [
+        "243:OAKSMITH INTERNATIONAL BLENDED WHISKY 180ml Pet",
+        "244:OAKSMITH GOLD INTERNATIONAL BLENDED WHISKY 180ml Pet",
+        "591:KING STEVEN RED THE ROYAL WHISKY 180ml Pet",
+        "643:OAKSMITH NAGOMI INTERNATIONAL BLENDED WHISKY 180ml Pet"
+      ],
+      "note": "243@0.67,244@0.67,591@0.67,643@0.67"
+    },
+    {
+      "brand": "OC Blue 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 28,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 30,
+      "how": "sealed",
+      "invIds": [
+        251
+      ],
+      "items": [
+        "251:OFFICERS CHOICE Blue Pure Grain whisky 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "OC 180ml Pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        644
+      ],
+      "items": [
+        "644:OFFICERS CHOICE Prestige Whisky 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Parsov Jamun 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        594
+      ],
+      "items": [
+        "594:PARSOV 100 PURE GRAIN VODKA JAMUN 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Parsov Guava 180ml Pet",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 4,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        645
+      ],
+      "items": [
+        "645:PARSOV GUAVA CHILLI - PARTY EDITION VODKA 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Parsov Mango 180ml Pet",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 24,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        595
+      ],
+      "items": [
+        "595:PARSOV MANGO CHILLI - PARTY EDITION VODKA 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Romanov Plain 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        231
+      ],
+      "items": [
+        "231:Premium Romanov Classic Vodka 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Romanov Jamun 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 6,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 30,
+      "how": "sealed",
+      "invIds": [
+        531
+      ],
+      "items": [
+        "531:Premium Romanov Flavoured Vodka Jazzy Jamun Mint 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Romanov Orange 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 1,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "fuzzy-multi",
+      "invIds": [
+        231,
+        232,
+        531
+      ],
+      "items": [
+        "231:Premium Romanov Classic Vodka 180ml",
+        "232:Premium Romanov Vodka - Peppy Apple Flavoured 180ml",
+        "531:Premium Romanov Flavoured Vodka Jazzy Jamun Mint 180ml"
+      ],
+      "note": "231@0.50,232@0.50,531@0.50"
+    },
+    {
+      "brand": "Romanov Apple 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        232
+      ],
+      "items": [
+        "232:Premium Romanov Vodka - Peppy Apple Flavoured 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Goa Gin 180ml Pet",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 29,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        285
+      ],
+      "items": [
+        "285:Radico NV Goa Classic Gin & Lime Duet 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Rio Gold 500ml can",
+      "category": "Wines",
+      "size": "500ml",
+      "sizeMl": 500,
+      "tpC": 0,
+      "tpG": 6,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        646
+      ],
+      "items": [
+        "646:Rio Gold Strong Party Drink 500ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Rio Red 500ml can",
+      "category": "Wines",
+      "size": "500ml",
+      "sizeMl": 500,
+      "tpC": 6,
+      "tpG": 6,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        647
+      ],
+      "items": [
+        "647:Rio Red Strong Party Drink 500ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Rockford Classic 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        238
+      ],
+      "items": [
+        "238:Rockford Classic Finest Blended Whisky 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Royal Challenge Pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "subset",
+      "invIds": [
+        521
+      ],
+      "items": [
+        "521:Royal Challenge Classic Premium Whisky 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Royal Challenge",
+      "category": "IMFL",
+      "size": "750ml",
+      "sizeMl": 750,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "inv",
+      "invIds": [
+        5
+      ],
+      "items": [
+        "5:Royal Challenge"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "RC 180ml Pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 8,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 30,
+      "how": "sealed",
+      "invIds": [
+        521
+      ],
+      "items": [
+        "521:Royal Challenge Classic Premium Whisky 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "RC Strong 650ml",
+      "category": "Fermated Laqours",
+      "size": "650ml",
+      "sizeMl": 650,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        648
+      ],
+      "items": [
+        "648:Royal Challenge Strong Premium Beer 650ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Royal Green 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        229
+      ],
+      "items": [
+        "229:Royal Green Supreme Blended Whisky 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Royal Green 180ml Pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        649
+      ],
+      "items": [
+        "649:Royal Green Supreme Blended Whisky 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Rustom Rum 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        650
+      ],
+      "items": [
+        "650:RUSTOM GOLD RUM 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Samara Red 375ml",
+      "category": "Wines",
+      "size": "375ml",
+      "sizeMl": 375,
+      "tpC": 0,
+      "tpG": 6,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        651
+      ],
+      "items": [
+        "651:SAMARA RED WINE 375ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Samara White  375ml",
+      "category": "Wines",
+      "size": "375ml",
+      "sizeMl": 375,
+      "tpC": 1,
+      "tpG": 24,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        652
+      ],
+      "items": [
+        "652:SAMARA WHITE WINE 375ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Blender Pride 90ml",
+      "category": "IMFL",
+      "size": "90ml",
+      "sizeMl": 90,
+      "tpC": 5,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        598
+      ],
+      "items": [
+        "598:Seagram's Blenders Pride Ultra Premium Whisky 90ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Blender Pride180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 4,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        599
+      ],
+      "items": [
+        "599:Seagram's Blenders Pride Ultra Premium Whisky 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Blender Pride Res 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 3,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "fuzzy-multi",
+      "invIds": [
+        599
+      ],
+      "items": [
+        "599:Seagram's Blenders Pride Ultra Premium Whisky 180ml"
+      ],
+      "note": "599@0.33"
+    },
+    {
+      "brand": "IB 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 22,
+      "tpG": 48,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        280
+      ],
+      "items": [
+        "280:Seagram's Imperial Blue Superior Grain Whisky 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "IB 750ml",
+      "category": "IMFL",
+      "size": "750ml",
+      "sizeMl": 750,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        2
+      ],
+      "items": [
+        "2:Seagram's Imperial Blue Superior Grain Whisky 750ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "RS Barrel 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 90,
+      "how": "sealed",
+      "invIds": [
+        597
+      ],
+      "items": [
+        "597:Seagram's Royal Stag Barrel Select Whisky 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "RS 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 5,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 30,
+      "how": "sealed",
+      "invIds": [
+        224
+      ],
+      "items": [
+        "224:Seagram's Royal Stag Deluxe Whisky 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Xclamation Gin 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 1,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        653
+      ],
+      "items": [
+        "653:Seagrams Xclamation Gin 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Xclamation Whisky 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 2,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        654
+      ],
+      "items": [
+        "654:Seagrams Xclamation Whisky 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Shaky Vodka 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 13,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        655
+      ],
+      "items": [
+        "655:Shaky Vodka 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Shaky Jamun 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        656
+      ],
+      "items": [
+        "656:Shaky Vodka - Jamun 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Sidus Wine 180ml",
+      "category": "Wines",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 10,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        164
+      ],
+      "items": [
+        "164:SIDUS PORT WINE 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Signature 180ml Pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        561
+      ],
+      "items": [
+        "561:Signature Rare Aged Whisky 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Smirnoff Jamun 180ml Pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        657
+      ],
+      "items": [
+        "657:Smirnoff Minty Jamun Triple Distilled Flavoured Vodka 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Smirnoff Mango 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        658
+      ],
+      "items": [
+        "658:Smirnoff Mirchi Mango Triple Distilled Flavoured Vodka(W) 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Southern Comfort 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 3,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        659
+      ],
+      "items": [
+        "659:Southern Comfort Reserve Whiskey 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Story 9 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        581
+      ],
+      "items": [
+        "581:STORY 9 PREMIUM WHISKY 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Madera Red375ml",
+      "category": "Wines",
+      "size": "375ml",
+      "sizeMl": 375,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        184,
+        660
+      ],
+      "items": [
+        "184:MADERA NASHIK VALLEY-RW 375ml",
+        "660:Sula Madera Nashik Valley-RW 375ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Madera White 375ml",
+      "category": "Wines",
+      "size": "375ml",
+      "sizeMl": 375,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        661
+      ],
+      "items": [
+        "661:Sula Madera Nashik Valley-WW 375ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Teacher Highland 180ml pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 6,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        579
+      ],
+      "items": [
+        "579:TEACHER'S HIGHLAND CREAM BLENDED SCOTCH WHISKY(w) 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Teacher Cream 180ml pet",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 1,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        662
+      ],
+      "items": [
+        "662:TEACHER'S HIGHLAND CREAM RESERVE BLENDED SCOTCH WHISKY 180ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Edition Blue 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        582
+      ],
+      "items": [
+        "582:THE EDITION Blue WHISKY 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Gleanwalk 200ml",
+      "category": "IMFL",
+      "size": "200ml",
+      "sizeMl": 200,
+      "tpC": 1,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        663
+      ],
+      "items": [
+        "663:THE GLENWALK BLENDED SCOTCH WHISKY 200ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Rockford Reserve 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        664
+      ],
+      "items": [
+        "664:The Rockford Reserve Fine & Rare Whisky 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Mansion House 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 6,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        576
+      ],
+      "items": [
+        "576:TI Mansion House French Brandy 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Tuborg Classic 650ml",
+      "category": "Mild Laqour",
+      "size": "650ml",
+      "sizeMl": 650,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        133
+      ],
+      "items": [
+        "133:Tuborg Classic Premium Scotch Beer 650ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Tuborg Strong 650ml",
+      "category": "Fermated Laqours",
+      "size": "650ml",
+      "sizeMl": 650,
+      "tpC": 10,
+      "tpG": 36,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        131
+      ],
+      "items": [
+        "131:Tuborg Strong International Premium Beer 650ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Tuborg Strong 500ml can",
+      "category": "Fermated Laqours",
+      "size": "500ml",
+      "sizeMl": 500,
+      "tpC": 5,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        99
+      ],
+      "items": [
+        "99:Tuborg Strong Premium Beer 500ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Green Label 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 6,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        553
+      ],
+      "items": [
+        "553:VIN Green Label Barrel Special Classic Whisky 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Warifield Blue 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        583
+      ],
+      "items": [
+        "583:Warfield Blue Blended Whisky 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Warfield 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 48,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        572
+      ],
+      "items": [
+        "572:Warfield no.1 Premium whisky 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Warfield 90ml pet",
+      "category": "MML",
+      "size": "90ml",
+      "sizeMl": 90,
+      "tpC": 3,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        604
+      ],
+      "items": [
+        "604:Warfield no.1 Premium whisky 90ml Pet"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Warfield Rum 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 0,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        584
+      ],
+      "items": [
+        "584:WARFIELD Original Dark Rum 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "William Lawson's 180ml",
+      "category": "IMFL",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 7,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "sealed",
+      "invIds": [
+        203
+      ],
+      "items": [
+        "203:William Lawson's Blended Scotch Whisky Ultra Deluxe 180ml"
+      ],
+      "note": ""
+    },
+    {
+      "brand": "Sahyadri Gold 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 2,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "fuzzy-multi",
+      "invIds": [
+        244,
+        603,
+        605,
+        607
+      ],
+      "items": [
+        "244:OAKSMITH GOLD INTERNATIONAL BLENDED WHISKY 180ml Pet",
+        "603:Gold Medal Jamun Mint Vodka 180ml Pet",
+        "605:AB Classic Gold Whisky 180ml",
+        "607:American Wolf Double Gold Blended Whiskey 180ml"
+      ],
+      "note": "244@0.50,603@0.50,605@0.50,607@0.50"
+    },
+    {
+      "brand": "Brown Man 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 12,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 30,
+      "how": "",
+      "invIds": [],
+      "items": [],
+      "note": ""
+    },
+    {
+      "brand": "Orange City 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 10,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "",
+      "invIds": [],
+      "items": [],
+      "note": ""
+    },
+    {
+      "brand": "Orange City  Jamun 180ml",
+      "category": "MML",
+      "size": "180ml",
+      "sizeMl": 180,
+      "tpC": 10,
+      "tpG": 0,
+      "ntpC": 0,
+      "ntpG": 0,
+      "adj": 0,
+      "how": "fuzzy-multi",
+      "invIds": [
+        531,
+        532,
+        589,
+        594
+      ],
+      "items": [
+        "531:Premium Romanov Flavoured Vodka Jazzy Jamun Mint 180ml",
+        "532:M2 MAGIC MOMENTS Jamun Spicy Mint VIVID FLAVOURED VODKA 180ml Pet",
+        "589:Grand Master's Minty Jamun Platinum Vodka 180ml",
+        "594:PARSOV 100 PURE GRAIN VODKA JAMUN 180ml"
+      ],
+      "note": "531@0.33,532@0.33,589@0.33,594@0.33"
+    }
+  ]
+}

@@ -182,6 +182,7 @@ const OPS = {
   'purchases:getSuppliers': { lan: true, roles: OMC },             // shared: purchases + expenses + transfers
   'purchases:lastRates':   { lan: true,  roles: OM, perm: 'screen.purchases' },
   'purchases:soldSince':   { lan: true,  roles: OM, perm: 'screen.purchases' },
+  'purchases:lastOrderItems': { lan: true, roles: OM, perm: 'screen.purchases' },
   'purchases:create':      { lan: true,  roles: OM, needsKey: true, perm: 'screen.purchases' },
   'purchases:update':      { lan: true,  roles: OM, perm: 'screen.purchases' },
   'purchases:updateStatus': { lan: true, roles: OM, perm: 'purchases.confirm' },

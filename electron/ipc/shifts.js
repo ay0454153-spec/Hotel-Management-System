@@ -262,7 +262,8 @@ function registerShiftHandlers() {
         COUNT(*) as bill_count,
         COALESCE(SUM(grand_total), 0) as total_sales,
         COALESCE(SUM(food_subtotal), 0) as food_sales,
-        COALESCE(SUM(liquor_subtotal), 0) as liquor_sales
+        COALESCE(SUM(liquor_subtotal), 0) as liquor_sales,
+        COALESCE(SUM(discount_amount), 0) as discount_total
       FROM bills
       WHERE paid_at >= ? AND paid_at <= ?
         AND COALESCE(is_voided, 0) = 0 ${visClause(db, 'bills')}

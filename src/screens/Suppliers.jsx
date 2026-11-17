@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Truck, Plus, Search, Pencil, Trash2, X, ShoppingCart, Link2, AlertTriangle, IndianRupee, Receipt, Ban, Undo2, History } from 'lucide-react'
+import { Truck, Plus, Search, Pencil, Trash2, X, ShoppingCart, Link2, AlertTriangle, IndianRupee, Receipt, Ban, Undo2, History, ChevronDown, ChevronUp } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -13,6 +13,35 @@ import { useT } from '../hooks/useT'
 import { SupplierFormModal } from '../components/purchases/SupplierFormModal'
 import { StockPullModal } from '../components/stock/StockPullModal'
 import { format } from 'date-fns'
+
+// Expandable supplier-bill lines — receipt style, same as the khata view.
+// detail = { loading?, data? (purchase + items), error? }
+function PoLines({ detail, money }) {
+  if (!detail || detail.loading) return <div className="py-3 text-center text-xs text-gray-400">Loading bill…</div>
+  if (detail.error) return <div className="py-3 text-center text-xs text-red-400">{detail.error}</div>
+  const po = detail.data
+  const items = po?.items || []
+  if (!items.length) return <div className="py-3 text-center text-xs text-gray-400">No lines on this bill</div>
+  return (
+    <div className="bg-white border border-dashed border-gray-300 rounded-lg px-3.5 py-2">
+      <div className="divide-y divide-dashed divide-gray-200">
+        {items.map(it => (
+          <div key={it.id} className="flex justify-between gap-3 py-1 text-xs">
+            <span className="text-gray-800 min-w-0 truncate">
+              {it.item_name} <span className="text-gray-400">× {it.quantity}{Number(it.qty_cases) > 0 ? ` · ${it.qty_cases} cs` : ''}</span>
+            </span>
+            <span className="text-gray-600 whitespace-nowrap">
+              <span className="text-gray-400 mr-2">@ {money(it.rate)}</span>{money(Number(it.total_amount) || (Number(it.quantity) * Number(it.rate)))}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="border-t border-dashed border-gray-300 mt-1 pt-1.5 flex justify-between font-extrabold text-gray-900 text-xs">
+        <span>TOTAL</span><span>{money(po.total_amount)}</span>
+      </div>
+    </div>
+  )
+}
 
 // SUPPLIERS — dedicated vendor screen (replaces the cramped list modal).
 // Left: searchable supplier list + unlinked-brands tray. Right: the selected
@@ -36,6 +65,9 @@ export function Suppliers() {
   const [selectedId, setSelectedId] = useState(null)   // supplier id | 'unlinked'
   const [query, setQuery] = useState('')
   const [brandFilter, setBrandFilter] = useState('')
+  const [cardView, setCardView] = useState('brands')   // 'brands' | 'bills' — segmented toggle in the card header
+  const [openPo, setOpenPo] = useState(null)           // expanded bill id in Bills view
+  const [poDetail, setPoDetail] = useState({})         // bill id -> { loading, data, error }
   const [linkOpen, setLinkOpen] = useState(false)
   const [linkQuery, setLinkQuery] = useState('')
   const [formOpen, setFormOpen] = useState(false)
@@ -90,6 +122,21 @@ export function Suppliers() {
   const money = (n) => `${currency}${Math.round(Number(n) || 0).toLocaleString('en-IN')}`
   const dn = (i) => (i?.display_name || '').trim() || (i?.name || '')
 
+  // Tap a bill row in the Bills view → expand its items; loads once, cached.
+  const togglePo = async (p) => {
+    const next = openPo === p.id ? null : p.id
+    setOpenPo(next)
+    if (next && !poDetail[next]?.data && !poDetail[next]?.loading) {
+      setPoDetail(d => ({ ...d, [next]: { loading: true } }))
+      try {
+        const data = await window.api.purchases.getById(next)
+        setPoDetail(d => ({ ...d, [next]: { loading: false, data } }))
+      } catch (e) {
+        setPoDetail(d => ({ ...d, [next]: { loading: false, error: 'Could not load this bill' } }))
+      }
+    }
+  }
+
   // Brand/bill maps memoized once per load — the left list renders a row per
   // supplier, so per-row rescans would be O(suppliers × items) every render.
   const brandsBySupplier = useMemo(() => {
@@ -142,10 +189,10 @@ export function Suppliers() {
   const sel = suppliers.find(s => Number(s.id) === Number(selectedId))
   const selBrands = sel ? supplierBrands(sel.id) : []
   const selStats = sel ? stats(sel.id) : null
+  // Every bill for the vendor, newest first — the Bills tab shows them all.
   const selBills = sel
     ? purchases.filter(p => Number(p.supplier_id) === Number(sel.id) && p.status !== 'cancelled')
         .sort((a, b) => String(b.invoice_date || '').localeCompare(String(a.invoice_date || '')))
-        .slice(0, 8)
     : []
   // Ledger — open bills + open dues feed the payment auto-allocation
   // (oldest purchase bills first, then oldest dues — mirrors the backend).
@@ -354,7 +401,7 @@ export function Suppliers() {
               const active = Number(selectedId) === Number(s.id)
               const sugBtl = Math.ceil(brands.reduce((a, b) => a + (Number(sold[b.id]?.bottles) || 0), 0) * 10) / 10
               return (
-                <button key={s.id} type="button" onClick={() => { setSelectedId(s.id); setLinkOpen(false); setBrandFilter('') }}
+                <button key={s.id} type="button" onClick={() => { setSelectedId(s.id); setLinkOpen(false); setBrandFilter(''); setCardView('brands'); setOpenPo(null) }}
                   className={`w-full text-left px-3 py-2.5 rounded-lg border transition-colors ${
                     active ? 'bg-amber-50 border-amber-300' : 'border-transparent hover:bg-gray-50'}`}>
                   <div className="flex items-center justify-between gap-2">
@@ -376,7 +423,7 @@ export function Suppliers() {
           </div>
           {/* Unlinked-brands tray */}
           {visibleUnpinned.length > 0 && (
-            <button type="button" onClick={() => { setSelectedId('unlinked'); setLinkOpen(false); setBrandFilter('') }}
+            <button type="button" onClick={() => { setSelectedId('unlinked'); setLinkOpen(false); setBrandFilter(''); setCardView('brands'); setOpenPo(null) }}
               className={`m-2 flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg border text-left ${
                 selectedId === 'unlinked' ? 'bg-amber-50 border-amber-300' : 'border-amber-200 bg-amber-50/60 hover:bg-amber-50'}`}>
               <span className="flex items-center gap-2 text-xs font-bold text-amber-800">
@@ -462,12 +509,21 @@ export function Suppliers() {
               {/* ---- Brands card ---- */}
               <div className="bg-white rounded-xl border border-gray-200">
                 <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-100">
-                  <h3 className="text-sm font-extrabold text-gray-900">
-                    {t('sup.brandsSupplied')}
-                    <span className="ml-2 text-[10px] font-bold text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">{selBrands.length}</span>
-                  </h3>
+                  <div className="flex items-center gap-1.5">
+                    <h3 className="text-sm font-extrabold text-gray-900">{t('sup.brandsSupplied')}</h3>
+                    <div className="flex items-center gap-0.5 bg-gray-100 rounded-lg p-0.5" title="Switch between this supplier's brands and its bills">
+                      <button type="button" onClick={() => setCardView('brands')}
+                        className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors ${cardView === 'brands' ? 'bg-white shadow-sm text-gray-800' : 'text-gray-400 hover:text-gray-600'}`}>
+                        Brands <span className="text-[9px] text-gray-400">{selBrands.length}</span>
+                      </button>
+                      <button type="button" onClick={() => setCardView('bills')}
+                        className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors ${cardView === 'bills' ? 'bg-white shadow-sm text-gray-800' : 'text-gray-400 hover:text-gray-600'}`}>
+                        Bills <span className="text-[9px] text-gray-400">{selBills.length}</span>
+                      </button>
+                    </div>
+                  </div>
                   <div className="flex items-center gap-2">
-                    {selBrands.length > 8 && (
+                    {cardView === 'brands' && selBrands.length > 8 && (
                       <input type="text" placeholder={t('sup.filterBrandsPh')} value={brandFilter}
                         onChange={e => setBrandFilter(e.target.value)}
                         className="w-36 px-2 py-1.5 text-xs border border-gray-300 rounded-lg focus:border-amber-500 outline-none" />
@@ -483,7 +539,7 @@ export function Suppliers() {
                   </div>
                 </div>
 
-                {linkOpen && (
+                {cardView === 'brands' && linkOpen && (
                   <div className="border-b border-amber-200 bg-amber-50/50 px-4 py-3">
                     <div className="flex items-center gap-2 mb-2">
                       <Search className="w-4 h-4 text-gray-400 shrink-0" />
@@ -515,7 +571,61 @@ export function Suppliers() {
                   </div>
                 )}
 
-                {shownBrands.length === 0 ? (
+                {cardView === 'bills' ? (selBills.length === 0 ? (
+                  <div className="px-4 py-5 text-sm text-gray-400">No bills from this supplier yet — create one with New Purchase above.</div>
+                ) : (
+                  <div className="max-h-[50vh] overflow-y-auto">
+                    <table className="w-full text-xs">
+                      <thead className="sticky top-0 z-10">
+                        <tr className="bg-gray-50/60 text-[9px] uppercase tracking-wider text-gray-400 border-b border-gray-100">
+                          <th className="px-4 py-2 text-left font-bold">{t('sup.thDate')}</th>
+                          <th className="px-3 py-2 text-left font-bold">{t('sup.thInvoice')}</th>
+                          <th className="px-3 py-2 text-left font-bold">{t('sup.thTp')}</th>
+                          <th className="px-3 py-2 text-right font-bold">{t('sup.thTotal')}</th>
+                          <th className="px-3 py-2 text-right font-bold">{t('sup.thBalance')}</th>
+                          <th className="px-4 py-2 text-left font-bold">{t('sup.thStatus')}</th>
+                          <th className="w-8"></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {selBills.map(p => {
+                          const bal = (Number(p.total_amount) || 0) - (Number(p.paid_amount) || 0)
+                          return (
+                            <React.Fragment key={p.id}>
+                              <tr onClick={() => togglePo(p)} title="Tap to see this bill's items"
+                                className={`border-t border-gray-50 cursor-pointer hover:bg-amber-50/60 ${openPo === p.id ? 'bg-amber-50/50' : ''}`}>
+                                <td className="px-4 py-2 text-gray-600 tabular-nums">{p.invoice_date ? format(new Date(p.invoice_date), 'dd MMM yy') : '—'}</td>
+                                <td className="px-3 py-2 text-gray-800 font-medium">
+                                  <span className="inline-flex items-center gap-1">
+                                    {openPo === p.id ? <ChevronUp className="w-3 h-3 text-amber-500" /> : <ChevronDown className="w-3 h-3 text-gray-300" />}
+                                    {p.invoice_number || `PO-${String(p.id).padStart(4, '0')}`}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2 text-gray-500">{p.tp_number || p.manual_tp_no || '—'}</td>
+                                <td className="px-3 py-2 text-right tabular-nums text-gray-800">{money(p.total_amount)}</td>
+                                <td className={`px-3 py-2 text-right tabular-nums font-bold ${bal > 0.5 ? 'text-rose-600' : 'text-gray-400'}`}>{bal > 0.5 ? money(bal) : '—'}</td>
+                                <td className="px-4 py-2"><StatusBadge status={p.status} /></td>
+                                <td className="w-8 pr-2 text-right">
+                                  <button type="button" onClick={e => { e.stopPropagation(); navigate('/purchases', { state: { viewId: p.id, from: '/suppliers' } }) }}
+                                    title={t('sup.openBillHint')} className="p-1 text-gray-300 hover:text-amber-600 rounded transition-colors">
+                                    <Receipt className="w-3.5 h-3.5" />
+                                  </button>
+                                </td>
+                              </tr>
+                              {openPo === p.id && (
+                                <tr>
+                                  <td colSpan={7} className="px-3 py-2 bg-gray-50/80">
+                                    <PoLines detail={poDetail[p.id]} money={money} />
+                                  </td>
+                                </tr>
+                              )}
+                            </React.Fragment>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )) : (shownBrands.length === 0 ? (
                   <div className="px-4 py-5 text-sm text-gray-400">
                     {bq ? `No brands match “${brandFilter}”` : 'No brands pinned — use Link brand above, or run the supplier catalog import.'}
                   </div>
@@ -554,38 +664,8 @@ export function Suppliers() {
                       ))}
                     </tbody>
                   </table>
-                )}
+                ))}
               </div>
-
-              {/* ---- Recent bills ---- */}
-              {selBills.length > 0 && (
-                <div className="bg-white rounded-xl border border-gray-200">
-                  <div className="px-4 py-3 border-b border-gray-100">
-                    <h3 className="text-sm font-extrabold text-gray-900">{t('sup.recentBills')}</h3>
-                  </div>
-                  <table className="w-full text-xs">
-                    <thead>
-                      <tr className="bg-gray-50/60 text-[9px] uppercase tracking-wider text-gray-400 border-b border-gray-100">
-                        <th className="px-4 py-2 text-left font-bold">{t('sup.thDate')}</th>
-                        <th className="px-3 py-2 text-left font-bold">{t('sup.thInvoice')}</th>
-                        <th className="px-3 py-2 text-left font-bold">{t('sup.thTp')}</th>
-                        <th className="px-3 py-2 text-right font-bold">{t('sup.thTotal')}</th>
-                        <th className="px-3 py-2 text-right font-bold">{t('sup.thBalance')}</th>
-                        <th className="px-4 py-2 text-left font-bold">{t('sup.thStatus')}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {selBills.map(p => {
-                        const bal = (Number(p.total_amount) || 0) - (Number(p.paid_amount) || 0)
-                        return (
-                          <tr key={p.id} className="border-t border-gray-50 hover:bg-amber-50/60 cursor-pointer"
-                            onClick={() => navigate('/purchases', { state: { viewId: p.id, from: '/suppliers' } })}
-                            title={t('sup.openBillHint')}>
-                            <td className="px-4 py-2 text-gray-600 tabular-nums">{p.invoice_date ? format(new Date(p.invoice_date), 'dd MMM yy') : '—'}</td>
-                            <td className="px-3 py-2 text-gray-800 font-medium">{p.invoice_number || `PO-${String(p.id).padStart(4, '0')}`}</td>
-                            <td className="px-3 py-2 text-gray-500">{p.tp_number || p.manual_tp_no || '—'}</td>
-                            <td className="px-3 py-2 text-right tabular-nums text-gray-800">{money(p.total_amount)}</td>
-                            <td className={`px-3 py-2 text-right tabular-nums font-bold ${bal > 0.5 ? 'text-rose-600' : 'text-gray-400'}`}>{bal > 0.5 ? money(bal) : '—'}</td>
 
               {/* ---- Dues & payments ledger ---- */}
               <div className="bg-white rounded-xl border border-gray-200">
@@ -665,14 +745,6 @@ export function Suppliers() {
                   </div>
                 )}
               </div>
-                            <td className="px-4 py-2"><StatusBadge status={p.status} /></td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
             </div>
           ) : (
             <EmptyState icon={Truck} title={t('sup.selectSupplier')}

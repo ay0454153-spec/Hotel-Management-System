@@ -81,6 +81,10 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
   const [newSup, setNewSup] = useState({ name: '', phone: '' })
   const [sold, setSold] = useState({})         // item id -> { bottles, lastBuy }
   const [poIds, setPoIds] = useState([])       // created PO ids, for print
+  const [orderQ, setOrderQ] = useState('')     // step-2 brand-name filter
+  const [repeat, setRepeat] = useState({})     // iid -> { qty, rate } from last PO
+  const [repeatInfo, setRepeatInfo] = useState(null) // { date, count } | null
+  const repeatRef = React.useRef(null)         // supplier id the repeat was applied for
   const cellRefs = React.useRef({})  // `${id}-need` | `${id}-rate` → input
 
   // Seed defaults ONCE per open — guarded by a ref so a parent items
@@ -100,7 +104,8 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
     setNeeds(n); setChecked(c); setSupPick({}); setSent(false)
     // initialSupplier (Suppliers screen) skips the card grid — straight to
     // the order step for that vendor. Still reachable via the stepper.
-    setRates({}); setAddQ(''); setStep(initialSupplier ? 'items' : 'supplier'); setPickSup(initialSupplier || null); setBill(emptyBill()); setPoIds([])
+    setRates({}); setAddQ(''); setOrderQ(''); setRepeat({}); setRepeatInfo(null); repeatRef.current = null
+    setStep(initialSupplier ? 'items' : 'supplier'); setPickSup(initialSupplier || null); setBill(emptyBill()); setPoIds([])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, rows])
 
@@ -128,6 +133,48 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
       .catch(() => {})
   }, [isOpen, godown])
 
+  // Repeat order — entering step 2 for a supplier pulls their LAST PO's
+  // lines and pre-selects exactly those brands (qty + rate carried over).
+  // Non-repeat brands start unselected so the order = last order by default;
+  // the operator ticks/searches to widen it. Applied once per supplier pick.
+  React.useEffect(() => {
+    if (!godown || step !== 'items' || !pickSup || pickSup === 'unassigned') return
+    if (repeatRef.current === pickSup) return
+    repeatRef.current = pickSup
+    setRepeat({}); setRepeatInfo(null)
+    window.api.purchases.lastOrderItems(pickSup).then(r => {
+      const items = (r && r.items) || {}
+      const ids = Object.keys(items).map(Number)
+      if (!ids.length) return                       // first order from this vendor — keep sold-suggestion prefill
+      setRepeat(items)
+      setRepeatInfo({ date: r?.date || null, count: ids.length })
+      setNeeds(n => {
+        const next = { ...n }
+        for (const i of orderRows) {
+          const rep = items[i.id]
+          if (rep && rep.qty > 0) {
+            const cs = csOf(i)
+            next[i.id] = cs > 0 ? Math.max(cs, Math.ceil(rep.qty / cs) * cs) : Math.ceil(rep.qty)
+          } else {
+            next[i.id] = ''                         // not on last PO — start unselected
+          }
+        }
+        return next
+      })
+      setChecked(c => {
+        const next = { ...c }
+        for (const i of orderRows) next[i.id] = !!items[i.id]
+        return next
+      })
+      setRates(rm => {
+        const next = { ...rm }
+        for (const i of orderRows) { const rep = items[i.id]; if (rep && rep.rate > 0) next[i.id] = rep.rate }
+        return next
+      })
+    }).catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [godown, step, pickSup])
+
   // Enter step 2 → drop the cursor straight into the first Need cell.
   React.useEffect(() => {
     if (godown && step === 'items' && orderRows.length) {
@@ -150,10 +197,32 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
     const cs = csOf(i)
     return cs > 0 ? +(n / cs).toFixed(2) : n
   }
-  // Write-back: cases in → bottles out.
+  // Write-back: cases in → bottles out. Typing a qty also ticks the row;
+  // zeroing/blanking it unticks — the checkbox and qty can't disagree.
   const setNeedInput = (i, v) => {
     const cs = csOf(i)
-    setNeeds(s => ({ ...s, [i.id]: v === '' ? '' : (cs > 0 ? Math.round(v * cs * 1000) / 1000 : Number(v)) }))
+    const num = v === '' ? '' : (cs > 0 ? Math.round(v * cs * 1000) / 1000 : Number(v))
+    setNeeds(s => ({ ...s, [i.id]: num }))
+    setChecked(c => ({ ...c, [i.id]: num !== '' && Number(num) > 0 }))
+  }
+  // Checkbox — godown step only. Tick = brand goes on this order (seeds the
+  // suggested qty: last-PO qty first, then sold-since-last-buy); untick = off
+  // the order entirely (qty wiped). This is what 'only those brands' means.
+  const toggleOrderRow = (i, on) => {
+    if (!on) {
+      setChecked(c => ({ ...c, [i.id]: false }))
+      setNeeds(n => ({ ...n, [i.id]: '' }))
+      return
+    }
+    setChecked(c => ({ ...c, [i.id]: true }))
+    if (!(effNeed(i) > 0)) {
+      const cs = csOf(i)
+      const rq = Number(repeat[i.id]?.qty) || 0
+      const base = rq > 0 ? rq : soldOf(i)
+      const sug = base > 0 ? (cs > 0 ? Math.max(cs, Math.ceil(base / cs) * cs) : Math.ceil(base)) : ''
+      setNeeds(n => ({ ...n, [i.id]: sug }))
+    }
+    setTimeout(() => focusCell(i.id, 'need'), 40)
   }
   // Editable rate — seeded from the last purchase rate, overridable per row.
   const rateOf = i => rates[i.id] !== undefined ? Number(rates[i.id]) || 0 : (Number(lastRates[i.id]?.rate) || 0)
@@ -177,6 +246,10 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
   const orderRows = godown && pickSup
     ? rows.filter(i => pickSup === 'unassigned' ? nativeUnassigned(i) : String(supOf(i)) === String(pickSup))
     : rows
+  // Brand filter — narrows what the table SHOWS; unticked rows are never on
+  // the PO regardless of the filter.
+  const oq = orderQ.trim().toLowerCase()
+  const shownRows = oq ? orderRows.filter(i => String(dn(i)).toLowerCase().includes(oq)) : orderRows
   const viewRows = godown && pickSup ? orderRows : rows
   const sel = godown
     ? viewRows.filter(i => effNeed(i) > 0)
@@ -408,8 +481,15 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
       } else if (e.key === 'ArrowDown' && next) { e.preventDefault(); focusCell(next.id, cell) }
       else if (e.key === 'ArrowUp' && prev) { e.preventDefault(); focusCell(prev.id, cell) }
     }
+    const inOrder = ordered || !!checked[i.id]
     return (
       <tr key={i.id} className={`${ordered ? 'bg-amber-50/40' : ''} hover:bg-gray-50`}>
+        <td className="px-3 py-2 text-center">
+          <input type="checkbox" checked={inOrder}
+            onChange={e => toggleOrderRow(i, e.target.checked)}
+            title={inOrder ? 'On this order — untick to drop it' : 'Tick to add this brand to the order'}
+            className="w-4 h-4 accent-amber-500" />
+        </td>
         <td className="px-3 py-2">
           <div className="text-[13px] font-bold text-gray-900 leading-tight">{dn(i)}</div>
           <div className="text-[11px] text-gray-400">{i.category}{Number(i.mrp) > 0 ? ` · MRP ₹${Number(i.mrp).toLocaleString('en-IN')}` : ''}</div>
@@ -564,11 +644,25 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
 
         {step === 'items' && (<>
           <div className="flex items-center gap-2 mb-2">
-            <span className="text-[11px] text-gray-400">Qty pre-fills from what sold since the last buy — overtype it · blank/0 = not ordered · Enter moves Qty → Rate → next row</span>
+            <div className="flex items-center gap-2 border border-gray-200 rounded-lg px-2.5 py-1.5 w-64 focus-within:border-amber-400 bg-white">
+              <input value={orderQ} onChange={e => setOrderQ(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Escape') setOrderQ('') }}
+                placeholder="Search brands…"
+                className="flex-1 text-xs outline-none bg-transparent" />
+              {orderQ && <button onClick={() => setOrderQ('')} className="text-gray-300 hover:text-gray-600 text-xs font-bold">✕</button>}
+            </div>
+            {repeatInfo && (
+              <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2.5 py-0.5"
+                title="Brands from this supplier's last purchase order are pre-ticked — untick or widen with the checkboxes">
+                ↺ {repeatInfo.count} brands repeated from last PO{repeatInfo.date ? ` · ${repeatInfo.date}` : ''}
+              </span>
+            )}
+            <span className="text-[11px] text-gray-400">Tick = on the order · Qty pre-fills — overtype it · Enter moves Qty → Rate → next row</span>
           </div>
           <div className="border border-gray-200 rounded-xl overflow-hidden max-h-[46vh] overflow-y-auto">
             <table className="w-full">
               <thead><tr className="bg-gray-50 border-b border-gray-200">
+                <th className={`${headCell} w-8 text-center`} title="Tick the brands that go on this order">✓</th>
                 <th className={headCell}>Brand</th>
                 {pickSup === 'unassigned' && <th className={`${headCell} w-32`}>Supplier</th>}
                 <th className={`${headCell} w-16`}>Size</th>
@@ -580,7 +674,7 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
                 <th className={`${headCell} w-20 text-center`}>Amount</th>
               </tr></thead>
               <tbody className="divide-y divide-gray-100">
-                {orderRows.map(renderOrderRow)}
+                {shownRows.map((i, idx) => renderOrderRow(i, idx, shownRows))}
               </tbody>
             </table>
           </div>

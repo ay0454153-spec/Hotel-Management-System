@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { Modal } from '../Modal'
 import { Button } from '../shared/Button'
-import { User, FileText, MessageCircle, MessageSquare, BellRing, IndianRupee, Receipt } from 'lucide-react'
+import { User, FileText, MessageCircle, MessageSquare, BellRing, IndianRupee, Receipt, ChevronDown, ChevronUp } from 'lucide-react'
 import { parseISO, isValid, format } from 'date-fns'
 
 function safeDate(v) {
@@ -14,6 +14,50 @@ const fmtDate = (v) => {
   return d ? format(d, 'dd MMM, h:mm a') : '—'
 }
 
+// Receipt-style detail for one expanded bill — item lines, then the totals
+// footer, styled like a printed chit (dashed rules, right-aligned money).
+function BillLines({ detail, fmt }) {
+  if (!detail || detail.loading) return <div className="py-4 text-center text-xs text-gray-400">Loading bill…</div>
+  if (detail.error) return <div className="py-4 text-center text-xs text-red-400">{detail.error}</div>
+  const bill = detail.data
+  const items = bill?.items || []
+  if (!items.length) return <div className="py-4 text-center text-xs text-gray-400">No items on this bill</div>
+  const disc = Number(bill.discount_amount || 0)
+  const tax = Number(bill.gst_amount || 0) + Number(bill.food_gst_amount || 0) + Number(bill.liquor_excise_amount || 0)
+  const sub = Number(bill.subtotal || 0)
+  const grand = Number(bill.grand_total || 0)
+  return (
+    <div className="bg-white border border-dashed border-gray-300 rounded-lg px-4 py-2.5">
+      <div className="divide-y divide-dashed divide-gray-200">
+        {items.map(it => (
+          <div key={it.id} className="flex justify-between gap-3 py-1 text-xs">
+            <span className="text-gray-800 min-w-0 truncate">
+              {it.item_name} <span className="text-gray-400">× {it.quantity}</span>
+            </span>
+            <span className="text-gray-600 whitespace-nowrap">
+              <span className="text-gray-400 mr-2">@ {fmt(it.unit_price)}</span>{fmt(Number(it.quantity) * Number(it.unit_price))}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="border-t border-dashed border-gray-300 mt-1 pt-1.5 space-y-0.5 text-xs">
+        {(sub > 0 && Math.abs(sub - grand) > 0.005) && (
+          <div className="flex justify-between"><span className="text-gray-500">Subtotal</span><span className="text-gray-700">{fmt(sub)}</span></div>
+        )}
+        {disc > 0 && (
+          <div className="flex justify-between"><span className="text-gray-500">Discount</span><span className="text-red-500">−{fmt(disc)}</span></div>
+        )}
+        {tax > 0 && (
+          <div className="flex justify-between"><span className="text-gray-500">Taxes (GST/excise)</span><span className="text-gray-700">{fmt(tax)}</span></div>
+        )}
+        <div className="flex justify-between font-extrabold text-gray-900 text-[13px] pt-0.5">
+          <span>TOTAL</span><span>{fmt(grand)}</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // Compact customer detail — header, outstanding, bill history, collect panel,
 // and manual share actions. History comes from customers:history.
 export function KhataCustomerDetail({
@@ -22,10 +66,12 @@ export function KhataCustomerDetail({
 }) {
   const [collectBill, setCollectBill] = useState(null)
   const [amount, setAmount] = useState('')
+  const [openBill, setOpenBill] = useState(null)      // expanded bill id
+  const [billDetail, setBillDetail] = useState({})    // bill id -> {loading,data,error}
 
   useEffect(() => {
     if (!isOpen) return
-    setCollectBill(null); setAmount('')
+    setCollectBill(null); setAmount(''); setOpenBill(null); setBillDetail({})
   }, [isOpen, customer])
 
   if (!customer) return null
@@ -35,6 +81,20 @@ export function KhataCustomerDetail({
   const totalOutstanding = pending.reduce((s, b) => s + Number(b.outstanding || 0), 0)
 
   const startCollect = (bill) => { setCollectBill(bill); setAmount('') }
+  // Tap a bill row → expand/collapse its receipt; items lazy-load once.
+  const toggleBill = async (b) => {
+    const next = openBill === b.id ? null : b.id
+    setOpenBill(next)
+    if (next && !billDetail[next]?.data && !billDetail[next]?.loading) {
+      setBillDetail(d => ({ ...d, [next]: { loading: true } }))
+      try {
+        const data = await window.api.billing.getBill(next)
+        setBillDetail(d => ({ ...d, [next]: { loading: false, data } }))
+      } catch (e) {
+        setBillDetail(d => ({ ...d, [next]: { loading: false, error: 'Could not load this bill' } }))
+      }
+    }
+  }
   const confirmCollect = (method) => {
     const amt = amount ? parseFloat(amount) : null
     onCollect(collectBill.id, method, amt)
@@ -100,9 +160,13 @@ export function KhataCustomerDetail({
                     const isPending = b.khata_status === 'pending' && !b.is_voided
                     return (
                       <React.Fragment key={b.id}>
-                        <tr className={isPending ? '' : 'opacity-60'}>
+                        <tr onClick={() => toggleBill(b)} title="Tap to see the bill's items"
+                          className={`cursor-pointer hover:bg-amber-50/50 ${isPending ? '' : 'opacity-60'} ${openBill === b.id ? 'bg-amber-50/40' : ''}`}>
                           <td className="px-3 py-2 font-mono text-xs text-gray-700">
-                            <span className="inline-flex items-center gap-1"><Receipt className="w-3 h-3 text-gray-400" />{b.bill_number}</span>
+                            <span className="inline-flex items-center gap-1">
+                              {openBill === b.id ? <ChevronUp className="w-3 h-3 text-amber-500" /> : <ChevronDown className="w-3 h-3 text-gray-300" />}
+                              <Receipt className="w-3 h-3 text-gray-400" />{b.bill_number}
+                            </span>
                           </td>
                           <td className="px-3 py-2 text-xs text-gray-500">{fmtDate(b.paid_at)}</td>
                           <td className="px-3 py-2 text-right text-gray-700">{fmt(b.grand_total)}</td>
@@ -110,13 +174,20 @@ export function KhataCustomerDetail({
                           <td className={`px-3 py-2 text-right font-bold ${isPending ? 'text-amber-600' : 'text-gray-400'}`}>{fmt(b.outstanding)}</td>
                           <td className="px-3 py-2 text-right">
                             {isPending && (
-                              <button onClick={() => startCollect(b)}
+                              <button onClick={e => { e.stopPropagation(); startCollect(b) }}
                                 className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 inline-flex items-center gap-1">
                                 <IndianRupee className="w-3 h-3" />Collect
                               </button>
                             )}
                           </td>
                         </tr>
+                        {openBill === b.id && (
+                          <tr>
+                            <td colSpan={6} className="px-3 py-2 bg-gray-50/80">
+                              <BillLines detail={billDetail[b.id]} fmt={fmt} />
+                            </td>
+                          </tr>
+                        )}
                         {collectBill?.id === b.id && (
                           <tr>
                             <td colSpan={6} className="px-3 py-3 bg-emerald-50/60">

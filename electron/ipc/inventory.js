@@ -842,7 +842,7 @@ function registerInventoryHandlers() {
   // per affected item keeps the audit trail; excise treats these as
   // 'adjustment' kind (excluded from opening math — closing derives from
   // live current_stock, so registers stay consistent).
-  ipcMain.handle('inventory:zeroAll', (_, scope, userId, pin) => {
+  ipcMain.handle('inventory:zeroAll', (_, scope, userId, pin, target) => {
     const deny = deniedFor('inventory:zeroAll');
     if (deny) return deny;
     const db = getDb();
@@ -850,11 +850,36 @@ function registerInventoryHandlers() {
     try {
       const gate = requireOwnerPin(db, pin, 'stock_zero');
       if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
+
+      // Scoped zero — target selects WHICH items inside the scope.
+      //   {kind:'all'}                        → whole scope (default/legacy)
+      //   {kind:'category', category:'IMFL'}  → one free-text category
+      //   {kind:'items', ids:[...]}           → explicit SKU picks
+      const kind = target?.kind || 'all';
+      let where = 'is_liquor = ? AND (current_stock <> 0 OR store_stock <> 0 OR counter_stock <> 0)';
+      const params = [isLiquor];
+      let scopeLabel = scope === 'bar' ? 'Bar stock' : 'Kitchen stock';
+      if (kind === 'category') {
+        const cat = String(target.category || '').trim();
+        if (!cat) return { success: false, error: 'No category selected' };
+        where += ' AND category = ?';
+        params.push(cat);
+        scopeLabel = `${scopeLabel} · ${cat}`;
+      } else if (kind === 'items') {
+        const ids = (Array.isArray(target.ids) ? target.ids : []).map(Number).filter(n => Number.isInteger(n) && n > 0);
+        if (!ids.length) return { success: false, error: 'No items selected' };
+        where += ` AND id IN (${ids.map(() => '?').join(',')})`;
+        params.push(...ids);
+        scopeLabel = `${scopeLabel} · ${ids.length} picked`;
+      } else if (kind !== 'all') {
+        return { success: false, error: 'Bad zero scope' };
+      }
+
       const items = [];
       const stmt = db.prepare(
-        'SELECT id, name, store_stock, counter_stock FROM inventory_items WHERE is_liquor = ? AND (current_stock <> 0 OR store_stock <> 0 OR counter_stock <> 0)'
+        `SELECT id, name, store_stock, counter_stock FROM inventory_items WHERE ${where}`
       );
-      stmt.bind([isLiquor]);
+      stmt.bind(params);
       while (stmt.step()) items.push(stmt.getAsObject());
       stmt.free();
 
@@ -882,12 +907,12 @@ function registerInventoryHandlers() {
       writeAudit(db, {
         actorId: gate.owner.id, actorName: gate.owner.name,
         action: 'stock_zero', entityType: 'inventory', entityId: null,
-        entityLabel: scope === 'bar' ? 'Bar stock' : 'Kitchen stock',
+        entityLabel: scopeLabel,
         detail: `${items.length} item(s) zeroed`,
       });
       saveDb();
       invalidateStockPools();
-      return { success: true, count: items.length };
+      return { success: true, count: items.length, scopeLabel };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
