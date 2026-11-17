@@ -505,6 +505,7 @@ contextBridge.exposeInMainWorld('api', {
     printThermal: (doc) => invoke('docs:printThermal', doc),
     printThermalDirect: (doc) => invoke('docs:printThermalDirect', doc),
     saveCsv: (csvText, fileName) => invoke('docs:saveCsv', csvText, fileName),
+    saveXlsx: (doc, fileName) => invoke('docs:saveXlsx', doc, fileName),
   },
 
   expenses: {

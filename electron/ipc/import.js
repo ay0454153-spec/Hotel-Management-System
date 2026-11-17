@@ -264,6 +264,9 @@ function registerImportHandlers() {
     const db = getDb();
     try {
       const parsed = parseRawMaterialFile(filePath);
+      if (!parsed.items?.length) {
+        return { success: false, error: 'No raw-material rows found — is this the right file? Expected the client RawMaterial report.' };
+      }
       const seen = new Map();
       const items = parsed.items.map((it) => {
         const key = norm(it.name);
@@ -342,6 +345,9 @@ function registerImportHandlers() {
     const db = getDb();
     try {
       const parsed = parseRecipeFile(filePath);
+      if (!parsed.items?.length) {
+        return { success: false, error: 'No menu/recipe rows found — is this the right file? Expected the client Recipe report.' };
+      }
       const items = parsed.items.map((it) => {
         const menuMatch = matchMenuByName(db, it.name);
         const ingredients = it.ingredients.map((ing) => ({

@@ -283,7 +283,9 @@ const OPS = {
   'docs:pdf':              { lan: false, electronCoupled: true },
   'docs:print':            { lan: false, electronCoupled: true },
   'docs:printThermal':     { lan: false, electronCoupled: true },
+  'docs:printThermalDirect': { lan: false, electronCoupled: true },
   'docs:saveCsv':          { lan: false, electronCoupled: true },
+  'docs:saveXlsx':         { lan: false, electronCoupled: true },
   'help:getAboutInfo':     { lan: true,  roles: null },
   'help:getSupportInfo':   { lan: true,  roles: null },
   'help:getDocumentation': { lan: false },                        // file read — host-local

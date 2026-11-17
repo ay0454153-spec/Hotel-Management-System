@@ -37,6 +37,39 @@ export function docToCsv(doc) {
   return lines.join('\n')
 }
 
+// Tab-separated — pastes straight into Excel/Sheets from the clipboard.
+export function docToTsv(doc) {
+  const cell = (v) => String(v ?? '').replace(/[\t\n\r]+/g, ' ').trim()
+  const lines = []
+  if (doc.title) lines.push(cell(doc.title))
+  for (const [l, v] of doc.meta || []) lines.push(`${cell(l)}\t${cell(v)}`)
+  if (lines.length) lines.push('')
+  for (const t of doc.tables || []) {
+    if (t.head?.length) lines.push(t.head.map((h) => cell(h.label)).join('\t'))
+    for (const r of t.rows || []) lines.push(r.map(cell).join('\t'))
+    for (const r of t.foot || []) lines.push(r.map(cell).join('\t'))
+    lines.push('')
+  }
+  return lines.join('\n')
+}
+
+// HTML flavor for the clipboard — Excel and Sheets prefer text/html over
+// TSV on paste, so "Copy for Excel" writes both (see ExportMenu).
+export function docToHtml(doc) {
+  const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  let h = ''
+  if (doc.title) h += `<b>${esc(doc.title)}</b><br>`
+  for (const [l, v] of doc.meta || []) h += `${esc(l)}\t${esc(v)}<br>`
+  for (const t of doc.tables || []) {
+    h += '<table>'
+    if (t.head?.length) h += '<tr>' + t.head.map((x) => `<th>${esc(x?.label ?? x)}</th>`).join('') + '</tr>'
+    for (const r of t.rows || []) h += '<tr>' + (Array.isArray(r) ? r : [r]).map((c) => `<td>${esc(c)}</td>`).join('') + '</tr>'
+    for (const r of t.foot || []) h += '<tr>' + (Array.isArray(r) ? r : [r]).map((c) => `<td>${esc(c)}</td>`).join('') + '</tr>'
+    h += '</table>'
+  }
+  return h
+}
+
 export function docFileName(doc, dateTag) {
   const base = String(doc?.title || 'report').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
   return dateTag ? `${base}-${dateTag}` : base
