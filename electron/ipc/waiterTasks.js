@@ -3,7 +3,7 @@ const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { getActor } = require('../utils/session');
 const { emitChanged } = require('../utils/events');
-const { deniedFor } = require('../utils/guard');
+const { deniedFor, effectivePerm } = require('../utils/guard');
 
 const TASK_TYPES = new Set(['serve', 'take_order', 'clear_table', 'deliver_food', 'deliver_drinks', 'other']);
 const STATUSES = new Set(['pending', 'in_progress', 'completed', 'cancelled']);
@@ -23,6 +23,14 @@ function isManager(actor) {
   return actor && (actor.role === 'owner' || actor.role === 'manager');
 }
 
+// Dispatch-level authority: owner/manager by role OR anyone the owner granted
+// 'tasks.manage' via the Access drawer (preset elevation / per-key override).
+// The guard's effectivePerm reads users.permissions fresh, so grants apply
+// without re-login.
+function canDispatch(actor) {
+  return isManager(actor) || effectivePerm(actor, 'tasks.manage') >= 1;
+}
+
 function loadTask(db, id) {
   const st = db.prepare('SELECT * FROM waiter_tasks WHERE id=?');
   st.bind([id]);
@@ -38,13 +46,10 @@ function registerWaiterTasksHandlers() {
     const db = getDb();
     try {
       if (!tableReady(db)) return { success: false, error: 'Waiter tasks not available on this database version' };
-      // Dispatch is a floor-management action — update/complete already gate
-      // on manager-or-owner; assign must too (LAN enforces OM at dispatch,
-      // local IPC doesn't).
+      // Access control lives in deniedFor('waiterTasks:assign') — OPS grants
+      // OM roles and honors 'tasks.manage' Access-drawer grants. A hardcoded
+      // role re-check here would deny owners' explicit grants.
       const actor = getActor();
-      if (!isManager(actor)) {
-        return { success: false, code: 'FORBIDDEN', error: 'Only owner/manager can assign tasks' };
-      }
       const waiterId = Number(data.waiter_id);
       if (!waiterId) return { success: false, error: 'Waiter required' };
       const taskType = String(data.task_type || 'serve');
@@ -153,7 +158,7 @@ function registerWaiterTasksHandlers() {
       const task = loadTask(db, id);
       if (!task) return { success: false, error: 'Task not found' };
       const actor = getActor();
-      if (!isManager(actor) && Number(task.waiter_id) !== Number(actor?.id)) {
+      if (!canDispatch(actor) && Number(task.waiter_id) !== Number(actor?.id)) {
         return { success: false, error: 'Not allowed to update this task' };
       }
 
@@ -202,7 +207,7 @@ function registerWaiterTasksHandlers() {
       const task = loadTask(db, id);
       if (!task) return { success: false, error: 'Task not found' };
       const actor = getActor();
-      if (!isManager(actor) && Number(task.waiter_id) !== Number(actor?.id)) {
+      if (!canDispatch(actor) && Number(task.waiter_id) !== Number(actor?.id)) {
         return { success: false, error: 'Not allowed to complete this task' };
       }
 

@@ -2,7 +2,7 @@
 const { ipcMain } = require('electron');
 const { getDb, saveDb, flushDbNow, getDbPath } = require('../../database/db');
 const { emitChanged } = require('../utils/events');
-const { deniedFor, permGate, actorHasRole } = require('../utils/guard');
+const { deniedFor, permGate, actorHasRole, actorPerm } = require('../utils/guard');
 const { writeAudit } = require('../utils/audit');
 const { getActor } = require('../utils/session');
 const XLSX = require('xlsx');
@@ -335,11 +335,19 @@ function registerMenuHandlers() {
       keepStmt.free();
       if (!keep || !keep.id) return { success: false, error: 'Menu item not found' };
 
-      // Price writes are owner-only — POS quick-edit rides this channel
-      // with price omitted, so a field-level gate keeps that flow intact
-      // while blocking a manager's direct reprice (same rule as menu:setPrice).
-      if (data.price !== undefined && Number(keep.price) !== Number(data.price) && !actorHasRole('owner')) {
-        return { success: false, code: 'FORBIDDEN', error: 'Owner sign-in required to change prices' };
+      // Price writes ride the 'menu.price' permission — owner preset-only,
+      // but an explicit Access-drawer grant genuinely allows the reprice
+      // (same rule as menu:setPrice). A PIN-flagged grant (2) can't be
+      // honored on this pinless channel → PIN_REQUIRED. POS quick-edit rides
+      // this channel with price omitted, so the gate stays field-level.
+      if (data.price !== undefined && Number(keep.price) !== Number(data.price)) {
+        const eff = actorPerm('menu.price');
+        if (eff === 0) {
+          return { success: false, code: 'FORBIDDEN', error: 'Price change not permitted for this user' };
+        }
+        if (eff === 2) {
+          return { success: false, code: 'PIN_REQUIRED', error: 'Owner approval required for this action' };
+        }
       }
 
       const pick = (k) => data[k] !== undefined ? data[k] : keep[k];

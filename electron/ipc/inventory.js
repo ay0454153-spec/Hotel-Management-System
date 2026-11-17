@@ -4,7 +4,7 @@ const { getDb, saveDb } = require('../../database/db');
 const { openingPourCorrection, getStockPools, invalidateStockPools } = require('../../services/excise/ExciseReportService');
 const { altVisible, ALT_REASON, hasColumn } = require('../utils/ledger');
 const { requireOwnerPin } = require('../utils/pinGuard');
-const { actorHasRole, deniedFor, permGate } = require('../utils/guard');
+const { actorHasRole, deniedFor, permGate, actorPerm } = require('../utils/guard');
 const { writeAudit } = require('../utils/audit');
 
 // Owner-only visibility mode (settings.hide_non_tp). Read-only presentation
@@ -484,8 +484,14 @@ function registerInventoryHandlers() {
       // the manager's stock-edit flow. Only real changes are denied.
       const mrpChanged = (updMrp != null ? Number(updMrp) : null) !== (keep?.mrp != null ? Number(keep.mrp) : null);
       const commChanged = updCommType !== (keep?.commission_type || 'fixed') || Number(updCommVal) !== Number(keep?.commission_value || 0);
-      if ((mrpChanged || commChanged) && !actorHasRole('owner')) {
-        return { success: false, code: 'FORBIDDEN', error: 'Owner sign-in required to change prices' };
+      if (mrpChanged || commChanged) {
+        const eff = actorPerm('menu.price');
+        if (eff === 0) {
+          return { success: false, code: 'FORBIDDEN', error: 'Price change not permitted for this user' };
+        }
+        if (eff === 2) {
+          return { success: false, code: 'PIN_REQUIRED', error: 'Owner approval required for this action' };
+        }
       }
 
       const stmt = db.prepare(`
@@ -1131,28 +1137,44 @@ function registerInventoryHandlers() {
     }
   });
 
-  // Bulk "issue to par" — every liquor item whose counter sits below its
-  // counter_par gets whole bottles from store (ceil of the shortfall,
-  // capped by floor(store_stock)). Manual trigger — ignores counter_auto.
+  // Bulk "issue to counter". Two modes:
+  //  - payload = number (legacy callers): full-par sweep — every liquor item
+  //    whose counter sits below its counter_par gets whole bottles from store
+  //    (ceil of the shortfall, capped by floor(store_stock)).
+  //  - payload = { items: [{id, qty}], userId }: selection mode — the Load
+  //    Counter modal sends ONLY its checked rows at the operator-typed Need,
+  //    so unticked rows never move and edited quantities are honored. Each
+  //    row is capped at floor(store_stock) the same way.
   // One transaction; store-empty items are skipped and reported.
-  ipcMain.handle('inventory:issueAllToPar', (_, userId, pin = null) => {
+  ipcMain.handle('inventory:issueAllToPar', (_, payload, pin = null) => {
     const deny = permGate('inventory:issueAllToPar', pin);
     if (deny) return deny;
     const db = getDb();
     try {
-      const rows = all(db, `
-        SELECT id, name, store_stock, counter_stock, counter_par
-        FROM inventory_items
-        WHERE is_liquor = 1 AND counter_par IS NOT NULL AND counter_par > 0
-          AND counter_stock < counter_par
-          ${invHasParentCols(db) ? 'AND is_parent_brand = 0' : ''}
-        ORDER BY name
-      `);
+      const selection = Array.isArray(payload?.items) ? payload.items : null;
+      const userId = selection ? payload.userId : payload;
+      const rows = selection
+        ? all(db, `
+            SELECT id, name, store_stock, counter_stock, counter_par
+            FROM inventory_items
+            WHERE is_liquor = 1 ${invHasParentCols(db) ? 'AND is_parent_brand = 0' : ''}
+          `).filter(r => selection.some(s => Number(s.id) === Number(r.id) && Number(s.qty) > 0))
+        : all(db, `
+            SELECT id, name, store_stock, counter_stock, counter_par
+            FROM inventory_items
+            WHERE is_liquor = 1 AND counter_par IS NOT NULL AND counter_par > 0
+              AND counter_stock < counter_par
+              ${invHasParentCols(db) ? 'AND is_parent_brand = 0' : ''}
+            ORDER BY name
+          `);
+      const qtyFor = selection
+        ? (it) => Number(selection.find(s => Number(s.id) === Number(it.id))?.qty) || 0
+        : (it) => Math.ceil(Number(it.counter_par) - Number(it.counter_stock));
       const issued = [], skipped = [];
       db.run('BEGIN');
       try {
         for (const it of rows) {
-          const need = Math.ceil(Number(it.counter_par) - Number(it.counter_stock));
+          const need = qtyFor(it);
           const avail = Math.floor(Number(it.store_stock));
           const qty = Math.min(need, avail);
           if (qty <= 0) { skipped.push({ id: it.id, name: it.name, reason: 'store empty' }); continue; }
@@ -1165,7 +1187,8 @@ function registerInventoryHandlers() {
             INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, notes, created_by, created_at)
             VALUES (?, 'issue_to_counter', ?, 'manual', ?, ?, datetime('now','localtime'))
           `);
-          m.run([it.id, qty, `Issued to par (${it.counter_par})`, userId || null]);
+          const note = selection ? 'Issued to counter (load list)' : `Issued to par (${it.counter_par})`;
+          m.run([it.id, qty, note, userId || null]);
           m.free();
           issued.push({ id: it.id, name: it.name, qty });
         }

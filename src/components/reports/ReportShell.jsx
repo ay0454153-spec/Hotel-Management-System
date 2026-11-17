@@ -213,8 +213,18 @@ export function ReportShell({
             <div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" />
           </div>
         ) : error ? (
-          <div className="h-40 flex items-center justify-center text-sm text-red-500">
-            Failed to load report. Try refreshing.
+          <div className="h-40 flex flex-col items-center justify-center gap-1 text-sm">
+            {error?.code === 'FORBIDDEN' || error?.code === 'NOT_AUTHENTICATED' ? (
+              <>
+                <span className="font-semibold text-amber-600">No access to this report</span>
+                <span className="text-xs text-gray-400">Ask the owner to grant it from Users → Access</span>
+              </>
+            ) : (
+              <>
+                <span className="text-red-500">Failed to load report. Try refreshing.</span>
+                {error?.error && <span className="text-[11px] text-gray-400">{error.error}</span>}
+              </>
+            )}
           </div>
         ) : isEmpty ? (
           <div className="h-40 flex items-center justify-center text-sm text-gray-400">{emptyText}</div>

@@ -258,6 +258,52 @@ function ReasonModal({ item, physical, system, onPick, onClose }) {
     </Modal>
   )
 }
+// ---------------------------------------------------------------------------
+// FixChoiceModal — a counted variance can book two ways. "Sold" creates a
+// real paid bill for the gap (Sold column + revenue). "Adjust" keeps the
+// stock-level correction: system is set to physical and the delta is
+// absorbed into Opening — no bill, no revenue.
+// ---------------------------------------------------------------------------
+function FixChoiceModal({ row, busy, onSold, onAdjust, onClose }) {
+  const ver = row.verification || {}
+  const variance = Number(ver.variance) || ((Number(ver.physical_closing) || 0) - (Number(row.closing_raw) || 0))
+  const shortfall = variance < -EPS
+  const counterOnly = (Number(ver.physical_closing) || 0) < (Number(row.c_close) || 0)
+  return (
+    <Modal isOpen onClose={onClose} title="Where does this go?" size="sm">
+      <div className="space-y-3">
+        <div className="text-sm text-gray-600">
+          <span className="font-semibold text-gray-900">{row.name}</span>
+          <span className="text-gray-400"> — physical {num(ver.physical_closing)} vs system {num(row.closing_raw)} </span>
+          <span className={`font-bold ${variance < 0 ? 'text-red-600' : 'text-emerald-600'}`}>
+            ({variance > 0 ? '+' : ''}{num(variance)})
+          </span>
+        </div>
+        {shortfall && (
+          <button type="button" onClick={() => onSold(row)} disabled={busy}
+            className="w-full text-left px-4 py-3 border border-gray-200 rounded-xl hover:border-amber-400 hover:bg-amber-50 transition-colors disabled:opacity-50">
+            <div className="text-sm font-bold text-gray-800">Sold — it was sold unbilled</div>
+            <div className="text-xs text-gray-500 mt-0.5">Creates a paid bill for {num(Math.abs(variance))} btl — Sold column and revenue catch up.</div>
+          </button>
+        )}
+        <button type="button" onClick={() => onAdjust(row)} disabled={busy}
+          className="w-full text-left px-4 py-3 border border-gray-200 rounded-xl hover:border-amber-400 hover:bg-amber-50 transition-colors disabled:opacity-50">
+          <div className="text-sm font-bold text-gray-800">Stock error — adjust opening</div>
+          <div className="text-xs text-gray-500 mt-0.5">Sets system stock to the physical count — the difference is absorbed into Opening. No bill, no revenue.</div>
+        </button>
+        {counterOnly && (
+          <div className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            ⚠ The count is below the counter level alone — it looks like a counter-only count. Adjusting will also reset the godown stock for this item.
+          </div>
+        )}
+        <div className="flex justify-end">
+          <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
 function OtherReason({ onPick }) {
   const t = useT()
   const [v, setV] = useState('')
@@ -466,7 +512,7 @@ function CatalogueSetup({ onClose, onSaved }) {
 // Missed-sale modal — same-screen brand → peg/bottle bill so Sold + revenue
 // catch up when a rush order never hit the POS. Prefer this over FIX when
 // the shortfall is unpaid pours (FIX only adjusts stock, no bill).
-function MissedBillModal({ row, date, userId, locked, defaultPool = '', onClose, onSaved }) {
+function MissedBillModal({ row, date, userId, locked, defaultPool = '', initialGap = null, onClose, onSaved }) {
   const toast = useToast()
   const [options, setOptions] = useState(null)
   const [bills, setBills] = useState([])
@@ -502,14 +548,25 @@ function MissedBillModal({ row, date, userId, locked, defaultPool = '', onClose,
         const initP = {}
         for (const o of (optRes?.options || [])) { init[o.menu_item_id] = ''; initP[o.menu_item_id] = String(o.price ?? '') }
         setPrices(initP)
-        // Pre-fill from the unlinked-sales shortfall: convert the missing
-        // bottles to the best-fit sale option (sealed first, else largest peg).
-        const gap = Number(row.unlinked_sales) || 0
+        // Pre-fill from the unlinked-sales shortfall or a FIX→Sold gap:
+        // convert the missing bottles to the best-fit sale option (sealed
+        // first, else largest peg).
+        const gap = initialGap != null ? Number(initialGap) : (Number(row.unlinked_sales) || 0)
         const opts = optRes?.options || []
         if (gap > EPS && opts.length) {
           const sealed = opts.find((o) => !o.peg_size_ml) || opts[opts.length - 1]
           const sizeMl = sealed.peg_size_ml || (row.bottle_size_ml || 750)
-          init[sealed.menu_item_id] = String(Math.max(1, Math.ceil(gap * (row.bottle_size_ml || 750) / sizeMl - EPS)))
+          const btlMl = row.bottle_size_ml || 750
+          if (initialGap == null) {
+            init[sealed.menu_item_id] = String(Math.max(1, Math.ceil(gap * btlMl / sizeMl - EPS)))
+          } else {
+            // Whole bottles into the sealed/best option; the open-bottle ml
+            // remainder goes to the pour box so the bill covers the exact gap.
+            const wholeBtl = Math.floor(gap + EPS)
+            if (wholeBtl > 0) init[sealed.menu_item_id] = String(Math.max(1, Math.ceil(wholeBtl * btlMl / sizeMl - EPS)))
+            const fracMl = Math.round((gap - wholeBtl) * btlMl)
+            if (fracMl > 0) setPourMl(String(fracMl))
+          }
         }
         setQty(init)
       } catch (e) {
@@ -1364,6 +1421,7 @@ export function DailyReport() {
   const [confirm, setConfirm] = useState(null)        // 'close' | 'reopen' | {fix: row}
   const [missedBill, setMissedBill] = useState(null)  // row → MissedBillModal
   const [missedBillDate, setMissedBillDate] = useState(null) // register date to bill to
+  const [missedGap, setMissedGap] = useState(null)    // FIX→Sold prefill (bottles)
   const [billPickDate, setBillPickDate] = useState(null)     // prior-date item picker open
   const [pickSearch, setPickSearch] = useState('')
   const [recvModal, setRecvModal] = useState(null)    // row → QuickReceiveModal
@@ -2615,9 +2673,10 @@ export function DailyReport() {
           date={missedBillDate || date}
           userId={user?.id}
           defaultPool={poolSeg !== 'all' ? poolSeg : autoPoolFor(missedBill)}
+          initialGap={missedGap}
           locked={missedBillDate === date || missedBillDate == null ? locked : false}
-          onClose={() => setMissedBill(null)}
-          onSaved={() => { setMissedBill(null); load() }}
+          onClose={() => { setMissedBill(null); setMissedGap(null) }}
+          onSaved={() => { setMissedBill(null); setMissedGap(null); load() }}
         />
       )}
       {addOpen && (
@@ -2681,18 +2740,20 @@ export function DailyReport() {
         message="The day drops back to draft. You'll need to verify and close it again."
         confirmLabel="Reopen"
       />
-      <ConfirmDialog
-        isOpen={!!confirm?.fix}
-        onClose={() => setConfirm(null)}
-        onConfirm={() => fixVariance(confirm.fix)}
-        title="Apply correction?"
-        message={`${confirm?.fix?.name}: set system stock to physical ${num(confirm?.fix?.verification?.physical_closing)} — writes an audited adjustment movement.`
-          + ((confirm?.fix?.verification?.physical_closing ?? 0) < (Number(confirm?.fix?.c_close) || 0)
-            ? ' ⚠ The count is below the counter level alone — it looks like a counter-only count. Applying it will also reset the godown stock for this item.'
-            : '')}
-        confirmLabel="Apply fix"
-        loading={busy.startsWith('fix-')}
-      />
+      {confirm?.fix && (
+        <FixChoiceModal
+          row={confirm.fix}
+          busy={busy.startsWith('fix-')}
+          onClose={() => setConfirm(null)}
+          onSold={(r) => {
+            setConfirm(null)
+            setMissedGap(Math.abs(Number(r.verification?.variance) || 0))
+            setMissedBillDate(date)
+            setMissedBill(r)
+          }}
+          onAdjust={(r) => fixVariance(r)}
+        />
+      )}
       <ConfirmDialog
         isOpen={confirm === 'countAll'}
         onClose={() => setConfirm(null)}

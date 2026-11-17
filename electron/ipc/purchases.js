@@ -205,20 +205,26 @@ function registerPurchasesHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
-  // Purchases
-  ipcMain.handle('purchases:getAll', () => {
+  // Purchases — optional [startDate, endDate] scopes to invoice_date
+  // (created_at fallback); no args = full list (register/history callers).
+  ipcMain.handle('purchases:getAll', (_, startDate = null, endDate = null) => {
     const deny = deniedFor('purchases:getAll');
     if (deny) return deny;
     const db = getDb();
     const hideNtp = nonTpHidden(db) && hasExciseExemptCol(db);
+    const where = [
+      hideNtp ? 'COALESCE(p.excise_exempt,0)=0' : null,
+      startDate && endDate ? "date(COALESCE(p.invoice_date, p.created_at)) BETWEEN ? AND ?" : null,
+    ].filter(Boolean);
     const stmt = db.prepare(`
       SELECT p.*, s.name as supplier_name,
         (SELECT COUNT(*) FROM purchase_items pi WHERE pi.purchase_id = p.id) as item_count
       FROM purchases p
       LEFT JOIN suppliers s ON p.supplier_id=s.id
-      ${hideNtp ? 'WHERE COALESCE(p.excise_exempt,0)=0' : ''}
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
       ORDER BY p.created_at DESC
     `);
+    if (startDate && endDate) stmt.bind([startDate, endDate]);
     const purchases = [];
     while (stmt.step()) {
       purchases.push(stmt.getAsObject());

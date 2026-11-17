@@ -282,10 +282,9 @@ function registerTablesHandlers() {
       if (!hasColumn(db, 'tables', 'current_waiter_id')) {
         return { success: false, error: 'Waiter assignment not supported on this database version' };
       }
-      const actor = getActor();
-      if (!actor || (actor.role !== 'owner' && actor.role !== 'manager')) {
-        return { success: false, error: 'Only owner/manager can assign waiters' };
-      }
+      // Access control lives in deniedFor('tables:setWaiter') — the OPS
+      // 'tables.admin' perm is authoritative, so owner-granted non-manager
+      // actors (Access drawer) are not denied by a stale role re-check here.
       const wid = waiterId === null || waiterId === undefined || waiterId === '' ? null : Number(waiterId);
       if (wid !== null) {
         const waiterStmt = db.prepare("SELECT id FROM users WHERE id=? AND role='waiter' AND is_active=1");
@@ -332,10 +331,6 @@ function registerTablesHandlers() {
     try {
       if (!hasColumn(db, 'tables', 'current_waiter_id')) {
         return { success: false, error: 'Waiter assignment not supported on this database version' };
-      }
-      const actor = getActor();
-      if (!actor || (actor.role !== 'owner' && actor.role !== 'manager')) {
-        return { success: false, error: 'Only owner/manager can assign tables' };
       }
       const ids = (Array.isArray(tableIds) ? tableIds : []).map(Number).filter(n => Number.isFinite(n) && n > 0);
       const wid = waiterId === null || waiterId === undefined || waiterId === '' ? null : Number(waiterId);

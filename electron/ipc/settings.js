@@ -2,7 +2,7 @@
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin } = require('../utils/pinGuard');
-const { actorHasRole, deniedFor } = require('../utils/guard');
+const { actorHasRole, actorPerm, deniedFor } = require('../utils/guard');
 const { emitChanged } = require('../utils/events');
 const { invalidateStockPools } = require('../../services/excise/ExciseReportService');
 
@@ -108,12 +108,12 @@ function registerSettingsHandlers() {
   ipcMain.handle('settings:setMany', (_, pairs) => {
     const db = getDb();
     try {
-      const owner = actorHasRole('owner');
+      const sensitive = actorPerm('settings.sensitive');
       const skipped = [];
       const stmt = db.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, datetime('now','localtime'))");
       for (const [key, value] of Object.entries(pairs)) {
         if (PROTECTED_KEYS.has(String(key))) { skipped.push(key); continue; } // privileged channel only
-        if (isOwnerWriteKey(key) && !owner) { skipped.push(key); continue; }
+        if (isOwnerWriteKey(key) && sensitive !== 1) { skipped.push(key); continue; }
         stmt.run([key, String(value ?? '')]);
       }
       stmt.free();

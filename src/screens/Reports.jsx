@@ -9,6 +9,7 @@ import {
 import { TopBar } from '../components/TopBar'
 import { useT } from '../hooks/useT'
 import { useSettingsStore } from '../store/settingsStore'
+import { useAuthStore } from '../store/authStore'
 import { fmtC } from '../components/reports/ReportShell'
 import {
   DailySalesPanel, ItemSalesPanel, PaymentSalesPanel, BillSalesPanel,
@@ -75,15 +76,15 @@ const GROUPS = [
     { key: 'tables', icon: Grid3X3, label: 'Table-wise Sales', desc: 'Sales grouped by table' },
     { key: 'area', icon: Grid3X3, label: 'Area-wise Sales', desc: 'Sales grouped by floor/area' },
     { key: 'payment', icon: Wallet, label: 'Payment-wise Sales', desc: 'Cash / UPI / Card / Khata split' },
-    { key: 'shift', icon: Clock, label: 'Shift-wise Sales', desc: 'Sales & payments per shift' },
+    { key: 'shift', perm: ['pos.shift'], icon: Clock, label: 'Shift-wise Sales', desc: 'Sales & payments per shift' },
     { key: 'eod', icon: CalendarDays, label: 'End of Day', desc: 'Daily collection summary' },
     { key: 'discount', icon: Percent, label: 'Discount Summary', desc: 'Discounts given per day' },
-    { key: 'ratechanges', icon: IndianRupee, label: 'Rate Changes', desc: 'Bill lines charged above/below list price' },
+    { key: 'ratechanges', perm: ['reports.financial'], icon: IndianRupee, label: 'Rate Changes', desc: 'Bill lines charged above/below list price' },
   ]},
   { title: 'Liquor', items: [
-    { key: 'margin', icon: Wine, label: 'Liquor Margin', desc: 'Revenue, cost & margin per item' },
-    { key: 'brand', icon: Wine, label: 'Brand-wise Sales', desc: 'Liquor sales grouped by brand' },
-    { key: 'vat', icon: Landmark, label: 'VAT Report', desc: 'MVAT on TP stock sold — billed or MRP+₹10 basis, 50/40% by class' },
+    { key: 'margin', perm: ['reports.financial'], icon: Wine, label: 'Liquor Margin', desc: 'Revenue, cost & margin per item' },
+    { key: 'brand', perm: ['reports.financial'], icon: Wine, label: 'Brand-wise Sales', desc: 'Liquor sales grouped by brand' },
+    { key: 'vat', icon: Landmark, label: 'VAT Report', desc: 'MVAT on TP stock sold — billed, MRP, MRP+ or Billed+ basis, rates editable' },
     { key: 'tpsales', nonTp: true, icon: Wine, label: 'TP vs Non-TP Sales', desc: 'Liquor sales split by stock source — TP vs non-TP pool' },
     { key: 'recipecons', icon: Wine, label: 'Item Recipe Sale', desc: 'What each sale deducted — pegs as ml per bottle SKU (Petpooja recipe report)' },
   ]},
@@ -94,34 +95,34 @@ const GROUPS = [
     { key: 'invval', icon: IndianRupee, label: 'Inventory Value', desc: 'Stock valuation + CSV export' },
   ]},
   { title: 'Purchase', items: [
-    { key: 'purchreg', icon: ShoppingCart, label: 'Purchase Register', desc: 'All supplier invoices & TP bills' },
-    { key: 'supplier', icon: Users, label: 'Supplier-wise Purchase', desc: 'Purchases grouped by supplier' },
-    { key: 'directpurchases', nonTp: true, icon: ShoppingCart, label: 'Direct Purchases (No TP)', desc: 'Excise-exempt stock added without a Transport Pass' },
+    { key: 'purchreg', perm: ['screen.purchases', 'screen.purchase_history', 'screen.suppliers'], icon: ShoppingCart, label: 'Purchase Register', desc: 'All supplier invoices & TP bills' },
+    { key: 'supplier', perm: ['screen.purchases', 'screen.purchase_history', 'screen.suppliers'], icon: Users, label: 'Supplier-wise Purchase', desc: 'Purchases grouped by supplier' },
+    { key: 'directpurchases', perm: ['screen.purchases', 'screen.purchase_history', 'screen.suppliers'], nonTp: true, icon: ShoppingCart, label: 'Direct Purchases (No TP)', desc: 'Excise-exempt stock added without a Transport Pass' },
   ]},
   { title: 'Customer & Khata', items: [
-    { key: 'khataout', icon: BookOpen, label: 'Customer Outstanding', desc: 'Pending khata balances by customer' },
-    { key: 'khatacol', icon: IndianRupee, label: 'Khata Collections', desc: 'Payments received against khata bills' },
-    { key: 'custhist', icon: Users, label: 'Customer History', desc: 'Per-customer bills, payments & dues' },
+    { key: 'khataout', perm: ['pos.khata'], icon: BookOpen, label: 'Customer Outstanding', desc: 'Pending khata balances by customer' },
+    { key: 'khatacol', perm: ['pos.khata'], icon: IndianRupee, label: 'Khata Collections', desc: 'Payments received against khata bills' },
+    { key: 'custhist', perm: ['pos.khata'], icon: Users, label: 'Customer History', desc: 'Per-customer bills, payments & dues' },
   ]},
   { title: 'Operations', items: [
     { to: '/kitchen', icon: ChefHat, label: 'Live Kitchen', desc: 'Opens the live kitchen queue screen' },
     { to: '/bar', icon: Wine, label: 'Live Bar', desc: 'Opens the live bar queue screen' },
     { to: '/history', icon: History, label: 'Kitchen & Bar History', desc: 'Opens the order history screen' },
-    { key: 'shift', icon: Clock, label: 'Shift History', desc: 'Past shifts, sales & cash variance' },
+    { key: 'shift', perm: ['pos.shift'], icon: Clock, label: 'Shift History', desc: 'Past shifts, sales & cash variance' },
     { key: 'waiterperf', icon: Users, label: 'Waiter Performance', desc: 'Sales and order metrics by waiter' },
     { key: 'taskcompletion', icon: CheckCircle, label: 'Task Completion', desc: 'Waiter task completion rates' },
   ]},
   { title: 'Financial', items: [
     { key: 'eod', icon: IndianRupee, label: 'Daily Collection', desc: 'End-of-day totals & payments' },
-    { key: 'expenses', icon: Wallet, label: 'Expense Register', desc: 'Every money-out entry by date' },
-    { key: 'expdaily', icon: Wallet, label: 'Expenses · Daily', desc: 'Money out grouped by day' },
-    { key: 'expmonthly', icon: Wallet, label: 'Expenses · Monthly', desc: 'Month × category-group matrix' },
-    { key: 'staffledger', icon: Wallet, label: 'Staff Ledger', desc: 'One person — every advance & salary payout, due at a glance' },
-    { key: 'expsalary', icon: Wallet, label: 'Salary Sheet', desc: 'Earned vs paid per staff member' },
-    { key: 'exppayouts', icon: Wallet, label: 'Staff Payouts', desc: 'Salary / advance payouts given' },
-    { key: 'expkitchen', icon: Wallet, label: 'Expenses · Kitchen', desc: 'Kitchen-category spend split' },
+    { key: 'expenses', perm: ['screen.expenses'], icon: Wallet, label: 'Expense Register', desc: 'Every money-out entry by date' },
+    { key: 'expdaily', perm: ['screen.expenses'], icon: Wallet, label: 'Expenses · Daily', desc: 'Money out grouped by day' },
+    { key: 'expmonthly', perm: ['screen.expenses'], icon: Wallet, label: 'Expenses · Monthly', desc: 'Month × category-group matrix' },
+    { key: 'staffledger', perm: ['screen.expenses'], icon: Wallet, label: 'Staff Ledger', desc: 'One person — every advance & salary payout, due at a glance' },
+    { key: 'expsalary', perm: ['screen.expenses'], icon: Wallet, label: 'Salary Sheet', desc: 'Earned vs paid per staff member' },
+    { key: 'exppayouts', perm: ['screen.expenses'], icon: Wallet, label: 'Staff Payouts', desc: 'Salary / advance payouts given' },
+    { key: 'expkitchen', perm: ['screen.expenses'], icon: Wallet, label: 'Expenses · Kitchen', desc: 'Kitchen-category spend split' },
     { key: 'discount', icon: Percent, label: 'Discount Summary', desc: 'Discounts given per day' },
-    { key: 'ratechanges', icon: IndianRupee, label: 'Rate Changes', desc: 'Bill lines charged above/below list price' },
+    { key: 'ratechanges', perm: ['reports.financial'], icon: IndianRupee, label: 'Rate Changes', desc: 'Bill lines charged above/below list price' },
     { key: 'billaudit', icon: History, label: 'Bill & Money Audit', desc: 'Voids, re-bills, returns, discounts, overrides & rate changes — one ledger' },
   ]},
   { title: 'Excise / Regulatory', items: [
@@ -221,8 +222,13 @@ export function Reports() {
   const hideNonTp = useSettingsStore(s => s.getSetting('hide_non_tp')) === 'true'
   const [activeReport, setActiveReport] = useState(null)
   const [glance, setGlance] = useState(null)
+  const can = useAuthStore(s => s.can)
+  // Tiles carrying a perm key render only when the actor holds one of them —
+  // no point offering a report that will always open to an error.
+  const tileAllowed = (item) => !item.perm || item.perm.some(p => can(p))
   const nonTpKeys = new Set(GROUPS.flatMap(g => g.items).filter(i => i.nonTp && i.key).map(i => i.key))
-  const Panel = activeReport && !(hideNonTp && nonTpKeys.has(activeReport)) ? PANELS[activeReport] : null
+  const keyAllowed = (key) => { const it = GROUPS.flatMap(g => g.items).find(i => i.key === key); return !it || tileAllowed(it) }
+  const Panel = activeReport && !(hideNonTp && nonTpKeys.has(activeReport)) && keyAllowed(activeReport) ? PANELS[activeReport] : null
 
   useEffect(() => {
     let live = true
@@ -274,7 +280,7 @@ export function Reports() {
                     <span className="text-[11px] font-semibold text-gray-400">{group.items.length}</span>
                   </div>
                   <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
-                    {group.items.filter(item => !(item.nonTp && hideNonTp)).map(item => (
+                    {group.items.filter(item => !(item.nonTp && hideNonTp) && tileAllowed(item)).map(item => (
                       <ReportCard
                         key={item.label}
                         icon={item.icon}

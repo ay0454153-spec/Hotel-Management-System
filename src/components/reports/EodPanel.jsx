@@ -57,6 +57,9 @@ export function EodPanel({ onBack }) {
         window.api.reports.endOfDay(eodDate),
         window.api.shifts.getCurrent(),
       ])
+      // Deny/error envelope is not EOD data — render the panel error state
+      // rather than a broken shape.
+      if (d?.success === false) { setError(d); setLoading(false); return }
       setEodData(d); setShiftOpen(cur?.id ? cur : null)
       refreshDayBills() // verify card needs the day's bills eagerly, not on expand
       if (cur?.id) {

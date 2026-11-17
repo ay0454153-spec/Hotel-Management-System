@@ -378,14 +378,21 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
     } catch (e) { toast.error(e.message) } finally { setBusy(null) }
   }
 
+  // Issue ONLY the ticked rows, at the Need the operator typed — the
+  // checkboxes and edits are the instruction, not decoration. Unticked
+  // rows never move; store-empty rows come back in `skipped`.
   const issueAll = async () => {
+    if (!sel.length) { toast.error('Nothing ticked — check the rows to load'); return }
     setBusy('issue')
     try {
-      const r = await window.api.inventory.issueAllToPar(user?.id)
+      const r = await window.api.inventory.issueAllToPar({
+        userId: user?.id,
+        items: sel.map(i => ({ id: i.id, qty: effNeed(i) })),
+      })
       if (!r?.success) { toast.error(r?.error || 'Issue failed'); return }
       const n = Array.isArray(r.issued) ? r.issued.length : 0
       const sk = Array.isArray(r.skipped) ? r.skipped.length : 0
-      toast.success(`Issued to par — ${n} item${n === 1 ? '' : 's'}${sk ? ` · ${sk} skipped (store empty)` : ''}`)
+      toast.success(`Issued to counter — ${n} item${n === 1 ? '' : 's'}${sk ? ` · ${sk} skipped (store empty)` : ''}`)
       onChanged?.()
     } catch (e) { toast.error(e.message) } finally { setBusy(null) }
   }

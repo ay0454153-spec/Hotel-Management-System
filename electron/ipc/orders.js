@@ -8,7 +8,7 @@ const { rateFlags } = require('../utils/rateFlags');
 const { emitChanged } = require('../utils/events');
 const { getActor } = require('../utils/session');
 const { writeAudit } = require('../utils/audit');
-const { actorHasRole, deniedFor } = require('../utils/guard');
+const { actorHasRole, deniedFor, actorPerm } = require('../utils/guard');
 const { waiterTableDenied, waiterOrderDenied, waiterScopeSql } = require('../utils/waiterScope');
 const { hasRevision, getOrderRevision, bumpOrderRevision } = require('../utils/orderRev');
 const { IdempotencyService } = require('../../services/commercial/IdempotencyService');
@@ -577,8 +577,14 @@ function registerOrdersHandlers() {
       let rf = null;
       if (hasPrice) {
         rf = rateFlags(db, { menu_item_id: ownerRow?.menu_item_id, unit_price: data.unit_price, original_price: data.original_price });
-        if (rf.flag === 1 && !actorHasRole('owner')) {
-          return { success: false, code: 'FORBIDDEN', error: 'Owner sign-in required to override an item price' };
+        if (rf.flag === 1) {
+          const eff = actorPerm('pos.price_override');
+          if (eff === 0) {
+            return { success: false, code: 'FORBIDDEN', error: 'Price override not permitted for this user' };
+          }
+          if (eff === 2) {
+            return { success: false, code: 'PIN_REQUIRED', error: 'Owner approval required for this action' };
+          }
         }
       }
       // Update + resync/reconcile commit together — a billed-order resync

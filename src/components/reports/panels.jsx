@@ -21,8 +21,10 @@ function useReport(load, deps) {
     let live = true
     setLoading(true); setError(false)
     Promise.resolve(load())
-      .then(d => { if (live) { d && d.success === false ? setError(true) : setData(d); setLoading(false) } })
-      .catch(() => { if (live) { setError(true); setLoading(false) } })
+      // Carry the whole deny shape — ReportShell renders 'no access' for
+      // FORBIDDEN/NOT_AUTHENTICATED vs the generic load-failure for real errors.
+      .then(d => { if (live) { d && d.success === false ? setError(d) : setData(d); setLoading(false) } })
+      .catch((e) => { if (live) { setError({ code: 'ERROR', error: e?.message }); setLoading(false) } })
     return () => { live = false }
   }, deps) // eslint-disable-line react-hooks/exhaustive-deps
   return { data, loading, error }
@@ -119,6 +121,7 @@ export function ItemSalesPanel({ onBack }) {
 
   const totQty = rows.reduce((s, r) => s + (r.qty_sold || 0), 0)
   const totRev = rows.reduce((s, r) => s + (r.revenue || 0), 0)
+  const capped = Array.isArray(data) && data.length >= 200
 
   const doc = reportDoc({
     title: 'Item-wise Sales', subtitle: 'Items ranked by revenue for the period',
@@ -817,7 +820,7 @@ export function PurchaseRegisterPanel({ onBack }) {
   const [range, setRange] = useState(defaultRange())
   const [sort, setSort] = useReportSort('purchreg', PREG_SORTS, 'date')
   const [search, setSearch] = useState('')
-  const { data, loading, error } = useReport(() => window.api.purchases.getAll(), [])
+  const { data, loading, error } = useReport(() => window.api.purchases.getAll(range.start, range.end), [range])
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -938,7 +941,7 @@ export function SupplierPurchasePanel({ onBack }) {
   const [sort, setSort] = useReportSort('supplier', SUPPLIER_SORTS, 'total')
   const [search, setSearch] = useState('')
   const [range, setRange] = useState(defaultRange())
-  const { data, loading, error } = useReport(() => window.api.purchases.getAll(), [])
+  const { data, loading, error } = useReport(() => window.api.purchases.getAll(range.start, range.end), [range])
 
   const groups = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -1014,7 +1017,7 @@ export function SupplierPurchasePanel({ onBack }) {
 export function DirectPurchasesPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
   const [range, setRange] = useState(defaultRange())
-  const { data, loading, error } = useReport(() => window.api.purchases.getAll(), [])
+  const { data, loading, error } = useReport(() => window.api.purchases.getAll(range.start, range.end), [range])
 
   const rows = useMemo(() => (Array.isArray(data) ? data : [])
     .filter(p => p.excise_exempt)
@@ -2468,6 +2471,11 @@ export function StockMovementPanel({ onBack }) {
         </div>
       }
       doc={doc} dateTag="stock-movement">
+      {capped && (
+        <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+          Showing the latest <span className="font-bold">500</span> movements — older entries exist in the audit log.
+        </div>
+      )}
       <ReportTable
         head={[{ label: 'Date' }, { label: 'Item' }, { label: 'Type' }, { label: 'Qty', right: true }, { label: 'Reason' }, { label: 'By' }]}>
         {rows.map((m, i) => {
@@ -2505,16 +2513,22 @@ const VAT_BASIS_OPTS = [
   { key: 'mrp', label: 'MRP' },
   { key: 'mrpplus', label: 'MRP +' },
   { key: 'billed', label: 'Billed' },
+  { key: 'billedplus', label: 'Billed +' },
 ]
 
 export function VatPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
+  const toast = useToast()
   const [range, setRange] = useState(defaultRange())
   const [basis, setBasis] = useState('mrpplus')
   const [addonStr, setAddonStr] = useState('10')
   const [overrides, setOverrides] = useState({})
+  const [rateOverrides, setRateOverrides] = useState({})   // vat_class -> raw typed rate (string; '' = back to default)
   const [editKey, setEditKey] = useState(null)
   const [editVal, setEditVal] = useState('')
+  const [mrpEdit, setMrpEdit] = useState(null)
+  const [mrpVal, setMrpVal] = useState('')
+  const [search, setSearch] = useState('')
   const { data, loading, error } = useReport(
     () => window.api.reports.vat(range.start, range.end, 'billed'), [range])
   const warn = data?.warnings || {}
@@ -2525,14 +2539,18 @@ export function VatPanel({ onBack }) {
   const rows = useMemo(() => {
     const map = new Map()
     for (const r of (data?.rows || [])) {
-      const key = `${r.inventory_item_id || r.item_name}::${r.sealed ? 'b' : 'p'}`
+      const key = `${r.inventory_item_id || r.brand_name}`
       let g = map.get(key)
       if (!g) {
-        g = { key, item_name: r.item_name, scm_item_code: r.scm_item_code,
+        g = { key, inventory_item_id: r.inventory_item_id || null,
+              item_name: r.item_name, brand_name: r.brand_name, scm_item_code: r.scm_item_code,
               vat_class: r.vat_class, vat_rate: r.vat_rate, sealed: r.sealed,
+              peg_ml: null, bottle_ml: null,
               mrp: 0, qty: 0, billed: 0, partial: 0, unclassified: 0, mrp_missing: 0 }
         map.set(key, g)
       }
+      if (r.peg_size_ml != null) g.peg_ml = Number(r.peg_size_ml)
+      if (r.bottle_size_ml != null) g.bottle_ml = Number(r.bottle_size_ml)
       g.qty += Number(r.qty) || 0
       g.billed += Number(r.sale_price) || 0
       if (r.partial) g.partial = 1
@@ -2543,28 +2561,49 @@ export function VatPanel({ onBack }) {
     }
     return [...map.values()].sort((a, b) =>
       (a.vat_class || '').localeCompare(b.vat_class || '')
-      || (a.item_name || '').localeCompare(b.item_name || ''))
+      || (a.brand_name || '').localeCompare(b.brand_name || ''))
   }, [data])
 
   const addon = Math.max(0, Number(addonStr) || 0)
-  // Resolved price per brand: explicit edit > MRP basis > billed average.
-  // Sale, taxable and VAT all flow from unit × TP qty — edits move totals.
+  // Resolved price per brand: explicit edit > MRP basis > billed (MRP rows
+  // only). No-MRP rows stay unpriced until a price is entered — sale,
+  // taxable and VAT all flow from unit × TP qty.
   const priced = useMemo(() => rows.map((g) => {
     const billedUnit = g.qty > 0 ? g.billed / g.qty : 0
-    let unit = billedUnit, src = 'billed'
+    // No billed-price fallback — a missing MRP reports the bottle as sold
+    // but unpriced until the operator enters a price. Substituting the
+    // billed amount silently would misstate the vend filing.
+    let unit = 0, src = 'unpriced'
     // Add-on applies only where the markup is permitted — IMFL and Country
     // Liquor (backend VAT_MRP_MARKUP: spirits/country). Beer/wine stay flat MRP.
     const markupOk = g.vat_class === 'IMFL' || g.vat_class === 'Country Liquor'
-    if (g.sealed === 1 && g.mrp > 0 && basis !== 'billed') {
-      unit = basis === 'mrp' ? g.mrp : g.mrp + (markupOk ? addon : 0)
-      src = basis === 'mrp' || !markupOk ? 'MRP' : `MRP+₹${addon}`
+    if (g.mrp > 0) {
+      if (basis === 'billed') { unit = billedUnit; src = 'billed' }
+      else {
+        const base = basis === 'mrp' ? g.mrp : g.mrp + (markupOk ? addon : 0)
+        unit = base
+        src = basis === 'mrp' || !markupOk ? 'MRP' : `MRP+₹${addon}`
+      }
     }
     const ov = overrides[g.key]
     if (ov != null && ov > 0) { unit = ov; src = 'edited' }
+    // Per-class rate override wins — Schedule D defaults are a starting point,
+    // not law for every filing year. Overrides are raw strings: '' or an
+    // out-of-range value falls back to the default rather than zero.
+    const rawRate = rateOverrides[g.vat_class]
+    const numRate = rawRate === '' || rawRate == null ? NaN : Number(rawRate)
+    const rate = Number.isFinite(numRate) && numRate >= 0 && numRate < 100 ? numRate : g.vat_rate
     const sale = unit * g.qty
-    const vat = sale * g.vat_rate / (100 + g.vat_rate)
-    return { ...g, unit, src, sale, taxable: sale - vat, vat_amount: vat }
-  }), [rows, basis, addon, overrides])
+    const vat = sale * rate / (100 + rate)
+    return { ...g, unit, src, sale, taxable: sale - vat, vat_amount: vat, vat_rate: rate }
+  }), [rows, basis, addon, overrides, rateOverrides])
+
+  const q = search.trim().toLowerCase()
+  const filtered = useMemo(() => !q ? priced : priced.filter((r) =>
+    (r.brand_name || '').toLowerCase().includes(q)
+    || (r.scm_item_code || '').toLowerCase().includes(q)
+    || (r.vat_class || '').toLowerCase().includes(q)
+  ), [priced, q])
 
   const commitPrice = (key) => {
     const v = parseFloat(editVal)
@@ -2576,9 +2615,38 @@ export function VatPanel({ onBack }) {
     setEditKey(null)
   }
 
+  // Explicit save — writes the entered price to inventory_items.mrp through
+  // the menu.price-gated inventory:update AND applies it to this report.
+  // Plain Enter/blur commits stay report-local; this is the opt-in stock fix.
+  const saveMrp = async (row, v) => {
+    if (!(v > 0) || !row?.inventory_item_id) return
+    try {
+      const r = await window.api.inventory.update(row.inventory_item_id, { mrp: v })
+      if (r?.success) {
+        toast.success(`MRP saved to stock — ${row.brand_name}`)
+        setOverrides((o) => ({ ...o, [row.key]: v }))
+      }
+      else toast.error(r?.error || 'Stock MRP update failed — report price kept')
+    } catch (e) {
+      toast.error(e?.message || 'Stock MRP update failed')
+    }
+  }
+
+  const commitMrp = (row) => {
+    const v = parseFloat(mrpVal)
+    setMrpEdit(null)
+    if (v > 0) saveMrp(row, v)
+  }
+
+  // Filter-bar rate chips — store the raw typed string verbatim so the box
+  // can be cleared mid-edit; pricing falls back to the default while empty.
+  const setRateChip = (cls, raw) => {
+    setRateOverrides((o) => ({ ...o, [cls]: raw }))
+  }
+
   const groups = useMemo(() => {
     const map = new Map()
-    for (const r of priced) {
+    for (const r of filtered) {
       const g = map.get(r.vat_class) || { cls: r.vat_class, rate: r.vat_rate, qty: 0, sale: 0, taxable: 0, vat: 0, missing: 0 }
       g.qty += Number(r.qty) || 0
       g.sale += r.sale || 0
@@ -2588,30 +2656,40 @@ export function VatPanel({ onBack }) {
       map.set(r.vat_class, g)
     }
     return [...map.values()].sort((a, b) => b.sale - a.sale)
-  }, [priced])
+  }, [filtered])
 
   const tot = groups.reduce((a, g) => ({
     sale: a.sale + g.sale, taxable: a.taxable + g.taxable,
     vat: a.vat + g.vat, missing: a.missing + g.missing,
   }), { sale: 0, taxable: 0, vat: 0, missing: 0 })
   const editedCount = Object.keys(overrides).length
+  const rateEdited = Object.keys(rateOverrides).filter(c => {
+    const v = Number(rateOverrides[c])
+    return rateOverrides[c] !== '' && Number.isFinite(v) && v >= 0 && v < 100
+  })
 
-  const HEAD = [{ label: 'Item' }, { label: 'SCM Code' }, { label: 'VAT Class' }, { label: 'Type' }, { label: 'TP Qty', right: true }, { label: 'Price', right: true }, { label: 'Sale Value', right: true }, { label: 'Rate', right: true }, { label: 'Taxable', right: true }, { label: 'VAT', right: true }]
+
+  const HEAD = [{ label: 'Item' }, { label: 'SCM Code' }, { label: 'VAT Class' }, { label: 'TP Qty', right: true }, { label: 'MRP', right: true }, { label: 'Sale Price', right: true }, { label: 'Sale Value', right: true }, { label: 'Rate', right: true }, { label: 'Taxable', right: true }, { label: 'VAT', right: true }]
 
   const doc = reportDoc({
     title: 'VAT Report', subtitle: 'Maharashtra MVAT — VAT on TP stock sold, tax-inclusive sale price',
     meta: [
       ['From', fmtDate(range.start)], ['To', fmtDate(range.end)],
-      ['Basis', basis === 'mrp' ? 'MRP' : basis === 'mrpplus' ? `MRP + ₹${addon}` : 'Billed price'],
+      ['Basis', basis === 'mrp' ? 'MRP' : basis === 'mrpplus' ? `MRP + ₹${addon}` : basis === 'billedplus' ? `Billed + ₹${addon}` : 'Billed price'],
       ...(editedCount ? [['Edited prices', `${editedCount} brand${editedCount > 1 ? 's' : ''} — marked *`]] : []),
+      ...(rateEdited.length ? [['VAT rates', rateEdited.map(c => `${c} ${rateOverrides[c]}%`).join(', ')]] : []),
     ],
     head: HEAD,
-    rows: priced.map((r) => [
-      r.item_name + (r.src === 'edited' ? ' *' : ''),
+    rows: filtered.map((r) => [
+      r.brand_name + (r.src === 'edited' ? ' *' : ''),
       r.scm_item_code || '—',
-      r.vat_class, r.sealed ? 'Bottle' : 'Pour', r.qty,
-      fmtC(r.unit, currency), fmtC(r.sale, currency), `${r.vat_rate}%`,
-      fmtC(r.taxable, currency), fmtC(r.vat_amount, currency),
+      r.vat_class, r.qty,
+      r.mrp > 0 ? fmtC(r.mrp, currency) : '—',
+      r.src === 'unpriced' ? 'NOT PRICED' : fmtC(r.unit, currency),
+      r.src === 'unpriced' ? '—' : fmtC(r.sale, currency),
+      `${r.vat_rate}%`,
+      r.src === 'unpriced' ? '—' : fmtC(r.taxable, currency),
+      r.src === 'unpriced' ? '—' : fmtC(r.vat_amount, currency),
     ]),
     foot: [['Total', '', '', '', '', '', fmtC(tot.sale, currency), '', fmtC(tot.taxable, currency), fmtC(tot.vat, currency)]],
   })
@@ -2629,6 +2707,9 @@ export function VatPanel({ onBack }) {
       filters={
         <div className="flex items-center gap-2 flex-wrap">
           <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          <input type="search" placeholder="Search item / SCM…" value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="px-2.5 py-1.5 rounded-lg border border-gray-300 text-[11px] font-semibold w-36 outline-none focus:border-amber-500 placeholder:text-gray-400" />
           <div className="flex items-stretch rounded-lg border border-gray-300 overflow-hidden text-[11px] font-bold">
             {VAT_BASIS_OPTS.map((o) => (
               <button key={o.key} onClick={() => setBasis(o.key)}
@@ -2636,28 +2717,41 @@ export function VatPanel({ onBack }) {
                 {o.label}
               </button>
             ))}
-            {basis === 'mrpplus' && (
-              <span className="flex items-center gap-0.5 px-2 bg-amber-50 text-amber-800 border-l border-amber-200">
-                ₹
-                <input type="number" min="0" step="1" value={addonStr}
-                  onChange={(e) => setAddonStr(e.target.value)}
-                  title="Per-bottle add-on over MRP — ₹10 permitted markup by default"
-                  className="w-12 py-1 bg-transparent outline-none font-bold text-amber-900" />
-              </span>
-            )}
+            <span className={`flex items-center gap-0.5 px-2 border-l ${basis === 'mrpplus' || basis === 'billedplus' ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-gray-100 text-gray-400 border-gray-200'}`}>
+              ₹
+              <input type="number" min="0" step="1" value={addonStr}
+                onChange={(e) => setAddonStr(e.target.value)}
+                disabled={basis !== 'mrpplus' && basis !== 'billedplus'}
+                title={basis === 'mrpplus' ? 'Per-bottle add-on over MRP — ₹10 permitted markup by default' : basis === 'billedplus' ? 'Flat add-on over billed price — applied to every row' : 'Add-on amount — applies when MRP+ or Billed+ is selected'}
+                className="w-12 py-1 bg-transparent outline-none font-bold text-amber-900 disabled:text-gray-400" />
+            </span>
           </div>
+          {/* Editable VAT % per class — Schedule-D defaults are a starting
+              point; type a new rate and the whole report reprices. */}
+          {groups.map((g) => (
+            <span key={g.cls} className="flex items-center gap-1.5 rounded-lg border-2 border-amber-500 bg-white px-2.5 py-1 shadow-sm" title={`VAT rate for ${g.cls} — clear the box to restore ${g.rate}%`}>
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">VAT {g.cls}</span>
+              <input type="number" min="0" max="99" step="0.5" value={rateOverrides[g.cls] ?? g.rate}
+                onChange={(e) => setRateChip(g.cls, e.target.value)}
+                title={`VAT rate for ${g.cls} — clear the box to restore ${g.rate}%`}
+                className="w-14 px-1 rounded border border-amber-300 bg-amber-50 text-right text-[13px] font-extrabold text-amber-900 outline-none focus:border-amber-600" />
+              <span className="text-[12px] font-extrabold text-amber-800">%</span>
+            </span>
+          ))}
         </div>
       }
       doc={doc} dateTag={`${range.start}_to_${range.end}_${basis}`}>
       <div className="space-y-4">
-        {(warn.ntp_lines > 0 || warn.unattributed > 0 || warn.unclassified > 0) && (
+        {(warn.ntp_lines > 0 || warn.unattributed > 0 || warn.pour_lines > 0 || warn.unclassified > 0) && (
           <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800 space-y-0.5">
-            {(warn.ntp_lines > 0 || warn.unattributed > 0) && (
+            {(warn.ntp_lines > 0 || warn.unattributed > 0 || warn.pour_lines > 0) && (
               <div>
                 Excluded from VAT:
                 {warn.ntp_lines > 0 && <span className="font-bold"> {warn.ntp_lines} non-TP sale line{warn.ntp_lines > 1 ? 's' : ''}</span>}
-                {warn.ntp_lines > 0 && warn.unattributed > 0 && ' ·'}
+                {warn.ntp_lines > 0 && (warn.unattributed > 0 || warn.pour_lines > 0) && ' ·'}
                 {warn.unattributed > 0 && <span className="font-bold"> {warn.unattributed} line{warn.unattributed > 1 ? 's' : ''} with no stock movement (source unknown)</span>}
+                {warn.unattributed > 0 && warn.pour_lines > 0 && ' ·'}
+                {warn.pour_lines > 0 && <span className="font-bold"> {warn.pour_lines} pour line{warn.pour_lines > 1 ? 's' : ''} (pegs have no MRP basis)</span>}
               </div>
             )}
             {warn.unclassified > 0 && (
@@ -2702,13 +2796,15 @@ export function VatPanel({ onBack }) {
               </tr>
             </tfoot>
           }>
-          {priced.map((r) => (
+          {filtered.map((r) => (
             <tr key={r.key} className="border-b border-gray-100 last:border-0">
               <Td>
                 <span className="flex items-center gap-1.5">
-                  {r.item_name}
-                  {r.mrp_missing === 1 && basis !== 'billed' && (
-                    <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px] font-bold uppercase" title="No MRP on SKU — billed price used">No MRP</span>
+                  {r.brand_name}
+                  {r.mrp_missing === 1 && (
+                    <button onClick={() => { setMrpEdit(r.key); setMrpVal('') }}
+                      className="px-1 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px] font-bold uppercase hover:bg-amber-200"
+                      title="No MRP on SKU — row is unpriced. Click to set the bottle MRP">No MRP</button>
                   )}
                   {r.partial === 1 && (
                     <span className="px-1 py-0.5 rounded bg-sky-100 text-sky-700 text-[10px] font-bold uppercase" title="Line was partly sold from non-TP stock — only the TP share counts">TP share</span>
@@ -2720,22 +2816,49 @@ export function VatPanel({ onBack }) {
               </Td>
               <Td className="text-gray-500 font-mono text-[11px]">{r.scm_item_code || '—'}</Td>
               <Td className="text-gray-500">{r.vat_class}</Td>
-              <Td className="text-gray-500">{r.sealed ? 'Bottle' : 'Pour'}</Td>
               <Td right>{r.qty}</Td>
+              <Td right className="text-gray-500">
+                {mrpEdit === r.key ? (
+                  <span className="flex items-center justify-end gap-1">
+                    <input autoFocus type="number" min="0" step="0.01" value={mrpVal}
+                      onChange={(e) => setMrpVal(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') commitMrp(r); if (e.key === 'Escape') setMrpEdit(null) }}
+                      placeholder="MRP"
+                      className="w-20 px-1.5 py-0.5 text-right border border-amber-400 rounded text-[11px] font-bold outline-none" />
+                    <button onClick={() => commitMrp(r)}
+                      className="px-1.5 py-0.5 rounded bg-amber-500 text-white text-[10px] font-bold hover:bg-amber-600">Save</button>
+                  </span>
+                ) : r.mrp > 0 ? (
+                  <button onClick={() => { if (r.inventory_item_id) { setMrpEdit(r.key); setMrpVal(String(r.mrp)) } }}
+                    className={`text-right ${r.inventory_item_id ? 'hover:text-amber-700' : 'cursor-default'}`}
+                    title={r.inventory_item_id ? 'SKU MRP — click to edit in stock' : undefined}>
+                    {fmtC(r.mrp, currency)}
+                  </button>
+                ) : (
+                  r.inventory_item_id ? (
+                    <button onClick={() => { setMrpEdit(r.key); setMrpVal('') }}
+                      className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px] font-bold uppercase hover:bg-amber-200"
+                      title="No MRP on this SKU — click to set the bottle MRP">+MRP</button>
+                  ) : '—'
+                )}
+              </Td>
               <Td right>
                 {editKey === r.key ? (
-                  <input autoFocus type="number" min="0" step="0.01" value={editVal}
-                    onChange={(e) => setEditVal(e.target.value)}
-                    onBlur={() => commitPrice(r.key)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setEditKey(null) }}
-                    className="w-24 ml-auto block px-1.5 py-0.5 text-right border border-amber-400 rounded text-[11px] font-bold outline-none" />
+                  <span className="flex items-center justify-end gap-1">
+                    <input autoFocus type="number" min="0" step="0.01" value={editVal}
+                      onChange={(e) => setEditVal(e.target.value)}
+                      onBlur={() => commitPrice(r.key)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setEditKey(null) }}
+                      className="w-24 px-1.5 py-0.5 text-right border border-amber-400 rounded text-[11px] font-bold outline-none" />
+                  </span>
                 ) : (
                   <span className="flex items-center justify-end gap-1">
                     <button onClick={() => { setEditKey(r.key); setEditVal(r.unit > 0 ? r.unit.toFixed(2) : '') }}
-                      title={r.src === 'edited' ? 'Edited price — click to change' : `Priced at ${r.src} — click to override`}
+                      title={r.src === 'edited' ? 'Edited price — click to change' : r.src === 'unpriced' ? 'No price on this SKU — click to enter the bottle price' : `Priced at ${r.src} — click to override`}
                       className="text-right leading-tight hover:text-amber-700">
-                      <span className={r.src === 'edited' ? 'font-bold text-amber-700' : 'font-semibold'}>{fmtC(r.unit, currency)}</span>
-                      <span className="block text-[9px] font-medium text-gray-400">{r.src}</span>
+                      {r.src === 'unpriced'
+                        ? <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold uppercase">Set price</span>
+                        : <span className={r.src === 'edited' ? 'font-bold text-amber-700' : 'font-semibold'}>{fmtC(r.unit, currency)}</span>}
                     </button>
                     {r.src === 'edited' && (
                       <button onClick={() => setOverrides((o) => { const n = { ...o }; delete n[r.key]; return n })}
@@ -2745,10 +2868,10 @@ export function VatPanel({ onBack }) {
                   </span>
                 )}
               </Td>
-              <Td right bold={r.src === 'edited'}>{fmtC(r.sale, currency)}</Td>
+              <Td right bold={r.src === 'edited'}>{r.src === 'unpriced' ? '—' : fmtC(r.sale, currency)}</Td>
               <Td right className="text-gray-500">{r.vat_rate}%</Td>
-              <Td right>{fmtC(r.taxable, currency)}</Td>
-              <Td right bold>{fmtC(r.vat_amount, currency)}</Td>
+              <Td right>{r.src === 'unpriced' ? '—' : fmtC(r.taxable, currency)}</Td>
+              <Td right bold>{r.src === 'unpriced' ? '—' : fmtC(r.vat_amount, currency)}</Td>
             </tr>
           ))}
         </ReportTable>

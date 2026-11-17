@@ -169,24 +169,7 @@ function registerReportsHandlers() {
     };
     } catch (e) {
       console.error('reports:dashboard error:', e.message);
-      return {
-        todaySales: 0,
-        todayOrders: 0,
-        activeTables: 0,
-        lowStock: 0,
-        barLowStock: 0,
-        kitchenLowStock: 0,
-        pendingKot: 0,
-        pendingBar: 0,
-        khataPending: 0,
-        khataPendingCount: 0,
-        unpaidBilledCount: 0,
-        unpaidBilledAmount: 0,
-        weeklyRevenue: [],
-        topItems: [],
-        lowStockItems: [],
-        recentBills: [],
-      };
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
     }
   });
 
@@ -215,7 +198,7 @@ function registerReportsHandlers() {
     return results;
     } catch (e) {
       console.error('reports:salesByDate error:', e.message);
-      return [];
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
     }
   });
 
@@ -239,7 +222,7 @@ function registerReportsHandlers() {
     return results;
     } catch (e) {
       console.error('reports:paymentMethods error:', e.message);
-      return [];
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
     }
   });
 
@@ -271,7 +254,7 @@ function registerReportsHandlers() {
     return results;
     } catch (e) {
       console.error('reports:topProducts error:', e.message);
-      return [];
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
     }
   });
 
@@ -301,7 +284,7 @@ function registerReportsHandlers() {
     return results;
     } catch (e) {
       console.error('reports:categoryRevenue error:', e.message);
-      return [];
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
     }
   });
 
@@ -320,7 +303,7 @@ function registerReportsHandlers() {
       return { items, totalValue };
     } catch (e) {
       console.error('reports:inventoryValue error:', e.message);
-      return { items: [], totalValue: 0 };
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
     }
   });
 
@@ -364,7 +347,7 @@ function registerReportsHandlers() {
     return csvLines.join('\n');
     } catch (e) {
       console.error('reports:exportCSV error:', e.message);
-      return '';
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
     }
   });
 
@@ -385,11 +368,19 @@ function registerReportsHandlers() {
         SUM(oi.quantity) as units_sold,
         SUM(oi.quantity * oi.unit_price) as revenue,
         SUM(oi.quantity * (
-          ii.cost_per_unit / ii.bottle_size_ml * mi.peg_size_ml
+          CASE
+            WHEN mi.peg_size_ml IS NULL OR mi.peg_size_ml = 0 THEN ii.cost_per_unit
+            WHEN ii.bottle_size_ml > 0 THEN ii.cost_per_unit / ii.bottle_size_ml * mi.peg_size_ml
+            ELSE NULL
+          END
         )) as total_cost,
         SUM(oi.quantity * oi.unit_price) -
         SUM(oi.quantity * (
-          ii.cost_per_unit / ii.bottle_size_ml * mi.peg_size_ml
+          CASE
+            WHEN mi.peg_size_ml IS NULL OR mi.peg_size_ml = 0 THEN ii.cost_per_unit
+            WHEN ii.bottle_size_ml > 0 THEN ii.cost_per_unit / ii.bottle_size_ml * mi.peg_size_ml
+            ELSE NULL
+          END
         )) as total_margin
       FROM order_items oi
       JOIN orders o ON oi.order_id = o.id
@@ -408,7 +399,7 @@ function registerReportsHandlers() {
       return rows;
     } catch (e) {
       console.error('reports:liquorMargin error:', e.message);
-      return [];
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
     }
   });
 
@@ -717,7 +708,7 @@ function registerReportsHandlers() {
       };
     } catch (e) {
       console.error('reports:endOfDay error:', e.message);
-      return null;
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
     }
   });
 
@@ -755,7 +746,7 @@ function registerReportsHandlers() {
       return rows;
     } catch (e) {
       console.error('reports:rateChanges error:', e.message);
-      return [];
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
     }
   });
 
@@ -788,15 +779,10 @@ function registerReportsHandlers() {
     const { hasColumn } = require('../utils/ledger');
     const hasClass = hasColumn(db, 'inventory_items', 'excise_class');
     const hasScm = hasColumn(db, 'inventory_items', 'scm_item_code');
-    // MRP effective at the bill date — mrp_history (v76) records every
-    // mrp edit; the last entry at or before paid_at wins. Older DBs and
-    // items with no history row fall back to the live column.
-    const hasMrpHist = hasColumn(db, 'mrp_history', 'mrp');
-    const mrpExpr = hasMrpHist
-      ? `COALESCE((SELECT h.mrp FROM mrp_history h
-                  WHERE h.inventory_item_id = ii.id AND h.recorded_at <= b.paid_at
-                  ORDER BY h.recorded_at DESC, h.id DESC LIMIT 1), ii.mrp)`
-      : 'ii.mrp';
+    // Live SKU MRP — the as-of-history trail keeps showing stale baseline
+    // values for old bills and can never reflect an MRP saved after the
+    // fact, so the report reads the current column directly.
+    const mrpExpr = 'ii.mrp';
     const stmt = db.prepare(`
       SELECT
         bi.id AS bill_item_id,
@@ -804,7 +790,8 @@ function registerReportsHandlers() {
         bi.quantity, bi.line_total, bi.peg_size_ml, b.paid_at AS sold_at,
         ii.id AS inventory_item_id, ii.name AS brand_name, ${mrpExpr} AS mrp,
         ${hasClass ? 'ii.excise_class' : 'NULL'} AS excise_class,
-        ${hasScm ? 'ii.scm_item_code' : 'NULL'} AS scm_item_code
+        ${hasScm ? 'ii.scm_item_code' : 'NULL'} AS scm_item_code,
+        ${hasColumn(db, 'inventory_items', 'bottle_size_ml') ? 'ii.bottle_size_ml' : 'NULL'} AS bottle_size_ml
       FROM bill_items bi
       JOIN bills b ON bi.bill_id = b.id
       JOIN inventory_items ii ON bi.inventory_item_id = ii.id
@@ -850,9 +837,12 @@ function registerReportsHandlers() {
       } catch (_) { /* settings absent */ }
       const raw = loadLiquorSaleLines(db, startDate, endDate);
       const mrpMode = basis === 'mrp';
-      const warnings = { unattributed: 0, ntp_lines: 0, unclassified: 0 };
+      const warnings = { unattributed: 0, ntp_lines: 0, unclassified: 0, pour_lines: 0 };
       const rows = [];
       for (const r of raw) {
+        // Sealed bottles only — pours carry no MRP/vend basis and are kept
+        // out of the report entirely rather than shown on an estimate.
+        if (r.peg_size_ml != null) { warnings.pour_lines += 1; continue; }
         if (!r.attributed) { warnings.unattributed += 1; continue; }
         if (r.tp_frac <= 0) { warnings.ntp_lines += 1; continue; }
         const isUnclassified = !r.excise_class || !VAT_CLASS[r.excise_class];
@@ -860,12 +850,11 @@ function registerReportsHandlers() {
         const excise = r.excise_class || 'unclassified';
         const cls = VAT_CLASS[r.excise_class] || 'Unclassified';
         const rate = VAT_RATE[r.excise_class] ?? 50;
-        const sealed = r.peg_size_ml == null;
-        const missingMrp = sealed && !(Number(r.mrp) > 0);
+        const missingMrp = !(Number(r.mrp) > 0);
         const tpQty = (Number(r.quantity) || 0) * r.tp_frac;
         let sale = (Number(r.line_total) || 0) * r.tp_frac;
         let used = 'billed';
-        if (mrpMode && sealed && !missingMrp) {
+        if (mrpMode && !missingMrp) {
           sale = (Number(r.mrp) + (VAT_MRP_MARKUP[r.excise_class] || 0)) * tpQty;
           used = 'mrp';
         }
@@ -876,7 +865,10 @@ function registerReportsHandlers() {
           scm_item_code: r.scm_item_code || null,
           excise_class: excise, vat_class: cls, vat_rate: rate,
           unclassified: isUnclassified ? 1 : 0,
-          sealed: sealed ? 1 : 0, qty: round3(tpQty),
+          sealed: 1,
+          peg_size_ml: r.peg_size_ml != null ? Number(r.peg_size_ml) : null,
+          bottle_size_ml: r.bottle_size_ml != null ? Number(r.bottle_size_ml) : null,
+          qty: round3(tpQty),
           partial: r.tp_frac < 1 ? 1 : 0,
           mrp: r.mrp, basis: used, mrp_missing: missingMrp ? 1 : 0,
           sale_price: round2(sale),
@@ -888,7 +880,7 @@ function registerReportsHandlers() {
       return { rows, warnings };
     } catch (e) {
       console.error('reports:vat error:', e.message);
-      return empty;
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
     }
   });
 
@@ -931,7 +923,7 @@ function registerReportsHandlers() {
       }));
     } catch (e) {
       console.error('reports:tpSales error:', e.message);
-      return [];
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
     }
   });
 
@@ -978,7 +970,7 @@ function registerReportsHandlers() {
       return rows;
     } catch (e) {
       console.error('reports:recipeConsumption error:', e.message);
-      return [];
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
     }
   });
 
@@ -1046,7 +1038,7 @@ function registerReportsHandlers() {
       return rows;
     } catch (e) {
       console.error('reports:waiterPayments error:', e.message);
-      return [];
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
     }
   });
 
@@ -1099,7 +1091,7 @@ function registerReportsHandlers() {
       return rows;
     } catch (e) {
       console.error('reports:waiterTables error:', e.message);
-      return [];
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
     }
   });
 }
