@@ -1,0 +1,85 @@
+
+=== bill_items link ===
+{"n":14,"linked":14,"pegged":5}
+
+=== bill_items ===
+{"id":1,"bill_id":1,"menu_item_id":901,"inventory_item_id":4,"item_name_snapshot":"Smirnoff Mango 750 180ml","quantity":1,"peg_size_ml":180,"line_total":680}
+{"id":2,"bill_id":1,"menu_item_id":904,"inventory_item_id":4,"item_name_snapshot":"Smirnoff Mango 750 30ml","quantity":1,"peg_size_ml":30,"line_total":140}
+{"id":3,"bill_id":2,"menu_item_id":915,"inventory_item_id":1,"item_name_snapshot":"Glenwalk 1l 30ml","quantity":1,"peg_size_ml":30,"line_total":160}
+{"id":4,"bill_id":2,"menu_item_id":34,"inventory_item_id":317,"item_name_snapshot":"Blenders Pride Reserve 750 180ml","quantity":1,"peg_size_ml":180,"line_total":590}
+{"id":5,"bill_id":3,"menu_item_id":735,"inventory_item_id":61,"item_name_snapshot":"Smirnoff Mango 180 180ml","quantity":1,"peg_size_ml":null,"line_total":680}
+{"id":6,"bill_id":3,"menu_item_id":736,"inventory_item_id":61,"item_name_snapshot":"Smirnoff Mango 180 90ml","quantity":1,"peg_size_ml":90,"line_total":350}
+{"id":7,"bill_id":3,"menu_item_id":1033,"inventory_item_id":452,"item_name_snapshot":"Bhuna Mutton (Plate)","quantity":1,"peg_size_ml":null,"line_total":330}
+{"id":8,"bill_id":3,"menu_item_id":1079,"inventory_item_id":498,"item_name_snapshot":"Boil Egg Bhurji","quantity":1,"peg_size_ml":null,"line_total":90}
+{"id":9,"bill_id":4,"menu_item_id":13,"inventory_item_id":321,"item_name_snapshot":"100 Pipers 8y 750 750ml","quantity":1,"peg_size_ml":null,"line_total":4370}
+{"id":10,"bill_id":4,"menu_item_id":1134,"inventory_item_id":323,"item_name_snapshot":"Cigarate Small","quantity":1,"peg_size_ml":null,"line_total":20}
+{"id":11,"bill_id":4,"menu_item_id":1150,"inventory_item_id":17,"item_name_snapshot":"Cig American","quantity":1,"peg_size_ml":null,"line_total":25}
+{"id":12,"bill_id":4,"menu_item_id":1072,"inventory_item_id":491,"item_name_snapshot":"Chicken Biryani","quantity":1,"peg_size_ml":null,"line_total":290}
+{"id":13,"bill_id":4,"menu_item_id":1070,"inventory_item_id":489,"item_name_snapshot":"Chicken Malai Tikka (Plate)","quantity":1,"peg_size_ml":null,"line_total":330}
+{"id":14,"bill_id":4,"menu_item_id":999,"inventory_item_id":418,"item_name_snapshot":"Chicken Malai Tikka (Half)","quantity":1,"peg_size_ml":null,"line_total":590}
+
+=== out movements ===
+ERR: no such column: reference
+
+=== oi consumption ===
+{"id":8,"order_id":3,"menu_item_id":23,"item_name":"Antiquity Blue 750 750ml","quantity":1,"consumed_quantity":0,"consumption_movement_id":null}
+{"id":11,"order_id":2,"menu_item_id":34,"item_name":"Blenders Pride Reserve 750 180ml","quantity":1,"consumed_quantity":0,"consumption_movement_id":null}
+{"id":12,"order_id":2,"menu_item_id":36,"item_name":"Blenders Pride Reserve 750 60ml","quantity":1,"consumed_quantity":0,"consumption_movement_id":null}
+{"id":35,"order_id":6,"menu_item_id":901,"item_name":"Smirnoff Mango 750 180ml","quantity":1,"consumed_quantity":0.24,"consumption_movement_id":395}
+{"id":36,"order_id":6,"menu_item_id":904,"item_name":"Smirnoff Mango 750 30ml","quantity":1,"consumed_quantity":0.04,"consumption_movement_id":396}
+{"id":41,"order_id":1,"menu_item_id":915,"item_name":"Glenwalk 1l 30ml","quantity":1,"consumed_quantity":0.03,"consumption_movement_id":397}
+{"id":42,"order_id":1,"menu_item_id":34,"item_name":"Blenders Pride Reserve 750 180ml","quantity":1,"consumed_quantity":0.24,"consumption_movement_id":398}
+{"id":60,"order_id":7,"menu_item_id":735,"item_name":"Smirnoff Mango 180 180ml","quantity":1,"consumed_quantity":1,"consumption_movement_id":399}
+{"id":61,"order_id":7,"menu_item_id":736,"item_name":"Smirnoff Mango 180 90ml","quantity":1,"consumed_quantity":0.5,"consumption_movement_id":400}
+{"id":62,"order_id":7,"menu_item_id":1033,"item_name":"Bhuna Mutton (Plate)","quantity":1,"consumed_quantity":1,"consumption_movement_id":401}
+{"id":63,"order_id":7,"menu_item_id":1079,"item_name":"Boil Egg Bhurji","quantity":1,"consumed_quantity":1,"consumption_movement_id":402}
+{"id":95,"order_id":4,"menu_item_id":13,"item_name":"100 Pipers 8y 750 750ml","quantity":1,"consumed_quantity":1,"consumption_movement_id":406}
+{"id":96,"order_id":4,"menu_item_id":1134,"item_name":"Cigarate Small","quantity":1,"consumed_quantity":1,"consumption_movement_id":407}
+{"id":97,"order_id":4,"menu_item_id":1150,"item_name":"Cig American","quantity":1,"consumed_quantity":1,"consumption_movement_id":408}
+{"id":98,"order_id":4,"menu_item_id":1072,"item_name":"Chicken Biryani","quantity":1,"consumed_quantity":1,"consumption_movement_id":403}
+{"id":99,"order_id":4,"menu_item_id":1070,"item_name":"Chicken Malai Tikka (Plate)","quantity":1,"consumed_quantity":1,"consumption_movement_id":404}
+{"id":100,"order_id":4,"menu_item_id":999,"item_name":"Chicken Malai Tikka (Half)","quantity":1,"consumed_quantity":1,"consumption_movement_id":405}
+{"id":101,"order_id":5,"menu_item_id":36,"item_name":"Blenders Pride Reserve 750 60ml","quantity":1,"consumed_quantity":0,"consumption_movement_id":null}
+{"id":102,"order_id":8,"menu_item_id":902,"item_name":"Smirnoff Mango 750 90ml","quantity":1,"consumed_quantity":0,"consumption_movement_id":null}
+{"id":103,"order_id":8,"menu_item_id":738,"item_name":"Smirnoff Mango 180 30ml","quantity":1,"consumed_quantity":0,"consumption_movement_id":null}
+{"id":107,"order_id":9,"menu_item_id":902,"item_name":"Smirnoff Mango 750 90ml","quantity":1,"consumed_quantity":0,"consumption_movement_id":null}
+{"id":108,"order_id":9,"menu_item_id":903,"item_name":"Smirnoff Mango 750 60ml","quantity":1,"consumed_quantity":0,"consumption_movement_id":null}
+{"id":109,"order_id":9,"menu_item_id":900,"item_name":"Smirnoff Mango 750 750ml","quantity":1,"consumed_quantity":0,"consumption_movement_id":null}
+{"id":112,"order_id":10,"menu_item_id":735,"item_name":"Smirnoff Mango 180 180ml","quantity":1,"consumed_quantity":0,"consumption_movement_id":null}
+{"id":113,"order_id":10,"menu_item_id":737,"item_name":"Smirnoff Mango 180 60ml","quantity":1,"consumed_quantity":0,"consumption_movement_id":null}
+
+=== stock_movements cols ===
+{"cid":0,"name":"id","type":"INTEGER","notnull":0,"dflt_value":null,"pk":1}
+{"cid":1,"name":"inventory_item_id","type":"INTEGER","notnull":0,"dflt_value":null,"pk":0}
+{"cid":2,"name":"movement_type","type":"TEXT","notnull":1,"dflt_value":null,"pk":0}
+{"cid":3,"name":"quantity","type":"REAL","notnull":1,"dflt_value":null,"pk":0}
+{"cid":4,"name":"reference_type","type":"TEXT","notnull":0,"dflt_value":"''","pk":0}
+{"cid":5,"name":"reference_id","type":"INTEGER","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":6,"name":"purchase_item_id","type":"INTEGER","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":7,"name":"reason","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":8,"name":"is_reversal","type":"INTEGER","notnull":1,"dflt_value":"0","pk":0}
+{"cid":9,"name":"related_movement_id","type":"INTEGER","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":10,"name":"reversal_group_id","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":11,"name":"notes","type":"TEXT","notnull":0,"dflt_value":"''","pk":0}
+{"cid":12,"name":"created_at","type":"TEXT","notnull":1,"dflt_value":"datetime('now','localtime')","pk":0}
+{"cid":13,"name":"created_by","type":"INTEGER","notnull":0,"dflt_value":null,"pk":0}
+{"cid":14,"name":"order_item_id","type":"INTEGER","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":15,"name":"bill_item_id","type":"INTEGER","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":16,"name":"tp_number","type":"TEXT","notnull":0,"dflt_value":"''","pk":0}
+{"cid":17,"name":"tp_date","type":"TEXT","notnull":0,"dflt_value":"''","pk":0}
+
+=== order_items cols has inv link ===
+{"cid":0,"name":"id","type":"INTEGER","notnull":0,"dflt_value":null,"pk":1}
+{"cid":1,"name":"order_id","type":"INTEGER","notnull":1,"dflt_value":null,"pk":0}
+{"cid":2,"name":"menu_item_id","type":"INTEGER","notnull":0,"dflt_value":null,"pk":0}
+{"cid":3,"name":"item_name","type":"TEXT","notnull":1,"dflt_value":null,"pk":0}
+{"cid":4,"name":"quantity","type":"INTEGER","notnull":1,"dflt_value":"1","pk":0}
+{"cid":5,"name":"unit_price","type":"REAL","notnull":1,"dflt_value":null,"pk":0}
+{"cid":6,"name":"notes","type":"TEXT","notnull":0,"dflt_value":"''","pk":0}
+{"cid":7,"name":"original_price","type":"REAL","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":8,"name":"price_overridden","type":"INTEGER","notnull":1,"dflt_value":"0","pk":0}
+{"cid":9,"name":"consumed_quantity","type":"REAL","notnull":0,"dflt_value":"0","pk":0}
+{"cid":10,"name":"consumed_at","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":11,"name":"consumption_movement_id","type":"INTEGER","notnull":0,"dflt_value":"NULL","pk":0}
+
+=== excise pool tables ===

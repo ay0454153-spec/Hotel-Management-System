@@ -1,0 +1,780 @@
+The CJS build of Vite's Node API is deprecated. See https://vite.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.
+
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.9 [39m[90mC:/Projects/Hotel bar dost/hotelbardost-app[39m
+
+(node:26232) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Projects/Hotel%20bar%20dost/hotelbardost-app/postcss.config.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Projects\Hotel bar dost\hotelbardost-app\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ [31mΓ¥»[39m tests/invariants.test.js [2m([22m[2m11 tests[22m[2m | [22m[31m4 failed[39m[2m)[22m[90m 190[2mms[22m[39m
+[31m   [31m├ù[31m Foundation invariants against production DB copy[2m > [22mINV-2: counter_stock >= 0[90m 24[2mms[22m[31m[39m
+[31m     ΓåÆ Found 29 items with negative counter_stock: expected [ { id: 3, ΓÇª(2) }, ΓÇª(28) ] to have a length of +0 but got 29[39m
+[31m   [31m├ù[31m Foundation invariants against production DB copy[2m > [22mINV-7: a bill cannot be paid twice (V1 uses paid_at, no payment table)[90m 6[2mms[22m[31m[39m
+[31m     ΓåÆ expected 0 to be greater than 0[39m
+[31m   [31m├ù[31m Foundation invariants against production DB copy[2m > [22mINV-7: V1 anomaly ΓÇö paid_at present but order not paid[90m 5[2mms[22m[31m[39m
+[31m     ΓåÆ expected 5 to be +0 // Object.is equality[39m
+[31m   [31m├ù[31m Foundation invariants against production DB copy[2m > [22mINV-21: Foundation sales consume only counter_stock (counter >= deducted)[90m 8[2mms[22m[31m[39m
+[31m     ΓåÆ Found 29 items with negative counter_stock after sales: expected [ { id: 3, ΓÇª(2) }, ΓÇª(28) ] to have a length of +0 but got 29[39m
+ [31mΓ¥»[39m tests/excise.test.js [2m([22m[2m37 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 821[2mms[22m[39m
+[31m   [31m├ù[31m excise dataset ΓÇö movement classification[2m > [22mkeeps excise-exempt purchases fully invisible to the register[90m 49[2mms[22m[31m[39m
+[31m     ΓåÆ expected { brand_id: 1, ΓÇª(18) } to be undefined[39m
+ [31mΓ¥»[39m tests/billing.partial-multibill.test.js [2m([22m[2m7 tests[22m[2m | [22m[31m2 failed[39m[2m)[22m[33m 654[2mms[22m[39m
+[31m   [31m├ù[31m Partial payments + multi-bill per table[2m > [22mbilling:getBill returns payments ledger + derived payment state[90m 45[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: mi.short_code[39m
+[31m   [31m├ù[31m Partial payments + multi-bill per table[2m > [22morders:getTableOrders returns all active orders with payment state[90m 34[2mms[22m[31m[39m
+[31m     ΓåÆ expected +0 to be 2 // Object.is equality[39m
+ [31mΓ¥»[39m tests/phase8.payment-khata.test.js [2m([22m[2m22 tests[22m[2m | [22m[31m3 failed[39m[2m)[22m[33m 976[2mms[22m[39m
+[31m   [31m├ù[31m Phase 8 Payment + Khata[2m > [22mMΓÇôT. Khata[2m > [22mM/N. Khata bill: pending, no payment row, outstanding = grand_total[90m 48[2mms[22m[31m[39m
+[31m     ΓåÆ no such table: sales_returns[39m
+[31m   [31m├ù[31m Phase 8 Payment + Khata[2m > [22mMΓÇôT. Khata[2m > [22mS. multiple Khata bills for one customer ΓÇö independent[90m 44[2mms[22m[31m[39m
+[31m     ΓåÆ no such table: sales_returns[39m
+[31m   [31m├ù[31m Phase 8 Payment + Khata[2m > [22mMΓÇôT. Khata[2m > [22mT. cancellation + Khata: pending->cancelled, outstanding removed; collected bill cannot cancel[90m 23[2mms[22m[31m[39m
+[31m     ΓåÆ no such table: sales_returns[39m
+ [31mΓ¥»[39m tests/khata-customer-sharing.test.js [2m([22m[2m21 tests[22m[2m | [22m[31m5 failed[39m[2m)[22m[33m 723[2mms[22m[39m
+[31m   [31m├ù[31m Khata + Customer + Bill Sharing[2m > [22mKhata accounting ΓÇö grand_total immutable[2m > [22mgetKhataSummary reports outstanding = grand_total ΓêÆ completed payments[90m 35[2mms[22m[31m[39m
+[31m     ΓåÆ no such table: sales_returns[39m
+[31m   [31m├ù[31m Khata + Customer + Bill Sharing[2m > [22mKhata grouping ΓÇö customer_id primary identity[2m > [22mlinked bills group by customer_id and expose phone[90m 28[2mms[22m[31m[39m
+[31m     ΓåÆ no such table: sales_returns[39m
+[31m   [31m├ù[31m Khata + Customer + Bill Sharing[2m > [22mKhata grouping ΓÇö customer_id primary identity[2m > [22mtwo different customer_ids never merge even with same name[90m 38[2mms[22m[31m[39m
+[31m     ΓåÆ no such table: sales_returns[39m
+[31m   [31m├ù[31m Khata + Customer + Bill Sharing[2m > [22mKhata grouping ΓÇö customer_id primary identity[2m > [22mlegacy free-text bills group by normalized name[90m 24[2mms[22m[31m[39m
+[31m     ΓåÆ no such table: sales_returns[39m
+[31m   [31m├ù[31m Khata + Customer + Bill Sharing[2m > [22mBill customer snapshot[2m > [22mgetBill returns the snapshot customer fields[90m 21[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: mi.short_code[39m
+ [31mΓ¥»[39m tests/daily-register.test.js [2m([22m[2m35 tests[22m[2m | [22m[31m20 failed[39m[2m)[22m[33m 1722[2mms[22m[39m
+[31m   [31m├ù[31m catalogue[2m > [22mempty catalogue ΓåÆ setup_required with suggested count[90m 148[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+[31m   [31m├ù[31m day buckets + physical math[2m > [22min/out classify; transfers and adjustments stay out of the columns[90m 94[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+[31m   [31m├ù[31m day buckets + physical math[2m > [22mclosing replays backward: post-date movements are subtracted from live stock[90m 77[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+[31m   [31m├ù[31m day buckets + physical math[2m > [22mwhole-bottle sold: pegs accumulate across days; a bottle counts when full[90m 64[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+[31m   [31m├ù[31m day buckets + physical math[2m > [22mphysical rule: NTP-sourced sales still count fully (no exempt subtraction)[90m 89[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+[31m   [31m├ù[31m day buckets + physical math[2m > [22mreversal pairs excluded from buckets but still change the fingerprint[90m 38[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+[31m   [31m├ù[31m per-pool splits (TP / Non-TP strict separation)[2m > [22mtp_* + ntp_* reconcile to premises; NTP drains first, spill goes to TP[90m 58[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+[31m   [31m├ù[31m per-pool splits (TP / Non-TP strict separation)[2m > [22mtp-first priority drains TP; NTP stays untouched[90m 49[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+[31m   [31m├ù[31m per-pool splits (TP / Non-TP strict separation)[2m > [22mrecordOut: bucket decrement + breakage vs other_out classification[90m 33[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+[31m   [31m├ù[31m per-pool splits (TP / Non-TP strict separation)[2m > [22mquickReceive: tp lands in received_tp, ntp in received_direct, godown grows[90m 46[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+[31m   [31m├ù[31m money join + rate/amount[2m > [22mmidnight split: one bill line over two days allocates amount by share[90m 65[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+[31m   [31m├ù[31m money join + rate/amount[2m > [22munlinked sale: sold counts, amount 0, warning emitted[90m 41[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+[31m   [31m├ù[31m money join + rate/amount[2m > [22mvoided-bill movement: sold counts physically, amount excluded, warned[90m 35[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+[31m   [31m├ù[31m verification + correction lifecycle[2m > [22mcorrection refuses on a closed day[90m 29[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+[31m   [31m├ù[31m day lifecycle + stale detection[2m > [22mverify ΓåÆ close ΓåÆ data change flips to stale (persisted); reopen is owner-only[90m 33[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+[31m   [31m├ù[31m day lifecycle + stale detection[2m > [22mverifyDay refuses when the catalogue has issues[90m 24[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+[31m   [31m├ù[31m category sections + bar fields[2m > [22msections follow CATEGORY_ORDER and carry subtotals[90m 26[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+[31m   [31m├ù[31m category sections + bar fields[2m > [22msealed_only: sealed-bottle seller true, pegged seller false; open_ml_est from pending[90m 30[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+[31m   [31m├ù[31m history, dates, print[2m > [22mopening_mismatches warn when computed opening Γëá last verified physical[90m 23[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+[31m   [31m├ù[31m history, dates, print[2m > [22mprint HTML: licence header, section rows, totals, 3 signature lines[90m 24[2mms[22m[31m[39m
+[31m     ΓåÆ no such column: i.counter_sort[39m
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ» Failed Tests 35 ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»
+
+ FAIL  tests/billing.partial-multibill.test.js > Partial payments + multi-bill per table > billing:getBill returns payments ledger + derived payment state
+Error: no such column: mi.short_code
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» Object.billing:getBill electron/ipc/billing.js:259:26
+ Γ¥» invoke tests/billing.partial-multibill.test.js:47:55
+     45| require('../electron/ipc/billing').registerBillingHandlers();
+     46| require('../electron/ipc/orders').registerOrdersHandlers();
+     47| const invoke = (channel, ...args) => handlers[channel](null, ...args);
+       |                                                       ^
+     48| 
+     49| describe('Partial payments + multi-bill per table', () => {
+ Γ¥» tests/billing.partial-multibill.test.js:234:22
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[1/35]ΓÄ»
+
+ FAIL  tests/billing.partial-multibill.test.js > Partial payments + multi-bill per table > orders:getTableOrders returns all active orders with payment state
+AssertionError: expected +0 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 0
+
+ Γ¥» tests/billing.partial-multibill.test.js:266:27
+    264| 
+    265|     const orders = await invoke('orders:getTableOrders', 900);
+    266|     expect(orders.length).toBe(2);
+       |                           ^
+    267|     expect(orders.every(o => o.order_status === 'billed')).toBe(true);
+    268|     expect(orders.every(o => o.bill_id != null)).toBe(true);
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[2/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > catalogue > empty catalogue ΓåÆ setup_required with suggested count
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» Object.getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» tests/daily-register.test.js:89:21
+     87|     const db = baseDb();
+     88|     addLiquor(db); addLiquor(db, { name: 'OLD MONK', cat: 'Rum' });
+     89|     const rep = svc.getReport(db, D2);
+       |                     ^
+     90|     expect(rep.status).toBe('setup_required');
+     91|     expect(rep.suggested_count).toBe(2);
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[3/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > day buckets + physical math > in/out classify; transfers and adjustments stay out of the columns
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» Object.getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» tests/daily-register.test.js:125:21
+    123|     mov(db, id, { type: 'issue_to_counter', qty: 2, ref: 'counter', atΓÇª
+    124|     mov(db, id, { type: 'adjustment', qty: 20, reason: 'stock_set', atΓÇª
+    125|     const rep = svc.getReport(db, D2);
+       |                     ^
+    126|     const r = rep.items[0];
+    127|     expect(rep.status).toBe('ok');
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[4/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > day buckets + physical math > closing replays backward: post-date movements are subtracted from live stock
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» Object.getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» tests/daily-register.test.js:138:21
+    136|     mov(db, id, { type: 'out', qty: 1, at: `${D1} 21:00:00` });       ΓÇª
+    137|     mov(db, id, { type: 'in', qty: 3, ref: 'purchase', at: `${D2} 09:0ΓÇª
+    138|     const rep = svc.getReport(db, D2);
+       |                     ^
+    139|     const r = rep.items[0];
+    140|     // closingAt(D1) = 20 - netAfter(D1) = 20 - (+3 receipt) = 17 ΓåÆ opΓÇª
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[5/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > day buckets + physical math > whole-bottle sold: pegs accumulate across days; a bottle counts when full
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» Object.getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» tests/daily-register.test.js:154:20
+    152|     mov(db, id, { qty: 0.12, at: `${D1} 22:00:00` }); // 90ml ΓåÆ cum 18ΓÇª
+    153|     mov(db, id, { qty: 0.76, at: `${D2} 20:00:00` }); // 570ml ΓåÆ cum 7ΓÇª
+    154|     const r1 = svc.getReport(db, D1).items[0];
+       |                    ^
+    155|     const r2 = svc.getReport(db, D2).items[0];
+    156|     expect(r1.sold).toBe(0);
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[6/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > day buckets + physical math > physical rule: NTP-sourced sales still count fully (no exempt subtraction)
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» Object.getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» tests/daily-register.test.js:166:19
+    164|     const { db, id } = configuredDb();
+    165|     mov(db, id, { qty: 1, reason: 'sale_ntp', at: `${D2} 20:00:00` });
+    166|     const r = svc.getReport(db, D2).items[0];
+       |                   ^
+    167|     expect(r.sold).toBe(1);
+    168|     expect(r.sold_raw).toBe(1);
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[7/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > day buckets + physical math > reversal pairs excluded from buckets but still change the fingerprint
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» Object.getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» tests/daily-register.test.js:174:27
+    172|     const { db, id } = configuredDb();
+    173|     const m1 = mov(db, id, { qty: 1, at: `${D2} 20:00:00` });
+    174|     const repBefore = svc.getReport(db, D2);
+       |                           ^
+    175|     mov(db, id, { qty: 1, at: `${D2} 20:05:00`, reversal: 1, related: ΓÇª
+    176|     const rep = svc.getReport(db, D2);
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[8/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > per-pool splits (TP / Non-TP strict separation) > tp_* + ntp_* reconcile to premises; NTP drains first, spill goes to TP
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» Object.getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» tests/daily-register.test.js:192:19
+    190|     mov(db, id, { qty: 1, at: `${D2} 19:00:00` });
+    191|     mov(db, id, { qty: 6, at: `${D2} 20:00:00` });
+    192|     const r = svc.getReport(db, D2).items[0];
+       |                   ^
+    193|     // Backward replay: closing = current_stock 20; opening D2 = 23
+    194|     // (20 ΓêÆ net(D2 movs) = 20 ΓêÆ (4ΓêÆ7)), of which NTP 6, TP 17.
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[9/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > per-pool splits (TP / Non-TP strict separation) > tp-first priority drains TP; NTP stays untouched
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» Object.getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» tests/daily-register.test.js:218:19
+    216|     mov(db, id, { type: 'adjustment', qty: 0, reason: 'pool_tp_first',ΓÇª
+    217|     mov(db, id, { qty: 3, at: `${D2} 20:00:00` });
+    218|     const r = svc.getReport(db, D2).items[0];
+       |                   ^
+    219|     expect(r.sell_priority).toBe('tp');
+    220|     expect(r.ntp_sold).toBe(0);
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[10/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > per-pool splits (TP / Non-TP strict separation) > recordOut: bucket decrement + breakage vs other_out classification
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» Object.getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» tests/daily-register.test.js:234:19
+    232|     expect(it.store_stock).toBe(19);
+    233|     expect(it.counter_stock).toBe(-2); // negative allowed ΓÇö count corΓÇª
+    234|     const r = svc.getReport(db, d).items[0];
+       |                   ^
+    235|     expect(r.breakage).toBe(1);
+    236|     expect(r.other_out).toBe(2);
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[11/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > per-pool splits (TP / Non-TP strict separation) > quickReceive: tp lands in received_tp, ntp in received_direct, godown grows
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» Object.getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» tests/daily-register.test.js:255:21
+    253|     const r2 = svc.quickReceive(db, { itemId: id, qty: 3, pool: 'ntp',ΓÇª
+    254|     expect(r2.success).toBe(true);
+    255|     const row = svc.getReport(db, d).items[0];
+       |                     ^
+    256|     expect(row.received_tp).toBe(4);
+    257|     expect(row.tp_recv).toBe(4);
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[12/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > money join + rate/amount > midnight split: one bill line over two days allocates amount by share
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» Object.getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» tests/daily-register.test.js:272:20
+    270|     mov(db, id, { qty: 0.08, billItemId: bi, at: `${D1} 23:58:00` }); ΓÇª
+    271|     mov(db, id, { qty: 0.08, billItemId: bi, at: `${D2} 00:02:00` }); ΓÇª
+    272|     const r1 = svc.getReport(db, D1).items[0];
+       |                    ^
+    273|     const r2 = svc.getReport(db, D2).items[0];
+    274|     expect(r1.amount).toBe(200);
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[13/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > money join + rate/amount > unlinked sale: sold counts, amount 0, warning emitted
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» Object.getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» tests/daily-register.test.js:286:21
+    284|     const { db, id } = configuredDb();
+    285|     mov(db, id, { qty: 0.5, billItemId: null, at: `${D2} 20:00:00` });
+    286|     const rep = svc.getReport(db, D2);
+       |                     ^
+    287|     const r = rep.items[0];
+    288|     expect(r.sold_raw).toBe(0.5);
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[14/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > money join + rate/amount > voided-bill movement: sold counts physically, amount excluded, warned
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» Object.getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» tests/daily-register.test.js:298:21
+    296|     const bi = billLine(db, { itemId: id, qty: 1, unitPrice: 500, peg:ΓÇª
+    297|     mov(db, id, { qty: 1, billItemId: bi, at: `${D2} 20:00:00` });
+    298|     const rep = svc.getReport(db, D2);
+       |                     ^
+    299|     const r = rep.items[0];
+    300|     expect(r.sold).toBe(1);
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[15/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > verification + correction lifecycle > correction refuses on a closed day
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» Object.setDayStatus services/register/DailyRegisterService.js:1031:15
+ Γ¥» tests/daily-register.test.js:352:9
+    350|     const { db, id } = configuredDb();
+    351|     svc.savePhysical(db, { date: D2, itemId: id, physical: 19, reason:ΓÇª
+    352|     svc.setDayStatus(db, { date: D2, action: 'verifyDay' });
+       |         ^
+    353|     svc.setDayStatus(db, { date: D2, action: 'closeDay' });
+    354|     const r = svc.applyCorrection(db, { date: D2, itemId: id, idempoteΓÇª
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[16/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > day lifecycle + stale detection > verify ΓåÆ close ΓåÆ data change flips to stale (persisted); reopen is owner-only
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» Object.setDayStatus services/register/DailyRegisterService.js:1031:15
+ Γ¥» tests/daily-register.test.js:366:19
+    364|     const mgr = addUser(db, 'manager');
+    365|     svc.savePhysical(db, { date: D2, itemId: id, physical: 20, userId:ΓÇª
+    366|     const v = svc.setDayStatus(db, { date: D2, action: 'verifyDay', usΓÇª
+       |                   ^
+    367|     expect(v.success).toBe(true);
+    368|     expect(svc.setDayStatus(db, { date: D2, action: 'verifyDay' }).sucΓÇª
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[17/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > day lifecycle + stale detection > verifyDay refuses when the catalogue has issues
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» Object.setDayStatus services/register/DailyRegisterService.js:1031:15
+ Γ¥» tests/daily-register.test.js:390:19
+    388|     const { db, id } = configuredDb();
+    389|     db.run(`UPDATE inventory_items SET bottle_size_ml = NULL WHERE id=ΓÇª
+    390|     const v = svc.setDayStatus(db, { date: D2, action: 'verifyDay' });
+       |                   ^
+    391|     expect(v.success).toBe(false);
+    392|     expect(v.error).toMatch(/catalogue/i);
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[18/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > category sections + bar fields > sections follow CATEGORY_ORDER and carry subtotals
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» Object.getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» tests/daily-register.test.js:403:21
+    401|     const vod = addLiquor(db, { name: 'MAGIC MOMENTS', cat: 'Vodka', sΓÇª
+    402|     svc.saveCatalog(db, { itemIds: [beer, wh, vod] });
+    403|     const rep = svc.getReport(db, D2);
+       |                     ^
+    404|     expect(rep.sections.map((s) => s.key)).toEqual(['whisky', 'vodka',ΓÇª
+    405|     expect(rep.items[0].name).toBe('SIGNATURE');
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[19/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > category sections + bar fields > sealed_only: sealed-bottle seller true, pegged seller false; open_ml_est from pending
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» Object.getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» tests/daily-register.test.js:416:21
+    414|     mov(db, beer, { qty: 2, billItemId: billLine(db, { itemId: beer, qΓÇª
+    415|     mov(db, wh, { qty: 0.16, billItemId: billLine(db, { itemId: wh, qtΓÇª
+    416|     const rep = svc.getReport(db, D2);
+       |                     ^
+    417|     const b = rep.items.find((r) => r.item_id === beer);
+    418|     const w = rep.items.find((r) => r.item_id === wh);
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[20/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > history, dates, print > opening_mismatches warn when computed opening Γëá last verified physical
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» Object.getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» tests/daily-register.test.js:471:21
+    469|     svc.savePhysical(db, { date: D1, itemId: id, physical: 18 }); // sΓÇª
+    470|     db.run(`UPDATE daily_stock_verifications SET status='verified' WHEΓÇª
+    471|     const rep = svc.getReport(db, D2);
+       |                     ^
+    472|     expect(rep.warnings.opening_mismatches[0].item_id).toBe(id);
+    473|     expect(rep.warnings.opening_mismatches[0].last_physical_closing).tΓÇª
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[21/35]ΓÄ»
+
+ FAIL  tests/daily-register.test.js > history, dates, print > print HTML: licence header, section rows, totals, 3 signature lines
+Error: no such column: i.counter_sort
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» all services/register/DailyRegisterService.js:45:19
+ Γ¥» getCatalog services/register/DailyRegisterService.js:278:16
+ Γ¥» buildDayReport services/register/DailyRegisterService.js:435:15
+ Γ¥» Object.getReport services/register/DailyRegisterService.js:776:15
+ Γ¥» tests/daily-register.test.js:480:21
+    478|     const { db, id } = configuredDb();
+    479|     mov(db, id, { qty: 1, billItemId: billLine(db, { itemId: id, qty: ΓÇª
+    480|     const rep = svc.getReport(db, D2);
+       |                     ^
+    481|     const meta = require('../services/excise/ExciseReportService').getΓÇª
+    482|     const html = svc.buildRegisterPdfHtml(meta, rep, D2);
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[22/35]ΓÄ»
+
+ FAIL  tests/excise.test.js > excise dataset ΓÇö movement classification > keeps excise-exempt purchases fully invisible to the register
+AssertionError: expected { brand_id: 1, ΓÇª(18) } to be undefined
+
+- Expected: 
+undefined
+
++ Received: 
+Object {
+  "bottle_size_ml": 750,
+  "brand_id": 1,
+  "brand_name": "Whisky",
+  "breakage_today": 0,
+  "buckets": Object {
+    "closing": Object {
+      "1000": 0,
+      "180": 0,
+      "2000": 0,
+      "275": 0,
+      "330": 0,
+      "375": 0,
+      "500": 0,
+      "60": 0,
+      "650": 0,
+      "750": 0,
+      "90": 0,
+    },
+    "opening": Object {
+      "1000": 0,
+      "180": 0,
+      "2000": 0,
+      "275": 0,
+      "330": 0,
+      "375": 0,
+      "500": 0,
+      "60": 0,
+      "650": 0,
+      "750": 0,
+      "90": 0,
+    },
+    "receipts": Object {
+      "1000": 0,
+      "180": 0,
+      "2000": 0,
+      "275": 0,
+      "330": 0,
+      "375": 0,
+      "500": 0,
+      "60": 0,
+      "650": 0,
+      "750": 0,
+      "90": 0,
+    },
+    "sales": Object {
+      "1000": 0,
+      "180": 0,
+      "2000": 0,
+      "275": 0,
+      "330": 0,
+      "375": 0,
+      "500": 0,
+      "60": 0,
+      "650": 0,
+      "750": 0,
+      "90": 0,
+    },
+  },
+  "category": "Liquor",
+  "closing_stock": 0,
+  "excise_class": "spirits",
+  "exempt_in_today": 10,
+  "opening_stock": 0,
+  "origin": "im",
+  "other_out_today": 0,
+  "pending_fraction": 0,
+  "purchase_details": Array [],
+  "purchased_today": 0,
+  "sales_breakdown": Array [],
+  "section_key": "spirits-im",
+  "sold_today": 0,
+  "sold_today_raw": 0,
+}
+
+ Γ¥» tests/excise.test.js:191:29
+    189|     expect(ds.movements[0].exempt).toBe(true); // tracked in the exempΓÇª
+    190|     const data = svc.getDailyRegisterData(db, '2026-09-10');
+    191|     expect(regRow(data, 1)).toBeUndefined();   // exempt-only ΓåÆ no regΓÇª
+       |                             ^
+    192|   });
+    193| });
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[23/35]ΓÄ»
+
+ FAIL  tests/invariants.test.js > Foundation invariants against production DB copy > INV-2: counter_stock >= 0
+AssertionError: Found 29 items with negative counter_stock: expected [ { id: 3, ΓÇª(2) }, ΓÇª(28) ] to have a length of +0 but got 29
+
+- Expected
++ Received
+
+- 0
++ 29
+
+ Γ¥» tests/invariants.test.js:27:74
+     25|   it('INV-2: counter_stock >= 0', () => {
+     26|     const bad = all(db, 'SELECT id, name, counter_stock FROM inventoryΓÇª
+     27|     expect(bad, `Found ${bad.length} items with negative counter_stockΓÇª
+       |                                                                          ^
+     28|   });
+     29| 
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[24/35]ΓÄ»
+
+ FAIL  tests/invariants.test.js > Foundation invariants against production DB copy > INV-7: a bill cannot be paid twice (V1 uses paid_at, no payment table)
+AssertionError: expected 0 to be greater than 0
+ Γ¥» tests/invariants.test.js:43:20
+     41|     // In V1 there is no payments table; this test documents that everΓÇª
+     42|     const unpaid = one(db, 'SELECT COUNT(*) as c FROM bills WHERE paidΓÇª
+     43|     expect(unpaid).toBeGreaterThan(0); // V1 bug: some should be unpaid
+       |                    ^
+     44|   });
+     45| 
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[25/35]ΓÄ»
+
+ FAIL  tests/invariants.test.js > Foundation invariants against production DB copy > INV-7: V1 anomaly ΓÇö paid_at present but order not paid
+AssertionError: expected 5 to be +0 // Object.is equality
+
+- Expected
++ Received
+
+- 0
++ 5
+
+ Γ¥» tests/invariants.test.js:52:17
+     50|       WHERE b.paid_at IS NOT NULL AND o.status <> 'paid'
+     51|     `).c;
+     52|     expect(bad).toBe(0); // Expected to fail on V1
+       |                 ^
+     53|   });
+     54| 
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[26/35]ΓÄ»
+
+ FAIL  tests/invariants.test.js > Foundation invariants against production DB copy > INV-21: Foundation sales consume only counter_stock (counter >= deducted)
+AssertionError: Found 29 items with negative counter_stock after sales: expected [ { id: 3, ΓÇª(2) }, ΓÇª(28) ] to have a length of +0 but got 29
+
+- Expected
++ Received
+
+- 0
++ 29
+
+ Γ¥» tests/invariants.test.js:81:86
+     79|     // We verify no item has counter_stock negative after sales.
+     80|     const bad = all(db, 'SELECT id, name, counter_stock FROM inventoryΓÇª
+     81|     expect(bad, `Found ${bad.length} items with negative counter_stockΓÇª
+       |                                                                                      ^
+     82|   });
+     83| });
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[27/35]ΓÄ»
+
+ FAIL  tests/khata-customer-sharing.test.js > Khata + Customer + Bill Sharing > Khata accounting ΓÇö grand_total immutable > getKhataSummary reports outstanding = grand_total ΓêÆ completed payments
+Error: no such table: sales_returns
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» Object.billing:getKhataSummary electron/ipc/billing.js:809:26
+ Γ¥» invoke tests/khata-customer-sharing.test.js:43:55
+     41| require('../electron/ipc/billing').registerBillingHandlers();
+     42| require('../electron/ipc/customers').registerCustomerHandlers();
+     43| const invoke = (channel, ...args) => handlers[channel](null, ...args);
+       |                                                       ^
+     44| 
+     45| // Replicate the post-migration-25 schema the fixture lacks: customersΓÇª
+ Γ¥» tests/khata-customer-sharing.test.js:217:23
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[28/35]ΓÄ»
+
+ FAIL  tests/khata-customer-sharing.test.js > Khata + Customer + Bill Sharing > Khata grouping ΓÇö customer_id primary identity > linked bills group by customer_id and expose phone
+Error: no such table: sales_returns
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» Object.billing:getKhataSummary electron/ipc/billing.js:809:26
+ Γ¥» invoke tests/khata-customer-sharing.test.js:43:55
+     41| require('../electron/ipc/billing').registerBillingHandlers();
+     42| require('../electron/ipc/customers').registerCustomerHandlers();
+     43| const invoke = (channel, ...args) => handlers[channel](null, ...args);
+       |                                                       ^
+     44| 
+     45| // Replicate the post-migration-25 schema the fixture lacks: customersΓÇª
+ Γ¥» tests/khata-customer-sharing.test.js:232:23
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[29/35]ΓÄ»
+
+ FAIL  tests/khata-customer-sharing.test.js > Khata + Customer + Bill Sharing > Khata grouping ΓÇö customer_id primary identity > two different customer_ids never merge even with same name
+Error: no such table: sales_returns
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» Object.billing:getKhataSummary electron/ipc/billing.js:809:26
+ Γ¥» invoke tests/khata-customer-sharing.test.js:43:55
+     41| require('../electron/ipc/billing').registerBillingHandlers();
+     42| require('../electron/ipc/customers').registerCustomerHandlers();
+     43| const invoke = (channel, ...args) => handlers[channel](null, ...args);
+       |                                                       ^
+     44| 
+     45| // Replicate the post-migration-25 schema the fixture lacks: customersΓÇª
+ Γ¥» tests/khata-customer-sharing.test.js:246:23
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[30/35]ΓÄ»
+
+ FAIL  tests/khata-customer-sharing.test.js > Khata + Customer + Bill Sharing > Khata grouping ΓÇö customer_id primary identity > legacy free-text bills group by normalized name
+Error: no such table: sales_returns
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» Object.billing:getKhataSummary electron/ipc/billing.js:809:26
+ Γ¥» invoke tests/khata-customer-sharing.test.js:43:55
+     41| require('../electron/ipc/billing').registerBillingHandlers();
+     42| require('../electron/ipc/customers').registerCustomerHandlers();
+     43| const invoke = (channel, ...args) => handlers[channel](null, ...args);
+       |                                                       ^
+     44| 
+     45| // Replicate the post-migration-25 schema the fixture lacks: customersΓÇª
+ Γ¥» tests/khata-customer-sharing.test.js:255:23
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[31/35]ΓÄ»
+
+ FAIL  tests/khata-customer-sharing.test.js > Khata + Customer + Bill Sharing > Bill customer snapshot > getBill returns the snapshot customer fields
+Error: no such column: mi.short_code
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» Object.billing:getBill electron/ipc/billing.js:259:26
+ Γ¥» invoke tests/khata-customer-sharing.test.js:43:55
+     41| require('../electron/ipc/billing').registerBillingHandlers();
+     42| require('../electron/ipc/customers').registerCustomerHandlers();
+     43| const invoke = (channel, ...args) => handlers[channel](null, ...args);
+       |                                                       ^
+     44| 
+     45| // Replicate the post-migration-25 schema the fixture lacks: customersΓÇª
+ Γ¥» tests/khata-customer-sharing.test.js:288:26
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[32/35]ΓÄ»
+
+ FAIL  tests/phase8.payment-khata.test.js > Phase 8 Payment + Khata > MΓÇôT. Khata > M/N. Khata bill: pending, no payment row, outstanding = grand_total
+Error: no such table: sales_returns
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» Object.billing:getKhataSummary electron/ipc/billing.js:809:26
+ Γ¥» invoke tests/phase8.payment-khata.test.js:43:55
+     41| 
+     42| require('../electron/ipc/billing').registerBillingHandlers();
+     43| const invoke = (channel, ...args) => handlers[channel](null, ...args);
+       |                                                       ^
+     44| 
+     45| describe('Phase 8 Payment + Khata', () => {
+ Γ¥» tests/phase8.payment-khata.test.js:258:29
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[33/35]ΓÄ»
+
+ FAIL  tests/phase8.payment-khata.test.js > Phase 8 Payment + Khata > MΓÇôT. Khata > S. multiple Khata bills for one customer ΓÇö independent
+Error: no such table: sales_returns
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» Object.billing:getKhataSummary electron/ipc/billing.js:809:26
+ Γ¥» invoke tests/phase8.payment-khata.test.js:43:55
+     41| 
+     42| require('../electron/ipc/billing').registerBillingHandlers();
+     43| const invoke = (channel, ...args) => handlers[channel](null, ...args);
+       |                                                       ^
+     44| 
+     45| describe('Phase 8 Payment + Khata', () => {
+ Γ¥» tests/phase8.payment-khata.test.js:315:29
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[34/35]ΓÄ»
+
+ FAIL  tests/phase8.payment-khata.test.js > Phase 8 Payment + Khata > MΓÇôT. Khata > T. cancellation + Khata: pending->cancelled, outstanding removed; collected bill cannot cancel
+Error: no such table: sales_returns
+ Γ¥» e.handleError node_modules/sql.js/dist/sql-wasm.js:90:226
+ Γ¥» e.tb node_modules/sql.js/dist/sql-wasm.js:88:472
+ Γ¥» Object.billing:getKhataSummary electron/ipc/billing.js:809:26
+ Γ¥» invoke tests/phase8.payment-khata.test.js:43:55
+     41| 
+     42| require('../electron/ipc/billing').registerBillingHandlers();
+     43| const invoke = (channel, ...args) => handlers[channel](null, ...args);
+       |                                                       ^
+     44| 
+     45| describe('Phase 8 Payment + Khata', () => {
+ Γ¥» tests/phase8.payment-khata.test.js:332:29
+
+ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»ΓÄ»[35/35]ΓÄ»
+
+[2m Test Files [22m [1m[31m6 failed[39m[22m[90m (6)[39m
+[2m      Tests [22m [1m[31m35 failed[39m[22m[2m | [22m[1m[32m98 passed[39m[22m[90m (133)[39m
+[2m   Start at [22m 04:27:14
+[2m   Duration [22m 5.53s[2m (transform 223ms, setup 118ms, collect 1.42s, tests 5.09s, environment 2ms, prepare 1.91s)[22m
+
+

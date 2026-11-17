@@ -3995,18 +3995,18 @@ export function PosScreen() {
         t={t}
       />
 
-      {/* Confirm: Regenerate Bill */}
-      <ConfirmDialog
+      {/* Regenerate Bill — voids the current bill, so it needs the owner
+          PIN like TablesPOS. PinConfirmModal collects it; a plain confirm
+          sent pin=undefined and failed silently behind the closed dialog. */}
+      <PinConfirmModal
         isOpen={confirmRegenerateBill}
-        onClose={() => setConfirmRegenerateBill(false)}
-        onConfirm={async () => {
-          setConfirmRegenerateBill(false)
-          await handleRegenerateBill()
-        }}
+        onClose={() => { setConfirmRegenerateBill(false); setRegenPinErr('') }}
+        onSubmit={handleRegenerateBill}
+        busy={regenBusy}
+        error={regenPinErr}
         title="Regenerate Bill?"
         message="This will void the current bill and let you create a new one with all current items."
         confirmLabel="Regenerate"
-        confirmVariant="primary"
       />
 
       {/* Bill complete — share actions (post-commit, non-blocking) */}

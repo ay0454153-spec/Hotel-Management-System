@@ -1,0 +1,196 @@
+
+=== schema version ===
+{"v":104}
+
+=== migration stamps ===
+{"version":103,"applied_at":"2026-11-13 17:35:22"}
+{"version":104,"applied_at":"2026-11-13 17:35:22"}
+{"version":102,"applied_at":"2026-11-12 16:32:03"}
+{"version":101,"applied_at":"2026-11-12 08:32:58"}
+{"version":100,"applied_at":"2026-11-12 00:32:43"}
+{"version":99,"applied_at":"2026-11-06 17:52:22"}
+{"version":98,"applied_at":"2026-11-05 21:38:02"}
+{"version":97,"applied_at":"2026-11-05 18:34:35"}
+
+=== identity ===
+{"key":"excise_district","value":"Chandrapur"}
+{"key":"excise_licence_type","value":"FL-II"}
+{"key":"restaurant_address","value":"Vhyad Buj"}
+{"key":"restaurant_name","value":"Shree Bar & Restaurant"}
+
+=== user ===
+ERR: no such column: active
+
+=== activation ===
+ERR: no such table: activation
+
+=== db meta tables ===
+{"name":"audit_events"}
+{"name":"bar_order_items"}
+{"name":"bar_orders"}
+{"name":"bill_items"}
+{"name":"bill_sequences"}
+{"name":"bills"}
+{"name":"categories"}
+{"name":"cloud_uploads"}
+{"name":"commercial_idempotency_keys"}
+{"name":"customer_groups"}
+{"name":"customers"}
+{"name":"daily_register_items"}
+{"name":"daily_register_reports"}
+{"name":"daily_stock_verifications"}
+{"name":"expense_categories"}
+{"name":"expense_templates"}
+{"name":"expenses"}
+{"name":"inventory_items"}
+{"name":"kot_items"}
+{"name":"kot_tickets"}
+{"name":"lan_devices"}
+{"name":"legacy_anomalies"}
+{"name":"legacy_payment_reviews"}
+{"name":"menu_item_prices"}
+{"name":"menu_items"}
+{"name":"mrp_history"}
+{"name":"order_items"}
+{"name":"order_v2_status"}
+{"name":"orders"}
+{"name":"payment_corrections"}
+{"name":"payments"}
+{"name":"price_change_audit"}
+{"name":"purchase_items"}
+{"name":"purchases"}
+{"name":"recipe_ingredients"}
+{"name":"recipes"}
+{"name":"reconciliation_runs"}
+{"name":"reporting_periods"}
+{"name":"sales_return_items"}
+{"name":"sales_returns"}
+{"name":"schema_version"}
+{"name":"scm_code_map"}
+{"name":"settings"}
+{"name":"shifts"}
+{"name":"sqlite_sequence"}
+{"name":"staff"}
+{"name":"staff_attendance"}
+{"name":"stock_movements"}
+{"name":"stock_transfer_items"}
+{"name":"stock_transfers"}
+{"name":"suppliers"}
+{"name":"tables"}
+{"name":"tax_profile_components"}
+{"name":"tax_profiles"}
+{"name":"transfer_receivers"}
+{"name":"users"}
+{"name":"waiter_tasks"}
+
+=== counts ===
+{"t":"inventory_items","n":557}
+{"t":"menu_items","n":1150}
+{"t":"stock_movements","n":1112}
+{"t":"daily_register_items","n":67}
+{"t":"daily_register_reports","n":0}
+{"t":"daily_stock_verifications","n":0}
+{"t":"purchases","n":5}
+{"t":"purchase_items","n":233}
+{"t":"suppliers","n":13}
+{"t":"bills","n":233}
+{"t":"bill_items","n":473}
+{"t":"orders","n":299}
+{"t":"order_items","n":532}
+{"t":"payments","n":229}
+{"t":"shifts","n":4}
+{"t":"categories","n":14}
+{"t":"menu_item_prices","n":6890}
+{"t":"audit_events","n":1}
+
+=== inv liquor/non ===
+{"is_liquor":0,"n":230}
+{"is_liquor":1,"n":327}
+
+=== mov dist ===
+{"movement_type":"adjustment","n":4}
+{"movement_type":"in","n":491}
+{"movement_type":"out","n":617}
+
+=== in by ref ===
+{"rt":"(none)","n":159}
+{"rt":"bill","n":54}
+{"rt":"order_adjust","n":21}
+{"rt":"order_cancel","n":23}
+{"rt":"purchase","n":233}
+{"rt":"sales_return","n":1}
+
+=== mov dates ===
+{"first":"2026-10-29 12:00:00","last":"2026-11-16 23:10:04","n":1112}
+
+=== out link cov ===
+{"n":617,"bi":522,"oi":162}
+
+=== tp movs ===
+{"n":13}
+
+=== menu inv link ===
+ERR: no such column: track_stock
+
+=== bi link cov ===
+{"n":473,"inv":468,"mi":468}
+
+=== orphan bi inv ===
+{"n":0}
+
+=== neg stock ===
+{"id":1,"name":"Glenwalk 1l","store_stock":0,"counter_stock":-0.09000000000000002,"current_stock":-0.09000000000000002}
+{"id":16,"name":"Blenders Pride Four 180","store_stock":0,"counter_stock":-2,"current_stock":-2}
+{"id":17,"name":"Cig American","store_stock":-3,"counter_stock":0,"current_stock":-3}
+{"id":18,"name":"Blue Master Delight 750","store_stock":0,"counter_stock":-0.08,"current_stock":-0.08}
+{"id":19,"name":"Master Delight 90","store_stock":0,"counter_stock":-7,"current_stock":-7}
+{"id":21,"name":"Blue Master Delight 180","store_stock":0,"counter_stock":-2,"current_stock":-2}
+{"id":44,"name":"Master Delight 180","store_stock":0,"counter_stock":-5,"current_stock":-5}
+{"id":50,"name":"Snack 10","store_stock":-1,"counter_stock":0,"current_stock":-1}
+{"id":86,"name":"Glenwalk 700","store_stock":3,"counter_stock":-0.04285714285714286,"current_stock":2.9571428571428573}
+{"id":122,"name":"Breezer Blueberry 275","store_stock":39,"counter_stock":-1,"current_stock":38}
+{"id":206,"name":"Budweiser Magnum 500","store_stock":600,"counter_stock":-12,"current_stock":588}
+{"id":228,"name":"Grand Master Melon 90","store_stock":33,"counter_stock":-3,"current_stock":30}
+{"id":229,"name":"Bacardi Limon 180","store_stock":0,"counter_stock":-3,"current_stock":-3}
+{"id":235,"name":"American Pride 750","store_stock":0,"counter_stock":-0.08,"current_stock":-0.08}
+{"id":244,"name":"Tuborg Strong 500","store_stock":216,"counter_stock":-12,"current_stock":204}
+
+=== reg items ===
+{"n":67,"active":67}
+
+=== reg orphan inv ===
+{"n":0}
+
+=== verif rows ===
+
+=== reg reports ===
+
+=== bills state ===
+{"n":233,"paid":233,"voided":0}
+
+=== unpaid bills ===
+
+=== bill totals ===
+{"SUM(grand_total)":131925}
+
+=== payments total ===
+{"SUM(amount)":131785}
+
+=== order status ===
+{"status":"cancelled","n":66}
+{"status":"paid","n":233}
+
+=== oi consumption ===
+{"n":532,"consumed":468,"mov":468}
+
+=== shifts ===
+{"id":1,"opened_by":1,"closed_by":7,"shift_name":"Day Shift","opening_time":"2026-11-13 14:24:54","closing_time":"2026-11-14 23:45:12","opening_cash":0,"closing_cash":259895,"expected_closing_cash":60075,"cash_variance":199820,"cash_withdrawn":0,"cash_carried":259895,"shift_notes":"","notes":"","cash_denoms":"[{\"d\":500,\"n\":362},{\"d\":200,\"n\":152},{\"d\":100,\"n\":351},{\"d\":50,\"n\":64},{\"d\":20,\"n\":2},{\"d\":10,\"n\":622},{\"d\":5,\"n\":787}]"}
+{"id":2,"opened_by":7,"closed_by":7,"shift_name":"Day Shift","opening_time":"2026-11-14 23:45:12","closing_time":"2026-11-14 23:45:33","opening_cash":259895,"closing_cash":259895,"expected_closing_cash":259895,"cash_variance":0,"cash_withdrawn":0,"cash_carried":259895,"shift_notes":"","notes":"","cash_denoms":"[]"}
+{"id":3,"opened_by":7,"closed_by":7,"shift_name":"Day Shift","opening_time":"2026-11-14 23:45:33","closing_time":"2026-11-16 23:16:58","opening_cash":259895,"closing_cash":259890,"expected_closing_cash":291275,"cash_variance":-31385,"cash_withdrawn":0,"cash_carried":259890,"shift_notes":"","notes":"","cash_denoms":"[{\"d\":500,\"n\":366},{\"d\":200,\"n\":141},{\"d\":100,\"n\":363},{\"d\":50,\"n\":53},{\"d\":10,\"n\":581},{\"d\":5,\"n\":786}]"}
+{"id":4,"opened_by":7,"closed_by":null,"shift_name":"Day Shift","opening_time":"2026-11-16 23:16:58","closing_time":null,"opening_cash":259890,"closing_cash":0,"expected_closing_cash":0,"cash_variance":0,"cash_withdrawn":0,"cash_carried":0,"shift_notes":"","notes":"","cash_denoms":null}
+
+=== bill range ===
+{"first":"2026-11-13 14:26:24","last":"2026-11-16 23:04:48"}
+
+=== purchases ===
+ERR: no such column: total

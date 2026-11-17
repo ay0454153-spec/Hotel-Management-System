@@ -1,0 +1,130 @@
+
+=== MAX schema_version ===
+{"v":100,"n":65}
+
+=== LAST 10 migrations ===
+{"version":100,"applied_at":"2026-11-11 16:22:31","description":"menu_items.track_stock - per-item opt-out of stock deduction + NO STOCK"}
+{"version":99,"applied_at":"2026-11-11 16:22:31","description":"shifts.cash_denoms - JSON note-wise drawer count at settle (Daily Cash Book)"}
+{"version":98,"applied_at":"2026-11-11 16:22:31","description":"expenses.purchase_id + kitchen expense categories + recipe/bottle-size cleanup"}
+{"version":93,"applied_at":"2026-11-11 16:22:31","description":"stock_movements.tp_number + tp_date for register quick-TP receipts"}
+{"version":92,"applied_at":"2026-11-11 16:22:31","description":"suppliers.phone/email + purchase_items.ordered_qty ΓÇö columns the code always wrote but schema never created"}
+{"version":91,"applied_at":"2026-11-11 16:22:31","description":"audit_events ΓÇö append-only log of gated destructive actions for the owner activity feed"}
+{"version":90,"applied_at":"2026-11-11 16:22:31","description":"Daily bar register ΓÇö catalogue, per-day verifications, day lifecycle"}
+{"version":84,"applied_at":"2026-11-11 16:22:31","description":"seed Owner Withdrawal / Owner Transfer as non_opex expense categories"}
+{"version":83,"applied_at":"2026-11-11 16:22:31","description":"expenses.purchase_id + paid_at, expense_categories.bucket ΓÇö supplier payments & P&L buckets"}
+{"version":82,"applied_at":"2026-11-11 16:22:31","description":"inventory_items.preferred_supplier_id ΓÇö pinned vendor for godown purchase ordering"}
+
+=== audit_events ===
+{"id":1,"created_at":"2026-11-02 06:02:33","actor_id":1,"actor_name":"Admin","action":"bill_void","entity_type":"bill","entity_id":1,"entity_label":"BILL-0001","detail":"regenerate bill","amount":535}
+{"id":2,"created_at":"2026-11-02 06:16:56","actor_id":1,"actor_name":"Admin","action":"bill_void","entity_type":"bill","entity_id":3,"entity_label":"BILL-0003","detail":"regenerate bill","amount":710}
+{"id":3,"created_at":"2026-11-02 06:19:17","actor_id":1,"actor_name":"Admin","action":"bill_void","entity_type":"bill","entity_id":4,"entity_label":"BILL-0004","detail":"regenerate bill","amount":710}
+
+=== users ===
+{"id":1,"name":"Admin","role":"owner","is_active":1}
+
+=== bill_sequences ===
+{"id":2,"prefix":"BILL-","next_number":48,"updated_at":"2026-11-06 05:56:35"}
+{"id":3,"prefix":"C-","next_number":1,"updated_at":"2026-11-11 16:22:31"}
+
+=== bills timeline ===
+ERR: no such column: bill_date
+
+=== bills by date ===
+ERR: no such column: bill_date
+
+=== orders timeline ===
+{"first_o":"2026-11-02 05:34:35","last_o":"2026-11-06 05:54:02","n":102}
+
+=== payments timeline ===
+ERR: no such column: paid_at
+
+=== menu_items liquor split ===
+{"is_liquor":0,"n":107}
+
+=== menu_items by category ===
+ERR: no such column: category_name
+
+=== sample menu items ===
+ERR: no such column: category_name
+
+=== liquor-ish names ===
+ERR: no such column: category_name
+
+=== categories ===
+ERR: no such column: is_liquor
+
+=== tables ===
+ERR: no such column: name
+
+=== order_v2_status ===
+{"status":"cancelled","n":3}
+{"status":"paid","n":44}
+
+=== bills status ===
+ERR: no such column: status
+
+=== order_items missing menu_item_id ===
+{"n":1}
+
+=== bill_items missing menu_item_id ===
+{"n":0}
+
+=== kot_items ===
+{"id":1,"kot_id":1,"menu_item_id":5,"item_name":"Steam Rice (Half)","quantity":1,"status":"pending","unit_price":80,"original_price":null,"price_overridden":0}
+{"id":2,"kot_id":1,"menu_item_id":2,"item_name":"Paneer Biryani","quantity":1,"status":"pending","unit_price":180,"original_price":null,"price_overridden":0}
+{"id":3,"kot_id":1,"menu_item_id":6,"item_name":"Steam Rice (Full)","quantity":1,"status":"pending","unit_price":130,"original_price":null,"price_overridden":0}
+{"id":4,"kot_id":1,"menu_item_id":3,"item_name":"Jeera Rice (Half)","quantity":1,"status":"pending","unit_price":90,"original_price":null,"price_overridden":0}
+
+=== shifts ===
+{"id":1,"opened_by":1,"closed_by":null,"shift_name":"Morning","opening_time":"2026-11-02 06:51:37","closing_time":null,"opening_cash":0,"closing_cash":0,"expected_closing_cash":0,"cash_variance":0,"cash_withdrawn":0,"cash_carried":0,"shift_notes":"","notes":"","cash_denoms":null}
+
+=== full settings ===
+{"key":"app_version_last_run","value":"1.0.0"}
+{"key":"auto_seeded","value":"true"}
+{"key":"bar_print_enabled","value":"true"}
+{"key":"bar_printer_name","value":""}
+{"key":"barcode_scanner_enabled","value":"true"}
+{"key":"bill_prefix","value":"BILL"}
+{"key":"bill_starting_number","value":"1"}
+{"key":"business_mode","value":"restaurant"}
+{"key":"closing_time","value":"23:00"}
+{"key":"currency_symbol","value":"Γé╣"}
+{"key":"excise_address","value":""}
+{"key":"excise_capacity","value":""}
+{"key":"excise_district","value":"Jalna"}
+{"key":"excise_licence_number","value":""}
+{"key":"excise_licence_type","value":"FL-III"}
+{"key":"floor_order","value":"[\"Main Hall\",\"Rooms\"]"}
+{"key":"food_gst_percent","value":"0"}
+{"key":"hide_non_tp","value":"false"}
+{"key":"install_date","value":""}
+{"key":"kot_print_enabled","value":"false"}
+{"key":"kot_printer_name","value":""}
+{"key":"last_restaurant_logo","value":"≡ƒì╖"}
+{"key":"last_restaurant_name","value":""}
+{"key":"last_seen_date","value":""}
+{"key":"ledger_alt_prefix","value":"C"}
+{"key":"ledger_alt_visible","value":"false"}
+{"key":"liquor_gst_percent","value":"28"}
+{"key":"lock_screen_after_idle","value":"false"}
+{"key":"menu_seeded","value":"true"}
+{"key":"opening_time","value":"10:00"}
+{"key":"owner_autologin_enabled","value":"true"}
+{"key":"receipt_footer_text","value":""}
+{"key":"require_pin_on_resume","value":"false"}
+{"key":"restaurant_address","value":"jalna _bead road amdad"}
+{"key":"restaurant_email","value":""}
+{"key":"restaurant_gstin","value":""}
+{"key":"restaurant_name","value":"HOTEL BHARAT"}
+{"key":"restaurant_phone","value":"9307072626"}
+{"key":"service_charge_enabled","value":"false"}
+{"key":"service_charge_percent","value":"10"}
+{"key":"session_timeout_hours","value":"24"}
+{"key":"setup_complete","value":"true"}
+{"key":"thermal_auto_print","value":"true"}
+{"key":"thermal_copies","value":"1"}
+{"key":"thermal_font_size","value":"medium"}
+{"key":"thermal_paper_size","value":"80mm"}
+{"key":"thermal_printer_name","value":"POS-80C"}
+{"key":"upi_id","value":"9226798766@ibl"}
+{"key":"upi_payee_name","value":"Bharat hotel"}

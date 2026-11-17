@@ -1,0 +1,497 @@
+{
+  "applied": 317,
+  "movCount": 377,
+  "movsAtStamp": 377,
+  "skipped": [
+    "Legacy 375",
+    "Peter Scot 180",
+    "White & Blue R 180"
+  ],
+  "zeroed": [
+    {
+      "id": 203,
+      "name": "Cd Thumpsup 750",
+      "was": 7
+    },
+    {
+      "id": 204,
+      "name": "Cd Thumpsup 250",
+      "was": 63
+    },
+    {
+      "id": 322,
+      "name": "100 Pipers 12y 750",
+      "was": 1
+    },
+    {
+      "id": 553,
+      "name": "Haywards 2000 650",
+      "was": 120
+    },
+    {
+      "id": 554,
+      "name": "Haywards 2000 500 Can",
+      "was": 240
+    },
+    {
+      "id": 555,
+      "name": "Royal Challenge Lager 650",
+      "was": 36
+    },
+    {
+      "id": 556,
+      "name": "Royal Challenge Lager 500 Can",
+      "was": 48
+    },
+    {
+      "id": 557,
+      "name": "Royal Challenge Strong 650",
+      "was": 24
+    },
+    {
+      "id": 558,
+      "name": "Royal Challenge Strong 500 Can",
+      "was": 48
+    }
+  ],
+  "deliq": [
+    {
+      "id": 203,
+      "name": "Cd Thumpsup 750"
+    },
+    {
+      "id": 204,
+      "name": "Cd Thumpsup 250"
+    }
+  ],
+  "clamped": [
+    {
+      "id": 17,
+      "name": "Cig American",
+      "from": [
+        -3,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 50,
+      "name": "Snack 10",
+      "from": [
+        -1,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 323,
+      "name": "Cigarate Small",
+      "from": [
+        -7,
+        291
+      ],
+      "to": [
+        0,
+        291
+      ]
+    },
+    {
+      "id": 324,
+      "name": "Cigarate Big",
+      "from": [
+        -24,
+        300
+      ],
+      "to": [
+        0,
+        300
+      ]
+    },
+    {
+      "id": 343,
+      "name": "Kekda Pakoda",
+      "from": [
+        -11,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 344,
+      "name": "Roast Papad",
+      "from": [
+        -11,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 346,
+      "name": "Masala Papad",
+      "from": [
+        -3,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 351,
+      "name": "Chilli Egg",
+      "from": [
+        -1,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 353,
+      "name": "Egg Omalet",
+      "from": [
+        -1,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 354,
+      "name": "Egg Half Fry",
+      "from": [
+        -3,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 355,
+      "name": "Egg Bhurji",
+      "from": [
+        -5,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 356,
+      "name": "Boil Egg",
+      "from": [
+        -6,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 357,
+      "name": "Boil Egg Fry",
+      "from": [
+        -1,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 358,
+      "name": "Fish Fry",
+      "from": [
+        -1,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 360,
+      "name": "Fish Bhuna",
+      "from": [
+        -2,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 361,
+      "name": "Veg Manchurian",
+      "from": [
+        -2,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 363,
+      "name": "Chilli Paneer",
+      "from": [
+        -1,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 365,
+      "name": "Chilli Chana",
+      "from": [
+        -6,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 368,
+      "name": "Veg Crispy",
+      "from": [
+        -1,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 374,
+      "name": "Dal Tadka",
+      "from": [
+        -2,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 399,
+      "name": "Jeera Rice",
+      "from": [
+        -1,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 406,
+      "name": "Tava Chapati",
+      "from": [
+        -14,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 420,
+      "name": "Chilli Chicken (Half)",
+      "from": [
+        -1,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 441,
+      "name": "Handi Chicken (Half)",
+      "from": [
+        -1,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 449,
+      "name": "Bhuna Chicken (Plate)",
+      "from": [
+        -1,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 477,
+      "name": "Egg Curry",
+      "from": [
+        -1,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 480,
+      "name": "Roast Pinut",
+      "from": [
+        -3,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 483,
+      "name": "Jeera Rice Half",
+      "from": [
+        -1,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 488,
+      "name": "Chilli Chicken (Plate)",
+      "from": [
+        -1,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 491,
+      "name": "Chicken Biryani",
+      "from": [
+        -1,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 498,
+      "name": "Boil Egg Bhurji",
+      "from": [
+        -1,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 511,
+      "name": "Chilli Batata",
+      "from": [
+        -2,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 512,
+      "name": "Batata Pakoda",
+      "from": [
+        -2,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 514,
+      "name": "Chana Manchurian",
+      "from": [
+        -1,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": 515,
+      "name": "Chana Masala",
+      "from": [
+        -2,
+        0
+      ],
+      "to": [
+        0,
+        0
+      ]
+    }
+  ],
+  "mismatches": [],
+  "negAfter": 0,
+  "mirrorMismatch": 0,
+  "totals": {
+    "s": 6584,
+    "c": 2000.6,
+    "t": 8584.6
+  }
+}

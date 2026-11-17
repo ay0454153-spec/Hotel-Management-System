@@ -1,0 +1,121 @@
+
+=== purchases cols ===
+{"cid":0,"name":"id","type":"INTEGER","notnull":0,"dflt_value":null,"pk":1}
+{"cid":1,"name":"supplier_id","type":"INTEGER","notnull":0,"dflt_value":null,"pk":0}
+{"cid":2,"name":"invoice_number","type":"TEXT","notnull":0,"dflt_value":"''","pk":0}
+{"cid":3,"name":"tp_number","type":"TEXT","notnull":0,"dflt_value":"''","pk":0}
+{"cid":4,"name":"tp_date","type":"TEXT","notnull":0,"dflt_value":"''","pk":0}
+{"cid":5,"name":"invoice_date","type":"TEXT","notnull":0,"dflt_value":"date('now','localtime')","pk":0}
+{"cid":6,"name":"due_date","type":"TEXT","notnull":0,"dflt_value":"''","pk":0}
+{"cid":7,"name":"subtotal","type":"REAL","notnull":0,"dflt_value":"0","pk":0}
+{"cid":8,"name":"tax_amount","type":"REAL","notnull":0,"dflt_value":"0","pk":0}
+{"cid":9,"name":"total_amount","type":"REAL","notnull":0,"dflt_value":"0","pk":0}
+{"cid":10,"name":"status","type":"TEXT","notnull":0,"dflt_value":"'draft'","pk":0}
+{"cid":11,"name":"notes","type":"TEXT","notnull":0,"dflt_value":"''","pk":0}
+{"cid":12,"name":"manual_tp_no","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":13,"name":"received_date","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":14,"name":"inward_no","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":15,"name":"inward_date","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":16,"name":"paid_amount","type":"REAL","notnull":0,"dflt_value":"0","pk":0}
+{"cid":17,"name":"discount_amount","type":"REAL","notnull":0,"dflt_value":"0","pk":0}
+{"cid":18,"name":"tcs_percent","type":"REAL","notnull":0,"dflt_value":"0","pk":0}
+{"cid":19,"name":"extra_charges","type":"REAL","notnull":0,"dflt_value":"0","pk":0}
+{"cid":20,"name":"transporter_name","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":21,"name":"transporter_address","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":22,"name":"transporter_route","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":23,"name":"vehicle_no","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":24,"name":"driver_name","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":25,"name":"driver_mobile","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":26,"name":"driver_license","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":27,"name":"transporter_city","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":28,"name":"created_at","type":"TEXT","notnull":1,"dflt_value":"datetime('now','localtime')","pk":0}
+{"cid":29,"name":"created_by","type":"INTEGER","notnull":0,"dflt_value":null,"pk":0}
+{"cid":30,"name":"excise_exempt","type":"INTEGER","notnull":1,"dflt_value":"0","pk":0}
+{"cid":31,"name":"paid_date","type":"TEXT","notnull":0,"dflt_value":null,"pk":0}
+{"cid":32,"name":"payment_method","type":"TEXT","notnull":0,"dflt_value":null,"pk":0}
+
+=== purchases ===
+{"id":1,"supplier_id":12,"invoice_number":"10607","tp_number":"10607","tp_date":"2026-10-29","invoice_date":"2026-10-29","due_date":"","subtotal":144061,"tax_amount":0,"total_amount":144061,"status":"confirmed","notes":"MRP 260 confirmed by owner (cut off on scan). Declared invoice total 148477.","manual_tp_no":null,"received_date":"2026-10-29","inward_no":null,"inward_date":null,"paid_amount":0,"discount_amount":0,"tcs_percent":0,"extra_charges":0,"transporter_name":null,"transporter_address":null,"transporter_route":null,"vehicle_no":"MH21BH 7396","driver_name":null,"driver_mobile":null,"driver_license":null,"transporter_city":null,"created_at":"2026-10-29 12:00:00","created_by":1,"excise_exempt":0,"paid_date":null,"payment_method":null}
+{"id":2,"supplier_id":12,"invoice_number":"10606","tp_number":"10606","tp_date":"2026-10-29","invoice_date":"2026-10-29","due_date":"","subtotal":144061,"tax_amount":0,"total_amount":127061,"status":"confirmed","notes":"Scheme discount 17000 (100 x 170) at invoice level. Declared invoice total 129607.","manual_tp_no":null,"received_date":"2026-10-29","inward_no":null,"inward_date":null,"paid_amount":0,"discount_amount":17000,"tcs_percent":0,"extra_charges":0,"transporter_name":null,"transporter_address":null,"transporter_route":null,"vehicle_no":"MH21BH 7396","driver_name":null,"driver_mobile":null,"driver_license":null,"transporter_city":null,"created_at":"2026-10-29 12:00:00","created_by":1,"excise_exempt":0,"paid_date":null,"payment_method":null}
+{"id":3,"supplier_id":12,"invoice_number":"10621","tp_number":"10621","tp_date":"2026-10-29","invoice_date":"2026-10-29","due_date":"","subtotal":170380,"tax_amount":0,"total_amount":164380,"status":"confirmed","notes":"Scheme discount 6000 (150 x 40) at invoice level. Declared invoice total 168438. Vehicle number one letter unclear on scan.","manual_tp_no":null,"received_date":"2026-10-29","inward_no":null,"inward_date":null,"paid_amount":0,"discount_amount":6000,"tcs_percent":0,"extra_charges":0,"transporter_name":null,"transporter_address":null,"transporter_route":null,"vehicle_no":"MH20 D? 3357","driver_name":null,"driver_mobile":null,"driver_license":null,"transporter_city":null,"created_at":"2026-10-29 12:00:00","created_by":1,"excise_exempt":0,"paid_date":null,"payment_method":null}
+{"id":4,"supplier_id":13,"invoice_number":"23089","tp_number":"23074","tp_date":"2026-10-29","invoice_date":"2026-10-29","due_date":"","subtotal":564000,"tax_amount":0,"total_amount":564000,"status":"confirmed","notes":"Declared invoice total 582211.","manual_tp_no":null,"received_date":"2026-10-29","inward_no":null,"inward_date":null,"paid_amount":0,"discount_amount":0,"tcs_percent":0,"extra_charges":0,"transporter_name":null,"transporter_address":null,"transporter_route":null,"vehicle_no":"MH20 GC 3995","driver_name":null,"driver_mobile":null,"driver_license":null,"transporter_city":null,"created_at":"2026-10-29 12:00:00","created_by":1,"excise_exempt":0,"paid_date":null,"payment_method":null}
+{"id":5,"supplier_id":null,"invoice_number":"CNT-TP-OPENING","tp_number":"COUNTER-TP-OPENING","tp_date":"2026-10-31","invoice_date":"2026-10-31","due_date":"","subtotal":0,"tax_amount":0,"total_amount":0,"status":"confirmed","notes":"Opening TP stock at counter per counter book Oct 2026","manual_tp_no":null,"received_date":null,"inward_no":null,"inward_date":null,"paid_amount":0,"discount_amount":0,"tcs_percent":0,"extra_charges":0,"transporter_name":null,"transporter_address":null,"transporter_route":null,"vehicle_no":null,"driver_name":null,"driver_mobile":null,"driver_license":null,"transporter_city":null,"created_at":"2026-11-13 13:24:29","created_by":1,"excise_exempt":0,"paid_date":null,"payment_method":null}
+
+=== out by ref ===
+{"rt":"bill","n":576,"bi":522}
+{"rt":"order","n":41,"bi":0}
+
+=== out no-bill sample ===
+{"id":393,"inventory_item_id":224,"quantity":1,"reference_type":"order","reference_id":3,"reason":"pour","order_item_id":null,"created_at":"2026-11-13 14:22:06"}
+{"id":396,"inventory_item_id":180,"quantity":0.015,"reference_type":"order","reference_id":5,"reason":"pour","order_item_id":null,"created_at":"2026-11-13 14:28:41"}
+{"id":401,"inventory_item_id":450,"quantity":1,"reference_type":"order","reference_id":8,"reason":null,"order_item_id":null,"created_at":"2026-11-13 14:41:14"}
+{"id":404,"inventory_item_id":43,"quantity":0.12,"reference_type":"order","reference_id":10,"reason":"pour","order_item_id":null,"created_at":"2026-11-13 14:42:25"}
+{"id":405,"inventory_item_id":43,"quantity":0.08,"reference_type":"order","reference_id":10,"reason":"pour","order_item_id":null,"created_at":"2026-11-13 14:42:25"}
+{"id":415,"inventory_item_id":12,"quantity":0.12,"reference_type":"bill","reference_id":5,"reason":"sale","order_item_id":132,"created_at":"2026-11-13 15:11:53"}
+{"id":416,"inventory_item_id":16,"quantity":0.5,"reference_type":"bill","reference_id":5,"reason":"sale","order_item_id":133,"created_at":"2026-11-13 15:11:53"}
+{"id":438,"inventory_item_id":8,"quantity":0.12,"reference_type":"bill","reference_id":15,"reason":"pour","order_item_id":null,"created_at":"2026-11-13 16:19:12"}
+{"id":439,"inventory_item_id":8,"quantity":0.24,"reference_type":"bill","reference_id":15,"reason":"sale","order_item_id":412,"created_at":"2026-11-13 16:19:30"}
+{"id":440,"inventory_item_id":43,"quantity":0.12,"reference_type":"bill","reference_id":15,"reason":"sale","order_item_id":417,"created_at":"2026-11-13 16:19:53"}
+{"id":444,"inventory_item_id":8,"quantity":0.12,"reference_type":"bill","reference_id":16,"reason":"sale","order_item_id":429,"created_at":"2026-11-13 16:20:34"}
+{"id":445,"inventory_item_id":12,"quantity":0.12,"reference_type":"bill","reference_id":16,"reason":"sale","order_item_id":430,"created_at":"2026-11-13 16:20:34"}
+{"id":448,"inventory_item_id":1,"quantity":0.03,"reference_type":"order","reference_id":23,"reason":"pour","order_item_id":null,"created_at":"2026-11-13 16:41:56"}
+{"id":450,"inventory_item_id":13,"quantity":0.015,"reference_type":"order","reference_id":25,"reason":"pour","order_item_id":null,"created_at":"2026-11-13 16:43:21"}
+{"id":454,"inventory_item_id":224,"quantity":1,"reference_type":"order","reference_id":26,"reason":"pour","order_item_id":null,"created_at":"2026-11-13 17:10:03"}
+
+=== bill pay gap ===
+{"id":17,"bill_number":"Bill-0017","grand_total":550,"paid":410,"gap":140}
+
+=== pay corrections ===
+
+=== unlinked bill_items ===
+{"id":39,"bill_id":15,"menu_item_id":null,"inventory_item_id":null,"item_name_snapshot":"","quantity":1,"line_total":0}
+{"id":42,"bill_id":16,"menu_item_id":null,"inventory_item_id":null,"item_name_snapshot":"","quantity":1,"line_total":0}
+{"id":119,"bill_id":54,"menu_item_id":null,"inventory_item_id":null,"item_name_snapshot":"","quantity":1,"line_total":0}
+{"id":225,"bill_id":105,"menu_item_id":null,"inventory_item_id":null,"item_name_snapshot":"","quantity":1,"line_total":0}
+{"id":226,"bill_id":105,"menu_item_id":null,"inventory_item_id":null,"item_name_snapshot":"","quantity":1,"line_total":0}
+
+=== in bill-ref sample ===
+{"id":435,"inventory_item_id":12,"quantity":0.12,"reference_type":"bill","reference_id":5,"reason":null,"is_reversal":1,"created_at":"2026-11-13 15:50:03"}
+{"id":436,"inventory_item_id":16,"quantity":0.5,"reference_type":"bill","reference_id":5,"reason":null,"is_reversal":1,"created_at":"2026-11-13 15:50:05"}
+{"id":441,"inventory_item_id":43,"quantity":0.12,"reference_type":"bill","reference_id":15,"reason":null,"is_reversal":1,"created_at":"2026-11-13 16:20:09"}
+{"id":442,"inventory_item_id":8,"quantity":0.24,"reference_type":"bill","reference_id":15,"reason":null,"is_reversal":1,"created_at":"2026-11-13 16:20:10"}
+{"id":443,"inventory_item_id":8,"quantity":0.12,"reference_type":"bill","reference_id":15,"reason":null,"is_reversal":1,"created_at":"2026-11-13 16:20:17"}
+{"id":446,"inventory_item_id":12,"quantity":0.12,"reference_type":"bill","reference_id":16,"reason":null,"is_reversal":1,"created_at":"2026-11-13 16:20:40"}
+{"id":447,"inventory_item_id":8,"quantity":0.12,"reference_type":"bill","reference_id":16,"reason":null,"is_reversal":1,"created_at":"2026-11-13 16:21:06"}
+{"id":537,"inventory_item_id":324,"quantity":1,"reference_type":"bill","reference_id":45,"reason":null,"is_reversal":1,"created_at":"2026-11-14 13:54:52"}
+{"id":556,"inventory_item_id":9,"quantity":1,"reference_type":"bill","reference_id":54,"reason":null,"is_reversal":1,"created_at":"2026-11-14 15:03:14"}
+{"id":557,"inventory_item_id":13,"quantity":0.09,"reference_type":"bill","reference_id":54,"reason":null,"is_reversal":1,"created_at":"2026-11-14 15:03:15"}
+
+=== cancel restore sample ===
+{"id":394,"inventory_item_id":224,"quantity":1,"reference_type":"order_cancel","reason":null,"created_at":"2026-11-13 14:22:50"}
+{"id":397,"inventory_item_id":180,"quantity":0.015,"reference_type":"order_cancel","reason":null,"created_at":"2026-11-13 14:28:51"}
+{"id":427,"inventory_item_id":450,"quantity":1,"reference_type":"order_cancel","reason":null,"created_at":"2026-11-13 15:32:54"}
+{"id":449,"inventory_item_id":1,"quantity":0.03,"reference_type":"order_cancel","reason":null,"created_at":"2026-11-13 16:42:46"}
+{"id":451,"inventory_item_id":13,"quantity":0.015,"reference_type":"order_cancel","reason":null,"created_at":"2026-11-13 16:43:25"}
+{"id":453,"inventory_item_id":43,"quantity":0.12,"reference_type":"order_cancel","reason":null,"created_at":"2026-11-13 16:43:39"}
+{"id":455,"inventory_item_id":224,"quantity":1,"reference_type":"order_cancel","reason":null,"created_at":"2026-11-13 17:10:09"}
+{"id":469,"inventory_item_id":21,"quantity":1,"reference_type":"order_cancel","reason":null,"created_at":"2026-11-13 17:51:55"}
+
+=== neg full count ===
+{"n":42}
+
+=== neg counter only ===
+{"n":9}
+
+=== shift3 pay totals ===
+{"n":0,"amt":null}
+
+=== pay by period ===
+{"pid":-1,"n":229,"amt":131785}
+
+=== expenses ===
+{"n":28,"amt":40100}
+
+=== users ===
+{"id":1,"name":"Praful Pawar","role":"owner"}
+{"id":2,"name":"Ravi","role":"waiter"}
+{"id":3,"name":"Gaesh Devtale","role":"waiter"}
+{"id":4,"name":"Saoji Nagose","role":"waiter"}
+{"id":5,"name":"Netaji Chalak","role":"waiter"}
+{"id":6,"name":"Jeevan Shinde","role":"waiter"}
+{"id":7,"name":"manager","role":"cashier"}

@@ -1,0 +1,128 @@
+
+=== ver ===
+{"v":105,"n":90}
+
+=== stock_movements by type ===
+{"movement_type":"adjustment","n":2,"qty":0}
+{"movement_type":"in","n":392,"qty":12364.9066}
+{"movement_type":"out","n":19,"qty":11.536666666666667}
+
+=== stock_movements by date ===
+{"d":"2026-10-29","movement_type":"in","n":13}
+{"d":"2026-11-13","movement_type":"adjustment","n":2}
+{"d":"2026-11-13","movement_type":"in","n":379}
+{"d":"2026-11-13","movement_type":"out","n":19}
+
+=== tp_number set ===
+{"n":13}
+
+=== tp movements ===
+{"id":172,"inventory_item_id":207,"movement_type":"in","quantity":48,"tp_number":"23074","tp_date":"2026-10-29","created_at":"2026-10-29 12:00:00"}
+{"id":171,"inventory_item_id":558,"movement_type":"in","quantity":48,"tp_number":"23074","tp_date":"2026-10-29","created_at":"2026-10-29 12:00:00"}
+{"id":170,"inventory_item_id":557,"movement_type":"in","quantity":24,"tp_number":"23074","tp_date":"2026-10-29","created_at":"2026-10-29 12:00:00"}
+{"id":169,"inventory_item_id":556,"movement_type":"in","quantity":48,"tp_number":"23074","tp_date":"2026-10-29","created_at":"2026-10-29 12:00:00"}
+{"id":168,"inventory_item_id":555,"movement_type":"in","quantity":36,"tp_number":"23074","tp_date":"2026-10-29","created_at":"2026-10-29 12:00:00"}
+{"id":167,"inventory_item_id":554,"movement_type":"in","quantity":240,"tp_number":"23074","tp_date":"2026-10-29","created_at":"2026-10-29 12:00:00"}
+{"id":166,"inventory_item_id":553,"movement_type":"in","quantity":120,"tp_number":"23074","tp_date":"2026-10-29","created_at":"2026-10-29 12:00:00"}
+{"id":165,"inventory_item_id":254,"movement_type":"in","quantity":156,"tp_number":"23074","tp_date":"2026-10-29","created_at":"2026-10-29 12:00:00"}
+{"id":164,"inventory_item_id":206,"movement_type":"in","quantity":360,"tp_number":"23074","tp_date":"2026-10-29","created_at":"2026-10-29 12:00:00"}
+{"id":163,"inventory_item_id":255,"movement_type":"in","quantity":1620,"tp_number":"23074","tp_date":"2026-10-29","created_at":"2026-10-29 12:00:00"}
+{"id":162,"inventory_item_id":248,"movement_type":"in","quantity":900,"tp_number":"10621","tp_date":"2026-10-29","created_at":"2026-10-29 12:00:00"}
+{"id":161,"inventory_item_id":246,"movement_type":"in","quantity":600,"tp_number":"10606","tp_date":"2026-10-29","created_at":"2026-10-29 12:00:00"}
+{"id":160,"inventory_item_id":246,"movement_type":"in","quantity":600,"tp_number":"10607","tp_date":"2026-10-29","created_at":"2026-10-29 12:00:00"}
+
+=== purchases ===
+{"id":1,"supplier_id":12,"invoice_number":"10607","tp_number":"10607","tp_date":"2026-10-29","invoice_date":"2026-10-29","due_date":"","subtotal":144061,"tax_amount":0,"total_amount":144061,"status":"confirmed","notes":"MRP 260 confirmed by owner (cut off on scan). Declared invoice total 148477.","manual_tp_no":null,"received_date":"2026-10-29","inward_no":null,"inward_date":null,"paid_amount":0,"discount_amount":0,"tcs_percent":0,"extra_charges":0,"transporter_name":null,"transporter_address":null,"transporter_route":null,"vehicle_no":"MH21BH 7396","driver_name":null,"driver_mobile":null,"driver_license":null,"transporter_city":null,"created_at":"2026-10-29 12:00:00","created_by":1,"excise_exempt":0,"paid_date":null,"payment_method":null}
+{"id":2,"supplier_id":12,"invoice_number":"10606","tp_number":"10606","tp_date":"2026-10-29","invoice_date":"2026-10-29","due_date":"","subtotal":144061,"tax_amount":0,"total_amount":127061,"status":"confirmed","notes":"Scheme discount 17000 (100 x 170) at invoice level. Declared invoice total 129607.","manual_tp_no":null,"received_date":"2026-10-29","inward_no":null,"inward_date":null,"paid_amount":0,"discount_amount":17000,"tcs_percent":0,"extra_charges":0,"transporter_name":null,"transporter_address":null,"transporter_route":null,"vehicle_no":"MH21BH 7396","driver_name":null,"driver_mobile":null,"driver_license":null,"transporter_city":null,"created_at":"2026-10-29 12:00:00","created_by":1,"excise_exempt":0,"paid_date":null,"payment_method":null}
+{"id":3,"supplier_id":12,"invoice_number":"10621","tp_number":"10621","tp_date":"2026-10-29","invoice_date":"2026-10-29","due_date":"","subtotal":170380,"tax_amount":0,"total_amount":164380,"status":"confirmed","notes":"Scheme discount 6000 (150 x 40) at invoice level. Declared invoice total 168438. Vehicle number one letter unclear on scan.","manual_tp_no":null,"received_date":"2026-10-29","inward_no":null,"inward_date":null,"paid_amount":0,"discount_amount":6000,"tcs_percent":0,"extra_charges":0,"transporter_name":null,"transporter_address":null,"transporter_route":null,"vehicle_no":"MH20 D? 3357","driver_name":null,"driver_mobile":null,"driver_license":null,"transporter_city":null,"created_at":"2026-10-29 12:00:00","created_by":1,"excise_exempt":0,"paid_date":null,"payment_method":null}
+{"id":4,"supplier_id":13,"invoice_number":"23089","tp_number":"23074","tp_date":"2026-10-29","invoice_date":"2026-10-29","due_date":"","subtotal":564000,"tax_amount":0,"total_amount":564000,"status":"confirmed","notes":"Declared invoice total 582211.","manual_tp_no":null,"received_date":"2026-10-29","inward_no":null,"inward_date":null,"paid_amount":0,"discount_amount":0,"tcs_percent":0,"extra_charges":0,"transporter_name":null,"transporter_address":null,"transporter_route":null,"vehicle_no":"MH20 GC 3995","driver_name":null,"driver_mobile":null,"driver_license":null,"transporter_city":null,"created_at":"2026-10-29 12:00:00","created_by":1,"excise_exempt":0,"paid_date":null,"payment_method":null}
+{"id":5,"supplier_id":null,"invoice_number":"CNT-TP-OPENING","tp_number":"COUNTER-TP-OPENING","tp_date":"2026-10-31","invoice_date":"2026-10-31","due_date":"","subtotal":0,"tax_amount":0,"total_amount":0,"status":"confirmed","notes":"Opening TP stock at counter per counter book Oct 2026","manual_tp_no":null,"received_date":null,"inward_no":null,"inward_date":null,"paid_amount":0,"discount_amount":0,"tcs_percent":0,"extra_charges":0,"transporter_name":null,"transporter_address":null,"transporter_route":null,"vehicle_no":null,"driver_name":null,"driver_mobile":null,"driver_license":null,"transporter_city":null,"created_at":"2026-11-13 13:24:29","created_by":1,"excise_exempt":0,"paid_date":null,"payment_method":null}
+
+=== purchase_items n ===
+{"n":233}
+
+=== suppliers ===
+{"id":1,"name":"DVW Pvt Ltd","phone":""}
+{"id":2,"name":"Grand Liquors","phone":""}
+{"id":3,"name":"NDJ Spirit","phone":""}
+{"id":4,"name":"Parag Traders","phone":""}
+{"id":5,"name":"Penta","phone":""}
+{"id":6,"name":"Prism Enterprises","phone":""}
+{"id":7,"name":"PVK SPIRIT LLP","phone":""}
+{"id":8,"name":"S K Trading Company","phone":""}
+{"id":9,"name":"S V Spirits Pvt LTD","phone":""}
+{"id":10,"name":"Sangam Spirits Pvt Ltd","phone":""}
+{"id":11,"name":"Shree Wines","phone":""}
+{"id":12,"name":"Anmol Spirits","phone":""}
+{"id":13,"name":"Kapil Alcotech LLP","phone":""}
+
+=== register items sample ===
+{"id":1,"inventory_item_id":322,"name":"100 Pipers 12y 750","sort_order":1690,"active":1}
+{"id":2,"inventory_item_id":216,"name":"100 Pipers 8y 180","sort_order":1390,"active":1}
+{"id":3,"inventory_item_id":321,"name":"100 Pipers 8y 750","sort_order":1390,"active":1}
+{"id":4,"inventory_item_id":225,"name":"100 Pipers Delux 180","sort_order":330,"active":1}
+{"id":5,"inventory_item_id":320,"name":"100 Pipers Delux 750","sort_order":330,"active":1}
+{"id":6,"inventory_item_id":71,"name":"1965 Victory 750","sort_order":440,"active":1}
+{"id":7,"inventory_item_id":136,"name":"Absolut 750","sort_order":760,"active":1}
+{"id":8,"inventory_item_id":46,"name":"After Dark 750","sort_order":290,"active":1}
+{"id":9,"inventory_item_id":49,"name":"All Seasons 180","sort_order":30,"active":1}
+{"id":10,"inventory_item_id":47,"name":"All Seasons 750","sort_order":30,"active":1}
+
+=== register orphans ===
+{"n":0}
+
+=== menu_item_prices ===
+{"n":6890}
+
+=== inventory liquor split ===
+{"is_liquor":0,"n":230}
+{"is_liquor":1,"n":327}
+
+=== inventory negative stock ===
+{"n":9}
+
+=== neg stock sample ===
+{"id":1,"name":"Glenwalk 1l","current_stock":-0.03,"store_stock":0,"counter_stock":-0.03}
+{"id":4,"name":"Smirnoff Mango 750","current_stock":0.6715000000000001,"store_stock":1,"counter_stock":-0.3284999999999999}
+{"id":17,"name":"Cig American","current_stock":-1,"store_stock":-1,"counter_stock":0}
+{"id":323,"name":"Cigarate Small","current_stock":290,"store_stock":-1,"counter_stock":291}
+{"id":418,"name":"Chicken Malai Tikka (Half)","current_stock":-1,"store_stock":-1,"counter_stock":0}
+{"id":452,"name":"Bhuna Mutton (Plate)","current_stock":-1,"store_stock":-1,"counter_stock":0}
+{"id":489,"name":"Chicken Malai Tikka (Plate)","current_stock":-1,"store_stock":-1,"counter_stock":0}
+{"id":491,"name":"Chicken Biryani","current_stock":-1,"store_stock":-1,"counter_stock":0}
+{"id":498,"name":"Boil Egg Bhurji","current_stock":-1,"store_stock":-1,"counter_stock":0}
+
+=== bills detail ===
+{"id":1,"bill_number":"Bill-0001","grand_total":820,"paid_at":"2026-11-13 16:53:36","is_voided":0,"ledger":0}
+{"id":2,"bill_number":"Bill-0002","grand_total":750,"paid_at":"2026-11-13 16:54:35","is_voided":0,"ledger":0}
+{"id":3,"bill_number":"Bill-0003","grand_total":1450,"paid_at":"2026-11-13 19:38:06","is_voided":0,"ledger":0}
+{"id":4,"bill_number":"Bill-0004","grand_total":5625,"paid_at":null,"is_voided":0,"ledger":0}
+
+=== order_items consumed ===
+{"n":25,"cq":10.05,"cm":14}
+
+=== peg/sale out movements linked ===
+{"n":19}
+
+=== daily_reg report cols exist ===
+{"n":1}
+
+=== shift rows ===
+
+=== users ===
+{"id":1,"name":"Praful Pawar","role":"owner","is_active":1}
+
+=== business_mode+excise ===
+{"key":"excise_district","value":"Chandrapur"}
+{"key":"excise_licence_number","value":""}
+{"key":"excise_licence_type","value":"FL-II"}
+{"key":"hide_non_tp","value":"false"}
+{"key":"restaurant_name","value":"Shree Bar & Restaurant"}
+
+=== categories bar/kitchen ===
+{"item_type":"bar","n":13}
+{"item_type":"kitchen","n":1}
+
+=== menu liquor avail ===
+{"is_liquor":0,"is_available":1,"n":233}
+{"is_liquor":1,"is_available":1,"n":916}

@@ -1,0 +1,220 @@
+
+=== cloud_uploads ===
+{"upload_id":"f5c1efce-9f12-4174-84cf-4b3ef2021603","kind":"shift_close","shift_id":null,"period_id":null,"business_date":null,"local_path":"C:\\Users\\sachR\\AppData\\Roaming\\samindra\\clients\\sarovar\\backups\\shifts\\samindra-shift-2026-10-28T10-44-30-013Z.db","file_name":"samindra-shift-2026-10-28T10-44-30-013Z.db","file_size":1052672,"sha256":"3e0fa47b72902f1c81b3bf7c00399909076df249e8ae7f5fc328b39c0cc9d54c","state":"acked","session_id":"2efdfd3f-8a4c-4213-8d29-1f2222623e58","chunk_size":524288,"bytes_sent":1052672,"attempts":0,"next_retry_at":null,"server_archive_id":"5c3cbd3f-5833-458d-9a39-bf0159480948","verified_at":null,"last_error":null,"error_category":null,"encrypted":0,"created_at":"2026-11-11T14:42:33.027Z","updated_at":"2026-11-11T14:42:50.863Z","completed_at":null}
+{"upload_id":"367c0dba-1f3c-4e8d-8f87-50a48f3313c8","kind":"shift_close","shift_id":1,"period_id":null,"business_date":"2026-11-12","local_path":"C:\\Users\\sachR\\AppData\\Roaming\\samindra\\clients\\sarovar\\backups\\shifts\\samindra-shift-2026-11-12T03-33-17-864Z.db","file_name":"samindra-shift-2026-11-12T03-33-17-864Z.db","file_size":1445888,"sha256":"0b62aff928c08582c36168a436e6be7cd97827d93444522eb95f218ae520f528","state":"acked","session_id":"a8815ce2-fad0-45a1-bc7b-b802b8028434","chunk_size":524288,"bytes_sent":1445888,"attempts":0,"next_retry_at":null,"server_archive_id":"1d4b8aba-f9e2-437f-ada2-ea19cf038503","verified_at":null,"last_error":null,"error_category":null,"encrypted":0,"created_at":"2026-11-12T03:33:17.937Z","updated_at":"2026-11-12T03:33:50.355Z","completed_at":null}
+{"upload_id":"038b8ebc-d493-4890-82e5-9b457d5b0790","kind":"shift_close","shift_id":1,"period_id":null,"business_date":"2026-11-14","local_path":"C:\\Users\\TSEG\\AppData\\Roaming\\samindra\\clients\\default\\backups\\shifts\\samindra-shift-2026-11-14T18-15-12-469Z.db","file_name":"samindra-shift-2026-11-14T18-15-12-469Z.db","file_size":1712128,"sha256":"29aaf9b859e3a42a67d5ac63c7eaee695fafeeadb83294d6e426e81ed0e571d2","state":"acked","session_id":"b4c8138a-d11e-47ef-9e4c-6b55a4a2eb72","chunk_size":524288,"bytes_sent":1712128,"attempts":0,"next_retry_at":null,"server_archive_id":"5dbc8f1e-3e12-4a12-84a5-693ebf4e4cf3","verified_at":null,"last_error":null,"error_category":null,"encrypted":0,"created_at":"2026-11-14T18:15:12.566Z","updated_at":"2026-11-14T18:15:18.349Z","completed_at":null}
+{"upload_id":"99f339ff-ec35-4aae-83e7-4d8620cbf231","kind":"shift_close","shift_id":2,"period_id":null,"business_date":"2026-11-14","local_path":"C:\\Users\\TSEG\\AppData\\Roaming\\samindra\\clients\\default\\backups\\shifts\\samindra-shift-2026-11-14T18-15-33-742Z.db","file_name":"samindra-shift-2026-11-14T18-15-33-742Z.db","file_size":1712128,"sha256":"faba861e23ee7808bd51f31a2339725f551214706381ddc7277d8c73a59f1ee7","state":"acked","session_id":"fa4778b4-e06c-4968-bd73-b5e4cce32d6d","chunk_size":524288,"bytes_sent":1712128,"attempts":0,"next_retry_at":null,"server_archive_id":"47b3e3df-1c5a-4f63-a239-573588ccf490","verified_at":null,"last_error":null,"error_category":null,"encrypted":0,"created_at":"2026-11-14T18:15:33.836Z","updated_at":"2026-11-14T18:15:36.931Z","completed_at":null}
+{"upload_id":"39068c05-120f-4e90-ba9f-b1a8ea3d7411","kind":"shift_close","shift_id":3,"period_id":null,"business_date":"2026-11-16","local_path":"C:\\Users\\TSEG\\AppData\\Roaming\\samindra\\clients\\default\\backups\\shifts\\samindra-shift-2026-11-16T17-46-58-995Z.db","file_name":"samindra-shift-2026-11-16T17-46-58-995Z.db","file_size":1929216,"sha256":"8c6546777eced82142a6d8d178d263dc5d782eb48104fd317f69acc6e5a570b2","state":"acked","session_id":"747bf06b-7516-44ab-a98c-87e07307c4ba","chunk_size":524288,"bytes_sent":1929216,"attempts":0,"next_retry_at":null,"server_archive_id":"6f587c94-f5e3-4d76-ba43-5147b8696ae4","verified_at":null,"last_error":null,"error_category":null,"encrypted":0,"created_at":"2026-11-16T17:46:59.112Z","updated_at":"2026-11-16T17:47:04.264Z","completed_at":null}
+
+=== cloud cols ===
+{"cid":0,"name":"upload_id","type":"TEXT","notnull":0,"dflt_value":null,"pk":1}
+{"cid":1,"name":"kind","type":"TEXT","notnull":1,"dflt_value":"'shift_close'","pk":0}
+{"cid":2,"name":"shift_id","type":"INTEGER","notnull":0,"dflt_value":null,"pk":0}
+{"cid":3,"name":"period_id","type":"INTEGER","notnull":0,"dflt_value":null,"pk":0}
+{"cid":4,"name":"business_date","type":"TEXT","notnull":0,"dflt_value":null,"pk":0}
+{"cid":5,"name":"local_path","type":"TEXT","notnull":1,"dflt_value":null,"pk":0}
+{"cid":6,"name":"file_name","type":"TEXT","notnull":1,"dflt_value":null,"pk":0}
+{"cid":7,"name":"file_size","type":"INTEGER","notnull":0,"dflt_value":null,"pk":0}
+{"cid":8,"name":"sha256","type":"TEXT","notnull":0,"dflt_value":null,"pk":0}
+{"cid":9,"name":"state","type":"TEXT","notnull":1,"dflt_value":"'pending'","pk":0}
+{"cid":10,"name":"session_id","type":"TEXT","notnull":0,"dflt_value":null,"pk":0}
+{"cid":11,"name":"chunk_size","type":"INTEGER","notnull":1,"dflt_value":"524288","pk":0}
+{"cid":12,"name":"bytes_sent","type":"INTEGER","notnull":1,"dflt_value":"0","pk":0}
+{"cid":13,"name":"attempts","type":"INTEGER","notnull":1,"dflt_value":"0","pk":0}
+{"cid":14,"name":"next_retry_at","type":"TEXT","notnull":0,"dflt_value":null,"pk":0}
+{"cid":15,"name":"server_archive_id","type":"TEXT","notnull":0,"dflt_value":null,"pk":0}
+{"cid":16,"name":"verified_at","type":"TEXT","notnull":0,"dflt_value":null,"pk":0}
+{"cid":17,"name":"last_error","type":"TEXT","notnull":0,"dflt_value":null,"pk":0}
+{"cid":18,"name":"error_category","type":"TEXT","notnull":0,"dflt_value":null,"pk":0}
+{"cid":19,"name":"encrypted","type":"INTEGER","notnull":1,"dflt_value":"0","pk":0}
+{"cid":20,"name":"created_at","type":"TEXT","notnull":1,"dflt_value":null,"pk":0}
+{"cid":21,"name":"updated_at","type":"TEXT","notnull":1,"dflt_value":null,"pk":0}
+{"cid":22,"name":"completed_at","type":"TEXT","notnull":0,"dflt_value":null,"pk":0}
+
+=== settings all keys ===
+{"key":"activation_key","value":""}
+{"key":"app_mode","value":"wine"}
+{"key":"app_version_last_run","value":"1.0.0"}
+{"key":"area_price_map","value":"{\"AC\":\"ac\",\"Hut\":\"hut\",\"Counter\":\"counter\",\"Lobby\":\"lobby\",\"Restaurant\":\"restaurant\",\"_parcel\":\"parcel\"}"}
+{"key":"auto_seeded","value":"true"}
+{"key":"bar_print_enabled","value":"false"}
+{"key":"bar_printer_name","value":""}
+{"key":"barcode_scanner_enabled","value":"true"}
+{"key":"bill_prefix","value":"Bill"}
+{"key":"bill_starting_number","value":"3"}
+{"key":"closing_time","value":"23:00"}
+{"key":"cloud_enabled","value":"true"}
+{"key":"cloud_installation_id","value":"4bbcdb8a-5eaa-4505-ab0e-0d4efc7f97c7"}
+{"key":"cloud_installation_token","value":"hbd_inst_561f3f8d055056def52977bcb9d7cb94495870c0c0dd74d0"}
+{"key":"cloud_paired_at","value":"2026-10-29T08:53:40.305Z"}
+{"key":"currency_symbol","value":"Γé╣"}
+{"key":"cycle_enabled","value":"false"}
+{"key":"cycle_last_reset_at","value":""}
+{"key":"cycle_period_days","value":"15"}
+{"key":"cycle_restart_numbering","value":"true"}
+{"key":"cycle_scopes","value":"[]"}
+{"key":"excise_address","value":""}
+{"key":"excise_capacity","value":""}
+{"key":"excise_district","value":"Chandrapur"}
+{"key":"excise_licence_number","value":""}
+{"key":"excise_licence_type","value":"FL-II"}
+{"key":"floor_order","value":"[\"Restaurant\",\"Lobby\",\"AC\",\"Counter\",\"Hut\"]"}
+{"key":"food_gst_percent","value":"0"}
+{"key":"hide_non_tp","value":"false"}
+{"key":"install_date","value":""}
+{"key":"kot_print_enabled","value":"true"}
+{"key":"kot_printer_name","value":""}
+{"key":"last_restaurant_logo","value":"≡ƒì╖"}
+{"key":"last_restaurant_name","value":""}
+{"key":"last_seen_date","value":""}
+{"key":"ledger_alt_prefix","value":"C"}
+{"key":"ledger_alt_visible","value":"false"}
+{"key":"license_number","value":""}
+{"key":"liquor_gst_percent","value":"0"}
+{"key":"lock_screen_after_idle","value":"false"}
+{"key":"menu_seeded","value":"true"}
+{"key":"opening_time","value":"10:00"}
+{"key":"owner_autologin_enabled","value":"true"}
+{"key":"pool_default_priority","value":"tp"}
+{"key":"price_display_mode","value":"mrp"}
+{"key":"receipt_footer_text","value":""}
+{"key":"recon_enabled","value":"false"}
+{"key":"require_pin_on_resume","value":"false"}
+{"key":"restaurant_address","value":"Vhyad Buj"}
+{"key":"restaurant_email","value":""}
+{"key":"restaurant_gstin","value":""}
+{"key":"restaurant_name","value":"Shree Bar & Restaurant"}
+{"key":"restaurant_phone","value":""}
+{"key":"service_charge_enabled","value":"false"}
+{"key":"service_charge_percent","value":"10"}
+{"key":"session_timeout_hours","value":"24"}
+{"key":"setup_complete","value":"true"}
+{"key":"table_order","value":"{\"Restaurant\":[58,59,60,61,62,63,64,65,66],\"Lobby\":[30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57],\"AC\":[11,12,13,14,15,16],\"Counter\":[25,26,27,28,29],\"Hut\":[17,18,19,20,21,22,23,24]}"}
+{"key":"thermal_auto_print","value":"false"}
+{"key":"thermal_copies","value":"1"}
+{"key":"thermal_font_size","value":"medium"}
+{"key":"thermal_paper_size","value":"80mm"}
+{"key":"thermal_printer_name","value":""}
+
+=== audit events ===
+{"id":1,"created_at":"2026-11-13 17:54:07","actor_id":1,"actor_name":"Praful Pawar","action":"sales_return","entity_type":"bill","entity_id":17,"entity_label":"RTN-0001 ΓåÉ Bill-0017","detail":null,"amount":140}
+
+=== oi orphan orders ===
+{"n":0}
+
+=== bi orphan bills ===
+{"n":0}
+
+=== bi orphan order_items ===
+{"n":0}
+
+=== pay orphan bills ===
+{"n":0}
+
+=== bills orphan orders ===
+{"n":0}
+
+=== orders no bill paid ===
+{"n":0}
+
+=== orders cancelled w/ consumed ===
+{"n":0}
+
+=== mov orphan inv ===
+{"n":0}
+
+=== mov orphan bi ===
+{"n":40}
+
+=== mov orphan oi ===
+{"n":177}
+
+=== mip orphan menu ===
+{"n":0}
+
+=== bill sequences ===
+{"id":1,"prefix":"Bill-","next_number":234,"updated_at":"2026-11-16 23:04:48"}
+{"id":2,"prefix":"RTN-","next_number":2,"updated_at":"2026-11-13 17:54:07"}
+
+=== max bill num ===
+{"mx":233,"n":233}
+
+=== dup bill numbers ===
+
+=== dup menu names ===
+
+=== dup inv names ===
+
+=== out zero/neg qty ===
+{"n":0}
+
+=== in zero qty ===
+{"n":0}
+
+=== out non-bill non-order ===
+
+=== adjustments ===
+{"id":472,"inventory_item_id":8,"quantity":0,"reason":"pool_tp_first","notes":"Sell order: TP stock first","created_at":"2026-11-13 17:57:20"}
+{"id":477,"inventory_item_id":8,"quantity":0,"reason":"pool_ntp_first","notes":"Sell order: non-TP stock first","created_at":"2026-11-13 19:36:25"}
+{"id":479,"inventory_item_id":47,"quantity":0,"reason":"pool_tp_first","notes":"Sell order: TP stock first","created_at":"2026-11-13 19:36:33"}
+{"id":489,"inventory_item_id":13,"quantity":0,"reason":"pool_tp_first","notes":"Sell order: TP stock first","created_at":"2026-11-13 19:46:51"}
+
+=== mov future dates ===
+{"n":0}
+
+=== bills future ===
+{"n":0}
+
+=== bar_orders ===
+{"n":281}
+
+=== bar_order_items ===
+{"n":378}
+
+=== stock_transfers ===
+
+=== transfer_items ===
+{"n":0}
+
+=== sales_returns ===
+{"id":1,"return_number":"RTN-0001","bill_id":17,"order_id":29,"subtotal":140,"tax_reversal":0,"grand_total":140,"refund_method":"khata_adjust","reason":null,"returned_by":1,"idempotency_key":"e9b4fc45-cce8-4b20-b546-c5642aca6634","created_at":"2026-11-13 17:54:07","period_id":null}
+
+=== recon runs ===
+
+=== legacy anomalies ===
+{"n":0}
+
+=== legacy pay reviews ===
+{"n":0}
+
+=== customers ===
+{"n":1}
+
+=== customer groups ===
+{"n":0}
+
+=== waiter tasks ===
+{"n":5}
+
+=== lan devices ===
+
+=== kot pending ===
+{"n":77}
+
+=== tables ===
+ERR: no such column: name
+
+=== reg sample ===
+{"id":1,"inventory_item_id":322,"name":"100 Pipers 12y 750","active":1}
+{"id":2,"inventory_item_id":216,"name":"100 Pipers 8y 180","active":1}
+{"id":3,"inventory_item_id":321,"name":"100 Pipers 8y 750","active":1}
+{"id":4,"inventory_item_id":225,"name":"100 Pipers Delux 180","active":1}
+{"id":5,"inventory_item_id":320,"name":"100 Pipers Delux 750","active":1}
+{"id":6,"inventory_item_id":71,"name":"1965 Victory 750","active":1}
+{"id":7,"inventory_item_id":136,"name":"Absolut 750","active":1}
+{"id":8,"inventory_item_id":46,"name":"After Dark 750","active":1}
+{"id":9,"inventory_item_id":49,"name":"All Seasons 180","active":1}
+{"id":10,"inventory_item_id":47,"name":"All Seasons 750","active":1}
+
+=== reg nonliquor ===
+{"n":0}

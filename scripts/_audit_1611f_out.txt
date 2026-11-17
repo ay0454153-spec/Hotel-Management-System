@@ -1,0 +1,273 @@
+
+=== stock math mismatch ===
+
+=== stock math count ===
+{"n":0}
+
+=== bill line-sum mismatch ===
+
+=== line math bad ===
+{"n":0}
+
+=== pay sum vs bill ===
+{"n":0}
+
+=== users cols ===
+{"cid":0,"name":"id","type":"INTEGER","notnull":0,"dflt_value":null,"pk":1}
+{"cid":1,"name":"name","type":"TEXT","notnull":1,"dflt_value":null,"pk":0}
+{"cid":2,"name":"email","type":"TEXT","notnull":1,"dflt_value":null,"pk":0}
+{"cid":3,"name":"password_hash","type":"TEXT","notnull":1,"dflt_value":null,"pk":0}
+{"cid":4,"name":"pin","type":"TEXT","notnull":0,"dflt_value":null,"pk":0}
+{"cid":5,"name":"role","type":"TEXT","notnull":1,"dflt_value":"'cashier'","pk":0}
+{"cid":6,"name":"is_active","type":"INTEGER","notnull":1,"dflt_value":"1","pk":0}
+{"cid":7,"name":"created_at","type":"TEXT","notnull":1,"dflt_value":"datetime('now','localtime')","pk":0}
+{"cid":8,"name":"pin_hash","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+
+=== users detail ===
+{"id":1,"name":"Praful Pawar","email":"praful.pawar0910@gmail.com","password_hash":"$2a$10$tbZXU7Nrt.hDy3ytT2CAwOkEI6LP/13acN2IK3YNsC4taK1Azef2G","pin":"$2a$10$GirUuwJnZKUJQ312HeIy7.EPFp2mUqIc7VvHWh/4SDXAbJiRmI7zq","role":"owner","is_active":1,"created_at":"2026-11-11 16:29:17","pin_hash":null}
+{"id":2,"name":"Ravi","email":"ravi@waiter.local","password_hash":"$2a$10$BpFysQrE2rw4k2w6TEW0OOzRmcty9Reml8uN424ITdJOwVw530EyW","pin":null,"role":"waiter","is_active":1,"created_at":"2026-11-13 15:04:00","pin_hash":null}
+{"id":3,"name":"Gaesh Devtale","email":"gaesh.devtale@waiter.local","password_hash":"$2a$10$cQIMZ7enUFhwDyIyojEADug9YWC6y91y9WBkAER4hf0ZellAYnR0m","pin":null,"role":"waiter","is_active":1,"created_at":"2026-11-13 15:04:14","pin_hash":null}
+{"id":4,"name":"Saoji Nagose","email":"saoji.nagose@waiter.local","password_hash":"$2a$10$000EvhVN19KSvrkI3o3/FORY.PmNZzMRMxtczWnpKPHoIjWAnO3am","pin":null,"role":"waiter","is_active":1,"created_at":"2026-11-13 15:04:27","pin_hash":null}
+{"id":5,"name":"Netaji Chalak","email":"netaji.chalak@waiter.local","password_hash":"$2a$10$4yD9ejIRGw1fBr2Y8r5Qc.eTAdQxL9It787Kp7S2gE5tA2NH7thzu","pin":null,"role":"waiter","is_active":1,"created_at":"2026-11-13 15:04:36","pin_hash":null}
+{"id":6,"name":"Jeevan Shinde","email":"jeevan.shinde@waiter.local","password_hash":"$2a$10$e4dUz2VSIDJAUF271FXmiOCR/8D.uMRR6vsbtqaQfj.BpCp9s3Rs2","pin":null,"role":"waiter","is_active":1,"created_at":"2026-11-13 15:04:44","pin_hash":null}
+{"id":7,"name":"manager","email":"praful@GMAIL.COM","password_hash":"$2a$10$EAAislznikuy5c13eu2lPetBlX4KjUWHlXdumsmdi25vCEaHpifeK","pin":"$2a$10$YGW9WW.nB15CJyKG1C9wsuREXtriuviLNNavGv5eOpt8UIHtlIUum","role":"cashier","is_active":1,"created_at":"2026-11-14 20:26:02","pin_hash":null}
+
+=== inv cols ===
+{"cid":0,"name":"id","type":"INTEGER","notnull":0,"dflt_value":null,"pk":1}
+{"cid":1,"name":"name","type":"TEXT","notnull":1,"dflt_value":null,"pk":0}
+{"cid":2,"name":"category","type":"TEXT","notnull":0,"dflt_value":"'General'","pk":0}
+{"cid":3,"name":"current_stock","type":"REAL","notnull":1,"dflt_value":"0","pk":0}
+{"cid":4,"name":"store_stock","type":"REAL","notnull":1,"dflt_value":"0","pk":0}
+{"cid":5,"name":"counter_stock","type":"REAL","notnull":1,"dflt_value":"0","pk":0}
+{"cid":6,"name":"unit","type":"TEXT","notnull":0,"dflt_value":"'units'","pk":0}
+{"cid":7,"name":"min_stock_level","type":"REAL","notnull":1,"dflt_value":"0","pk":0}
+{"cid":8,"name":"cost_per_unit","type":"REAL","notnull":0,"dflt_value":"0","pk":0}
+{"cid":9,"name":"is_liquor","type":"INTEGER","notnull":1,"dflt_value":"0","pk":0}
+{"cid":10,"name":"bottle_size_ml","type":"INTEGER","notnull":0,"dflt_value":"750","pk":0}
+{"cid":11,"name":"commission_type","type":"TEXT","notnull":0,"dflt_value":"'fixed'","pk":0}
+{"cid":12,"name":"commission_value","type":"REAL","notnull":0,"dflt_value":"0","pk":0}
+{"cid":13,"name":"barcode","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":14,"name":"excise_class","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":15,"name":"origin","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":16,"name":"case_size","type":"INTEGER","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":17,"name":"mrp","type":"REAL","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":18,"name":"abv_percent","type":"REAL","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":19,"name":"scm_item_code","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":20,"name":"display_name","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":21,"name":"purchase_unit","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":22,"name":"consumption_unit","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":23,"name":"conversion_qty","type":"REAL","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":24,"name":"is_parent_brand","type":"INTEGER","notnull":1,"dflt_value":"0","pk":0}
+{"cid":25,"name":"parent_item_id","type":"INTEGER","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":26,"name":"pour_priority","type":"INTEGER","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":27,"name":"created_at","type":"TEXT","notnull":1,"dflt_value":"datetime('now','localtime')","pk":0}
+{"cid":28,"name":"updated_at","type":"TEXT","notnull":1,"dflt_value":"datetime('now','localtime')","pk":0}
+{"cid":29,"name":"counter_par","type":"REAL","notnull":0,"dflt_value":null,"pk":0}
+{"cid":30,"name":"counter_auto","type":"INTEGER","notnull":1,"dflt_value":"0","pk":0}
+{"cid":31,"name":"store_par","type":"REAL","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":32,"name":"preferred_supplier_id","type":"INTEGER","notnull":0,"dflt_value":null,"pk":0}
+{"cid":33,"name":"counter_sort","type":"INTEGER","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":34,"name":"store_sort","type":"INTEGER","notnull":0,"dflt_value":null,"pk":0}
+
+=== inv null size ===
+{"n":0}
+
+=== inv null mrp ===
+{"n":97}
+
+=== inv null cost ===
+{"n":315}
+
+=== inv no excise class ===
+{"n":0}
+
+=== store+counter ne cur ===
+{"n":0}
+
+=== mip zero price ===
+{"n":0}
+
+=== mip orphan inv ===
+ERR: no such column: p.inventory_item_id
+
+=== mip tiers per item ===
+{"items":1149,"rows":6890}
+
+=== liquor menu no tiers ===
+{"n":0}
+
+=== menu no inv link liquor ===
+{"n":0}
+
+=== expenses detail ===
+ERR: no such column: description
+
+=== expense cats ===
+{"id":1,"name":"Staff Salary","is_active":1,"sort_order":0,"grp":"staff"}
+{"id":2,"name":"Staff Advance","is_active":1,"sort_order":1,"grp":"staff"}
+{"id":3,"name":"Rent","is_active":1,"sort_order":2,"grp":"premises"}
+{"id":4,"name":"Electricity","is_active":1,"sort_order":3,"grp":"premises"}
+{"id":5,"name":"Water","is_active":1,"sort_order":4,"grp":"premises"}
+{"id":6,"name":"Gas / Fuel","is_active":1,"sort_order":5,"grp":"kitchen"}
+{"id":7,"name":"Repairs & Maintenance","is_active":1,"sort_order":6,"grp":"premises"}
+{"id":8,"name":"Cleaning & Housekeeping","is_active":1,"sort_order":7,"grp":"premises"}
+{"id":9,"name":"Transport","is_active":1,"sort_order":8,"grp":"admin"}
+{"id":10,"name":"Marketing","is_active":1,"sort_order":9,"grp":"admin"}
+{"id":11,"name":"Licence & Fees","is_active":1,"sort_order":10,"grp":"admin"}
+{"id":12,"name":"Crockery & Consumables","is_active":1,"sort_order":11,"grp":"kitchen"}
+{"id":13,"name":"Miscellaneous","is_active":1,"sort_order":12,"grp":"admin"}
+{"id":14,"name":"Petty Cash","is_active":1,"sort_order":13,"grp":"finance"}
+{"id":15,"name":"Kitchen Provisions","is_active":1,"sort_order":14,"grp":"kitchen"}
+{"id":16,"name":"Meat & Fish","is_active":1,"sort_order":16,"grp":"kitchen"}
+{"id":17,"name":"Vegetables & Fruits","is_active":1,"sort_order":19,"grp":"kitchen"}
+{"id":18,"name":"Grocery & Dry Goods","is_active":1,"sort_order":23,"grp":"kitchen"}
+{"id":19,"name":"Dairy & Eggs","is_active":1,"sort_order":28,"grp":"kitchen"}
+{"id":20,"name":"Supplier Payment","is_active":1,"sort_order":29,"grp":"finance"}
+
+=== kot_items cols ===
+{"cid":0,"name":"id","type":"INTEGER","notnull":0,"dflt_value":null,"pk":1}
+{"cid":1,"name":"kot_id","type":"INTEGER","notnull":1,"dflt_value":null,"pk":0}
+{"cid":2,"name":"menu_item_id","type":"INTEGER","notnull":0,"dflt_value":null,"pk":0}
+{"cid":3,"name":"item_name","type":"TEXT","notnull":1,"dflt_value":null,"pk":0}
+{"cid":4,"name":"quantity","type":"INTEGER","notnull":1,"dflt_value":"1","pk":0}
+{"cid":5,"name":"status","type":"TEXT","notnull":1,"dflt_value":"'pending'","pk":0}
+{"cid":6,"name":"unit_price","type":"REAL","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":7,"name":"original_price","type":"REAL","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":8,"name":"price_overridden","type":"INTEGER","notnull":1,"dflt_value":"0","pk":0}
+{"cid":9,"name":"notes","type":"TEXT","notnull":1,"dflt_value":"''","pk":0}
+
+=== kot pending detail ===
+ERR: no such column: k.kot_ticket_id
+
+=== boi no order_items match ===
+{"n":31}
+
+=== boi counts ===
+{"n":378,"pos":378}
+
+=== bills by day ===
+{"d":"2026-11-13","n":24,"amt":12375}
+{"d":"2026-11-14","n":110,"amt":67540}
+{"d":"2026-11-16","n":99,"amt":52010}
+
+=== movements by day ===
+{"d":"2026-10-29","movement_type":"in","n":13}
+{"d":"2026-11-13","movement_type":"adjustment","n":4}
+{"d":"2026-11-13","movement_type":"in","n":400}
+{"d":"2026-11-13","movement_type":"out","n":76}
+{"d":"2026-11-14","movement_type":"in","n":33}
+{"d":"2026-11-14","movement_type":"out","n":297}
+{"d":"2026-11-16","movement_type":"in","n":45}
+{"d":"2026-11-16","movement_type":"out","n":244}
+
+=== schema versions list ===
+{"version":1,"applied_at":"2026-10-23 17:57:29"}
+{"version":2,"applied_at":"2026-10-23 17:57:29"}
+{"version":3,"applied_at":"2026-10-23 17:57:29"}
+{"version":4,"applied_at":"2026-10-23 17:57:29"}
+{"version":5,"applied_at":"2026-10-23 17:57:29"}
+{"version":6,"applied_at":"2026-10-23 17:57:29"}
+{"version":7,"applied_at":"2026-10-23 17:57:29"}
+{"version":8,"applied_at":"2026-10-23 17:57:29"}
+{"version":9,"applied_at":"2026-10-23 17:57:29"}
+{"version":10,"applied_at":"2026-10-23 17:57:29"}
+{"version":11,"applied_at":"2026-10-23 17:57:29"}
+{"version":12,"applied_at":"2026-10-23 17:57:29"}
+{"version":13,"applied_at":"2026-10-23 17:57:29"}
+{"version":14,"applied_at":"2026-10-23 17:57:29"}
+{"version":15,"applied_at":"2026-10-23 17:57:29"}
+{"version":16,"applied_at":"2026-10-23 17:57:29"}
+{"version":17,"applied_at":"2026-10-23 17:57:29"}
+{"version":18,"applied_at":"2026-10-23 17:57:29"}
+{"version":19,"applied_at":"2026-10-23 17:57:29"}
+{"version":20,"applied_at":"2026-10-23 17:57:29"}
+{"version":21,"applied_at":"2026-10-23 17:57:29"}
+{"version":22,"applied_at":"2026-10-23 17:57:29"}
+{"version":23,"applied_at":"2026-10-23 17:57:29"}
+{"version":24,"applied_at":"2026-10-23 17:57:29"}
+{"version":25,"applied_at":"2026-10-23 17:57:29"}
+{"version":26,"applied_at":"2026-10-23 17:57:29"}
+{"version":27,"applied_at":"2026-10-23 17:57:29"}
+{"version":28,"applied_at":"2026-10-23 17:57:29"}
+{"version":29,"applied_at":"2026-10-23 17:57:29"}
+{"version":30,"applied_at":"2026-10-23 17:57:29"}
+{"version":31,"applied_at":"2026-10-23 17:57:29"}
+{"version":32,"applied_at":"2026-10-23 17:57:29"}
+{"version":33,"applied_at":"2026-10-23 17:57:29"}
+{"version":35,"applied_at":"2026-10-23 17:57:29"}
+{"version":36,"applied_at":"2026-10-23 17:57:29"}
+{"version":37,"applied_at":"2026-10-23 17:57:29"}
+{"version":38,"applied_at":"2026-10-23 17:57:29"}
+{"version":39,"applied_at":"2026-10-23 17:57:29"}
+{"version":40,"applied_at":"2026-10-23 17:57:29"}
+{"version":41,"applied_at":"2026-10-23 17:57:29"}
+{"version":42,"applied_at":"2026-10-23 17:57:29"}
+{"version":43,"applied_at":"2026-10-23 17:57:29"}
+{"version":48,"applied_at":"2026-10-23 17:57:29"}
+{"version":49,"applied_at":"2026-10-23 17:57:29"}
+{"version":50,"applied_at":"2026-10-23 17:57:29"}
+{"version":51,"applied_at":"2026-10-23 17:57:29"}
+{"version":52,"applied_at":"2026-10-23 17:57:29"}
+{"version":53,"applied_at":"2026-10-23 17:57:29"}
+{"version":54,"applied_at":"2026-10-23 17:57:29"}
+{"version":55,"applied_at":"2026-10-23 17:57:29"}
+{"version":56,"applied_at":"2026-10-23 17:57:29"}
+{"version":57,"applied_at":"2026-10-23 17:57:29"}
+{"version":59,"applied_at":"2026-10-23 17:57:29"}
+{"version":60,"applied_at":"2026-10-26 16:00:45"}
+{"version":61,"applied_at":"2026-10-26 16:00:45"}
+{"version":62,"applied_at":"2026-10-26 16:00:45"}
+{"version":63,"applied_at":"2026-10-26 16:00:45"}
+{"version":64,"applied_at":"2026-10-26 16:00:45"}
+{"version":65,"applied_at":"2026-10-26 16:00:45"}
+{"version":66,"applied_at":"2026-10-26 18:02:07"}
+{"version":67,"applied_at":"2026-10-26 18:42:51"}
+{"version":68,"applied_at":"2026-10-26 21:16:26"}
+{"version":69,"applied_at":"2026-10-26 21:52:12"}
+{"version":70,"applied_at":"2026-10-27 17:40:39"}
+{"version":71,"applied_at":"2026-10-27 17:40:39"}
+{"version":72,"applied_at":"2026-10-27 21:39:40"}
+{"version":73,"applied_at":"2026-10-28 00:52:50"}
+{"version":74,"applied_at":"2026-10-28 00:52:50"}
+{"version":75,"applied_at":"2026-10-28 17:52:19"}
+{"version":76,"applied_at":"2026-10-29 13:24:57"}
+{"version":77,"applied_at":"2026-10-29 13:24:57"}
+{"version":78,"applied_at":"2026-10-29 13:24:57"}
+{"version":79,"applied_at":"2026-10-29 16:46:58"}
+{"version":85,"applied_at":"2026-10-30 02:52:19"}
+{"version":90,"applied_at":"2026-11-03 21:19:46"}
+{"version":91,"applied_at":"2026-11-03 21:19:46"}
+{"version":92,"applied_at":"2026-11-03 21:19:46"}
+{"version":93,"applied_at":"2026-11-03 21:19:46"}
+{"version":94,"applied_at":"2026-11-03 21:19:46"}
+{"version":95,"applied_at":"2026-11-03 21:19:46"}
+{"version":96,"applied_at":"2026-11-03 21:19:46"}
+{"version":97,"applied_at":"2026-11-05 18:34:35"}
+{"version":98,"applied_at":"2026-11-05 21:38:02"}
+{"version":99,"applied_at":"2026-11-06 17:52:22"}
+{"version":100,"applied_at":"2026-11-12 00:32:43"}
+{"version":101,"applied_at":"2026-11-12 08:32:58"}
+{"version":102,"applied_at":"2026-11-12 16:32:03"}
+{"version":103,"applied_at":"2026-11-13 17:35:22"}
+{"version":104,"applied_at":"2026-11-13 17:35:22"}
+
+=== staff ===
+{"n":22}
+
+=== mrp_history ===
+{"n":223}
+
+=== price_change_audit ===
+{"n":0}
+
+=== tax_profiles ===
+{"id":1,"name":"GST 5%","total_percent":5,"is_active":1,"is_default":1,"created_at":"2026-10-23 17:57:29"}
+{"id":2,"name":"GST 18%","total_percent":18,"is_active":1,"is_default":0,"created_at":"2026-10-23 17:57:29"}
+{"id":3,"name":"GST 28%","total_percent":28,"is_active":1,"is_default":0,"created_at":"2026-10-23 17:57:29"}
+{"id":4,"name":"No Tax","total_percent":0,"is_active":1,"is_default":0,"created_at":"2026-10-23 17:57:29"}
+
+=== reporting_periods ===
+{"period_id":1,"started_at":"2026-11-13 14:38:59","ended_at":null,"state":"open","recon_run_id":null,"created_at":"2026-11-13 14:41:19"}
+
+=== scm_code_map ===
+{"n":0}

@@ -1,0 +1,177 @@
+
+=== bill_items cols ===
+{"cid":0,"name":"id","type":"INTEGER","notnull":0,"dflt_value":null,"pk":1}
+{"cid":1,"name":"bill_id","type":"INTEGER","notnull":1,"dflt_value":null,"pk":0}
+{"cid":2,"name":"order_item_id","type":"INTEGER","notnull":1,"dflt_value":null,"pk":0}
+{"cid":3,"name":"menu_item_id","type":"INTEGER","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":4,"name":"inventory_item_id","type":"INTEGER","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":5,"name":"item_name_snapshot","type":"TEXT","notnull":1,"dflt_value":null,"pk":0}
+{"cid":6,"name":"quantity","type":"INTEGER","notnull":1,"dflt_value":"1","pk":0}
+{"cid":7,"name":"unit_price","type":"REAL","notnull":1,"dflt_value":"0","pk":0}
+{"cid":8,"name":"discount","type":"REAL","notnull":1,"dflt_value":"0","pk":0}
+{"cid":9,"name":"tax","type":"REAL","notnull":1,"dflt_value":"0","pk":0}
+{"cid":10,"name":"line_total","type":"REAL","notnull":1,"dflt_value":"0","pk":0}
+{"cid":11,"name":"peg_size_ml","type":"INTEGER","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":12,"name":"bottle_size_ml","type":"INTEGER","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":13,"name":"consumed_quantity","type":"REAL","notnull":0,"dflt_value":"0","pk":0}
+{"cid":14,"name":"consumed_at","type":"TEXT","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":15,"name":"consumption_movement_id","type":"INTEGER","notnull":0,"dflt_value":"NULL","pk":0}
+{"cid":16,"name":"price_overridden","type":"INTEGER","notnull":1,"dflt_value":"0","pk":0}
+{"cid":17,"name":"original_price","type":"REAL","notnull":0,"dflt_value":"NULL","pk":0}
+
+=== bill_items link coverage ===
+{"n":141,"inv":0,"mi":141,"peg":0}
+
+=== bill_items sample ===
+{"id":1,"bill_id":1,"menu_item_id":53,"inventory_item_id":null,"item_name_snapshot":"Lasuni Methi","quantity":1,"peg_size_ml":null,"line_total":160}
+{"id":2,"bill_id":1,"menu_item_id":52,"inventory_item_id":null,"item_name_snapshot":"Methi Masala","quantity":1,"peg_size_ml":null,"line_total":130}
+{"id":3,"bill_id":1,"menu_item_id":60,"inventory_item_id":null,"item_name_snapshot":"Paneer Masala","quantity":1,"peg_size_ml":null,"line_total":200}
+{"id":4,"bill_id":1,"menu_item_id":102,"inventory_item_id":null,"item_name_snapshot":"bisleri","quantity":1,"peg_size_ml":null,"line_total":20}
+{"id":5,"bill_id":1,"menu_item_id":100,"inventory_item_id":null,"item_name_snapshot":"Cold Drinks","quantity":1,"peg_size_ml":null,"line_total":25}
+{"id":6,"bill_id":2,"menu_item_id":53,"inventory_item_id":null,"item_name_snapshot":"Lasuni Methi","quantity":1,"peg_size_ml":null,"line_total":160}
+{"id":7,"bill_id":2,"menu_item_id":52,"inventory_item_id":null,"item_name_snapshot":"Methi Masala","quantity":1,"peg_size_ml":null,"line_total":130}
+{"id":8,"bill_id":2,"menu_item_id":60,"inventory_item_id":null,"item_name_snapshot":"Paneer Masala","quantity":1,"peg_size_ml":null,"line_total":200}
+{"id":9,"bill_id":2,"menu_item_id":102,"inventory_item_id":null,"item_name_snapshot":"bisleri","quantity":1,"peg_size_ml":null,"line_total":20}
+{"id":10,"bill_id":2,"menu_item_id":100,"inventory_item_id":null,"item_name_snapshot":"Cold Drinks","quantity":1,"peg_size_ml":null,"line_total":25}
+{"id":11,"bill_id":3,"menu_item_id":52,"inventory_item_id":null,"item_name_snapshot":"Methi Masala","quantity":2,"peg_size_ml":null,"line_total":260}
+{"id":12,"bill_id":3,"menu_item_id":56,"inventory_item_id":null,"item_name_snapshot":"Tawa Besan","quantity":1,"peg_size_ml":null,"line_total":150}
+{"id":13,"bill_id":3,"menu_item_id":59,"inventory_item_id":null,"item_name_snapshot":"Matki Masala","quantity":2,"peg_size_ml":null,"line_total":260}
+{"id":14,"bill_id":3,"menu_item_id":102,"inventory_item_id":null,"item_name_snapshot":"bisleri","quantity":2,"peg_size_ml":null,"line_total":40}
+{"id":15,"bill_id":4,"menu_item_id":52,"inventory_item_id":null,"item_name_snapshot":"Methi Masala","quantity":2,"peg_size_ml":null,"line_total":260}
+
+=== orphan inv links ===
+{"n":0}
+
+=== orphan menu links ===
+{"n":0}
+
+=== consumption coverage ===
+{"n":196,"consumed":0,"mov_linked":0}
+
+=== consumed rows ===
+
+=== dangling mov links ===
+{"n":0}
+
+=== bills payment state ===
+{"n":47,"paid":44,"voided":3}
+
+=== bills no payment row ===
+{"n":0}
+
+=== bills unpaid detail ===
+
+=== payment vs bill totals ===
+{"billed":16130,"collected":16130}
+
+=== voided bills ===
+{"id":1,"bill_number":"BILL-0001","grand_total":535,"voided_at":"2026-11-02 06:02:33","void_reason":"regenerate bill"}
+{"id":3,"bill_number":"BILL-0003","grand_total":710,"voided_at":"2026-11-02 06:16:56","void_reason":"regenerate bill"}
+{"id":4,"bill_number":"BILL-0004","grand_total":710,"voided_at":"2026-11-02 06:19:17","void_reason":"regenerate bill"}
+
+=== payments w/o bill ===
+{"n":0}
+
+=== bill_items zero price ===
+{"n":0}
+
+=== billed_at null ===
+{"n":0}
+
+=== ledger split bills ===
+{"ledger":0,"n":47,"amt":18085}
+
+=== ledger split orders ===
+{"ledger":0,"n":102}
+
+=== cancelled orders ===
+{"id":1,"order_type":"dine_in","created_at":"2026-11-02 05:34:35","updated_at":"2026-11-02 05:34:38"}
+{"id":2,"order_type":"dine_in","created_at":"2026-11-02 05:36:42","updated_at":"2026-11-02 05:36:44"}
+{"id":3,"order_type":"dine_in","created_at":"2026-11-02 05:55:28","updated_at":"2026-11-02 05:57:52"}
+{"id":4,"order_type":"dine_in","created_at":"2026-11-02 05:58:38","updated_at":"2026-11-02 06:02:33"}
+{"id":6,"order_type":"dine_in","created_at":"2026-11-02 06:06:20","updated_at":"2026-11-02 06:06:51"}
+{"id":7,"order_type":"dine_in","created_at":"2026-11-02 06:06:34","updated_at":"2026-11-02 06:06:53"}
+{"id":8,"order_type":"dine_in","created_at":"2026-11-02 06:06:37","updated_at":"2026-11-02 06:06:48"}
+{"id":9,"order_type":"dine_in","created_at":"2026-11-02 06:14:59","updated_at":"2026-11-02 06:16:56"}
+{"id":10,"order_type":"dine_in","created_at":"2026-11-02 06:16:56","updated_at":"2026-11-02 06:19:17"}
+{"id":18,"order_type":"dine_in","created_at":"2026-11-02 06:49:05","updated_at":"2026-11-02 06:56:48"}
+{"id":20,"order_type":"takeaway","created_at":"2026-11-02 06:59:55","updated_at":"2026-11-02 07:00:31"}
+{"id":21,"order_type":"dine_in","created_at":"2026-11-02 07:04:19","updated_at":"2026-11-02 07:39:02"}
+{"id":23,"order_type":"dine_in","created_at":"2026-11-02 07:39:52","updated_at":"2026-11-02 07:40:41"}
+{"id":26,"order_type":"delivery","created_at":"2026-11-02 08:31:01","updated_at":"2026-11-02 21:09:31"}
+{"id":33,"order_type":"dine_in","created_at":"2026-11-03 00:06:27","updated_at":"2026-11-03 00:08:09"}
+{"id":34,"order_type":"dine_in","created_at":"2026-11-03 00:17:33","updated_at":"2026-11-03 00:17:57"}
+{"id":35,"order_type":"dine_in","created_at":"2026-11-03 00:43:39","updated_at":"2026-11-03 00:43:42"}
+{"id":36,"order_type":"dine_in","created_at":"2026-11-03 01:26:56","updated_at":"2026-11-03 01:27:45"}
+{"id":37,"order_type":"takeaway","created_at":"2026-11-03 03:31:55","updated_at":"2026-11-03 03:31:58"}
+{"id":38,"order_type":"dine_in","created_at":"2026-11-03 03:32:07","updated_at":"2026-11-03 03:32:15"}
+{"id":39,"order_type":"dine_in","created_at":"2026-11-03 03:41:33","updated_at":"2026-11-03 03:41:41"}
+{"id":40,"order_type":"dine_in","created_at":"2026-11-03 04:05:43","updated_at":"2026-11-03 04:05:53"}
+{"id":41,"order_type":"dine_in","created_at":"2026-11-03 05:37:21","updated_at":"2026-11-03 05:37:38"}
+{"id":42,"order_type":"dine_in","created_at":"2026-11-03 06:31:00","updated_at":"2026-11-03 06:31:04"}
+{"id":43,"order_type":"dine_in","created_at":"2026-11-03 06:39:32","updated_at":"2026-11-03 06:39:34"}
+{"id":44,"order_type":"takeaway","created_at":"2026-11-03 06:39:41","updated_at":"2026-11-03 06:39:43"}
+{"id":47,"order_type":"delivery","created_at":"2026-11-03 07:16:16","updated_at":"2026-11-03 07:16:24"}
+{"id":49,"order_type":"dine_in","created_at":"2026-11-03 08:46:02","updated_at":"2026-11-03 09:02:46"}
+{"id":50,"order_type":"dine_in","created_at":"2026-11-03 09:05:17","updated_at":"2026-11-03 09:05:20"}
+{"id":52,"order_type":"dine_in","created_at":"2026-11-03 23:09:18","updated_at":"2026-11-04 03:52:45"}
+{"id":53,"order_type":"dine_in","created_at":"2026-11-03 23:09:57","updated_at":"2026-11-03 23:09:59"}
+{"id":54,"order_type":"dine_in","created_at":"2026-11-03 23:16:05","updated_at":"2026-11-03 23:28:09"}
+{"id":55,"order_type":"dine_in","created_at":"2026-11-03 23:19:33","updated_at":"2026-11-03 23:19:49"}
+{"id":56,"order_type":"dine_in","created_at":"2026-11-03 23:40:40","updated_at":"2026-11-04 00:18:26"}
+{"id":58,"order_type":"dine_in","created_at":"2026-11-04 00:44:49","updated_at":"2026-11-04 00:45:30"}
+{"id":59,"order_type":"dine_in","created_at":"2026-11-04 01:21:13","updated_at":"2026-11-04 01:22:27"}
+{"id":61,"order_type":"dine_in","created_at":"2026-11-04 01:27:26","updated_at":"2026-11-04 01:27:28"}
+{"id":62,"order_type":"dine_in","created_at":"2026-11-04 01:28:56","updated_at":"2026-11-04 01:31:39"}
+{"id":63,"order_type":"dine_in","created_at":"2026-11-04 01:31:49","updated_at":"2026-11-04 01:50:20"}
+{"id":66,"order_type":"dine_in","created_at":"2026-11-04 04:18:01","updated_at":"2026-11-04 04:20:30"}
+{"id":67,"order_type":"dine_in","created_at":"2026-11-04 04:20:42","updated_at":"2026-11-04 04:20:44"}
+{"id":70,"order_type":"dine_in","created_at":"2026-11-04 05:54:01","updated_at":"2026-11-04 05:54:04"}
+{"id":71,"order_type":"dine_in","created_at":"2026-11-04 05:54:31","updated_at":"2026-11-04 05:54:38"}
+{"id":74,"order_type":"dine_in","created_at":"2026-11-04 08:00:16","updated_at":"2026-11-04 08:00:26"}
+{"id":76,"order_type":"takeaway","created_at":"2026-11-04 08:15:56","updated_at":"2026-11-04 08:16:11"}
+{"id":77,"order_type":"takeaway","created_at":"2026-11-04 08:24:15","updated_at":"2026-11-04 08:24:23"}
+{"id":78,"order_type":"takeaway","created_at":"2026-11-04 08:33:32","updated_at":"2026-11-04 08:34:13"}
+{"id":82,"order_type":"dine_in","created_at":"2026-11-04 11:07:58","updated_at":"2026-11-04 11:12:29"}
+{"id":86,"order_type":"dine_in","created_at":"2026-11-04 22:21:18","updated_at":"2026-11-04 22:21:21"}
+{"id":87,"order_type":"dine_in","created_at":"2026-11-04 22:21:28","updated_at":"2026-11-04 22:21:31"}
+{"id":91,"order_type":"dine_in","created_at":"2026-11-05 11:17:16","updated_at":"2026-11-05 11:17:50"}
+{"id":92,"order_type":"dine_in","created_at":"2026-11-06 01:24:06","updated_at":"2026-11-06 01:24:07"}
+{"id":94,"order_type":"dine_in","created_at":"2026-11-06 01:31:11","updated_at":"2026-11-06 01:31:12"}
+{"id":95,"order_type":"dine_in","created_at":"2026-11-06 01:31:25","updated_at":"2026-11-06 01:31:30"}
+{"id":98,"order_type":"dine_in","created_at":"2026-11-06 02:38:23","updated_at":"2026-11-06 02:38:25"}
+{"id":99,"order_type":"dine_in","created_at":"2026-11-06 02:47:26","updated_at":"2026-11-06 02:49:22"}
+{"id":100,"order_type":"dine_in","created_at":"2026-11-06 02:47:56","updated_at":"2026-11-06 02:49:18"}
+{"id":101,"order_type":"dine_in","created_at":"2026-11-06 05:31:04","updated_at":"2026-11-06 05:31:16"}
+
+=== orders open/billed ===
+{"status":"cancelled","n":58}
+{"status":"paid","n":44}
+
+=== orders w/o items ===
+{"n":0}
+
+=== empty cancelled ===
+{"n":0}
+
+=== track_stock off items ===
+{"id":102,"name":"bisleri","category_id":17,"price":20,"is_available":1,"track_stock":0}
+{"id":103,"name":"veg manchuriyan","category_id":18,"price":180,"is_available":1,"track_stock":0}
+{"id":104,"name":"mathi masala","category_id":19,"price":100,"is_available":1,"track_stock":0}
+{"id":106,"name":"daal tadka","category_id":20,"price":100,"is_available":1,"track_stock":0}
+{"id":107,"name":"chana masala","category_id":20,"price":100,"is_available":1,"track_stock":0}
+
+=== menu_items dead cat ===
+{"n":0}
+
+=== menu_items null price ===
+{"n":1}
+
+=== sync-ish columns ===
+
+=== idempotency orphans ===
+{"n":47}
+
+=== bill sequences ===
+{"id":2,"prefix":"BILL-","next_number":48,"updated_at":"2026-11-06 05:56:35"}
+{"id":3,"prefix":"C-","next_number":1,"updated_at":"2026-11-11 16:22:31"}

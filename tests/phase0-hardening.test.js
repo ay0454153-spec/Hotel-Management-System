@@ -244,6 +244,7 @@ describe('Phase 0 Single-PC Hardening', () => {
 
   describe('F. orders:replaceItems optimistic revision', () => {
     it('REVISION_REQUIRED without expectedRev; CONFLICT on stale; success advances', async () => {
+      setActor({ id: 1, role: 'owner' });
       const db = freshDb();
       const orderId = seedOrder(db);
       expect(hasRevision(db)).toBe(true);
@@ -277,6 +278,7 @@ describe('Phase 0 Single-PC Hardening', () => {
 
   describe('G. kot:create retry safety + send bound', () => {
     it('same key replays the ticket — one row, one pour', async () => {
+      setActor({ id: 1, role: 'owner' });
       const db = freshDb();
       const orderId = seedOrder(db);
       db.run("INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, is_liquor) VALUES ('P0 Food','K',70,50,20,'units',0)");
@@ -294,6 +296,7 @@ describe('Phase 0 Single-PC Hardening', () => {
       expect(all(db, 'SELECT id FROM kot_tickets').length).toBe(1);
     });
     it('send exceeding ordered qty is clamped server-side — ticket carries the unsent remainder only', async () => {
+      setActor({ id: 1, role: 'owner' });
       const db = freshDb();
       const orderId = seedOrder(db);
       db.run("INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, is_liquor) VALUES ('P0 F2','K',70,50,20,'units',0)");
@@ -318,6 +321,7 @@ describe('Phase 0 Single-PC Hardening', () => {
       expect(all(db, 'SELECT id FROM kot_items').length).toBe(1);
     });
     it('key reused with a different payload conflicts — no duplicate ticket', async () => {
+      setActor({ id: 1, role: 'owner' });
       const db = freshDb();
       const orderId = seedOrder(db);
       db.run("INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, is_liquor) VALUES ('P0 F3','K',70,50,20,'units',0)");

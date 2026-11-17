@@ -1,0 +1,8994 @@
+{
+  "matched": [
+    {
+      "id": 216,
+      "name": "100 Pipers 8y 180",
+      "xlsName": "100 Pipers 8y 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 321,
+      "name": "100 Pipers 8y 750",
+      "xlsName": "100 Pipers 8y 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 13,
+        "tp": 3
+      },
+      "tgt": {
+        "counter": 0.88,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0.88,
+        "phys": 0.88
+      },
+      "d": {
+        "counter": -0.12,
+        "store": 0,
+        "phys": -0.12,
+        "ntp": -13,
+        "tp": -2.12
+      },
+      "changed": true
+    },
+    {
+      "id": 225,
+      "name": "100 Pipers Delux 180",
+      "xlsName": "100 Pipers Delux 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 2,
+        "store": 0,
+        "phys": 2,
+        "ntp": 0,
+        "tp": 7
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": -2,
+        "store": 0,
+        "phys": -2,
+        "ntp": 0,
+        "tp": -7
+      },
+      "changed": true
+    },
+    {
+      "id": 55,
+      "name": "100 Pipers Delux 375",
+      "xlsName": "100 Pipers Delux 375",
+      "sizeMl": 375,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 36,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -36,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 320,
+      "name": "100 Pipers Delux 750",
+      "xlsName": "100 Pipers Delux 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 73,
+      "name": "1965 Victory 180",
+      "xlsName": "1965 Victory 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 6,
+        "store": 67,
+        "phys": 73,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 67,
+        "ntp": 0,
+        "tp": 73,
+        "phys": 73
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 73
+      },
+      "changed": false
+    },
+    {
+      "id": 71,
+      "name": "1965 Victory 750",
+      "xlsName": "1965 Victory 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 2,
+        "phys": 3,
+        "ntp": 41,
+        "tp": 4
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 2,
+        "ntp": 0,
+        "tp": 3,
+        "phys": 3
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -41,
+        "tp": -1
+      },
+      "changed": true
+    },
+    {
+      "id": 72,
+      "name": "1965 Victory 90",
+      "xlsName": "1965 Victory 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 7,
+        "store": 23,
+        "phys": 30,
+        "ntp": 7,
+        "tp": 4
+      },
+      "tgt": {
+        "counter": 7,
+        "store": 23,
+        "ntp": 0,
+        "tp": 30,
+        "phys": 30
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -7,
+        "tp": 26
+      },
+      "changed": true
+    },
+    {
+      "id": 142,
+      "name": "Aberlour Highland 700",
+      "xlsName": "Aberlour Highland 700",
+      "sizeMl": 700,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1,
+        "phys": 1
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 1
+      },
+      "changed": false
+    },
+    {
+      "id": 123,
+      "name": "Absolut 200",
+      "xlsName": "Absolut 200",
+      "sizeMl": 200,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 0,
+        "ntp": 0,
+        "tp": 6,
+        "phys": 6
+      },
+      "d": {
+        "counter": 5,
+        "store": 0,
+        "phys": 5,
+        "ntp": 0,
+        "tp": 6
+      },
+      "changed": true
+    },
+    {
+      "id": 136,
+      "name": "Absolut 750",
+      "xlsName": "Absolut 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1.6661991584852736,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1.6661991584852736,
+        "phys": 1.6661991584852736
+      },
+      "d": {
+        "counter": 0.666,
+        "store": 0,
+        "phys": 0.666,
+        "ntp": 0,
+        "tp": 1.666
+      },
+      "changed": true
+    },
+    {
+      "id": 69,
+      "name": "Absolut Citron 200",
+      "xlsName": "Absolut Citron 200",
+      "sizeMl": 200,
+      "cur": {
+        "counter": 4,
+        "store": 0,
+        "phys": 4,
+        "ntp": 32,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 4,
+        "store": 0,
+        "ntp": 1,
+        "tp": 3,
+        "phys": 4
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -31,
+        "tp": 3
+      },
+      "changed": true
+    },
+    {
+      "id": 10,
+      "name": "Absolut Citron 750",
+      "xlsName": "Absolut Citron 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1,
+        "phys": 1
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 83,
+      "name": "Absolut Mandarin 200",
+      "xlsName": "Absolut Mandarin 200",
+      "sizeMl": 200,
+      "cur": {
+        "counter": 6,
+        "store": 0,
+        "phys": 6,
+        "ntp": 0,
+        "tp": 4
+      },
+      "tgt": {
+        "counter": 6.05,
+        "store": 0,
+        "ntp": 0,
+        "tp": 6.05,
+        "phys": 6.05
+      },
+      "d": {
+        "counter": 0.05,
+        "store": 0,
+        "phys": 0.05,
+        "ntp": 0,
+        "tp": 2.05
+      },
+      "changed": true
+    },
+    {
+      "id": 11,
+      "name": "Absolut Mandarin 750",
+      "xlsName": "Absolut Mandarin 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1,
+        "phys": 1
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 48,
+      "name": "After Dark 180",
+      "xlsName": "After Dark 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 4,
+        "store": 47,
+        "phys": 51,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 47,
+        "ntp": 0,
+        "tp": 53,
+        "phys": 53
+      },
+      "d": {
+        "counter": 2,
+        "store": 0,
+        "phys": 2,
+        "ntp": 0,
+        "tp": 52
+      },
+      "changed": true
+    },
+    {
+      "id": 46,
+      "name": "After Dark 750",
+      "xlsName": "After Dark 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1.3163686382393398,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1.3163686382393398,
+        "phys": 1.3163686382393398
+      },
+      "d": {
+        "counter": 0.316,
+        "store": 0,
+        "phys": 0.316,
+        "ntp": 0,
+        "tp": 1.316
+      },
+      "changed": true
+    },
+    {
+      "id": 49,
+      "name": "All Seasons 180",
+      "xlsName": "All Seasons 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 2,
+        "store": 87,
+        "phys": 89,
+        "ntp": 0,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 10,
+        "store": 82,
+        "ntp": 30,
+        "tp": 62,
+        "phys": 92
+      },
+      "d": {
+        "counter": 8,
+        "store": -5,
+        "phys": 3,
+        "ntp": 30,
+        "tp": 56
+      },
+      "changed": true
+    },
+    {
+      "id": 47,
+      "name": "All Seasons 750",
+      "xlsName": "All Seasons 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0.88,
+        "store": 0,
+        "phys": 0.88,
+        "ntp": 0,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": -0.88,
+        "store": 0,
+        "phys": -0.88,
+        "ntp": 0,
+        "tp": -6
+      },
+      "changed": true
+    },
+    {
+      "id": 2,
+      "name": "All Seasons 90",
+      "xlsName": "All Seasons 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 4,
+        "store": 69,
+        "phys": 73,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 3,
+        "store": 69,
+        "ntp": 0,
+        "tp": 72,
+        "phys": 72
+      },
+      "d": {
+        "counter": -1,
+        "store": 0,
+        "phys": -1,
+        "ntp": 0,
+        "tp": 71
+      },
+      "changed": true
+    },
+    {
+      "id": 240,
+      "name": "American Pride 180",
+      "xlsName": "American Pride 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 4,
+        "store": 32,
+        "phys": 36,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 28,
+        "ntp": 0,
+        "tp": 34,
+        "phys": 34
+      },
+      "d": {
+        "counter": 2,
+        "store": -4,
+        "phys": -2,
+        "ntp": 0,
+        "tp": 33
+      },
+      "changed": true
+    },
+    {
+      "id": 235,
+      "name": "American Pride 750",
+      "xlsName": "American Pride 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": -0.08,
+        "store": 0,
+        "phys": -0.08,
+        "ntp": 11,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 0.20029027576197386,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0.20029027576197386,
+        "phys": 0.20029027576197386
+      },
+      "d": {
+        "counter": 0.28,
+        "store": 0,
+        "phys": 0.28,
+        "ntp": -11,
+        "tp": -5.8
+      },
+      "changed": true
+    },
+    {
+      "id": 68,
+      "name": "Amstel Grande 650",
+      "xlsName": "Amstel Grande 650",
+      "sizeMl": 650,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 1,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -1,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 125,
+      "name": "Antiquity Blue 180",
+      "xlsName": "Antiquity Blue 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 5,
+        "store": 5,
+        "phys": 10,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 3,
+        "ntp": 0,
+        "tp": 9,
+        "phys": 9
+      },
+      "d": {
+        "counter": 1,
+        "store": -2,
+        "phys": -1,
+        "ntp": 0,
+        "tp": 9
+      },
+      "changed": true
+    },
+    {
+      "id": 319,
+      "name": "Antiquity Blue 750",
+      "xlsName": "Antiquity Blue 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1.0787,
+        "store": 2,
+        "phys": 3.0787,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1.415954415954416,
+        "store": 2,
+        "ntp": 0,
+        "tp": 3.415954415954416,
+        "phys": 3.415954415954416
+      },
+      "d": {
+        "counter": 0.337,
+        "store": 0,
+        "phys": 0.337,
+        "ntp": 0,
+        "tp": 3.416
+      },
+      "changed": true
+    },
+    {
+      "id": 256,
+      "name": "B7 180",
+      "xlsName": "B7 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 200,
+        "tp": 4
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -200,
+        "tp": -4
+      },
+      "changed": true
+    },
+    {
+      "id": 178,
+      "name": "B7 1l",
+      "xlsName": "B7 1l",
+      "sizeMl": 1000,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 89,
+      "name": "B7 2l",
+      "xlsName": "B7 2l",
+      "sizeMl": 2000,
+      "cur": {
+        "counter": 0.277,
+        "store": 0,
+        "phys": 0.277,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0.2926167209554832,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0.2926167209554832,
+        "phys": 0.2926167209554832
+      },
+      "d": {
+        "counter": 0.016,
+        "store": 0,
+        "phys": 0.016,
+        "ntp": 0,
+        "tp": 0.293
+      },
+      "changed": true
+    },
+    {
+      "id": 223,
+      "name": "B7 375",
+      "xlsName": "B7 375",
+      "sizeMl": 375,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 4
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": -4
+      },
+      "changed": false
+    },
+    {
+      "id": 215,
+      "name": "B7 750",
+      "xlsName": "B7 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 1,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1,
+        "phys": 1
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -1,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 263,
+      "name": "B7 90",
+      "xlsName": "B7 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 6,
+        "store": 5,
+        "phys": 11,
+        "ntp": 66,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 5,
+        "ntp": 0,
+        "tp": 11,
+        "phys": 11
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -66,
+        "tp": 5
+      },
+      "changed": true
+    },
+    {
+      "id": 262,
+      "name": "B7 Cola 180",
+      "xlsName": "B7 Cola 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 49,
+        "tp": 8
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -49,
+        "tp": -8
+      },
+      "changed": true
+    },
+    {
+      "id": 274,
+      "name": "Bacardi Black 180",
+      "xlsName": "Bacardi Black 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 79,
+        "phys": 79,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 114,
+        "ntp": 0,
+        "tp": 120,
+        "phys": 120
+      },
+      "d": {
+        "counter": 6,
+        "store": 35,
+        "phys": 41,
+        "ntp": 0,
+        "tp": 120
+      },
+      "changed": true
+    },
+    {
+      "id": 221,
+      "name": "Bacardi Black 375",
+      "xlsName": "Bacardi Black 375",
+      "sizeMl": 375,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 4
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": -4
+      },
+      "changed": false
+    },
+    {
+      "id": 137,
+      "name": "Bacardi Black 750",
+      "xlsName": "Bacardi Black 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0.8768999999999997,
+        "store": 4,
+        "phys": 4.8769,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1.4937062937062937,
+        "store": 10,
+        "ntp": 0,
+        "tp": 11.493706293706294,
+        "phys": 11.493706293706294
+      },
+      "d": {
+        "counter": 0.617,
+        "store": 6,
+        "phys": 6.617,
+        "ntp": 0,
+        "tp": 11.494
+      },
+      "changed": true
+    },
+    {
+      "id": 273,
+      "name": "Bacardi Black 90",
+      "xlsName": "Bacardi Black 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 5,
+        "store": 133,
+        "phys": 138,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 5,
+        "store": 131,
+        "ntp": 0,
+        "tp": 136,
+        "phys": 136
+      },
+      "d": {
+        "counter": 0,
+        "store": -2,
+        "phys": -2,
+        "ntp": 0,
+        "tp": 136
+      },
+      "changed": true
+    },
+    {
+      "id": 232,
+      "name": "Bacardi Carta Blanca 180",
+      "xlsName": "Bacardi Carta Blanca 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 3,
+        "phys": 3,
+        "ntp": 1,
+        "tp": 1.394
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 9,
+        "ntp": 0,
+        "tp": 15,
+        "phys": 15
+      },
+      "d": {
+        "counter": 6,
+        "store": 6,
+        "phys": 12,
+        "ntp": -1,
+        "tp": 13.606
+      },
+      "changed": true
+    },
+    {
+      "id": 311,
+      "name": "Bacardi Carta Blanca 750",
+      "xlsName": "Bacardi Carta Blanca 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1.0831,
+        "store": 2,
+        "phys": 3.0831,
+        "ntp": 2,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 1.274820143884892,
+        "store": 2,
+        "ntp": 0,
+        "tp": 3.274820143884892,
+        "phys": 3.274820143884892
+      },
+      "d": {
+        "counter": 0.192,
+        "store": 0,
+        "phys": 0.192,
+        "ntp": -2,
+        "tp": 2.275
+      },
+      "changed": true
+    },
+    {
+      "id": 229,
+      "name": "Bacardi Limon 180",
+      "xlsName": "Bacardi Limon 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": -3,
+        "store": 0,
+        "phys": -3,
+        "ntp": 5,
+        "tp": 2
+      },
+      "tgt": {
+        "counter": 3,
+        "store": 11,
+        "ntp": 0,
+        "tp": 14,
+        "phys": 14
+      },
+      "d": {
+        "counter": 6,
+        "store": 11,
+        "phys": 17,
+        "ntp": -5,
+        "tp": 12
+      },
+      "changed": true
+    },
+    {
+      "id": 310,
+      "name": "Bacardi Limon 750",
+      "xlsName": "Bacardi Limon 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": -0.12,
+        "store": 1,
+        "phys": 0.88,
+        "ntp": 1,
+        "tp": 5
+      },
+      "tgt": {
+        "counter": 1.5595408895265424,
+        "store": 3,
+        "ntp": 0,
+        "tp": 4.559540889526542,
+        "phys": 4.559540889526542
+      },
+      "d": {
+        "counter": 1.68,
+        "store": 2,
+        "phys": 3.68,
+        "ntp": -1,
+        "tp": -0.44
+      },
+      "changed": true
+    },
+    {
+      "id": 76,
+      "name": "Bacardi Mango 180",
+      "xlsName": "Bacardi Mango 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 1,
+        "store": 3,
+        "phys": 4,
+        "ntp": 240,
+        "tp": 348
+      },
+      "tgt": {
+        "counter": 3,
+        "store": 3,
+        "ntp": 0,
+        "tp": 6,
+        "phys": 6
+      },
+      "d": {
+        "counter": 2,
+        "store": 0,
+        "phys": 2,
+        "ntp": -240,
+        "tp": -342
+      },
+      "changed": true
+    },
+    {
+      "id": 331,
+      "name": "Bacardi+cranberry",
+      "xlsName": "Bacardi+cranberry",
+      "sizeMl": 275,
+      "cur": {
+        "counter": -4,
+        "store": 18,
+        "phys": 14,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 5,
+        "ntp": 0,
+        "tp": 11,
+        "phys": 11
+      },
+      "d": {
+        "counter": 10,
+        "store": -13,
+        "phys": -3,
+        "ntp": 0,
+        "tp": 11
+      },
+      "changed": true
+    },
+    {
+      "id": 139,
+      "name": "Ballantine 750",
+      "xlsName": "Ballantine 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1.0783,
+        "store": 5,
+        "phys": 6.0783000000000005,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 1.6582278481012658,
+        "store": 5,
+        "ntp": 0,
+        "tp": 6.658227848101266,
+        "phys": 6.658227848101266
+      },
+      "d": {
+        "counter": 0.58,
+        "store": 0,
+        "phys": 0.58,
+        "ntp": 0,
+        "tp": 5.658
+      },
+      "changed": true
+    },
+    {
+      "id": 99,
+      "name": "Ballentine 200",
+      "xlsName": "Ballentine 200",
+      "sizeMl": 200,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 2,
+        "tp": 3
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -2,
+        "tp": -3
+      },
+      "changed": true
+    },
+    {
+      "id": 42,
+      "name": "Barrel 24 180",
+      "xlsName": "Barrel 24 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 5,
+        "store": 0,
+        "phys": 5,
+        "ntp": 14,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 5,
+        "store": 0,
+        "ntp": 0,
+        "tp": 5,
+        "phys": 5
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -14,
+        "tp": 5
+      },
+      "changed": true
+    },
+    {
+      "id": 40,
+      "name": "Barrel 24 750",
+      "xlsName": "Barrel 24 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0.88,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -0.88,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 258,
+      "name": "Black & White 180",
+      "xlsName": "Black & White 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 6,
+        "store": 0,
+        "phys": 6,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 12,
+        "ntp": 0,
+        "tp": 12,
+        "phys": 12
+      },
+      "d": {
+        "counter": -6,
+        "store": 12,
+        "phys": 6,
+        "ntp": 0,
+        "tp": 12
+      },
+      "changed": true
+    },
+    {
+      "id": 318,
+      "name": "Black & White 750",
+      "xlsName": "Black & White 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 0,
+        "tp": 0.8
+      },
+      "tgt": {
+        "counter": 0.45786516853932585,
+        "store": 2,
+        "ntp": 0,
+        "tp": 2.457865168539326,
+        "phys": 2.457865168539326
+      },
+      "d": {
+        "counter": -0.542,
+        "store": 2,
+        "phys": 1.458,
+        "ntp": 0,
+        "tp": 1.658
+      },
+      "changed": true
+    },
+    {
+      "id": 213,
+      "name": "Black Dog Centenary 180",
+      "xlsName": "Black Dog Centenary 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 6,
+        "store": 0,
+        "phys": 6,
+        "ntp": 44,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 6,
+        "ntp": 0,
+        "tp": 12,
+        "phys": 12
+      },
+      "d": {
+        "counter": 0,
+        "store": 6,
+        "phys": 6,
+        "ntp": -44,
+        "tp": 6
+      },
+      "changed": true
+    },
+    {
+      "id": 212,
+      "name": "Black Dog Centenary 750",
+      "xlsName": "Black Dog Centenary 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 2,
+        "phys": 3,
+        "ntp": 4,
+        "tp": 2
+      },
+      "tgt": {
+        "counter": 1.5193687230989956,
+        "store": 2,
+        "ntp": 0,
+        "tp": 3.519368723098996,
+        "phys": 3.519368723098996
+      },
+      "d": {
+        "counter": 0.519,
+        "store": 0,
+        "phys": 0.519,
+        "ntp": -4,
+        "tp": 1.519
+      },
+      "changed": true
+    },
+    {
+      "id": 131,
+      "name": "Black Dog Triple 180",
+      "xlsName": "Black Dog Triple 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 6,
+        "store": 10,
+        "phys": 16,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 7,
+        "ntp": 10,
+        "tp": 3,
+        "phys": 13
+      },
+      "d": {
+        "counter": 0,
+        "store": -3,
+        "phys": -3,
+        "ntp": 10,
+        "tp": 3
+      },
+      "changed": true
+    },
+    {
+      "id": 211,
+      "name": "Black Dog Triple 750",
+      "xlsName": "Black Dog Triple 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1.4027,
+        "store": 1,
+        "phys": 2.4027000000000003,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1.6077586206896552,
+        "store": 1,
+        "ntp": 0,
+        "tp": 2.6077586206896552,
+        "phys": 2.6077586206896552
+      },
+      "d": {
+        "counter": 0.205,
+        "store": 0,
+        "phys": 0.205,
+        "ntp": 0,
+        "tp": 2.608
+      },
+      "changed": true
+    },
+    {
+      "id": 140,
+      "name": "Black Label 750",
+      "xlsName": "Black Label 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1.0764,
+        "store": 0,
+        "phys": 1.0764,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0.8994334277620396,
+        "store": 1,
+        "ntp": 0,
+        "tp": 1.8994334277620397,
+        "phys": 1.8994334277620397
+      },
+      "d": {
+        "counter": -0.177,
+        "store": 1,
+        "phys": 0.823,
+        "ntp": 0,
+        "tp": 1.899
+      },
+      "changed": true
+    },
+    {
+      "id": 179,
+      "name": "Blenders Pride 1 L",
+      "xlsName": "Blenders Pride 1 L",
+      "sizeMl": 1000,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 72,
+        "tp": 7
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -72,
+        "tp": -7
+      },
+      "changed": true
+    },
+    {
+      "id": 271,
+      "name": "Blenders Pride 180",
+      "xlsName": "Blenders Pride 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 2,
+        "store": 34,
+        "phys": 36,
+        "ntp": 72,
+        "tp": 3
+      },
+      "tgt": {
+        "counter": 7,
+        "store": 51,
+        "ntp": 20,
+        "tp": 38,
+        "phys": 58
+      },
+      "d": {
+        "counter": 5,
+        "store": 17,
+        "phys": 22,
+        "ntp": -52,
+        "tp": 35
+      },
+      "changed": true
+    },
+    {
+      "id": 180,
+      "name": "Blenders Pride 2 L",
+      "xlsName": "Blenders Pride 2 L",
+      "sizeMl": 2000,
+      "cur": {
+        "counter": 1.3917,
+        "store": 0,
+        "phys": 1.3917,
+        "ntp": 1,
+        "tp": 1.077
+      },
+      "tgt": {
+        "counter": 1.9606469002695417,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1.9606469002695417,
+        "phys": 1.9606469002695417
+      },
+      "d": {
+        "counter": 0.569,
+        "store": 0,
+        "phys": 0.569,
+        "ntp": -1,
+        "tp": 0.884
+      },
+      "changed": true
+    },
+    {
+      "id": 209,
+      "name": "Blenders Pride 375",
+      "xlsName": "Blenders Pride 375",
+      "sizeMl": 375,
+      "cur": {
+        "counter": 4,
+        "store": 7,
+        "phys": 11,
+        "ntp": 0,
+        "tp": 1.978
+      },
+      "tgt": {
+        "counter": 3,
+        "store": 17,
+        "ntp": 0,
+        "tp": 20,
+        "phys": 20
+      },
+      "d": {
+        "counter": -1,
+        "store": 10,
+        "phys": 9,
+        "ntp": 0,
+        "tp": 18.022
+      },
+      "changed": true
+    },
+    {
+      "id": 210,
+      "name": "Blenders Pride 750",
+      "xlsName": "Blenders Pride 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 2,
+        "store": 6,
+        "phys": 8,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 2,
+        "store": 6,
+        "ntp": 0,
+        "tp": 8,
+        "phys": 8
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 8
+      },
+      "changed": false
+    },
+    {
+      "id": 270,
+      "name": "Blenders Pride 90",
+      "xlsName": "Blenders Pride 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 5,
+        "store": 26,
+        "phys": 31,
+        "ntp": 3,
+        "tp": 0.68
+      },
+      "tgt": {
+        "counter": 8,
+        "store": 47,
+        "ntp": 0,
+        "tp": 55,
+        "phys": 55
+      },
+      "d": {
+        "counter": 3,
+        "store": 21,
+        "phys": 24,
+        "ntp": -3,
+        "tp": 54.32
+      },
+      "changed": true
+    },
+    {
+      "id": 16,
+      "name": "Blenders Pride Four 180",
+      "xlsName": "Blenders Pride Four 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": -2,
+        "store": 0,
+        "phys": -2,
+        "ntp": 47,
+        "tp": 4
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1,
+        "phys": 1
+      },
+      "d": {
+        "counter": 3,
+        "store": 0,
+        "phys": 3,
+        "ntp": -47,
+        "tp": -3
+      },
+      "changed": true
+    },
+    {
+      "id": 269,
+      "name": "Blenders Pride Reserve 180",
+      "xlsName": "Blenders Pride Reserve 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": -2,
+        "store": 0,
+        "phys": -2,
+        "ntp": 1,
+        "tp": 1.104
+      },
+      "tgt": {
+        "counter": 3,
+        "store": 11,
+        "ntp": 0,
+        "tp": 14,
+        "phys": 14
+      },
+      "d": {
+        "counter": 5,
+        "store": 11,
+        "phys": 16,
+        "ntp": -1,
+        "tp": 12.896
+      },
+      "changed": true
+    },
+    {
+      "id": 52,
+      "name": "Blenders Pride Reserve 2l",
+      "xlsName": "Blenders Pride Reserve 2l",
+      "sizeMl": 2000,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 1,
+        "tp": 1.403
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -1,
+        "tp": -1.403
+      },
+      "changed": true
+    },
+    {
+      "id": 317,
+      "name": "Blenders Pride Reserve 750",
+      "xlsName": "Blenders Pride Reserve 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 4,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 1.5156695156695155,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1.5156695156695155,
+        "phys": 1.5156695156695155
+      },
+      "d": {
+        "counter": 0.516,
+        "store": 0,
+        "phys": 0.516,
+        "ntp": -4,
+        "tp": -4.484
+      },
+      "changed": true
+    },
+    {
+      "id": 56,
+      "name": "Blenders Pride Reserve 90",
+      "xlsName": "Blenders Pride Reserve 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 1.392
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": -1.392
+      },
+      "changed": false
+    },
+    {
+      "id": 21,
+      "name": "Blue Master Delight 180",
+      "xlsName": "Blue Master Delight 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": -2,
+        "store": 0,
+        "phys": -2,
+        "ntp": 32,
+        "tp": 4
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 2,
+        "store": 0,
+        "phys": 2,
+        "ntp": -32,
+        "tp": -4
+      },
+      "changed": true
+    },
+    {
+      "id": 18,
+      "name": "Blue Master Delight 750",
+      "xlsName": "Blue Master Delight 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": -0.08,
+        "store": 0,
+        "phys": -0.08,
+        "ntp": 89,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0.08,
+        "store": 0,
+        "phys": 0.08,
+        "ntp": -89,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 20,
+      "name": "Blue Master Delight 90",
+      "xlsName": "Blue Master Delight 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 69,
+        "tp": 4
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -69,
+        "tp": -4
+      },
+      "changed": true
+    },
+    {
+      "id": 208,
+      "name": "Blue Riband 180",
+      "xlsName": "Blue Riband 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 0,
+        "ntp": 1,
+        "tp": 0,
+        "phys": 1
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 1,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 330,
+      "name": "Breezer Blackberry Crush",
+      "xlsName": "Breezer Blackberry Crush",
+      "sizeMl": 275,
+      "cur": {
+        "counter": -3,
+        "store": 35,
+        "phys": 32,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 26,
+        "ntp": 1,
+        "tp": 31,
+        "phys": 32
+      },
+      "d": {
+        "counter": 9,
+        "store": -9,
+        "phys": 0,
+        "ntp": 1,
+        "tp": 31
+      },
+      "changed": true
+    },
+    {
+      "id": 122,
+      "name": "Breezer Blueberry 275",
+      "xlsName": "Breezer Blueberry 275",
+      "sizeMl": 275,
+      "cur": {
+        "counter": -1,
+        "store": 39,
+        "phys": 38,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 30,
+        "ntp": 0,
+        "tp": 36,
+        "phys": 36
+      },
+      "d": {
+        "counter": 7,
+        "store": -9,
+        "phys": -2,
+        "ntp": 0,
+        "tp": 36
+      },
+      "changed": true
+    },
+    {
+      "id": 329,
+      "name": "Breezer Exotic Jamaican",
+      "xlsName": "Breezer Exotic Jamaican",
+      "sizeMl": 275,
+      "cur": {
+        "counter": 4,
+        "store": 41,
+        "phys": 45,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 40,
+        "ntp": 0,
+        "tp": 46,
+        "phys": 46
+      },
+      "d": {
+        "counter": 2,
+        "store": -1,
+        "phys": 1,
+        "ntp": 0,
+        "tp": 46
+      },
+      "changed": true
+    },
+    {
+      "id": 328,
+      "name": "Breezer Tangy Cranberry",
+      "xlsName": "Breezer Tangy Cranberry",
+      "sizeMl": 275,
+      "cur": {
+        "counter": 4,
+        "store": 7,
+        "phys": 11,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 47,
+        "ntp": 0,
+        "tp": 53,
+        "phys": 53
+      },
+      "d": {
+        "counter": 2,
+        "store": 40,
+        "phys": 42,
+        "ntp": 0,
+        "tp": 53
+      },
+      "changed": true
+    },
+    {
+      "id": 41,
+      "name": "British Empire 180",
+      "xlsName": "British Empire 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 6,
+        "store": 37,
+        "phys": 43,
+        "ntp": 3,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 37,
+        "ntp": 0,
+        "tp": 43,
+        "phys": 43
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -3,
+        "tp": 42
+      },
+      "changed": true
+    },
+    {
+      "id": 39,
+      "name": "British Empire 750",
+      "xlsName": "British Empire 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 3,
+        "phys": 4,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 3,
+        "ntp": 0,
+        "tp": 4,
+        "phys": 4
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 4
+      },
+      "changed": false
+    },
+    {
+      "id": 206,
+      "name": "Budweiser Magnum 500",
+      "xlsName": "Budweiser Magnum 500",
+      "sizeMl": 500,
+      "cur": {
+        "counter": -12,
+        "store": 600,
+        "phys": 588,
+        "ntp": 0,
+        "tp": 0.15
+      },
+      "tgt": {
+        "counter": 31,
+        "store": 216,
+        "ntp": 3,
+        "tp": 244,
+        "phys": 247
+      },
+      "d": {
+        "counter": 43,
+        "store": -384,
+        "phys": -341,
+        "ntp": 3,
+        "tp": 243.85
+      },
+      "changed": true
+    },
+    {
+      "id": 255,
+      "name": "Budweiser Magnum 650",
+      "xlsName": "Budweiser Magnum 650",
+      "sizeMl": 650,
+      "cur": {
+        "counter": 21,
+        "store": 2436,
+        "phys": 2457,
+        "ntp": 0,
+        "tp": 5
+      },
+      "tgt": {
+        "counter": 81,
+        "store": 768,
+        "ntp": 0,
+        "tp": 849,
+        "phys": 849
+      },
+      "d": {
+        "counter": 60,
+        "store": -1668,
+        "phys": -1608,
+        "ntp": 0,
+        "tp": 844
+      },
+      "changed": true
+    },
+    {
+      "id": 207,
+      "name": "Budweiser Premium 500",
+      "xlsName": "Budweiser Premium 500",
+      "sizeMl": 500,
+      "cur": {
+        "counter": 0,
+        "store": 48,
+        "phys": 48,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": -48,
+        "phys": -48,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 254,
+      "name": "Budweiser Premium 650",
+      "xlsName": "Budweiser Premium 650",
+      "sizeMl": 650,
+      "cur": {
+        "counter": 0,
+        "store": 156,
+        "phys": 156,
+        "ntp": 38,
+        "tp": 7
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": -156,
+        "phys": -156,
+        "ntp": -38,
+        "tp": -7
+      },
+      "changed": true
+    },
+    {
+      "id": 309,
+      "name": "Camino Real Blanco 750",
+      "xlsName": "Camino Real Blanco 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 360,
+        "tp": 926
+      },
+      "tgt": {
+        "counter": 0.48,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0.48,
+        "phys": 0.48
+      },
+      "d": {
+        "counter": 0.48,
+        "store": 0,
+        "phys": 0.48,
+        "ntp": -360,
+        "tp": -925.52
+      },
+      "changed": true
+    },
+    {
+      "id": 308,
+      "name": "Camino Real Gold 750",
+      "xlsName": "Camino Real Gold 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 204,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -204,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 105,
+      "name": "Carlsberg Elephant 330",
+      "xlsName": "Carlsberg Elephant 330",
+      "sizeMl": 330,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 7,
+        "tp": 3
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -7,
+        "tp": -3
+      },
+      "changed": true
+    },
+    {
+      "id": 245,
+      "name": "Carlsberg Elephant 500",
+      "xlsName": "Carlsberg Elephant 500",
+      "sizeMl": 500,
+      "cur": {
+        "counter": 4,
+        "store": 0,
+        "phys": 4,
+        "ntp": 27,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": -4,
+        "store": 0,
+        "phys": -4,
+        "ntp": -27,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 246,
+      "name": "Carlsberg Elephant 650",
+      "xlsName": "Carlsberg Elephant 650",
+      "sizeMl": 650,
+      "cur": {
+        "counter": 30,
+        "store": 1321,
+        "phys": 1351,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 23,
+        "store": 97,
+        "ntp": 0,
+        "tp": 120,
+        "phys": 120
+      },
+      "d": {
+        "counter": -7,
+        "store": -1224,
+        "phys": -1231,
+        "ntp": 0,
+        "tp": 120
+      },
+      "changed": true
+    },
+    {
+      "id": 117,
+      "name": "Carlsberg Smooth 650",
+      "xlsName": "Carlsberg Smooth 650",
+      "sizeMl": 650,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 316,
+      "name": "Chivas Regal 12 750",
+      "xlsName": "Chivas Regal 12 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 141,
+      "name": "Chivas Regal 18 Yr 750",
+      "xlsName": "Chivas Regal 18 Yr 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": -1
+      },
+      "changed": false
+    },
+    {
+      "id": 205,
+      "name": "Corona 330",
+      "xlsName": "Corona 330",
+      "sizeMl": 330,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": -6
+      },
+      "changed": false
+    },
+    {
+      "id": 315,
+      "name": "Dewars White Label 750",
+      "xlsName": "Dewars White Label 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0.96,
+        "store": 1,
+        "phys": 1.96,
+        "ntp": 3,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 1.0516759776536313,
+        "store": 2,
+        "ntp": 0,
+        "tp": 3.0516759776536313,
+        "phys": 3.0516759776536313
+      },
+      "d": {
+        "counter": 0.092,
+        "store": 1,
+        "phys": 1.092,
+        "ntp": -3,
+        "tp": 2.052
+      },
+      "changed": true
+    },
+    {
+      "id": 314,
+      "name": "Double Black 750",
+      "xlsName": "Double Black 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1,
+        "phys": 1
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 1
+      },
+      "changed": false
+    },
+    {
+      "id": 313,
+      "name": "Glenfiddich 12yrs 700",
+      "xlsName": "Glenfiddich 12yrs 700",
+      "sizeMl": 700,
+      "cur": {
+        "counter": 1,
+        "store": 1,
+        "phys": 2,
+        "ntp": 2,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 1.0894187779433682,
+        "store": 1,
+        "ntp": 0,
+        "tp": 2.089418777943368,
+        "phys": 2.089418777943368
+      },
+      "d": {
+        "counter": 0.089,
+        "store": 0,
+        "phys": 0.089,
+        "ntp": -2,
+        "tp": 1.089
+      },
+      "changed": true
+    },
+    {
+      "id": 312,
+      "name": "Glenlivet 12 750",
+      "xlsName": "Glenlivet 12 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 1,
+        "phys": 2,
+        "ntp": 5,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 1,
+        "ntp": 0,
+        "tp": 2,
+        "phys": 2
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -5,
+        "tp": 1
+      },
+      "changed": true
+    },
+    {
+      "id": 1,
+      "name": "Glenwalk 1l",
+      "xlsName": "Glenwalk 1l",
+      "sizeMl": 1000,
+      "cur": {
+        "counter": -0.09000000000000002,
+        "store": 0,
+        "phys": -0.09000000000000002,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0.09,
+        "store": 0,
+        "phys": 0.09,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 38,
+      "name": "Glenwalk 200",
+      "xlsName": "Glenwalk 200",
+      "sizeMl": 200,
+      "cur": {
+        "counter": 1,
+        "store": 10,
+        "phys": 11,
+        "ntp": 2,
+        "tp": 1.083
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 56,
+        "ntp": 0,
+        "tp": 57,
+        "phys": 57
+      },
+      "d": {
+        "counter": 0,
+        "store": 46,
+        "phys": 46,
+        "ntp": -2,
+        "tp": 55.917
+      },
+      "changed": true
+    },
+    {
+      "id": 86,
+      "name": "Glenwalk 700",
+      "xlsName": "Glenwalk 700",
+      "sizeMl": 700,
+      "cur": {
+        "counter": -0.04285714285714286,
+        "store": 3,
+        "phys": 2.9571428571428573,
+        "ntp": 56,
+        "tp": 7
+      },
+      "tgt": {
+        "counter": 1.8627450980392157,
+        "store": 8,
+        "ntp": 0,
+        "tp": 9.862745098039216,
+        "phys": 9.862745098039216
+      },
+      "d": {
+        "counter": 1.906,
+        "store": 5,
+        "phys": 6.906,
+        "ntp": -56,
+        "tp": 2.863
+      },
+      "changed": true
+    },
+    {
+      "id": 200,
+      "name": "Gold Label 750",
+      "xlsName": "Gold Label 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 1,
+        "phys": 2,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 1,
+        "ntp": 0,
+        "tp": 2,
+        "phys": 2
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 2
+      },
+      "changed": false
+    },
+    {
+      "id": 119,
+      "name": "Grand Master Blue Berry 180",
+      "xlsName": "Grand Master Blue Berry 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 3,
+        "store": 2,
+        "phys": 5,
+        "ntp": 72,
+        "tp": 27
+      },
+      "tgt": {
+        "counter": 3,
+        "store": 2,
+        "ntp": 0,
+        "tp": 5,
+        "phys": 5
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -72,
+        "tp": -22
+      },
+      "changed": true
+    },
+    {
+      "id": 121,
+      "name": "Grand Master Blue Berry 90",
+      "xlsName": "Grand Master Blue Berry 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 22,
+      "name": "Grand Master Coffee 180",
+      "xlsName": "Grand Master Coffee 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 2,
+        "store": 2,
+        "phys": 4,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 2,
+        "store": 2,
+        "ntp": 0,
+        "tp": 4,
+        "phys": 4
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 4
+      },
+      "changed": false
+    },
+    {
+      "id": 114,
+      "name": "Grand Master Cranberry 180",
+      "xlsName": "Grand Master Cranberry 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 1,
+        "store": 4,
+        "phys": 5,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 3,
+        "store": 4,
+        "ntp": 0,
+        "tp": 7,
+        "phys": 7
+      },
+      "d": {
+        "counter": 2,
+        "store": 0,
+        "phys": 2,
+        "ntp": 0,
+        "tp": 7
+      },
+      "changed": true
+    },
+    {
+      "id": 307,
+      "name": "Grand Master Cranberry 750",
+      "xlsName": "Grand Master Cranberry 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1.4227212681638044,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1.4227212681638044,
+        "phys": 1.4227212681638044
+      },
+      "d": {
+        "counter": 0.423,
+        "store": 0,
+        "phys": 0.423,
+        "ntp": 0,
+        "tp": 1.423
+      },
+      "changed": true
+    },
+    {
+      "id": 199,
+      "name": "Grand Master Cranberry 90",
+      "xlsName": "Grand Master Cranberry 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 111,
+      "name": "Grand Master Green Apple 180",
+      "xlsName": "Grand Master Green Apple 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 3,
+        "store": 7,
+        "phys": 10,
+        "ntp": 30,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 3,
+        "store": 7,
+        "ntp": 0,
+        "tp": 10,
+        "phys": 10
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -30,
+        "tp": 10
+      },
+      "changed": true
+    },
+    {
+      "id": 128,
+      "name": "Grand Master Mango 180",
+      "xlsName": "Grand Master Mango 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 5
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1,
+        "phys": 1
+      },
+      "d": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 0,
+        "tp": -4
+      },
+      "changed": true
+    },
+    {
+      "id": 306,
+      "name": "Grand Master Mango 750",
+      "xlsName": "Grand Master Mango 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0.07421875,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0.07421875,
+        "phys": 0.07421875
+      },
+      "d": {
+        "counter": 0.074,
+        "store": 0,
+        "phys": 0.074,
+        "ntp": 0,
+        "tp": 0.074
+      },
+      "changed": true
+    },
+    {
+      "id": 98,
+      "name": "Grand Master Mango 90",
+      "xlsName": "Grand Master Mango 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 1,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -1,
+        "tp": -1
+      },
+      "changed": true
+    },
+    {
+      "id": 230,
+      "name": "Grand Master Melon 180",
+      "xlsName": "Grand Master Melon 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 11,
+        "store": 64,
+        "phys": 75,
+        "ntp": 0,
+        "tp": 11
+      },
+      "tgt": {
+        "counter": 12,
+        "store": 60,
+        "ntp": 0,
+        "tp": 72,
+        "phys": 72
+      },
+      "d": {
+        "counter": 1,
+        "store": -4,
+        "phys": -3,
+        "ntp": 0,
+        "tp": 61
+      },
+      "changed": true
+    },
+    {
+      "id": 305,
+      "name": "Grand Master Melon 750",
+      "xlsName": "Grand Master Melon 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 5,
+        "phys": 6,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1.6649484536082473,
+        "store": 5,
+        "ntp": 0,
+        "tp": 6.664948453608247,
+        "phys": 6.664948453608247
+      },
+      "d": {
+        "counter": 0.665,
+        "store": 0,
+        "phys": 0.665,
+        "ntp": 0,
+        "tp": 6.665
+      },
+      "changed": true
+    },
+    {
+      "id": 228,
+      "name": "Grand Master Melon 90",
+      "xlsName": "Grand Master Melon 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": -3,
+        "store": 33,
+        "phys": 30,
+        "ntp": 2,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 9,
+        "store": 33,
+        "ntp": 0,
+        "tp": 42,
+        "phys": 42
+      },
+      "d": {
+        "counter": 12,
+        "store": 0,
+        "phys": 12,
+        "ntp": -2,
+        "tp": 36
+      },
+      "changed": true
+    },
+    {
+      "id": 198,
+      "name": "Grand Master Orange 180",
+      "xlsName": "Grand Master Orange 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 1,
+        "store": 11,
+        "phys": 12,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 2,
+        "store": 11,
+        "ntp": 0,
+        "tp": 13,
+        "phys": 13
+      },
+      "d": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 0,
+        "tp": 13
+      },
+      "changed": true
+    },
+    {
+      "id": 304,
+      "name": "Grand Master Orange 750",
+      "xlsName": "Grand Master Orange 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 1,
+        "phys": 1,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0.5033467202141901,
+        "store": 1,
+        "ntp": 0,
+        "tp": 1.5033467202141901,
+        "phys": 1.5033467202141901
+      },
+      "d": {
+        "counter": 0.503,
+        "store": 0,
+        "phys": 0.503,
+        "ntp": 0,
+        "tp": 1.503
+      },
+      "changed": true
+    },
+    {
+      "id": 197,
+      "name": "Grand Master Orange 90",
+      "xlsName": "Grand Master Orange 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 120,
+      "name": "Grand Master Watermelon 90",
+      "xlsName": "Grand Master Watermelon 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 6,
+        "store": 0,
+        "phys": 6,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 5,
+        "store": 0,
+        "ntp": 0,
+        "tp": 5,
+        "phys": 5
+      },
+      "d": {
+        "counter": -1,
+        "store": 0,
+        "phys": -1,
+        "ntp": 0,
+        "tp": 5
+      },
+      "changed": true
+    },
+    {
+      "id": 249,
+      "name": "Haywards 5000 330",
+      "xlsName": "Haywards 5000 330",
+      "sizeMl": 330,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": -1
+      },
+      "changed": false
+    },
+    {
+      "id": 242,
+      "name": "Haywards 5000 500",
+      "xlsName": "Haywards 5000 500",
+      "sizeMl": 500,
+      "cur": {
+        "counter": 0,
+        "store": 144,
+        "phys": 144,
+        "ntp": 0,
+        "tp": 36
+      },
+      "tgt": {
+        "counter": 52,
+        "store": 312,
+        "ntp": 0,
+        "tp": 364,
+        "phys": 364
+      },
+      "d": {
+        "counter": 52,
+        "store": 168,
+        "phys": 220,
+        "ntp": 0,
+        "tp": 328
+      },
+      "changed": true
+    },
+    {
+      "id": 250,
+      "name": "Haywards 5000 650",
+      "xlsName": "Haywards 5000 650",
+      "sizeMl": 650,
+      "cur": {
+        "counter": 27,
+        "store": 72,
+        "phys": 99,
+        "ntp": 21,
+        "tp": 4
+      },
+      "tgt": {
+        "counter": 91,
+        "store": 360,
+        "ntp": 0,
+        "tp": 451,
+        "phys": 451
+      },
+      "d": {
+        "counter": 64,
+        "store": 288,
+        "phys": 352,
+        "ntp": -21,
+        "tp": 447
+      },
+      "changed": true
+    },
+    {
+      "id": 236,
+      "name": "Ib 180",
+      "xlsName": "Ib 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 1,
+        "tp": 0.341
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -1,
+        "tp": -0.341
+      },
+      "changed": true
+    },
+    {
+      "id": 182,
+      "name": "Ib 1l",
+      "xlsName": "Ib 1l",
+      "sizeMl": 1000,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 5,
+        "tp": 2
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -5,
+        "tp": -2
+      },
+      "changed": true
+    },
+    {
+      "id": 183,
+      "name": "Ib 2l",
+      "xlsName": "Ib 2l",
+      "sizeMl": 2000,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 56,
+        "tp": 8
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -56,
+        "tp": -8
+      },
+      "changed": true
+    },
+    {
+      "id": 184,
+      "name": "Ib 375",
+      "xlsName": "Ib 375",
+      "sizeMl": 375,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 9
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": -9
+      },
+      "changed": false
+    },
+    {
+      "id": 181,
+      "name": "Ib 750",
+      "xlsName": "Ib 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 264,
+      "name": "Ib 90",
+      "xlsName": "Ib 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 1,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -1,
+        "tp": -1
+      },
+      "changed": true
+    },
+    {
+      "id": 93,
+      "name": "Iconiq 180",
+      "xlsName": "Iconiq 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 11,
+        "store": 64,
+        "phys": 75,
+        "ntp": 1,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 11,
+        "store": 55,
+        "ntp": 0,
+        "tp": 66,
+        "phys": 66
+      },
+      "d": {
+        "counter": 0,
+        "store": -9,
+        "phys": -9,
+        "ntp": -1,
+        "tp": 65
+      },
+      "changed": true
+    },
+    {
+      "id": 85,
+      "name": "Iconiq 2l",
+      "xlsName": "Iconiq 2l",
+      "sizeMl": 2000,
+      "cur": {
+        "counter": 1.1327,
+        "store": 1,
+        "phys": 2.1327,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 1,
+        "ntp": 0,
+        "tp": 2,
+        "phys": 2
+      },
+      "d": {
+        "counter": -0.133,
+        "store": 0,
+        "phys": -0.133,
+        "ntp": 0,
+        "tp": 2
+      },
+      "changed": true
+    },
+    {
+      "id": 92,
+      "name": "Iconiq 375",
+      "xlsName": "Iconiq 375",
+      "sizeMl": 375,
+      "cur": {
+        "counter": 5,
+        "store": 0,
+        "phys": 5,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 10,
+        "ntp": 16,
+        "tp": 0,
+        "phys": 16
+      },
+      "d": {
+        "counter": 1,
+        "store": 10,
+        "phys": 11,
+        "ntp": 16,
+        "tp": -1
+      },
+      "changed": true
+    },
+    {
+      "id": 91,
+      "name": "Iconiq 750",
+      "xlsName": "Iconiq 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 2,
+        "store": 0,
+        "phys": 2,
+        "ntp": 1,
+        "tp": 0.96
+      },
+      "tgt": {
+        "counter": 2,
+        "store": 0,
+        "ntp": 0,
+        "tp": 2,
+        "phys": 2
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -1,
+        "tp": 1.04
+      },
+      "changed": true
+    },
+    {
+      "id": 90,
+      "name": "Iconiq 90",
+      "xlsName": "Iconiq 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 6,
+        "store": 0,
+        "phys": 6,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 40,
+        "ntp": 46,
+        "tp": 0,
+        "phys": 46
+      },
+      "d": {
+        "counter": 0,
+        "store": 40,
+        "phys": 40,
+        "ntp": 46,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 70,
+      "name": "Iconiq Winter 750",
+      "xlsName": "Iconiq Winter 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 38,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0.76,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0.76,
+        "phys": 0.76
+      },
+      "d": {
+        "counter": 0.76,
+        "store": 0,
+        "phys": 0.76,
+        "ntp": -38,
+        "tp": 0.76
+      },
+      "changed": true
+    },
+    {
+      "id": 138,
+      "name": "J&b 750",
+      "xlsName": "J&b 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 0,
+        "tp": 0.153
+      },
+      "tgt": {
+        "counter": 1.4266666666666667,
+        "store": 0,
+        "ntp": 1,
+        "tp": 0.4266666666666667,
+        "phys": 1.4266666666666667
+      },
+      "d": {
+        "counter": 0.427,
+        "store": 0,
+        "phys": 0.427,
+        "ntp": 1,
+        "tp": 0.274
+      },
+      "changed": true
+    },
+    {
+      "id": 552,
+      "name": "J&B 200",
+      "xlsName": "J&b 200",
+      "sizeMl": 200,
+      "cur": {
+        "counter": 0,
+        "store": 6,
+        "phys": 6,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 6,
+        "ntp": 0,
+        "tp": 6,
+        "phys": 6
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 6
+      },
+      "changed": false
+    },
+    {
+      "id": 108,
+      "name": "Jack Daniels Black 750",
+      "xlsName": "Jack Daniels Black 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 303,
+      "name": "Jagermister 750",
+      "xlsName": "Jagermister 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0.40789473684210525,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0.40789473684210525,
+        "phys": 0.40789473684210525
+      },
+      "d": {
+        "counter": 0.408,
+        "store": 0,
+        "phys": 0.408,
+        "ntp": 0,
+        "tp": 0.408
+      },
+      "changed": true
+    },
+    {
+      "id": 196,
+      "name": "Jameson 200",
+      "xlsName": "Jameson 200",
+      "sizeMl": 200,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 135,
+      "name": "Jameson 750",
+      "xlsName": "Jameson 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0.1527,
+        "store": 0,
+        "phys": 0.1527,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0.3562412342215988,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0.3562412342215988,
+        "phys": 0.3562412342215988
+      },
+      "d": {
+        "counter": 0.204,
+        "store": 0,
+        "phys": 0.204,
+        "ntp": 0,
+        "tp": 0.356
+      },
+      "changed": true
+    },
+    {
+      "id": 195,
+      "name": "Jameson Black 750",
+      "xlsName": "Jameson Black 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 41,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 1.12,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1.12,
+        "phys": 1.12
+      },
+      "d": {
+        "counter": 0.12,
+        "store": 0,
+        "phys": 0.12,
+        "ntp": -41,
+        "tp": -4.88
+      },
+      "changed": true
+    },
+    {
+      "id": 302,
+      "name": "Jim Beam 180",
+      "xlsName": "Jim Beam 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 2.086
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": -2.086
+      },
+      "changed": false
+    },
+    {
+      "id": 130,
+      "name": "Jw Blond Scotch 700",
+      "xlsName": "Jw Blond Scotch 700",
+      "sizeMl": 700,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 6,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1.5714285714285714,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1.5714285714285714,
+        "phys": 1.5714285714285714
+      },
+      "d": {
+        "counter": 0.571,
+        "store": 0,
+        "phys": 0.571,
+        "ntp": -6,
+        "tp": 1.571
+      },
+      "changed": true
+    },
+    {
+      "id": 243,
+      "name": "Kf Kingfisher Storm Strong 500",
+      "xlsName": "Kf Kingfisher Storm Strong 500",
+      "sizeMl": 500,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 48
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": -48
+      },
+      "changed": false
+    },
+    {
+      "id": 194,
+      "name": "Kf Kingfisher Storm Strong 650",
+      "xlsName": "Kf Kingfisher Storm Strong 650",
+      "sizeMl": 650,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 252,
+      "name": "Kf Kingfisher Strong Premium 330",
+      "xlsName": "Kf Kingfisher Strong Premium 330",
+      "sizeMl": 330,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 251,
+      "name": "Kf Kingfisher Strong Premium 500",
+      "xlsName": "Kf Kingfisher Strong Premium 500",
+      "sizeMl": 500,
+      "cur": {
+        "counter": 4,
+        "store": 24,
+        "phys": 28,
+        "ntp": 275,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 11,
+        "store": 24,
+        "ntp": 0,
+        "tp": 35,
+        "phys": 35
+      },
+      "d": {
+        "counter": 7,
+        "store": 0,
+        "phys": 7,
+        "ntp": -275,
+        "tp": 35
+      },
+      "changed": true
+    },
+    {
+      "id": 253,
+      "name": "Kf Kingfisher Strong Premium 650",
+      "xlsName": "Kf Kingfisher Strong Premium 650",
+      "sizeMl": 650,
+      "cur": {
+        "counter": 23,
+        "store": 24,
+        "phys": 47,
+        "ntp": 3,
+        "tp": 2.424
+      },
+      "tgt": {
+        "counter": 31,
+        "store": 72,
+        "ntp": 0,
+        "tp": 103,
+        "phys": 103
+      },
+      "d": {
+        "counter": 8,
+        "store": 48,
+        "phys": 56,
+        "ntp": -3,
+        "tp": 100.576
+      },
+      "changed": true
+    },
+    {
+      "id": 326,
+      "name": "Kf Kingfisher Ultra Max 650",
+      "xlsName": "Kf Kingfisher Ultra Max 650",
+      "sizeMl": 650,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 1,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -1,
+        "tp": -1
+      },
+      "changed": true
+    },
+    {
+      "id": 36,
+      "name": "London Pilsner 650",
+      "xlsName": "London Pilsner 650",
+      "sizeMl": 650,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 133,
+        "tp": 5
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -133,
+        "tp": -5
+      },
+      "changed": true
+    },
+    {
+      "id": 95,
+      "name": "Maqintosh 180",
+      "xlsName": "Maqintosh 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 6,
+        "store": 6,
+        "phys": 12,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 6,
+        "ntp": 0,
+        "tp": 12,
+        "phys": 12
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 12
+      },
+      "changed": false
+    },
+    {
+      "id": 94,
+      "name": "Maqintosh 750",
+      "xlsName": "Maqintosh 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 1,
+        "phys": 2,
+        "ntp": 1,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 1.6400000000000001,
+        "store": 1,
+        "ntp": 0,
+        "tp": 2.64,
+        "phys": 2.64
+      },
+      "d": {
+        "counter": 0.64,
+        "store": 0,
+        "phys": 0.64,
+        "ntp": -1,
+        "tp": 1.64
+      },
+      "changed": true
+    },
+    {
+      "id": 44,
+      "name": "Master Delight 180",
+      "xlsName": "Master Delight 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": -5,
+        "store": 0,
+        "phys": -5,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 83,
+        "ntp": 0,
+        "tp": 89,
+        "phys": 89
+      },
+      "d": {
+        "counter": 11,
+        "store": 83,
+        "phys": 94,
+        "ntp": 0,
+        "tp": 89
+      },
+      "changed": true
+    },
+    {
+      "id": 43,
+      "name": "Master Delight 750",
+      "xlsName": "Master Delight 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0.92,
+        "store": 0,
+        "phys": 0.92,
+        "ntp": 5,
+        "tp": 1.078
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 5,
+        "ntp": 0,
+        "tp": 6,
+        "phys": 6
+      },
+      "d": {
+        "counter": 0.08,
+        "store": 5,
+        "phys": 5.08,
+        "ntp": -5,
+        "tp": 4.922
+      },
+      "changed": true
+    },
+    {
+      "id": 19,
+      "name": "Master Delight 90",
+      "xlsName": "Master Delight 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": -7,
+        "store": 0,
+        "phys": -7,
+        "ntp": 0,
+        "tp": 0.88
+      },
+      "tgt": {
+        "counter": 5,
+        "store": 33,
+        "ntp": 0,
+        "tp": 38,
+        "phys": 38
+      },
+      "d": {
+        "counter": 12,
+        "store": 33,
+        "phys": 45,
+        "ntp": 0,
+        "tp": 37.12
+      },
+      "changed": true
+    },
+    {
+      "id": 301,
+      "name": "Mcr No1 Mcdowells Rum 180",
+      "xlsName": "Mcr No1 Mcdowells Rum 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 1,
+        "store": 25,
+        "phys": 26,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 20,
+        "ntp": 0,
+        "tp": 26,
+        "phys": 26
+      },
+      "d": {
+        "counter": 5,
+        "store": -5,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 26
+      },
+      "changed": true
+    },
+    {
+      "id": 192,
+      "name": "Mcr No1 Mcdowells Rum 750",
+      "xlsName": "Mcr No1 Mcdowells Rum 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 21,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 1.28,
+        "store": 0,
+        "ntp": 1,
+        "tp": 0.28,
+        "phys": 1.28
+      },
+      "d": {
+        "counter": 0.28,
+        "store": 0,
+        "phys": 0.28,
+        "ntp": -20,
+        "tp": -5.72
+      },
+      "changed": true
+    },
+    {
+      "id": 193,
+      "name": "Mcr No1 Mcdowells Rum 90",
+      "xlsName": "Mcr No1 Mcdowells Rum 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 6,
+        "store": 18,
+        "phys": 24,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 17,
+        "ntp": 0,
+        "tp": 23,
+        "phys": 23
+      },
+      "d": {
+        "counter": 0,
+        "store": -1,
+        "phys": -1,
+        "ntp": 0,
+        "tp": 23
+      },
+      "changed": true
+    },
+    {
+      "id": 300,
+      "name": "Mm Chocolate 180",
+      "xlsName": "Mm Chocolate 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 6,
+        "store": 41,
+        "phys": 47,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 40,
+        "ntp": 0,
+        "tp": 46,
+        "phys": 46
+      },
+      "d": {
+        "counter": 0,
+        "store": -1,
+        "phys": -1,
+        "ntp": 0,
+        "tp": 46
+      },
+      "changed": true
+    },
+    {
+      "id": 188,
+      "name": "Mm Chocolate 750",
+      "xlsName": "Mm Chocolate 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 4,
+        "phys": 5,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1.0454545454545454,
+        "store": 4,
+        "ntp": 0,
+        "tp": 5.045454545454545,
+        "phys": 5.045454545454545
+      },
+      "d": {
+        "counter": 0.045,
+        "store": 0,
+        "phys": 0.045,
+        "ntp": 0,
+        "tp": 5.045
+      },
+      "changed": true
+    },
+    {
+      "id": 191,
+      "name": "Mm Chocolate 90",
+      "xlsName": "Mm Chocolate 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 6,
+        "store": 1,
+        "phys": 7,
+        "ntp": 0,
+        "tp": 1.72
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 1,
+        "ntp": 0,
+        "tp": 7,
+        "phys": 7
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 5.28
+      },
+      "changed": false
+    },
+    {
+      "id": 299,
+      "name": "Mm Green Apple 180",
+      "xlsName": "Mm Green Apple 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 6,
+        "store": 7,
+        "phys": 13,
+        "ntp": 0,
+        "tp": 4
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 7,
+        "ntp": 0,
+        "tp": 13,
+        "phys": 13
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 9
+      },
+      "changed": false
+    },
+    {
+      "id": 132,
+      "name": "Mm Green Apple 750",
+      "xlsName": "Mm Green Apple 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 1,
+        "phys": 2,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1.1720733427362482,
+        "store": 1,
+        "ntp": 0,
+        "tp": 2.1720733427362484,
+        "phys": 2.1720733427362484
+      },
+      "d": {
+        "counter": 0.172,
+        "store": 0,
+        "phys": 0.172,
+        "ntp": 0,
+        "tp": 2.172
+      },
+      "changed": true
+    },
+    {
+      "id": 190,
+      "name": "Mm Green Apple 90",
+      "xlsName": "Mm Green Apple 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 5,
+        "store": 0,
+        "phys": 5,
+        "ntp": 33,
+        "tp": 2
+      },
+      "tgt": {
+        "counter": 4,
+        "store": 0,
+        "ntp": 0,
+        "tp": 4,
+        "phys": 4
+      },
+      "d": {
+        "counter": -1,
+        "store": 0,
+        "phys": -1,
+        "ntp": -33,
+        "tp": 2
+      },
+      "changed": true
+    },
+    {
+      "id": 35,
+      "name": "Mm Jamun 180",
+      "xlsName": "Mm Jamun 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 5,
+        "store": 61,
+        "phys": 66,
+        "ntp": 4,
+        "tp": 0.877
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 56,
+        "ntp": 0,
+        "tp": 62,
+        "phys": 62
+      },
+      "d": {
+        "counter": 1,
+        "store": -5,
+        "phys": -4,
+        "ntp": -4,
+        "tp": 61.123
+      },
+      "changed": true
+    },
+    {
+      "id": 32,
+      "name": "Mm Jamun 750",
+      "xlsName": "Mm Jamun 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 4,
+        "phys": 5,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 2.8698060941828256,
+        "store": 3,
+        "ntp": 0,
+        "tp": 5.869806094182826,
+        "phys": 5.869806094182826
+      },
+      "d": {
+        "counter": 1.87,
+        "store": -1,
+        "phys": 0.87,
+        "ntp": 0,
+        "tp": 5.87
+      },
+      "changed": true
+    },
+    {
+      "id": 34,
+      "name": "Mm Jamun 90",
+      "xlsName": "Mm Jamun 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 11,
+        "store": 22,
+        "phys": 33,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 12,
+        "store": 17,
+        "ntp": 0,
+        "tp": 29,
+        "phys": 29
+      },
+      "d": {
+        "counter": 1,
+        "store": -5,
+        "phys": -4,
+        "ntp": 0,
+        "tp": 29
+      },
+      "changed": true
+    },
+    {
+      "id": 284,
+      "name": "Mm Lemongrass Ginger 180",
+      "xlsName": "Mm Lemongrass Ginger 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 5,
+        "store": 2,
+        "phys": 7,
+        "ntp": 51,
+        "tp": 5
+      },
+      "tgt": {
+        "counter": 4,
+        "store": 0,
+        "ntp": 0,
+        "tp": 4,
+        "phys": 4
+      },
+      "d": {
+        "counter": -1,
+        "store": -2,
+        "phys": -3,
+        "ntp": -51,
+        "tp": -1
+      },
+      "changed": true
+    },
+    {
+      "id": 186,
+      "name": "Mm Lemongrass Ginger 750",
+      "xlsName": "Mm Lemongrass Ginger 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0.96,
+        "store": 1,
+        "phys": 1.96,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1.1469329529243937,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1.1469329529243937,
+        "phys": 1.1469329529243937
+      },
+      "d": {
+        "counter": 0.187,
+        "store": -1,
+        "phys": -0.813,
+        "ntp": 0,
+        "tp": 1.147
+      },
+      "changed": true
+    },
+    {
+      "id": 187,
+      "name": "Mm Lemongrass Ginger 90",
+      "xlsName": "Mm Lemongrass Ginger 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 6,
+        "store": 0,
+        "phys": 6,
+        "ntp": 31,
+        "tp": 3
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 0,
+        "ntp": 0,
+        "tp": 6,
+        "phys": 6
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -31,
+        "tp": 3
+      },
+      "changed": true
+    },
+    {
+      "id": 126,
+      "name": "Mm Orange 180",
+      "xlsName": "Mm Orange 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 6,
+        "store": 5,
+        "phys": 11,
+        "ntp": 64,
+        "tp": 11
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 5,
+        "ntp": 0,
+        "tp": 11,
+        "phys": 11
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -64,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 298,
+      "name": "Mm Orange 750",
+      "xlsName": "Mm Orange 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1.1077,
+        "store": 1,
+        "phys": 2.1077,
+        "ntp": 2,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 1.7184873949579833,
+        "store": 1,
+        "ntp": 0,
+        "tp": 2.7184873949579833,
+        "phys": 2.7184873949579833
+      },
+      "d": {
+        "counter": 0.611,
+        "store": 0,
+        "phys": 0.611,
+        "ntp": -2,
+        "tp": 1.718
+      },
+      "changed": true
+    },
+    {
+      "id": 189,
+      "name": "Mm Orange 90",
+      "xlsName": "Mm Orange 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 4,
+        "store": 0,
+        "phys": 4,
+        "ntp": 1,
+        "tp": 1.88
+      },
+      "tgt": {
+        "counter": 3,
+        "store": 0,
+        "ntp": 0,
+        "tp": 3,
+        "phys": 3
+      },
+      "d": {
+        "counter": -1,
+        "store": 0,
+        "phys": -1,
+        "ntp": -1,
+        "tp": 1.12
+      },
+      "changed": true
+    },
+    {
+      "id": 53,
+      "name": "Mm Pink 750",
+      "xlsName": "Mm Pink 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 1.076
+      },
+      "tgt": {
+        "counter": 0.72,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0.72,
+        "phys": 0.72
+      },
+      "d": {
+        "counter": 0.72,
+        "store": 0,
+        "phys": 0.72,
+        "ntp": 0,
+        "tp": -0.356
+      },
+      "changed": true
+    },
+    {
+      "id": 58,
+      "name": "Mm Pink 90",
+      "xlsName": "Mm Pink 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 6,
+        "store": 14,
+        "phys": 20,
+        "ntp": 6,
+        "tp": 2
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 14,
+        "ntp": 0,
+        "tp": 20,
+        "phys": 20
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -6,
+        "tp": 18
+      },
+      "changed": true
+    },
+    {
+      "id": 127,
+      "name": "Mm Plain 180",
+      "xlsName": "Mm Plain 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 6,
+        "store": 24,
+        "phys": 30,
+        "ntp": 1,
+        "tp": 1.133
+      },
+      "tgt": {
+        "counter": 3,
+        "store": 18,
+        "ntp": 1,
+        "tp": 20,
+        "phys": 21
+      },
+      "d": {
+        "counter": -3,
+        "store": -6,
+        "phys": -9,
+        "ntp": 0,
+        "tp": 18.867
+      },
+      "changed": true
+    },
+    {
+      "id": 282,
+      "name": "Mm Plain 750",
+      "xlsName": "Mm Plain 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 2,
+        "phys": 3,
+        "ntp": 0,
+        "tp": 3
+      },
+      "tgt": {
+        "counter": 1.6397163120567375,
+        "store": 2,
+        "ntp": 0,
+        "tp": 3.6397163120567377,
+        "phys": 3.6397163120567377
+      },
+      "d": {
+        "counter": 0.64,
+        "store": 0,
+        "phys": 0.64,
+        "ntp": 0,
+        "tp": 0.64
+      },
+      "changed": true
+    },
+    {
+      "id": 226,
+      "name": "Mm Plain 90",
+      "xlsName": "Mm Plain 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 6,
+        "store": 10,
+        "phys": 16,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 5,
+        "ntp": 0,
+        "tp": 11,
+        "phys": 11
+      },
+      "d": {
+        "counter": 0,
+        "store": -5,
+        "phys": -5,
+        "ntp": 0,
+        "tp": 11
+      },
+      "changed": true
+    },
+    {
+      "id": 185,
+      "name": "Morpheus Blue 180",
+      "xlsName": "Morpheus Blue 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0.88
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": -0.88
+      },
+      "changed": false
+    },
+    {
+      "id": 168,
+      "name": "No1 Mcdowells 1 L",
+      "xlsName": "No1 Mcdowells 1 L",
+      "sizeMl": 1000,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": -6
+      },
+      "changed": false
+    },
+    {
+      "id": 238,
+      "name": "No1 Mcdowells 180",
+      "xlsName": "No1 Mcdowells 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 7,
+        "store": 72,
+        "phys": 79,
+        "ntp": 0,
+        "tp": 2
+      },
+      "tgt": {
+        "counter": 9,
+        "store": 60,
+        "ntp": 0,
+        "tp": 69,
+        "phys": 69
+      },
+      "d": {
+        "counter": 2,
+        "store": -12,
+        "phys": -10,
+        "ntp": 0,
+        "tp": 67
+      },
+      "changed": true
+    },
+    {
+      "id": 65,
+      "name": "No1 Mcdowells 2l",
+      "xlsName": "No1 Mcdowells 2l",
+      "sizeMl": 2000,
+      "cur": {
+        "counter": 1.0770000000000002,
+        "store": 1,
+        "phys": 2.077,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1.7267847557702631,
+        "store": 1,
+        "ntp": 0,
+        "tp": 2.726784755770263,
+        "phys": 2.726784755770263
+      },
+      "d": {
+        "counter": 0.65,
+        "store": 0,
+        "phys": 0.65,
+        "ntp": 0,
+        "tp": 2.727
+      },
+      "changed": true
+    },
+    {
+      "id": 239,
+      "name": "No1 Mcdowells 375",
+      "xlsName": "No1 Mcdowells 375",
+      "sizeMl": 375,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": -1
+      },
+      "changed": false
+    },
+    {
+      "id": 167,
+      "name": "No1 Mcdowells 750",
+      "xlsName": "No1 Mcdowells 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 2,
+        "store": 5,
+        "phys": 7,
+        "ntp": 1,
+        "tp": 0.96
+      },
+      "tgt": {
+        "counter": 2,
+        "store": 5,
+        "ntp": 0,
+        "tp": 7,
+        "phys": 7
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -1,
+        "tp": 6.04
+      },
+      "changed": true
+    },
+    {
+      "id": 265,
+      "name": "No1 Mcdowells 90",
+      "xlsName": "No1 Mcdowells 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 8,
+        "store": 56,
+        "phys": 64,
+        "ntp": 19,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 9,
+        "store": 102,
+        "ntp": 0,
+        "tp": 111,
+        "phys": 111
+      },
+      "d": {
+        "counter": 1,
+        "store": 46,
+        "phys": 47,
+        "ntp": -19,
+        "tp": 105
+      },
+      "changed": true
+    },
+    {
+      "id": 51,
+      "name": "Oaken Glow 180",
+      "xlsName": "Oaken Glow 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 9,
+        "store": 0,
+        "phys": 9,
+        "ntp": 10,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 9.5,
+        "store": 0,
+        "ntp": 0,
+        "tp": 9.5,
+        "phys": 9.5
+      },
+      "d": {
+        "counter": 0.5,
+        "store": 0,
+        "phys": 0.5,
+        "ntp": -10,
+        "tp": 3.5
+      },
+      "changed": true
+    },
+    {
+      "id": 37,
+      "name": "Oaken Glow 750",
+      "xlsName": "Oaken Glow 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0.88,
+        "store": 0,
+        "phys": 0.88,
+        "ntp": 3,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1.92,
+        "store": 0,
+        "ntp": 1,
+        "tp": 0.92,
+        "phys": 1.92
+      },
+      "d": {
+        "counter": 1.04,
+        "store": 0,
+        "phys": 1.04,
+        "ntp": -2,
+        "tp": 0.92
+      },
+      "changed": true
+    },
+    {
+      "id": 54,
+      "name": "Oaken Glow 90",
+      "xlsName": "Oaken Glow 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 268,
+      "name": "Oaksmit 180",
+      "xlsName": "Oaksmit 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 3,
+        "store": 31,
+        "phys": 34,
+        "ntp": 1,
+        "tp": 4
+      },
+      "tgt": {
+        "counter": 10,
+        "store": 105,
+        "ntp": 0,
+        "tp": 115,
+        "phys": 115
+      },
+      "d": {
+        "counter": 7,
+        "store": 74,
+        "phys": 81,
+        "ntp": -1,
+        "tp": 111
+      },
+      "changed": true
+    },
+    {
+      "id": 106,
+      "name": "Oaksmit 375",
+      "xlsName": "Oaksmit 375",
+      "sizeMl": 375,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 297,
+      "name": "Oaksmit 750",
+      "xlsName": "Oaksmit 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1.88,
+        "store": 1,
+        "phys": 2.88,
+        "ntp": 8,
+        "tp": 2
+      },
+      "tgt": {
+        "counter": 2.5142857142857142,
+        "store": 6,
+        "ntp": 0,
+        "tp": 8.514285714285714,
+        "phys": 8.514285714285714
+      },
+      "d": {
+        "counter": 0.634,
+        "store": 5,
+        "phys": 5.634,
+        "ntp": -8,
+        "tp": 6.514
+      },
+      "changed": true
+    },
+    {
+      "id": 267,
+      "name": "Oaksmit Gold 180",
+      "xlsName": "Oaksmit Gold 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 2,
+        "store": 33,
+        "phys": 35,
+        "ntp": 2,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 5,
+        "store": 73,
+        "ntp": 0,
+        "tp": 78,
+        "phys": 78
+      },
+      "d": {
+        "counter": 3,
+        "store": 40,
+        "phys": 43,
+        "ntp": -2,
+        "tp": 77
+      },
+      "changed": true
+    },
+    {
+      "id": 296,
+      "name": "Oaksmit Gold 750",
+      "xlsName": "Oaksmit Gold 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1.7199999999999998,
+        "store": 0,
+        "phys": 1.7199999999999998,
+        "ntp": 39,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 0.7839771101573676,
+        "store": 6,
+        "ntp": 0,
+        "tp": 6.783977110157368,
+        "phys": 6.783977110157368
+      },
+      "d": {
+        "counter": -0.936,
+        "store": 6,
+        "phys": 5.064,
+        "ntp": -39,
+        "tp": 0.784
+      },
+      "changed": true
+    },
+    {
+      "id": 116,
+      "name": "Oc 180",
+      "xlsName": "Oc 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 6,
+        "store": 21,
+        "phys": 27,
+        "ntp": 0,
+        "tp": 120
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 21,
+        "ntp": 0,
+        "tp": 27,
+        "phys": 27
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": -93
+      },
+      "changed": false
+    },
+    {
+      "id": 104,
+      "name": "Oc 1l",
+      "xlsName": "Oc 1l",
+      "sizeMl": 1000,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 96,
+      "name": "Oc 750",
+      "xlsName": "Oc 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 10,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -10,
+        "tp": -1
+      },
+      "changed": true
+    },
+    {
+      "id": 259,
+      "name": "Oc 90",
+      "xlsName": "Oc 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 6,
+        "store": 41,
+        "phys": 47,
+        "ntp": 1,
+        "tp": 1.8
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 41,
+        "ntp": 0,
+        "tp": 47,
+        "phys": 47
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -1,
+        "tp": 45.2
+      },
+      "changed": true
+    },
+    {
+      "id": 124,
+      "name": "Oc Blue 180",
+      "xlsName": "Oc Blue 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 166,
+      "name": "Oc Blue 1l",
+      "xlsName": "Oc Blue 1l",
+      "sizeMl": 1000,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 2,
+        "tp": 5
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -2,
+        "tp": -5
+      },
+      "changed": true
+    },
+    {
+      "id": 77,
+      "name": "Oc Blue 2l",
+      "xlsName": "Oc Blue 2l",
+      "sizeMl": 2000,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 816,
+        "tp": 1641
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -816,
+        "tp": -1641
+      },
+      "changed": true
+    },
+    {
+      "id": 222,
+      "name": "Oc Blue 375",
+      "xlsName": "Oc Blue 375",
+      "sizeMl": 375,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 1,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -1,
+        "tp": -1
+      },
+      "changed": true
+    },
+    {
+      "id": 165,
+      "name": "Oc Blue 750",
+      "xlsName": "Oc Blue 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 22,
+        "tp": 11
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -22,
+        "tp": -11
+      },
+      "changed": true
+    },
+    {
+      "id": 261,
+      "name": "Oc Blue 90",
+      "xlsName": "Oc Blue 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 1,
+        "tp": 2
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -1,
+        "tp": -2
+      },
+      "changed": true
+    },
+    {
+      "id": 7,
+      "name": "Old Cask 180",
+      "xlsName": "Old Cask 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 6,
+        "store": 42,
+        "phys": 48,
+        "ntp": 2,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 42,
+        "ntp": 0,
+        "tp": 48,
+        "phys": 48
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -2,
+        "tp": 47
+      },
+      "changed": true
+    },
+    {
+      "id": 5,
+      "name": "Old Cask 750",
+      "xlsName": "Old Cask 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0.76,
+        "store": 1,
+        "phys": 1.76,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 1,
+        "ntp": 0,
+        "tp": 2,
+        "phys": 2
+      },
+      "d": {
+        "counter": 0.24,
+        "store": 0,
+        "phys": 0.24,
+        "ntp": 0,
+        "tp": 2
+      },
+      "changed": true
+    },
+    {
+      "id": 6,
+      "name": "Old Cask 90",
+      "xlsName": "Old Cask 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 5,
+        "store": 9,
+        "phys": 14,
+        "ntp": 67,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 9,
+        "ntp": 0,
+        "tp": 15,
+        "phys": 15
+      },
+      "d": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": -67,
+        "tp": 9
+      },
+      "changed": true
+    },
+    {
+      "id": 88,
+      "name": "Old Monk Amber Mellow 180",
+      "xlsName": "Old Monk Amber Mellow 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 6,
+        "store": 0,
+        "phys": 6,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 0,
+        "ntp": 1,
+        "tp": 5,
+        "phys": 6
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 1,
+        "tp": 5
+      },
+      "changed": true
+    },
+    {
+      "id": 87,
+      "name": "Old Monk Amber Mellow 750",
+      "xlsName": "Old Monk Amber Mellow 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0.1497,
+        "store": 0,
+        "phys": 0.1497,
+        "ntp": 7,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0.801186943620178,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0.801186943620178,
+        "phys": 0.801186943620178
+      },
+      "d": {
+        "counter": 0.651,
+        "store": 0,
+        "phys": 0.651,
+        "ntp": -7,
+        "tp": 0.801
+      },
+      "changed": true
+    },
+    {
+      "id": 79,
+      "name": "Old Monk Coffee 180",
+      "xlsName": "Old Monk Coffee 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 156
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": -156
+      },
+      "changed": false
+    },
+    {
+      "id": 78,
+      "name": "Old Monk Coffee 750",
+      "xlsName": "Old Monk Coffee 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 48
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": -48
+      },
+      "changed": false
+    },
+    {
+      "id": 164,
+      "name": "Omr Old Monk 1000",
+      "xlsName": "Omr Old Monk 1000",
+      "sizeMl": 1000,
+      "cur": {
+        "counter": 1.977899999999999,
+        "store": 0,
+        "phys": 1.977899999999999,
+        "ntp": 4,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 0.8014861995753715,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0.8014861995753715,
+        "phys": 0.8014861995753715
+      },
+      "d": {
+        "counter": -1.176,
+        "store": 0,
+        "phys": -1.176,
+        "ntp": -4,
+        "tp": -0.199
+      },
+      "changed": true
+    },
+    {
+      "id": 275,
+      "name": "Omr Old Monk 180",
+      "xlsName": "Omr Old Monk 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 133,
+      "name": "Omr Old Monk 375",
+      "xlsName": "Omr Old Monk 375",
+      "sizeMl": 375,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 6,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -6,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 163,
+      "name": "Omr Old Monk 750",
+      "xlsName": "Omr Old Monk 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 2,
+        "store": 4,
+        "phys": 6,
+        "ntp": 61,
+        "tp": 5
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 4,
+        "ntp": 0,
+        "tp": 4,
+        "phys": 4
+      },
+      "d": {
+        "counter": -2,
+        "store": 0,
+        "phys": -2,
+        "ntp": -61,
+        "tp": -1
+      },
+      "changed": true
+    },
+    {
+      "id": 107,
+      "name": "Omr Old Monk 90",
+      "xlsName": "Omr Old Monk 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 6,
+        "store": 44,
+        "phys": 50,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 43,
+        "ntp": 0,
+        "tp": 49,
+        "phys": 49
+      },
+      "d": {
+        "counter": 0,
+        "store": -1,
+        "phys": -1,
+        "ntp": 0,
+        "tp": 49
+      },
+      "changed": true
+    },
+    {
+      "id": 162,
+      "name": "Omr Old Monk Gold Reserve 180",
+      "xlsName": "Omr Old Monk Gold Reserve 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 5,
+        "store": 0,
+        "phys": 5,
+        "ntp": 0,
+        "tp": 5
+      },
+      "tgt": {
+        "counter": 5,
+        "store": 0,
+        "ntp": 0,
+        "tp": 5,
+        "phys": 5
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 295,
+      "name": "Omr Old Monk Gold Reserve 750",
+      "xlsName": "Omr Old Monk Gold Reserve 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 1,
+        "phys": 2,
+        "ntp": 1,
+        "tp": 2
+      },
+      "tgt": {
+        "counter": 1.0979827089337175,
+        "store": 1,
+        "ntp": 0,
+        "tp": 2.0979827089337175,
+        "phys": 2.0979827089337175
+      },
+      "d": {
+        "counter": 0.098,
+        "store": 0,
+        "phys": 0.098,
+        "ntp": -1,
+        "tp": 0.098
+      },
+      "changed": true
+    },
+    {
+      "id": 257,
+      "name": "Omr Old Monk Legend 180",
+      "xlsName": "Omr Old Monk Legend 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 52,
+        "tp": 3
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -52,
+        "tp": -3
+      },
+      "changed": true
+    },
+    {
+      "id": 294,
+      "name": "Omr Old Monk Legend 750",
+      "xlsName": "Omr Old Monk Legend 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 1,
+        "phys": 2,
+        "ntp": 0,
+        "tp": 2
+      },
+      "tgt": {
+        "counter": 1.9840579710144928,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1.9840579710144928,
+        "phys": 1.9840579710144928
+      },
+      "d": {
+        "counter": 0.984,
+        "store": -1,
+        "phys": -0.016,
+        "ntp": 0,
+        "tp": -0.016
+      },
+      "changed": true
+    },
+    {
+      "id": 227,
+      "name": "Omr Old Monk Lemon 180",
+      "xlsName": "Omr Old Monk Lemon 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 5,
+        "store": 0,
+        "phys": 5,
+        "ntp": 0,
+        "tp": 1.925
+      },
+      "tgt": {
+        "counter": 5,
+        "store": 0,
+        "ntp": 0,
+        "tp": 5,
+        "phys": 5
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 3.075
+      },
+      "changed": false
+    },
+    {
+      "id": 293,
+      "name": "Omr Old Monk Lemon 750",
+      "xlsName": "Omr Old Monk Lemon 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 2,
+        "tp": 2
+      },
+      "tgt": {
+        "counter": 1.5884016973125883,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1.5884016973125883,
+        "phys": 1.5884016973125883
+      },
+      "d": {
+        "counter": 0.588,
+        "store": 0,
+        "phys": 0.588,
+        "ntp": -2,
+        "tp": -0.412
+      },
+      "changed": true
+    },
+    {
+      "id": 292,
+      "name": "Omr Old Monk Supreme 750",
+      "xlsName": "Omr Old Monk Supreme 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 3,
+        "tp": 3
+      },
+      "tgt": {
+        "counter": 1.6707317073170733,
+        "store": 0,
+        "ntp": 1,
+        "tp": 0.6707317073170732,
+        "phys": 1.6707317073170733
+      },
+      "d": {
+        "counter": 1.671,
+        "store": 0,
+        "phys": 1.671,
+        "ntp": -2,
+        "tp": -2.329
+      },
+      "changed": true
+    },
+    {
+      "id": 115,
+      "name": "Omr Old Monk White 180",
+      "xlsName": "Omr Old Monk White 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 4,
+        "store": 0,
+        "phys": 4,
+        "ntp": 0,
+        "tp": 240
+      },
+      "tgt": {
+        "counter": 4,
+        "store": 0,
+        "ntp": 0,
+        "tp": 4,
+        "phys": 4
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": -236
+      },
+      "changed": false
+    },
+    {
+      "id": 291,
+      "name": "Omr Old Monk White 750",
+      "xlsName": "Omr Old Monk White 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 1,
+        "phys": 2,
+        "ntp": 1,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 1,
+        "ntp": 0,
+        "tp": 2,
+        "phys": 2
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -1,
+        "tp": 1
+      },
+      "changed": true
+    },
+    {
+      "id": 231,
+      "name": "Ranthambore 180",
+      "xlsName": "Ranthambore 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 4,
+        "store": 0,
+        "phys": 4,
+        "ntp": 9,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 4,
+        "store": 0,
+        "ntp": 0,
+        "tp": 4,
+        "phys": 4
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -9,
+        "tp": -2
+      },
+      "changed": true
+    },
+    {
+      "id": 290,
+      "name": "Ranthambore 750",
+      "xlsName": "Ranthambore 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1.0675,
+        "store": 0,
+        "phys": 1.0675,
+        "ntp": 0,
+        "tp": 5
+      },
+      "tgt": {
+        "counter": 1.8354609929078012,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1.8354609929078012,
+        "phys": 1.8354609929078012
+      },
+      "d": {
+        "counter": 0.768,
+        "store": 0,
+        "phys": 0.768,
+        "ntp": 0,
+        "tp": -3.165
+      },
+      "changed": true
+    },
+    {
+      "id": 278,
+      "name": "Rc 180 Ml",
+      "xlsName": "Rc 180 Ml",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 7,
+        "store": 0,
+        "phys": 7,
+        "ntp": 0,
+        "tp": 1.172
+      },
+      "tgt": {
+        "counter": 5,
+        "store": 48,
+        "ntp": 0,
+        "tp": 53,
+        "phys": 53
+      },
+      "d": {
+        "counter": -2,
+        "store": 48,
+        "phys": 46,
+        "ntp": 0,
+        "tp": 51.828
+      },
+      "changed": true
+    },
+    {
+      "id": 170,
+      "name": "Rc 1l",
+      "xlsName": "Rc 1l",
+      "sizeMl": 1000,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 1,
+        "tp": 1.108
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -1,
+        "tp": -1.108
+      },
+      "changed": true
+    },
+    {
+      "id": 171,
+      "name": "Rc 2 Litter",
+      "xlsName": "Rc 2 Litter",
+      "sizeMl": 2000,
+      "cur": {
+        "counter": 1.9255,
+        "store": 0,
+        "phys": 1.9255,
+        "ntp": 0,
+        "tp": 4
+      },
+      "tgt": {
+        "counter": 1.8760107816711589,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1.8760107816711589,
+        "phys": 1.8760107816711589
+      },
+      "d": {
+        "counter": -0.049,
+        "store": 0,
+        "phys": -0.049,
+        "ntp": 0,
+        "tp": -2.124
+      },
+      "changed": true
+    },
+    {
+      "id": 325,
+      "name": "Rc 375 Ml",
+      "xlsName": "Rc 375 Ml",
+      "sizeMl": 375,
+      "cur": {
+        "counter": 6,
+        "store": 2,
+        "phys": 8,
+        "ntp": 11,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 2,
+        "ntp": 0,
+        "tp": 8,
+        "phys": 8
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -11,
+        "tp": 8
+      },
+      "changed": true
+    },
+    {
+      "id": 169,
+      "name": "Rc 750 Ml",
+      "xlsName": "Rc 750 Ml",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 2,
+        "store": 5,
+        "phys": 7,
+        "ntp": 5,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 1.12,
+        "store": 5,
+        "ntp": 0,
+        "tp": 6.12,
+        "phys": 6.12
+      },
+      "d": {
+        "counter": -0.88,
+        "store": 0,
+        "phys": -0.88,
+        "ntp": -5,
+        "tp": 0.12
+      },
+      "changed": true
+    },
+    {
+      "id": 277,
+      "name": "Rc 90",
+      "xlsName": "Rc 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 11,
+        "store": 0,
+        "phys": 11,
+        "ntp": 19,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 10,
+        "store": 0,
+        "ntp": 0,
+        "tp": 10,
+        "phys": 10
+      },
+      "d": {
+        "counter": -1,
+        "store": 0,
+        "phys": -1,
+        "ntp": -19,
+        "tp": 4
+      },
+      "changed": true
+    },
+    {
+      "id": 161,
+      "name": "Red Label 200",
+      "xlsName": "Red Label 200",
+      "sizeMl": 200,
+      "cur": {
+        "counter": 6,
+        "store": 9,
+        "phys": 15,
+        "ntp": 1,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 9,
+        "ntp": 0,
+        "tp": 15,
+        "phys": 15
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -1,
+        "tp": 14
+      },
+      "changed": true
+    },
+    {
+      "id": 134,
+      "name": "Red Label 750",
+      "xlsName": "Red Label 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1.394,
+        "store": 1,
+        "phys": 2.394,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 1.9111424541607898,
+        "store": 1,
+        "ntp": 0,
+        "tp": 2.9111424541607898,
+        "phys": 2.9111424541607898
+      },
+      "d": {
+        "counter": 0.517,
+        "store": 0,
+        "phys": 0.517,
+        "ntp": 0,
+        "tp": 1.911
+      },
+      "changed": true
+    },
+    {
+      "id": 160,
+      "name": "Rio Strong Fizzy 330",
+      "xlsName": "Rio Strong Fizzy 330",
+      "sizeMl": 330,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 7,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -7,
+        "tp": -6
+      },
+      "changed": true
+    },
+    {
+      "id": 237,
+      "name": "Rio Strong Fizzy 650",
+      "xlsName": "Rio Strong Fizzy 650",
+      "sizeMl": 650,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 1,
+        "tp": 2
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -1,
+        "tp": -2
+      },
+      "changed": true
+    },
+    {
+      "id": 219,
+      "name": "Rockford 180",
+      "xlsName": "Rockford 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 6,
+        "store": 11,
+        "phys": 17,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 4,
+        "ntp": 0,
+        "tp": 10,
+        "phys": 10
+      },
+      "d": {
+        "counter": 0,
+        "store": -7,
+        "phys": -7,
+        "ntp": 0,
+        "tp": 9
+      },
+      "changed": true
+    },
+    {
+      "id": 218,
+      "name": "Rockford 750",
+      "xlsName": "Rockford 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0.3409,
+        "store": 1,
+        "phys": 1.3409,
+        "ntp": 0,
+        "tp": 5
+      },
+      "tgt": {
+        "counter": 2.901734104046243,
+        "store": 1,
+        "ntp": 0,
+        "tp": 3.901734104046243,
+        "phys": 3.901734104046243
+      },
+      "d": {
+        "counter": 2.561,
+        "store": 0,
+        "phys": 2.561,
+        "ntp": 0,
+        "tp": -1.098
+      },
+      "changed": true
+    },
+    {
+      "id": 217,
+      "name": "Rockford Res 180",
+      "xlsName": "Rockford Res 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 2,
+        "store": 1,
+        "phys": 3,
+        "ntp": 1,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 37,
+        "ntp": 0,
+        "tp": 37,
+        "phys": 37
+      },
+      "d": {
+        "counter": -2,
+        "store": 36,
+        "phys": 34,
+        "ntp": -1,
+        "tp": 36
+      },
+      "changed": true
+    },
+    {
+      "id": 234,
+      "name": "Rockford Res 750",
+      "xlsName": "Rockford Res 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 2,
+        "store": 0,
+        "phys": 2,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0.2393162393162393,
+        "store": 3,
+        "ntp": 0,
+        "tp": 3.2393162393162394,
+        "phys": 3.2393162393162394
+      },
+      "d": {
+        "counter": -1.761,
+        "store": 3,
+        "phys": 1.239,
+        "ntp": 0,
+        "tp": 3.239
+      },
+      "changed": true
+    },
+    {
+      "id": 75,
+      "name": "Roulette 180",
+      "xlsName": "Roulette 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 3,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1,
+        "phys": 1
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -3,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 74,
+      "name": "Roulette 750",
+      "xlsName": "Roulette 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 37,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": -1,
+        "store": 0,
+        "phys": -1,
+        "ntp": -37,
+        "tp": -6
+      },
+      "changed": true
+    },
+    {
+      "id": 102,
+      "name": "Royal Green Sup 180",
+      "xlsName": "Royal Green Sup 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 27,
+        "phys": 27,
+        "ntp": 4,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 12,
+        "store": 28,
+        "ntp": 12,
+        "tp": 28,
+        "phys": 40
+      },
+      "d": {
+        "counter": 12,
+        "store": 1,
+        "phys": 13,
+        "ntp": 8,
+        "tp": 27
+      },
+      "changed": true
+    },
+    {
+      "id": 84,
+      "name": "Royal Green Sup 1l",
+      "xlsName": "Royal Green Sup 1l",
+      "sizeMl": 1000,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 121,
+        "tp": 1230
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -121,
+        "tp": -1230
+      },
+      "changed": true
+    },
+    {
+      "id": 57,
+      "name": "Royal Green Sup 2l",
+      "xlsName": "Royal Green Sup 2l",
+      "sizeMl": 2000,
+      "cur": {
+        "counter": 0.2122,
+        "store": 0,
+        "phys": 0.2122,
+        "ntp": 7,
+        "tp": 4
+      },
+      "tgt": {
+        "counter": 0.03825431034482759,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0.03825431034482759,
+        "phys": 0.03825431034482759
+      },
+      "d": {
+        "counter": -0.174,
+        "store": 0,
+        "phys": -0.174,
+        "ntp": -7,
+        "tp": -3.962
+      },
+      "changed": true
+    },
+    {
+      "id": 103,
+      "name": "Royal Green Sup 375",
+      "xlsName": "Royal Green Sup 375",
+      "sizeMl": 375,
+      "cur": {
+        "counter": 6,
+        "store": 19,
+        "phys": 25,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 19,
+        "ntp": 0,
+        "tp": 25,
+        "phys": 25
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 24
+      },
+      "changed": false
+    },
+    {
+      "id": 100,
+      "name": "Royal Green Sup 750",
+      "xlsName": "Royal Green Sup 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": -1,
+        "store": 0,
+        "phys": -1,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 101,
+      "name": "Royal Green Sup 90",
+      "xlsName": "Royal Green Sup 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 4,
+        "store": 21,
+        "phys": 25,
+        "ntp": 2,
+        "tp": 2
+      },
+      "tgt": {
+        "counter": 4,
+        "store": 20,
+        "ntp": 0,
+        "tp": 24,
+        "phys": 24
+      },
+      "d": {
+        "counter": 0,
+        "store": -1,
+        "phys": -1,
+        "ntp": -2,
+        "tp": 22
+      },
+      "changed": true
+    },
+    {
+      "id": 279,
+      "name": "Rs 180",
+      "xlsName": "Rs 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": -13,
+        "store": 288,
+        "phys": 275,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 18,
+        "store": 336,
+        "ntp": 111,
+        "tp": 243,
+        "phys": 354
+      },
+      "d": {
+        "counter": 31,
+        "store": 48,
+        "phys": 79,
+        "ntp": 111,
+        "tp": 242
+      },
+      "changed": true
+    },
+    {
+      "id": 175,
+      "name": "Rs 1l",
+      "xlsName": "Rs 1l",
+      "sizeMl": 1000,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 2,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -2,
+        "tp": -1
+      },
+      "changed": true
+    },
+    {
+      "id": 176,
+      "name": "Rs 2l",
+      "xlsName": "Rs 2l",
+      "sizeMl": 2000,
+      "cur": {
+        "counter": 2.4242000000000004,
+        "store": 3,
+        "phys": 5.424200000000001,
+        "ntp": 10,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 2.0454302512025655,
+        "store": 3,
+        "ntp": 0,
+        "tp": 5.045430251202566,
+        "phys": 5.045430251202566
+      },
+      "d": {
+        "counter": -0.379,
+        "store": 0,
+        "phys": -0.379,
+        "ntp": -10,
+        "tp": -0.955
+      },
+      "changed": true
+    },
+    {
+      "id": 241,
+      "name": "Rs 375",
+      "xlsName": "Rs 375",
+      "sizeMl": 375,
+      "cur": {
+        "counter": 7,
+        "store": 38,
+        "phys": 45,
+        "ntp": 0,
+        "tp": 48
+      },
+      "tgt": {
+        "counter": 8,
+        "store": 57,
+        "ntp": 0,
+        "tp": 65,
+        "phys": 65
+      },
+      "d": {
+        "counter": 1,
+        "store": 19,
+        "phys": 20,
+        "ntp": 0,
+        "tp": 17
+      },
+      "changed": true
+    },
+    {
+      "id": 177,
+      "name": "Rs 750",
+      "xlsName": "Rs 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 5,
+        "store": 0,
+        "phys": 5,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 9,
+        "ntp": 0,
+        "tp": 15,
+        "phys": 15
+      },
+      "d": {
+        "counter": 1,
+        "store": 9,
+        "phys": 10,
+        "ntp": 0,
+        "tp": 15
+      },
+      "changed": true
+    },
+    {
+      "id": 280,
+      "name": "Rs 90",
+      "xlsName": "Rs 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 4,
+        "store": 200,
+        "phys": 204,
+        "ntp": 3,
+        "tp": 3
+      },
+      "tgt": {
+        "counter": 4,
+        "store": 200,
+        "ntp": 21,
+        "tp": 183,
+        "phys": 204
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 18,
+        "tp": 180
+      },
+      "changed": true
+    },
+    {
+      "id": 276,
+      "name": "Rs Barrel 180",
+      "xlsName": "Rs Barrel 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 3,
+        "store": 52,
+        "phys": 55,
+        "ntp": 1,
+        "tp": 1.8
+      },
+      "tgt": {
+        "counter": 11,
+        "store": 45,
+        "ntp": 0,
+        "tp": 56,
+        "phys": 56
+      },
+      "d": {
+        "counter": 8,
+        "store": -7,
+        "phys": 1,
+        "ntp": -1,
+        "tp": 54.2
+      },
+      "changed": true
+    },
+    {
+      "id": 172,
+      "name": "Rs Barrel 1l",
+      "xlsName": "Rs Barrel 1l",
+      "sizeMl": 1000,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 173,
+      "name": "Rs Barrel 2l",
+      "xlsName": "Rs Barrel 2l",
+      "sizeMl": 2000,
+      "cur": {
+        "counter": 1.7995999999999999,
+        "store": 1,
+        "phys": 2.7996,
+        "ntp": 14,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 1.263412017167382,
+        "store": 1,
+        "ntp": 0,
+        "tp": 2.263412017167382,
+        "phys": 2.263412017167382
+      },
+      "d": {
+        "counter": -0.536,
+        "store": 0,
+        "phys": -0.536,
+        "ntp": -14,
+        "tp": -3.737
+      },
+      "changed": true
+    },
+    {
+      "id": 224,
+      "name": "Rs Barrel 375",
+      "xlsName": "Rs Barrel 375",
+      "sizeMl": 375,
+      "cur": {
+        "counter": 4,
+        "store": 13,
+        "phys": 17,
+        "ntp": 0,
+        "tp": 1.067
+      },
+      "tgt": {
+        "counter": 12,
+        "store": 36,
+        "ntp": 0,
+        "tp": 48,
+        "phys": 48
+      },
+      "d": {
+        "counter": 8,
+        "store": 23,
+        "phys": 31,
+        "ntp": 0,
+        "tp": 46.933
+      },
+      "changed": true
+    },
+    {
+      "id": 174,
+      "name": "Rs Barrel 750",
+      "xlsName": "Rs Barrel 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 2,
+        "store": 1,
+        "phys": 3,
+        "ntp": 24,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 2,
+        "store": 0,
+        "ntp": 0,
+        "tp": 2,
+        "phys": 2
+      },
+      "d": {
+        "counter": 0,
+        "store": -1,
+        "phys": -1,
+        "ntp": -24,
+        "tp": -4
+      },
+      "changed": true
+    },
+    {
+      "id": 143,
+      "name": "Rs Barrel 90",
+      "xlsName": "Rs Barrel 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 8,
+        "store": 49,
+        "phys": 57,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 9,
+        "store": 44,
+        "ntp": 0,
+        "tp": 53,
+        "phys": 53
+      },
+      "d": {
+        "counter": 1,
+        "store": -5,
+        "phys": -4,
+        "ntp": 0,
+        "tp": 53
+      },
+      "changed": true
+    },
+    {
+      "id": 82,
+      "name": "Rs Double Dark 180",
+      "xlsName": "Rs Double Dark 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 6,
+        "store": 66,
+        "phys": 72,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 66,
+        "ntp": 0,
+        "tp": 72,
+        "phys": 72
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 72
+      },
+      "changed": false
+    },
+    {
+      "id": 80,
+      "name": "Rs Double Dark 750",
+      "xlsName": "Rs Double Dark 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 1,
+        "phys": 2,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1.5852272727272727,
+        "store": 1,
+        "ntp": 0,
+        "tp": 2.5852272727272725,
+        "phys": 2.5852272727272725
+      },
+      "d": {
+        "counter": 0.585,
+        "store": 0,
+        "phys": 0.585,
+        "ntp": 0,
+        "tp": 2.585
+      },
+      "changed": true
+    },
+    {
+      "id": 81,
+      "name": "Rs Double Dark 90",
+      "xlsName": "Rs Double Dark 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 6,
+        "store": 19,
+        "phys": 25,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 19,
+        "ntp": 0,
+        "tp": 25,
+        "phys": 25
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 25
+      },
+      "changed": false
+    },
+    {
+      "id": 33,
+      "name": "Rum Sum 180",
+      "xlsName": "Rum Sum 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 79,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -79,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 31,
+      "name": "Rum Sum 750",
+      "xlsName": "Rum Sum 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 2,
+        "phys": 3,
+        "ntp": 5,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 1.56,
+        "store": 2,
+        "ntp": 0,
+        "tp": 3.56,
+        "phys": 3.56
+      },
+      "d": {
+        "counter": 0.56,
+        "store": 0,
+        "phys": 0.56,
+        "ntp": -5,
+        "tp": -2.44
+      },
+      "changed": true
+    },
+    {
+      "id": 15,
+      "name": "Sahyadri 180",
+      "xlsName": "Sahyadri 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 5,
+        "store": 0,
+        "phys": 5,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 4,
+        "store": 65,
+        "ntp": 69,
+        "tp": 0,
+        "phys": 69
+      },
+      "d": {
+        "counter": -1,
+        "store": 65,
+        "phys": 64,
+        "ntp": 69,
+        "tp": -1
+      },
+      "changed": true
+    },
+    {
+      "id": 13,
+      "name": "Sahyadri 2000",
+      "xlsName": "Sahyadri 2000",
+      "sizeMl": 2000,
+      "cur": {
+        "counter": 1.1040000000000003,
+        "store": 1,
+        "phys": 2.104,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 1.5509110396570205,
+        "store": 2,
+        "ntp": 0,
+        "tp": 3.5509110396570205,
+        "phys": 3.5509110396570205
+      },
+      "d": {
+        "counter": 0.447,
+        "store": 1,
+        "phys": 1.447,
+        "ntp": 0,
+        "tp": 2.551
+      },
+      "changed": true
+    },
+    {
+      "id": 12,
+      "name": "Sahyadri 750",
+      "xlsName": "Sahyadri 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0.68,
+        "store": 3,
+        "phys": 3.68,
+        "ntp": 0,
+        "tp": 4
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 2,
+        "ntp": 0,
+        "tp": 3,
+        "phys": 3
+      },
+      "d": {
+        "counter": 0.32,
+        "store": -1,
+        "phys": -0.68,
+        "ntp": 0,
+        "tp": -1
+      },
+      "changed": true
+    },
+    {
+      "id": 14,
+      "name": "Sahyadri 90",
+      "xlsName": "Sahyadri 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 4,
+        "store": 71,
+        "phys": 75,
+        "ntp": 0,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 9,
+        "store": 64,
+        "ntp": 0,
+        "tp": 73,
+        "phys": 73
+      },
+      "d": {
+        "counter": 5,
+        "store": -7,
+        "phys": -2,
+        "ntp": 0,
+        "tp": 67
+      },
+      "changed": true
+    },
+    {
+      "id": 112,
+      "name": "Sidus 180",
+      "xlsName": "Sidus 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 11,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -11,
+        "tp": -1
+      },
+      "changed": true
+    },
+    {
+      "id": 158,
+      "name": "Sidus 375",
+      "xlsName": "Sidus 375",
+      "sizeMl": 375,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 4,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -4,
+        "tp": -1
+      },
+      "changed": true
+    },
+    {
+      "id": 159,
+      "name": "Sidus 750",
+      "xlsName": "Sidus 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 1,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -1,
+        "tp": -6
+      },
+      "changed": true
+    },
+    {
+      "id": 266,
+      "name": "Signature 180",
+      "xlsName": "Signature 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 289,
+      "name": "Signature 750",
+      "xlsName": "Signature 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1.7999999999999998,
+        "store": 1,
+        "phys": 2.8,
+        "ntp": 1,
+        "tp": 1.272
+      },
+      "tgt": {
+        "counter": 1.8751926040061635,
+        "store": 4,
+        "ntp": 0,
+        "tp": 5.8751926040061635,
+        "phys": 5.8751926040061635
+      },
+      "d": {
+        "counter": 0.075,
+        "store": 3,
+        "phys": 3.075,
+        "ntp": -1,
+        "tp": 4.603
+      },
+      "changed": true
+    },
+    {
+      "id": 260,
+      "name": "Signature Premium 180",
+      "xlsName": "Signature Premium 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 6,
+        "store": 19,
+        "phys": 25,
+        "ntp": 13,
+        "tp": 4
+      },
+      "tgt": {
+        "counter": 5,
+        "store": 18,
+        "ntp": 0,
+        "tp": 23,
+        "phys": 23
+      },
+      "d": {
+        "counter": -1,
+        "store": -1,
+        "phys": -2,
+        "ntp": -13,
+        "tp": 19
+      },
+      "changed": true
+    },
+    {
+      "id": 283,
+      "name": "Signature Premium 750",
+      "xlsName": "Signature Premium 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1.1724,
+        "store": 0,
+        "phys": 1.1724,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 0.6297872340425532,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0.6297872340425532,
+        "phys": 0.6297872340425532
+      },
+      "d": {
+        "counter": -0.543,
+        "store": 0,
+        "phys": -0.543,
+        "ntp": 0,
+        "tp": -0.37
+      },
+      "changed": true
+    },
+    {
+      "id": 157,
+      "name": "Singleton 750",
+      "xlsName": "Singleton 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 41,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1,
+        "phys": 1
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -41,
+        "tp": -5
+      },
+      "changed": true
+    },
+    {
+      "id": 233,
+      "name": "Smirnoff 180",
+      "xlsName": "Smirnoff 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 3,
+        "store": 3,
+        "phys": 6,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 5,
+        "store": 3,
+        "ntp": 0,
+        "tp": 8,
+        "phys": 8
+      },
+      "d": {
+        "counter": 2,
+        "store": 0,
+        "phys": 2,
+        "ntp": 0,
+        "tp": 8
+      },
+      "changed": true
+    },
+    {
+      "id": 152,
+      "name": "Smirnoff 750",
+      "xlsName": "Smirnoff 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1.0467,
+        "store": 0,
+        "phys": 1.0467,
+        "ntp": 0,
+        "tp": 0.92
+      },
+      "tgt": {
+        "counter": 1.6998535871156661,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1.6998535871156661,
+        "phys": 1.6998535871156661
+      },
+      "d": {
+        "counter": 0.653,
+        "store": 0,
+        "phys": 0.653,
+        "ntp": 0,
+        "tp": 0.78
+      },
+      "changed": true
+    },
+    {
+      "id": 156,
+      "name": "Smirnoff Green Apple 180",
+      "xlsName": "Smirnoff Green Apple 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 3,
+        "store": 0,
+        "phys": 3,
+        "ntp": 18,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 3,
+        "store": 0,
+        "ntp": 0,
+        "tp": 3,
+        "phys": 3
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -18,
+        "tp": -3
+      },
+      "changed": true
+    },
+    {
+      "id": 154,
+      "name": "Smirnoff Green Apple 750",
+      "xlsName": "Smirnoff Green Apple 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 25,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 1.7466666666666666,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1.7466666666666666,
+        "phys": 1.7466666666666666
+      },
+      "d": {
+        "counter": 0.747,
+        "store": 0,
+        "phys": 0.747,
+        "ntp": -25,
+        "tp": 0.747
+      },
+      "changed": true
+    },
+    {
+      "id": 62,
+      "name": "Smirnoff Jamun 180",
+      "xlsName": "Smirnoff Jamun 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 5,
+        "store": 51,
+        "phys": 56,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 47,
+        "ntp": 0,
+        "tp": 53,
+        "phys": 53
+      },
+      "d": {
+        "counter": 1,
+        "store": -4,
+        "phys": -3,
+        "ntp": 0,
+        "tp": 53
+      },
+      "changed": true
+    },
+    {
+      "id": 45,
+      "name": "Smirnoff Jamun 750",
+      "xlsName": "Smirnoff Jamun 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 3,
+        "phys": 4,
+        "ntp": 0,
+        "tp": 5
+      },
+      "tgt": {
+        "counter": 1.6218034993270525,
+        "store": 3,
+        "ntp": 0,
+        "tp": 4.6218034993270525,
+        "phys": 4.6218034993270525
+      },
+      "d": {
+        "counter": 0.622,
+        "store": 0,
+        "phys": 0.622,
+        "ntp": 0,
+        "tp": -0.378
+      },
+      "changed": true
+    },
+    {
+      "id": 60,
+      "name": "Smirnoff Lime 180",
+      "xlsName": "Smirnoff Lime 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0.16666666666666666,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0.16666666666666666,
+        "phys": 0.16666666666666666
+      },
+      "d": {
+        "counter": 0.167,
+        "store": 0,
+        "phys": 0.167,
+        "ntp": 0,
+        "tp": 0.167
+      },
+      "changed": true
+    },
+    {
+      "id": 3,
+      "name": "Smirnoff Lime 750",
+      "xlsName": "Smirnoff Lime 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 1,
+        "phys": 2,
+        "ntp": 0,
+        "tp": 2
+      },
+      "tgt": {
+        "counter": 1.56,
+        "store": 1,
+        "ntp": 0,
+        "tp": 2.56,
+        "phys": 2.56
+      },
+      "d": {
+        "counter": 0.56,
+        "store": 0,
+        "phys": 0.56,
+        "ntp": 0,
+        "tp": 0.56
+      },
+      "changed": true
+    },
+    {
+      "id": 61,
+      "name": "Smirnoff Mango 180",
+      "xlsName": "Smirnoff Mango 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 6,
+        "store": 0,
+        "phys": 6,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 12,
+        "ntp": 0,
+        "tp": 12,
+        "phys": 12
+      },
+      "d": {
+        "counter": -6,
+        "store": 12,
+        "phys": 6,
+        "ntp": 0,
+        "tp": 12
+      },
+      "changed": true
+    },
+    {
+      "id": 4,
+      "name": "Smirnoff Mango 750",
+      "xlsName": "Smirnoff Mango 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1.2715,
+        "store": 1,
+        "phys": 2.2715,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1.4637482900136798,
+        "store": 1,
+        "ntp": 0,
+        "tp": 2.4637482900136796,
+        "phys": 2.4637482900136796
+      },
+      "d": {
+        "counter": 0.192,
+        "store": 0,
+        "phys": 0.192,
+        "ntp": 0,
+        "tp": 2.464
+      },
+      "changed": true
+    },
+    {
+      "id": 155,
+      "name": "Smirnoff Orange 180",
+      "xlsName": "Smirnoff Orange 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 5,
+        "store": 0,
+        "phys": 5,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 5,
+        "store": 0,
+        "ntp": 0,
+        "tp": 5,
+        "phys": 5
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 4
+      },
+      "changed": false
+    },
+    {
+      "id": 153,
+      "name": "Smirnoff Orange 750",
+      "xlsName": "Smirnoff Orange 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 1,
+        "phys": 2,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1.56,
+        "store": 1,
+        "ntp": 0,
+        "tp": 2.56,
+        "phys": 2.56
+      },
+      "d": {
+        "counter": 0.56,
+        "store": 0,
+        "phys": 0.56,
+        "ntp": 0,
+        "tp": 2.56
+      },
+      "changed": true
+    },
+    {
+      "id": 150,
+      "name": "Sula Cabermet 375",
+      "xlsName": "Sula Cabermet 375",
+      "sizeMl": 375,
+      "cur": {
+        "counter": 3,
+        "store": 3,
+        "phys": 6,
+        "ntp": 1,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 3,
+        "store": 3,
+        "ntp": 0,
+        "tp": 6,
+        "phys": 6
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -1,
+        "tp": 5
+      },
+      "changed": true
+    },
+    {
+      "id": 151,
+      "name": "Sula Cabermet 750",
+      "xlsName": "Sula Cabermet 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 2,
+        "store": 2,
+        "phys": 4,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 2,
+        "store": 2,
+        "ntp": 0,
+        "tp": 4,
+        "phys": 4
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 4
+      },
+      "changed": false
+    },
+    {
+      "id": 148,
+      "name": "Sula Madera 375",
+      "xlsName": "Sula Madera 375",
+      "sizeMl": 375,
+      "cur": {
+        "counter": 2,
+        "store": 0,
+        "phys": 2,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 2,
+        "store": 6,
+        "ntp": 0,
+        "tp": 8,
+        "phys": 8
+      },
+      "d": {
+        "counter": 0,
+        "store": 6,
+        "phys": 6,
+        "ntp": 0,
+        "tp": 8
+      },
+      "changed": true
+    },
+    {
+      "id": 149,
+      "name": "Sula Madera 750",
+      "xlsName": "Sula Madera 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 2,
+        "store": 1,
+        "phys": 3,
+        "ntp": 6,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 2,
+        "store": 4,
+        "ntp": 0,
+        "tp": 6,
+        "phys": 6
+      },
+      "d": {
+        "counter": 0,
+        "store": 3,
+        "phys": 3,
+        "ntp": -6,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 145,
+      "name": "Sula Port 1000 180",
+      "xlsName": "Sula Port 1000 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 6,
+        "store": 39,
+        "phys": 45,
+        "ntp": 24,
+        "tp": 4
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 37,
+        "ntp": 0,
+        "tp": 43,
+        "phys": 43
+      },
+      "d": {
+        "counter": 0,
+        "store": -2,
+        "phys": -2,
+        "ntp": -24,
+        "tp": 39
+      },
+      "changed": true
+    },
+    {
+      "id": 146,
+      "name": "Sula Port 1000 375",
+      "xlsName": "Sula Port 1000 375",
+      "sizeMl": 375,
+      "cur": {
+        "counter": 2,
+        "store": 8,
+        "phys": 10,
+        "ntp": 24,
+        "tp": 23
+      },
+      "tgt": {
+        "counter": 3,
+        "store": 8,
+        "ntp": 0,
+        "tp": 11,
+        "phys": 11
+      },
+      "d": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": -24,
+        "tp": -12
+      },
+      "changed": true
+    },
+    {
+      "id": 147,
+      "name": "Sula Port 1000 750",
+      "xlsName": "Sula Port 1000 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 2,
+        "phys": 3,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 5,
+        "ntp": 0,
+        "tp": 6,
+        "phys": 6
+      },
+      "d": {
+        "counter": 0,
+        "store": 3,
+        "phys": 3,
+        "ntp": 0,
+        "tp": 6
+      },
+      "changed": true
+    },
+    {
+      "id": 113,
+      "name": "Teachers 180",
+      "xlsName": "Teachers 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 4,
+        "store": 0,
+        "phys": 4,
+        "ntp": 1,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 2,
+        "store": 0,
+        "ntp": 0,
+        "tp": 2,
+        "phys": 2
+      },
+      "d": {
+        "counter": -2,
+        "store": 0,
+        "phys": -2,
+        "ntp": -1,
+        "tp": 2
+      },
+      "changed": true
+    },
+    {
+      "id": 220,
+      "name": "Teachers 50 180",
+      "xlsName": "Teachers 50 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 3,
+        "ntp": 0,
+        "tp": 3,
+        "phys": 3
+      },
+      "d": {
+        "counter": 0,
+        "store": 3,
+        "phys": 3,
+        "ntp": 0,
+        "tp": 3
+      },
+      "changed": true
+    },
+    {
+      "id": 288,
+      "name": "Teachers 50 750",
+      "xlsName": "Teachers 50 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 0.057342657342657345,
+        "store": 1,
+        "ntp": 0,
+        "tp": 1.0573426573426574,
+        "phys": 1.0573426573426574
+      },
+      "d": {
+        "counter": 0.057,
+        "store": 1,
+        "phys": 1.057,
+        "ntp": 0,
+        "tp": -4.943
+      },
+      "changed": true
+    },
+    {
+      "id": 287,
+      "name": "Teachers 750",
+      "xlsName": "Teachers 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 2.0856,
+        "store": 0,
+        "phys": 2.0856,
+        "ntp": 1,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1,
+        "phys": 1
+      },
+      "d": {
+        "counter": -1.086,
+        "store": 0,
+        "phys": -1.086,
+        "ntp": -1,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 247,
+      "name": "Tuborg Classic 650",
+      "xlsName": "Tuborg Classic 650",
+      "sizeMl": 650,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0.212
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": -0.212
+      },
+      "changed": false
+    },
+    {
+      "id": 64,
+      "name": "Tuborg Green 650",
+      "xlsName": "Tuborg Green 650",
+      "sizeMl": 650,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 63,
+      "name": "Tuborg Ice 650",
+      "xlsName": "Tuborg Ice 650",
+      "sizeMl": 650,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": -1
+      },
+      "changed": false
+    },
+    {
+      "id": 118,
+      "name": "Tuborg Strong 330",
+      "xlsName": "Tuborg Strong 330",
+      "sizeMl": 330,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 144,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -144,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 129,
+      "name": "Tuborg Strong 330 Can",
+      "xlsName": "Tuborg Strong 330 Can",
+      "sizeMl": 330,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 2
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": -2
+      },
+      "changed": false
+    },
+    {
+      "id": 244,
+      "name": "Tuborg Strong 500",
+      "xlsName": "Tuborg Strong 500",
+      "sizeMl": 500,
+      "cur": {
+        "counter": -12,
+        "store": 216,
+        "phys": 204,
+        "ntp": 0,
+        "tp": 24
+      },
+      "tgt": {
+        "counter": 20,
+        "store": 192,
+        "ntp": 0,
+        "tp": 212,
+        "phys": 212
+      },
+      "d": {
+        "counter": 32,
+        "store": -24,
+        "phys": 8,
+        "ntp": 0,
+        "tp": 188
+      },
+      "changed": true
+    },
+    {
+      "id": 248,
+      "name": "Tuborg Strong 650",
+      "xlsName": "Tuborg Strong 650",
+      "sizeMl": 650,
+      "cur": {
+        "counter": 26,
+        "store": 1260,
+        "phys": 1286,
+        "ntp": 19,
+        "tp": 6
+      },
+      "tgt": {
+        "counter": 53,
+        "store": 312,
+        "ntp": 0,
+        "tp": 365,
+        "phys": 365
+      },
+      "d": {
+        "counter": 27,
+        "store": -948,
+        "phys": -921,
+        "ntp": -19,
+        "tp": 359
+      },
+      "changed": true
+    },
+    {
+      "id": 144,
+      "name": "Vat69 180",
+      "xlsName": "Vat69 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 5,
+        "store": 1,
+        "phys": 6,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 5,
+        "store": 1,
+        "ntp": 0,
+        "tp": 6,
+        "phys": 6
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 6
+      },
+      "changed": false
+    },
+    {
+      "id": 286,
+      "name": "Vat69 750",
+      "xlsName": "Vat69 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 2,
+        "phys": 3,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1.3662374821173104,
+        "store": 2,
+        "ntp": 0,
+        "tp": 3.3662374821173104,
+        "phys": 3.3662374821173104
+      },
+      "d": {
+        "counter": 0.366,
+        "store": 0,
+        "phys": 0.366,
+        "ntp": 0,
+        "tp": 3.366
+      },
+      "changed": true
+    },
+    {
+      "id": 214,
+      "name": "William Lawson 180",
+      "xlsName": "William Lawson 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 1,
+        "store": 5,
+        "phys": 6,
+        "ntp": 0,
+        "tp": 5
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 26,
+        "ntp": 0,
+        "tp": 32,
+        "phys": 32
+      },
+      "d": {
+        "counter": 5,
+        "store": 21,
+        "phys": 26,
+        "ntp": 0,
+        "tp": 27
+      },
+      "changed": true
+    },
+    {
+      "id": 285,
+      "name": "William Lawson 750",
+      "xlsName": "William Lawson 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 2,
+        "phys": 3,
+        "ntp": 3,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 1.2178082191780821,
+        "store": 3,
+        "ntp": 0,
+        "tp": 4.217808219178082,
+        "phys": 4.217808219178082
+      },
+      "d": {
+        "counter": 0.218,
+        "store": 1,
+        "phys": 1.218,
+        "ntp": -3,
+        "tp": 3.218
+      },
+      "changed": true
+    },
+    {
+      "id": 110,
+      "name": "Wolf Stone 180",
+      "xlsName": "Wolf Stone 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 5,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -5,
+        "tp": -1
+      },
+      "changed": true
+    },
+    {
+      "id": 109,
+      "name": "Wolf Stone 750",
+      "xlsName": "Wolf Stone 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 3,
+        "phys": 4,
+        "ntp": 64,
+        "tp": 11
+      },
+      "tgt": {
+        "counter": 1.5279411764705881,
+        "store": 3,
+        "ntp": 0,
+        "tp": 4.527941176470588,
+        "phys": 4.527941176470588
+      },
+      "d": {
+        "counter": 0.528,
+        "store": 0,
+        "phys": 0.528,
+        "ntp": -64,
+        "tp": -6.472
+      },
+      "changed": true
+    },
+    {
+      "id": 97,
+      "name": "Wolf Stone 90",
+      "xlsName": "Wolf Stone 90",
+      "sizeMl": 90,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 2.957,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -2.957,
+        "tp": 0
+      },
+      "changed": true
+    },
+    {
+      "id": 9,
+      "name": "X5 Dark 180",
+      "xlsName": "X5 Dark 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 6,
+        "store": 4,
+        "phys": 10,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 6,
+        "store": 4,
+        "ntp": 0,
+        "tp": 10,
+        "phys": 10
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 9
+      },
+      "changed": false
+    },
+    {
+      "id": 8,
+      "name": "X5 Dark 750",
+      "xlsName": "X5 Dark 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0.8,
+        "store": 0,
+        "phys": 0.8,
+        "ntp": 23,
+        "tp": 7
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": -0.8,
+        "store": 0,
+        "phys": -0.8,
+        "ntp": -23,
+        "tp": -7
+      },
+      "changed": true
+    },
+    {
+      "id": 27,
+      "name": "Xclamation Brandy 750",
+      "xlsName": "Xclamation Brandy 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0.76,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0.76,
+        "phys": 0.76
+      },
+      "d": {
+        "counter": 0.76,
+        "store": 0,
+        "phys": 0.76,
+        "ntp": 0,
+        "tp": 0.76
+      },
+      "changed": true
+    },
+    {
+      "id": 26,
+      "name": "Xclamation Gin 750",
+      "xlsName": "Xclamation Gin 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 0,
+        "store": 0,
+        "ntp": 0,
+        "tp": 0,
+        "phys": 0
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 0
+      },
+      "changed": false
+    },
+    {
+      "id": 30,
+      "name": "Xclamation Rum 180",
+      "xlsName": "Xclamation Rum 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 3,
+        "store": 13,
+        "phys": 16,
+        "ntp": 0,
+        "tp": 1
+      },
+      "tgt": {
+        "counter": 3,
+        "store": 13,
+        "ntp": 0,
+        "tp": 16,
+        "phys": 16
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 15
+      },
+      "changed": false
+    },
+    {
+      "id": 25,
+      "name": "Xclamation Rum 750",
+      "xlsName": "Xclamation Rum 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 2,
+        "tp": 1.079
+      },
+      "tgt": {
+        "counter": 1.88,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1.88,
+        "phys": 1.88
+      },
+      "d": {
+        "counter": 1.88,
+        "store": 0,
+        "phys": 1.88,
+        "ntp": -2,
+        "tp": 0.801
+      },
+      "changed": true
+    },
+    {
+      "id": 29,
+      "name": "Xclamation Vodka 180",
+      "xlsName": "Xclamation Vodka 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 3,
+        "store": 14,
+        "phys": 17,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 3,
+        "store": 14,
+        "ntp": 0,
+        "tp": 17,
+        "phys": 17
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": 0,
+        "tp": 17
+      },
+      "changed": false
+    },
+    {
+      "id": 24,
+      "name": "Xclamation Vodka 750",
+      "xlsName": "Xclamation Vodka 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 5,
+        "tp": 5
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 0,
+        "ntp": 0,
+        "tp": 1,
+        "phys": 1
+      },
+      "d": {
+        "counter": 0,
+        "store": 0,
+        "phys": 0,
+        "ntp": -5,
+        "tp": -4
+      },
+      "changed": true
+    },
+    {
+      "id": 28,
+      "name": "Xclamation Whisky 180",
+      "xlsName": "Xclamation Whisky 180",
+      "sizeMl": 180,
+      "cur": {
+        "counter": 0,
+        "store": 11,
+        "phys": 11,
+        "ntp": 0,
+        "tp": 0.277
+      },
+      "tgt": {
+        "counter": 1,
+        "store": 11,
+        "ntp": 2,
+        "tp": 10,
+        "phys": 12
+      },
+      "d": {
+        "counter": 1,
+        "store": 0,
+        "phys": 1,
+        "ntp": 2,
+        "tp": 9.723
+      },
+      "changed": true
+    },
+    {
+      "id": 23,
+      "name": "Xclamation Whisky 750",
+      "xlsName": "Xclamation Whisky 750",
+      "sizeMl": 750,
+      "cur": {
+        "counter": 1,
+        "store": 1,
+        "phys": 2,
+        "ntp": 0,
+        "tp": 0
+      },
+      "tgt": {
+        "counter": 1.342485549132948,
+        "store": 1,
+        "ntp": 0,
+        "tp": 2.342485549132948,
+        "phys": 2.342485549132948
+      },
+      "d": {
+        "counter": 0.342,
+        "store": 0,
+        "phys": 0.342,
+        "ntp": 0,
+        "tp": 2.342
+      },
+      "changed": true
+    }
+  ],
+  "unmatchedXls": [
+    {
+      "name": "Legacy 375",
+      "tpCtr": 0,
+      "looseMl": 0,
+      "tpGod": 0,
+      "ntpCtr": 0,
+      "ntpGod": 0
+    },
+    {
+      "name": "Peter Scot 180",
+      "tpCtr": 0,
+      "looseMl": 0,
+      "tpGod": 0,
+      "ntpCtr": 0,
+      "ntpGod": 0
+    },
+    {
+      "name": "White & Blue R 180",
+      "tpCtr": 0,
+      "looseMl": 0,
+      "tpGod": 0,
+      "ntpCtr": 0,
+      "ntpGod": 0
+    }
+  ],
+  "dbOnlyLiquor": [
+    {
+      "id": 203,
+      "name": "Cd Thumpsup 750",
+      "store": 7,
+      "counter": 0,
+      "hasStock": true
+    },
+    {
+      "id": 204,
+      "name": "Cd Thumpsup 250",
+      "store": 56,
+      "counter": 7,
+      "hasStock": true
+    },
+    {
+      "id": 322,
+      "name": "100 Pipers 12y 750",
+      "store": 0,
+      "counter": 1,
+      "hasStock": true
+    },
+    {
+      "id": 327,
+      "name": "Breezer Zesty Orange",
+      "store": 0,
+      "counter": 0,
+      "hasStock": false
+    },
+    {
+      "id": 332,
+      "name": "Iconiq Winter 180",
+      "store": 0,
+      "counter": 0,
+      "hasStock": false
+    },
+    {
+      "id": 553,
+      "name": "Haywards 2000 650",
+      "store": 120,
+      "counter": 0,
+      "hasStock": true
+    },
+    {
+      "id": 554,
+      "name": "Haywards 2000 500 Can",
+      "store": 240,
+      "counter": 0,
+      "hasStock": true
+    },
+    {
+      "id": 555,
+      "name": "Royal Challenge Lager 650",
+      "store": 36,
+      "counter": 0,
+      "hasStock": true
+    },
+    {
+      "id": 556,
+      "name": "Royal Challenge Lager 500 Can",
+      "store": 48,
+      "counter": 0,
+      "hasStock": true
+    },
+    {
+      "id": 557,
+      "name": "Royal Challenge Strong 650",
+      "store": 24,
+      "counter": 0,
+      "hasStock": true
+    },
+    {
+      "id": 558,
+      "name": "Royal Challenge Strong 500 Can",
+      "store": 48,
+      "counter": 0,
+      "hasStock": true
+    }
+  ],
+  "summary": {
+    "xlsRows": 320,
+    "matched": 317,
+    "changedRows": 252,
+    "unmatchedXls": 3,
+    "dbOnlyLiquor": 11,
+    "dbOnlyLiquorWithStock": 9,
+    "totalPhysDelta": -2710.95
+  }
+}

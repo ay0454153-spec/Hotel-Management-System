@@ -8,6 +8,7 @@ const { parseTpFile, groupIntoPurchases } = require('../utils/tpParser');
 const { enrichTpPreview } = require('../utils/tpPreview');
 const { commitTpPurchases } = require('../utils/tpCommit');
 const { parseRawMaterialFile, parseRecipeFile } = require('../utils/clientImportParser');
+const { deniedFor } = require('../utils/guard');
 const XLSX = require('xlsx');
 const fs = require('fs');
 const path = require('path');
@@ -74,6 +75,35 @@ function parseOpeningStockFile(filePath) {
         if (qty === null || !Number.isFinite(qty) || qty < 0) continue;
         rows.push({ name, qty, open_ml: null, size_ml: ml });
       }
+    }
+    if (rows.length) return { rows };
+    break;
+  }
+
+  // Self-detect — a HotelBarDost Bar Stock export round-tripping back in.
+  // Its header is "Brand | Category | Size | Store | Counter | Total | …":
+  // qty maps to STORE (opening stock lands in godown; counter is preserved
+  // by SET semantics anyway) and the "750ml" Size cell resolves the variant.
+  for (let i = 0; i < Math.min(raw.length, 15); i++) {
+    const cells = raw[i].map(c => String(c ?? '').trim().toLowerCase());
+    const brandIdx = cells.indexOf('brand');
+    const storeIdx = cells.indexOf('store');
+    const totalIdx = cells.indexOf('total');
+    if (brandIdx < 0 || storeIdx < 0 || totalIdx < 0) continue;
+    const sizeIdx = cells.indexOf('size');
+    const rows = [];
+    for (const r of raw.slice(i + 1)) {
+      const name = String(r[brandIdx] ?? '').trim();
+      if (!name || /^total/i.test(name)) continue;
+      const qty = r[storeIdx] != null && r[storeIdx] !== '' ? Number(r[storeIdx]) : null;
+      if (qty === null || !Number.isFinite(qty) || qty < 0) continue;
+      const sizeMl = sizeIdx >= 0
+        ? (() => { const m = String(r[sizeIdx] ?? '').match(/(\d{2,4})/); return m ? Number(m[1]) : null })()
+        : null;
+      // Decimal bottles → whole bottles + open ml (needs the size to convert).
+      const whole = Math.floor(qty);
+      const openMl = sizeMl ? Math.round((qty - whole) * sizeMl) || null : null;
+      rows.push({ name, qty: sizeMl ? whole : qty, open_ml: openMl, size_ml: sizeMl });
     }
     if (rows.length) return { rows };
     break;
@@ -185,6 +215,8 @@ function registerImportHandlers() {
 
   // ---- Opening stock preview — returns raw rows for the renderer modal ----
   ipcMain.handle('import:previewOpeningStock', (_, filePath) => {
+    const deny = deniedFor('import:previewOpeningStock');
+    if (deny) return deny;
     try {
       const parsed = parseOpeningStockFile(filePath);
       return { success: true, rows: parsed.rows };
@@ -227,6 +259,8 @@ function registerImportHandlers() {
   // estimates). Nothing is written; unresolved rows are surfaced for the
   // fix-pending workflow in the review UI.
   ipcMain.handle('import:previewTP', (_, filePath) => {
+    const deny = deniedFor('import:previewTP');
+    if (deny) return deny;
     const db = getDb();
     try {
       const parsed = parseTpFile(filePath);
@@ -249,6 +283,8 @@ function registerImportHandlers() {
   //   create_supplier, lines:[{..., skip?, inventory_item_id, create_new}]}] }
   // Transaction body lives in utils/tpCommit.js (testable without Electron).
   ipcMain.handle('import:commitTP', (_, payload) => {
+    const deny = deniedFor('import:commitTP');
+    if (deny) return deny;
     const db = getDb();
     try {
       const result = commitTpPurchases(db, payload);
@@ -261,6 +297,8 @@ function registerImportHandlers() {
 
   // ---- Raw material preview ----
   ipcMain.handle('import:previewRawMaterials', (_, filePath) => {
+    const deny = deniedFor('import:previewRawMaterials');
+    if (deny) return deny;
     const db = getDb();
     try {
       const parsed = parseRawMaterialFile(filePath);
@@ -296,6 +334,8 @@ function registerImportHandlers() {
 
   // ---- Raw material commit ----
   ipcMain.handle('import:commitRawMaterials', (_, payload) => {
+    const deny = deniedFor('import:commitRawMaterials');
+    if (deny) return deny;
     const db = getDb();
     try {
       let inserted = 0, updated = 0, skipped = 0;
@@ -342,6 +382,8 @@ function registerImportHandlers() {
 
   // ---- Recipe/menu preview ----
   ipcMain.handle('import:previewRecipes', (_, filePath) => {
+    const deny = deniedFor('import:previewRecipes');
+    if (deny) return deny;
     const db = getDb();
     try {
       const parsed = parseRecipeFile(filePath);
@@ -384,6 +426,8 @@ function registerImportHandlers() {
   // ingredients. Unmatched ingredients are stored with source_name and
   // NULL inventory_item_id — surfaced, not discarded.
   ipcMain.handle('import:commitRecipes', (_, payload) => {
+    const deny = deniedFor('import:commitRecipes');
+    if (deny) return deny;
     const db = getDb();
     try {
       let menuCreated = 0, recipesUpserted = 0, ingredientsWritten = 0, unmatchedIngredients = 0;

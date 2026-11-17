@@ -1,0 +1,20 @@
+const fs = require('fs');
+const init = require('sql.js');
+const P = 'C:/Users/sachR/Downloads/hotelbardost-backup_16-11-fixed.db';
+init().then(S => {
+  const db = new S.Database(fs.readFileSync(P));
+  const e = db.exec('PRAGMA integrity_check');
+  console.log('integrity:', e[0].values[0][0]);
+  const t = db.exec("SELECT COUNT(*) c FROM sqlite_master WHERE type='table'");
+  console.log('tables:', t[0].values[0][0]);
+  const s = db.exec("SELECT key,value FROM settings WHERE key IN ('client_key','restaurant_name','setup_complete','excise_district','upi_id')");
+  console.log('settings:', JSON.stringify(s[0].values));
+  const v = db.exec('SELECT MAX(version) v FROM schema_version');
+  console.log('schema v', v[0].values[0][0]);
+  const u = db.exec('SELECT COUNT(*) n, SUM(CASE WHEN is_active=1 THEN 1 ELSE 0 END) act FROM users');
+  console.log('users:', JSON.stringify(u[0].values[0]));
+  const fk = db.exec('PRAGMA foreign_key_check');
+  console.log('fk violations:', fk.length ? fk[0].values.length : 0);
+  const counts = db.exec("SELECT (SELECT COUNT(*) FROM inventory_items) i,(SELECT COUNT(*) FROM menu_items) m,(SELECT COUNT(*) FROM bills) b,(SELECT COUNT(*) FROM stock_movements) sm");
+  console.log('inv/menu/bills/movs:', JSON.stringify(counts[0].values[0]));
+}).catch(e => { console.error(e); process.exit(1); });
