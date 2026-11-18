@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
-import { UtensilsCrossed, Plus, Edit2, Trash2, ToggleLeft, ToggleRight, RefreshCw, Search, Zap, Upload } from 'lucide-react'
+import { UtensilsCrossed, Plus, Edit2, Trash2, ToggleLeft, ToggleRight, RefreshCw, Search, Zap, Upload, MoreHorizontal } from 'lucide-react'
 import { BrandComposer } from '../components/menu/BrandComposer'
 import { QuickEditMenu } from '../components/menu/QuickEditMenu'
 import { BrandPegsModal } from '../components/menu/BrandPegsModal'
@@ -90,6 +90,7 @@ export function MenuItems() {
   // display name, TP/NTP adds) without opening the full editor.
   const [quickEdit, setQuickEdit] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
+  const [rowMenu, setRowMenu] = useState(null) // {id, up} — ⋯ overflow menu on the sticky ACTIONS cell
   const [deleting, setDeleting] = useState(false)
   const [saving, setSaving] = useState(false)
   // Category management — same CRUD as Settings, surfaced here so the
@@ -380,6 +381,20 @@ export function MenuItems() {
   // and after focus leaves it (window listener). Modals block both.
   const [highlightedIdx, setHighlightedIdx] = useState(-1)
   useEffect(() => { setHighlightedIdx(-1) }, [search, typeFilter, activeCat, availFilter, dupesOnly, noPriceOnly])
+
+  // ⋯ row menu — closes on outside click and on scroll (it's anchored to
+  // the cell; a scrolled anchor would leave it floating mid-table).
+  useEffect(() => {
+    if (!rowMenu) return
+    const close = (e) => { if (!e.target.closest?.('[data-itemmenu]')) setRowMenu(null) }
+    const onScroll = () => setRowMenu(null)
+    document.addEventListener('mousedown', close)
+    document.addEventListener('scroll', onScroll, true)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('scroll', onScroll, true)
+    }
+  }, [rowMenu])
   const navItems = useMemo(() => displayRows.filter(r => r.item).map(r => r.item), [displayRows])
   const navIdxById = useMemo(() => {
     const m = new Map()
@@ -725,11 +740,30 @@ export function MenuItems() {
                 />
               </div>
             ) : (
-              <table className="w-full">
+              <table className="w-full table-fixed">
+                {/* Column budget: name fixed roomy, data columns compact.
+                    ACTIONS is the only unstated column so it eats the leftover
+                    width — its buttons stay left-aligned, sitting immediately
+                    next to STATUS with the empty space AFTER them. */}
+                <colgroup>
+                  <col className="w-[340px]" />
+                  <col className="w-[110px]" />
+                  <col className="w-[110px]" />
+                  <col className="w-[80px]" />
+                  <col className="w-[120px]" />
+                  <col />
+                </colgroup>
                 <thead>
                   <tr className="bg-gray-50 border-b border-gray-200">
-                    {[t('menu.itemName'),t('menu.category'),t('menu.description'),t('menu.price'),'Size',t('menu.status'),t('common.actions')].map(h => (
-                      <th key={h} className="text-left px-5 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider sticky top-0 bg-gray-50 z-10">{h}</th>
+                    {[
+                      [t('menu.itemName'), ''],
+                      [t('menu.category'), ''],
+                      [t('menu.price'), ''],
+                      ['Size', ''],
+                      [t('menu.status'), ''],
+                      [t('common.actions'), ''],
+                    ].map(([h, cls], i) => (
+                      <th key={i} className={`text-left px-5 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider sticky top-0 bg-gray-50 z-10 ${cls}`}>{h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -738,7 +772,7 @@ export function MenuItems() {
                     if (row.header) {
                       return (
                         <tr key={`brand-${row.key}`} className="bg-violet-50/70 border-y border-violet-100">
-                          <td colSpan={7} className="px-5 py-2 text-[11px] font-extrabold text-violet-800 uppercase tracking-wide">
+                          <td colSpan={6} className="px-5 py-2 text-[11px] font-extrabold text-violet-800 uppercase tracking-wide">
                             {row.label}
                             <span className="ml-2 font-semibold text-violet-400 normal-case">{row.count} item{row.count !== 1 ? 's' : ''}</span>
                             {items.some(i => i.peg_size_ml && (pegBrandKey(i) || `item-${i.id}`) === row.key) && (
@@ -760,8 +794,8 @@ export function MenuItems() {
                         <div className="flex items-center gap-2">
                           <span className="text-base">{item.category_icon || '🍽️'}</span>
                           <span
-                            className={`text-sm font-semibold ${item.peg_size_ml ? 'text-gray-900 cursor-pointer hover:text-violet-700 hover:underline decoration-violet-300 underline-offset-2' : 'text-gray-900'}`}
-                            title={item.peg_size_ml ? 'All peg/ml versions of this brand — prices, availability & where they pour from' : undefined}
+                            className={`text-sm font-semibold truncate max-w-[260px] ${item.peg_size_ml ? 'text-gray-900 cursor-pointer hover:text-violet-700 hover:underline decoration-violet-300 underline-offset-2' : 'text-gray-900'}`}
+                            title={item.peg_size_ml ? `${item.name} — all peg/ml versions of this brand — prices, availability & where they pour from` : item.name}
                             onClick={item.peg_size_ml ? () => openPegBrand(pegBrandKey(item) || `item-${item.id}`) : undefined}
                           >{item.name}</span>
                           {isBarItem(item)
@@ -791,9 +825,6 @@ export function MenuItems() {
                         <span className="text-xs font-medium text-gray-600 bg-gray-100 px-2 py-1 rounded-lg">
                           {item.category_name || t('common.dash')}
                         </span>
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <span className="text-xs text-gray-500 line-clamp-1 max-w-xs">{item.description || t('common.dash')}</span>
                       </td>
                       <td className="px-5 py-3.5">
                         {editingPriceId === item.id ? (
@@ -834,7 +865,7 @@ export function MenuItems() {
                           : <Badge variant="gray">{t('menu.unavailable')}</Badge>
                         }
                       </td>
-                      <td className="px-5 py-3.5">
+                      <td className={`px-3 py-3.5 whitespace-nowrap ${nIdx === highlightedIdx ? 'bg-amber-200' : 'bg-white group-hover:bg-gray-50'}`}>
                         <div className="flex items-center gap-1">
                           <IconButton
                             icon={item.is_available ? ToggleRight : ToggleLeft}
@@ -843,10 +874,37 @@ export function MenuItems() {
                             onClick={() => handleToggle(item)}
                             title={item.is_available ? t('menu.markUnavailable') : t('menu.markAvailable')}
                           />
-                          <IconButton icon={Zap} tone="blue" onClick={() => setQuickEdit(item)} title="Quick edit" />
-                          <IconButton icon={UtensilsCrossed} tone="emerald" onClick={() => openRecipe(item)} title="Recipe" />
                           <IconButton icon={Edit2} tone="amber" onClick={() => openEdit(item)} title="Edit" />
-                          <IconButton icon={Trash2} tone="red" onClick={() => setDeleteTarget(item)} title="Delete" />
+                          <span className="relative inline-block" data-itemmenu>
+                            <button
+                              type="button"
+                              title="More actions"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                if (rowMenu?.id === item.id) return setRowMenu(null)
+                                const rect = e.currentTarget.getBoundingClientRect()
+                                setRowMenu({ id: item.id, up: rect.bottom > window.innerHeight - 200 })
+                              }}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
+                            >
+                              <MoreHorizontal className="w-4 h-4" />
+                            </button>
+                            {rowMenu?.id === item.id && (
+                              <div className={`absolute right-0 ${rowMenu.up ? 'bottom-full mb-1' : 'top-full mt-1'} z-40 w-44 bg-white border border-slate-200 rounded-lg shadow-xl py-1`}>
+                                {[
+                                  [Zap, 'text-sky-600', 'Quick edit', () => setQuickEdit(item)],
+                                  [UtensilsCrossed, 'text-emerald-600', 'Recipe', () => openRecipe(item)],
+                                  [Trash2, 'text-red-500', 'Delete', () => setDeleteTarget(item)],
+                                ].map(([Icon, cls, label, fn], i) => (
+                                  <button key={i} type="button"
+                                    onClick={() => { setRowMenu(null); fn() }}
+                                    className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 text-left">
+                                    <Icon className={`w-3.5 h-3.5 ${cls}`} /> {label}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </span>
                         </div>
                       </td>
                     </tr>

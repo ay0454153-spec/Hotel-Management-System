@@ -5,6 +5,7 @@ import {
   FileSpreadsheet, ClipboardCheck, Lock, LockOpen, Settings2,
   AlertTriangle, RefreshCw, BookOpenCheck, FileText, Receipt,
   MoreHorizontal, Plus, Minus, Maximize2, Minimize2, History,
+  ArrowLeftRight,
 } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button, IconButton } from '../components/shared/Button'
@@ -299,6 +300,314 @@ function FixChoiceModal({ row, busy, onSold, onAdjust, onClose }) {
         <div className="flex justify-end">
           <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
         </div>
+      </div>
+    </Modal>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// ShiftSaleModal — the wrong brand was rung. Pick the bill line to unwind
+// (return → stock back to counter, Sold drops, money nets through the
+// refund), then bill the correct brand at its own rate — same peg/bottle
+// grammar the missed-sale modal uses. Owner PIN — money moves both sides.
+// ---------------------------------------------------------------------------
+function ShiftSaleModal({ row, date, userId, targets, onClose, onSaved }) {
+  const toast = useToast()
+  // src — the wrongly-rung item. Pre-filled when opened from a row menu;
+  // picked from today's sold rows when launched from the header button.
+  const [src, setSrc] = useState(row?.item_id ? row : null)
+  const [srcQ, setSrcQ] = useState('')
+  const [bills, setBills] = useState(null)
+  const [sel, setSel] = useState(null)      // {bill, line} — the wrong line
+  const [qty, setQty] = useState('')
+  const [q, setQ] = useState('')
+  const [toItem, setToItem] = useState(null)
+  const [options, setOptions] = useState(null)
+  const [tQty, setTQty] = useState({})
+  const [tPrices, setTPrices] = useState({})
+  const [pourMl, setPourMl] = useState('')
+  const [pourAmt, setPourAmt] = useState('')
+  const [pool, setPool] = useState('')
+  const [pay, setPay] = useState('')
+  const [reason, setReason] = useState('')
+  const [pin, setPin] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+
+  useEffect(() => {
+    if (!src?.item_id) return
+    let alive = true
+    ;(async () => {
+      try {
+        const res = await window.api.dailyRegister.getItemDayBills({ date, itemId: src.item_id })
+        if (alive) setBills(res?.bills || [])
+      } catch (_) { if (alive) setBills([]) }
+    })()
+    return () => { alive = false }
+  }, [src?.item_id, date])
+
+  const cap = sel ? Math.max(0, Number(sel.line.quantity) - (Number(sel.line.returned_quantity) || 0)) : 0
+
+  const pickLine = (bill, line) => {
+    setSel({ bill, line })
+    const c = Math.max(0, Number(line.quantity) - (Number(line.returned_quantity) || 0))
+    setQty(String(c))
+    if (!pay) setPay(bill.payment_method || 'cash')
+  }
+
+  const hits = q.trim()
+    ? targets.filter((t) => t.item_id !== src?.item_id
+        && `${t.name} ${t.category || ''} ${t.bottle_size_ml || ''}ml`.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 20)
+    : []
+
+  // Source candidates — rows that actually sold today (that's the only
+  // thing there is to un-ring). Search narrows the list.
+  const srcHits = (targets || []).filter((t) => nz(t.sold)
+    && (!srcQ.trim()
+      || `${t.name} ${t.category || ''}`.toLowerCase().includes(srcQ.trim().toLowerCase())))
+
+  const pickTarget = async (t) => {
+    setToItem(t); setErr(''); setOptions(null); setQ('')
+    try {
+      const res = await window.api.dailyRegister.getItemSaleOptions(t.item_id)
+      if (!res?.success) { setErr(res?.error || 'Could not load sizes'); setOptions([]); return }
+      const opts = res.options || []
+      setOptions(opts)
+      const initQ = {}, initP = {}
+      for (const o of opts) { initQ[o.menu_item_id] = ''; initP[o.menu_item_id] = String(o.price ?? '') }
+      // Mirror the shifted qty into the best-fit option (sealed, else largest).
+      const qn = parseFloat(qty)
+      const sealed = opts.find((o) => !o.peg_size_ml) || opts[opts.length - 1]
+      if (sealed && Number.isFinite(qn) && qn > 0) {
+        const sizeMl = sealed.peg_size_ml || (t.bottle_size_ml || 750)
+        initQ[sealed.menu_item_id] = String(Math.max(1, Math.ceil(qn * (t.bottle_size_ml || 750) / sizeMl - EPS)))
+      }
+      setTQty(initQ); setTPrices(initP)
+    } catch (e) { setErr(e.message || 'Load failed') }
+  }
+
+  const priceOf = (o) => {
+    const p = parseFloat(tPrices[o.menu_item_id])
+    return Number.isFinite(p) && p > 0 ? p : (Number(o.price) || 0)
+  }
+  const bump = (o, d) => setTQty((m) => {
+    const cur = parseFloat(m[o.menu_item_id]) || 0
+    const n = Math.max(0, Math.min(999, cur + d))
+    return { ...m, [o.menu_item_id]: n ? String(n) : '' }
+  })
+
+  const lines = (options || [])
+    .map((o) => ({ menu_item_id: o.menu_item_id, quantity: parseFloat(tQty[o.menu_item_id]), unit_price: priceOf(o) }))
+    .filter((l) => Number.isFinite(l.quantity) && l.quantity > 0)
+
+  // Open-pour line — fractional pegs for odd ml (same grammar as MissedBill).
+  const pourN = parseFloat(pourMl)
+  const pourAmtN = parseFloat(pourAmt)
+  let pourLine = null
+  if (Number.isFinite(pourN) && pourN > 0 && Number.isFinite(pourAmtN) && pourAmtN > 0) {
+    const po = (options || [])
+      .filter((o) => o.peg_size_ml).sort((a, b) => a.peg_size_ml - b.peg_size_ml)[0]
+      || (options || []).find((o) => !o.peg_size_ml)
+    const sz = po ? (po.peg_size_ml || po.bottle_size_ml || toItem?.bottle_size_ml || 750) : 0
+    if (po && sz > 0) {
+      const frac = pourN / sz
+      pourLine = { menu_item_id: po.menu_item_id, quantity: frac, unit_price: Math.round((pourAmtN / frac) * 100) / 100 }
+    }
+  }
+  const allLines = pourLine ? [...lines, pourLine] : lines
+  const preview = allLines.reduce((s, l) => s + l.quantity * l.unit_price, 0)
+
+  const submit = async () => {
+    if (!sel) { setErr('Pick the bill line that was rung wrong'); return }
+    const qn = parseFloat(qty)
+    if (!Number.isFinite(qn) || qn <= 0 || qn > cap + EPS) { setErr(`Qty must be 1–${cap}`); return }
+    if (!toItem) { setErr('Pick the correct brand'); return }
+    if (!allLines.length) { setErr('Enter qty for the correct brand'); return }
+    if (!/^\d{4}$/.test(pin)) { setErr('Owner PIN required — money moves on both bills'); return }
+    setBusy(true); setErr('')
+    try {
+      const res = await window.api.dailyRegister.shiftSale({
+        date, billId: sel.bill.id, billItemId: sel.line.id, quantity: qn,
+        toItemId: toItem.item_id, lines: allLines,
+        pool: pool || null,
+        paymentMethod: pay || sel.bill.payment_method || 'cash',
+        reason: reason || null, pin, userId,
+        idempotencyKey: crypto.randomUUID(),
+      })
+      if (!res?.success) { setErr(res?.error || 'Shift failed'); setBusy(false); return }
+      toast.success(`Shifted → ${res.item} · ${res.billNumber} · ${money(res.grandTotal)}`)
+      onSaved?.()
+    } catch (e) { setErr(e.message || 'Shift failed'); setBusy(false) }
+  }
+
+  return (
+    <Modal isOpen onClose={onClose} title={`Shift sale${src ? ` — ${src.name}` : ''}`} size="lg"
+      footer={(
+        <div className="flex items-center justify-between gap-3 w-full">
+          <div className="text-sm text-gray-500">
+            {allLines.length
+              ? <>New bill ≈ <span className="text-xl font-black tabular-nums text-sky-700">{money(preview)}</span></>
+              : sel ? 'Pick the correct brand below' : 'Pick the wrong-billed line first'}
+          </div>
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+            <Button variant="danger" onClick={submit} disabled={busy || !sel || !toItem || !allLines.length} loading={busy}>
+              Shift sale
+            </Button>
+          </div>
+        </div>
+      )}>
+      <div className="space-y-4">
+        {/* ── FROM: the wrong line ── */}
+        <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-3 space-y-2">
+          <div className="text-xs font-extrabold uppercase tracking-wide text-rose-700">Wrong — un-ring this</div>
+          {!src ? (
+            <>
+              <input value={srcQ} onChange={(e) => setSrcQ(e.target.value)}
+                placeholder="Search the wrongly-billed brand…" autoFocus
+                className="w-full rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-rose-400" />
+              <div className="max-h-44 overflow-y-auto space-y-1">
+                {srcHits.map((t) => (
+                  <button key={t.item_id} type="button" onClick={() => { setSrc(t); setBills(null) }}
+                    className="w-full flex items-center justify-between rounded-lg border border-rose-100 bg-white px-3 py-1.5 text-left hover:border-rose-300 hover:bg-rose-50 transition-colors">
+                    <span className="text-sm font-semibold text-gray-800">{t.name}</span>
+                    <span className="text-xs font-bold text-rose-600">sold {num(t.sold)}</span>
+                  </button>
+                ))}
+                {!srcHits.length && (
+                  <div className="text-xs text-gray-500 py-2">No sold items on {fmtDate(date)} — nothing to shift.</div>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="flex items-center justify-between">
+              <div className="text-sm font-bold text-gray-800">{src.name} <span className="text-gray-400 font-medium">· sold {num(src.sold)}</span></div>
+              {!row?.item_id && (
+                <button type="button" onClick={() => { setSrc(null); setSel(null); setBills(null) }}
+                  className="text-[11px] font-semibold text-gray-400 hover:text-gray-600">change</button>
+              )}
+            </div>
+          )}
+          {src && bills === null && <div className="text-xs text-gray-400">Loading bills…</div>}
+          {bills?.length === 0 && <div className="text-xs text-gray-500">No bills for this item on {fmtDate(date)} — nothing to shift.</div>}
+          <div className="max-h-44 overflow-y-auto space-y-1">
+            {(bills || []).filter((b) => !b.is_voided).map((b) => (
+              <div key={b.id} className="rounded-lg border border-rose-100 bg-white">
+                <div className="flex items-center gap-2 px-2.5 py-1.5 text-xs font-bold text-gray-600">
+                  <span className="font-mono">{b.bill_number}</span>
+                  <span className="uppercase text-gray-400">{b.payment_method || '—'}</span>
+                  {b.pool && <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${b.pool === 'tp' ? 'bg-sky-100 text-sky-700' : b.pool === 'ntp' ? 'bg-orange-100 text-orange-700' : 'bg-gray-100 text-gray-600'}`}>{b.pool.toUpperCase()}</span>}
+                  <span className="ml-auto tabular-nums">{money(b.amount)}</span>
+                </div>
+                {(b.lines || []).map((l) => {
+                  const c = Math.max(0, Number(l.quantity) - (Number(l.returned_quantity) || 0))
+                  const on = sel?.line?.id === l.id
+                  return (
+                    <button key={l.id} type="button" disabled={c <= 0} onClick={() => pickLine(b, l)}
+                      className={`w-full flex items-center gap-2 px-3 py-1.5 text-left text-xs border-t transition-colors ${on ? 'bg-rose-100/70 font-bold' : 'hover:bg-rose-50'} ${c <= 0 ? 'opacity-40' : ''}`}>
+                      <span className={`w-3.5 h-3.5 rounded-full border-2 flex-shrink-0 ${on ? 'border-rose-600 bg-rose-600' : 'border-gray-300'}`} />
+                      <span className="truncate">{l.item_name_snapshot}</span>
+                      <span className="ml-auto whitespace-nowrap text-gray-500">{num(l.quantity)} × {money(l.unit_price)} · back {num(c)}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            ))}
+          </div>
+          {sel && (
+            <div className="flex items-center gap-2 pt-1">
+              <span className="text-xs font-bold text-gray-600">Un-ring qty</span>
+              <input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="decimal"
+                className="w-20 text-center font-mono font-bold border border-rose-300 rounded-lg px-2 py-1 text-sm" />
+              <span className="text-xs text-gray-400">max {num(cap)}</span>
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-center text-sky-600"><ArrowLeftRight className="w-4 h-4 rotate-90" /></div>
+
+        {/* ── TO: the correct brand ── */}
+        <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-3 space-y-2">
+          <div className="text-xs font-extrabold uppercase tracking-wide text-sky-700">Right — bill this instead</div>
+          {!toItem ? (
+            <div>
+              <div className="relative">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the brand that actually went out…"
+                  className="w-full pl-8 pr-3 py-1.5 text-sm border border-sky-200 rounded-lg outline-none focus:border-sky-400" />
+              </div>
+              <div className="max-h-36 overflow-y-auto mt-1 space-y-0.5">
+                {hits.map((t) => (
+                  <button key={t.item_id} type="button" onClick={() => pickTarget(t)}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-xs rounded-lg hover:bg-sky-100 transition-colors">
+                    <span className="font-semibold text-gray-800 truncate">{t.name}</span>
+                    <span className="ml-auto text-[10px] text-gray-400">{t.category} · {num(t.closing_raw)} in stock</span>
+                  </button>
+                ))}
+                {q.trim() && !hits.length && <div className="px-2 py-2 text-xs text-gray-400">No register item matches</div>}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-bold text-sky-900">{toItem.name}</span>
+                <button type="button" onClick={() => { setToItem(null); setOptions(null) }} className="text-[10px] font-bold text-sky-600 underline">change</button>
+              </div>
+              {options === null && <div className="text-xs text-gray-400">Loading sizes…</div>}
+              <div className="space-y-1">
+                {(options || []).map((o) => (
+                  <div key={o.menu_item_id} className="flex items-center gap-2 text-xs">
+                    <span className="w-32 truncate font-semibold text-gray-700">{o.peg_size_ml ? `${o.peg_size_ml}ml` : 'Bottle'} <span className="text-gray-400 font-normal">{o.name !== toItem.name ? `· ${o.name}` : ''}</span></span>
+                    <div className="flex items-center gap-1">
+                      <button type="button" onClick={() => bump(o, -1)} className="w-6 h-6 rounded-md border border-sky-200 font-black text-sky-700">−</button>
+                      <input value={tQty[o.menu_item_id] || ''} inputMode="decimal"
+                        onChange={(e) => setTQty((m) => ({ ...m, [o.menu_item_id]: e.target.value }))}
+                        className="w-12 text-center font-mono font-bold border border-sky-200 rounded-md py-1" />
+                      <button type="button" onClick={() => bump(o, 1)} className="w-6 h-6 rounded-md border border-sky-200 font-black text-sky-700">+</button>
+                    </div>
+                    <span className="text-gray-400">× ₹</span>
+                    <input value={tPrices[o.menu_item_id] || ''} inputMode="decimal"
+                      onChange={(e) => setTPrices((m) => ({ ...m, [o.menu_item_id]: e.target.value }))}
+                      className="w-16 text-center font-mono font-bold border border-sky-200 rounded-md py-1" />
+                  </div>
+                ))}
+              </div>
+              <div className="flex items-center gap-2 text-xs pt-1">
+                <span className="text-gray-500 font-semibold">Odd pour</span>
+                <input value={pourMl} onChange={(e) => setPourMl(e.target.value)} placeholder="ml" inputMode="decimal"
+                  className="w-16 text-center font-mono font-bold border border-sky-200 rounded-md py-1" />
+                <span className="text-gray-400">ml × ₹</span>
+                <input value={pourAmt} onChange={(e) => setPourAmt(e.target.value)} placeholder="amt" inputMode="decimal"
+                  className="w-16 text-center font-mono font-bold border border-sky-200 rounded-md py-1" />
+              </div>
+              <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
+                <label className="flex items-center gap-1.5 font-semibold text-gray-600">Pool
+                  <select value={pool} onChange={(e) => setPool(e.target.value)} className="border border-sky-200 rounded-md px-1.5 py-1 bg-white">
+                    <option value="">Auto</option><option value="tp">TP</option><option value="ntp">NTP</option>
+                  </select>
+                </label>
+                <label className="flex items-center gap-1.5 font-semibold text-gray-600">Pay
+                  <select value={pay} onChange={(e) => setPay(e.target.value)} className="border border-sky-200 rounded-md px-1.5 py-1 bg-white">
+                    <option value="">Same as bill</option><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="khata">Khata</option>
+                  </select>
+                </label>
+                <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (audit) — e.g. waiter picked wrong brand"
+                  className="flex-1 min-w-[180px] border border-sky-200 rounded-md px-2 py-1 text-xs" />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* ── PIN + submit ── */}
+        <div className="flex items-center gap-3">
+          <Lock className="w-4 h-4 text-gray-400 flex-shrink-0" />
+          <input type="password" inputMode="numeric" maxLength={4} value={pin}
+            onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+            placeholder="Owner PIN"
+            className="w-32 text-center tracking-[0.4em] font-mono font-bold border border-gray-300 rounded-lg px-2 py-1.5 text-sm" />
+          <span className="text-[11px] text-gray-400">Returns the wrong line (credit note) + bills the correct brand — money moves both sides.</span>
+        </div>
+        {err && <div className="text-xs font-semibold text-rose-600">{err}</div>}
       </div>
     </Modal>
   )
@@ -1422,6 +1731,7 @@ export function DailyReport() {
   const [missedBill, setMissedBill] = useState(null)  // row → MissedBillModal
   const [missedBillDate, setMissedBillDate] = useState(null) // register date to bill to
   const [missedGap, setMissedGap] = useState(null)    // FIX→Sold prefill (bottles)
+  const [shiftRow, setShiftRow] = useState(null)      // row → ShiftSaleModal
   const [billPickDate, setBillPickDate] = useState(null)     // prior-date item picker open
   const [pickSearch, setPickSearch] = useState('')
   const [recvModal, setRecvModal] = useState(null)    // row → QuickReceiveModal
@@ -1550,7 +1860,7 @@ export function DailyReport() {
   // ↓/↑ everywhere now. Skips inputs (the Count box handles its own) and
   // any open modal/menu so dialogs keep their native keys.
   const anyModalOpen = !!(setupOpen || reasonModal || confirm || missedBill
-    || billPickDate || recvModal || outModal || billsOpen || verifyOpen || rowMenu)
+    || billPickDate || recvModal || outModal || billsOpen || verifyOpen || rowMenu || shiftRow)
   useEffect(() => {
     const nav = (e) => {
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -1809,6 +2119,7 @@ export function DailyReport() {
                 {[
                   [Plus, 'text-emerald-600', 'Receive into godown (+R)', () => setRecvModal(r)],
                   [Minus, 'text-rose-500', 'Record breakage / out (+O)', () => setOutModal(r)],
+                  ...(nz(r.sold) ? [[ArrowLeftRight, 'text-sky-600', 'Shift sale → brand (+S)', () => setShiftRow(r)]] : []),
                 ].map(([Icon, cls, label, fn], i) => (
                   <button key={i} type="button"
                     onClick={() => { setRowMenu(null); fn() }}
@@ -2277,6 +2588,16 @@ export function DailyReport() {
         )}
 
         <div className="ml-auto flex items-center gap-2">
+          {!locked && (
+            <button
+              type="button"
+              onClick={() => setShiftRow({})}
+              title="Shift sale — a sale was rung on the wrong bottle/brand; return it and bill the correct one (owner PIN)"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors bg-sky-50 border-sky-200 text-sky-700 hover:bg-sky-100"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5" /> Shift
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setExpanded(true)}
@@ -2666,6 +2987,16 @@ export function DailyReport() {
               ))}
           </div>
         </Modal>
+      )}
+      {shiftRow && (
+        <ShiftSaleModal
+          row={shiftRow}
+          date={date}
+          userId={user?.id}
+          targets={items}
+          onClose={() => setShiftRow(null)}
+          onSaved={() => { setShiftRow(null); load() }}
+        />
       )}
       {missedBill && (
         <MissedBillModal

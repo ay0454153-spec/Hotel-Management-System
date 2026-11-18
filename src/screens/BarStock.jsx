@@ -2037,7 +2037,7 @@ export function BarStock() {
                     <HealthBadge item={item} />
                   </td>
                   <td className="px-5 py-3.5">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       {item.is_parent_brand && (
                         <button onClick={() => openAddSubBrand(item)} title="Add a sub-brand SKU under this brand"
                           className="px-3 py-1.5 rounded-lg text-[12px] font-bold flex items-center gap-1 transition-colors bg-violet-600 text-white hover:bg-violet-700 shadow-sm">

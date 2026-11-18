@@ -4,7 +4,7 @@ import {
   BarChart2, Grid3X3, UtensilsCrossed, Receipt, IndianRupee, Clock,
   Wine, Box, History, ShoppingCart, Users, BookOpen, ChefHat, FileText,
   ChevronRight, CalendarDays, Percent, Wallet, ArrowUpRight,
-  AlertTriangle, Landmark, CheckCircle
+  AlertTriangle, Landmark, CheckCircle, TrendingUp
 } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { useT } from '../hooks/useT'
@@ -18,7 +18,7 @@ import {
   ExpensesPanel, TransfersPanel, PurchaseRegisterPanel, RateChangesPanel,
   AreaSalesPanel, KhataOutstandingPanel, KhataCollectionsPanel, CustomerHistoryPanel,
   StockSnapshotPanel, StockMovementPanel, VatPanel, TpSalesPanel, WaiterPerformancePanel, TaskCompletionPanel, RecipeConsumptionPanel,
-  BillAuditPanel,
+  BillAuditPanel, ProjectedMarginPanel,
 } from '../components/reports/panels'
 import { CategorySalesPanel } from '../components/reports/CategorySalesPanel'
 import { EodPanel } from '../components/reports/EodPanel'
@@ -37,6 +37,7 @@ const PANELS = {
   shift: ShiftSalesPanel,
   eod: EodPanel,
   margin: LiquorMarginPanel,
+  projmargin: ProjectedMarginPanel,
   brand: BrandSalesPanel,
   vat: VatPanel,
   tpsales: TpSalesPanel,
@@ -83,6 +84,7 @@ const GROUPS = [
   ]},
   { title: 'Liquor', items: [
     { key: 'margin', perm: ['reports.financial'], icon: Wine, label: 'Liquor Margin', desc: 'Revenue, cost & margin per item' },
+    { key: 'projmargin', perm: ['reports.financial'], icon: TrendingUp, label: 'Stock Profit Projection', desc: 'If today\'s sealed stock sells out — projected revenue, margin & days to clear per brand' },
     { key: 'brand', perm: ['reports.financial'], icon: Wine, label: 'Brand-wise Sales', desc: 'Liquor sales grouped by brand' },
     { key: 'vat', icon: Landmark, label: 'VAT Report', desc: 'MVAT on TP stock sold — billed, MRP, MRP+ or Billed+ basis, rates editable' },
     { key: 'tpsales', nonTp: true, icon: Wine, label: 'TP vs Non-TP Sales', desc: 'Liquor sales split by stock source — TP vs non-TP pool' },

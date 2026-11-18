@@ -102,6 +102,10 @@ function cumSaleMlPhysical(movs, sizeMl, date) {
     if (m.move_date > date) break;
     if (m.kind === 'sale' || m.kind === 'opening_pour') {
       ml += Math.round(m.quantity * sizeMl);
+    } else if (m.kind === 'sale_return') {
+      // Returns/shift-backs restore the pour baseline — same rule the
+      // excise cumSaleMl applies, without it Sold stays phantom-high.
+      ml -= Math.round(m.quantity * sizeMl);
     } else if (m.kind === 'adjustment'
       && (m.reason || '').toString().trim().toLowerCase() === 'stock_zero_reset') {
       ml = 0;
@@ -165,7 +169,13 @@ function bucketAt(item, movs, target, estBase) {
     const q = Number(m.quantity) || 0;
     if (m.movement_type === 'issue_to_counter') { c -= q; s += q; }
     else if (m.movement_type === 'return_to_store') { c += q; s -= q; }
-    else if (m.movement_type === 'in') { s -= q; }
+    else if (m.movement_type === 'in') {
+      // Sales-return restore lands on the COUNTER for liquor
+      // (StockService.addToCounter — the pour came back to where it left),
+      // plain receipts still credit the godown.
+      if (m.reference_type === 'sales_return') c -= q;
+      else s -= q;
+    }
     else if (m.movement_type === 'out') { c += q; }
     else est = true;
     // A past bucket level below zero means either live stock is negative or
@@ -1484,6 +1494,25 @@ function getItemDayBills(db, date, itemId) {
     return ntp > EPS && tp > EPS ? 'mixed' : ntp > EPS ? 'ntp' : 'tp';
   };
 
+  // Line-level detail — the Shift-sale modal needs the exact bill_items
+  // row (return cap = quantity − returned_quantity) to target.
+  const linesByBill = new Map();
+  if (bills.length) {
+    try {
+      const hasRetQty = hasColumn(db, 'bill_items', 'returned_quantity');
+      const billIds = bills.map((b) => b.id);
+      const ph = billIds.map(() => '?').join(',');
+      for (const l of all(db,
+        `SELECT id, bill_id, quantity, unit_price, line_total, peg_size_ml,
+                item_name_snapshot, ${hasRetQty ? 'COALESCE(returned_quantity,0)' : '0'} AS returned_quantity
+         FROM bill_items WHERE bill_id IN (${ph}) AND inventory_item_id = ?`,
+        [...billIds, id])) {
+        if (!linesByBill.has(l.bill_id)) linesByBill.set(l.bill_id, []);
+        linesByBill.get(l.bill_id).push(l);
+      }
+    } catch (_) { /* lines stay empty — shift picker shows bills only */ }
+  }
+
   return {
     success: true,
     bills: bills.map((b) => ({
@@ -1498,6 +1527,7 @@ function getItemDayBills(db, date, itemId) {
       sizes: b.sizes || '',
       sources: b.sources || '',
       pool: poolOf(b.id),
+      lines: linesByBill.get(b.id) || [],
     })),
   };
 }
@@ -1684,6 +1714,100 @@ function createMissedSale(db, {
   };
 }
 
+// Shift a wrongly-rung sale to the correct brand — bill-true: the source
+// line is returned (credit note, stock back to counter, Sold unwinds via
+// sale_return, money nets through the refund row) and the correct item is
+// billed at its own rate in one flow. ONE outer transaction covers both
+// halves — inner _inTransaction calls see db._inTx and run flat, so any
+// failure (return OR the new bill) rolls the entire shift back. Either the
+// shift lands completely or nothing moved.
+function shiftSale(db, {
+  date, billId, billItemId, quantity, toItemId, lines,
+  pool = null, sourceItemId = null, paymentMethod = null,
+  reason = null, userId = null, idempotencyKey = null,
+} = {}) {
+  if (!VALID_DATE.test(String(date || ''))) return { success: false, error: 'Bad date' };
+  const report = one(db, 'SELECT status FROM daily_register_reports WHERE business_date = ?', [date]);
+  if (report && report.status === 'closed') {
+    return { success: false, error: 'Day is closed — reopen it first (owner only)' };
+  }
+  const bid = Number(billId);
+  const biId = Number(billItemId);
+  const qty = Number(quantity);
+  const toId = Number(toItemId);
+  if (!Number.isFinite(bid) || bid <= 0) return { success: false, error: 'Pick the bill' };
+  if (!Number.isFinite(biId) || biId <= 0) return { success: false, error: 'Pick the bill line' };
+  if (!Number.isFinite(qty) || qty <= 0) return { success: false, error: 'Quantity must be positive' };
+  if (!Number.isFinite(toId) || toId <= 0) return { success: false, error: 'Pick the correct brand' };
+  if (!Array.isArray(lines) || !lines.length) {
+    return { success: false, error: 'Pick a peg or bottle for the correct brand' };
+  }
+
+  const bill = one(db, 'SELECT id, bill_number, is_voided, payment_method FROM bills WHERE id = ?', [bid]);
+  if (!bill) return { success: false, error: 'Bill not found' };
+  if (Number(bill.is_voided)) return { success: false, error: 'Bill is voided' };
+  const bi = one(db,
+    'SELECT id, inventory_item_id, item_name_snapshot, quantity, returned_quantity, unit_price FROM bill_items WHERE id = ? AND bill_id = ?',
+    [biId, bid]);
+  if (!bi) return { success: false, error: 'Line not found on that bill' };
+  const remaining = Number(bi.quantity) - (Number(bi.returned_quantity) || 0);
+  if (qty > remaining + EPS) {
+    return { success: false, error: `Only ${remaining} returnable on that line` };
+  }
+  if (toId === Number(bi.inventory_item_id)) {
+    return { success: false, error: 'Target is the same item — nothing to shift' };
+  }
+  const target = one(db, 'SELECT id, name FROM inventory_items WHERE id = ? AND is_liquor = 1', [toId]);
+  if (!target) return { success: false, error: 'Correct brand not found' };
+
+  const { BillingTransactionService } = require('../commercial/BillingTransactionService');
+  const billing = new BillingTransactionService(db);
+  const note = `sale_shift → ${target.name}${reason ? ' · ' + String(reason).slice(0, 120) : ''}`;
+
+  // ONE transaction — return + replacement bill. Nested _inTransaction
+  // calls see db._inTx and run flat inside it; createMissedSale failures
+  // are converted to a throw so its success:false also rolls the return
+  // back. All-or-nothing.
+  const already = db._inTx;
+  let ret, sale;
+  try {
+    if (!already) { db.run('BEGIN'); db._inTx = true; }
+    ret = billing.returnBillItems({
+      billId: bid,
+      items: [{ bill_item_id: biId, quantity: qty }],
+      returnedBy: userId || null,
+      reason: note,
+      refundMethod: ['cash', 'upi', 'card'].includes(String(paymentMethod || '').toLowerCase())
+        ? String(paymentMethod).toLowerCase() : 'cash',
+      idempotencyKey: idempotencyKey ? `${idempotencyKey}-ret` : null,
+    });
+    sale = createMissedSale(db, {
+      date, itemId: toId, lines, userId,
+      paymentMethod: paymentMethod || bill.payment_method || 'cash',
+      pool, sourceItemId,
+    });
+    if (!sale?.success) throw new Error(sale?.error || 'New bill failed');
+    if (!already) { db.run('COMMIT'); db._inTx = false; }
+  } catch (e) {
+    if (!already) {
+      try { db.run('ROLLBACK'); } catch (_) { /* tx may already be dead */ }
+      db._inTx = false;
+      return { success: false, error: e.message || 'Shift failed' };
+    }
+    throw e; // nested — let the outer tx roll back everything
+  }
+
+  return {
+    success: true,
+    returnId: ret?.returnId || null,
+    returnNumber: ret?.returnNumber || null,
+    billId: sale.billId,
+    billNumber: sale.billNumber,
+    grandTotal: sale.grandTotal,
+    item: sale.item,
+  };
+}
+
 module.exports = {
   EPS, VALID_DATE, CATEGORY_ORDER, categoryKeyOf, categoryRank, categoryLabel,
   fnv1a, wholeBottles, parseCountInput, formatCountSplit,
@@ -1693,5 +1817,5 @@ module.exports = {
   savePhysical, countAllAsSystem, applyCorrection, setDayStatus, getHistory, getDates,
   quickReceive, recordOut,
   buildRegisterPdfHtml, buildRegisterXlsxAoa, buildRegisterCsv,
-  getItemSaleOptions, getItemDayBills, createMissedSale, stampMissedSaleToDate,
+  getItemSaleOptions, getItemDayBills, createMissedSale, stampMissedSaleToDate, shiftSale,
 };

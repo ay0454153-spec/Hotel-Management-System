@@ -9,6 +9,8 @@ const { invalidateStockPools, getExciseMeta } = require('../../services/excise/E
 const { savePdfWithDialog, saveBufferWithDialog, previewHtml } = require('../utils/docExport');
 const { emitChanged } = require('../utils/events');
 const { deniedFor, permGate } = require('../utils/guard');
+const { requireOwnerPin } = require('../utils/pinGuard');
+const { writeAudit } = require('../utils/audit');
 const XLSX = require('xlsx');
 
 const VALID_DATE = svc.VALID_DATE;
@@ -170,6 +172,37 @@ function registerDailyRegisterHandlers() {
       return res;
     } catch (e) {
       console.error('dailyRegister:createMissedSale error:', e.message);
+      return bad(e.message);
+    }
+  });
+
+  // Shift sale — wrong brand was rung: the line is returned (credit note,
+  // stock back to counter, Sold unwinds) and the correct item is billed at
+  // its own rate. Money moves on both sides → owner PIN, same throttle
+  // scope as billing:returnItems.
+  ipcMain.handle('dailyRegister:shiftSale', (_, payload) => {
+    const deny = deniedFor('dailyRegister:shiftSale');
+    if (deny) return deny;
+    const db = getDb();
+    try {
+      const p = payload || {};
+      if (!okDate(p.date)) return bad('Bad date');
+      const gate = requireOwnerPin(db, p.pin, 'sales_return');
+      if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
+      const res = svc.shiftSale(db, { ...p, userId: gate.owner?.id || p.userId || null });
+      if (!res?.success) return res;
+      writeAudit(db, {
+        actorId: gate.owner?.id || null,
+        actorName: gate.owner?.name || null,
+        action: 'sale_shift', entityType: 'bill', entityId: p.billId,
+        entityLabel: res.billNumber || null,
+        detail: `line ${p.billItemId} x${p.quantity} → item ${p.toItemId}${p.reason ? ' · ' + String(p.reason).slice(0, 120) : ''}`,
+        amount: res.grandTotal,
+      });
+      afterWrite(true); // stock + money commit → flush now + BarStock refresh
+      return res;
+    } catch (e) {
+      console.error('dailyRegister:shiftSale error:', e.message);
       return bad(e.message);
     }
   });

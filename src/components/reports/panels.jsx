@@ -637,6 +637,168 @@ export function LiquorMarginPanel({ onBack }) {
   )
 }
 
+// ---------- Stock Profit Projection ----------
+// Sealed bottles only. "If today's bar stock sells out, what do we earn?"
+// One Sell column — resolves menu price → last billed → MRP, always carrying
+// its source badge so nothing substitutes silently. Backend ships raw inputs.
+const PROJ_SORTS = [
+  { key: 'margin', label: 'Proj. Margin ↓' },
+  { key: 'monthly', label: 'Monthly ₹ ↓' },
+  { key: 'brand', label: 'Brand A–Z' },
+  { key: 'stock', label: 'Stock ↓' },
+  { key: 'days', label: 'Clears soonest' },
+]
+
+export function ProjectedMarginPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const [lb, setLb] = useState(30)
+  const [showEmpty, setShowEmpty] = useState(false)
+  const [sort, setSort] = useReportSort('projmargin', PROJ_SORTS, 'margin')
+  const [search, setSearch] = useState('')
+  const { data, loading, error } = useReport(
+    () => window.api.reports.projectedMargin(lb), [lb])
+
+  const rows = useMemo(() => {
+    const items = data?.items || []
+    const out = items.map((r) => {
+      // Sell price: what the POS rings first (menu / mrp-tier per setting),
+      // then what it actually billed last, then the legal MRP. Source rides
+      // with the number — the cell labels it, never hides it.
+      const sell = Number(r.sell_price_menu) > 0 ? { v: Number(r.sell_price_menu), src: 'menu' }
+        : Number(r.last_sold) > 0 ? { v: Number(r.last_sold), src: 'sold' }
+        : Number(r.mrp) > 0 ? { v: Number(r.mrp), src: 'MRP' } : null
+      const priced = !!sell
+      const buyRate = Number(r.last_buy_rate) > 0 ? Number(r.last_buy_rate)
+        : Number(r.cost_per_unit) > 0 ? Number(r.cost_per_unit) : null
+      const buySrc = Number(r.last_buy_rate) > 0 ? 'purchase' : buyRate != null ? 'cost' : 'none'
+      const stock = Number(r.stock) || 0
+      const stockCost = buyRate != null ? stock * buyRate : null
+      const projRev = priced ? stock * sell.v : null
+      const margin = priced && stockCost != null ? projRev - stockCost : null
+      const pct = projRev > 0 && margin != null ? (margin / projRev) * 100 : null
+      const perDay = (Number(r.units_lb) || 0) / (data?.lookbackDays || lb)
+      const daysToClear = perDay > 0 ? stock / perDay : stock > 0 ? Infinity : 0
+      const monthlyProfit = priced && buyRate != null
+        ? Math.min(stock, perDay * 30) * (sell.v - buyRate) : null
+      return { ...r, sell, priced, buyRate, buySrc, stock, stockCost, projRev, margin, pct, daysToClear, monthlyProfit }
+    })
+    const q = search.trim().toLowerCase()
+    const list = out.filter(r =>
+      (showEmpty || r.stock >= 0.05) && (!q || (r.name || '').toLowerCase().includes(q)))
+    const CMP = {
+      margin: (a, b) => (b.margin ?? -Infinity) - (a.margin ?? -Infinity),
+      monthly: (a, b) => (b.monthlyProfit ?? -Infinity) - (a.monthlyProfit ?? -Infinity),
+      brand: (a, b) => (a.name || '').localeCompare(b.name || ''),
+      stock: (a, b) => b.stock - a.stock,
+      days: (a, b) => a.daysToClear - b.daysToClear,
+    }
+    return list.sort(CMP[sort] || CMP.margin)
+  }, [data, lb, showEmpty, search, sort])
+
+  const tot = rows.reduce((a, r) => ({
+    cost: a.cost + (r.stockCost || 0), rev: a.rev + (r.projRev || 0),
+    margin: a.margin + (r.margin || 0), unpriced: a.unpriced + (r.priced ? 0 : 1),
+  }), { cost: 0, rev: 0, margin: 0, unpriced: 0 })
+  const sellCell = (r) => r.priced
+    ? `${fmtC(r.sell.v, currency)} ${r.sell.src}${r.mrp > 0 && r.mrp !== r.sell.v ? ` · MRP ${fmtC(r.mrp, currency)}` : ''}`
+    : 'NOT PRICED'
+
+  const doc = reportDoc({
+    title: 'Stock Profit Projection', subtitle: `Sealed bottles — projected revenue & margin if today's stock sells out. Pace: last ${data?.lookbackDays || lb} days.`,
+    meta: [['As of', fmtDate(new Date().toISOString())], ['Pace', `${data?.lookbackDays || lb} days`]],
+    head: [{ label: 'Brand' }, { label: 'Stock', right: true }, { label: 'Buy ₹', right: true }, { label: 'Stock Cost', right: true }, { label: 'Sell ₹', right: true }, { label: 'Proj. Revenue', right: true }, { label: 'Proj. Margin', right: true }, { label: 'Monthly ₹', right: true }],
+    rows: rows.map((r) => [r.name, r.stock % 1 === 0 ? r.stock : r.stock.toFixed(2),
+      r.buyRate != null ? `${fmtC(r.buyRate, currency)}${r.buySrc === 'cost' ? ' (cost)' : ''}` : 'NO COST',
+      r.stockCost != null ? fmtC(r.stockCost, currency) : '—',
+      sellCell(r),
+      r.projRev != null ? fmtC(r.projRev, currency) : '—',
+      r.margin != null ? `${fmtC(r.margin, currency)}${r.pct != null ? ` · ${r.pct.toFixed(0)}%` : ''}` : '—',
+      r.monthlyProfit != null ? fmtC(r.monthlyProfit, currency) : '—']),
+    foot: [['Grand Total', '', '', fmtC(tot.cost, currency), '', fmtC(tot.rev, currency), fmtC(tot.margin, currency), '']],
+  })
+
+  return (
+    <ReportShell title="Stock Profit Projection"
+      description="If today's sealed bar stock sells out — projected revenue, margin & monthly earn-out per brand. Sell price source is tagged in the cell."
+      onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      stats={[
+        { label: 'Stock Cost', value: fmtC(tot.cost, currency) },
+        { label: 'Proj. Revenue', value: fmtC(tot.rev, currency) },
+        { label: 'Proj. Margin', value: fmtC(tot.margin, currency), tone: tot.margin >= 0 ? 'good' : 'bad' },
+        ...(tot.unpriced ? [{ label: 'Not Priced', value: tot.unpriced, tone: 'warn' }] : []),
+      ]}
+      emptyText="No liquor stock to project — check Show empty or Bar Stock"
+      filters={
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex rounded-lg border border-gray-200 overflow-hidden">
+            {[30, 60, 90].map(d => (
+              <button key={d} onClick={() => setLb(d)}
+                className={`px-3 py-1.5 text-xs font-semibold ${lb === d ? 'bg-gray-800 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>
+                {d}d
+              </button>
+            ))}
+          </div>
+          <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-600 cursor-pointer select-none">
+            <input type="checkbox" checked={showEmpty} onChange={e => setShowEmpty(e.target.checked)} className="rounded" />
+            Show empty
+          </label>
+          <SortBar options={PROJ_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search brand…" />
+        </div>
+      }
+      doc={doc} dateTag={`proj_${lb}d`}>
+      <ReportTable
+        head={[{ label: 'Brand' }, { label: 'Stock', right: true }, { label: 'Buy ₹', right: true }, { label: 'Stock Cost', right: true }, { label: 'Sell ₹', right: true }, { label: 'Proj. Revenue', right: true }, { label: 'Proj. Margin', right: true }, { label: `Pace ${lb}d`, right: true }, { label: 'Monthly ₹', right: true }]}
+        footer={<tfoot><tr className="border-t-2 border-gray-200 bg-gray-50">
+          <td colSpan={3} className="py-2 pr-3 font-bold text-gray-900">Grand Total</td>
+          <td className="py-2 pr-3 text-right font-bold text-gray-900">{fmtC(tot.cost, currency)}</td>
+          <td className="py-2 pr-3" />
+          <td className="py-2 pr-3 text-right font-bold text-gray-900">{fmtC(tot.rev, currency)}</td>
+          <td className="py-2 pr-3 text-right font-bold text-gray-900">{fmtC(tot.margin, currency)}</td>
+          <td colSpan={2} className="py-2 pr-3" />
+        </tr></tfoot>}>
+        {rows.map((r) => (
+          <tr key={r.item_id} className="border-b border-gray-100 last:border-0">
+            <Td>
+              <span className="flex items-center gap-1.5">
+                {r.name}
+                {!r.priced && <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px] font-bold uppercase" title="No menu price, no billed rate, no MRP — link a bottle on the menu or set an MRP">Not priced</span>}
+                {r.buySrc === 'none' && <span className="px-1 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold uppercase" title="No purchase rate and no cost/unit — margin unknown">No cost</span>}
+              </span>
+            </Td>
+            <Td right>{r.stock % 1 === 0 ? r.stock : r.stock.toFixed(1)}</Td>
+            <Td right className="text-gray-500">
+              {r.buyRate != null ? <>{fmtC(r.buyRate, currency)}{r.buySrc === 'cost' && <span className="text-[9px] text-gray-400"> cost</span>}</> : '—'}
+            </Td>
+            <Td right className="text-gray-500">{r.stockCost != null ? fmtC(r.stockCost, currency) : '—'}</Td>
+            <Td right>
+              {r.priced ? (
+                <span className="inline-flex flex-col items-end leading-tight">
+                  <span>{fmtC(r.sell.v, currency)} <span className="text-[9px] font-bold uppercase text-gray-400">{r.sell.src}</span></span>
+                  {r.mrp > 0 && r.mrp !== r.sell.v && <span className="text-[10px] text-gray-400">MRP {fmtC(r.mrp, currency)}</span>}
+                </span>
+              ) : <span className="text-amber-600 font-semibold">NOT PRICED</span>}
+            </Td>
+            <Td right>{r.projRev != null ? fmtC(r.projRev, currency) : '—'}</Td>
+            <Td right>
+              {r.margin != null ? (
+                <span className={`font-bold ${r.margin >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                  {fmtC(r.margin, currency)}{r.pct != null && <span className="text-[10px] font-semibold text-gray-400"> · {r.pct.toFixed(0)}%</span>}
+                </span>
+              ) : '—'}
+            </Td>
+            <Td right className="text-gray-500">
+              {(r.units_lb || 0) > 0
+                ? <span>{r.units_lb % 1 === 0 ? r.units_lb : Number(r.units_lb).toFixed(1)} sold{r.stock > 0 ? ` · ${r.daysToClear === Infinity ? '∞' : `${Math.ceil(r.daysToClear)}d left`}` : ''}</span>
+                : r.stock > 0 ? <span className="text-gray-400">no sales · ∞</span> : '—'}
+            </Td>
+            <Td right className={`font-semibold ${r.monthlyProfit == null ? 'text-gray-400' : r.monthlyProfit >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{r.monthlyProfit != null ? fmtC(r.monthlyProfit, currency) : '—'}</Td>
+          </tr>
+        ))}
+      </ReportTable>
+    </ReportShell>
+  )
+}
+
 // ---------- Brand-wise Sales ----------
 // 'register' = excise-register layout: size segment (180/375/750…) → brand
 // A–Z inside each segment — matches how the client reads stock registers.

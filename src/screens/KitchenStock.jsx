@@ -622,8 +622,8 @@ export function KitchenStock() {
           <table className="w-full">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-200">
-                {[t('kstock.itemName'),t('kstock.category'),t('kstock.currentStock'),t('kstock.minStockLevel'),t('kstock.costPerUnit'),t('kstock.sellPrice'),t('kstock.health'),t('kstock.actions')].map(h => (
-                  <th key={h} className="text-left px-5 py-3 text-[11px] font-bold text-gray-500 uppercase tracking-wider sticky top-0 bg-gray-50 z-10">{h}</th>
+                {[t('kstock.itemName'),t('kstock.category'),t('kstock.currentStock'),t('kstock.minStockLevel'),t('kstock.costPerUnit'),t('kstock.sellPrice'),t('kstock.health'),t('kstock.actions')].map((h, idx, arr) => (
+                  <th key={h} className={`text-left px-5 py-3 text-[11px] font-bold text-gray-500 uppercase tracking-wider sticky top-0 bg-gray-50 ${idx === arr.length - 1 ? 'right-0 z-30 shadow-[-8px_0_12px_-8px_rgba(0,0,0,0.12)]' : 'z-10'}`}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -652,7 +652,7 @@ export function KitchenStock() {
                   <td className="px-5 py-3.5 text-sm text-gray-600">{item.cost_per_unit > 0 ? `${currency}${Number(item.cost_per_unit).toFixed(2)}` : '—'}</td>
                   <td className="px-5 py-3.5 text-sm font-semibold text-gray-900">{item.sale_price > 0 ? `${currency}${Number(item.sale_price).toFixed(2)}` : '—'}</td>
                   <td className="px-5 py-3.5"><HealthBadge item={item} t={t} /></td>
-                  <td className="px-5 py-3.5">
+                  <td className={`px-5 py-3.5 sticky right-0 z-10 shadow-[-8px_0_12px_-8px_rgba(0,0,0,0.12)] ${idx === highlightedIdx ? 'bg-amber-200' : 'bg-white group-hover:bg-gray-50'}`}>
                     <div className="flex items-center gap-1">
                       <IconButton icon={History} tone="blue" onClick={() => openMovements(item)} title="Stock History" />
                       <IconButton icon={ArrowUpDown} tone="blue" onClick={() => setShowAdjust(item)} title="Adjust Stock" />
