@@ -20,6 +20,7 @@ import { ZeroStockModal } from '../components/stock/ZeroStockModal'
 import { StockCellEdit } from '../components/stock/StockCellEdit'
 import { ROW_BAND } from '../utils/rowNav'
 import { StockPullModal } from '../components/stock/StockPullModal'
+import { PriceRewriteModal } from '../components/stock/PriceRewriteModal'
 import { reportDoc } from '../utils/reportDoc'
 import { format } from 'date-fns'
 
@@ -393,6 +394,96 @@ export function BarStock() {
       return { ...f, pegs }
     })
   }
+  // Rewrite modal — Pricing-Required style: lists the brand family's REAL
+  // menu rows (menu_items.name — never a name rebuilt from the SKU) with
+  // current + ₹/ml suggestions. Typed cells write via menu.setPrice.
+  const [priceModal, setPriceModal] = useState(null) // { rows }
+  const [priceBusy, setPriceBusy] = useState(false)
+  const openPriceRewrite = async () => {
+    if (!editItem?.id) { toast.error('Save the item first, then rewrite'); return }
+    const rate = parseFloat(form.sale_price)
+    const rows = await window.api.menu.getLinked(editItem.id).catch(() => [])
+    const list = (Array.isArray(rows) ? rows : []).map(m => ({
+      id: m.id, name: m.name,
+      sub: m.peg_size_ml ? `${m.peg_size_ml}ml pour` : (m.category_name || 'Bottle'),
+      price: m.price,
+      ml: m.peg_size_ml ? Number(m.peg_size_ml) : null,
+      suggested: m.peg_size_ml ? (calcPegPrice(form, m.peg_size_ml) || 0) : (rate > 0 ? Math.round(rate) : 0),
+    }))
+    if (!list.length) { toast.error('No linked menu rows yet — save the Sell as ladder first'); return }
+    setPriceModal({ rows: list })
+  }
+  // Whole-sheet rewrite — every bar menu row in ONE Pricing-Required table:
+  // real menu_items names, current prices, and ₹/ml suggestions for pours
+  // prorated from each brand family's sealed-row price. Screen scope: only
+  // rows linked to THIS screen's liquor items (pegs link the parent shell —
+  // a listed row — so whole families come through the id set).
+  const openAllPrices = async () => {
+    const kIds = new Set()
+    const byId = {}
+    ;(items || []).forEach(i => { kIds.add(i.id); if (i.parent_item_id) kIds.add(i.parent_item_id); byId[i.id] = i })
+    const allBar = (menuRows || []).filter(m => m.inventory_item_id && kIds.has(m.inventory_item_id))
+    // Family facts — sealed bottle price, bottle size, MRP — gathered over
+    // ALL family rows so the context shows next to the unpriced ones.
+    const fam = {}
+    allBar.forEach(m => {
+      const k = m.parent_item_id || m.inventory_item_id || `x${m.id}`
+      fam[k] = fam[k] || {}
+      const it = byId[m.inventory_item_id]
+      if (Number(it?.mrp) > 0 && !fam[k].mrp) fam[k].mrp = Number(it.mrp)
+      if (!m.peg_size_ml) {
+        if (Number(m.price) > 0 && !fam[k].sealed) fam[k].sealed = Number(m.price)
+        if (Number(m.bottle_size_ml) > 0 && !fam[k].bml) fam[k].bml = Number(m.bottle_size_ml)
+      }
+    })
+    // Missing prices only — this is a fill-in-the-blanks sheet.
+    const rows = allBar.filter(m => !(Number(m.price) > 0)).map(m => {
+      const k = m.parent_item_id || m.inventory_item_id || `x${m.id}`
+      const f = fam[k] || {}
+      let suggested = 0
+      if (m.peg_size_ml && f.sealed > 0 && f.bml > 0)
+        suggested = Math.round((f.sealed / f.bml) * Number(m.peg_size_ml))
+      else if (!m.peg_size_ml && f.sealed > 0) suggested = Math.round(f.sealed)
+      const ctx = [m.peg_size_ml ? `${m.peg_size_ml}ml pour` : (m.category_name || 'Bottle')]
+      if (m.peg_size_ml && f.sealed > 0) ctx.push(`btl ₹${f.sealed}`)
+      if (f.mrp > 0) ctx.push(`MRP ₹${f.mrp}`)
+      return {
+        id: m.id, name: m.name, sub: ctx.join(' · '),
+        price: m.price, ml: m.peg_size_ml ? Number(m.peg_size_ml) : null, suggested,
+      }
+    }).sort((a, b) => a.name.localeCompare(b.name))
+    setPriceModal({ item: null, rows, priced: allBar.length - rows.length })
+  }
+  const applyPriceRewrite = async (edits) => {
+    setPriceBusy(true)
+    try {
+      let saved = 0
+      const pegPatch = {}
+      for (const [id, val] of Object.entries(edits)) {
+        const p = Number(val)
+        if (val === '' || !Number.isFinite(p) || p <= 0) continue
+        const r = await window.api.menu.setPrice(Number(id), p)
+        if (r?.success) {
+          saved++
+          const row = priceModal.rows.find(x => x.id === Number(id))
+          if (row?.ml) pegPatch[row.ml] = p
+        }
+      }
+      if (!saved) { toast.info('No prices to save — type at least one (or Fill all with suggested)'); return }
+      toast.success(`Saved ${saved} menu price${saved !== 1 ? 's' : ''}`)
+      // Patch the ladder's typed prices so a later item Save can't write
+      // the stale values back over the rewrite.
+      setForm(f => {
+        const pegs = { ...(f.pegs || {}) }
+        for (const [ml, p] of Object.entries(pegPatch)) {
+          if (pegs[ml]) pegs[ml] = { ...pegs[ml], price: String(p) }
+        }
+        return { ...f, pegs }
+      })
+      setPriceModal(null)
+      load()
+    } catch (e) { toast.error(e.message) } finally { setPriceBusy(false) }
+  }
   // Existing menu rows for a SKU → ladder state for the edit modal.
   const sealedRowFor = (item) => menuRows.find(m => m.inventory_item_id === item.id && !m.peg_size_ml)
   // The sealed row COVERING an item — shells never link one themselves;
@@ -440,7 +531,7 @@ export function BarStock() {
         <input type="checkbox" checked={on} onChange={() => togglePeg(ml)} className={`w-4 h-4 ${btl ? 'accent-amber-500' : 'accent-violet-600'}`} />
         <span className={`text-xs font-bold ${on ? (btl ? 'text-amber-700' : 'text-violet-700') : 'text-gray-400'}`}>{ml}ml</span>
         <span className="text-xs text-gray-400 tabular-nums">{sugg || '—'}</span>
-        <span className="text-[11px] text-gray-500 truncate">{baseNameOf(form.name) || '…'} {ml}ml{e?.id ? (e.wasOn ? '' : ' · hidden') : ' · new'}</span>
+        <span className="text-[11px] text-gray-500 truncate">{e?.id ? (menuRows.find(r => r.id === e.id)?.name || `${baseNameOf(form.name) || '…'} ${ml}ml`) : `${baseNameOf(form.name) || '…'} ${ml}ml · new`}{e?.id && !e.wasOn ? ' · hidden' : ''}</span>
         <input type="number" min="0" step="0.01" placeholder={sugg || '0'} disabled={!on}
           value={e?.price ?? ''}
           onChange={ev => setPeg({ price: ev.target.value, dirty: true })}
@@ -1636,6 +1727,11 @@ export function BarStock() {
           <Button variant="blue" size="sm" icon={Package} onClick={() => setPullMode('godown')}
             className="font-extrabold shadow-md shadow-blue-200"
             title="Godown = store stock — purchase list for items below store par; editable par + need, cases computed, prints A4 / 80mm">Load Godown{belowStoreParCount > 0 ? ` · ${belowStoreParCount}` : ''}</Button>
+          <button onClick={openAllPrices}
+            title="Every bar menu row in one sheet — same table as Menu Items' Pricing Required"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm shadow-emerald-200 transition-colors">
+            <IndianRupee className="w-3.5 h-3.5" /> Menu Prices
+          </button>
           {!hideNonTp && (
             <div className="ml-auto flex items-center gap-2">
               <Info className="w-3.5 h-3.5 text-gray-400 cursor-help"
@@ -2083,6 +2179,10 @@ export function BarStock() {
                           <ArrowUpDown className="w-4 h-4" />
                         </button>
                         </>)}
+                        <button onClick={() => openPriceRewrite(item, item)} title="Menu prices — rewrite linked rows"
+                          className="w-8 h-8 rounded-lg flex items-center justify-center bg-emerald-100 text-emerald-700 hover:bg-emerald-600 hover:text-white transition-colors">
+                          <IndianRupee className="w-4 h-4" />
+                        </button>
                         <button onClick={() => openEdit(item)} title="Edit"
                           className="w-8 h-8 rounded-lg flex items-center justify-center bg-amber-100 text-amber-700 hover:bg-amber-500 hover:text-white transition-colors">
                           <Edit2 className="w-4 h-4" />
@@ -2109,6 +2209,18 @@ export function BarStock() {
       <StockPullModal mode={pullMode || 'counter'} isOpen={!!pullMode} onClose={() => setPullMode(null)}
         items={realItems} user={user} dn={dn} currency={currency} onChanged={load}
         pools={pools} hideNtp={hideNonTp} />
+
+      {/* Rewrite-price table — Pricing-Required style rows fed by
+          menu:getLinked; real menu_items names, current + ₹/ml suggested. */}
+      <PriceRewriteModal
+        isOpen={!!priceModal}
+        onClose={() => setPriceModal(null)}
+        title={priceModal?.item ? `Rewrite Prices — ${dn(priceModal.item)}` : 'Menu Prices — Bar'}
+        rows={priceModal?.rows || []}
+        priced={priceModal?.priced}
+        busy={priceBusy}
+        onSave={applyPriceRewrite}
+      />
 
       {/* Add/Edit modal */}
       <Modal isOpen={showAdd} onClose={() => { setShowAdd(false); setEditItem(null); setBatchMode(false) }} title={editItem ? 'Edit Liquor Item' : subMulti ? `Add Sub-brands — ${parentNameOf(Number(form.parent_item_id))}` : 'Add Liquor Item'} size={batchUI || form.is_parent_brand || subMulti ? '5xl' : '3xl'} onEnter={handleSave}
@@ -2470,12 +2582,21 @@ export function BarStock() {
           <div className="col-span-2">
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-semibold text-gray-700">Sell as — menu rows for this bottle</label>
-              {canScaleFrom60 && (
-                <button type="button" onClick={scaleLadderFrom60}
-                  className="text-[11px] font-bold text-violet-600 hover:text-violet-800 underline underline-offset-2">
-                  Scale other sizes like 60ml (₹{Math.round(rate60)})
-                </button>
-              )}
+              <div className="flex items-center gap-3">
+                {canScaleFrom60 && (
+                  <button type="button" onClick={scaleLadderFrom60}
+                    className="text-[11px] font-bold text-violet-600 hover:text-violet-800 underline underline-offset-2">
+                    Scale other sizes like 60ml (₹{Math.round(rate60)})
+                  </button>
+                )}
+                {editItem && (
+                  <button type="button" onClick={() => openPriceRewrite(editItem, form)}
+                    title="Open this brand's linked menu rows and rewrite their prices — same table as Menu Items' Pricing Required"
+                    className="text-[11px] font-bold text-emerald-600 hover:text-emerald-800 underline underline-offset-2">
+                    Rewrite menu prices…
+                  </button>
+                )}
+              </div>
             </div>
             <div className="rounded-xl border border-gray-200 overflow-hidden">
               <div className={`grid ${LADDER_GRID} items-center gap-1.5 px-3 py-1.5 bg-gray-50 border-b border-gray-200 text-[10px] font-black uppercase tracking-wider text-gray-400`}>

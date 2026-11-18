@@ -18,7 +18,7 @@
 const { getActor } = require('./session');
 const { getOpPolicy } = require('../ipc/operations');
 const { PERM_DEFS, resolveUserPerm } = require('./permKeys');
-const { requireOwnerPin } = require('./pinGuard');
+const { requireOwnerPin, requireTxnPin } = require('./pinGuard');
 
 // Actor's effective permission value for a key — reads users.permissions
 // fresh per call so access edits apply without waiting for re-login. The
@@ -92,7 +92,7 @@ function permGate(channel, pin, scope) {
     return { success: false, code: 'PIN_REQUIRED', error: 'Owner approval required for this action' };
   }
   const { getDb } = require('../../database/db');
-  const gate = requireOwnerPin(getDb(), pin, scope || key);
+  const gate = requireTxnPin(getDb(), pin, scope || key);
   if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
   return null;
 }

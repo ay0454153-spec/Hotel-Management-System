@@ -479,6 +479,34 @@ function registerMenuHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
+  // All menu rows linked to an inventory item's brand family — sealed row(s)
+  // plus every peg row (pegs live on the parent shell). The stock screens'
+  // rewrite-price modals read this so the table shows REAL menu_items names
+  // and prices, never a label rebuilt from the stock row's name.
+  ipcMain.handle('menu:getLinked', (_, invId) => {
+    const db = getDb();
+    try {
+      const itStmt = db.prepare(`SELECT id${invSubBrandCols(db)} FROM inventory_items WHERE id=?`);
+      itStmt.bind([Number(invId)]);
+      const it = itStmt.step() ? itStmt.getAsObject() : null;
+      itStmt.free();
+      if (!it) return [];
+      const rootId = Number(it.is_parent_brand) ? it.id : (it.parent_item_id || it.id);
+      const stmt = db.prepare(
+        `SELECT m.id, m.name, m.price, m.peg_size_ml, m.is_available, c.name AS category_name
+         FROM menu_items m LEFT JOIN categories c ON c.id = m.category_id
+         WHERE m.inventory_item_id IN (
+           SELECT f.id FROM inventory_items f WHERE f.id = ? OR f.parent_item_id = ?
+         ) ORDER BY (m.peg_size_ml IS NULL) DESC, m.peg_size_ml`
+      );
+      stmt.bind([rootId, rootId]);
+      const out = [];
+      while (stmt.step()) out.push(stmt.getAsObject());
+      stmt.free();
+      return out;
+    } catch { return []; }
+  });
+
   // All tier prices for one menu item — { mrp: 220, plus10: ..., ... }
   ipcMain.handle('menu:getTiers', (_, menuItemId) => {
     const db = getDb();

@@ -4,26 +4,40 @@ import { Button } from './shared/Button'
 import { Input } from './shared/Input'
 import { Lock } from 'lucide-react'
 
-// Owner-PIN gate for destructive actions — the backend re-verifies via
-// requireOwnerPin (throttled per scope); this modal is just the prompt.
+// Owner/Transaction-PIN gate for destructive actions — the backend
+// re-verifies via requireTxnPin (throttled per scope); this modal is just
+// the prompt. When the owner has configured the separate transaction PIN
+// that is what the gate expects — the copy reflects it automatically.
 // `error` is driven by the parent: a failed IPC attempt keeps the modal
-// open and shows the server error ("Incorrect owner PIN", "Too many
-// attempts…") without burning a second dialog open.
+// open and shows the server error without burning a second dialog open.
 export function PinConfirmModal({
   isOpen,
   onClose,
   onSubmit,          // (pin) => Promise — parent runs the IPC, sets error
-  title = 'Owner PIN required',
+  title,             // omit → picked from hasTxnPin (transaction vs owner)
   message,
   confirmLabel = 'Confirm',
   busy = false,
   error = '',
 }) {
   const [pin, setPin] = useState('')
+  const [txn, setTxn] = useState(null)
 
   useEffect(() => {
     if (isOpen) setPin('')
-  }, [isOpen])
+    if (isOpen && !title) {
+      window.api?.settings?.hasTxnPin?.()
+        .then(r => setTxn(!!r?.configured))
+        .catch(() => setTxn(false))
+    }
+  }, [isOpen]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const resolvedTitle = title ?? (txn
+    ? 'Transaction PIN required'
+    : 'Owner PIN required')
+  const resolvedMessage = message ?? (txn
+    ? 'This action needs the transaction PIN (set up in Settings — not the login PIN).'
+    : 'This action needs the owner PIN.')
 
   const submit = () => {
     if (busy || !/^\d{4}$/.test(pin)) return
@@ -31,9 +45,9 @@ export function PinConfirmModal({
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={title} size="sm" onEnter={submit}>
+    <Modal isOpen={isOpen} onClose={onClose} title={resolvedTitle} size="sm" onEnter={submit}>
       <div className="space-y-3 py-1">
-        {message && <p className="text-sm text-gray-600">{message}</p>}
+        {resolvedMessage && <p className="text-sm text-gray-600">{resolvedMessage}</p>}
         <div className="flex items-center gap-2">
           <Lock className="w-4 h-4 text-gray-400 flex-shrink-0" />
           <Input
@@ -42,7 +56,7 @@ export function PinConfirmModal({
             pattern="[0-9]*"
             maxLength={4}
             autoFocus
-            placeholder="4-digit owner PIN"
+            placeholder="4-digit PIN"
             value={pin}
             onChange={e => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
             className="text-center tracking-[0.4em] font-mono text-lg"

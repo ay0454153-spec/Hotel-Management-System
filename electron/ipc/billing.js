@@ -6,7 +6,7 @@ const { isVirtualPrinter, resolvePrintTarget } = require('../utils/silentPrint')
 const { buildReceiptHTML, printThermalHtml, receiptSettings } = require('../utils/receiptPrint');
 const { previewHtml } = require('../utils/docExport');
 const { visClause, hasColumn } = require('../utils/ledger');
-const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, requireOwnerPin } = require('../utils/pinGuard');
+const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, requireOwnerPin, requireTxnPin } = require('../utils/pinGuard');
 const { writeAudit } = require('../utils/audit');
 const { getActor } = require('../utils/session');
 const { emitChanged } = require('../utils/events');
@@ -1287,7 +1287,7 @@ function registerBillingHandlers() {
     try {
       const gate = opts.regenerate === true
         ? { ok: true, owner: getActor() || { id: null, name: null } }
-        : requireOwnerPin(db, opts.pin, 'bill_void');
+        : requireTxnPin(db, opts.pin, 'bill_void');
       if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
       // Phase 7: atomic cancellation — reverses every bill OUT movement
       // (restoring counter stock), cancels the order, and releases the table.
@@ -1335,16 +1335,9 @@ function registerBillingHandlers() {
     const db = getDb();
     const scope = 'bill_void';
     try {
-      const lockedFor = pinThrottleCheck(scope);
-      if (lockedFor > 0) {
-        return { success: false, error: `Too many attempts. Try again in ${lockedFor}s`, lockedFor };
-      }
-      const owner = findOwnerByPin(db, pin);
-      if (!owner) {
-        pinThrottleFail(scope);
-        return { success: false, error: 'Incorrect PIN' };
-      }
-      pinThrottleReset(scope);
+      const gate = requireTxnPin(db, pin, scope);
+      if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
+      const owner = gate.owner;
 
       const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
       const billingTx = new BillingTransactionService(db);
@@ -1410,16 +1403,9 @@ function registerBillingHandlers() {
     const db = getDb();
     const scope = 'bill_unvoid';
     try {
-      const lockedFor = pinThrottleCheck(scope);
-      if (lockedFor > 0) {
-        return { success: false, error: `Too many attempts. Try again in ${lockedFor}s`, lockedFor };
-      }
-      const owner = findOwnerByPin(db, pin);
-      if (!owner) {
-        pinThrottleFail(scope);
-        return { success: false, error: 'Incorrect PIN' };
-      }
-      pinThrottleReset(scope);
+      const gate = requireTxnPin(db, pin, scope);
+      if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
+      const owner = gate.owner;
 
       const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
       const billingTx = new BillingTransactionService(db);
@@ -1457,7 +1443,7 @@ function registerBillingHandlers() {
     const db = getDb();
     const scope = 'sales_return';
     try {
-      const gate = requireOwnerPin(db, pin, scope);
+      const gate = requireTxnPin(db, pin, scope);
       if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
 
       const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');

@@ -17,8 +17,6 @@ export function PinGateHost() {
       isOpen={!!pending}
       onClose={cancel}
       onSubmit={submit}
-      title="Owner approval required"
-      message="This action needs the owner PIN."
       error={error}
       busy={busy}
     />

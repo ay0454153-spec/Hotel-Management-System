@@ -2452,6 +2452,34 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         db.run('CREATE INDEX IF NOT EXISTS idx_supplier_payments_receipt ON supplier_payments(receipt_no)');
       }
     },
+    {
+      version: 111,
+      description: 'supplier_payments.paid_to (receiver name — supplier contact or owner) + txn_ref (cheque/UTR/txn no)',
+      up: (db) => {
+        // Divergent-lineage DBs may stamp 110+ without ever creating the
+        // table (the IPC layer already degrades there) — ALTER would abort
+        // the whole migration chain, so check the table first.
+        const hasTable = db.exec(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='supplier_payments'"
+        )[0]?.values?.length > 0;
+        if (!hasTable) return;
+        if (!hasColumn(db, 'supplier_payments', 'paid_to')) {
+          db.run(`ALTER TABLE supplier_payments ADD COLUMN paid_to TEXT DEFAULT ''`)
+        }
+        if (!hasColumn(db, 'supplier_payments', 'txn_ref')) {
+          db.run(`ALTER TABLE supplier_payments ADD COLUMN txn_ref TEXT DEFAULT ''`)
+        }
+      }
+    },
+    {
+      version: 112,
+      description: 'users.phone — optional staff mobile/contact number',
+      up: (db) => {
+        if (!hasColumn(db, 'users', 'phone')) {
+          db.run(`ALTER TABLE users ADD COLUMN phone TEXT DEFAULT ''`)
+        }
+      }
+    },
   ]
 
   const currentVersion = getSchemaVersion(db)

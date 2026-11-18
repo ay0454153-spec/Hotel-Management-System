@@ -69,4 +69,45 @@ function requireOwnerPin(db, pin, scope) {
   return { ok: true, owner };
 }
 
-module.exports = { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, requireOwnerPin, pinMatches, hashPin };
+// ---------------------------------------------------------------------------
+// Transaction PIN — a SECOND pin the owner configures in Settings, deliberately
+// different from every login PIN. Once settings.txn_pin_hash exists it is THE
+// gate for privileged in-app transactions (void, returns, stock correction,
+// resets…); owner login pins no longer authorize those actions.
+// Unconfigured DBs keep the legacy owner-PIN behaviour so upgrades never
+// lock anyone out mid-migration.
+// ---------------------------------------------------------------------------
+function getTxnPinHash(db) {
+  try {
+    const s = db.prepare("SELECT value FROM settings WHERE key='txn_pin_hash'");
+    const row = s.step() ? s.getAsObject() : null;
+    s.free();
+    const v = String(row?.value || '').trim();
+    return v || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+// Same contract as requireOwnerPin — { ok, owner, error, lockedFor } — so
+// handlers swap one symbol and keep their audit/audit-actor code. In txn mode
+// the approver is the shared PIN itself; `owner` carries the logged-in session
+// actor for audit attribution (falls back to empty when no session).
+function requireTxnPin(db, pin, scope) {
+  const lockedFor = pinThrottleCheck(scope);
+  if (lockedFor > 0) {
+    return { ok: false, error: `Too many attempts. Try again in ${lockedFor}s`, lockedFor };
+  }
+  const hash = getTxnPinHash(db);
+  if (!hash) return requireOwnerPin(db, pin, scope);
+  if (!pinMatches(hash, pin)) {
+    pinThrottleFail(scope);
+    return { ok: false, error: 'Incorrect transaction PIN' };
+  }
+  pinThrottleReset(scope);
+  let actor = null;
+  try { actor = require('./session').getActor(); } catch (_) { /* session unavailable */ }
+  return { ok: true, owner: actor || { id: null, name: null }, txn: true };
+}
+
+module.exports = { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, requireOwnerPin, requireTxnPin, getTxnPinHash, pinMatches, hashPin };

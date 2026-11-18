@@ -1509,15 +1509,14 @@ export function PosScreen() {
   const displayedItems = useMemo(() => {
     let items
     if (search.trim()) {
-      const searchTerm = search.toLowerCase()
+      const searchTerm = search.trim().toLowerCase()
       items = allMenuItems.filter(i =>
         i.is_available && (
-          i.name.toLowerCase().startsWith(searchTerm) ||
-          i.category_name?.toLowerCase().startsWith(searchTerm) ||
-          i.liquor_family?.toLowerCase().startsWith(searchTerm) ||
+          // Text fields match anywhere — "stag" finds "Royal Stag".
+          matches(searchTerm, i.name, i.category_name, i.liquor_family) ||
+          // Codes stay prefix-typed — "bp" arms Blenders Pride, a
+          // pasted EAN prefix lands the whole pour family.
           i.short_code?.toLowerCase().startsWith(searchTerm) ||
-          // Typed/pasted EAN — a barcode prefix is nearly unique and lands
-          // the whole pour family (variants share one barcode).
           String(i.barcode || '').startsWith(searchTerm)
         )
       )

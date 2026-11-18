@@ -10,21 +10,8 @@ const fs = require('fs');
 const path = require('path');
 const { getDb, saveDb, flushDbNow, getDbFilePath, getDbHealth } = require('../../database/db');
 const { visClause } = require('../utils/ledger');
-const { pinThrottleCheck, pinThrottleFail, pinThrottleReset } = require('../utils/pinGuard');
-const { verifyPinAgainst } = require('../utils/pinCrypto');
+const { requireTxnPin } = require('../utils/pinGuard');
 const { deniedFor } = require('../utils/guard');
-
-// Pin is the auth — role/userId claims from the renderer are never trusted.
-// Stored pins are bcrypt hashes after migration v61; verifyPinAgainst still
-// accepts legacy plaintext rows so nothing locks out mid-migration.
-function verifyOwnerPin(db, pin) {
-  if (!/^\d{4}$/.test(String(pin || ''))) return false;
-  const stmt = db.prepare("SELECT pin FROM users WHERE role='owner' AND is_active=1");
-  const owners = [];
-  while (stmt.step()) owners.push(stmt.getAsObject());
-  stmt.free();
-  return owners.length > 0 && verifyPinAgainst(owners.map(o => o.pin), pin);
-}
 
 // Scope → delete list in FK-safe child-first order. Explicit deletes — we do
 // not rely on ON DELETE CASCADE firing in sql.js.
@@ -137,15 +124,8 @@ function registerMaintenanceHandlers() {
     const db = getDb();
     const scope = 'reset_data';
     try {
-      const lockedFor = pinThrottleCheck(scope);
-      if (lockedFor > 0) {
-        return { success: false, error: `Too many attempts. Try again in ${lockedFor}s` };
-      }
-      if (!verifyOwnerPin(db, pin)) {
-        pinThrottleFail(scope);
-        return { success: false, error: 'Incorrect PIN' };
-      }
-      pinThrottleReset(scope);
+      const gate = requireTxnPin(db, pin, scope);
+      if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
 
       const picked = SCOPE_ORDER.filter(k => Array.isArray(scopes) && scopes.includes(k));
       if (picked.length === 0) return { success: false, error: 'No data selected' };

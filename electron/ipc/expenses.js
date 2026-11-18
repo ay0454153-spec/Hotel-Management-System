@@ -7,7 +7,7 @@
 const { ipcMain, dialog, shell, app, BrowserWindow } = require('electron');
 const { getDb, saveDb, getDbFilePath } = require('../../database/db');
 const { deniedFor, permGate } = require('../utils/guard');
-const { requireOwnerPin } = require('../utils/pinGuard');
+const { requireOwnerPin, requireTxnPin } = require('../utils/pinGuard');
 const { writeAudit } = require('../utils/audit');
 const { emitChanged } = require('../utils/events');
 const fs = require('fs');
@@ -480,7 +480,7 @@ function registerExpensesHandlers() {
     if (row.status !== 'recorded') {
       return { success: false, error: 'Only recorded expenses can be deleted — use Void instead' };
     }
-    const gate = requireOwnerPin(db, pin, 'expense_delete');
+    const gate = requireTxnPin(db, pin, 'expense_delete');
     if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
     try {
       writeAudit(db, {

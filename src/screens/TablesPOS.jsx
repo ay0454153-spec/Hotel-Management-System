@@ -16,6 +16,7 @@ import { formatDistanceToNow, parseISO } from 'date-fns'
 import { normalizeIndianPhone, buildBillShareText, paymentSummaryLine, waMeUrl, smsUrl } from '../utils/billShare'
 import { mlLadderSort, chargePrice, tierForContext } from '../components/pos/posUtils'
 import { TILE_BAND } from '../utils/rowNav'
+import { matches } from '../utils/search'
 import {
   _cartsByTable, _cartStartTime, _sentQtyByCart,
   getActiveCartTables, setActiveCartTables as setActiveCartTablesRegistry, _billedToastShown,
@@ -1257,19 +1258,22 @@ export function TablesPOS() {
   // Displayed items based on search and category filter
   const displayedItems = useMemo(() => {
     if (search.trim()) {
-      const searchTerm = search.toLowerCase()
+      const searchTerm = search.trim().toLowerCase()
       // Ladder order — same-brand pours read 30 → 60 → 90 → 180 ml.
-      return mlLadderSort(allMenuItems.filter(i =>
+      let items = mlLadderSort(allMenuItems.filter(i =>
         i.is_available && (
-          i.name.toLowerCase().includes(searchTerm) ||
-          i.category_name?.toLowerCase().includes(searchTerm) ||
-          i.liquor_family?.toLowerCase().includes(searchTerm) ||
-          i.short_code?.toLowerCase().includes(searchTerm) ||
+          matches(searchTerm, i.name, i.category_name, i.liquor_family, i.short_code) ||
           // Typed/pasted EAN lands the whole pour family (variants share
           // one barcode).
           String(i.barcode || '').startsWith(searchTerm)
         )
       ))
+      // Search must price like browse — an AC/Hut tier or MRP view shows
+      // the same rate whether the tile was found by typing or by rail.
+      if (areaTier || mrpMode) {
+        items = items.map(i => ({ ...i, price: chargePrice(i, menuTiers, mrpMode, areaTier) }))
+      }
+      return items.slice(0, 60)
     }
     let items
     if (activeCat === 'all') {

@@ -3,7 +3,7 @@ const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { openingPourCorrection, getStockPools, invalidateStockPools } = require('../../services/excise/ExciseReportService');
 const { altVisible, ALT_REASON, hasColumn } = require('../utils/ledger');
-const { requireOwnerPin } = require('../utils/pinGuard');
+const { requireOwnerPin, requireTxnPin } = require('../utils/pinGuard');
 const { actorHasRole, deniedFor, permGate, actorPerm } = require('../utils/guard');
 const { writeAudit } = require('../utils/audit');
 
@@ -92,11 +92,28 @@ function registerInventoryHandlers() {
     // dish_link: non-liquor rows whose menu link is a kitchen-side dish
     // (sellable shadow, not stockable material) — Kitchen Stock hides them;
     // packaged goods linked to bar-side cats keep showing as real stock.
+    // Family fallback — the dedupe parks the single sealed brand row on ONE
+    // sub SKU; siblings and the shell would otherwise show a blank price.
+    // Mirrors menu:calculatePrice's anchor: own link wins, then any family
+    // member's sealed row. The family is joined INSIDE each subquery so
+    // ii.* is only one scope out — this SQLite build rejects doubly-nested
+    // correlated references (ii inside IN (SELECT …) inside the subquery).
+    const FAM_JOIN = 'JOIN inventory_items f ON f.id = m.inventory_item_id';
+    const FAM_WHERE = `m.peg_size_ml IS NULL AND (
+        f.id = ii.id OR f.parent_item_id = ii.id
+        OR f.id = ii.parent_item_id
+        OR (ii.parent_item_id IS NOT NULL AND f.parent_item_id = ii.parent_item_id)
+      )`;
+    // Own-link-first would need ii.id in the subquery's ORDER BY — this
+    // SQLite build rejects outer refs there. m.id is deterministic and the
+    // dedupe leaves one sealed row per family anyway.
+    const OWN_FIRST = `ORDER BY m.id LIMIT 1`;
     let query = `SELECT ii.*,
-      (SELECT m.id FROM menu_items m WHERE m.inventory_item_id = ii.id AND m.peg_size_ml IS NULL LIMIT 1) as menu_item_id,
-      (SELECT m.price FROM menu_items m WHERE m.inventory_item_id = ii.id AND m.peg_size_ml IS NULL LIMIT 1) as sale_price,
-      (SELECT p.price FROM menu_item_prices p JOIN menu_items m ON p.menu_item_id = m.id
-        WHERE m.inventory_item_id = ii.id AND m.peg_size_ml IS NULL AND p.tier = 'mrp' LIMIT 1) as mrp_price,
+      (SELECT m.id FROM menu_items m ${FAM_JOIN} WHERE ${FAM_WHERE} ${OWN_FIRST}) as menu_item_id,
+      (SELECT m.price FROM menu_items m ${FAM_JOIN} WHERE ${FAM_WHERE} ${OWN_FIRST}) as sale_price,
+      (SELECT p.price FROM menu_item_prices p
+        JOIN menu_items m ON p.menu_item_id = m.id ${FAM_JOIN}
+        WHERE ${FAM_WHERE} AND p.tier = 'mrp' ${OWN_FIRST}) as mrp_price,
       (SELECT COUNT(*) FROM menu_items m JOIN categories c ON c.id = m.category_id
         WHERE m.inventory_item_id = ii.id AND COALESCE(c.item_type,'kitchen') <> 'bar') as dish_link
       FROM inventory_items ii`;
@@ -538,7 +555,7 @@ function registerInventoryHandlers() {
     if (deny) return deny;
     const db = getDb();
     try {
-      const gate = requireOwnerPin(db, pin, 'item_delete');
+      const gate = requireTxnPin(db, pin, 'item_delete');
       if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
       // A brand shell can't be deleted while sub-brands still point at it.
       if (invHasParentCols(db)) {
@@ -854,7 +871,7 @@ function registerInventoryHandlers() {
     const db = getDb();
     const isLiquor = scope === 'bar' ? 1 : 0;
     try {
-      const gate = requireOwnerPin(db, pin, 'stock_zero');
+      const gate = requireTxnPin(db, pin, 'stock_zero');
       if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
 
       // Scoped zero — target selects WHICH items inside the scope.

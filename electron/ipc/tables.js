@@ -2,7 +2,7 @@
 const { ipcMain } = require('electron');
 const { getDb, saveDb, flushDbNow } = require('../../database/db');
 const { visClause, hasLedger, hasColumn } = require('../utils/ledger');
-const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, requireOwnerPin } = require('../utils/pinGuard');
+const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, requireOwnerPin, requireTxnPin } = require('../utils/pinGuard');
 const { writeAudit } = require('../utils/audit');
 const { emitChanged } = require('../utils/events');
 const { getActor } = require('../utils/session');
@@ -231,7 +231,7 @@ function registerTablesHandlers() {
     }
     activeStmt.free();
     if (active && active.id) return { success: false, error: 'Table has active orders' };
-    const gate = requireOwnerPin(db, pin, 'table_delete');
+    const gate = requireTxnPin(db, pin, 'table_delete');
     if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
     try {
       const tq = db.prepare('SELECT table_number FROM tables WHERE id=?');
@@ -417,16 +417,11 @@ function registerTablesHandlers() {
       let owner = null;
       if (paidRows.length) {
         const scope = 'table_reset';
-        const lockedFor = pinThrottleCheck(scope);
-        if (lockedFor > 0) {
-          return { success: false, error: `Paid bill(s) need owner PIN. Try again in ${lockedFor}s`, code: 'OWNER_PIN_REQUIRED', lockedFor, paidBills: paidRows.length };
+        const gate = requireTxnPin(db, pin, scope);
+        if (!gate.ok) {
+          return { success: false, error: gate.lockedFor ? `Paid bill(s) need the transaction PIN. Try again in ${gate.lockedFor}s` : 'Unpaid reset OK, but paid bill(s) need the transaction PIN', code: 'OWNER_PIN_REQUIRED', lockedFor: gate.lockedFor, paidBills: paidRows.length };
         }
-        owner = findOwnerByPin(db, pin);
-        if (!owner) {
-          pinThrottleFail(scope);
-          return { success: false, error: 'Unpaid reset OK, but paid bill(s) need the owner PIN', code: 'OWNER_PIN_REQUIRED', paidBills: paidRows.length };
-        }
-        pinThrottleReset(scope);
+        owner = gate.owner;
       }
 
       // Carried-in check — resetting an order opened under a previous shift

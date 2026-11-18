@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
-import { UtensilsCrossed, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, Search, ClipboardPaste, ShoppingBasket, X, History, ListChecks, BookOpen } from 'lucide-react'
+import { UtensilsCrossed, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, Search, ClipboardPaste, ShoppingBasket, X, History, ListChecks, BookOpen, IndianRupee } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { TopBar } from '../components/TopBar'
 import { Button, IconButton } from '../components/shared/Button'
@@ -16,6 +16,7 @@ import { fmtQty } from '../utils/units'
 import { OpeningStockImport } from '../components/stock/OpeningStockImport'
 import { ZeroStockModal } from '../components/stock/ZeroStockModal'
 import { StockCellEdit } from '../components/stock/StockCellEdit'
+import { PriceRewriteModal } from '../components/stock/PriceRewriteModal'
 import { ROW_BAND } from '../utils/rowNav'
 import { ExportMenu } from '../components/reports/ExportMenu'
 import { reportDoc } from '../utils/reportDoc'
@@ -67,6 +68,10 @@ export function KitchenStock() {
   const [showRebuy, setShowRebuy] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [saving, setSaving] = useState(false)
+  // Menu-price rewrite — items linked to a sellable menu row (packaged
+  // goods / sell-as shadows) get their price pushed straight to menu_items.
+  const [priceEdit, setPriceEdit] = useState(null) // { item, rows }
+  const [priceBusy, setPriceBusy] = useState(false)
   const [pinErr, setPinErr] = useState('')
   // Menu-linked dish shadows (food sold, never stocked) stay hidden unless
   // the operator asks for them — raw materials + countable goods are the list.
@@ -171,6 +176,49 @@ export function KitchenStock() {
       setForm(emptyItemForm()); setCatNewMode(false)
       await load()
     } catch (e) { toast.error(e.message) } finally { setSaving(false) }
+  }
+
+  // Rewrite menu price — Pricing-Required style table of the item's REAL
+  // linked menu rows (menu_items.name — never the stock row's name), typed
+  // cells write via menu.setPrice. Most kitchen items have one row; family
+  // links (pack SKUs) can list more.
+  const openPriceEdit = async (item) => {
+    const rows = await window.api.menu.getLinked(item.id).catch(() => [])
+    const list = (Array.isArray(rows) ? rows : []).map(m => ({
+      id: m.id, name: m.name,
+      sub: m.peg_size_ml ? `${m.peg_size_ml}ml pour` : (m.category_name || '—'),
+      price: m.price, suggested: 0,
+    }))
+    if (!list.length) { toast.error('No menu row linked to this item'); return }
+    setPriceEdit({ item, rows: list })
+  }
+  // Whole-sheet rewrite — every menu row linked to kitchen stock in ONE
+  // Pricing-Required table (same pattern as Menu Items' pricing button).
+  const openAllPrices = async () => {
+    const rows = await window.api.menu.getItems().catch(() => [])
+    const kIds = new Set((stockItems || []).map(i => i.id))
+    const list = (Array.isArray(rows) ? rows : [])
+      .filter(m => m.inventory_item_id && kIds.has(m.inventory_item_id) && !(Number(m.price) > 0))
+      .map(m => ({ id: m.id, name: m.name, sub: m.category_name || '—', price: m.price, suggested: 0 }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+    if (!list.length) { toast.info('All linked menu rows are priced'); return }
+    setPriceEdit({ item: null, rows: list })
+  }
+  const applyPriceEdit = async (edits) => {
+    setPriceBusy(true)
+    try {
+      let saved = 0
+      for (const [id, val] of Object.entries(edits)) {
+        const p = Number(val)
+        if (val === '' || !Number.isFinite(p) || p <= 0) continue
+        const r = await window.api.menu.setPrice(Number(id), p)
+        if (r?.success) saved++
+      }
+      if (!saved) { toast.info('No prices to save — type at least one'); return }
+      toast.success(`Saved ${saved} menu price${saved !== 1 ? 's' : ''}`)
+      setPriceEdit(null)
+      load()
+    } catch (e) { toast.error(e.message) } finally { setPriceBusy(false) }
   }
 
   const handleDelete = async (pin) => {
@@ -513,6 +561,11 @@ export function KitchenStock() {
         subtitle={t('kstock.subtitle')}
         actions={
           <div className="flex items-center gap-2">
+            <button onClick={openAllPrices}
+              title="Every linked menu row in one sheet — same table as Menu Items' Pricing Required"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shadow-sm shadow-violet-200 transition-colors">
+              <IndianRupee className="w-3.5 h-3.5" /> Menu Prices
+            </button>
             <ExportMenu doc={stockDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
             <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => load()}>Refresh</Button>
             <button onClick={() => setShowOpening(true)}
@@ -656,6 +709,9 @@ export function KitchenStock() {
                     <div className="flex items-center gap-1">
                       <IconButton icon={History} tone="blue" onClick={() => openMovements(item)} title="Stock History" />
                       <IconButton icon={ArrowUpDown} tone="blue" onClick={() => setShowAdjust(item)} title="Adjust Stock" />
+                      {item.menu_item_id && (
+                        <IconButton icon={IndianRupee} tone="emerald" onClick={() => openPriceEdit(item)} title="Set menu price" />
+                      )}
                       <IconButton icon={Edit2} tone="amber" onClick={() => openEdit(item)} title="Edit" />
                       <IconButton icon={Trash2} tone="red" onClick={() => setDeleteTarget(item)} title="Delete" />
                     </div>
@@ -927,6 +983,18 @@ export function KitchenStock() {
           setShowZeroConfirm(true)
         }}
       />
+      {/* Menu price — rewrite the item's real linked menu rows so stock,
+          menu and POS always read the same number. */}
+      <PriceRewriteModal
+        isOpen={!!priceEdit}
+        onClose={() => setPriceEdit(null)}
+        title={priceEdit?.item ? `Menu Price — ${dn(priceEdit.item)}` : 'Menu Prices — Kitchen'}
+        rows={priceEdit?.rows || []}
+        priced={priceEdit?.priced}
+        busy={priceBusy}
+        onSave={applyPriceEdit}
+      />
+
       <PinConfirmModal isOpen={showZeroConfirm} onClose={() => { setShowZeroConfirm(false); setZeroSel(null); setPinErr('') }} onSubmit={handleZeroAll} busy={zeroing} error={pinErr}
         title={`Zero ${zeroSel?.scopeText || 'Kitchen Stock'}`} message={`Set stock to 0 for ${zeroSel?.scopeText || 'every kitchen item'} (${zeroSel?.count ?? 0} item${(zeroSel?.count ?? 0) !== 1 ? 's' : ''})? Sales history is kept — only stock levels reset. This cannot be undone. Owner PIN required.`} confirmLabel="Zero Stock"
       />

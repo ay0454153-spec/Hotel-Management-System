@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { Search, RefreshCw, Edit2, Trash2, Plus, ChevronDown, ChevronRight, Check, Package, AlertTriangle, X, Upload, Copy } from 'lucide-react'
+import { Search, RefreshCw, Edit2, Trash2, Plus, ChevronDown, ChevronRight, Check, Package, AlertTriangle, X, Upload, Copy, IndianRupee } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button, IconButton } from '../components/shared/Button'
 import { Modal, ConfirmDialog } from '../components/Modal'
@@ -11,6 +11,7 @@ import { ExportMenu } from '../components/reports/ExportMenu'
 import { reportDoc } from '../utils/reportDoc'
 import { ROW_BAND } from '../utils/rowNav'
 import { buildMaterialOptions, materialCategories } from '../utils/recipePicker'
+import { PriceRewriteModal } from '../components/stock/PriceRewriteModal'
 import { format } from 'date-fns'
 
 const fmt = (n) => (n === null || n === undefined || !Number.isFinite(Number(n)) ? '—' : `₹${Number(n).toFixed(2)}`)
@@ -291,6 +292,12 @@ export function Recipes() {
   const [newForm, setNewForm] = useState({ name: '', category_id: '', price: '' })
   const [cats, setCats] = useState([])
   const [creating, setCreating] = useState(false)
+  // Rewrite price — per-dish quick price edit; margin% field suggests a
+  // price from the recipe cost so the dish stays profitable after rewrites.
+  const [priceEdit, setPriceEdit] = useState(null) // menu row
+  const [priceVal, setPriceVal] = useState('')
+  const [marginVal, setMarginVal] = useState('')
+  const [priceBusy, setPriceBusy] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -440,6 +447,72 @@ export function Recipes() {
       const list = Array.isArray(c) ? c : (c?.categories || c?.items || [])
       setCats(list.filter(x => (x.item_type || 'kitchen') === 'kitchen'))
     } catch { setCats([]) }
+  }
+
+  // Rewrite price — the dish's price lives on menu_items.price; this modal
+  // edits it in place with a margin-based suggestion from the recipe cost.
+  const openPriceEdit = (m) => {
+    setPriceEdit(m)
+    setPriceVal(m.price > 0 ? String(m.price) : '')
+    setMarginVal(marginOf(m) != null ? String(Math.round(marginOf(m))) : '')
+  }
+  // margin% → price: price = cost / (1 − m/100). Only fills the box —
+  // the operator still confirms the number before it's written.
+  const marginApply = (v) => {
+    setMarginVal(v)
+    const c = priceEdit?.cost
+    const mg = Number(v)
+    if (c > 0 && Number.isFinite(mg) && mg >= 0 && mg < 95) {
+      setPriceVal(String(Math.ceil(c / (1 - mg / 100))))
+    }
+  }
+  const applyPriceEdit = async () => {
+    const p = parseFloat(priceVal)
+    if (!(p > 0)) { toast.error('Enter a valid price'); return }
+    setPriceBusy(true)
+    try {
+      const r = await window.api.menu.setPrice(priceEdit.id, p)
+      if (!r?.success) { toast.error(r?.error || 'Price not saved'); return }
+      toast.success(`"${priceEdit.name}" price set to ₹${p}`)
+      setPriceEdit(null)
+      load()
+    } catch (e) { toast.error(e.message) } finally { setPriceBusy(false) }
+  }
+
+  // Whole-sheet rewrite — every dish menu row in ONE Pricing-Required
+  // table (same pattern as Menu Items' pricing button). `items` are real
+  // menu rows already — id/name/price/category/cost straight through.
+  const [priceSheet, setPriceSheet] = useState(null) // { rows }
+  const openAllPrices = () => {
+    // Missing prices only — the sheet exists to fill blanks, not re-audit
+    // priced dishes. Recipe cost rides along so the price can be set
+    // profitably without leaving the table.
+    const list = (items || [])
+      .filter(m => !(Number(m.price) > 0))
+      .map(m => ({
+        id: m.id, name: m.name,
+        sub: `${m.category || '—'}${Number(m.cost) > 0 ? ` · cost ₹${m.cost.toFixed(0)}` : ''}`,
+        price: m.price,
+        suggested: Number(m.cost) > 0 ? Math.ceil(m.cost / 0.4) : 0, // 60% margin baseline
+      }))
+      .sort((a, b) => String(a.name).localeCompare(String(b.name)))
+    setPriceSheet({ rows: list, priced: (items || []).length - list.length })
+  }
+  const applyPriceSheet = async (edits) => {
+    setPriceBusy(true)
+    try {
+      let saved = 0
+      for (const [id, val] of Object.entries(edits)) {
+        const p = Number(val)
+        if (val === '' || !Number.isFinite(p) || p <= 0) continue
+        const r = await window.api.menu.setPrice(Number(id), p)
+        if (r?.success) saved++
+      }
+      if (!saved) { toast.info('No prices to save — type at least one'); return }
+      toast.success(`Saved ${saved} menu price${saved !== 1 ? 's' : ''}`)
+      setPriceSheet(null)
+      load()
+    } catch (e) { toast.error(e.message) } finally { setPriceBusy(false) }
   }
 
   const saveNew = async () => {
@@ -895,6 +968,7 @@ export function Recipes() {
                     <td className="px-4 py-2.5"><StatusChip item={m} /></td>
                     <td className="px-4 py-2.5">
                       <div className="flex items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
+                        <IconButton icon={IndianRupee} tone="amber" onClick={() => openPriceEdit(m)} title="Rewrite price" />
                         <IconButton icon={m.kind === 'none' ? Plus : Edit2} tone="emerald" onClick={() => openEdit(m)} title={m.kind === 'none' ? 'Create recipe' : 'Edit recipe'} />
                         {m.recipe_id && (
                           <IconButton icon={Trash2} tone="red" onClick={() => setDeleteTarget(m)} title="Delete recipe" />
@@ -1171,6 +1245,50 @@ export function Recipes() {
           />
         </div>
       </Modal>
+
+      {/* Rewrite price — writes menu_items.price directly; margin% field
+          back-solves a price from the recipe cost so the rewrite stays
+          profitable. Menu, POS and this screen all read the same number. */}
+      <Modal
+        isOpen={!!priceEdit}
+        onClose={() => setPriceEdit(null)}
+        title={`Rewrite Price — ${priceEdit?.name || ''}`}
+        onEnter={applyPriceEdit}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setPriceEdit(null)}>{t('common.cancel')}</Button>
+            <Button onClick={applyPriceEdit} loading={priceBusy}>Save Price</Button>
+          </>
+        }
+      >
+        <div className="space-y-3 py-2">
+          {priceEdit?.cost != null && (
+            <div className="text-xs text-gray-500">
+              Recipe cost ≈ <b className="text-gray-800">{fmt(priceEdit.cost)}</b>{priceEdit.cost_incomplete && <span className="text-amber-500"> (incomplete)</span>}
+            </div>
+          )}
+          <Input
+            label="Margin % — fills the price below" type="number" min="0" max="94" step="1" placeholder="e.g. 60"
+            value={marginVal} onChange={e => marginApply(e.target.value)}
+          />
+          <Input
+            label="Selling price (₹)" type="number" min="0" step="0.5" autoFocus
+            value={priceVal} onChange={e => setPriceVal(e.target.value)}
+          />
+          <p className="text-[11px] text-gray-400 font-semibold">Writes the menu row — Recipes, Menu and POS all read this one price.</p>
+        </div>
+      </Modal>
+
+      {/* Whole-sheet price rewrite — every dish row, Pricing-Required style */}
+      <PriceRewriteModal
+        isOpen={!!priceSheet}
+        onClose={() => setPriceSheet(null)}
+        title="Menu Prices — Dishes"
+        rows={priceSheet?.rows || []}
+        priced={priceSheet?.priced}
+        busy={priceBusy}
+        onSave={applyPriceSheet}
+      />
 
       {/* Inline new raw material — the picker dead-end is gone */}
       <Modal

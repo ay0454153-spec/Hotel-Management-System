@@ -17,6 +17,7 @@ import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
 import { normalizeLiquorFamily, LIQUOR_FAMILY_ORDER } from '../components/pos/posUtils'
 import { ROW_BAND } from '../utils/rowNav'
+import { matches } from '../utils/search'
 
 // Local calendar date — toISOString() is UTC and rolls back a day pre-05:30 IST.
 const localDateStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -266,6 +267,7 @@ function ReasonModal({ item, physical, system, onPick, onClose }) {
 // absorbed into Opening — no bill, no revenue.
 // ---------------------------------------------------------------------------
 function FixChoiceModal({ row, busy, onSold, onAdjust, onClose }) {
+  const [pin, setPin] = useState('')
   const ver = row.verification || {}
   const variance = Number(ver.variance) || ((Number(ver.physical_closing) || 0) - (Number(row.closing_raw) || 0))
   const shortfall = variance < -EPS
@@ -333,6 +335,11 @@ function ShiftSaleModal({ row, date, userId, targets, onClose, onSaved }) {
   const [pin, setPin] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [txnPin, setTxnPin] = useState(false)
+
+  useEffect(() => {
+    window.api?.settings?.hasTxnPin?.().then(r => setTxnPin(!!r?.configured)).catch(() => {})
+  }, [])
 
   useEffect(() => {
     if (!src?.item_id) return
@@ -603,7 +610,7 @@ function ShiftSaleModal({ row, date, userId, targets, onClose, onSaved }) {
           <Lock className="w-4 h-4 text-gray-400 flex-shrink-0" />
           <input type="password" inputMode="numeric" maxLength={4} value={pin}
             onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-            placeholder="Owner PIN"
+            placeholder={txnPin ? 'Transaction PIN' : 'Owner PIN'}
             className="w-32 text-center tracking-[0.4em] font-mono font-bold border border-gray-300 rounded-lg px-2 py-1.5 text-sm" />
           <span className="text-[11px] text-gray-400">Returns the wrong line (credit note) + bills the correct brand — money moves both sides.</span>
         </div>
@@ -669,11 +676,10 @@ function CatalogueSetup({ onClose, onSaved }) {
   }, [items])
 
   const visible = useMemo(() => {
-    const q = search.toLowerCase()
     return (items || []).filter((i) => {
       if (tab === 'stock' && !hasStock(i)) return false
       if (tab === 'tracked' && !i.in_catalogue) return false
-      return !q || `${i.name} ${i.category}`.toLowerCase().includes(q)
+      return matches(search, i.name, i.category)
     })
   }, [items, tab, search])
 
@@ -823,6 +829,8 @@ function CatalogueSetup({ onClose, onSaved }) {
 // the shortfall is unpaid pours (FIX only adjusts stock, no bill).
 function MissedBillModal({ row, date, userId, locked, defaultPool = '', initialGap = null, onClose, onSaved }) {
   const toast = useToast()
+  const { user } = useAuthStore()
+  const isOwner = user?.role === 'owner'
   const [options, setOptions] = useState(null)
   const [bills, setBills] = useState([])
   const [qty, setQty] = useState({})
@@ -837,6 +845,34 @@ function MissedBillModal({ row, date, userId, locked, defaultPool = '', initialG
   const [sources, setSources] = useState([])        // same-brand bottle SKUs
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  // Void/restore a wrong bill right from the brand list — same owner-PIN
+  // gate as the day bills modal; stock + revenue both roll back.
+  const [voidFor, setVoidFor] = useState(null)   // {bill, mode:'void'|'restore'}
+  const [vPin, setVPin] = useState('')
+  const [vReason, setVReason] = useState('')
+  const [vBusy, setVBusy] = useState(false)
+  const [txnPin, setTxnPin] = useState(false)
+  useEffect(() => { window.api?.settings?.hasTxnPin?.().then(r => setTxnPin(!!r?.configured)).catch(() => {}) }, [])
+
+  const refreshBills = async () => {
+    const billRes = await window.api.dailyRegister.getItemDayBills({ date, itemId: row.item_id }).catch(() => null)
+    setBills(billRes?.bills || [])
+  }
+  const doVoid = async () => {
+    if (!/^\d{4}$/.test(vPin)) { toast.error('Enter the 4-digit PIN'); return }
+    setVBusy(true)
+    try {
+      const restore = voidFor.mode === 'restore'
+      const r = restore
+        ? await window.api.billing.unvoidBill(voidFor.id, vPin, vReason || null)
+        : await window.api.billing.voidBill(voidFor.id, vPin, vReason || null, false)
+      if (!r?.success) { toast.error(r?.error || (restore ? 'Restore failed' : 'Void failed')); setVBusy(false); return }
+      toast.success(`${voidFor.bill_number} ${restore ? 'restored' : 'voided'}`)
+      setVoidFor(null); setVPin(''); setVReason('')
+      await refreshBills()
+      onSaved?.()
+    } catch (e) { toast.error(e.message); setVBusy(false) }
+  }
 
   useEffect(() => {
     let alive = true
@@ -1160,8 +1196,54 @@ function MissedBillModal({ row, date, userId, locked, defaultPool = '', initialG
                   <span className="text-gray-400">{b.sizes}</span>
                   {b.sources ? <span className="text-gray-300 truncate max-w-[9rem]" title={`Poured from ${b.sources}`}>· {b.sources}</span> : null}
                   <span className="ml-auto font-mono text-gray-800">{money(b.amount || b.grand_total)}</span>
+                  {b.is_voided ? (
+                    isOwner && (
+                      <button
+                        type="button"
+                        title="Restore this bill — undo a wrong void (owner PIN required)"
+                        onClick={() => { setVoidFor({ ...b, mode: 'restore' }); setVPin(''); setVReason('') }}
+                        className="text-[10px] font-bold text-emerald-600 border border-emerald-200 rounded-md px-1.5 py-0.5 hover:bg-emerald-50 flex-shrink-0"
+                      >Restore</button>
+                    )
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!isOwner || vBusy}
+                      title={isOwner ? 'Void this bill (owner PIN required)' : 'Owner only'}
+                      onClick={() => { setVoidFor({ ...b, mode: 'void' }); setVPin(''); setVReason('') }}
+                      className="text-[10px] font-bold text-rose-600 border border-rose-200 rounded-md px-1.5 py-0.5 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0"
+                    >Void</button>
+                  )}
                 </div>
               ))}
+            </div>
+          )}
+          {voidFor && (
+            <div className="mt-2 rounded-xl border border-rose-200 bg-rose-50/60 p-3">
+              <div className={`text-xs font-bold mb-2 ${voidFor.mode === 'restore' ? 'text-emerald-800' : 'text-rose-800'}`}>
+                {voidFor.mode === 'restore' ? 'Restore' : 'Void'} {voidFor.bill_number} — {txnPin ? 'transaction' : 'owner'} PIN required
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  autoFocus type="password" inputMode="numeric" maxLength={4} value={vPin}
+                  onChange={(e) => setVPin(e.target.value.replace(/\D/g, ''))}
+                  onKeyDown={(e) => e.key === 'Enter' && doVoid()}
+                  placeholder="PIN"
+                  className="w-24 px-3 py-2 border border-rose-200 rounded-lg text-sm font-mono text-center outline-none focus:border-rose-400"
+                />
+                <input
+                  value={vReason}
+                  onChange={(e) => setVReason(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && doVoid()}
+                  placeholder="Reason (optional)"
+                  className="flex-1 px-3 py-2 border border-rose-200 rounded-lg text-sm outline-none focus:border-rose-400"
+                />
+                <button
+                  type="button" onClick={doVoid} disabled={vBusy}
+                  className={`px-3 py-2 rounded-lg text-xs font-bold text-white disabled:opacity-40 ${voidFor.mode === 'restore' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'}`}
+                >{vBusy ? 'Working…' : voidFor.mode === 'restore' ? 'Restore' : 'Void'}</button>
+                <button type="button" onClick={() => setVoidFor(null)} className="text-xs font-semibold text-gray-500 hover:text-gray-700">Cancel</button>
+              </div>
             </div>
           )}
         </div>
@@ -1417,6 +1499,11 @@ function DayBillsModal({ date, locked, isOwner, onClose, onChanged }) {
   const [fixFor, setFixFor] = useState(null)     // bill id with the method picker open
   const [fixNote, setFixNote] = useState('')
   const [fixBusy, setFixBusy] = useState(false)
+  const [txnPin, setTxnPin] = useState(false)
+
+  useEffect(() => {
+    window.api?.settings?.hasTxnPin?.().then(r => setTxnPin(!!r?.configured)).catch(() => {})
+  }, [])
 
   const refresh = async () => {
     try {
@@ -1551,7 +1638,7 @@ function DayBillsModal({ date, locked, isOwner, onClose, onChanged }) {
       {voidFor && (
         <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50/60 p-3">
           <div className={`text-xs font-bold mb-2 ${voidFor.mode === 'restore' ? 'text-emerald-800' : 'text-rose-800'}`}>
-            {voidFor.mode === 'restore' ? 'Restore' : 'Void'} {voidFor.bill_number} — owner PIN required
+            {voidFor.mode === 'restore' ? 'Restore' : 'Void'} {voidFor.bill_number} — {txnPin ? 'transaction' : 'owner'} PIN required
           </div>
           <div className="flex items-center gap-2">
             <input
@@ -1607,8 +1694,7 @@ function AddItemModal({ userId, onClose, onSaved }) {
       .catch(() => { if (alive) setList([]) })
     return () => { alive = false }
   }, [])
-  const shown = (list || []).filter((i) =>
-    !q || `${i.name} ${i.category || ''}`.toLowerCase().includes(q.toLowerCase()))
+  const shown = (list || []).filter((i) => matches(q, i.name, i.category))
   const add = async (i) => {
     setBusyId(i.item_id)
     try {
@@ -1795,7 +1881,7 @@ export function DailyReport() {
   const filtered = useMemo(() => items.filter((r) => {
     if (category !== 'all' && r.category_key !== category) return false
     if (family !== 'all' && famOf(r) !== family) return false
-    if (search && !`${r.name} ${r.category}`.toLowerCase().includes(search.toLowerCase())) return false
+    if (!matches(search, r.name, r.category, r.bottle_size_ml ? `${r.bottle_size_ml}ml` : '')) return false
     if (openBottles && !(r.pending_fraction > EPS)) return false
     // Pool pills — strict separation: TP shows only rows with TP stock or
     // TP activity today, NTP likewise. 'All' shows everything.
@@ -1806,6 +1892,18 @@ export function DailyReport() {
     if (segment === 'needsCount' && r.verification && r.verification.status !== 'draft') return false
     return true
   }), [items, category, family, search, openBottles, segment, poolSeg, hideNonTp])
+
+  // Search ranking — while a query is typed, names that START with it lead
+  // and the rest follow alphabetically ("o" → Old Monk before "Absolut
+  // Orange"). Sections still group via bySection's category_key map.
+  const ranked = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    if (!q) return filtered
+    const prefix = (r) => (r.name || '').toLowerCase().startsWith(q) ? 0 : 1
+    return [...filtered].sort((a, b) =>
+      prefix(a) - prefix(b)
+      || String(a.name || '').localeCompare(String(b.name || '')))
+  }, [filtered, search])
 
   // Preserve section ordering (already sorted server-side).
   const bySection = useMemo(() => {
@@ -1924,10 +2022,10 @@ export function DailyReport() {
     load()
   }
 
-  const fixVariance = async (row) => {
+  const fixVariance = async (row, pin) => {
     setBusy(`fix-${row.item_id}`)
     const res = await window.api.dailyRegister.applyCorrection({
-      date, itemId: row.item_id, idempotencyKey: crypto.randomUUID(), userId: user?.id,
+      date, itemId: row.item_id, idempotencyKey: crypto.randomUUID(), userId: user?.id, pin,
     })
     setBusy('')
     setConfirm(null)
@@ -2004,7 +2102,7 @@ export function DailyReport() {
     const s = splitOf(r.closing_raw, r.bottle_size_ml)
     const neg = (Number(r.closing_raw) || 0) < -EPS
     const outs = (Number(r.breakage) || 0) + (Number(r.other_out) || 0)
-    const math = `${num(r.opening)}+${num(r.received)}−${num(r.sold)}${nz(outs) ? `−${num(outs)}` : ''}`
+    const math = `${splitText(r.opening_raw, r.bottle_size_ml)}+${num(r.received)}−${num(r.sold)}${nz(outs) ? `−${num(outs)}` : ''}`
     const label = r.sealed_only
       ? `${num(r.closing_raw)} btl`
       : s.openMl > 0 ? `${s.full} btl + ${s.openMl}ml` : `${num(s.full)} btl`
@@ -2199,7 +2297,7 @@ export function DailyReport() {
       {(!groupedHead || showFlow) && (<>
         <td className={`${numTd} ${dim(lens === 'all' ? r.opening : r[`${lens}_open`])}`}
           title={lens === 'all' ? 'Premises opening this morning (counter + godown)' : `${lens.toUpperCase()} pool opening this morning`}
-        >{btl(lens === 'all' ? r.opening : r[`${lens}_open`], r.bottle_size_ml)}</td>
+        >{btl(lens === 'all' ? r.opening_raw : r[`${lens}_open`], r.bottle_size_ml)}</td>
         <td className={`${numTd} ${dim(lens === 'all' ? r.received : r[`${lens}_recv`])}`}
           title={lens === 'all' ? 'Purchases received into godown today' : `${lens.toUpperCase()} pool received today`}
         >
@@ -2225,7 +2323,7 @@ export function DailyReport() {
             {zbtl(r.c_in, r.bottle_size_ml)}
             {r.c_pulls > 0 ? <div className="text-xs font-normal text-gray-400">×{r.c_pulls} pull{r.c_pulls > 1 ? 's' : ''}</div> : null}
           </td>
-          <td className={`${numTd} ${dim(r.c_open)}`} title="Counter opening this morning">{btl(r.c_open, r.bottle_size_ml)}</td>
+          <td className={`${numTd} ${dim(r.c_open_raw)}`} title="Counter opening this morning">{btl(r.c_open_raw, r.bottle_size_ml)}</td>
         </>)}
       </>)}
       {/* SOLD group — the total anchors the row; pool shares sit beside it. */}
@@ -2271,7 +2369,7 @@ export function DailyReport() {
     return (
       <tr key={r.item_id} data-iid={r.item_id} className={rowClsFor(r)} onClick={selectRow(r)}>
         {itemCell(r)}
-        <td className={`${numTd} ${dim(r.c_open)}`}>{btl(r.c_open, r.bottle_size_ml)}</td>
+        <td className={`${numTd} ${dim(r.c_open_raw)}`}>{btl(r.c_open_raw, r.bottle_size_ml)}</td>
         <td className={`${numTd} text-emerald-700 font-semibold ${dim(r.c_in)}`}>
           {zbtl(r.c_in, r.bottle_size_ml)}
           {r.c_pulls > 0 ? <div className="text-xs font-normal text-gray-400">×{r.c_pulls} pull{r.c_pulls > 1 ? 's' : ''}</div> : null}
@@ -2279,7 +2377,7 @@ export function DailyReport() {
         {soldCell(r)}
         <td className={`${numTd} ${dim(outs)}`}>{zbtl(outs, r.bottle_size_ml)}</td>
         <td className={`${numTd} ${dim(r.c_ret)}`}>{zbtl(r.c_ret, r.bottle_size_ml)}</td>
-        <td className={`${numTd} font-bold text-gray-900 ${dim(r.c_close)}`}>{btl(r.c_close, r.bottle_size_ml)}</td>
+        <td className={`${numTd} font-bold text-gray-900 ${dim(r.c_close_raw)}`}>{btl(r.c_close_raw, r.bottle_size_ml)}</td>
         {countCellEl(r)}
         {varCellEl(r)}
         {actCellEl(r)}
@@ -2321,7 +2419,7 @@ export function DailyReport() {
   const renderTotalRow = (r) => (
     <tr key={r.item_id} data-iid={r.item_id} className={rowClsFor(r)} onClick={selectRow(r)}>
       {itemCell(r)}
-      <td className={`${numTd} ${dim(r.opening)}`}>{btl(r.opening, r.bottle_size_ml)}</td>
+      <td className={`${numTd} ${dim(r.opening_raw)}`}>{btl(r.opening_raw, r.bottle_size_ml)}</td>
       <td className={`${numTd} ${dim(r.received)}`}>
         {zbtl(r.received, r.bottle_size_ml)}
         {r.received_cases ? <div className="text-xs text-gray-400">{r.received_cases}</div> : null}
@@ -2675,6 +2773,19 @@ export function DailyReport() {
       {/* Filter strip */}
       {!expanded && (
       <div className="px-6 pt-2 flex items-center gap-2 flex-wrap">
+        <div className="relative">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            value={search} onChange={(e) => setSearch(e.target.value)}
+            placeholder={t('dreg.searchProduct')}
+            className="pl-9 pr-7 py-2 border border-slate-200 rounded-lg text-sm w-64 outline-none focus:border-amber-400 bg-white shadow-sm"
+          />
+          {search && (
+            <button type="button" onClick={() => setSearch('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-300 hover:text-slate-500"
+              title="Clear search">×</button>
+          )}
+        </div>
         <div className="flex bg-slate-900 rounded-lg overflow-hidden p-0.5 shadow-sm">
           {[['day', 'Day Book'], ['counter', 'Counter'], ['godown', 'Godown'], ['total', 'Total + ₹']].map(([k, l]) => (
             <button
@@ -2687,14 +2798,6 @@ export function DailyReport() {
               className={`px-3 py-1.5 text-xs font-bold rounded-md transition-colors ${book === k ? 'bg-amber-500 text-white shadow' : 'text-slate-400 hover:text-white'}`}
             >{l}</button>
           ))}
-        </div>
-        <div className="relative">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            value={search} onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search product…"
-            className="pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg text-xs w-44 outline-none focus:border-amber-400 bg-white shadow-sm"
-          />
         </div>
         <select
           value={category} onChange={(e) => setCategory(e.target.value)}
@@ -2973,7 +3076,7 @@ export function DailyReport() {
           </div>
           <div className="max-h-80 overflow-auto border border-slate-100 rounded-xl divide-y divide-slate-50">
             {items
-              .filter((r) => !pickSearch || r.name.toLowerCase().includes(pickSearch.toLowerCase()))
+              .filter((r) => matches(pickSearch, r.name, r.category))
               .map((r) => (
                 <button
                   key={r.item_id}
@@ -3082,7 +3185,7 @@ export function DailyReport() {
             setMissedBillDate(date)
             setMissedBill(r)
           }}
-          onAdjust={(r) => fixVariance(r)}
+          onAdjust={(r, pin) => fixVariance(r, pin)}
         />
       )}
       <ConfirmDialog

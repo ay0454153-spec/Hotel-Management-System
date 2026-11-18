@@ -1,7 +1,7 @@
 // electron/ipc/settings.js
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
-const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin } = require('../utils/pinGuard');
+const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, getTxnPinHash, pinMatches, hashPin, requireOwnerPin } = require('../utils/pinGuard');
 const { actorHasRole, actorPerm, deniedFor } = require('../utils/guard');
 const { emitChanged } = require('../utils/events');
 const { invalidateStockPools } = require('../../services/excise/ExciseReportService');
@@ -18,6 +18,8 @@ const PROTECTED_KEYS = new Set([
   // Data-cycle config — written only via cycle:setConfig (owner PIN gate).
   'cycle_enabled', 'cycle_period_days', 'cycle_scopes',
   'cycle_restart_numbering', 'cycle_last_reset_at',
+  // Transaction PIN hash — written only via settings:setTxnPin (owner PIN gate).
+  'txn_pin_hash',
 ]);
 
 // Sensitive reads — never returned to the renderer via settings:get/getAll.
@@ -27,6 +29,8 @@ const PROTECTED_KEYS = new Set([
 const SENSITIVE_KEYS = new Set([
   'activation_key', 'install_date', 'last_seen_date',
   'cloud_installation_token',
+  // bcrypt hash of the transaction PIN — never readable by the renderer.
+  'txn_pin_hash',
 ]);
 
 // Owner-only write scope — payment identity + business identity. A cashier
@@ -56,6 +60,15 @@ function isOwnerWriteKey(key) {
 // findOwnerByPin still matches legacy plaintext rows.
 function ownerPinMatches(db, pin) {
   return !!findOwnerByPin(db, pin);
+}
+
+// Transaction-PIN-first check for in-app gates — when the owner has
+// configured a txn pin it is the ONLY accepted pin; before that, the
+// legacy owner-pin behaviour applies so nothing locks out mid-setup.
+function txnPinMatches(db, pin) {
+  const hash = getTxnPinHash(db);
+  if (hash) return pinMatches(hash, pin);
+  return ownerPinMatches(db, pin);
 }
 
 function registerSettingsHandlers() {
@@ -144,7 +157,7 @@ function registerSettingsHandlers() {
         pinThrottleFail(scope);
         return { success: false, error: 'Incorrect PIN' };
       }
-      const matched = ownerPinMatches(db, pin);
+      const matched = txnPinMatches(db, pin);
       if (!matched) {
         pinThrottleFail(scope);
         return { success: false, error: 'Incorrect PIN' };
@@ -172,7 +185,7 @@ function registerSettingsHandlers() {
         pinThrottleFail(scope);
         return { success: false, error: 'Incorrect PIN' };
       }
-      const matched = ownerPinMatches(db, pin);
+      const matched = txnPinMatches(db, pin);
       if (!matched) {
         pinThrottleFail(scope);
         return { success: false, error: 'Incorrect PIN' };
@@ -211,7 +224,7 @@ function registerSettingsHandlers() {
         pinThrottleFail(scope);
         return { success: false, error: 'Incorrect PIN' };
       }
-      const matched = ownerPinMatches(db, pin);
+      const matched = txnPinMatches(db, pin);
       if (!matched) {
         pinThrottleFail(scope);
         return { success: false, error: 'Incorrect PIN' };
@@ -248,6 +261,58 @@ function registerSettingsHandlers() {
       emitChanged('ledger-changed');
       emitChanged('tables-changed');
       return { success: true, visible: next === 'true' };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // -------------------------------------------------------------------------
+  // Transaction PIN — separate from every login PIN. Once set it becomes the
+  // ONLY pin accepted by transaction gates (void, returns, stock correction,
+  // resets…); owner login pins stop authorizing those actions.
+  //
+  // setTxnPin is itself OWNER-PIN gated: only a login-side owner pin can
+  // create/rotate the transaction pin. The new pin is rejected if it matches
+  // ANY active owner's login pin — a shared value would defeat the separation
+  // and let the owner pin keep opening transaction gates.
+  // The hash is bcrypt via hashPin (pinMatches reads bcrypt + legacy forms).
+  // -------------------------------------------------------------------------
+  ipcMain.handle('settings:hasTxnPin', () => {
+    try {
+      return { success: true, configured: !!getTxnPinHash(getDb()) };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('settings:setTxnPin', (_, { pin, ownerPin } = {}) => {
+    const deny = deniedFor('settings:setTxnPin');
+    if (deny) return deny;
+    const db = getDb();
+    const scope = 'txn_pin_set';
+    try {
+      const gate = requireOwnerPin(db, ownerPin, scope); // owner LOGIN pin — never txn pin
+      if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
+      const p = String(pin || '');
+      if (!/^\d{4}$/.test(p)) {
+        return { success: false, error: 'Transaction PIN must be exactly 4 digits' };
+      }
+      // Hard separation rule — refuse any pin an owner logs in with.
+      if (findOwnerByPin(db, p)) {
+        return { success: false, error: 'Must differ from the owner login PIN' };
+      }
+      // Also refuse any OTHER active staff login pin — a shared value muddies
+      // who-approved-what at audit time.
+      const up = db.prepare("SELECT name, pin FROM users WHERE is_active=1 AND role<>'owner'");
+      const staff = [];
+      while (up.step()) staff.push(up.getAsObject());
+      up.free();
+      const clash = staff.find(u => pinMatches(u.pin, p));
+      if (clash) {
+        return { success: false, error: `Must differ from ${clash.name}'s login PIN` };
+      }
+      const w = db.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('txn_pin_hash', ?, datetime('now','localtime'))");
+      w.run([hashPin(p)]);
+      w.free();
+      saveDb();
+      emitChanged('settings-changed');
+      return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
   });
 }

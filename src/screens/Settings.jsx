@@ -46,6 +46,32 @@ export function Settings() {
   const [catForm, setCatForm] = useState({ name: '', icon: '🍽️', sort_order: '0', item_type: 'kitchen', print_kot: true, print_bar: false })
   const [loading, setLoading] = useState(true)
   const [printers, setPrinters] = useState([])
+  const [txnConfigured, setTxnConfigured] = useState(false)
+  const [txnPin, setTxnPin] = useState('')
+  const [txnOwnerPin, setTxnOwnerPin] = useState('')
+  const [txnBusy, setTxnBusy] = useState(false)
+
+  const refreshTxnPin = () => {
+    window.api?.settings?.hasTxnPin?.()
+      .then(r => setTxnConfigured(!!r?.configured))
+      .catch(() => {})
+  }
+  useEffect(() => { refreshTxnPin() }, [])
+
+  const saveTxnPin = async () => {
+    if (txnBusy) return
+    setTxnBusy(true)
+    try {
+      const r = await window.api.settings.setTxnPin(txnPin, txnOwnerPin)
+      if (r?.success) {
+        toast.success('Transaction PIN saved — it now approves all stock & money changes')
+        setTxnPin(''); setTxnOwnerPin(''); refreshTxnPin()
+      } else {
+        toast.error(r?.error || 'Could not save transaction PIN')
+      }
+    } catch (e) { toast.error(e.message) }
+    setTxnBusy(false)
+  }
   // Tax profiles
   const [taxProfiles, setTaxProfiles] = useState([])
   const [showProfileModal, setShowProfileModal] = useState(false)
@@ -656,6 +682,38 @@ export function Settings() {
             </div>
           </div>
           <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['owner_autologin_enabled','session_timeout_hours','require_pin_on_resume','lock_screen_after_idle'])}>{t('common.save')}</Button>
+        </Section>
+
+        {/* Transaction PIN — second PIN that approves every stock/money change
+            in-app. Deliberately different from any login PIN; once set it is
+            the ONLY pin the transaction gates accept. */}
+        <Section title="Transaction PIN">
+          <div className="space-y-4">
+            <p className="text-sm text-gray-600">
+              Void/restore bills, sales returns, stock corrections, zeroing and resets ask for this PIN —
+              separate from everyone's login PIN.
+            </p>
+            <div className={`text-xs font-bold ${txnConfigured ? 'text-emerald-700' : 'text-amber-700'}`}>
+              {txnConfigured ? 'Active — transaction PIN approves all gated actions' : 'Not set — owner login PIN approves gated actions'}
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <Input
+                label={txnConfigured ? 'New transaction PIN (4 digits)' : 'Transaction PIN (4 digits)'}
+                type="password" inputMode="numeric" maxLength={4}
+                value={txnPin} onChange={e => setTxnPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              />
+              <Input
+                label="Your owner login PIN (confirms the change)"
+                type="password" inputMode="numeric" maxLength={4}
+                value={txnOwnerPin} onChange={e => setTxnOwnerPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              />
+            </div>
+          </div>
+          <Button className="mt-4" size="sm" icon={Save} loading={txnBusy}
+            disabled={!/^\d{4}$/.test(txnPin) || !/^\d{4}$/.test(txnOwnerPin)}
+            onClick={saveTxnPin}>
+            {txnConfigured ? 'Change PIN' : 'Set PIN'}
+          </Button>
         </Section>
         </>)}
 

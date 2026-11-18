@@ -6,12 +6,22 @@ const { deniedFor, actorHasRole } = require('../utils/guard');
 const { hashPin } = require('../utils/pinCrypto');
 const { PERM_LIST, PERM_DEFS, ROLE_ORDER, isValidPreset, isValidOverride } = require('../utils/permKeys');
 
+// v112 added users.phone — guard so SCHEMA-only test DBs (no migration run)
+// don't crash on the column.
+function usersHasPhone(db) {
+  try {
+    return (db.exec('PRAGMA table_info(users)')[0]?.values || []).some(c => c[1] === 'phone')
+  } catch (_) { return false }
+}
+// Contact field — digits, +, spaces, dashes, parens; 20 chars max.
+const cleanPhone = (v) => String(v == null ? '' : v).replace(/[^\d+\-\s()]/g, '').trim().slice(0, 20)
+
 function registerUsersHandlers() {
   ipcMain.handle('users:getAll', () => {
     const deny = deniedFor('users:getAll');
     if (deny) return deny;
     const db = getDb();
-    const stmt = db.prepare('SELECT id, name, email, role, is_active, created_at, permissions FROM users ORDER BY created_at');
+    const stmt = db.prepare(`SELECT id, name, email, role, is_active, created_at, permissions${usersHasPhone(db) ? ', phone' : ''} FROM users ORDER BY created_at`);
     const users = [];
     while (stmt.step()) {
       users.push(stmt.getAsObject());
@@ -40,6 +50,7 @@ function registerUsersHandlers() {
     if (deny) return deny;
     const db = getDb();
     const { name, email, password, role, pin } = data;
+    const phone = cleanPhone(data.phone);
     if (!name || !email || !password) return { success: false, error: 'Required fields missing' };
     if (pin && !/^\d{4}$/.test(pin)) return { success: false, error: 'PIN must be exactly 4 digits' };
     // Role is allowlisted — a caller may never mint arbitrary role strings.
@@ -54,8 +65,13 @@ function registerUsersHandlers() {
     if (existing && existing.id) return { success: false, error: 'Email already exists' };
     try {
       const hash = bcrypt.hashSync(password, 10);
-      const stmt = db.prepare('INSERT INTO users (name, email, password_hash, role, pin) VALUES (?, ?, ?, ?, ?)');
-      stmt.run([name, email, hash, role || 'cashier', pin ? hashPin(pin) : null]);
+      const hasPhone = usersHasPhone(db);
+      const stmt = db.prepare(hasPhone
+        ? 'INSERT INTO users (name, email, password_hash, role, pin, phone) VALUES (?, ?, ?, ?, ?, ?)'
+        : 'INSERT INTO users (name, email, password_hash, role, pin) VALUES (?, ?, ?, ?, ?)');
+      stmt.run(hasPhone
+        ? [name, email, hash, role || 'cashier', pin ? hashPin(pin) : null, phone]
+        : [name, email, hash, role || 'cashier', pin ? hashPin(pin) : null]);
       const id = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       stmt.free();
       saveDb();
@@ -70,13 +86,15 @@ function registerUsersHandlers() {
     try {
       // Preserve-on-omit: a caller sending only { password } or only { role }
       // must not NULL the other columns.
-      const keepStmt = db.prepare('SELECT name, email, role FROM users WHERE id=?');
+      const hasPhone = usersHasPhone(db);
+      const keepStmt = db.prepare(`SELECT name, email, role${hasPhone ? ', phone' : ''} FROM users WHERE id=?`);
       keepStmt.bind([id]);
       const keep = keepStmt.step() ? keepStmt.getAsObject() : null;
       keepStmt.free();
       if (!keep || !keep.name) return { success: false, error: 'User not found' };
       const name = data.name !== undefined ? data.name : keep.name;
       const email = data.email !== undefined ? data.email : keep.email;
+      const phone = data.phone !== undefined ? cleanPhone(data.phone) : (keep.phone || '');
       const allowedRoles = ['owner', 'manager', 'cashier', 'kitchen', 'bar', 'waiter'];
       if (data.role !== undefined && !allowedRoles.includes(data.role)) {
         return { success: false, error: 'Invalid role' };
@@ -97,14 +115,16 @@ function registerUsersHandlers() {
           }
         } catch (_) { /* malformed permissions — leave as-is */ }
       }
+      const phoneSet = hasPhone ? ', phone=?' : '';
+      const phoneArg = hasPhone ? [phone] : [];
       if (data.password) {
         const hash = bcrypt.hashSync(data.password, 10);
-        const stmt = db.prepare('UPDATE users SET name=?, email=?, password_hash=?, role=? WHERE id=?');
-        stmt.run([name, email, hash, role, id]);
+        const stmt = db.prepare(`UPDATE users SET name=?, email=?, password_hash=?, role=?${phoneSet} WHERE id=?`);
+        stmt.run([name, email, hash, role, ...phoneArg, id]);
         stmt.free();
       } else {
-        const stmt = db.prepare('UPDATE users SET name=?, email=?, role=? WHERE id=?');
-        stmt.run([name, email, role, id]);
+        const stmt = db.prepare(`UPDATE users SET name=?, email=?, role=?${phoneSet} WHERE id=?`);
+        stmt.run([name, email, role, ...phoneArg, id]);
         stmt.free();
       }
       saveDb();

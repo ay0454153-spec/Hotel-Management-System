@@ -150,6 +150,7 @@ const OPS = {
   'menu:deleteItem':       { lan: true,  roles: OWNER, perm: 'menu.delete' },
   'menu:setPrice':         { lan: true,  roles: OWNER, perm: 'menu.price' },           // price change — owner only
   'menu:setTier':          { lan: true,  roles: OWNER, perm: 'menu.price' },           // tier/MRP price — owner only
+  'menu:getLinked':        { lan: true,  roles: null },
   'menu:toggleAvailable':  { lan: true,  roles: STAFF, perm: 'menu.edit' },
   'menu:relinkItems':      { lan: true,  roles: OWNER, perm: 'menu.relink' },
   'menu:importPreview':    { lan: true,  roles: OWNER, perm: 'menu.import' },           // stages price/name changes
@@ -324,6 +325,8 @@ const OPS = {
   'settings:verifyPin':    { lan: false },                         // PIN on wire — host-local until TLS
   'settings:setNonTpHidden': { lan: false, perm: 'view.non_tp' },    // PIN gate — host-local
   'settings:setAltLedgerVisible': { lan: false, perm: 'view.alt_ledger' }, // PIN gate — host-local
+  'settings:hasTxnPin':   { lan: false },                          // status only — never the hash
+  'settings:setTxnPin':   { lan: false, roles: OWNER },            // owner login PIN checked inside
 
   // --- shifts ---
   'shifts:getCurrent':     { lan: true,  roles: null },

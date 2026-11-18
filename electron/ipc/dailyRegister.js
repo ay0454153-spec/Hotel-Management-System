@@ -9,7 +9,7 @@ const { invalidateStockPools, getExciseMeta } = require('../../services/excise/E
 const { savePdfWithDialog, saveBufferWithDialog, previewHtml } = require('../utils/docExport');
 const { emitChanged } = require('../utils/events');
 const { deniedFor, permGate } = require('../utils/guard');
-const { requireOwnerPin } = require('../utils/pinGuard');
+const { requireOwnerPin, requireTxnPin } = require('../utils/pinGuard');
 const { writeAudit } = require('../utils/audit');
 const XLSX = require('xlsx');
 
@@ -129,7 +129,11 @@ function registerDailyRegisterHandlers() {
       const p = payload || {};
       if (!okDate(p.date)) return bad('Bad date');
       if (!p.idempotencyKey) return bad('Missing idempotency key');
-      const res = svc.applyCorrection(db, p);
+      // Stock-level correction (breakage/theft/count error) — transaction PIN
+      // gated like every other stock/money mutation.
+      const gate = requireTxnPin(db, p.pin, 'stock_correction');
+      if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
+      const res = svc.applyCorrection(db, { ...p, userId: gate.owner?.id || p.userId || null });
       if (res.success) afterWrite(true); // stock commit → flush now + BarStock refresh
       return res;
     } catch (e) { console.error('dailyRegister:applyCorrection error:', e.message); return bad(e.message); }
@@ -187,7 +191,7 @@ function registerDailyRegisterHandlers() {
     try {
       const p = payload || {};
       if (!okDate(p.date)) return bad('Bad date');
-      const gate = requireOwnerPin(db, p.pin, 'sales_return');
+      const gate = requireTxnPin(db, p.pin, 'sales_return');
       if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
       const res = svc.shiftSale(db, { ...p, userId: gate.owner?.id || p.userId || null });
       if (!res?.success) return res;

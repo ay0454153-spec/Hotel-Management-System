@@ -18,7 +18,7 @@ const { ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { getDb, saveDb, flushDbNow, getDbFilePath } = require('../../database/db');
-const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin } = require('../utils/pinGuard');
+const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, requireTxnPin } = require('../utils/pinGuard');
 const { deniedFor } = require('../utils/guard');
 const { emitChanged } = require('../utils/events');
 const { executeReset, SCOPE_ORDER } = require('./maintenance');
@@ -65,15 +65,9 @@ function readConfig(db) {
 // PIN-gated entry shared by setConfig + run. Returns { owner } or an error
 // object the handler can return directly.
 function pinGate(db, pin, scope) {
-  const lockedFor = pinThrottleCheck(scope);
-  if (lockedFor > 0) return { error: { success: false, error: `Too many attempts. Try again in ${lockedFor}s` } };
-  const owner = findOwnerByPin(db, pin);
-  if (!owner) {
-    pinThrottleFail(scope);
-    return { error: { success: false, error: 'Incorrect PIN' } };
-  }
-  pinThrottleReset(scope);
-  return { owner };
+  const gate = requireTxnPin(db, pin, scope);
+  if (!gate.ok) return { error: { success: false, error: gate.error, lockedFor: gate.lockedFor } };
+  return { owner: gate.owner };
 }
 
 // Backup → wipe → stamp. Returns { deleted, backupPath }. Throws on failure —

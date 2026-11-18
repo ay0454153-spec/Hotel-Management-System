@@ -81,7 +81,7 @@ export function Suppliers() {
   const [supPayments, setSupPayments] = useState([])
   const today = format(new Date(), 'yyyy-MM-dd')
   const [payOpen, setPayOpen] = useState(false)
-  const [payForm, setPayForm] = useState({ amount: '', method: 'cash', notes: '', paidAt: today })
+  const [payForm, setPayForm] = useState({ amount: '', method: 'cash', paidTo: '', txnRef: '', notes: '', paidAt: today })
   const [payBusy, setPayBusy] = useState(false)
   const [dueOpen, setDueOpen] = useState(false)
   const [dueForm, setDueForm] = useState({ amount: '', dueDate: '', notes: '' })
@@ -225,7 +225,10 @@ export function Suppliers() {
       const r = (byRc[p.receipt_no] ||= {
         receipt_no: p.receipt_no, paid_at: p.paid_at, method: p.payment_method,
         notes: p.notes || '', amount: 0, targets: [], voided: true, by: p.created_by_name,
+        paidTo: '', txnRef: '',
       })
+      if (!r.paidTo && p.paid_to) r.paidTo = p.paid_to
+      if (!r.txnRef && p.txn_ref) r.txnRef = p.txn_ref
       if (String(p.paid_at || '') > String(r.paid_at || '')) r.paid_at = p.paid_at
       if (p.voided) continue
       r.voided = false
@@ -260,7 +263,10 @@ export function Suppliers() {
 
   const isOM = ['owner', 'manager'].includes(user?.role)
   const openPay = () => {
-    setPayForm({ amount: selStats?.due > 0.5 ? String(Math.round(selStats.due)) : '', method: 'cash', notes: '', paidAt: today })
+    setPayForm({
+      amount: selStats?.due > 0.5 ? String(Math.round(selStats.due)) : '',
+      method: 'cash', paidTo: sel?.name || '', txnRef: '', notes: '', paidAt: today,
+    })
     setPayOpen(true)
   }
   const doRecordPayment = async () => {
@@ -269,6 +275,7 @@ export function Suppliers() {
     setPayBusy(true)
     const r = await window.api.purchases.recordSupplierPayment({
       supplierId: sel.id, amount: amt, method: payForm.method,
+      paidTo: payForm.paidTo, txnRef: payForm.txnRef,
       notes: payForm.notes, paidAt: payForm.paidAt ? `${payForm.paidAt} 12:00:00` : '',
     }, user?.id)
     setPayBusy(false)
@@ -759,7 +766,8 @@ export function Suppliers() {
                             {r.method}
                           </span>
                           <span className={`text-[11px] truncate ${r.voided ? 'line-through' : 'text-gray-600'}`}>
-                            {r.targets.join(' · ') || '—'}{r.notes ? ` — ${r.notes}` : ''}
+                            {r.paidTo ? <b className="text-gray-800">{r.paidTo} · </b> : null}
+                            {r.targets.join(' · ') || '—'}{r.txnRef ? ` #${r.txnRef}` : ''}{r.notes ? ` — ${r.notes}` : ''}
                           </span>
                           <span className={`ml-auto text-xs font-extrabold tabular-nums shrink-0 ${r.voided ? 'line-through' : 'text-gray-900'}`}>
                             {money(r.amount)}
@@ -835,6 +843,28 @@ export function Suppliers() {
               <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1">{t('sup.note')}</label>
               <input type="text" maxLength={200} value={payForm.notes} placeholder={t('sup.notePh')}
                 onChange={e => setPayForm(f => ({ ...f, notes: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:border-amber-500 outline-none" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1">{t('sup.paidTo')}</label>
+              <input type="text" maxLength={120} value={payForm.paidTo}
+                onChange={e => setPayForm(f => ({ ...f, paidTo: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:border-amber-500 outline-none" />
+              <div className="flex gap-1.5 mt-1.5">
+                {[sel?.name, t('sup.ownerChip')].filter(Boolean).map(n => (
+                  <button key={n} type="button" onClick={() => setPayForm(f => ({ ...f, paidTo: n }))}
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition-colors ${payForm.paidTo === n ? 'bg-amber-100 border-amber-400 text-amber-800' : 'bg-white border-gray-200 text-gray-500 hover:border-gray-300'}`}>
+                    {n}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1">{t('sup.txnRef')}</label>
+              <input type="text" maxLength={80} value={payForm.txnRef} placeholder={t('sup.txnRefPh')}
+                onChange={e => setPayForm(f => ({ ...f, txnRef: e.target.value }))}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:border-amber-500 outline-none" />
             </div>
           </div>

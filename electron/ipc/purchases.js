@@ -873,7 +873,9 @@ function registerPurchasesHandlers() {
       const method = String(data?.method || 'cash').toLowerCase();
       if (!supplierId) throw new Error('Supplier required');
       if (!Number.isFinite(amount) || amount <= 0) throw new Error('Amount must be greater than zero');
-      const sup = queryRows(db, 'SELECT id, name FROM suppliers WHERE id = ?', [supplierId]);
+      const supBankCols = hasColumnCheck(db, 'suppliers', 'bank_account');
+      const sup = queryRows(db, `SELECT id, name
+        ${supBankCols ? ', bank_account, ifsc, upi_id' : ''} FROM suppliers WHERE id = ?`, [supplierId]);
       if (!sup.length) throw new Error('Supplier not found');
       const supName = String(sup[0].name || '').trim() || 'Supplier';
 
@@ -917,14 +919,26 @@ function registerPurchasesHandlers() {
       const receiptNo = `SP-${String(seq + 1).padStart(4, '0')}`;
       const paidAt = String(data?.paidAt || '').trim() || null;
       const notes = String(data?.notes || '').slice(0, 300);
+      // paid_to = who actually received the money (supplier contact, or the
+      // owner collecting on their behalf); txn_ref = cheque/UTR/txn no.
+      const paidTo = String(data?.paidTo || '').trim().slice(0, 120);
+      const txnRef = String(data?.txnRef || '').trim().slice(0, 80);
+      const hasPaidToCol = hasColumnCheck(db, 'supplier_payments', 'paid_to');
+      const hasTxnRefCol = hasColumnCheck(db, 'supplier_payments', 'txn_ref');
 
       const applied = [];
       let expenseBooked = null;
       db.run('BEGIN TRANSACTION');
       try {
         const insertPay = db.prepare(`INSERT INTO supplier_payments
-          (receipt_no, supplier_id, amount, payment_method, paid_at, notes, purchase_id, due_id, voided, created_by)
-          VALUES (?,?,?,?,COALESCE(?, datetime('now','localtime')),?,?,?,0,?)`);
+          (receipt_no, supplier_id, amount, payment_method, paid_at, notes,
+           ${hasPaidToCol ? 'paid_to, ' : ''}${hasTxnRefCol ? 'txn_ref, ' : ''}purchase_id, due_id, voided, created_by)
+          VALUES (?,?,?,?,COALESCE(?, datetime('now','localtime')),?,${hasPaidToCol ? '?,' : ''}${hasTxnRefCol ? '?,' : ''}?,?,0,?)`);
+        const payArgs = (amt, note, purchaseId, dueId) => [
+          receiptNo, supplierId, amt, method, paidAt, note,
+          ...(hasPaidToCol ? [paidTo] : []), ...(hasTxnRefCol ? [txnRef] : []),
+          purchaseId, dueId, userId || null,
+        ];
         for (const a of plan) {
           if (a.type === 'purchase') {
             const p = queryRows(db,
@@ -936,7 +950,7 @@ function registerPurchasesHandlers() {
             db.run(`UPDATE purchases SET paid_amount=?,
                     status = CASE WHEN ? >= total_amount - 0.005 AND status='confirmed' THEN 'paid' ELSE status END
                     WHERE id=?`, [newPaid, newPaid, a.id]);
-            insertPay.run([receiptNo, supplierId, a.amount, method, paidAt, notes, a.id, null, userId || null]);
+            insertPay.run(payArgs(a.amount, notes, a.id, null));
             applied.push({ purchaseId: a.id, amount: a.amount });
           } else {
             const d = queryRows(db,
@@ -949,13 +963,13 @@ function registerPurchasesHandlers() {
             db.run(`UPDATE supplier_dues SET paid_amount=?,
                     status = CASE WHEN ? >= amount - 0.005 THEN 'paid' ELSE status END
                     WHERE id=?`, [newPaid, newPaid, a.id]);
-            insertPay.run([receiptNo, supplierId, a.amount, method, paidAt, notes, null, a.id, userId || null]);
+            insertPay.run(payArgs(a.amount, notes, null, a.id));
             applied.push({ dueId: a.id, amount: a.amount });
           }
         }
         const leftover = amount - appliedTotal;
         if (leftover > 0.005) {
-          insertPay.run([receiptNo, supplierId, leftover, method, paidAt, notes ? `${notes} · advance` : 'advance', null, null, userId || null]);
+          insertPay.run(payArgs(leftover, notes ? `${notes} · advance` : 'advance', null, null));
           applied.push({ advance: leftover });
         }
         insertPay.free();
@@ -988,9 +1002,15 @@ function registerPurchasesHandlers() {
             status: 'paid',
             paid_date: paidDay,
             bill_ref: receiptNo,
-            notes: notes || `Supplier payment — ${receiptNo}`,
+            notes: `${paidTo ? `→ ${paidTo} · ` : ''}${notes || `Supplier payment — ${receiptNo}`}`,
             purchase_id: null,   // multi-target receipt — not a single bill's payable
             created_by: userId || null,
+            // Transfer details ride on the expense so EOD/money-out shows the
+            // full picture (supplier's saved account, or the typed ref).
+            bank_account: expMethod === 'bank' || expMethod === 'card' ? (sup[0].bank_account || null) : null,
+            ifsc: expMethod === 'bank' || expMethod === 'card' ? (sup[0].ifsc || null) : null,
+            upi_id: expMethod === 'upi' ? (sup[0].upi_id || null) : null,
+            txn_ref: txnRef || null,
           });
           expenseBooked = eid;
         }

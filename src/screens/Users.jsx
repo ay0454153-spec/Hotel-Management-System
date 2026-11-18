@@ -28,7 +28,7 @@ export function Users() {
   const [showPin, setShowPin] = useState(null)
   const [pwdForm, setPwdForm] = useState({ password: '', confirm: '' })
   const [pinForm, setPinForm] = useState({ pin: '', confirm: '' })
-  const [form, setForm] = useState({ name: '', email: '', password: '', role: 'cashier', pin: '', pinConfirm: '' })
+  const [form, setForm] = useState({ name: '', email: '', phone: '', password: '', role: 'cashier', pin: '', pinConfirm: '' })
   // Access drawer — preset + per-key overrides for one target user.
   const [accessUser, setAccessUser] = useState(null)
   const [catalog, setCatalog] = useState(null)
@@ -62,7 +62,7 @@ export function Users() {
       toast.success(t('users.userCreated'))
     }
     setShowAdd(false); setEditUser(null)
-    setForm({ name: '', email: '', password: '', role: 'cashier', pin: '', pinConfirm: '' }); load()
+    setForm({ name: '', email: '', phone: '', password: '', role: 'cashier', pin: '', pinConfirm: '' }); load()
   }
 
   const handleToggle = async (user) => {
@@ -87,7 +87,7 @@ export function Users() {
     toast.success(t('pin.pinSetSuccessfully')); setShowPin(null); setPinForm({ pin: '', confirm: '' }); load()
   }
 
-  const openEdit = (user) => { setEditUser(user); setForm({ name: user.name, email: user.email, password: '', role: user.role, pin: '', pinConfirm: '' }); setShowAdd(true) }
+  const openEdit = (user) => { setEditUser(user); setForm({ name: user.name, email: user.email, phone: user.phone || '', password: '', role: user.role, pin: '', pinConfirm: '' }); setShowAdd(true) }
 
   // ── Access drawer ──────────────────────────────────────────────────────
   // Owner-only editing of a user's preset + overrides. Effective value per
@@ -149,7 +149,7 @@ export function Users() {
   const filteredUsers = users.filter(u => {
     const q = search.trim().toLowerCase()
     if (!q) return true
-    return `${u.name||''} ${u.email||''} ${u.role||''}`.toLowerCase().includes(q)
+    return `${u.name||''} ${u.email||''} ${u.phone||''} ${u.role||''}`.toLowerCase().includes(q)
   })
   const [highlightedIdx, setHighlightedIdx] = useState(-1)
   useEffect(() => { setHighlightedIdx(-1) }, [search])
@@ -181,7 +181,7 @@ export function Users() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <TopBar title={t('users.title')} subtitle={t('users.subtitle')}
-        actions={<Button size="sm" icon={Plus} onClick={() => { setEditUser(null); setForm({ name:'',email:'',password:'',role:'cashier',pin:'',pinConfirm:'' }); setShowAdd(true) }}>{t('users.addUser')}</Button>}
+        actions={<Button size="sm" icon={Plus} onClick={() => { setEditUser(null); setForm({ name:'',email:'',phone:'',password:'',role:'cashier',pin:'',pinConfirm:'' }); setShowAdd(true) }}>{t('users.addUser')}</Button>}
       />
       <div className="px-6 pt-4 bg-white border-b border-gray-200 pb-3">
         <div className="relative max-w-xs">
@@ -214,7 +214,7 @@ export function Users() {
                     <Badge variant={ROLE_COLORS[user.role] || 'gray'}>{user.role}</Badge>
                     {!user.is_active && <Badge variant="gray">{t('users.inactive')}</Badge>}
                   </div>
-                  <div className="text-xs text-gray-500 mt-0.5">{user.email}</div>
+                  <div className="text-xs text-gray-500 mt-0.5">{user.email}{user.phone ? ` · ${user.phone}` : ''}</div>
                 </div>
                 <div className="flex items-center gap-1.5 flex-shrink-0">
                   {currentUser?.role === 'owner' && user.role !== 'owner' && user.id !== currentUser?.id && (
@@ -269,6 +269,7 @@ export function Users() {
         <div className="space-y-4">
           <Input label={`${t('users.fullName')} *`} placeholder={t('users.fullNamePlaceholder')} value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} />
           <Input label={`${t('users.email')} *`} type="email" placeholder={t('users.emailPlaceholder')} value={form.email} onChange={e=>setForm(f=>({...f,email:e.target.value}))} />
+          <Input label={t('users.phone')} type="tel" inputMode="tel" placeholder={t('users.phonePlaceholder')} value={form.phone} onChange={e=>setForm(f=>({...f,phone:e.target.value.replace(/[^\d+\-\s()]/g,'')}))} />
           {!editUser && <Input label={`${t('users.password')} *`} type="password" placeholder={t('users.min6Chars')} value={form.password} onChange={e=>setForm(f=>({...f,password:e.target.value}))} />}
           {!editUser && <>
             <Input label={`${t('pin.newPin')}`} type="password" inputMode="numeric" pattern="[0-9]*" maxLength={4} placeholder={t('login.pinPlaceholder')} value={form.pin} onChange={e=>setForm(f=>({...f,pin:e.target.value.replace(/\D/g,'')}))} />

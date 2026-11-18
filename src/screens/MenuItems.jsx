@@ -331,7 +331,7 @@ export function MenuItems() {
     (availFilter === 'all' || (availFilter === 'available' ? !!i.is_available : !i.is_available)) &&
     (!dupesOnly || dupKeys.has(normName(i.name))) &&
     (!noPriceOnly || !i.price || Number(i.price) <= 0) &&
-    (!search || i.name.toLowerCase().includes(search.toLowerCase()) || (i.short_code || '').toLowerCase().includes(search.toLowerCase()))
+    (!search.trim() || matches(search, i.name, i.short_code))
   )
 
   // Peg/ml rows of a brand — one popup surface for pricing + availability
@@ -1173,7 +1173,7 @@ export function MenuItems() {
                 </tr>
               </thead>
               <tbody>
-                {unpriced.filter(i => !priceSearch || i.name.toLowerCase().includes(priceSearch.toLowerCase())).map(i => (
+                {unpriced.filter(i => !priceSearch.trim() || matches(priceSearch, i.name)).map(i => (
                   <tr key={i.id} className="border-t border-gray-100">
                     <td className="px-3 py-2 font-medium text-gray-900">{i.name}</td>
                     <td className="px-3 py-2 text-gray-500 text-xs">{i.category_name || '—'}</td>
