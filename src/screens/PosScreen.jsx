@@ -24,6 +24,7 @@ import { TableBillsModal } from '../components/pos/TableBillsModal'
 import { SplitUpiQr } from '../components/pos/SplitUpiQr'
 import { ClampedMenu } from '../components/ClampedMenu'
 import { fmtBtlMl } from '../utils/stockFmt'
+import { matches } from '../utils/search'
 import {
   fmtPrice, normalizeLiquorFamily, chargePrice, tierForContext,
   foodGroupCatIds, barGroupCatIds, isBarExtraCat, groupByBrand, mlLadderSort,
