@@ -39,6 +39,8 @@ const REASON_BADGES = {
   pool_tp_first: ['Sell order → TP first', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
   pool_ntp_first: ['Sell order → NTP first', 'bg-rose-50 text-rose-700 border-rose-200'],
   issue_to_counter: ['Issued to counter', 'bg-sky-50 text-sky-700 border-sky-200'],
+  mark_ntp: ['Marked · NTP', 'bg-rose-50 text-rose-700 border-rose-200'],
+  mark_tp: ['Marked · TP', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
 }
 const badgeFor = (reason) => REASON_BADGES[reason] || [reason || '—', 'bg-gray-100 text-gray-600 border-gray-200']
 

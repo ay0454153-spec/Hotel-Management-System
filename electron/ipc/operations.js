@@ -178,6 +178,9 @@ const OPS = {
   'inventory:returnToStore': { lan: true, roles: STAFF, perm: 'stock.issue' },
   'inventory:setCounterPar': { lan: true, roles: STAFF, perm: 'stock.issue' },
   'inventory:setPoolPriority': { lan: true, roles: OM, perm: 'stock.pool' },
+  // Pool re-tag (mark_ntp/mark_tp markers) — same gate as sell-order: pool
+  // attribution changes excise figures, so staff can't self-grant it.
+  'inventory:markPool':    { lan: true, roles: OM, perm: 'stock.pool' },
   'inventory:delete':      { lan: true,  roles: OM, perm: 'stock.delete' }, // PIN inside handler
   'inventory:zeroAll':     { lan: true,  roles: OM, perm: 'stock.zero' },   // PIN inside handler
 

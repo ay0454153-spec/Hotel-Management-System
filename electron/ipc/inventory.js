@@ -19,7 +19,7 @@ function nonTpHidden(db) {
   } catch (_) { return false; }
 }
 // Movement reasons that would reveal pool/TP mechanics in the history log.
-const NTP_REASON_REDACT = new Set(['pool_tp_first', 'pool_ntp_first', 'clear_tp', 'transfer_out', 'transfer_in', ALT_REASON]);
+const NTP_REASON_REDACT = new Set(['pool_tp_first', 'pool_ntp_first', 'clear_tp', 'transfer_out', 'transfer_in', 'mark_ntp', 'mark_tp', ALT_REASON]);
 
 function one(db, sql, params = []) {
   const stmt = db.prepare(sql);
@@ -1301,6 +1301,60 @@ function registerInventoryHandlers() {
       `);
       stmt.run([itemId, reason,
         `Sell order: ${mode === 'tp' ? 'TP' : 'non-TP'} stock first`, userId || null]);
+      stmt.free();
+      saveDb();
+      invalidateStockPools();
+      return { success: true };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
+  // Re-tag on-hand stock between pools — 'ntp' moves qty TP→non-TP, 'tp'
+  // moves it back. Writes ONE zero-physical adjustment movement
+  // (reason mark_ntp/mark_tp); the excise pool replay shifts the exempt
+  // balance in place. Physical stock is untouched — the pool is
+  // location-neutral, so this is the only honest "issue to NTP" the
+  // ledger supports.
+  ipcMain.handle('inventory:markPool', (_, data, pin = null) => {
+    const deny = permGate('inventory:markPool', pin);
+    if (deny) return deny;
+    const db = getDb();
+    const { inventory_item_id, quantity, direction, notes, created_by } = data || {};
+    const dir = String(direction || '').toLowerCase();
+    const qty = Number(quantity);
+    if (!['ntp', 'tp'].includes(dir)) {
+      return { success: false, error: "direction must be 'ntp' or 'tp'" };
+    }
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return { success: false, error: 'Quantity must be a positive number' };
+    }
+    try {
+      if (isShell(db, inventory_item_id)) {
+        return { success: false, error: 'Pool marks live on each sub-brand, not the brand' };
+      }
+      const item = one(db, 'SELECT id, name FROM inventory_items WHERE id = ?', [inventory_item_id]);
+      if (!item) return { success: false, error: 'Item not found' };
+      // Clamp against the CURRENT pool — marking more TP than exists would
+      // inflate the exempt balance past physical stock.
+      const pool = (getStockPools(db) || []).find(p => Number(p.inventory_item_id) === Number(inventory_item_id));
+      const ntp = Number(pool?.non_tp) || 0;
+      const tp = (Number(pool?.physical) || 0) - ntp;
+      const avail = dir === 'ntp' ? tp : ntp;
+      if (qty > avail + 1e-9) {
+        return {
+          success: false,
+          error: `Only ${Math.max(0, avail).toFixed(2)} bottles can move to ${dir === 'ntp' ? 'non-TP' : 'TP'} for ${item.name}`
+        };
+      }
+      const reason = dir === 'ntp' ? 'mark_ntp' : 'mark_tp';
+      const stmt = db.prepare(`
+        INSERT INTO stock_movements
+          (inventory_item_id, movement_type, quantity, reference_type, reason, notes, created_by, created_at)
+        VALUES (?, 'adjustment', ?, 'adjustment', ?, ?, ?, datetime('now','localtime'))
+      `);
+      stmt.run([inventory_item_id, qty, reason,
+        notes || `Marked ${qty} btl as ${dir === 'ntp' ? 'non-TP' : 'TP'}`, created_by || null]);
       stmt.free();
       saveDb();
       invalidateStockPools();

@@ -1,0 +1,24 @@
+const fs = require('fs');
+const initSqlJs = require('sql.js');
+(async () => {
+  const S = await initSqlJs();
+  const d = new S.Database(fs.readFileSync('C:/Users/sachR/Downloads/HotelRajdhani_Ready_19Nov2026.db'));
+  const q = s => { const r = d.exec(s); return r.length ? r[0].values : []; };
+  const o = s => { const v = q(s); return v.length ? v[0][0] : null; };
+  console.log('bills:', o('SELECT COUNT(*) FROM bills'), '| orders:', o('SELECT COUNT(*) FROM orders'), '| out-movs:', o("SELECT COUNT(*) FROM stock_movements WHERE movement_type='out'"));
+  console.log('users:');
+  for (const r of q('SELECT id,name,email,role,is_active FROM users')) console.log('  ', r.join(' | '));
+  console.log('neg stock rows:', o('SELECT COUNT(*) FROM inventory_items WHERE current_stock<0'));
+  console.log('liquor counter total:', o('SELECT ROUND(SUM(counter_stock),1) FROM inventory_items WHERE is_liquor=1'));
+  console.log('all store total:', o('SELECT ROUND(SUM(store_stock),1) FROM inventory_items'));
+  console.log('movement reasons:');
+  for (const r of q('SELECT reason, COUNT(*) FROM stock_movements GROUP BY reason')) console.log('  ', r.join(' | '));
+  console.log('non-liquor stocked:');
+  for (const r of q('SELECT name, store_stock, counter_stock FROM inventory_items WHERE is_liquor=0 AND current_stock>0 ORDER BY name')) console.log('  ', r.join(' | '));
+  console.log('top stocked liquor:');
+  for (const r of q('SELECT name, counter_stock FROM inventory_items WHERE is_liquor=1 AND counter_stock>0 ORDER BY counter_stock DESC LIMIT 10')) console.log('  ', r.join(' | '));
+  console.log('remaining zero-price menu:');
+  for (const r of q('SELECT name FROM menu_items WHERE price=0 OR price IS NULL ORDER BY category_id')) console.log('  ', r.join(' | '));
+  console.log('integrity:', o('PRAGMA integrity_check'));
+  d.close();
+})();

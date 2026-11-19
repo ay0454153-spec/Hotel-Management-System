@@ -7,8 +7,9 @@ import { useAuthStore } from '../../store/authStore'
 import { useSettingsStore } from '../../store/settingsStore'
 
 // Opening Stock — four entry paths feeding one preview + one bulk commit:
-//   Grid   — a live register: brand rows × that brand's bottle-size cells,
-//            typed counts map straight onto items (no matching needed).
+//   Grid   — a live register: category pills + brand rows with separate
+//            Bottles / Open-ml / TP / NTP columns; typed counts map
+//            straight onto items (no matching needed).
 //   Paste  — TSV from Excel; understands flat rows AND FLR matrix blocks
 //            (brand | 750 | 375 | 180 … expands into per-size rows).
 //   File   — xls/xlsx/csv via the main-process parser (same matrix logic).
@@ -168,7 +169,8 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
 
   const [step, setStep] = useState('input') // input | preview | result
   const [tab, setTab] = useState('grid')   // grid | paste | file | photo
-  const [gridVals, setGridVals] = useState({}) // {itemId: '4' | '4+350'}
+  const [gridVals, setGridVals] = useState({}) // {itemId: {b:'4'|'2c+3', o:'350', t:'', n:''}}
+  const [gridCat, setGridCat] = useState('all')
   const [gridQ, setGridQ] = useState('')
   const [pasteText, setPasteText] = useState('')
   const [fileName, setFileName] = useState('')
@@ -184,7 +186,7 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
   useEffect(() => {
     if (!isOpen) return
     setScopeSel(scope)
-    setStep('input'); setTab('grid'); setGridVals({}); setGridQ('')
+    setStep('input'); setTab('grid'); setGridVals({}); setGridQ(''); setGridCat('all')
     setPasteText(''); setFileName(''); setPhoto(null); setOcrText('')
     setRows([]); setResult(null); setCommitting(false); setOcrLoading(false)
     setPoolSel('tp')
@@ -213,15 +215,32 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
       .sort((a, b) => a.brand.localeCompare(b.brand))
   }, [scopedItems])
 
+  // Category pills derived from the loaded items — only the categories
+  // this client actually uses (same source as the Bar Stock filter pills),
+  // never the generic excise suggestion names or the categories table.
+  const catCounts = useMemo(() => {
+    const m = new Map()
+    for (const i of scopedItems) { const c = i.category || 'General'; m.set(c, (m.get(c) || 0) + 1) }
+    return m
+  }, [scopedItems])
+  const catList = useMemo(() => [...catCounts.keys()].sort((a, b) =>
+    (a === 'General') - (b === 'General') || catCounts.get(b) - catCounts.get(a) || a.localeCompare(b)), [catCounts])
+
   const filteredGroups = useMemo(() => {
     const q = norm(gridQ)
-    if (!q) return gridGroups
     return gridGroups
-      .map(g => ({ ...g, items: g.items.filter(i => norm(dn(i)).includes(q) || g.brand.includes(q)) }))
+      .map(g => ({
+        ...g,
+        items: g.items.filter(i =>
+          (gridCat === 'all' || (i.category || 'General') === gridCat) &&
+          (!q || norm(dn(i)).includes(q) || g.brand.includes(q) ||
+            norm(i.category).includes(q) || String(i.scm_item_code || '').toLowerCase().includes(q))),
+      }))
       .filter(g => g.items.length)
-  }, [gridGroups, gridQ])
+  }, [gridGroups, gridQ, gridCat])
 
-  const gridFilled = useMemo(() => Object.values(gridVals).filter(v => String(v).trim() !== '').length, [gridVals])
+  const gridFilled = useMemo(() => Object.values(gridVals).filter(v =>
+    String(v?.b ?? v ?? '').trim() !== '' || String(v?.o || '').trim() !== '').length, [gridVals])
 
   // name → row status. Grid rows arrive pre-matched (_item); pasted/file rows
   // resolve exact → candidates → size-aware narrowing (a 750ml hint prefers the
@@ -251,8 +270,10 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
       const showName = sizeMl && !/\bml\b/i.test(String(r.name)) ? `${r.name} · ${sizeMl}ml` : r.name
       const row = {
         idx, raw: r, name: showName, qty: r.qty, openMl: r.openMl, sizeMl,
-        // TP/NTP split — bottles default all-TP; open ml always rides NTP.
-        tp: Math.max(0, Number(r.qty) || 0), ntp: 0,
+        // TP/NTP split — grid-typed values win; otherwise bottles default
+        // all-TP. Open ml always rides NTP at commit (client rule).
+        tp: r.tp != null ? Math.max(0, Number(r.tp) || 0) : Math.max(0, Number(r.qty) || 0),
+        ntp: r.ntp != null ? Math.max(0, Number(r.ntp) || 0) : 0,
         status, item, candidates, skip: status === 'unmatched' || status === 'invalid',
       }
       seenKeys.set(t + '|' + (sizeMl || ''), idx)
@@ -276,8 +297,7 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
 
   const handleParsePaste = () => toPreview(parsePaste(pasteText, bar))
 
-  // Grid → raw rows. Cell grammar: "4" full bottles | "4+350" adds open ml |
-  // "2c" = 2 cases | "2c+3" = cases + loose bottles | "2c+3+350" = + open ml.
+  // Kitchen qty cell — plain number or "2c"/"2c+3" case form.
   // 'c' resolves via the item's case_size (fallback: pack conversion_qty).
   const parseGridCell = (v, it) => {
     const s = String(v || '').trim().toLowerCase()
@@ -285,7 +305,7 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
     const m = s.match(/^(?:(\d+(?:\.\d+)?)\s*c\s*)?(?:\+\s*(\d+(?:\.\d+)?))?(?:\s*\+\s*(\d+(?:\.\d+)?))?$|^(\d+(?:\.\d+)?)(?:\s*\+\s*(\d+(?:\.\d+)?))?$/)
     if (!m || !s) return null
     if (m[1] !== undefined || m[2] !== undefined || m[3] !== undefined) {
-      // case form: "2c", "2c+3", "2c+3+350", "+3" (no c → invalid here)
+      // case form: "2c", "2c+3", "2c+3+350" (ml tail ignored for kitchen)
       if (m[1] === undefined) return null
       if (cs <= 0) return { err: 'no_case_size' }
       return { qty: Number(m[1]) * cs + (m[2] ? Number(m[2]) : 0), openMl: m[3] ? Number(m[3]) : null }
@@ -293,20 +313,90 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
     // plain form: "4" or "4+350"
     return { qty: Number(m[4]), openMl: m[5] ? Number(m[5]) : null }
   }
+
+  // Bar Bottles cell — "4" full bottles | "2c" cases | "2c+3" cases +
+  // loose bottles. Open ml lives in its own column now; a legacy "4+350"
+  // typed here is auto-split into the Open-ml box by updGrid.
+  const parseBottleCell = (v, it) => {
+    const s = String(v || '').trim().toLowerCase()
+    if (!s) return null
+    const cs = Number(it.case_size) || Number(it.conversion_qty) || 0
+    const m = s.match(/^(?:(\d+(?:\.\d+)?)\s*c\s*)?(?:\+\s*(\d+(?:\.\d+)?))?$|^(\d+(?:\.\d+)?)$/)
+    if (!m) return { err: true }
+    if (m[1] !== undefined) {
+      if (cs <= 0) return { err: 'no_case_size' }
+      return { qty: Number(m[1]) * cs + (m[2] ? Number(m[2]) : 0) }
+    }
+    if (m[3] !== undefined) return { qty: Number(m[3]) }
+    return { err: true }
+  }
+
+  // Grid writer with TP/NTP auto-complement — the two boxes always sum
+  // back to the bottle count once the count parses (same rule as the
+  // preview's split boxes). Legacy grammar is preserved: "4+350" typed
+  // in Bottles moves the tail into the Open-ml box; "2c+3+350" keeps
+  // the case part and moves the last segment into Open ml.
+  const updGrid = (it, field, val) => setGridVals(prev => {
+    const cur = { ...(prev[it.id] || {}) }
+    cur[field] = val
+    if (field === 'b') {
+      const parts = String(val).split('+').map(x => x.trim())
+      const hasC = /c/i.test(val)
+      if (parts.length === 2 && !hasC && /^\d+$/.test(parts[1])) { cur.b = parts[0]; cur.o = parts[1] }
+      else if (parts.length >= 3 && /^\d+$/.test(parts[parts.length - 1])) { cur.b = parts.slice(0, -1).join('+'); cur.o = parts[parts.length - 1] }
+    }
+    const p = parseBottleCell(cur.b, it)
+    const q = p && !p.err ? Math.max(0, p.qty) : null
+    const num = s => (String(s ?? '').trim() === '' ? null : Math.max(0, Number(s) || 0))
+    if (q != null) {
+      if (field === 'b') {
+        // Bottle count changed — preserve whichever pool side was typed
+        // (NTP first, then TP), the other side takes the rest; untouched
+        // rows default to all-TP.
+        const n = num(cur.n), t = num(cur.t)
+        if (n != null) { const nc = Math.min(n, q); cur.n = String(nc); cur.t = String(q - nc) }
+        else if (t != null) { const tc = Math.min(t, q); cur.t = String(tc); cur.n = String(q - tc) }
+        else { cur.t = String(q); cur.n = '0' }
+      } else if (field === 't') {
+        const t = num(cur.t); if (t != null) { const tc = Math.min(t, q); cur.t = String(tc); cur.n = String(q - tc) }
+      } else if (field === 'n') {
+        const n = num(cur.n); if (n != null) { const nc = Math.min(n, q); cur.n = String(nc); cur.t = String(q - nc) }
+      }
+    }
+    return { ...prev, [it.id]: cur }
+  })
+
   const handleGridPreview = () => {
     const raw = []
     for (const g of gridGroups) for (const it of g.items) {
-      const v = String(gridVals[it.id] || '').trim()
-      if (!v) continue
-      const p = parseGridCell(v, it)
-      if (!p || p.err) { raw.push({ name: dn(it), qty: null, openMl: null, _item: it, sizeMl: Number(it.bottle_size_ml) || null }); continue }
-      raw.push({
-        name: dn(it), qty: p.qty,
-        openMl: bar && p.openMl ? p.openMl : null,
-        _item: it, sizeMl: Number(it.bottle_size_ml) || null,
-      })
+      const gv = gridVals[it.id] || {}
+      if (bar) {
+        const bStr = String(gv.b || '').trim()
+        const oStr = String(gv.o || '').trim()
+        if (!bStr && !oStr) continue
+        const p = parseBottleCell(bStr, it)
+        const openMl = oStr === '' ? null : Number(oStr)
+        if ((bStr && (!p || p.err)) || (oStr !== '' && !Number.isFinite(openMl))) {
+          raw.push({ name: dn(it), qty: null, openMl: null, _item: it, sizeMl: Number(it.bottle_size_ml) || null })
+          continue
+        }
+        const qty = p ? p.qty : 0
+        // Typed TP/NTP wins; one-sided entry complements to the bottle
+        // count; untouched rows default to all-TP.
+        const t = String(gv.t ?? '').trim(), n = String(gv.n ?? '').trim()
+        let tp = null, ntp = null
+        if (t !== '') { tp = Math.min(qty, Math.max(0, Number(t) || 0)); ntp = qty - tp }
+        else if (n !== '') { ntp = Math.min(qty, Math.max(0, Number(n) || 0)); tp = qty - ntp }
+        raw.push({ name: dn(it), qty, openMl: Number.isFinite(openMl) ? openMl : null, tp, ntp, _item: it, sizeMl: Number(it.bottle_size_ml) || null })
+      } else {
+        const v = String(gv.b ?? gv ?? '').trim()
+        if (!v) continue
+        const p = parseGridCell(v, it)
+        if (!p || p.err) { raw.push({ name: dn(it), qty: null, openMl: null, _item: it, sizeMl: Number(it.bottle_size_ml) || null }); continue }
+        raw.push({ name: dn(it), qty: p.qty, openMl: null, _item: it, sizeMl: Number(it.bottle_size_ml) || null })
+      }
     }
-    if (!raw.length) { toast.error(bar ? 'Enter counts as 4, 4+350 (open ml) or 2c+3 (cases)' : 'Enter at least one quantity'); return }
+    if (!raw.length) { toast.error(bar ? 'Enter counts — Bottles (4 or 2c+3), Open ml, or TP/NTP' : 'Enter at least one quantity'); return }
     toPreview(raw)
   }
 
@@ -485,7 +575,7 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
             {allowScopeSwitch && (
               <div className="flex gap-1.5">
                 {[['bar', 'Bar (Liquor)'], ['kitchen', 'Kitchen']].map(([k, label]) => (
-                  <button key={k} onClick={() => setScopeSel(k)}
+                  <button key={k} onClick={() => { setScopeSel(k); setGridCat('all') }}
                     className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors ${
                       scopeSel === k ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-amber-300'
                     }`}>
@@ -505,32 +595,73 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
                   <input
                     value={gridQ}
                     onChange={e => setGridQ(e.target.value)}
-                    placeholder="Filter brands…"
+                    placeholder="Search brand, category, SCM…"
                     className="w-full pl-8 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg outline-none focus:border-violet-500"
                   />
                 </div>
                 <p className="text-[11px] text-gray-500">
-                  Type <b>4</b> for full bottles{bar ? <>, <b>4+350</b> adds open ml, <b>2c</b> / <b>2c+3</b> for cases{/* eslint-disable-line */}</> : ''}. Blank = untouched.
+                  {bar ? <>Type <b>4</b> or <b>2c</b> / <b>2c+3</b> in Bottles · <b>Open ml</b> in its own column{showPoolPick ? <> · <b>TP/NTP</b> optional — blank = all TP</> : ''} · <b>4+350</b> still splits itself.{/* eslint-disable-line */}</> : 'Enter a quantity per row.'} Blank = untouched.
                 </p>
               </div>
+
+              {/* Category pills — the client's real categories only,
+                  derived from the loaded items (same as Bar Stock). */}
+              {catList.length > 1 && (
+                <div className="flex gap-1.5 flex-wrap">
+                  <button onClick={() => setGridCat('all')}
+                    className={`px-3 py-1 text-[11px] font-bold rounded-full border transition-colors ${
+                      gridCat === 'all' ? 'bg-violet-600 text-white border-violet-600' : 'bg-white text-gray-600 border-gray-300 hover:border-violet-300 hover:text-violet-700'
+                    }`}>
+                    All <span className="opacity-60">· {scopedItems.length}</span>
+                  </button>
+                  {catList.map(c => (
+                    <button key={c} onClick={() => setGridCat(gridCat === c ? 'all' : c)}
+                      className={`px-3 py-1 text-[11px] font-bold rounded-full border transition-colors ${
+                        gridCat === c ? 'bg-violet-600 text-white border-violet-600' : 'bg-white text-gray-600 border-gray-300 hover:border-violet-300 hover:text-violet-700'
+                      }`}>
+                      {c} <span className="opacity-60">· {catCounts.get(c)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <div className="border border-gray-200 rounded-lg overflow-hidden max-h-[420px] overflow-y-auto">
                 <table className="w-full">
+                  <thead className="bg-gray-50 sticky top-0 z-10">
+                    <tr>
+                      <th className="px-3 py-1.5 text-left text-[10px] font-bold text-gray-500 uppercase tracking-wide">Item</th>
+                      <th className="px-3 py-1.5 text-left text-[10px] font-bold text-gray-500 uppercase tracking-wide w-28">Size</th>
+                      <th className="px-3 py-1.5 text-right text-[10px] font-bold text-gray-500 uppercase tracking-wide w-14">Now</th>
+                      <th className="px-3 py-1.5 text-right text-[10px] font-bold text-gray-500 uppercase tracking-wide w-24">{bar ? 'Bottles' : 'Qty'}</th>
+                      {bar && <th className="px-3 py-1.5 text-right text-[10px] font-bold text-gray-500 uppercase tracking-wide w-20">Open ml</th>}
+                      {bar && showPoolPick && (
+                        <>
+                          <th className="px-3 py-1.5 text-right text-[10px] font-bold text-indigo-500 uppercase tracking-wide w-16" title="Excise-tracked bottles">TP</th>
+                          <th className="px-3 py-1.5 text-right text-[10px] font-bold text-rose-500 uppercase tracking-wide w-16" title="Direct (non-TP) bottles">NTP</th>
+                        </>
+                      )}
+                    </tr>
+                  </thead>
                   <tbody>
                     {filteredGroups.map(g => (
                       <React.Fragment key={g.brand}>
-                        <tr className="bg-violet-50/70 sticky">
-                          <td colSpan={4} className="px-3 py-1.5 text-[11px] font-extrabold text-violet-800 uppercase tracking-wide">
+                        <tr className="bg-violet-50/70">
+                          <td colSpan={bar ? (showPoolPick ? 7 : 5) : 4} className="px-3 py-1.5 text-[11px] font-extrabold text-violet-800 uppercase tracking-wide">
                             {g.brand}
                           </td>
                         </tr>
                         {g.items.map(it => {
-                          const v = String(gridVals[it.id] || '')
-                          const parsed = v.trim() === '' ? { qty: 0 } : parseGridCell(v, it)
-                          const bad = v.trim() !== '' && (!parsed || !!parsed.err)
+                          const gv = gridVals[it.id] || {}
+                          const bStr = bar ? String(gv.b || '') : String(gv.b ?? gv ?? '')
+                          const parsed = bStr.trim() === '' ? { qty: 0 } : (bar ? parseBottleCell(bStr, it) : parseGridCell(bStr, it))
+                          const bad = bStr.trim() !== '' && (!parsed || !!parsed.err)
+                          const oStr = String(gv.o || '')
+                          const sizeMl = Number(it.bottle_size_ml) || 750
+                          const oBad = bar && ((oStr.trim() !== '' && !Number.isFinite(Number(oStr))) || Number(oStr) >= sizeMl)
                           return (
                             <tr key={it.id} className="border-t border-gray-100 hover:bg-gray-50/60">
                               <td className={`${cell} font-medium text-gray-900`}>{dn(it)}</td>
-                              <td className={`${cell} w-24`}>
+                              <td className={`${cell}`}>
                                 <span className="inline-block px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 text-[11px] font-bold">
                                   {bar && Number(it.bottle_size_ml) ? `${it.bottle_size_ml}ml` : (it.unit || 'qty')}
                                 </span>
@@ -540,28 +671,68 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
                                   </span>
                                 )}
                               </td>
-                              <td className={`${cell} w-16 text-right text-gray-400 tabular-nums`} title="Current total stock">
+                              <td className={`${cell} text-right text-gray-400 tabular-nums`} title="Current total stock">
                                 {Number(it.current_stock || 0).toFixed(0)}
                               </td>
-                              <td className={`${cell} w-32`}>
+                              <td className={`${cell}`}>
                                 <input
-                                  value={v}
+                                  value={bStr}
                                   inputMode="decimal"
-                                  placeholder={bar ? '4+350' : '0'}
+                                  placeholder={bar ? '4 · 2c+3' : '0'}
                                   onKeyDown={enterDown}
-                                  onChange={e => setGridVals(prev => ({ ...prev, [it.id]: e.target.value }))}
+                                  onChange={e => bar ? updGrid(it, 'b', e.target.value) : setGridVals(prev => ({ ...prev, [it.id]: { b: e.target.value } }))}
                                   className={`w-full px-2 py-1 text-right text-[11px] border rounded outline-none tabular-nums ${
                                     bad ? 'border-red-300 bg-red-50' : 'border-gray-200 focus:border-violet-500'
                                   }`}
                                 />
                               </td>
+                              {bar && (
+                                <td className={`${cell}`}>
+                                  <input
+                                    value={oStr}
+                                    inputMode="decimal"
+                                    placeholder="ml"
+                                    onKeyDown={enterDown}
+                                    onChange={e => updGrid(it, 'o', e.target.value)}
+                                    className={`w-full px-2 py-1 text-right text-[11px] border rounded outline-none tabular-nums ${
+                                      oBad ? 'border-red-300 bg-red-50' : 'border-gray-200 focus:border-violet-500'
+                                    }`}
+                                  />
+                                </td>
+                              )}
+                              {bar && showPoolPick && (
+                                <>
+                                  <td className={`${cell}`}>
+                                    <input
+                                      value={gv.t ?? ''}
+                                      inputMode="decimal"
+                                      placeholder="—"
+                                      title="TP — excise-tracked bottles"
+                                      onKeyDown={enterDown}
+                                      onChange={e => updGrid(it, 't', e.target.value)}
+                                      className="w-full px-1.5 py-1 text-right text-[11px] font-bold border rounded outline-none tabular-nums bg-indigo-50/60 text-indigo-700 border-indigo-200 focus:border-indigo-500"
+                                    />
+                                  </td>
+                                  <td className={`${cell}`}>
+                                    <input
+                                      value={gv.n ?? ''}
+                                      inputMode="decimal"
+                                      placeholder="—"
+                                      title="NTP — direct stock bottles"
+                                      onKeyDown={enterDown}
+                                      onChange={e => updGrid(it, 'n', e.target.value)}
+                                      className="w-full px-1.5 py-1 text-right text-[11px] font-bold border rounded outline-none tabular-nums bg-rose-50/60 text-rose-700 border-rose-200 focus:border-rose-500"
+                                    />
+                                  </td>
+                                </>
+                              )}
                             </tr>
                           )
                         })}
                       </React.Fragment>
                     ))}
                     {!filteredGroups.length && (
-                      <tr><td colSpan={4} className="px-3 py-6 text-center text-xs text-gray-400">No items match.</td></tr>
+                      <tr><td colSpan={bar ? (showPoolPick ? 7 : 5) : 4} className="px-3 py-6 text-center text-xs text-gray-400">No items match.</td></tr>
                     )}
                   </tbody>
                 </table>

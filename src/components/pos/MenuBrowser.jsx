@@ -4,6 +4,13 @@ import { EmptyState } from '../EmptyState'
 import { fmtPrice, LIQUOR_FAMILY_ORDER, LIQUOR_FAMILY_META, FOOD_GROUP_DEFS, BAR_GROUP_DEFS, isBarExtraCat } from './posUtils'
 import { TILE_BAND, INSET_BAND } from '../../utils/rowNav'
 
+// Compact bottle count for tile badges — whole bottles drop the decimal,
+// an open bottle (fractional counter stock) keeps one decimal place.
+const fmtQty = (n) => {
+  const v = Number(n) || 0
+  return Number.isInteger(v) ? String(v) : v.toFixed(1)
+}
+
 // Menu browser — search, category pills, liquor family pills and
 // the item grid (normal + liquor family/brand grouped). Presentational only.
 export function MenuBrowser({
@@ -1008,13 +1015,40 @@ export function MenuBrowser({
                         <MoreVertical className="w-3.5 h-3.5" />
                       </button>
                     )}
-                    {/* Inert brand name — edit is right-click or the ⋯ button. */}
-                    <div className="font-bold text-gray-900 leading-tight text-[13px] line-clamp-2 mb-1.5 pr-6">
-                      {g.label}
-                      {hotBrandKeys?.has(g.key) && (
-                        <span className="ml-1 align-middle text-[9px] font-black tracking-wider text-amber-700 bg-amber-100 border border-amber-300 rounded px-1 py-px">HOT</span>
-                      )}
-                    </div>
+                    {/* Brand name + counter stock — CTR is what the bartender
+                        actually pours from; godown lives in the tile menu. */}
+                    {(() => {
+                      // Shell buckets already carry SUM(children) — a sibling
+                      // SKU bucket under that same parent must not add again.
+                      const shellIds = new Set(
+                        (g.bottles || []).filter(b => b.items[0]?.is_parent_brand).map(b => Number(b.id))
+                      )
+                      const counted = (g.bottles || []).filter(b =>
+                        b.items[0]?.is_parent_brand || !shellIds.has(Number(b.items[0]?.parent_item_id)))
+                      const ctr = counted.reduce((s, b) => s + (Number(b.stock) || 0), 0)
+                      const gdn = counted.reduce((s, b) => s + (Number(b.store) || 0), 0)
+                      const out = ctr <= 0
+                      return (
+                        <div className="flex items-start justify-between gap-1 mb-1.5 pr-6">
+                          <div className="font-bold text-gray-900 leading-tight text-[13px] line-clamp-2 min-w-0">
+                            {g.label}
+                            {hotBrandKeys?.has(g.key) && (
+                              <span className="ml-1 align-middle text-[9px] font-black tracking-wider text-amber-700 bg-amber-100 border border-amber-300 rounded px-1 py-px">HOT</span>
+                            )}
+                          </div>
+                          <div
+                            title={`Counter ${fmtQty(ctr)} btl${gdn > 0 ? ` · Godown ${fmtQty(gdn)} btl` : ' · no godown stock'}`}
+                            className={`flex-shrink-0 text-[9px] font-black tracking-wide rounded px-1 py-0.5 border tabular-nums leading-none mt-0.5 ${
+                              out
+                                ? 'text-red-700 bg-red-50 border-red-300'
+                                : 'text-emerald-800 bg-emerald-50 border-emerald-300'
+                            }`}
+                          >
+                            CTR&nbsp;{fmtQty(ctr)}
+                          </div>
+                        </div>
+                      )
+                    })()}
                     {pegChips.length > 0 && (
                       <div className={`flex gap-1.5 flex-wrap ${bottleChips.length ? 'mb-1.5' : ''}`}>
                         {pegChips.map(i => chip(i))}

@@ -261,7 +261,7 @@ export function MenuItems() {
     const fmt = v => `₹${Number(v || 0).toFixed(2)}`
     const head = [
       { label: 'ID' }, { label: 'Item' }, { label: 'Type' }, { label: 'Category' },
-      { label: 'Price', right: true }, { label: 'MRP', right: true }, { label: 'Other Tiers' },
+      { label: 'Price', right: true }, { label: 'MRP', right: true },
       { label: 'Short Code' }, { label: 'Barcode' }, { label: 'Size' },
       { label: 'Linked Bottle' }, { label: 'SCM Code' }, { label: 'Excise' },
       { label: 'Stock (btl)', right: true }, { label: 'Status' }, { label: 'Source' }, { label: 'Description' },
@@ -269,16 +269,12 @@ export function MenuItems() {
     const rows = allItems.map(i => {
       const inv = i.inventory_item_id ? invById.get(i.inventory_item_id) : null
       const tm = tiers[i.id] || {}
-      const otherTiers = Object.entries(tm)
-        .filter(([k]) => k !== 'mrp')
-        .map(([k, v]) => `${k}=${fmt(v)}`)
-        .join(', ')
       const size = i.peg_size_ml ? `${i.peg_size_ml}ml peg`
         : (i.bottle_size_ml || inv?.bottle_size_ml) ? `${i.bottle_size_ml || inv.bottle_size_ml}ml` : '—'
       const stock = inv ? (Number(inv.store_stock || 0) + Number(inv.counter_stock || 0)) : null
       return [
         String(i.id), i.name, isBarItem(i) ? 'Bar' : 'Kitchen', i.category_name || '—',
-        fmt(i.price), tm.mrp ? fmt(tm.mrp) : (inv?.mrp ? fmt(inv.mrp) : '—'), otherTiers || '—',
+        fmt(i.price), tm.mrp ? fmt(tm.mrp) : (inv?.mrp ? fmt(inv.mrp) : '—'),
         i.short_code || '—', i.barcode || '—', size,
         i.bottle_display_name || i.bottle_name || '—', inv?.scm_item_code || '—',
         i.excise_class || inv?.excise_class || '—',

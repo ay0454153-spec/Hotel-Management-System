@@ -372,6 +372,7 @@ contextBridge.exposeInMainWorld('api', {
     setCounterPar: (itemId, par, auto, pin = null) => pinGate(p => invoke('inventory:setCounterPar', itemId, par, auto, p), pin),
     getStockPools: () => invoke('inventory:getStockPools'),
     setPoolPriority: (itemId, mode, userId) => invoke('inventory:setPoolPriority', itemId, mode, userId),
+    markPool: (data, pin = null) => pinGate(p => invoke('inventory:markPool', data, p), pin),
   },
 
   transfers: {

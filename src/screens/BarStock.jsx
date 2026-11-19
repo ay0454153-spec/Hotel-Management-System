@@ -38,6 +38,8 @@ const MOVEMENT_REASON_LABELS = {
   manual_in: ['Manual add', 'bg-emerald-50 text-emerald-700 border-emerald-200'],
   manual_ntp_in: ['Manual add · NTP', 'bg-rose-50 text-rose-700 border-rose-200'],
   manual_tp_in: ['Manual add · TP', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
+  mark_ntp: ['Marked · NTP', 'bg-rose-50 text-rose-700 border-rose-200'],
+  mark_tp: ['Marked · TP', 'bg-indigo-50 text-indigo-700 border-indigo-200'],
   transfer_out: ['Transfer out', 'bg-rose-50 text-rose-700 border-rose-200'],
   transfer_in: ['Transfer return', 'bg-emerald-50 text-emerald-700 border-emerald-200'],
   stock_zero_reset: ['Zeroed', 'bg-red-50 text-red-600 border-red-200'],
@@ -51,15 +53,9 @@ function healthText(item) {
   return 'In Stock'
 }
 
-// Per-area rate tiers — every floor mapped in settings.area_price_map gets a
-// column on the sell-as ladder; blank keeps the row's base price for that area.
-// Order mirrors the client's rate sheet (menu1.csv).
-const AREA_TIERS = [['ac', 'AC'], ['restaurant', 'Res'], ['lobby', 'Lby'], ['counter', 'Ctr'], ['hut', 'Hut'], ['parcel', 'Pcl']]
-const AREA_TIER_KEYS = AREA_TIERS.map(([t]) => t)
-const AREA_TIER_FORM_FIELDS = [['ac', 'ac_price'], ['restaurant', 'restaurant_price'], ['lobby', 'lobby_price'], ['counter', 'counter_price'], ['hut', 'hut_price'], ['parcel', 'parcel_price']]
-// 6 area-rate columns instead of 3 — grid template shared by header, ladder
-// rows and the sealed-bottle row so all columns stay aligned.
-const LADDER_GRID = 'grid-cols-[26px_48px_56px_1fr_80px_52px_52px_52px_52px_52px_52px]'
+// Sell-as ladder grid — Sell/size/suggestion/menu-row/price columns shared by
+// header, ladder rows and the sealed-bottle row so columns stay aligned.
+const LADDER_GRID = 'grid-cols-[26px_48px_56px_1fr_80px]'
 
 // Compact relative time for the Updated indicator — calmer than a ticking clock.
 function relTime(ts, now) {
@@ -159,11 +155,8 @@ export function BarStock() {
   // Peg sizes each bottle pours (reverse of menu_items.inventory_item_id).
   const [pours, setPours] = useState({})
   const [menuRows, setMenuRows] = useState([])
-  // {menu_item_id: {tier: price}} — loaded with menu rows; feeds the ladder's
-  // 6 per-area rate inputs so edits prefill (and blank = clear that tier).
-  const tierMapRef = useRef({})
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', stock_full: '', stock_open_ml: '', notes: '', supplier: '', invoice: '', reason: '', pool: 'tp', tp_no: '' })
-  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', case_size: '', purchase_unit: '', conversion_qty: '', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', sale_price: '', mrp: '', ac_price: '', restaurant_price: '', lobby_price: '', counter_price: '', hut_price: '', parcel_price: '', counter_par: '', counter_auto: false, store_par: '', preferred_supplier_id: '', stock_pool: 'tp', pegs: {}, pegCustom: '', bottle_on: true, bottle_was_on: true, is_parent_brand: false, parent_item_id: '', pour_priority: '', sub_rows: [], opening_tp_no: '', menu_name: '' }
+  const emptyForm = { name: '', display_name: '', category: 'Whisky', stock_full: '', stock_open_ml: '', unit: 'Bottles', min_stock_level: '', cost_per_unit: '', is_liquor: true, bottle_size_ml: '750', case_size: '', purchase_unit: '', conversion_qty: '', commission_type: 'fixed', commission_value: '', excise_class: '', origin: '', scm_item_code: '', sale_price: '', mrp: '', counter_par: '', counter_auto: false, store_par: '', preferred_supplier_id: '', stock_pool: 'tp', pegs: {}, pegCustom: '', bottle_on: true, bottle_was_on: true, is_parent_brand: false, parent_item_id: '', pour_priority: '', sub_rows: [], opening_tp_no: '', menu_name: '' }
   const [form, setForm] = useState(emptyForm)
   // 'counter' = morning pull list / 'godown' = purchase list — shared modal.
   const [pullMode, setPullMode] = useState(null)
@@ -229,12 +222,11 @@ export function BarStock() {
     if (showSpinner) setLoading(true)
 
     try {
-      const [inv, counter, poolList, menuRows, tierMap, cats, sup, poolDef] = await Promise.all([
+      const [inv, counter, poolList, menuRows, cats, sup, poolDef] = await Promise.all([
         window.api.inventory.getAll('liquor'),
         window.api.inventory.getCounterStatus(),
         window.api.inventory.getStockPools ? window.api.inventory.getStockPools() : Promise.resolve([]),
         light ? Promise.resolve(null) : (window.api.menu?.getItems ? window.api.menu.getItems() : Promise.resolve([])),
-        light ? Promise.resolve(null) : (window.api.menu?.getAllTiers ? window.api.menu.getAllTiers() : Promise.resolve({})),
         barCatsRef.current ? Promise.resolve(null) : window.api.menu.getCategories().catch(() => []),
         window.api.purchases.getSuppliers().catch(() => []),
         window.api.settings?.get ? window.api.settings.get('pool_default_priority').catch(() => null) : Promise.resolve(null),
@@ -270,7 +262,6 @@ export function BarStock() {
         setPours(pourMap)
       }
       setMenuRows(Array.isArray(menuRows) ? menuRows : [])
-      if (tierMap && typeof tierMap === 'object') tierMapRef.current = tierMap
       setLastUpdated(Date.now())
     } finally {
       if (showSpinner) setLoading(false)
@@ -508,18 +499,13 @@ export function BarStock() {
     menuRows.forEach(m => {
       if (m.inventory_item_id === ownerId && m.peg_size_ml) {
         const wasOn = m.is_available !== 0
-        const t = tierMapRef.current?.[m.id] || {}
         pegs[Number(m.peg_size_ml)] = { on: wasOn, price: String(m.price ?? ''), dirty: true, id: m.id, wasOn, wasPrice: m.price }
-        // Prefill all 6 area rates — blank input = clear that tier on save.
-        for (const tk of AREA_TIER_KEYS) pegs[Number(m.peg_size_ml)][tk] = t[tk] != null ? String(t[tk]) : ''
       }
     })
     return pegs
   }
 
   // One sell-as ladder row — shared by the pours and bottle-serve groups.
-  // Last 6 columns hold per-area rates (AC/Res/Lby/Ctr/Hut/Pcl tiers); a
-  // blank cell charges the row's base price in that area.
   const ladderRow = (ml) => {
     const e = (form.pegs || {})[ml]
     const on = !!e && e.on !== false
@@ -536,12 +522,6 @@ export function BarStock() {
           value={e?.price ?? ''}
           onChange={ev => setPeg({ price: ev.target.value, dirty: true })}
           className={`w-full px-1.5 py-1 text-xs border rounded-md outline-none disabled:bg-gray-100 disabled:text-gray-300 ${btl ? 'border-amber-200 focus:border-amber-400' : 'border-gray-200 focus:border-violet-400'}`} />
-        {AREA_TIER_KEYS.map(t => (
-          <input key={t} type="number" min="0" step="0.01" placeholder="—" disabled={!on}
-            value={e?.[t] ?? ''}
-            onChange={ev => setPeg({ [t]: ev.target.value })}
-            className="w-full px-1 py-1 text-[11px] text-center border border-sky-200 rounded-md outline-none disabled:bg-gray-100 disabled:text-gray-300 focus:border-sky-400" />
-        ))}
       </div>
     )
   }
@@ -727,11 +707,6 @@ export function BarStock() {
             const tr = await window.api.menu.setTier(sealedId, 'mrp', form.mrp === '' ? null : parseFloat(form.mrp))
             if (!tr?.success) menuFail++
           }
-          // Area rates — all 6 floor tiers on the sealed row; blank clears.
-          for (const [t, k] of AREA_TIER_FORM_FIELDS) {
-            const tr = await window.api.menu.setTier(sealedId, t, form[k] === '' ? null : parseFloat(form[k]))
-            if (!tr?.success) menuFail++
-          }
         }
       } else if (form.bottle_on && !form.is_parent_brand) {
         // No sealed menu row exists — create it so the bottle sells.
@@ -767,11 +742,7 @@ export function BarStock() {
             is_available: true, inventory_item_id: editItem.id, peg_size_ml: parseInt(ml),
           })
           if (pr?.success) {
-            for (const t of AREA_TIER_KEYS) {
-              if (e[t] !== undefined && e[t] !== '' && Number(e[t]) > 0) {
-                await window.api.menu.setTier(pr.id, t, parseFloat(e[t]))
-              }
-            }
+            // price-only save — no tier writes (area rates removed)
           } else pegFail++
           continue
         }
@@ -786,11 +757,7 @@ export function BarStock() {
         // Area tiers — only touch rows the form knows about (existing rows
         // were loaded with their tiers; blank clears a stale override).
         if (e.id) {
-          for (const t of AREA_TIER_KEYS) {
-            if (e[t] === undefined) continue
-            const tr = await window.api.menu.setTier(exId, t, e[t] === '' ? null : parseFloat(e[t]))
-            if (!tr?.success) menuFail++
-          }
+          // area tiers removed — existing peg rows carry menu price only
         }
       }
       // Menu display name — menu_items.name is what POS chips and bills
@@ -874,11 +841,6 @@ export function BarStock() {
               const tr = await window.api.menu.setTier(mr.id, 'mrp', parseFloat(form.mrp))
               if (tr?.success === false) toast.warning(`MRP tier not saved: ${tr.error || 'failed'}`)
             }
-            for (const [t, k] of AREA_TIER_FORM_FIELDS) {
-              if (form[k] !== '' && Number(form[k]) > 0) {
-                await window.api.menu.setTier(mr.id, t, parseFloat(form[k]))
-              }
-            }
           } else {
             toast.warning(`Item added — menu link failed: ${mr?.error || 'unknown'}`)
           }
@@ -890,11 +852,7 @@ export function BarStock() {
             is_available: true, inventory_item_id: r.id, peg_size_ml: parseInt(ml),
           })
           if (pr?.success) {
-            for (const t of AREA_TIER_KEYS) {
-              if (e?.[t] !== undefined && e[t] !== '' && Number(e[t]) > 0) {
-                await window.api.menu.setTier(pr.id, t, parseFloat(e[t]))
-              }
-            }
+            // price-only save — no tier writes (area rates removed)
           } else pegFail++
         }
         const pegOk = pegEntries.length - pegFail
@@ -1145,11 +1103,6 @@ export function BarStock() {
       parent_item_id: item.parent_item_id || '',
       pour_priority: item.pour_priority ?? '',
       menu_name: sealedRowOf(item)?.name || '',
-      // Prefill the sealed row's 6 area rates — blank clears that tier.
-      ...Object.fromEntries(AREA_TIER_FORM_FIELDS.map(([t, k]) => {
-        const v = tierMapRef.current?.[sealedRowOf(item)?.id]?.[t]
-        return [k, v != null ? String(v) : '']
-      })),
     });
     setShowAdd(true)
   }
@@ -2600,7 +2553,7 @@ export function BarStock() {
             </div>
             <div className="rounded-xl border border-gray-200 overflow-hidden">
               <div className={`grid ${LADDER_GRID} items-center gap-1.5 px-3 py-1.5 bg-gray-50 border-b border-gray-200 text-[10px] font-black uppercase tracking-wider text-gray-400`}>
-                <span>Sell</span><span>Size</span><span>Sugg ₹</span><span>Menu row</span><span>Price ₹</span>{AREA_TIERS.map(([tk, lb]) => <span key={tk} className="text-sky-500">{lb}</span>)}
+                <span>Sell</span><span>Size</span><span>Sugg ₹</span><span>Menu row</span><span>Price ₹</span>
               </div>
               {/* Same split the POS board uses: ≤180 = pour column, >180 = bottle column.
                   Sub-brands keep only the sealed row — their pours live on the

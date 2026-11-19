@@ -372,6 +372,13 @@ function annotateMovements(movements, reversedOriginalIds, defPri = 'ntp', itemM
         // in the timeline (earlier movements keep their own attribution).
         else if (rsn === 'pool_tp_first') priority = 'tp';
         else if (rsn === 'pool_ntp_first') priority = 'ntp';
+        // Pool reclass markers — written by inventory:markPool when on-hand
+        // stock is re-tagged between pools (e.g. bottles issued to the
+        // counter as NTP). Physical stock does not move; only the exempt
+        // balance shifts, clamped to [0, phys] so the pool can never exceed
+        // what's actually on hand.
+        else if (rsn === 'mark_ntp') pool = Math.min(Math.max(0, pool + m.quantity), Math.max(0, phys));
+        else if (rsn === 'mark_tp') pool = Math.max(0, pool - m.quantity);
       }
       m.poolAfter = pool;
     }

@@ -91,6 +91,10 @@ function barcodeFamilyConflict(db, barcode, selfInvId, excludeId = null) {
   return conflict;
 }
 
+// Per-floor/parcel rate tiers are removed — rows carry menu price + 'mrp'
+// only. Blocked in setTier and CSV commit so nothing resurrects them.
+const REMOVED_AREA_TIERS = new Set(['ac', 'restaurant', 'lobby', 'counter', 'hut', 'parcel']);
+
 function registerMenuHandlers() {
   // Categories
   ipcMain.handle('menu:getCategories', () => {
@@ -197,8 +201,11 @@ function registerMenuHandlers() {
       ? `CASE WHEN ii.is_parent_brand = 1
              THEN (SELECT COALESCE(SUM(ch.counter_stock), 0) FROM inventory_items ch WHERE ch.parent_item_id = ii.id)
              ELSE ii.counter_stock END AS counter_stock,
+         CASE WHEN ii.is_parent_brand = 1
+             THEN (SELECT COALESCE(SUM(ch.store_stock), 0) FROM inventory_items ch WHERE ch.parent_item_id = ii.id)
+             ELSE ii.store_stock END AS store_stock,
          ii.is_parent_brand, ii.parent_item_id`
-      : `ii.counter_stock, 0 AS is_parent_brand, NULL AS parent_item_id`;
+      : `ii.counter_stock, ii.store_stock, 0 AS is_parent_brand, NULL AS parent_item_id`;
     if (categoryId) {
       const stmt = db.prepare(`
         SELECT mi.*, c.name as category_name, c.icon as category_icon, ii.is_liquor, ii.category as liquor_family, ${invCols}, ii.counter_sort, ii.bottle_size_ml, ii.excise_class, ii.name as bottle_name, COALESCE(NULLIF(TRIM(ii.display_name), ''), ii.name) as bottle_display_name
@@ -454,6 +461,7 @@ function registerMenuHandlers() {
     try {
       const t = String(tier || '').trim().toLowerCase();
       if (!/^[a-z0-9]+$/.test(t)) return { success: false, error: 'Invalid tier' };
+      if (REMOVED_AREA_TIERS.has(t)) return { success: false, error: `Tier '${t}' is no longer supported` };
       const miStmt = db.prepare('SELECT id, inventory_item_id FROM menu_items WHERE id=?');
       miStmt.bind([menuItemId]);
       const mi = miStmt.step() ? miStmt.getAsObject() : null;
@@ -965,7 +973,7 @@ function registerMenuHandlers() {
     // Tier upserts — setTier semantics: 'mrp' also mirrors to inventory.mrp.
     const invId = it.fields.inventory_item_id ?? (it.id ? (L.menuById.get(it.id)?.inventory_item_id ?? null) : null);
     for (const [t, p] of Object.entries(it.tiers || {})) {
-      if (!/^[a-z0-9]+$/.test(t)) continue;
+      if (!/^[a-z0-9]+$/.test(t) || REMOVED_AREA_TIERS.has(t)) continue;
       db.run('INSERT INTO menu_item_prices (menu_item_id, tier, price) VALUES (?,?,?) ON CONFLICT(menu_item_id,tier) DO UPDATE SET price=excluded.price', [it.id, t, p]);
       if (t === 'mrp' && invId) db.run('UPDATE inventory_items SET mrp=? WHERE id=?', [Number(p), invId]);
     }

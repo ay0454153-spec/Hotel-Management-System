@@ -972,11 +972,9 @@ async function loadSettings() {
   } catch (_) {}
 }
 
-// ---------- pricing (tier/MRP parity with desktop) ----------
+// ---------- pricing (MRP parity with desktop) ----------
 // Mirrors src/components/pos/posUtils.js: 'mrp' display mode charges the
-// sealed-bottle tier; a floor mapped in settings.area_price_map charges
-// that area's tier (AC/Hut); everything else falls back to base menu price.
-// Without this phones billed base rate on tiered tables.
+// sealed-bottle tier; everything else falls back to base menu price.
 async function ensurePricing() {
   if (state.pricingAt && Date.now() - state.pricingAt < 60000 && state.tierMap) return;
   try {
@@ -985,23 +983,12 @@ async function ensurePricing() {
     state.pricingAt = Date.now();
   } catch (_) { /* offline — base prices stand */ }
 }
-function tierForFloor(floorName) {
-  try { return (JSON.parse((state.settings && state.settings.area_price_map) || '{}'))[floorName] || ''; }
-  catch (_) { return ''; }
-}
 function priceFor(item, tableId) {
   const t = (state.tierMap || {})[item.id] || {};
+  // Per-area/floor tiers removed — MRP view (sealed bottles) else base price.
   if ((state.settings && state.settings.price_display_mode) === 'mrp') {
     const mrp = Number(t.mrp);
     if (mrp > 0) return mrp;
-  }
-  const tbl = (state.tables || []).find(x => x.id === tableId);
-  // Table-less quick orders (takeaway/delivery, tableId 0) bill the parcel
-  // tier — same rule as desktop tierForContext.
-  const tier = tbl ? tierForFloor(tbl.floor_name) : 'parcel';
-  if (tier) {
-    const p = Number(t[tier]);
-    if (p > 0) return p;
   }
   return Number(item.price) || 0;
 }

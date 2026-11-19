@@ -26,7 +26,7 @@ import { ClampedMenu } from '../components/ClampedMenu'
 import { fmtBtlMl } from '../utils/stockFmt'
 import { matches } from '../utils/search'
 import {
-  fmtPrice, normalizeLiquorFamily, chargePrice, tierForContext,
+  fmtPrice, normalizeLiquorFamily, chargePrice,
   foodGroupCatIds, barGroupCatIds, isBarExtraCat, groupByBrand, mlLadderSort,
 } from '../components/pos/posUtils'
 import {
@@ -338,12 +338,6 @@ export function PosScreen() {
   // selectedTable only clears inside an effect, so on a quick route reached
   // from a table it is stale for one render; tableCtx can never be.
   const tableCtx = quickType ? null : selectedTable
-  // Per-area price tier — table floor maps via settings.area_price_map
-  // (AC→ac, Hut→hut…); takeaway/delivery bills at the 'parcel' tier.
-  const areaTier = useMemo(
-    () => tierForContext(tableCtx?.floor_name, quickBill, settings),
-    [tableCtx?.floor_name, quickBill, settings]
-  )
   const [sentTick, setSentTick] = useState(0) // re-render tick after sending items to kitchen/bar
   const cartsByTable = useRef(_cartsByTable)
   const cartStartTime = useRef(_cartStartTime)
@@ -888,15 +882,15 @@ export function PosScreen() {
 
   // Keep a ref in sync with latest state so the barcode listener (registered once) always reads fresh values
   useEffect(() => {
-    scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId, allMenuItems, menuTiers, mrpMode: settings.price_display_mode === 'mrp', areaTier, barcodeEnabled: settings.barcode_scanner_enabled !== 'false',
-      modalOpen: !!(completedBill || eBillId || showTableBills || showHeldModal || confirmRegenerateBill || showCustomerModal || variationModal || showShortcuts || tileMenu || cartLineMenu || moveLineModal || addPegModal || priceOverride),
+    scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId, allMenuItems, menuTiers, mrpMode: settings.price_display_mode === 'mrp', barcodeEnabled: settings.barcode_scanner_enabled !== 'false',
+      modalOpen: !!(completedBill || eBillId || showTableBills || showHeldModal || confirmRegenerateBill || showCustomerModal || variationModal || showShortcuts || tileMenu || cartLineMenu || moveLineModal || addPegModal || priceOverride || stockAct),
       clearSearch: () => { setSearch(''); setHighlightedIdx(-1) } }
   })
 
   // Barcode scanner listener (HID keyboard emulation) — registered ONCE, reads state via refs
   useEffect(() => {
     const handleKeyDown = async (e) => {
-      const { showPayModal, selectedTable, quickBill, localCart, generatedBillId, allMenuItems, menuTiers, mrpMode, areaTier, barcodeEnabled, modalOpen } = scannerStateRef.current
+      const { showPayModal, selectedTable, quickBill, localCart, generatedBillId, allMenuItems, menuTiers, mrpMode, barcodeEnabled, modalOpen } = scannerStateRef.current
       if (!barcodeEnabled) return
 
       // Skip if any modal is open — keys belong to the picker/pay popup,
@@ -980,7 +974,7 @@ export function PosScreen() {
                   menu_item_id: target.id,
                   item_name: target.name,
                   quantity: 1,
-                  unit_price: chargePrice(target, menuTiers, mrpMode, areaTier),
+                  unit_price: chargePrice(target, menuTiers, mrpMode),
                 }])
               }
               setLastAdded({ key: target.id, n: Date.now() })
@@ -1024,7 +1018,7 @@ export function PosScreen() {
       ctxSwitcherOpen, setCtxSwitcherOpen,
       // Any modal/overlay open → grid keys stay out (Enter during the
       // bill-complete popup would otherwise add the first search result).
-      modalOpen: !!(completedBill || eBillId || showTableBills || showHeldModal || confirmRegenerateBill || showCustomerModal || variationModal || showShortcuts || tileMenu || cartLineMenu || moveLineModal || addPegModal || priceOverride),
+      modalOpen: !!(completedBill || eBillId || showTableBills || showHeldModal || confirmRegenerateBill || showCustomerModal || variationModal || showShortcuts || tileMenu || cartLineMenu || moveLineModal || addPegModal || priceOverride || stockAct),
     }
   })
 
@@ -1558,13 +1552,13 @@ export function PosScreen() {
     if (Number(liveTableRow?.ledger) === 1) {
       items = items.filter(i => i.is_liquor || i.peg_size_ml)
     }
-    // Show the price this context actually charges — AC/Hut tables and
-    // parcel orders read their tier instead of the base menu rate.
-    if (areaTier || mrpMode) {
-      items = items.map(i => ({ ...i, price: chargePrice(i, menuTiers, mrpMode, areaTier) }))
+    // Show the price this context actually charges — MRP view swaps the
+    // base rate for the sealed-bottle tier.
+    if (mrpMode) {
+      items = items.map(i => ({ ...i, price: chargePrice(i, menuTiers, mrpMode) }))
     }
     return items
-  }, [allMenuItems, activeCat, search, groupIds, isLiquorCategoryActive, activeLiquorFamily, liveTableRow, menuTiers, mrpMode, areaTier])
+  }, [allMenuItems, activeCat, search, groupIds, isLiquorCategoryActive, activeLiquorFamily, liveTableRow, menuTiers, mrpMode])
 
   // Brand tiles — liquor browse view AND the All view (no search). One
   // tile per brand; multi-size brands open the variation popup. In 'all'
@@ -1618,7 +1612,7 @@ export function PosScreen() {
       toast.error(t('pos.selectTableFirst'))
       return
     }
-    const linePrice = chargePrice(item, menuTiers, mrpMode, areaTier)
+    const linePrice = chargePrice(item, menuTiers, mrpMode)
     if (!linePrice || linePrice <= 0) {
       toast.error(`"${item.name}" ${t('pos.noPriceSetMenu')}`)
       return
@@ -1669,7 +1663,7 @@ export function PosScreen() {
     setSearch('')
     setHighlightedIdx(-1)
     searchInputRef.current?.focus()
-  }, [selectedTable, quickBill, toast, t, menuTiers, mrpMode, areaTier])
+  }, [selectedTable, quickBill, toast, t, menuTiers, mrpMode])
 
   // Custom line — '+ Custom' in the bill header inserts a blank line and
   // opens inline name edit; rate is set by tapping the price on the line.
@@ -1820,6 +1814,79 @@ export function PosScreen() {
       toast.success(`${label || ''} sales will use ${mode === 'tp' ? 'TP' : 'non-TP'} stock first`.trim())
       window.dispatchEvent(new Event('menu-changed'))
       loadPosPools()
+    } catch (e) {
+      toast.error(e.message)
+    } finally {
+      setPoolBusy(false)
+    }
+  }
+
+  // Brand-tile stock actions — one modal does Issue-to-counter (physical,
+  // existing IPC) and TP/NTP re-tag (inventory:markPool — pool-only, no
+  // physical move). qty strings live per-SKU; apply skips empty/zero rows.
+  const [stockAct, setStockAct] = useState(null) // { mode:'issue'|'ntp'|'tp', label, rows:[{invId,name,sizeMl,avail,qty}] }
+  const openStockAct = (mode, group) => {
+    if (!group) return
+    const rows = []
+    for (const b of group.bottles || []) {
+      const invId = Number(b.id)
+      // 'none-*' buckets hold menu items with no linked bottle; shell
+      // buckets aggregate children — pool/issue ops live on real SKUs only.
+      if (!invId || b.items.some(i => i.is_parent_brand)) continue
+      const p = posPools[invId]
+      rows.push({
+        invId,
+        name: b.name || p?.name || `#${invId}`,
+        sizeMl: Number(b.sizeMl) || Number(p?.bottle_size_ml) || 0,
+        ctr: Number(b.stock) || 0,
+        godown: Math.floor(Number(b.store) || 0),
+        qty: '',
+      })
+    }
+    if (!rows.length) { toast.error('No linked bottle SKUs on this brand'); return }
+    setStockAct({ mode, label: group.label, rows })
+  }
+  const stockActAvailLabel = (m) => m === 'issue' ? 'godown' : m === 'ntp' ? 'TP' : 'NTP'
+  // Availability is computed LIVE from posPools (marks) so a modal opened
+  // before the lazy pool load resolves never shows a stale zero.
+  const stockActAvail = (act, r) => act.mode === 'issue'
+    ? r.godown
+    : act.mode === 'ntp'
+      ? Math.max(0, (Number(posPools[r.invId]?.physical) || 0) - (Number(posPools[r.invId]?.non_tp) || 0))
+      : Math.max(0, Number(posPools[r.invId]?.non_tp) || 0)
+  const applyStockAct = async () => {
+    const act = stockAct
+    if (!act || poolBusy) return
+    const work = act.rows.filter(r => parseFloat(r.qty) > 0)
+    if (!work.length) { toast.error('Enter a quantity on at least one size'); return }
+    for (const r of work) {
+      const q = parseFloat(r.qty)
+      const avail = stockActAvail(act, r)
+      if (q > avail + 1e-9) {
+        toast.error(`${r.name}: only ${avail} ${stockActAvailLabel(act.mode)} available`)
+        return
+      }
+    }
+    setPoolBusy(true)
+    try {
+      for (const r of work) {
+        const q = parseFloat(r.qty)
+        const res = act.mode === 'issue'
+          ? await window.api.inventory.issueToCounter({
+              inventory_item_id: r.invId, quantity: q,
+              notes: 'Issued to counter — POS', created_by: user?.id })
+          : await window.api.inventory.markPool({
+              inventory_item_id: r.invId, quantity: q,
+              direction: act.mode, created_by: user?.id })
+        if (!res?.success) { toast.error(res?.error || 'Failed'); return }
+      }
+      toast.success(
+        act.mode === 'issue' ? `${act.label} issued to counter`
+        : `${act.label} marked ${act.mode === 'ntp' ? 'non-TP' : 'TP'}`)
+      setStockAct(null)
+      window.dispatchEvent(new Event('menu-changed'))
+      loadPosPools()
+      loadMenuData()
     } catch (e) {
       toast.error(e.message)
     } finally {
@@ -3649,20 +3716,66 @@ export function PosScreen() {
                   </div>
                   {/* Per-SKU counts — "6 + 60ml" style; sums across sizes can't
                       express a single open bottle, so each size gets a line. */}
-                  <div className="mt-1.5 space-y-0.5 max-h-20 overflow-y-auto">
-                    {invIds.map(id => {
+                  {/* Per-SKU stock — CTR/GDN physical + TP/NTP pool so the
+                      operator sees both sides before touching a button. */}
+                  <div className="mt-1.5 space-y-0.5 max-h-24 overflow-y-auto">
+                    {(g.bottles || []).filter(b => Number(b.id) && !b.items.some(i => i.is_parent_brand)).map(b => {
+                      const id = Number(b.id)
                       const p = posPools[id]
-                      const sz = Number(p?.bottle_size_ml) || 0
+                      const sz = Number(b.sizeMl) || Number(p?.bottle_size_ml) || 0
                       const tp = Number(p?.tp) || 0
                       const ntp = Number(p?.non_tp) || 0
-                      if (!p || (tp <= 0 && ntp <= 0)) return null
+                      const ctr = Number(b.stock) || 0
+                      const gdn = Number(b.store) || 0
                       return (
-                        <div key={id} className="text-[10px] text-gray-400 tabular-nums">
-                          {sz ? `${sz}ml` : (p.name || '')} · TP {fmtBtlMl(sz, tp)}{ntp !== 0 ? ` · NTP ${fmtBtlMl(sz, ntp)}` : ''}
+                        <div key={id} className="text-[10px] text-gray-400 tabular-nums leading-snug">
+                          {sz ? `${sz}ml` : (b.name || '')} · CTR {fmtBtlMl(sz, ctr)} · GDN {fmtBtlMl(sz, gdn)}
+                          {(tp !== 0 || ntp !== 0) && ` · TP ${fmtBtlMl(sz, tp)}${ntp !== 0 ? ` · NTP ${fmtBtlMl(sz, ntp)}` : ''}`}
                         </div>
                       )
                     })}
                   </div>
+                  {/* Stock actions — Issue moves physical bottles godown→counter;
+                      Tag re-counts on-hand qty between pools (no physical move). */}
+                  {(() => {
+                    const anyGdn = (g.bottles || []).some(b => Number(b.id) && !b.items.some(i => i.is_parent_brand) && (Number(b.store) || 0) > 0)
+                    const anyTp = invIds.some(id => {
+                      const p = posPools[id]
+                      return (Number(p?.physical) || 0) - (Number(p?.non_tp) || 0) > 0
+                    })
+                    const anyNtp = invIds.some(id => (Number(posPools[id]?.non_tp) || 0) > 0)
+                    return (
+                      <div className="mt-2 space-y-1">
+                        <button
+                          disabled={!anyGdn}
+                          title={anyGdn ? 'Move sealed bottles godown → counter' : 'No godown stock'}
+                          onClick={() => { setTileMenu(null); openStockAct('issue', g) }}
+                          className="w-full px-2 py-1.5 text-[11.5px] font-extrabold rounded-lg border border-sky-300 text-sky-700 bg-sky-50 hover:bg-sky-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          ⇣ Issue to counter
+                        </button>
+                        <div className="text-[10px] font-extrabold uppercase tracking-wider text-gray-400">Tag stock as</div>
+                        <div className="flex gap-1">
+                          <button
+                            disabled={!anyTp}
+                            title={anyTp ? 'Re-count TP stock as non-TP' : 'No TP stock to re-tag'}
+                            onClick={() => { setTileMenu(null); openStockAct('ntp', g) }}
+                            className="flex-1 px-2 py-1.5 text-[11.5px] font-extrabold rounded-lg border border-rose-300 text-rose-700 bg-rose-50 hover:bg-rose-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            NTP
+                          </button>
+                          <button
+                            disabled={!anyNtp}
+                            title={anyNtp ? 'Re-count non-TP stock as TP' : 'No non-TP stock to re-tag'}
+                            onClick={() => { setTileMenu(null); openStockAct('tp', g) }}
+                            className="flex-1 px-2 py-1.5 text-[11.5px] font-extrabold rounded-lg border border-indigo-300 text-indigo-700 bg-indigo-50 hover:bg-indigo-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            TP
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })()}
                 </div>
               )
             })()}
@@ -3739,6 +3852,84 @@ export function PosScreen() {
             )}
           </ClampedMenu>
         </>
+      )}
+
+      {/* Stock action modal — per-SKU qty rows. Issue = physical
+          godown→counter; Mark = pool re-tag (no physical move). */}
+      {stockAct && (
+        <Modal
+          isOpen
+          size="sm"
+          onClose={() => setStockAct(null)}
+          title={stockAct.mode === 'issue' ? `Issue to counter — ${stockAct.label}`
+               : stockAct.mode === 'ntp' ? `Mark non-TP — ${stockAct.label}`
+               : `Mark TP — ${stockAct.label}`}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setStockAct(null)}>Cancel</Button>
+              <Button onClick={applyStockAct} disabled={poolBusy}>
+                {poolBusy ? 'Saving…' : 'Apply'}
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-2">
+            {stockAct.rows.map((r, i) => {
+              const avail = stockActAvail(stockAct, r)
+              const p = posPools[r.invId]
+              // Both sides shown — issue reads CTR/GDN, tags read TP/NTP, so
+              // the operator sees what the qty moves between before Apply.
+              const both = stockAct.mode === 'issue'
+                ? `CTR ${fmtBtlMl(r.sizeMl, r.ctr ?? 0)} · GDN ${fmtBtlMl(r.sizeMl, r.godown)}`
+                : `TP ${fmtBtlMl(r.sizeMl, Math.max(0, (Number(p?.physical) || 0) - (Number(p?.non_tp) || 0)))} · NTP ${fmtBtlMl(r.sizeMl, Number(p?.non_tp) || 0)}`
+              const setQty = (v) => setStockAct(s => s ? {
+                ...s,
+                rows: s.rows.map((x, xi) => xi === i ? { ...x, qty: String(v) } : x),
+              } : s)
+              return (
+              <div key={r.invId} className="border border-gray-100 rounded-lg px-2 py-1.5">
+                <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[12.5px] font-bold text-gray-800 truncate">
+                      {r.name}{r.sizeMl && !new RegExp(`${r.sizeMl}\\s*ml`, 'i').test(r.name) ? ` · ${r.sizeMl}ml` : ''}
+                    </div>
+                    <div className="text-[10px] text-gray-400 tabular-nums">
+                      {both} · <span className="font-semibold text-gray-500">can move {avail}</span>
+                    </div>
+                  </div>
+                  <input
+                    type="number" min="0" max={avail} step="0.5"
+                    value={r.qty}
+                    placeholder="0"
+                    onChange={e => setQty(e.target.value)}
+                    className={`w-20 px-2 py-1.5 border-[1.5px] rounded-lg text-sm text-right tabular-nums outline-none ${
+                      parseFloat(r.qty) > avail ? 'border-red-400' : 'border-gray-200 focus:border-amber-400'
+                    }`}
+                    autoFocus={i === 0}
+                  />
+                </div>
+                {avail > 0 && (
+                  <div className="flex gap-1 mt-1">
+                    {[1, 2, 4].map(n => (
+                      <button key={n} disabled={n > avail} onClick={() => setQty(Math.min(n, avail))}
+                        className="px-2 py-0.5 text-[10px] font-bold rounded border border-gray-200 text-gray-500 hover:border-amber-400 hover:text-amber-700 disabled:opacity-30 transition-colors"
+                      >{n}</button>
+                    ))}
+                    <button onClick={() => setQty(avail)}
+                      className="px-2 py-0.5 text-[10px] font-bold rounded border border-gray-200 text-gray-500 hover:border-amber-400 hover:text-amber-700 transition-colors"
+                    >All {avail}</button>
+                  </div>
+                )}
+              </div>
+              )
+            })}
+            <div className="text-[10.5px] text-gray-400 leading-snug">
+              {stockAct.mode === 'issue'
+                ? 'Moves sealed bottles godown → counter. Pool tag is unchanged.'
+                : 'Re-counts on-hand stock only — no bottles physically move.'}
+            </div>
+          </div>
+        </Modal>
       )}
 
       {/* Quick Edit modal — same daily-touch popup as Menu Items.

@@ -14,7 +14,7 @@ import { useToast } from '../components/Toast'
 import { useT } from '../hooks/useT'
 import { formatDistanceToNow, parseISO } from 'date-fns'
 import { normalizeIndianPhone, buildBillShareText, paymentSummaryLine, waMeUrl, smsUrl } from '../utils/billShare'
-import { mlLadderSort, chargePrice, tierForContext } from '../components/pos/posUtils'
+import { mlLadderSort, chargePrice } from '../components/pos/posUtils'
 import { TILE_BAND } from '../utils/rowNav'
 import { matches } from '../utils/search'
 import {
@@ -306,12 +306,6 @@ export function TablesPOS() {
   const [menuTiers, setMenuTiers] = useState({}) // {menu_item_id: {tier: price}}
   // Billing policy — 'mrp' charges sealed-bottle lines at their MRP tier.
   const mrpMode = settings.price_display_mode === 'mrp'
-  // Per-area price tier — table floor maps via settings.area_price_map
-  // (AC→ac, Hut→hut…); takeaway/delivery bills at the 'parcel' tier.
-  const areaTier = useMemo(
-    () => tierForContext(selectedTable?.floor_name, quickBill, settings),
-    [selectedTable?.floor_name, quickBill, settings]
-  )
   const [sentTick, setSentTick] = useState(0) // re-render tick after sending items to kitchen/bar
   const cartsByTable = useRef(_cartsByTable)
   const cartStartTime = useRef(_cartStartTime)
@@ -859,13 +853,13 @@ export function TablesPOS() {
 
   // Keep a ref in sync with latest state so the barcode listener (registered once) always reads fresh values
   useEffect(() => {
-    scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId, allMenuItems, menuTiers, mrpMode, areaTier, barcodeEnabled: settings.barcode_scanner_enabled !== 'false' }
+    scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId, allMenuItems, menuTiers, mrpMode, barcodeEnabled: settings.barcode_scanner_enabled !== 'false' }
   })
 
   // Barcode scanner listener (HID keyboard emulation) — registered ONCE, reads state via refs
   useEffect(() => {
     const handleKeyDown = async (e) => {
-      const { showPayModal, selectedTable, quickBill, localCart, generatedBillId, allMenuItems, menuTiers, mrpMode, areaTier, barcodeEnabled } = scannerStateRef.current
+      const { showPayModal, selectedTable, quickBill, localCart, generatedBillId, allMenuItems, menuTiers, mrpMode, barcodeEnabled } = scannerStateRef.current
       if (!barcodeEnabled) return
 
       // Skip if any modal is open
@@ -923,7 +917,7 @@ export function TablesPOS() {
                   menu_item_id: item.id,
                   item_name: item.name,
                   quantity: 1,
-                  unit_price: chargePrice(item, menuTiers, mrpMode, areaTier),
+                  unit_price: chargePrice(item, menuTiers, mrpMode),
                 }])
               }
               toast.success(`Added: ${item.name}`)
@@ -1268,10 +1262,10 @@ export function TablesPOS() {
           String(i.barcode || '').startsWith(searchTerm)
         )
       ))
-      // Search must price like browse — an AC/Hut tier or MRP view shows
-      // the same rate whether the tile was found by typing or by rail.
-      if (areaTier || mrpMode) {
-        items = items.map(i => ({ ...i, price: chargePrice(i, menuTiers, mrpMode, areaTier) }))
+      // Search must price like browse — the MRP view shows the same rate
+      // whether the tile was found by typing or by rail.
+      if (mrpMode) {
+        items = items.map(i => ({ ...i, price: chargePrice(i, menuTiers, mrpMode) }))
       }
       return items.slice(0, 60)
     }
@@ -1281,13 +1275,13 @@ export function TablesPOS() {
     } else {
       items = allMenuItems.filter(i => i.category_id === activeCat && i.is_available)
     }
-    // Show the price this context actually charges — AC/Hut tables and
-    // parcel orders read their tier instead of the base menu rate.
-    if (areaTier || mrpMode) {
-      items = items.map(i => ({ ...i, price: chargePrice(i, menuTiers, mrpMode, areaTier) }))
+    // Show the price this context actually charges — MRP view swaps the
+    // base rate for the sealed-bottle tier.
+    if (mrpMode) {
+      items = items.map(i => ({ ...i, price: chargePrice(i, menuTiers, mrpMode) }))
     }
     return items
-  }, [allMenuItems, activeCat, search, menuTiers, mrpMode, areaTier])
+  }, [allMenuItems, activeCat, search, menuTiers, mrpMode])
 
   // Get liquor category ID
   const liquorCatId = useMemo(() =>
@@ -1392,7 +1386,7 @@ export function TablesPOS() {
       toast.error(t('pos.selectTableFirst'))
       return
     }
-    const linePrice = chargePrice(item, menuTiers, mrpMode, areaTier)
+    const linePrice = chargePrice(item, menuTiers, mrpMode)
     if (!linePrice || linePrice <= 0) {
       toast.error(`"${item.name}" has no price — set it in Menu Items first`)
       return
@@ -1432,7 +1426,7 @@ export function TablesPOS() {
         category_name: item.category_name,
       }]
     })
-  }, [selectedTable, quickBill, toast, t, menuTiers, mrpMode, areaTier])
+  }, [selectedTable, quickBill, toast, t, menuTiers, mrpMode])
 
   // Quick Add — ad-hoc bill line. The rate applies to this bill line only;
   // nothing is written back to the menu master.

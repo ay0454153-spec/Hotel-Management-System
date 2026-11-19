@@ -1,0 +1,205 @@
+
+== EXCISE CLASS ├ù ORIGIN ├ù CATEGORY (liquor SKUs) ==
+category          excise_class  origin  skus
+----------------  ------------  ------  ----
+Fermated Laqours  fermented     im      18  
+IMFL              spirits       im      56  
+IMFL              spirits       imp     15  
+MML               mml           im      27  
+Mild Laqour       mild          im      7   
+Wines             wine          im      27  
+
+== BOTTLE SIZE distribution per category ==
+category          size_ml  skus
+----------------  -------  ----
+Fermated Laqours  650      10  
+Fermated Laqours  500      8   
+IMFL              750      2   
+IMFL              275      5   
+IMFL              200      6   
+IMFL              180      54  
+IMFL              90       3   
+IMFL              60       1   
+MML               750      1   
+MML               180      25  
+MML               90       1   
+Mild Laqour       650      3   
+Mild Laqour       500      3   
+Mild Laqour       330      1   
+Wines             750      4   
+Wines             500      2   
+Wines             375      9   
+Wines             330      5   
+Wines             250      2   
+Wines             180      5   
+
+== CASE SIZE coverage (liquor) ==
+category          with_case  no_case  with_convqty
+----------------  ---------  -------  ------------
+Fermated Laqours  4          0        16          
+IMFL              41         0        57          
+MML               5          0        25          
+Mild Laqour       2          0        7           
+Wines             11         0        26          
+
+== SCM / supplier pins / parent shells (liquor) ==
+category          skus  scm_coded  supplier_pinned  parent_shells
+----------------  ----  ---------  ---------------  -------------
+Fermated Laqours  18    18         18               0            
+IMFL              71    69         69               0            
+MML               27    27         27               0            
+Mild Laqour       7     7          7                0            
+Wines             27    27         27               0            
+
+== BRANDS (134) ΓÇö per-brand rollup ==
+brand                     category          skus  sizes        sealed_rows  peg_rows  no_case_size  scm  cur_stock
+------------------------  ----------------  ----  -----------  -----------  --------  ------------  ---  ---------
+budweiser mild can        Fermated Laqours  1     500          0            1         0             1    0        
+bullet strong             Fermated Laqours  1     650          0            1         1             1    0        
+carlsberg strong          Fermated Laqours  1     650          0            1         1             1    0        
+carlsberg strong can      Fermated Laqours  1     500          0            1         0             1    0        
+godfather strong          Fermated Laqours  1     650          0            1         1             1    0        
+haywards 2000 strong can  Fermated Laqours  1     500          0            1         1             1    0        
+high voltage              Fermated Laqours  1     650          0            1         1             1    0        
+kangaro 10000 strong      Fermated Laqours  1     650          0            1         1             1    0        
+kangaro 10000 strong can  Fermated Laqours  1     500          0            1         1             1    0        
+kingfisher strong         Fermated Laqours  1     650          0            1         1             1    0        
+kingfisher strong can     Fermated Laqours  1     500          0            1         0             1    0        
+kj strong                 Fermated Laqours  1     650          0            1         1             1    0        
+kj strong can             Fermated Laqours  1     500          0            1         1             1    0        
+lp strong                 Fermated Laqours  1     650          0            1         1             1    0        
+lp strong can             Fermated Laqours  1     500          0            1         1             1    0        
+rc strong                 Fermated Laqours  1     650          0            1         1             1    0        
+tuborg strong             Fermated Laqours  1     650          0            1         1             1    0        
+tuborg strong can         Fermated Laqours  1     500          0            1         0             1    0        
+absolut mandarin          IMFL              1     200          0            4         0             1    0        
+absolut raspberri         IMFL              1     200          0            4         0             1    0        
+absolut vodka             IMFL              1     200          0            4         0             1    0        
+all season                IMFL              1     180          0            4         1             1    -0.5     
+american wolf             IMFL              1     180          0            4         1             1    10       
+bacardi black             IMFL              1     180          0            4         0             1    -1       
+bacardi limon             IMFL              2     180/180      0            5         1             2    0        
+bacardi mango             IMFL              1     180          0            4         1             1    -1.5     
+ballantine                IMFL              1     200          0            4         0             1    0        
+blender pride             IMFL              2     180/90       0            4         1             2    0        
+breezer blueberry         IMFL              1     275          0            1         0             1    0        
+breezer cranberry         IMFL              1     275          0            1         0             1    0        
+breezer grapefruit        IMFL              1     275          0            4         0             1    0        
+breezer guava             IMFL              1     275          0            4         0             1    0        
+breezer jamaican          IMFL              1     275          0            1         0             1    0        
+dewar`s                   IMFL              2     180/60       0            4         1             2    0        
+gleanwalk                 IMFL              1     200          0            4         0             1    0        
+gm cranberry              IMFL              1     180          0            4         1             1    0        
+gm jamun                  IMFL              1     180          0            4         1             1    0        
+gm mango                  IMFL              1     180          0            4         1             1    0        
+gm melon                  IMFL              1     180          0            4         1             1    0        
+green label               IMFL              1     180          0            4         0             1    0        
+ib                        IMFL              2     180/750      0            5         0             2    0        
+iconiq white              IMFL              1     180          0            4         0             1    0        
+jameson irish             IMFL              1     200          0            4         0             1    0        
+jim beam                  IMFL              1     180          0            4         0             1    0        
+legacy                    IMFL              1     180          0            4         0             1    0        
+magic moments plain       IMFL              1     180          0            4         0             1    0        
+mansion house             IMFL              1     180          0            4         1             1    0        
+mc dowell r               IMFL              1     180          0            4         1             1    -1       
+mc whisky o               IMFL              1     180          0            4         1             1    0        
+mcdowell's luxury         IMFL              1     180          0            4         1             1    0        
+mm aam panna              IMFL              1     180          0            4         1             1    0        
+mm apple                  IMFL              1     180          0            4         0             1    0        
+mm cranberry              IMFL              1     180          0            4         0             1    0        
+mm cranberry verve        IMFL              1     180          0            4         1             1    0        
+mm jamun                  IMFL              1     180          0            4         0             1    0        
+mm lemon                  IMFL              1     180          0            4         1             1    0        
+mm mango                  IMFL              1     180          0            4         1             1    0        
+oaksmith gold             IMFL              2     180/90       0            5         0             2    0        
+oaksmith nagomi           IMFL              1     180          0            4         1             1    0        
+oaksmith silver           IMFL              2     180/90       0            5         0             2    0        
+oc                        IMFL              1     180          0            4         1             1    0        
+oc blue                   IMFL              1     180          0            4         0             1    0        
+rc                        IMFL              1     180          0            4         0             1    0        
+rockford classic          IMFL              1     180          0            4         0             1    0        
+rockford reserve          IMFL              1     180          0            4         1             1    0        
+romanov apple             IMFL              1     180          0            4         0             1    0        
+romanov jamun             IMFL              1     180          0            4         0             1    0        
+romanov plain             IMFL              1     180          0            4         0             1    0        
+royal challenge           IMFL              2     750/180      0            0         0             0    0        
+royal green               IMFL              2     180/180      0            8         1             2    -0.5     
+rs                        IMFL              1     180          0            4         0             1    -2       
+rs barrel                 IMFL              1     180          0            4         1             1    -0.5     
+signature                 IMFL              1     180          0            4         0             1    0        
+smirnoff jamun            IMFL              1     180          0            4         1             1    0        
+smirnoff mango            IMFL              1     180          0            4         1             1    0        
+southern comfort          IMFL              1     180          0            4         1             1    0        
+teacher cream             IMFL              1     180          0            4         1             1    0        
+teacher highland          IMFL              1     180          0            4         1             1    -1.17    
+william lawson's          IMFL              1     180          0            4         0             1    0        
+xclamation gin            IMFL              1     180          0            4         1             1    0        
+xclamation whisky         IMFL              1     180          0            4         1             1    0        
+budweiser mild            Mild Laqour       1     650          0            1         1             1    0        
+carlsberg mild            Mild Laqour       1     650          0            1         1             1    0        
+corona                    Mild Laqour       1     330          0            1         0             1    0        
+hoegaarden rosee can      Mild Laqour       1     500          0            1         1             1    0        
+kangaro mild can          Mild Laqour       1     500          0            1         1             1    0        
+kingfisher strong can os  Mild Laqour       1     500          0            0         0             1    0        
+tuborg classic            Mild Laqour       1     650          0            1         1             1    0        
+berclay                   MML               1     180          0            4         1             1    0        
+classic gold              MML               1     180          0            4         1             1    9.5      
+derby                     MML               1     180          0            4         0             1    -1.5     
+edition blue              MML               1     180          0            4         1             1    0        
+empire jamun              MML               1     180          0            4         1             1    0        
+glenstar blue             MML               1     180          0            4         1             1    0        
+goa gin                   MML               1     180          0            4         0             1    0        
+gold medal                MML               1     180          0            4         1             1    0        
+irish blend               MML               1     180          0            4         1             1    0        
+king steven               MML               3     180/180/750  0            6         3             3    0        
+king steven red           MML               1     180          0            4         1             1    0        
+little little jamun       MML               1     180          0            4         1             1    0        
+mad rum                   MML               1     180          0            4         1             1    0        
+mumbai malt               MML               1     180          0            4         0             1    0        
+parsov guava              MML               1     180          0            4         1             1    0        
+parsov jamun              MML               1     180          0            4         1             1    0        
+parsov mango              MML               1     180          0            4         1             1    0        
+rustom rum                MML               1     180          0            4         1             1    0        
+shaky jamun               MML               1     180          0            4         1             1    0        
+shaky vodka               MML               1     180          0            4         1             1    0        
+story 9                   MML               1     180          0            4         1             1    0        
+warfield                  MML               2     180/90       0            4         0             2    0        
+warfield rum              MML               1     180          0            4         1             1    0        
+warifield blue            MML               1     180          0            4         1             1    0        
+amora red wine            Wines             1     375          0            1         1             1    0        
+amora white wine          Wines             1     375          0            1         1             1    0        
+dia red                   Wines             1     250          0            1         0             1    0        
+dia white                 Wines             1     250          0            1         0             1    0        
+ding dong                 Wines             1     180          0            1         1             1    0        
+dynamite                  Wines             1     180          0            1         0             1    0        
+g9 wine                   Wines             2     375/750      0            2         0             2    0        
+go apple                  Wines             1     180          0            1         1             1    0        
+ΓÇª +14 more
+
+== OPENING-STOCK-RELEVANT GAPS ==
+gap                               n
+--------------------------------  -
+no bottle_size_ml                 0
+no category                       0
+category not in categories table  0
+SKU with no menu rows             4
+no excise_class                   0
+parent brand shells               0
+
+== MOVEMENT REASONS present (pool markers / opening) ==
+reason         n   first_at             last_at            
+-------------  --  -------------------  -------------------
+sale           16  2026-11-17 16:49:34  2026-11-18 18:05:09
+pour           8   2026-11-13 22:13:14  2026-11-17 16:49:48
+bill_unvoid    2   2026-11-13 22:14:48  2026-11-13 22:14:48
+purchase       1   2026-11-17 15:57:55  2026-11-17 15:57:55
+manual_ntp_in  1   2026-11-18 19:06:11  2026-11-18 19:06:11
+
+== STOCK TOTALS (this dev copy ΓÇö client PC may differ) ==
+category          skus  store  counter  total
+----------------  ----  -----  -------  -----
+Fermated Laqours  18    0      0        0    
+IMFL              71    10     -8.17    1.83 
+MML               27    1.17   6.83     8    
+Mild Laqour       7     0      0        0    
+Wines             27    0      0        0    

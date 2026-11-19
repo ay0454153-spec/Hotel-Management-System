@@ -12,16 +12,6 @@ import { useSettingsStore } from '../../store/settingsStore'
 //   menu:setTier      → MRP (mirrors to inventory_items.mrp)
 //   inventory:update  → display_name (short name on the SKU)
 //   inventory:adjust  → TP / NTP stock adds (real movements; TP carries tp_no)
-// [tier, formField, input label] — every floor in settings.area_price_map
-// gets an editable rate here; blank charges the row's base price in that area.
-const AREA_FIELDS = [
-  ['ac', 'ac_price', 'AC ₹'],
-  ['restaurant', 'restaurant_price', 'Restaurant ₹'],
-  ['lobby', 'lobby_price', 'Lobby ₹'],
-  ['counter', 'counter_price', 'Counter ₹'],
-  ['hut', 'hut_price', 'Hut ₹'],
-  ['parcel', 'parcel_price', 'Parcel ₹'],
-]
 
 export function QuickEditMenu({ item, categories, inventoryItems, onClose, onSaved }) {
   const toast = useToast()
@@ -48,11 +38,9 @@ export function QuickEditMenu({ item, categories, inventoryItems, onClose, onSav
     short_code: item?.short_code || '',
     display_name: linked?.display_name || '',
     mrp: '',
-    ac_price: '', restaurant_price: '', lobby_price: '', counter_price: '', hut_price: '', parcel_price: '',
     tpAdd: '', tpNo: '', ntpAdd: '',
   }))
   const [origMrp, setOrigMrp] = useState('')
-  const [origArea, setOrigArea] = useState(Object.fromEntries(AREA_FIELDS.map(([, k]) => [k, ''])))
   const [pool, setPool] = useState(null)
   const [saving, setSaving] = useState(false)
   const busyRef = useRef(false)
@@ -62,11 +50,8 @@ export function QuickEditMenu({ item, categories, inventoryItems, onClose, onSav
     if (!item) return
     window.api.menu.getTiers(item.id).then(t => {
       const mrp = t && t.mrp != null ? String(t.mrp) : ''
-      const str = v => (v != null && v !== '') ? String(v) : ''
-      const area = Object.fromEntries(AREA_FIELDS.map(([tier, k]) => [k, str(t?.[tier])]))
       setOrigMrp(mrp)
-      setOrigArea(area)
-      setF(prev => ({ ...prev, mrp, ...area }))
+      setF(prev => ({ ...prev, mrp }))
     }).catch(() => {})
     if (linked && window.api.inventory.getStockPools) {
       window.api.inventory.getStockPools()
@@ -97,13 +82,6 @@ export function QuickEditMenu({ item, categories, inventoryItems, onClose, onSav
       }))
       if (showMrp && f.mrp !== origMrp) {
         calls.push(window.api.menu.setTier(item.id, 'mrp', f.mrp === '' ? null : parseFloat(f.mrp)))
-      }
-      // Area rates — all 6 floor tiers, same keys the Bar Stock ladder
-      // writes; a changed-to-blank cell clears that tier.
-      for (const [tier, k] of AREA_FIELDS) {
-        if (f[k] !== origArea[k]) {
-          calls.push(window.api.menu.setTier(item.id, tier, f[k] === '' ? null : parseFloat(f[k])))
-        }
       }
       if (linked && f.display_name !== (linked.display_name || '')) {
         // Send ONLY the changed field — update() preserves every omitted
@@ -162,14 +140,6 @@ export function QuickEditMenu({ item, categories, inventoryItems, onClose, onSav
         <Input label="Short code" placeholder="e.g. RS750" value={f.short_code} onChange={e => setF(p => ({ ...p, short_code: e.target.value }))} />
         <Input label="Barcode" placeholder="scan / type" value={f.barcode} onChange={e => setF(p => ({ ...p, barcode: e.target.value }))} />
 
-        <div className="col-span-2">
-          <span className="block text-[11px] font-black uppercase tracking-wider text-sky-600 mb-1">Area rates — blank charges base price</span>
-          <div className="grid grid-cols-3 gap-2">
-            {AREA_FIELDS.map(([tier, k, label]) => (
-              <Input key={tier} label={label} type="number" min="0" step="0.01" placeholder="—" value={f[k]} onChange={e => setF(p => ({ ...p, [k]: e.target.value }))} />
-            ))}
-          </div>
-        </div>
         {linked && (
           <div className="col-span-2">
             <Input label="POS name — short label on Bar Stock & POS (blank = excise name)" placeholder="leave blank to use the excise name" value={f.display_name} onChange={e => setF(p => ({ ...p, display_name: e.target.value }))} />

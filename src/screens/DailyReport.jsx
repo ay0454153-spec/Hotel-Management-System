@@ -836,8 +836,6 @@ function MissedBillModal({ row, date, userId, locked, defaultPool = '', initialG
   const [qty, setQty] = useState({})
   const [prices, setPrices] = useState({}) // per-line rate — editable for this bill only
   const [pay, setPay] = useState('cash')
-  const [tiers, setTiers] = useState({})   // {menu_item_id: {ac,hut,counter,restaurant,parcel}}
-  const [tier, setTier] = useState('')     // '' = menu base rate
   const [pool, setPool] = useState(defaultPool) // '' auto · 'tp' · 'ntp' — which stock pool this sale drains
   const [pourMl, setPourMl] = useState('') // open-pour ml — odd pours the menu pegs can't express
   const [pourAmt, setPourAmt] = useState('')
@@ -878,17 +876,15 @@ function MissedBillModal({ row, date, userId, locked, defaultPool = '', initialG
     let alive = true
     ;(async () => {
       try {
-        const [optRes, billRes, tierRes] = await Promise.all([
+        const [optRes, billRes] = await Promise.all([
           window.api.dailyRegister.getItemSaleOptions(row.item_id),
           window.api.dailyRegister.getItemDayBills({ date, itemId: row.item_id }),
-          (window.api.menu?.getAllTiers ? window.api.menu.getAllTiers() : Promise.resolve(null)).catch(() => null),
         ])
         if (!alive) return
         if (!optRes?.success) setErr(optRes?.error || 'Could not load menu sizes')
         setOptions(optRes?.options || [])
         setSources(Array.isArray(optRes?.sources) ? optRes.sources : [])
         setBills(billRes?.bills || [])
-        setTiers(tierRes?.tiers || tierRes || {})
         const init = {}
         const initP = {}
         for (const o of (optRes?.options || [])) { init[o.menu_item_id] = ''; initP[o.menu_item_id] = String(o.price ?? '') }
@@ -1147,35 +1143,6 @@ function MissedBillModal({ row, date, userId, locked, defaultPool = '', initialG
             >{m.toUpperCase()}</button>
           ))}
         </div>
-        {/* Area rate — the bill modal defaulted to base menu price while the
-            floor may actually charge AC/Hut/parcel tiers. One tap re-prices
-            every line at that tier (missing tier → base price). */}
-        {Object.keys(tiers || {}).length > 0 && (
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-extrabold tracking-wider text-gray-400 uppercase">Rate</span>
-            {[['', 'Menu'], ['parcel', 'Parcel'], ['ac', 'AC'], ['hut', 'Hut'], ['lobby', 'Lobby'], ['counter', 'Counter'], ['restaurant', 'Rest.']].map(([k, l]) => (
-              <button
-                key={l}
-                type="button"
-                disabled={locked || busy}
-                onClick={() => {
-                  setTier(k)
-                  setPrices((prev) => {
-                    const next = { ...prev }
-                    for (const o of (options || [])) {
-                      const t = k ? Number(tiers?.[o.menu_item_id]?.[k]) : 0
-                      next[o.menu_item_id] = String(t > 0 ? t : (o.price ?? ''))
-                    }
-                    return next
-                  })
-                }}
-                className={`px-2.5 py-1 text-xs font-bold rounded-lg border ${
-                  tier === k ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200'
-                }`}
-              >{l}</button>
-            ))}
-          </div>
-        )}
         <div>
           <div className="text-xs font-extrabold tracking-wider text-gray-400 uppercase mb-1.5">
             Today&apos;s bills for this brand
