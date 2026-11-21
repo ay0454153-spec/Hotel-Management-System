@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import { useServiceChanged } from '../hooks/useServiceChanged'
 import { useNavigate } from 'react-router-dom'
 import {
   ChevronLeft, ChevronRight, Calendar, Search, Printer, Download,
@@ -1826,13 +1827,7 @@ export function DailyReport() {
 
   // Live sync — a POS bill or Bar Stock commit elsewhere nudges the register
   // too (service-changed fires on every stock/money commit).
-  useEffect(() => {
-    if (!window.api.service?.onChanged) return undefined
-    return window.api.service.onChanged(() => {
-      clearTimeout(reloadTimer.current)
-      reloadTimer.current = setTimeout(load, 400)
-    })
-  }, [load])
+  useServiceChanged(load)
 
   const status = data?.report_status || 'draft'
   const locked = status === 'closed'

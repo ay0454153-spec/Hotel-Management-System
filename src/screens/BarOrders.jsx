@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
+import { useServiceChanged } from '../hooks/useServiceChanged'
 import { Wine, RefreshCw, Clock, Armchair, User } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
@@ -49,14 +50,7 @@ export function BarOrders() {
 
   // Any ticket/bill write emits service-changed — reload instantly rather
   // than waiting for a manual refresh or remount. Debounced like ServiceBoard.
-  const svcTimer = useRef(null)
-  useEffect(() => {
-    const off = window.api.service?.onChanged?.(() => {
-      clearTimeout(svcTimer.current)
-      svcTimer.current = setTimeout(load, 400)
-    })
-    return () => { if (typeof off === 'function') off(); clearTimeout(svcTimer.current) }
-  }, [load])
+  useServiceChanged(load)
 
   // Bill-shaped rows for bar tickets — bar_orders has no ticket_number
   // column so BOT-<id> is derived (same convention as ServiceBoard).

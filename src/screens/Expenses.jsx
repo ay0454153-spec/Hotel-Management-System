@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import { useServiceChanged } from '../hooks/useServiceChanged'
 import { useNavigate } from 'react-router-dom'
 import {
   Wallet, Plus, Search, Eye, Pencil, Trash2, XCircle,
@@ -167,6 +168,10 @@ export function Expenses() {
   }, [toast])
 
   useEffect(() => { load() }, [])
+
+  // Expense + bill writes broadcast service-changed (LAN included) — reload so
+  // an entry posted on another screen/PC lands here instantly, not on remount.
+  useServiceChanged(load)
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()

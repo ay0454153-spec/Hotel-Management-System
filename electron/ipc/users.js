@@ -5,6 +5,15 @@ const { getDb, saveDb } = require('../../database/db');
 const { deniedFor, actorHasRole } = require('../utils/guard');
 const { hashPin } = require('../utils/pinCrypto');
 const { PERM_LIST, PERM_DEFS, ROLE_ORDER, isValidPreset, isValidOverride } = require('../utils/permKeys');
+const { emitChanged } = require('../utils/events');
+
+// Write handlers broadcast service-changed on success — staff edits reach
+// every screen/LAN client instantly.
+const handleWrite = (channel, fn) => ipcMain.handle(channel, async (e, ...args) => {
+  const r = await fn(e, ...args);
+  if (r == null || r.success !== false) emitChanged('service-changed');
+  return r;
+});
 
 // v112 added users.phone — guard so SCHEMA-only test DBs (no migration run)
 // don't crash on the column.
@@ -12,6 +21,21 @@ function usersHasPhone(db) {
   try {
     return (db.exec('PRAGMA table_info(users)')[0]?.values || []).some(c => c[1] === 'phone')
   } catch (_) { return false }
+}
+// v108 added users.permissions. Live DBs occasionally drift (file restored or
+// copied across installs while user_version already reads >=108) — the column
+// is then missing and every SELECT that names it throws. ensurePermissionsColumn
+// runs the same idempotent ALTER the migration does; if the ALTER itself fails
+// the caller falls back to a permissions-free query instead of crashing.
+function usersHasPermissions(db) {
+  try {
+    return (db.exec('PRAGMA table_info(users)')[0]?.values || []).some(c => c[1] === 'permissions')
+  } catch (_) { return false }
+}
+function ensurePermissionsColumn(db) {
+  if (usersHasPermissions(db)) return true
+  try { db.run('ALTER TABLE users ADD COLUMN permissions TEXT') } catch (_) { return false }
+  return usersHasPermissions(db)
 }
 // Contact field — digits, +, spaces, dashes, parens; 20 chars max.
 const cleanPhone = (v) => String(v == null ? '' : v).replace(/[^\d+\-\s()]/g, '').trim().slice(0, 20)
@@ -21,7 +45,8 @@ function registerUsersHandlers() {
     const deny = deniedFor('users:getAll');
     if (deny) return deny;
     const db = getDb();
-    const stmt = db.prepare(`SELECT id, name, email, role, is_active, created_at, permissions${usersHasPhone(db) ? ', phone' : ''} FROM users ORDER BY created_at`);
+    const hasPerms = ensurePermissionsColumn(db);
+    const stmt = db.prepare(`SELECT id, name, email, role, is_active, created_at${hasPerms ? ', permissions' : ''}${usersHasPhone(db) ? ', phone' : ''} FROM users ORDER BY created_at`);
     const users = [];
     while (stmt.step()) {
       users.push(stmt.getAsObject());
@@ -45,7 +70,7 @@ function registerUsersHandlers() {
     return rows;
   });
 
-  ipcMain.handle('users:add', async (_, data) => {
+  handleWrite('users:add', async (_, data) => {
     const deny = deniedFor('users:add');
     if (deny) return deny;
     const db = getDb();
@@ -79,7 +104,7 @@ function registerUsersHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
-  ipcMain.handle('users:update', async (_, id, data) => {
+  handleWrite('users:update', async (_, id, data) => {
     const deny = deniedFor('users:update');
     if (deny) return deny;
     const db = getDb();
@@ -132,7 +157,7 @@ function registerUsersHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
-  ipcMain.handle('users:toggleActive', (_, id) => {
+  handleWrite('users:toggleActive', (_, id) => {
     const deny = deniedFor('users:toggleActive');
     if (deny) return deny;
     const db = getDb();
@@ -173,7 +198,7 @@ function registerUsersHandlers() {
 
   // Save a user's access overrides. Owner-only, and the target can never be
   // an owner account or the acting user themselves (self-lockout guard).
-  ipcMain.handle('users:setPermissions', (_, userId, payload = {}) => {
+  handleWrite('users:setPermissions', (_, userId, payload = {}) => {
     const deny = deniedFor('users:setPermissions');
     if (deny) return deny;
     if (!actorHasRole('owner')) {
@@ -195,6 +220,9 @@ function registerUsersHandlers() {
     for (const [k, v] of Object.entries(payload.overrides || {})) {
       if (PERM_DEFS[k] && isValidOverride(v)) overrides[k] = v;
     }
+    if (!ensurePermissionsColumn(db)) {
+      return { success: false, error: 'users.permissions column unavailable on this database' };
+    }
     try {
       db.run('UPDATE users SET permissions=? WHERE id=?',
         [JSON.stringify({ preset, overrides }), row.id]);
@@ -203,7 +231,7 @@ function registerUsersHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
-  ipcMain.handle('users:resetPassword', async (_, id, newPassword) => {
+  handleWrite('users:resetPassword', async (_, id, newPassword) => {
     const deny = deniedFor('users:resetPassword');
     if (deny) return deny;
     const db = getDb();

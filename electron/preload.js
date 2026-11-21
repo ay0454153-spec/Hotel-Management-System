@@ -123,7 +123,7 @@ if (IS_CLIENT) {
 let _eventSource = null;
 function onChangedRemote(name, cb) {
   if (!IS_CLIENT) {
-    const listener = () => cb();
+    const listener = (_, payload) => cb(payload);
     ipcRenderer.on(name, listener);
     return () => ipcRenderer.removeListener(name, listener);
   }
@@ -133,7 +133,9 @@ function onChangedRemote(name, cb) {
       try { token = localStorage.getItem(TOKEN_KEY); } catch (_) {}
       _eventSource = new EventSource(`${LAN_HOST}/api/events${token ? `?token=${encodeURIComponent(token)}` : ''}`);
     }
-    const handler = () => cb();
+    const handler = (e) => {
+      try { cb(e && e.data ? JSON.parse(e.data) : {}) } catch (_) { cb({}) }
+    };
     _eventSource.addEventListener(name, handler);
     return () => _eventSource.removeEventListener(name, handler);
   } catch (_) {
@@ -461,6 +463,10 @@ contextBridge.exposeInMainWorld('api', {
     setAltLedgerVisible: (pin) => invoke('settings:setAltLedgerVisible', { pin }),
     hasTxnPin: () => invoke('settings:hasTxnPin'),
     setTxnPin: (pin, ownerPin) => invoke('settings:setTxnPin', { pin, ownerPin }),
+    // settings.js emits both — settings-changed for generic writes,
+    // ledger-changed when the private/cabin ledger visibility flips.
+    onChanged: (callback) => onChangedRemote('settings-changed', callback),
+    onLedgerChanged: (callback) => onChangedRemote('ledger-changed', callback),
     exportDatabase: () => invoke('backup:exportToFolder'),
     importDatabase: () => invoke('backup:restore'),
   },

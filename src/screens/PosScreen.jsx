@@ -10,6 +10,7 @@ import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { useToast } from '../components/Toast'
 import { useT } from '../hooks/useT'
+import { useServiceChanged } from '../hooks/useServiceChanged'
 import { buildBillShareText, paymentSummaryLine, waMeUrl, smsUrl } from '../utils/billShare'
 import { MenuBrowser } from '../components/pos/MenuBrowser'
 import { QuickEditMenu } from '../components/menu/QuickEditMenu'
@@ -78,6 +79,38 @@ function seedSentQty(cart, serverSent, existing) {
     map[k] = Math.max(map[k] || 0, s)
   }
   return map
+}
+
+// Stock bucket cell — tiny muted label + bold value, colour-coded to the pool
+// it belongs to so TP reads indigo and NTP reads rose at a glance. A zero
+// bucket collapses to a muted '—' so live stock stands out from the noise.
+function StockCell({ label, sizeMl, qty, cls }) {
+  const n = Number(qty) || 0
+  return (
+    <span className="inline-flex items-baseline gap-0.5 whitespace-nowrap">
+      <span className="text-[8.5px] font-extrabold uppercase tracking-wide text-gray-400">{label}</span>
+      <span className={`text-[11px] font-extrabold tabular-nums ${n > 0 ? cls : 'text-gray-300'}`}>
+        {n > 0 ? fmtBtlMl(sizeMl, n) : '—'}
+      </span>
+    </span>
+  )
+}
+
+// One bottle-size row inside the brand popover — size on the left, then the
+// four buckets as fixed cells so rows line up vertically across SKUs.
+function SkuStockLine({ sizeMl, name, ctr, gdn, tp, ntp }) {
+  const sz = Number(sizeMl) || 0
+  return (
+    <div className="flex items-center gap-2.5 leading-snug">
+      <span className="w-12 shrink-0 font-extrabold text-gray-800 tabular-nums text-[11px] truncate">
+        {sz ? `${sz}ml` : (name || '—')}
+      </span>
+      <StockCell label="CTR" sizeMl={sz} qty={ctr} cls="text-gray-900" />
+      <StockCell label="GDN" sizeMl={sz} qty={gdn} cls="text-gray-700" />
+      <StockCell label="TP" sizeMl={sz} qty={tp} cls="text-indigo-700" />
+      <StockCell label="NTP" sizeMl={sz} qty={ntp} cls="text-rose-700" />
+    </div>
+  )
 }
 
 export function PosScreen() {
@@ -788,12 +821,18 @@ export function PosScreen() {
   }, [loadMenuData])
 
   // Private-register toggle — the table list must re-load immediately so the
-  // Cabin tables appear/disappear without waiting for the 15s poll.
+  // Cabin tables appear/disappear without waiting for the 15s poll. DOM event
+  // covers this window; the settings push covers LAN clients.
   useEffect(() => {
     const refresh = () => loadTables()
     window.addEventListener('ledger-changed', refresh)
-    return () => window.removeEventListener('ledger-changed', refresh)
+    const off = window.api.settings?.onLedgerChanged?.(refresh)
+    return () => { window.removeEventListener('ledger-changed', refresh); if (typeof off === 'function') off() }
   }, [loadTables])
+
+  // Sales/issues/tags elsewhere shift pool counts — refresh the TP/NTP
+  // numbers the tile popovers and badges read from (debounced push).
+  useServiceChanged(() => loadPosPools())
 
   // Instant refresh on ANY order/bill/table mutation from other screens —
   // transfer/merge/void on TablesScreen reaches the floor strip now, not in 15s.
@@ -3718,20 +3757,16 @@ export function PosScreen() {
                       express a single open bottle, so each size gets a line. */}
                   {/* Per-SKU stock — CTR/GDN physical + TP/NTP pool so the
                       operator sees both sides before touching a button. */}
-                  <div className="mt-1.5 space-y-0.5 max-h-24 overflow-y-auto">
+                  <div className="mt-1.5 space-y-1 max-h-24 overflow-y-auto">
                     {(g.bottles || []).filter(b => Number(b.id) && !b.items.some(i => i.is_parent_brand)).map(b => {
                       const id = Number(b.id)
                       const p = posPools[id]
                       const sz = Number(b.sizeMl) || Number(p?.bottle_size_ml) || 0
-                      const tp = Number(p?.tp) || 0
-                      const ntp = Number(p?.non_tp) || 0
-                      const ctr = Number(b.stock) || 0
-                      const gdn = Number(b.store) || 0
                       return (
-                        <div key={id} className="text-[10px] text-gray-400 tabular-nums leading-snug">
-                          {sz ? `${sz}ml` : (b.name || '')} · CTR {fmtBtlMl(sz, ctr)} · GDN {fmtBtlMl(sz, gdn)}
-                          {(tp !== 0 || ntp !== 0) && ` · TP ${fmtBtlMl(sz, tp)}${ntp !== 0 ? ` · NTP ${fmtBtlMl(sz, ntp)}` : ''}`}
-                        </div>
+                        <SkuStockLine key={id}
+                          sizeMl={sz} name={b.name}
+                          ctr={Number(b.stock) || 0} gdn={Number(b.store) || 0}
+                          tp={Number(p?.tp) || 0} ntp={Number(p?.non_tp) || 0} />
                       )
                     })}
                   </div>
@@ -3877,11 +3912,6 @@ export function PosScreen() {
             {stockAct.rows.map((r, i) => {
               const avail = stockActAvail(stockAct, r)
               const p = posPools[r.invId]
-              // Both sides shown — issue reads CTR/GDN, tags read TP/NTP, so
-              // the operator sees what the qty moves between before Apply.
-              const both = stockAct.mode === 'issue'
-                ? `CTR ${fmtBtlMl(r.sizeMl, r.ctr ?? 0)} · GDN ${fmtBtlMl(r.sizeMl, r.godown)}`
-                : `TP ${fmtBtlMl(r.sizeMl, Math.max(0, (Number(p?.physical) || 0) - (Number(p?.non_tp) || 0)))} · NTP ${fmtBtlMl(r.sizeMl, Number(p?.non_tp) || 0)}`
               const setQty = (v) => setStockAct(s => s ? {
                 ...s,
                 rows: s.rows.map((x, xi) => xi === i ? { ...x, qty: String(v) } : x),
@@ -3893,8 +3923,24 @@ export function PosScreen() {
                     <div className="text-[12.5px] font-bold text-gray-800 truncate">
                       {r.name}{r.sizeMl && !new RegExp(`${r.sizeMl}\\s*ml`, 'i').test(r.name) ? ` · ${r.sizeMl}ml` : ''}
                     </div>
-                    <div className="text-[10px] text-gray-400 tabular-nums">
-                      {both} · <span className="font-semibold text-gray-500">can move {avail}</span>
+                    {/* Same bucket cells as the popover — issue reads CTR/GDN,
+                        tags read TP/NTP, so the operator sees both sides of
+                        the move before Apply. */}
+                    <div className="flex items-center gap-2.5 mt-0.5">
+                      {stockAct.mode === 'issue' ? (
+                        <>
+                          <StockCell label="CTR" sizeMl={r.sizeMl} qty={r.ctr ?? 0} cls="text-gray-900" />
+                          <StockCell label="GDN" sizeMl={r.sizeMl} qty={r.godown} cls="text-gray-700" />
+                          <StockCell label="TP" sizeMl={r.sizeMl} qty={Number(p?.tp) || 0} cls="text-indigo-700" />
+                          <StockCell label="NTP" sizeMl={r.sizeMl} qty={Number(p?.non_tp) || 0} cls="text-rose-700" />
+                        </>
+                      ) : (
+                        <>
+                          <StockCell label="TP" sizeMl={r.sizeMl} qty={Math.max(0, (Number(p?.physical) || 0) - (Number(p?.non_tp) || 0))} cls="text-indigo-700" />
+                          <StockCell label="NTP" sizeMl={r.sizeMl} qty={Number(p?.non_tp) || 0} cls="text-rose-700" />
+                        </>
+                      )}
+                      <span className="text-[9.5px] font-semibold text-gray-500">can move {avail}</span>
                     </div>
                   </div>
                   <input
@@ -3983,9 +4029,10 @@ export function PosScreen() {
                       {btn('tp', 'TP', 'bg-indigo-600 text-white', 'text-indigo-700 hover:bg-indigo-50')}
                       {btn('ntp', 'NTP', 'bg-rose-600 text-white border-l border-gray-300', 'text-rose-700 hover:bg-rose-50 border-l border-gray-300')}
                     </div>
-                    <div className="text-[10px] text-gray-400 mt-1 tabular-nums">
-                      TP {fmtBtlMl(posPools[invId]?.bottle_size_ml, Number(posPools[invId]?.tp) || 0)}
-                      {' · '}NTP {fmtBtlMl(posPools[invId]?.bottle_size_ml, Number(posPools[invId]?.non_tp) || 0)} in stock
+                    <div className="flex items-center gap-2.5 mt-1.5">
+                      <StockCell label="TP" sizeMl={posPools[invId]?.bottle_size_ml} qty={Number(posPools[invId]?.tp) || 0} cls="text-indigo-700" />
+                      <StockCell label="NTP" sizeMl={posPools[invId]?.bottle_size_ml} qty={Number(posPools[invId]?.non_tp) || 0} cls="text-rose-700" />
+                      <span className="text-[9px] font-bold uppercase text-gray-400">in stock</span>
                     </div>
                   </div>
                 )

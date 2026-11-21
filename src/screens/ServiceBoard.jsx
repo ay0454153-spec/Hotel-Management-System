@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { useServiceChanged } from '../hooks/useServiceChanged'
 import { useLocation } from 'react-router-dom'
 import { ChefHat, Wine, RefreshCw, Clock, History, CheckCircle, Armchair, Bike, ShoppingBag, UtensilsCrossed, User, Printer, X, Eye, Ban, Undo2, RotateCcw } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
@@ -279,14 +280,7 @@ export function ServiceBoard() {
 
   // Instant refresh — 'service-changed' fires on every ticket create/status
   // change and every bill write. Debounced so a burst of advances runs one query.
-  const svcTimer = useRef(null)
-  useEffect(() => {
-    const off = window.api.service?.onChanged(() => {
-      clearTimeout(svcTimer.current)
-      svcTimer.current = setTimeout(() => { loadLive(); loadHistory() }, 400)
-    })
-    return () => { if (off) off(); clearTimeout(svcTimer.current) }
-  }, [loadLive, loadHistory])
+  useServiceChanged(() => { loadLive(); loadHistory() })
 
   // Entering the History tab re-reads — otherwise it serves rows cached at mount
   const prevTab = useRef(tab)

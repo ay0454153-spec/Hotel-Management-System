@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
+import { useServiceChanged } from '../hooks/useServiceChanged'
 import { UtensilsCrossed, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, Search, ClipboardPaste, ShoppingBasket, X, History, ListChecks, BookOpen, IndianRupee } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { TopBar } from '../components/TopBar'
@@ -134,14 +135,7 @@ export function KitchenStock() {
   // KOT pours consume kitchen stock but only emit 'service-changed' — without
   // this the counts stayed stale until manual refresh or remount. Debounced
   // so a burst of kitchen advances lands one fetch.
-  const svcTimer = useRef(null)
-  useEffect(() => {
-    const off = window.api.service?.onChanged?.(() => {
-      clearTimeout(svcTimer.current)
-      svcTimer.current = setTimeout(() => load(), 400)
-    })
-    return () => { if (typeof off === 'function') off(); clearTimeout(svcTimer.current) }
-  }, [load])
+  useServiceChanged(load)
 
   const handleSave = async () => {
     if (!form.name.trim()) { toast.error(t('kstock.itemNameRequired')); return }

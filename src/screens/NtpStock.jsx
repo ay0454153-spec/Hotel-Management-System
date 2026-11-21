@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
+import { useServiceChanged } from '../hooks/useServiceChanged'
 import { Wine, Plus, Minus, ArrowRight, History, RefreshCw, Search, AlertTriangle, Info, Repeat, PenLine, ClipboardList, Package } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
@@ -112,6 +113,10 @@ export function NtpStock() {
     window.addEventListener('menu-changed', onMenuChanged)
     return () => window.removeEventListener('menu-changed', onMenuChanged)
   }, [load, hideNonTp, screenOff])
+
+  // Sales/issues/tags broadcast service-changed — reload on the debounced
+  // push, but only while the NTP view is actually visible.
+  useServiceChanged(() => { if (!hideNonTp && !screenOff) load() })
 
   // ── Derived rows — NTP view only. Pool data still loads (priority +
   // non_tp come from the same replay) but no TP figure is rendered here.

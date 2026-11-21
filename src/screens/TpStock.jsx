@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
+import { useServiceChanged } from '../hooks/useServiceChanged'
 import { Landmark, Plus, Minus, ArrowRight, History, RefreshCw, Search, AlertTriangle, Info, Repeat, PenLine, ClipboardList, Package } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
@@ -102,6 +103,10 @@ export function TpStock() {
     window.addEventListener('menu-changed', onMenuChanged)
     return () => window.removeEventListener('menu-changed', onMenuChanged)
   }, [load])
+
+  // Sales/issues/tags broadcast service-changed — pool levels move with
+  // every bill, so reload on the debounced push too (LAN PCs included).
+  useServiceChanged(load)
 
   // ── Derived rows — TP view only; no NTP figure rendered ──────
   const tpOf = (item) => Number(pools[item.id]?.tp) || 0

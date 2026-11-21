@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'react'
+import { useServiceChanged } from '../hooks/useServiceChanged'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Wine, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, ArrowRight, ArrowLeft, ArrowUp, History, Search, Store, IndianRupee, ClipboardPaste, Info, Layers, ClipboardList, Package, BookOpen } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
@@ -290,14 +291,7 @@ export function BarStock() {
   // BOT pours + bill writes consume counter stock and emit 'service-changed' —
   // light refresh now instead of waiting on the 60s poll. Debounced so a
   // burst of bar advances lands one fetch.
-  const svcTimer = useRef(null)
-  useEffect(() => {
-    const off = window.api.service?.onChanged?.(() => {
-      clearTimeout(svcTimer.current)
-      svcTimer.current = setTimeout(() => load({ light: true }), 400)
-    })
-    return () => { if (typeof off === 'function') off(); clearTimeout(svcTimer.current) }
-  }, [load])
+  useServiceChanged(() => load({ light: true }))
 
   // MenuItems quick-edit / full editor also dispatch 'menu-changed' — refresh
   // stock, pours and MRP here instantly. Our own saves dispatch it too, but

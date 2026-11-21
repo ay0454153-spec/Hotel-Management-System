@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react'
+import { useServiceChanged } from '../hooks/useServiceChanged'
 import { useNavigate } from 'react-router-dom'
 import { ShoppingCart, Plus, Search, Eye, Pencil, CheckCircle, Trash2, XCircle, FileText, IndianRupee, Truck } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
@@ -69,6 +70,10 @@ export function PurchaseHistory() {
   }, [toast])
 
   useEffect(() => { load() }, [])
+
+  // Purchase writes broadcast service-changed — bills posted/edited on
+  // another screen/PC refresh this list instantly.
+  useServiceChanged(load)
 
   const purchaseSource = (p) => {
     if (p.excise_exempt) return 'direct'

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import { useServiceChanged } from '../hooks/useServiceChanged'
 import { useNavigate } from 'react-router-dom'
 import { RefreshCw, Search, X, UserPlus, Layers, CheckCircle2 } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
@@ -75,6 +76,20 @@ export function Khata() {
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
   }, [load])
+
+  // Refetches the open detail panel's history — collect + the service-changed
+  // push both land here so a bill written on another screen shows instantly.
+  const refreshDetail = async (customer) => {
+    if (!customer || customer.legacy || !customer.id) return
+    try {
+      const res = await window.api.customers.history(customer.id)
+      setDetailHistory(Array.isArray(res) ? res : (res?.bills || []))
+    } catch { /* keep stale rows — the next refresh retries */ }
+  }
+
+  // completePayment/collectKhata broadcast service-changed from every screen;
+  // without this the grid only refreshed on mount/focus/manual Refresh.
+  useServiceChanged(() => { load(); refreshDetail(detailCustomer) })
 
   // ---- Merge: all active customers + khata overlay + legacy unlinked ----
   const rows = useMemo(() => {
@@ -211,10 +226,7 @@ export function Khata() {
       if (res.success) {
         toast.success(`₹${amount != null ? amount : (res.collected ?? 0)} collected`)
         await load()
-        if (detailCustomer?.id) {
-          const res2 = await window.api.customers.history(detailCustomer.id)
-          setDetailHistory(Array.isArray(res2) ? res2 : (res2?.bills || []))
-        }
+        await refreshDetail(detailCustomer)
       } else {
         toast.error(res.error || 'Failed to collect payment')
       }

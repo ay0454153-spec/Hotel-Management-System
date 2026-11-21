@@ -6,6 +6,16 @@ const { altVisible, ALT_REASON, hasColumn } = require('../utils/ledger');
 const { requireOwnerPin, requireTxnPin } = require('../utils/pinGuard');
 const { actorHasRole, deniedFor, permGate, actorPerm } = require('../utils/guard');
 const { writeAudit } = require('../utils/audit');
+const { emitChanged } = require('../utils/events');
+
+// Write handlers broadcast service-changed on success — stock/pool edits
+// reach every screen and LAN client instantly. Guards return success:false,
+// so denied calls never emit. Reads stay on ipcMain.handle.
+const handleWrite = (channel, fn) => ipcMain.handle(channel, async (e, ...args) => {
+  const r = await fn(e, ...args);
+  if (r == null || r.success !== false) emitChanged('service-changed');
+  return r;
+});
 
 // Owner-only visibility mode (settings.hide_non_tp). Read-only presentation
 // filter — never mutates data, never affects excise math.
@@ -141,7 +151,7 @@ function registerInventoryHandlers() {
     return items;
   });
 
-  ipcMain.handle('inventory:add', (_, data) => {
+  handleWrite('inventory:add', (_, data) => {
     const deny = deniedFor('inventory:add');
     if (deny) return deny;
     const db = getDb();
@@ -213,7 +223,7 @@ function registerInventoryHandlers() {
   // menu: { category_id } — when present each priced row also gets its sealed
   // menu item (+ 'mrp' tier in menu_item_prices), named by its size-stripped
   // base so POS groups all sizes under one brand tile set.
-  ipcMain.handle('inventory:addBatch', (_, data = {}) => {
+  handleWrite('inventory:addBatch', (_, data = {}) => {
     const deny = deniedFor('inventory:addBatch');
     if (deny) return deny;
     const db = getDb();
@@ -325,7 +335,7 @@ function registerInventoryHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
-  ipcMain.handle('inventory:update', (_, id, data) => {
+  handleWrite('inventory:update', (_, id, data) => {
     const deny = deniedFor('inventory:update');
     if (deny) return deny;
     const db = getDb();
@@ -550,7 +560,7 @@ function registerInventoryHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
-  ipcMain.handle('inventory:delete', (_, id, pin) => {
+  handleWrite('inventory:delete', (_, id, pin) => {
     const deny = deniedFor('inventory:delete');
     if (deny) return deny;
     const db = getDb();
@@ -599,7 +609,7 @@ function registerInventoryHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
-  ipcMain.handle('inventory:adjust', (_, data, pin = null) => {
+  handleWrite('inventory:adjust', (_, data, pin = null) => {
     const deny = permGate('inventory:adjust', pin);
     if (deny) return deny;
     const db = getDb();
@@ -741,7 +751,7 @@ function registerInventoryHandlers() {
 
   // Absolute stock set — used by linked-item stock editors (e.g. MenuItems).
   // Entered value is TOTAL stock; counter is preserved, store gets the rest.
-  ipcMain.handle('inventory:setStock', (_, data, pin = null) => {
+  handleWrite('inventory:setStock', (_, data, pin = null) => {
     const deny = permGate('inventory:setStock', pin);
     if (deny) return deny;
     const db = getDb();
@@ -797,7 +807,7 @@ function registerInventoryHandlers() {
   // one transaction for the whole batch, movements tagged 'opening_stock'
   // so seeding is distinguishable from later 'stock_set' corrections.
   // rows: [{ inventory_item_id, total_stock, name? }]
-  ipcMain.handle('inventory:setStockBulk', (_, rows, userId, pin = null) => {
+  handleWrite('inventory:setStockBulk', (_, rows, userId, pin = null) => {
     const deny = permGate('inventory:setStockBulk', pin);
     if (deny) return deny;
     const db = getDb();
@@ -865,7 +875,7 @@ function registerInventoryHandlers() {
   // per affected item keeps the audit trail; excise treats these as
   // 'adjustment' kind (excluded from opening math — closing derives from
   // live current_stock, so registers stay consistent).
-  ipcMain.handle('inventory:zeroAll', (_, scope, userId, pin, target) => {
+  handleWrite('inventory:zeroAll', (_, scope, userId, pin, target) => {
     const deny = deniedFor('inventory:zeroAll');
     if (deny) return deny;
     const db = getDb();
@@ -997,7 +1007,7 @@ function registerInventoryHandlers() {
     return categories;
   });
 
-  ipcMain.handle('inventory:issueToCounter', (_, data, pin = null) => {
+  handleWrite('inventory:issueToCounter', (_, data, pin = null) => {
     const deny = permGate('inventory:issueToCounter', pin);
     if (deny) return deny;
     const db = getDb();
@@ -1068,7 +1078,7 @@ function registerInventoryHandlers() {
     }
   });
 
-  ipcMain.handle('inventory:returnToStore', (_, data, pin = null) => {
+  handleWrite('inventory:returnToStore', (_, data, pin = null) => {
     const deny = permGate('inventory:returnToStore', pin);
     if (deny) return deny;
     const db = getDb();
@@ -1163,7 +1173,7 @@ function registerInventoryHandlers() {
   //    so unticked rows never move and edited quantities are honored. Each
   //    row is capped at floor(store_stock) the same way.
   // One transaction; store-empty items are skipped and reported.
-  ipcMain.handle('inventory:issueAllToPar', (_, payload, pin = null) => {
+  handleWrite('inventory:issueAllToPar', (_, payload, pin = null) => {
     const deny = permGate('inventory:issueAllToPar', pin);
     if (deny) return deny;
     const db = getDb();
@@ -1222,7 +1232,7 @@ function registerInventoryHandlers() {
 
   // Lightweight par setter — only counter_par + counter_auto. The issue
   // modal's inline control can't use inventory:update (full payload).
-  ipcMain.handle('inventory:setCounterPar', (_, itemId, counterPar, counterAuto, pin = null) => {
+  handleWrite('inventory:setCounterPar', (_, itemId, counterPar, counterAuto, pin = null) => {
     const deny = permGate('inventory:setCounterPar', pin);
     if (deny) return deny;
     const db = getDb();
@@ -1280,7 +1290,7 @@ function registerInventoryHandlers() {
   // marker movement ('adjustment', reason pool_tp_first/pool_ntp_first) —
   // the excise pool replay reads it in place, so the new order applies to
   // sales from this timestamp on and never rewrites earlier days.
-  ipcMain.handle('inventory:setPoolPriority', (_, itemId, mode, userId) => {
+  handleWrite('inventory:setPoolPriority', (_, itemId, mode, userId) => {
     const deny = deniedFor('inventory:setPoolPriority');
     if (deny) return deny;
     const db = getDb();
@@ -1316,7 +1326,7 @@ function registerInventoryHandlers() {
   // balance in place. Physical stock is untouched — the pool is
   // location-neutral, so this is the only honest "issue to NTP" the
   // ledger supports.
-  ipcMain.handle('inventory:markPool', (_, data, pin = null) => {
+  handleWrite('inventory:markPool', (_, data, pin = null) => {
     const deny = permGate('inventory:markPool', pin);
     if (deny) return deny;
     const db = getDb();

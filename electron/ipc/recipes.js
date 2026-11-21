@@ -3,6 +3,15 @@ const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { RecipeService } = require('../../services/stock/RecipeService');
 const { deniedFor } = require('../utils/guard');
+const { emitChanged } = require('../utils/events');
+
+// Write handlers broadcast service-changed on success — recipe edits and
+// consumption reach every screen/LAN client instantly.
+const handleWrite = (channel, fn) => ipcMain.handle(channel, async (e, ...args) => {
+  const r = await fn(e, ...args);
+  if (r == null || r.success !== false) emitChanged('service-changed');
+  return r;
+});
 
 function registerRecipeHandlers() {
   ipcMain.handle('recipes:getForMenuItem', (_, menuItemId) => {
@@ -14,7 +23,7 @@ function registerRecipeHandlers() {
     }
   });
 
-  ipcMain.handle('recipes:upsert', (_, menuItemId, data) => {
+  handleWrite('recipes:upsert', (_, menuItemId, data) => {
     const deny = deniedFor('recipes:upsert');
     if (deny) return deny;
     const db = getDb();
@@ -27,7 +36,7 @@ function registerRecipeHandlers() {
     }
   });
 
-  ipcMain.handle('recipes:setExempt', (_, menuItemId, exempt) => {
+  handleWrite('recipes:setExempt', (_, menuItemId, exempt) => {
     const deny = deniedFor('recipes:setExempt');
     if (deny) return deny;
     const db = getDb();
@@ -40,7 +49,7 @@ function registerRecipeHandlers() {
     }
   });
 
-  ipcMain.handle('recipes:delete', (_, recipeId) => {
+  handleWrite('recipes:delete', (_, recipeId) => {
     const deny = deniedFor('recipes:delete');
     if (deny) return deny;
     const db = getDb();
@@ -106,7 +115,7 @@ function registerRecipeHandlers() {
 
   // Isolated consumption trigger — NOT wired to KOT. Called explicitly
   // (e.g. from billing when the client enables recipe deduction).
-  ipcMain.handle('recipes:consume', (_, menuItemId, servings, opts) => {
+  handleWrite('recipes:consume', (_, menuItemId, servings, opts) => {
     const deny = deniedFor('recipes:consume');
     if (deny) return deny;
     const db = getDb();

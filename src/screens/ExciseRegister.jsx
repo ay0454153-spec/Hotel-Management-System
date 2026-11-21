@@ -7,6 +7,7 @@ import { Modal } from '../components/Modal'
 import { useToast } from '../components/Toast'
 import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
+import { useServiceChanged } from '../hooks/useServiceChanged'
 
 // Client register formatting — every grid cell prints 0 (brandwise/chatai PDFs).
 const fmtCell = (v) => {
@@ -172,6 +173,22 @@ export function ExciseRegister() {
     }
     else if (activeTab === 'chatai') loadChatai()
   }, [activeTab, monthlyMode, loadDailyRegister, loadMonthlyStatement, loadLitreStatement, loadChatai, loadFLR4])
+
+  // Every sale/receipt/void moves the register numbers and all of them
+  // broadcast service-changed — reload the open tab on the push instead of
+  // waiting for a date/tab switch.
+  // Reloads the active report on the debounced push — 800ms because each
+  // reload is a full excise dataset replay; the trailing edge still lands
+  // after the last write in any burst.
+  useServiceChanged(() => {
+    if (activeTab === 'daily') loadDailyRegister()
+    else if (activeTab === 'monthly') {
+      if (monthlyMode === 'flr4') loadFLR4()
+      else if (monthlyMode === 'litre') loadLitreStatement()
+      else loadMonthlyStatement()
+    }
+    else if (activeTab === 'chatai') loadChatai()
+  }, 800)
 
   const navigateDate = (days) => {
     const date = new Date(`${selectedDate}T00:00:00`)

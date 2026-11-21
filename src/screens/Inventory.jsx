@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react'
+import { useServiceChanged } from '../hooks/useServiceChanged'
 import { Package, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, TrendingDown, AlertTriangle } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
@@ -46,6 +47,11 @@ export function Inventory() {
   }, [filter])
 
   useEffect(() => { load() }, [load])
+
+  // Sales/purchases/bar ops mutate stock and all broadcast service-changed —
+  // keep the grid live. (Direct inventory:* edits emit no channel yet —
+  // own-screen ops already reload after save.)
+  useServiceChanged(load)
 
   const handleSave = async () => {
     if (!form.name.trim()) { toast.error(t('toast.required')); return }

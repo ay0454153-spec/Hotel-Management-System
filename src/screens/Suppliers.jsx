@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import { useServiceChanged } from '../hooks/useServiceChanged'
 import { useNavigate } from 'react-router-dom'
 import { Truck, Plus, Search, Pencil, Trash2, X, ShoppingCart, Link2, AlertTriangle, IndianRupee, Receipt, Ban, Undo2, History, Merge, ChevronDown, ChevronUp } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
@@ -120,6 +121,10 @@ export function Suppliers() {
   }, [toast])
 
   useEffect(() => { load() }, [])
+
+  // Supplier + purchase writes broadcast service-changed — edits on another
+  // screen/PC refresh this list instantly.
+  useServiceChanged(load)
 
   // Default selection — first supplier once data lands.
   useEffect(() => {

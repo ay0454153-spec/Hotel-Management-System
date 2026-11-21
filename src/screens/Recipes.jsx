@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { useServiceChanged } from '../hooks/useServiceChanged'
 import { createPortal } from 'react-dom'
 import { Search, RefreshCw, Edit2, Trash2, Plus, ChevronDown, ChevronRight, Check, Package, AlertTriangle, X, Upload, Copy, IndianRupee } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
@@ -312,6 +313,10 @@ export function Recipes() {
   }, [])
 
   useEffect(() => { load() }, [load])
+
+  // recipes:* writes broadcast service-changed — edits on another screen/PC
+  // refresh this list instantly.
+  useServiceChanged(load)
 
   const invById = useMemo(() => new Map(inventory.map(i => [Number(i.id), i])), [inventory])
 

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import { useServiceChanged } from '../hooks/useServiceChanged'
 import { Users as UsersIcon, Plus, Edit2, UserX, UserCheck, Key, Lock, Search, Shield } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
@@ -38,12 +39,25 @@ export function Users() {
 
   const load = useCallback(async () => {
     setLoading(true)
-    const data = await window.api.users.getAll()
-    if (data && data.success === false) toast.error(data.error || 'Insufficient permission for this action')
-    setUsers(Array.isArray(data) ? data : []); setLoading(false)
+    try {
+      const data = await window.api.users.getAll()
+      if (data && data.success === false) toast.error(data.error || 'Insufficient permission for this action')
+      setUsers(Array.isArray(data) ? data : [])
+    } catch (e) {
+      // A thrown IPC call must never wedge the spinner — show the error and
+      // render the empty state so the screen stays usable.
+      toast.error(e?.message || 'Failed to load users')
+      setUsers([])
+    } finally {
+      setLoading(false)
+    }
   }, [])
 
   useEffect(() => { load() }, [])
+
+  // users:* writes broadcast service-changed — staff edits on another
+  // screen/PC refresh this list instantly.
+  useServiceChanged(load)
 
   const handleSave = async () => {
     if (!form.name || !form.email) { toast.error(t('users.nameEmailRequired')); return }

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { useServiceChanged } from '../hooks/useServiceChanged'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ShoppingCart, Plus, CheckCircle, Eye, Upload, FileUp, Search, History, Truck } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
@@ -235,6 +236,10 @@ export function Purchases() {
   }, [toast])
 
   useEffect(() => { load() }, [])
+
+  // Purchase/stock writes broadcast service-changed — a chalan posted on
+  // another screen/PC lands here instantly instead of waiting for a remount.
+  useServiceChanged(load)
 
   // Deep-links — Purchase History: editId loads a draft for full editing,
   // viewId opens read-only view mode. Suppliers: supplierId pre-picks the
