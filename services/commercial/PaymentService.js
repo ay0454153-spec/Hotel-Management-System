@@ -146,9 +146,14 @@ class PaymentService extends BaseService {
 
       const remaining = outstanding - collect;
       if (remaining < 0.01) {
+        // paid_at = COALESCE — the settlement stamp wins when present (history
+        // stays on the bill's own date); a bill that reached full collection
+        // without paid_at (older rows / alternate khata paths) gets stamped
+        // NOW or it stays invisible to every date(paid_at)-keyed sale list.
         this._exec(
           `UPDATE bills
            SET khata_status = 'collected', collected_at = datetime('now','localtime'),
+               paid_at = COALESCE(paid_at, datetime('now','localtime')),
                collected_by = ?, collection_method = ?
            WHERE id = ?`,
           [collectedBy, method, billId]

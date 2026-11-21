@@ -18,7 +18,7 @@ import {
   ExpensesPanel, TransfersPanel, PurchaseRegisterPanel, RateChangesPanel,
   AreaSalesPanel, KhataOutstandingPanel, KhataCollectionsPanel, CustomerHistoryPanel,
   StockSnapshotPanel, StockMovementPanel, VatPanel, TpSalesPanel, WaiterPerformancePanel, TaskCompletionPanel, RecipeConsumptionPanel,
-  BillAuditPanel, ProjectedMarginPanel,
+  BillAuditPanel, ProjectedMarginPanel, FoodMarginPanel,
 } from '../components/reports/panels'
 import { CategorySalesPanel } from '../components/reports/CategorySalesPanel'
 import { EodPanel } from '../components/reports/EodPanel'
@@ -37,6 +37,7 @@ const PANELS = {
   shift: ShiftSalesPanel,
   eod: EodPanel,
   margin: LiquorMarginPanel,
+  foodmargin: FoodMarginPanel,
   projmargin: ProjectedMarginPanel,
   brand: BrandSalesPanel,
   vat: VatPanel,
@@ -73,6 +74,7 @@ const GROUPS = [
     { key: 'daily', icon: BarChart2, label: 'Daily Sales', desc: 'Day-by-day revenue, bills, GST & discounts' },
     { key: 'category', icon: Grid3X3, label: 'Category-wise Sales', desc: 'Sales by category — summary or item detail' },
     { key: 'items', icon: UtensilsCrossed, label: 'Item-wise Sales', desc: 'Items ranked by qty & revenue' },
+    { key: 'foodmargin', perm: ['reports.financial'], icon: UtensilsCrossed, label: 'Food Margin', desc: 'Kitchen sales costed via recipes — margin per dish' },
     { key: 'bills', icon: Receipt, label: 'Bill-wise Sales', desc: 'Every bill in the period + CSV' },
     { key: 'tables', icon: Grid3X3, label: 'Table-wise Sales', desc: 'Sales grouped by table' },
     { key: 'area', icon: Grid3X3, label: 'Area-wise Sales', desc: 'Sales grouped by floor/area' },

@@ -651,25 +651,46 @@ const PROJ_SORTS = [
 
 export function ProjectedMarginPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
+  const toast = useToast()
   const [lb, setLb] = useState(30)
   const [showEmpty, setShowEmpty] = useState(false)
   const [sort, setSort] = useReportSort('projmargin', PROJ_SORTS, 'margin')
   const [search, setSearch] = useState('')
+  // priceOv[item_id] = { mrp?, cost? } — operator-entered rates applied live;
+  // also written to inventory_items via inventory:update so they persist.
+  const [priceOv, setPriceOv] = useState({})
+  const [edit, setEdit] = useState(null)  // { id, field: 'mrp'|'cost' }
+  const [editVal, setEditVal] = useState('')
   const { data, loading, error } = useReport(
     () => window.api.reports.projectedMargin(lb), [lb])
+
+  const saveRate = async (itemId, field, v) => {
+    if (!(v > 0) || !itemId) return
+    try {
+      const r = await window.api.inventory.update(itemId, field === 'mrp' ? { mrp: v } : { cost_per_unit: v })
+      if (r?.success) {
+        toast.success(field === 'mrp' ? 'MRP saved to stock' : 'Cost rate saved to stock')
+        setPriceOv(o => ({ ...o, [itemId]: { ...o[itemId], [field]: v } }))
+      } else toast.error(r?.error || 'Save failed')
+    } catch (e) { toast.error(e.message) }
+  }
 
   const rows = useMemo(() => {
     const items = data?.items || []
     const out = items.map((r) => {
-      // Sell price: what the POS rings first (menu / mrp-tier per setting),
-      // then what it actually billed last, then the legal MRP. Source rides
-      // with the number — the cell labels it, never hides it.
-      const sell = Number(r.sell_price_menu) > 0 ? { v: Number(r.sell_price_menu), src: 'menu' }
-        : Number(r.last_sold) > 0 ? { v: Number(r.last_sold), src: 'sold' }
-        : Number(r.mrp) > 0 ? { v: Number(r.mrp), src: 'MRP' } : null
+      // Sell price — MRP first per client rule: the legal/recorded MRP prices
+      // the projection, then configured menu/tier price, then last billed.
+      const mrpO = priceOv[r.item_id]?.mrp
+      const mrp = mrpO != null ? mrpO : Number(r.mrp) || 0
+      const sell = mrp > 0 ? { v: mrp, src: 'MRP' }
+        : Number(r.mrp_tier_price) > 0 ? { v: Number(r.mrp_tier_price), src: 'MRP' }
+        : Number(r.sell_price_menu) > 0 ? { v: Number(r.sell_price_menu), src: 'menu' }
+        : Number(r.last_sold) > 0 ? { v: Number(r.last_sold), src: 'sold' } : null
       const priced = !!sell
+      const costO = priceOv[r.item_id]?.cost
+      const costCpu = costO != null ? costO : Number(r.cost_per_unit) || 0
       const buyRate = Number(r.last_buy_rate) > 0 ? Number(r.last_buy_rate)
-        : Number(r.cost_per_unit) > 0 ? Number(r.cost_per_unit) : null
+        : costCpu > 0 ? costCpu : null
       const buySrc = Number(r.last_buy_rate) > 0 ? 'purchase' : buyRate != null ? 'cost' : 'none'
       const stock = Number(r.stock) || 0
       const stockCost = buyRate != null ? stock * buyRate : null
@@ -680,7 +701,7 @@ export function ProjectedMarginPanel({ onBack }) {
       const daysToClear = perDay > 0 ? stock / perDay : stock > 0 ? Infinity : 0
       const monthlyProfit = priced && buyRate != null
         ? Math.min(stock, perDay * 30) * (sell.v - buyRate) : null
-      return { ...r, sell, priced, buyRate, buySrc, stock, stockCost, projRev, margin, pct, daysToClear, monthlyProfit }
+      return { ...r, sell, priced, buyRate, buySrc, stock, stockCost, projRev, margin, pct, daysToClear, monthlyProfit, mrpEff: mrp }
     })
     const q = search.trim().toLowerCase()
     const list = out.filter(r =>
@@ -693,21 +714,38 @@ export function ProjectedMarginPanel({ onBack }) {
       days: (a, b) => a.daysToClear - b.daysToClear,
     }
     return list.sort(CMP[sort] || CMP.margin)
-  }, [data, lb, showEmpty, search, sort])
+  }, [data, lb, showEmpty, search, sort, priceOv])
+
+  // Fractional stock → whole bottles + open-bottle ml (pegs already poured).
+  const stockCell = (r) => {
+    const sizeMl = Number(r.bottle_size_ml) || 0
+    const whole = Math.floor(r.stock + 1e-9)
+    const openMl = sizeMl > 0 ? Math.round((r.stock - whole) * sizeMl) : 0
+    return openMl >= 1 ? `${whole} + ${openMl}ml` : (r.stock % 1 === 0 ? String(r.stock) : r.stock.toFixed(1))
+  }
+  const rateEdit = (r, field) => (
+    <span className="flex items-center justify-end gap-1">
+      <input autoFocus type="number" min="0" step="0.01" value={editVal}
+        onChange={(e) => setEditVal(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') { setEdit(null); saveRate(r.item_id, field, parseFloat(editVal)) } if (e.key === 'Escape') setEdit(null) }}
+        placeholder={field === 'mrp' ? 'MRP' : 'Cost'}
+        className="w-20 px-1.5 py-0.5 text-right border border-amber-400 rounded text-[11px] font-bold outline-none" />
+      <button onClick={() => { setEdit(null); saveRate(r.item_id, field, parseFloat(editVal)) }}
+        className="px-1.5 py-0.5 rounded bg-amber-500 text-white text-[10px] font-bold hover:bg-amber-600">Save</button>
+    </span>
+  )
 
   const tot = rows.reduce((a, r) => ({
     cost: a.cost + (r.stockCost || 0), rev: a.rev + (r.projRev || 0),
     margin: a.margin + (r.margin || 0), unpriced: a.unpriced + (r.priced ? 0 : 1),
   }), { cost: 0, rev: 0, margin: 0, unpriced: 0 })
-  const sellCell = (r) => r.priced
-    ? `${fmtC(r.sell.v, currency)} ${r.sell.src}${r.mrp > 0 && r.mrp !== r.sell.v ? ` · MRP ${fmtC(r.mrp, currency)}` : ''}`
-    : 'NOT PRICED'
+  const sellCell = (r) => r.priced ? `${fmtC(r.sell.v, currency)} ${r.sell.src}` : 'NOT PRICED'
 
   const doc = reportDoc({
     title: 'Stock Profit Projection', subtitle: `Sealed bottles — projected revenue & margin if today's stock sells out. Pace: last ${data?.lookbackDays || lb} days.`,
     meta: [['As of', fmtDate(new Date().toISOString())], ['Pace', `${data?.lookbackDays || lb} days`]],
     head: [{ label: 'Brand' }, { label: 'Stock', right: true }, { label: 'Buy ₹', right: true }, { label: 'Stock Cost', right: true }, { label: 'Sell ₹', right: true }, { label: 'Proj. Revenue', right: true }, { label: 'Proj. Margin', right: true }, { label: 'Monthly ₹', right: true }],
-    rows: rows.map((r) => [r.name, r.stock % 1 === 0 ? r.stock : r.stock.toFixed(2),
+    rows: rows.map((r) => [r.name, stockCell(r),
       r.buyRate != null ? `${fmtC(r.buyRate, currency)}${r.buySrc === 'cost' ? ' (cost)' : ''}` : 'NO COST',
       r.stockCost != null ? fmtC(r.stockCost, currency) : '—',
       sellCell(r),
@@ -765,18 +803,36 @@ export function ProjectedMarginPanel({ onBack }) {
                 {r.buySrc === 'none' && <span className="px-1 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold uppercase" title="No purchase rate and no cost/unit — margin unknown">No cost</span>}
               </span>
             </Td>
-            <Td right>{r.stock % 1 === 0 ? r.stock : r.stock.toFixed(1)}</Td>
+            <Td right>{stockCell(r)}</Td>
             <Td right className="text-gray-500">
-              {r.buyRate != null ? <>{fmtC(r.buyRate, currency)}{r.buySrc === 'cost' && <span className="text-[9px] text-gray-400"> cost</span>}</> : '—'}
+              {edit?.id === r.item_id && edit?.field === 'cost' ? rateEdit(r, 'cost')
+                : r.buyRate != null ? (
+                  <button onClick={() => { setEdit({ id: r.item_id, field: 'cost' }); setEditVal(String(r.buyRate)) }}
+                    className="hover:text-amber-700" title="Buy rate — click to correct">
+                    {fmtC(r.buyRate, currency)}{r.buySrc === 'cost' && <span className="text-[9px] text-gray-400"> cost</span>}
+                  </button>
+                ) : (
+                  <button onClick={() => { setEdit({ id: r.item_id, field: 'cost' }); setEditVal('') }}
+                    className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold uppercase hover:bg-rose-200"
+                    title="No purchase rate and no cost/unit — click to enter the bottle cost">+Cost</button>
+                )}
             </Td>
             <Td right className="text-gray-500">{r.stockCost != null ? fmtC(r.stockCost, currency) : '—'}</Td>
             <Td right>
-              {r.priced ? (
-                <span className="inline-flex flex-col items-end leading-tight">
-                  <span>{fmtC(r.sell.v, currency)} <span className="text-[9px] font-bold uppercase text-gray-400">{r.sell.src}</span></span>
-                  {r.mrp > 0 && r.mrp !== r.sell.v && <span className="text-[10px] text-gray-400">MRP {fmtC(r.mrp, currency)}</span>}
-                </span>
-              ) : <span className="text-amber-600 font-semibold">NOT PRICED</span>}
+              {edit?.id === r.item_id && edit?.field === 'mrp' ? rateEdit(r, 'mrp')
+                : r.priced ? (
+                  <span className="inline-flex flex-col items-end leading-tight">
+                    <button onClick={() => { setEdit({ id: r.item_id, field: 'mrp' }); setEditVal(r.mrpEff > 0 ? String(r.mrpEff) : '') }}
+                      className="hover:text-amber-700" title="Sell price — click to set the bottle MRP">
+                      {fmtC(r.sell.v, currency)} <span className="text-[9px] font-bold uppercase text-gray-400">{r.sell.src}</span>
+                    </button>
+                    {r.mrpEff <= 0 && <span className="text-[10px] text-gray-400">no MRP set</span>}
+                  </span>
+                ) : (
+                  <button onClick={() => { setEdit({ id: r.item_id, field: 'mrp' }); setEditVal('') }}
+                    className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px] font-bold uppercase hover:bg-amber-200"
+                    title="No price found — click to enter the bottle MRP">+MRP</button>
+                )}
             </Td>
             <Td right>{r.projRev != null ? fmtC(r.projRev, currency) : '—'}</Td>
             <Td right>
@@ -811,11 +867,28 @@ const BRAND_SORTS = [
 
 export function BrandSalesPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
+  const toast = useToast()
   const [range, setRange] = useState(defaultRange())
   const [sort, setSort] = useReportSort('brand', BRAND_SORTS, 'register')
   const [search, setSearch] = useState('')
+  // ov[invId] = { mrp?, cost? } — operator-entered rates, applied live and
+  // persisted to inventory_items via inventory:update.
+  const [ov, setOv] = useState({})
+  const [edit, setEdit] = useState(null)  // { id, field: 'mrp'|'cost' }
+  const [editVal, setEditVal] = useState('')
   const { data, loading, error } = useReport(
     () => window.api.reports.liquorMargin(range.start, range.end), [range])
+
+  const saveRate = async (invId, field, v) => {
+    if (!(v > 0) || !invId) return
+    try {
+      const r = await window.api.inventory.update(invId, field === 'mrp' ? { mrp: v } : { cost_per_unit: v })
+      if (r?.success) {
+        toast.success(field === 'mrp' ? 'MRP saved to stock' : 'Cost rate saved to stock')
+        setOv(o => ({ ...o, [invId]: { ...o[invId], [field]: v } }))
+      } else toast.error(r?.error || 'Save failed')
+    } catch (e) { toast.error(e.message) }
+  }
 
   // Group by brand + bottle size so the register view can segment by ml.
   const groups = useMemo(() => {
@@ -824,25 +897,62 @@ export function BrandSalesPanel({ onBack }) {
     for (const r of data || []) {
       if (q && !(r.brand_name || '').toLowerCase().includes(q)) continue
       const key = `${r.brand_name || 'Other'}|${r.bottle_size_ml || 0}`
-      const g = map.get(key) || { brand: r.brand_name || 'Other', size: r.bottle_size_ml || 0, units: 0, revenue: 0, cost: 0, margin: 0 }
-      g.units += r.units_sold || 0; g.revenue += r.revenue || 0
+      const g = map.get(key) || { brand: r.brand_name || 'Other', size: r.bottle_size_ml || 0, units: 0, ml: 0, revenue: 0, cost: 0, margin: 0, mrp: 0, invId: null, noCost: true }
+      g.units += r.units_sold || 0; g.ml += r.ml_sold || 0
+      g.revenue += r.revenue || 0
       g.cost += r.total_cost || 0; g.margin += r.total_margin || 0
+      if (Number(r.mrp) > 0) g.mrp = Number(r.mrp)
+      g.invId = g.invId || r.inventory_item_id
+      if (Number(r.cost_per_unit) > 0 || Number(r.buy_rate) > 0) g.noCost = false
       map.set(key, g)
     }
     const list = [...map.values()]
+    // Operator-entered rates apply on top: cost re-prices the whole group
+    // at cpu × ml / bottle ml (matches the backend cost formula exactly).
+    for (const g of list) {
+      const o = g.invId != null ? ov[g.invId] : null
+      if (!o) continue
+      if (o.mrp > 0) g.mrp = o.mrp
+      if (o.cost > 0 && g.size > 0) { g.cost = (g.ml / g.size) * o.cost; g.margin = g.revenue - g.cost; g.noCost = false }
+    }
     if (sort === 'brand') list.sort((a, b) => a.brand.localeCompare(b.brand) || a.size - b.size)
     else if (sort === 'units') list.sort((a, b) => b.units - a.units)
     else if (sort === 'register') list.sort((a, b) => a.size - b.size || a.brand.localeCompare(b.brand))
     else list.sort((a, b) => b.revenue - a.revenue)
     return list
-  }, [data, sort, search])
+  }, [data, sort, search, ov])
+
+  // Bottle-equivalents: peg ml sold ÷ bottle size — the register reads
+  // bottles, not peg counts. Whole-bottle groups keep the raw count.
+  const unitsCell = (g) => {
+    const btlEq = g.size > 0 ? g.ml / g.size : g.units
+    return btlEq !== g.units
+      ? <span title={`${g.units} pours/bottles sold`}>{btlEq.toFixed(2)} <span className="text-[9px] font-bold uppercase text-gray-400">btl</span></span>
+      : <span>{g.units}</span>
+  }
+  const rateEdit = (g, field) => (
+    <span className="flex items-center justify-end gap-1">
+      <input autoFocus type="number" min="0" step="0.01" value={editVal}
+        onChange={(e) => setEditVal(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') { setEdit(null); saveRate(g.invId, field, parseFloat(editVal)) } if (e.key === 'Escape') setEdit(null) }}
+        placeholder={field === 'mrp' ? 'MRP' : 'Cost'}
+        className="w-20 px-1.5 py-0.5 text-right border border-amber-400 rounded text-[11px] font-bold outline-none" />
+      <button onClick={() => { setEdit(null); saveRate(g.invId, field, parseFloat(editVal)) }}
+        className="px-1.5 py-0.5 rounded bg-amber-500 text-white text-[10px] font-bold hover:bg-amber-600">Save</button>
+    </span>
+  )
 
   const doc = reportDoc({
     title: 'Brand-wise Sales', subtitle: 'Liquor sales grouped by brand',
     meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
-    head: [{ label: 'Brand' }, { label: 'Size', right: true }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }],
-    rows: groups.map((g) => [g.brand, g.size ? `${g.size}ml` : '—', g.units, fmtC(g.revenue, currency), fmtC(g.cost, currency), fmtC(g.margin, currency)]),
-    foot: [['Total', '', groups.reduce((s, g) => s + g.units, 0), fmtC(groups.reduce((s, g) => s + g.revenue, 0), currency), fmtC(groups.reduce((s, g) => s + g.cost, 0), currency), fmtC(groups.reduce((s, g) => s + g.margin, 0), currency)]],
+    head: [{ label: 'Brand' }, { label: 'Size', right: true }, { label: 'MRP', right: true }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }],
+    rows: groups.map((g) => {
+      const btlEq = g.size > 0 ? g.ml / g.size : g.units
+      return [g.brand, g.size ? `${g.size}ml` : '—', g.mrp > 0 ? fmtC(g.mrp, currency) : '—',
+        btlEq !== g.units ? `${btlEq.toFixed(2)} btl (${g.units})` : g.units,
+        fmtC(g.revenue, currency), fmtC(g.cost, currency), fmtC(g.margin, currency)]
+    }),
+    foot: [['Total', '', '', groups.reduce((s, g) => s + g.units, 0), fmtC(groups.reduce((s, g) => s + g.revenue, 0), currency), fmtC(groups.reduce((s, g) => s + g.cost, 0), currency), fmtC(groups.reduce((s, g) => s + g.margin, 0), currency)]],
   })
 
   return (
@@ -862,11 +972,12 @@ export function BrandSalesPanel({ onBack }) {
       }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
-        head={[{ label: 'Brand' }, { label: 'Size', right: true }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }]}
+        head={[{ label: 'Brand' }, { label: 'Size', right: true }, { label: 'MRP', right: true }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }]}
         footer={
           <tfoot>
             <tr className="border-t-2 border-gray-200">
               <Td bold>Total</Td>
+              <Td />
               <Td />
               <Td right bold>{groups.reduce((s, g) => s + g.units, 0)}</Td>
               <Td right bold>{fmtC(groups.reduce((s, g) => s + g.revenue, 0), currency)}</Td>
@@ -882,22 +993,191 @@ export function BrandSalesPanel({ onBack }) {
             <React.Fragment key={i}>
               {showSeg && (
                 <tr className="bg-violet-50/60">
-                  <td colSpan={6} className="py-1.5 pr-3 text-[11px] font-extrabold uppercase tracking-widest text-violet-700">
+                  <td colSpan={7} className="py-1.5 pr-3 text-[11px] font-extrabold uppercase tracking-widest text-violet-700">
                     {g.size ? `${g.size} ml` : 'Other size'}
                   </td>
                 </tr>
               )}
               <tr className="border-b border-gray-100 last:border-0">
-                <Td>{g.brand}</Td>
+                <Td>
+                  <span className="flex items-center gap-1.5">
+                    {g.brand}
+                    {g.noCost && <span className="px-1 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold uppercase" title="No cost rate on this SKU — margin is overstated">No cost</span>}
+                  </span>
+                </Td>
                 <Td right className="text-gray-500">{g.size ? `${g.size}ml` : '—'}</Td>
-                <Td right>{g.units}</Td>
+                <Td right className="text-gray-500">
+                  {edit?.id === g.invId && edit?.field === 'mrp' ? rateEdit(g, 'mrp')
+                    : g.mrp > 0 ? (
+                      <button onClick={() => { setEdit({ id: g.invId, field: 'mrp' }); setEditVal(String(g.mrp)) }}
+                        className="hover:text-amber-700" title="Bottle MRP — click to correct">{fmtC(g.mrp, currency)}</button>
+                    ) : g.invId != null ? (
+                      <button onClick={() => { setEdit({ id: g.invId, field: 'mrp' }); setEditVal('') }}
+                        className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px] font-bold uppercase hover:bg-amber-200"
+                        title="No MRP on this SKU — click to set the bottle MRP">+MRP</button>
+                    ) : '—'}
+                </Td>
+                <Td right>{unitsCell(g)}</Td>
                 <Td right bold>{fmtC(g.revenue, currency)}</Td>
-                <Td right>{fmtC(g.cost, currency)}</Td>
+                <Td right>
+                  {edit?.id === g.invId && edit?.field === 'cost' ? rateEdit(g, 'cost')
+                    : g.noCost && g.invId != null ? (
+                      <button onClick={() => { setEdit({ id: g.invId, field: 'cost' }); setEditVal('') }}
+                        className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold uppercase hover:bg-rose-200"
+                        title="No cost rate on this SKU — click to enter the bottle cost">+Cost</button>
+                    ) : fmtC(g.cost, currency)}
+                </Td>
                 <Td right className={`font-bold ${g.margin >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{fmtC(g.margin, currency)}</Td>
               </tr>
             </React.Fragment>
           )
         })}
+      </ReportTable>
+    </ReportShell>
+  )
+}
+
+// ---------- Food Margin ----------
+// Kitchen sales costed like the bill consumes them — recipe first, direct
+// stock link for packaged goods, purchase rate as buy-history fallback.
+const FOODM_SORTS = [
+  { key: 'margin', label: 'Margin ↓' },
+  { key: 'revenue', label: 'Revenue ↓' },
+  { key: 'name', label: 'Name A–Z' },
+  { key: 'units', label: 'Units ↓' },
+]
+
+export function FoodMarginPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const toast = useToast()
+  const [range, setRange] = useState(defaultRange())
+  const [sort, setSort] = useReportSort('foodmargin', FOODM_SORTS, 'margin')
+  const [search, setSearch] = useState('')
+  // ov[invId] = cost — operator-entered rate applied live and persisted.
+  const [ov, setOv] = useState({})
+  const [edit, setEdit] = useState(null)  // { id }
+  const [editVal, setEditVal] = useState('')
+  const { data, loading, error } = useReport(
+    () => window.api.reports.foodMargin(range.start, range.end), [range])
+
+  const saveCost = async (invId, v) => {
+    if (!(v > 0) || !invId) return
+    try {
+      const r = await window.api.inventory.update(invId, { cost_per_unit: v })
+      if (r?.success) { toast.success('Cost rate saved to stock'); setOv(o => ({ ...o, [invId]: v })) }
+      else toast.error(r?.error || 'Save failed')
+    } catch (e) { toast.error(e.message) }
+  }
+
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const out = (data || []).filter(r => !q || (r.item_name || '').toLowerCase().includes(q))
+      .map((r) => {
+        const o = r.inventory_item_id != null ? ov[r.inventory_item_id] : null
+        if (o > 0) {
+          const totalCost = o * r.units_sold
+          return { ...r, unit_cost: o, cost_src: 'stock', cost_incomplete: false, total_cost: totalCost, total_margin: r.revenue - totalCost }
+        }
+        return r
+      })
+    const CMP = {
+      margin: (a, b) => (b.total_margin ?? -Infinity) - (a.total_margin ?? -Infinity),
+      revenue: (a, b) => b.revenue - a.revenue,
+      name: (a, b) => (a.item_name || '').localeCompare(b.item_name || ''),
+      units: (a, b) => b.units_sold - a.units_sold,
+    }
+    return out.sort(CMP[sort] || CMP.margin)
+  }, [data, sort, search, ov])
+
+  const tot = rows.reduce((a, r) => ({
+    rev: a.rev + r.revenue, cost: a.cost + (r.total_cost || 0), margin: a.margin + (r.total_margin || 0),
+    uncosted: a.uncosted + (r.total_cost == null ? 1 : 0),
+  }), { rev: 0, cost: 0, margin: 0, uncosted: 0 })
+
+  const SRC = { recipe: 'recipe', stock: 'stock', purchase: 'purchase' }
+  const costCell = (r) => r.unit_cost != null
+    ? `${fmtC(r.unit_cost, currency)} ${SRC[r.cost_src] || ''}`
+    : 'no cost'
+
+  const doc = reportDoc({
+    title: 'Food Margin', subtitle: 'Kitchen sales — cost from recipes / linked stock / purchase rate',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    head: [{ label: 'Item' }, { label: 'Qty', right: true }, { label: 'Sell ₹', right: true }, { label: 'Unit Cost', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }],
+    rows: rows.map((r) => [r.item_name, r.units_sold, r.menu_price != null ? fmtC(r.menu_price, currency) : '—',
+      costCell(r), fmtC(r.revenue, currency), r.total_cost != null ? fmtC(r.total_cost, currency) : '—',
+      r.total_margin != null ? fmtC(r.total_margin, currency) : '—']),
+    foot: [['Total', '', '', '', fmtC(tot.rev, currency), fmtC(tot.cost, currency), fmtC(tot.margin, currency)]],
+  })
+
+  return (
+    <ReportShell title="Food Margin"
+      description="Kitchen dishes costed via their recipe — a dish with a partial recipe prices only its costed ingredients and is flagged."
+      onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      stats={[
+        { label: 'Items', value: rows.length },
+        { label: 'Revenue', value: fmtC(tot.rev, currency) },
+        { label: 'Cost', value: fmtC(tot.cost, currency) },
+        { label: 'Margin', value: fmtC(tot.margin, currency), tone: tot.margin >= 0 ? 'good' : 'bad' },
+        ...(tot.uncosted ? [{ label: 'Uncosted', value: tot.uncosted, tone: 'warn' }] : []),
+      ]}
+      emptyText="No food sales in this range"
+      filters={
+        <div className="flex items-center gap-2 flex-wrap">
+          <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          <SortBar options={FOODM_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search item…" />
+        </div>
+      }
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
+      <ReportTable
+        head={[{ label: 'Item' }, { label: 'Qty', right: true }, { label: 'Sell ₹', right: true }, { label: 'Unit Cost', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }]}
+        footer={
+          <tfoot>
+            <tr className="border-t-2 border-gray-200">
+              <Td bold>Total</Td>
+              <Td /><Td /><Td />
+              <Td right bold>{fmtC(tot.rev, currency)}</Td>
+              <Td right bold>{fmtC(tot.cost, currency)}</Td>
+              <Td right bold>{fmtC(tot.margin, currency)}</Td>
+            </tr>
+          </tfoot>
+        }>
+        {rows.map((r) => (
+          <tr key={r.menu_item_id} className="border-b border-gray-100 last:border-0">
+            <Td>
+              <span className="flex items-center gap-1.5">
+                {r.item_name}
+                {r.cost_incomplete && <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px] font-bold uppercase" title="Recipe has ingredients with no cost rate — margin is overstated">Partial cost</span>}
+                {r.total_cost == null && !r.cost_incomplete && <span className="px-1 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold uppercase" title="No recipe, no linked stock item, no purchase rate — margin unknown">No cost</span>}
+              </span>
+            </Td>
+            <Td right>{r.units_sold}</Td>
+            <Td right className="text-gray-500">{r.menu_price != null ? fmtC(r.menu_price, currency) : '—'}</Td>
+            <Td right className="text-gray-500">
+              {edit?.id === r.inventory_item_id ? (
+                <span className="flex items-center justify-end gap-1">
+                  <input autoFocus type="number" min="0" step="0.01" value={editVal}
+                    onChange={(e) => setEditVal(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { setEdit(null); saveCost(r.inventory_item_id, parseFloat(editVal)) } if (e.key === 'Escape') setEdit(null) }}
+                    placeholder="Cost"
+                    className="w-20 px-1.5 py-0.5 text-right border border-amber-400 rounded text-[11px] font-bold outline-none" />
+                  <button onClick={() => { setEdit(null); saveCost(r.inventory_item_id, parseFloat(editVal)) }}
+                    className="px-1.5 py-0.5 rounded bg-amber-500 text-white text-[10px] font-bold hover:bg-amber-600">Save</button>
+                </span>
+              ) : r.unit_cost != null ? (
+                <span>{fmtC(r.unit_cost, currency)} <span className="text-[9px] font-bold uppercase text-gray-400">{SRC[r.cost_src] || ''}</span></span>
+              ) : r.inventory_item_id != null ? (
+                <button onClick={() => { setEdit({ id: r.inventory_item_id }); setEditVal('') }}
+                  className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold uppercase hover:bg-rose-200"
+                  title="No cost rate on the linked item — click to enter it">+Cost</button>
+              ) : '—'}
+            </Td>
+            <Td right bold>{fmtC(r.revenue, currency)}</Td>
+            <Td right>{r.total_cost != null ? fmtC(r.total_cost, currency) : '—'}</Td>
+            <Td right className={`font-bold ${(r.total_margin ?? 0) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+              {r.total_margin != null ? fmtC(r.total_margin, currency) : '—'}
+            </Td>
+          </tr>
+        ))}
       </ReportTable>
     </ReportShell>
   )

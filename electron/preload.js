@@ -420,6 +420,7 @@ contextBridge.exposeInMainWorld('api', {
     inventoryValue: () => invoke('reports:inventoryValue'),
     exportCSV: (type, start, end) => invoke('reports:exportCSV', type, start, end),
     liquorMargin: (start, end) => invoke('reports:liquorMargin', start, end),
+    foodMargin: (start, end) => invoke('reports:foodMargin', start, end),
     projectedMargin: (lookbackDays) => invoke('reports:projectedMargin', lookbackDays),
     endOfDay: (date) => invoke('reports:endOfDay', date),
     rateChanges: (start, end) => invoke('reports:rateChanges', start, end),

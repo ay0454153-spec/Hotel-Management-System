@@ -420,10 +420,13 @@ function registerBillingHandlers() {
       FROM bills b
       LEFT JOIN orders o ON b.order_id = o.id
       LEFT JOIN tables t ON o.table_id = t.id
-      WHERE date(COALESCE(b.paid_at, b.billed_at)) BETWEEN date(?) AND date(?) ${visClause(db, 'bills', 'b')}
+      WHERE (
+        date(COALESCE(b.paid_at, b.billed_at)) BETWEEN date(?) AND date(?)
+        OR (b.khata_status = 'collected' AND date(b.collected_at) BETWEEN date(?) AND date(?))
+      ) ${visClause(db, 'bills', 'b')}
       ORDER BY COALESCE(b.paid_at, b.billed_at) DESC
     `);
-    stmt.bind([startDate, endDate]);
+    stmt.bind([startDate, endDate, startDate, endDate]);
     const bills = [];
     while (stmt.step()) {
       bills.push(stmt.getAsObject());
@@ -918,7 +921,7 @@ function registerBillingHandlers() {
           b.grand_total, b.payment_method,
           b.discount_amount, b.discount_type, b.is_voided,
           COALESCE(b.paid_at, b.billed_at) as paid_at, b.khata_status,
-          b.khata_customer_name,
+          b.khata_customer_name, b.collected_at,
           o.id as order_id, o.order_type,
           ${hasColumn(db, 'orders', 'served_by') ? 'w.name' : 'NULL'} as waiter_name,
           COALESCE(b.table_label, t.table_number) as table_number, t.floor_name
@@ -926,10 +929,16 @@ function registerBillingHandlers() {
         JOIN orders o ON b.order_id = o.id
         LEFT JOIN tables t ON o.table_id = t.id
         ${hasColumn(db, 'orders', 'served_by') ? 'LEFT JOIN users w ON w.id = o.served_by' : ''}
-        WHERE date(COALESCE(b.paid_at, b.billed_at)) BETWEEN date(?) AND date(?) ${visClause(db, 'bills', 'b')}
+        WHERE (
+          date(COALESCE(b.paid_at, b.billed_at)) BETWEEN date(?) AND date(?)
+          -- A khata bill collected in-range stays findable on its collection
+          -- day even when the bill itself is older — collecting today should
+          -- show in today's history, not only under the original bill date.
+          OR (b.khata_status = 'collected' AND date(b.collected_at) BETWEEN date(?) AND date(?))
+        ) ${visClause(db, 'bills', 'b')}
         ORDER BY COALESCE(b.paid_at, b.billed_at) DESC
       `);
-      billsStmt.bind([from, to]);
+      billsStmt.bind([from, to, from, to]);
       const bills = [];
       while (billsStmt.step()) {
         bills.push(billsStmt.getAsObject());

@@ -361,24 +361,34 @@ function registerReportsHandlers() {
       SELECT
         mi.name as item_name,
         ii.name as brand_name,
+        ii.id as inventory_item_id,
         ii.bottle_size_ml,
+        ii.mrp,
+        ii.cost_per_unit,
+        lr.rate as buy_rate,
+        mi.price as menu_price,
         mi.peg_size_ml,
         ii.commission_type,
         ii.commission_value,
         SUM(oi.quantity) as units_sold,
+        -- ml sold: pegs contribute qty × peg ml, sealed rows qty × bottle ml —
+        -- the panel converts this to bottle-equivalents per brand.
+        SUM(oi.quantity * COALESCE(NULLIF(mi.peg_size_ml, 0), ii.bottle_size_ml, 0)) as ml_sold,
         SUM(oi.quantity * oi.unit_price) as revenue,
+        -- Cost rate: SKU cost_per_unit first, latest purchase rate when the
+        -- SKU was never costed — purchase history is the authoritative buy.
         SUM(oi.quantity * (
           CASE
-            WHEN mi.peg_size_ml IS NULL OR mi.peg_size_ml = 0 THEN ii.cost_per_unit
-            WHEN ii.bottle_size_ml > 0 THEN ii.cost_per_unit / ii.bottle_size_ml * mi.peg_size_ml
+            WHEN mi.peg_size_ml IS NULL OR mi.peg_size_ml = 0 THEN COALESCE(NULLIF(ii.cost_per_unit,0), lr.rate)
+            WHEN ii.bottle_size_ml > 0 THEN COALESCE(NULLIF(ii.cost_per_unit,0), lr.rate) / ii.bottle_size_ml * mi.peg_size_ml
             ELSE NULL
           END
         )) as total_cost,
         SUM(oi.quantity * oi.unit_price) -
         SUM(oi.quantity * (
           CASE
-            WHEN mi.peg_size_ml IS NULL OR mi.peg_size_ml = 0 THEN ii.cost_per_unit
-            WHEN ii.bottle_size_ml > 0 THEN ii.cost_per_unit / ii.bottle_size_ml * mi.peg_size_ml
+            WHEN mi.peg_size_ml IS NULL OR mi.peg_size_ml = 0 THEN COALESCE(NULLIF(ii.cost_per_unit,0), lr.rate)
+            WHEN ii.bottle_size_ml > 0 THEN COALESCE(NULLIF(ii.cost_per_unit,0), lr.rate) / ii.bottle_size_ml * mi.peg_size_ml
             ELSE NULL
           END
         )) as total_margin
@@ -386,6 +396,16 @@ function registerReportsHandlers() {
       JOIN orders o ON oi.order_id = o.id
       JOIN menu_items mi ON oi.menu_item_id = mi.id
       JOIN inventory_items ii ON mi.inventory_item_id = ii.id
+      LEFT JOIN (
+        SELECT pi.inventory_item_id, pi.rate
+        FROM purchase_items pi JOIN purchases p ON p.id = pi.purchase_id
+        WHERE pi.inventory_item_id IS NOT NULL AND p.status != 'cancelled' AND pi.rate > 0
+          AND (pi.inventory_item_id, p.invoice_date, p.id, pi.id) IN (
+            SELECT pi2.inventory_item_id, MAX(p2.invoice_date), MAX(p2.id), MAX(pi2.id)
+            FROM purchase_items pi2 JOIN purchases p2 ON p2.id = pi2.purchase_id
+            WHERE p2.status != 'cancelled'
+            GROUP BY pi2.inventory_item_id)
+      ) lr ON lr.inventory_item_id = ii.id
       WHERE o.status = 'paid'
         AND date(o.updated_at) BETWEEN date(?) AND date(?)
         AND ii.is_liquor = 1 ${visClause(db, 'orders', 'o')}
@@ -403,7 +423,91 @@ function registerReportsHandlers() {
     }
   });
 
-  // Stock Profit Projection — sealed bottles only. Point-in-time: if today's
+  // Food margin — non-liquor sales costed the same way the bill consumes
+  // them: recipe (BOM) first, direct inventory link for packaged goods,
+  // latest purchase rate as the buy-history fallback. Items with no cost
+  // source are flagged so a bogus full-margin row can't slip through.
+  ipcMain.handle('reports:foodMargin', (_, startDate, endDate) => {
+    const deny = deniedFor('reports:foodMargin');
+    if (deny) return deny;
+    const db = getDb();
+    try {
+      const stmt = db.prepare(`
+      SELECT
+        mi.id as menu_item_id,
+        oi.item_name,
+        mi.price as menu_price,
+        mi.inventory_item_id,
+        ii.cost_per_unit as link_cost,
+        lr.rate as link_buy_rate,
+        SUM(oi.quantity) as units_sold,
+        SUM(oi.quantity * oi.unit_price) as revenue
+      FROM order_items oi
+      JOIN orders o ON oi.order_id = o.id
+      JOIN menu_items mi ON oi.menu_item_id = mi.id
+      LEFT JOIN inventory_items ii ON mi.inventory_item_id = ii.id
+      LEFT JOIN (
+        SELECT pi.inventory_item_id, pi.rate
+        FROM purchase_items pi JOIN purchases p ON p.id = pi.purchase_id
+        WHERE pi.inventory_item_id IS NOT NULL AND p.status != 'cancelled' AND pi.rate > 0
+          AND (pi.inventory_item_id, p.invoice_date, p.id, pi.id) IN (
+            SELECT pi2.inventory_item_id, MAX(p2.invoice_date), MAX(p2.id), MAX(pi2.id)
+            FROM purchase_items pi2 JOIN purchases p2 ON p2.id = pi2.purchase_id
+            WHERE p2.status != 'cancelled'
+            GROUP BY pi2.inventory_item_id)
+      ) lr ON lr.inventory_item_id = ii.id
+      WHERE o.status = 'paid'
+        AND date(o.updated_at) BETWEEN date(?) AND date(?)
+        AND COALESCE(ii.is_liquor, 0) = 0 ${visClause(db, 'orders', 'o')}
+      GROUP BY mi.id
+      ORDER BY revenue DESC
+      `);
+      stmt.bind([startDate, endDate]);
+      const { RecipeService } = require('../../services/stock/RecipeService');
+      const recipeSvc = new RecipeService(db);
+      const rows = [];
+      while (stmt.step()) {
+        const r = stmt.getAsObject();
+        // Same precedence the bill's consumption uses: recipe → direct link
+        // → purchase rate. `unit_cost` is per serving.
+        let unitCost = null, costSrc = null, incomplete = false;
+        const rc = recipeSvc.recipeCost(r.menu_item_id);
+        if (rc) {
+          unitCost = rc.cost > 0 ? rc.cost : null;
+          costSrc = 'recipe';
+          incomplete = rc.incomplete || !(rc.cost > 0);
+        } else if (Number(r.link_cost) > 0) {
+          unitCost = Number(r.link_cost);
+          costSrc = 'stock';
+        } else if (Number(r.link_buy_rate) > 0) {
+          unitCost = Number(r.link_buy_rate);
+          costSrc = 'purchase';
+        }
+        const units = Number(r.units_sold) || 0;
+        const revenue = Number(r.revenue) || 0;
+        const totalCost = unitCost != null ? unitCost * units : null;
+        rows.push({
+          menu_item_id: r.menu_item_id,
+          item_name: r.item_name,
+          menu_price: r.menu_price,
+          inventory_item_id: r.inventory_item_id,
+          units_sold: units,
+          revenue,
+          unit_cost: unitCost,
+          cost_src: costSrc,
+          cost_incomplete: incomplete,
+          total_cost: totalCost,
+          total_margin: totalCost != null ? revenue - totalCost : null,
+        });
+      }
+      stmt.free();
+      return rows;
+    } catch (e) {
+      console.error('reports:foodMargin error:', e.message);
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
+    }
+  });
+
   // liquor stock sells out, what does it earn? Raw inputs per SKU (buy rate,
   // MRP, menu price, last billed rate, velocity); the panel picks the sell
   // basis — no silent price substitution anywhere in this report.

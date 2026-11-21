@@ -380,16 +380,24 @@ export function ServiceBoard() {
     return { visibleHistory: rows, foldedCount: filteredHistory.length - rows.length }
   }, [filteredHistory, recordType])
 
-  // Group bills by paid date for multi-day ranges
+  // Group bills by paid date for multi-day ranges. A collected khata bill
+  // fetched via the collection-date match (its own bill date sits outside the
+  // picked range) groups under its collection day instead — collecting today
+  // shows in today's group, not under an off-screen date.
   const groupedHistory = useMemo(() => {
     const groups = new Map()
     for (const bill of visibleHistory) {
-      const day = bill.paid_at ? bill.paid_at.split(' ')[0].split('T')[0] : 'unknown'
+      const billDay = bill.paid_at ? bill.paid_at.split(' ')[0].split('T')[0] : ''
+      const collectedDay = bill.khata_status === 'collected' && bill.collected_at
+        ? bill.collected_at.split(' ')[0].split('T')[0]
+        : ''
+      const inRange = billDay && billDay >= dateFrom && billDay <= dateTo
+      const day = inRange || !collectedDay ? (billDay || 'unknown') : collectedDay
       if (!groups.has(day)) groups.set(day, [])
       groups.get(day).push(bill)
     }
     return [...groups.entries()].sort((a, b) => b[0].localeCompare(a[0]))
-  }, [visibleHistory])
+  }, [visibleHistory, dateFrom, dateTo])
   const multiDay = dateFrom !== dateTo
 
   // Arrow-key nav on the History tab — ↑/↓ highlight a bill row,
