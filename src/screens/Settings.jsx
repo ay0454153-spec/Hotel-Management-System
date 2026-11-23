@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Database, Store, ReceiptText, Printer, UtensilsCrossed, ShieldCheck, ScrollText, ArrowUp, ArrowDown } from 'lucide-react'
+import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Database, Store, ReceiptText, Printer, UtensilsCrossed, ShieldCheck, ScrollText, MonitorSmartphone, ArrowUp, ArrowDown } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { Input, Select, Textarea } from '../components/shared/Input'
@@ -83,9 +83,84 @@ export function Settings() {
   const [scanTest, setScanTest] = useState('')
   const [scanResult, setScanResult] = useState(null) // null | {found, item?} | {found:false, error?}
   const [dbHealth, setDbHealth] = useState(null)
+  // Host LAN addresses — feed the join URLs in the Multi-PC card (host only).
+  const [lanInfo, setLanInfo] = useState(null)
+  // Multi-PC mode — host owns the DB; clients route every api call to it.
+  // getModeConfig + peers resolve LOCALLY (LOCAL_ONLY) so they work even
+  // when this PC is a client and can't reach its host.
+  const [lanMode, setLanMode] = useState(null)      // {mode, host, port, hostname}
+  const [lanPeers, setLanPeers] = useState({ hosts: [], dual: false })
+  const [joinHost, setJoinHost] = useState('')
+  const [lanBusy, setLanBusy] = useState(false)
+  const [lanConfirm, setLanConfirm] = useState(null) // 'host' | 'client' | null
+  const [lanMaint, setLanMaint] = useState(false)
+  // Client-PC receipt printer — this PC's own OS printers via api.client
+  // (LOCAL_ONLY). The host printer list above stays empty on a client;
+  // receipts bill-side print HERE through the printJob relay.
+  const isLanClient = !!window.api?.lan?.isClient
+  const [clientPrinters, setClientPrinters] = useState([])
+  const [clientPrinter, setClientPrinter] = useState('')
+  const [clientPrinterBusy, setClientPrinterBusy] = useState(false)
+
+  const loadClientPrinter = async () => {
+    if (!isLanClient || !window.api?.client) return
+    try {
+      const [list, cur] = await Promise.all([
+        window.api.client.getPrinters(),
+        window.api.client.getPrinter(),
+      ])
+      setClientPrinters(Array.isArray(list) ? list : [])
+      setClientPrinter(cur?.printer || '')
+    } catch (_) { /* local print stack optional */ }
+  }
+  useEffect(() => { loadClientPrinter() }, [isLanClient])
+
+  const saveClientPrinter = async () => {
+    if (clientPrinterBusy) return
+    setClientPrinterBusy(true)
+    try {
+      const r = await window.api.client.setPrinter(clientPrinter)
+      if (r?.success) toast.success('This PC\'s printer saved')
+      else toast.error(r?.error || 'Could not save printer')
+    } catch (e) { toast.error(e.message) }
+    setClientPrinterBusy(false)
+  }
+
   useEffect(() => {
     window.api.db?.health?.().then(r => { if (r && r.success) setDbHealth(r) }).catch(() => {})
+    window.api.lan?.getModeConfig?.().then(r => { if (r && r.success) setLanMode(r) }).catch(() => {})
+    window.api.lan?.peers?.().then(r => { if (r && r.success) setLanPeers({ hosts: r.hosts || [], dual: !!r.dual }) }).catch(() => {})
+    // Works on a client too — routes to the host and reflects its state.
+    window.api.lan?.maintenanceStatus?.().then(r => { if (r && r.success) setLanMaint(!!r.maintenance) }).catch(() => {})
+    if (window.api?.lan?.isClient) return
+    window.api.lan?.hostInfo?.().then(r => { if (r && r.success) setLanInfo(r) }).catch(() => {})
   }, [])
+
+  // Addresses a second PC joins at — raw IP:port (the /m/ URLs are for phones).
+  const lanJoinUrls = (lanInfo?.addresses || []).map(a => `http://${a.address}:${lanInfo.port || lanMode?.port || 4077}`)
+  const otherHosts = (lanPeers.hosts || []).filter(h => h.id !== lanMode?.hostname)
+
+  const applyLanMode = async () => {
+    const target = lanConfirm
+    setLanConfirm(null)
+    if (!target) return
+    if (target === 'client' && !/^https?:\/\/[\w.-]+(:\d+)?$/.test(joinHost.trim())) {
+      toast.error('Enter the host address as http://<ip>:4077')
+      return
+    }
+    setLanBusy(true)
+    const r = await window.api.lan?.setMode?.(target === 'client'
+      ? { mode: 'client', host: joinHost.trim() }
+      : { mode: 'host' }).catch(() => null)
+    if (!r || !r.success) { setLanBusy(false); toast.error((r && r.error) || 'Mode switch failed'); return }
+    toast.success('Mode saved — the app is restarting into the new role…')
+  }
+
+  const toggleMaintenance = async (on) => {
+    const r = await window.api.lan?.setMaintenance?.(on).catch(() => null)
+    if (r && r.success) setLanMaint(!!r.maintenance)
+    else toast.error((r && r.error) || 'Could not change maintenance mode')
+  }
 
   const runScanTest = async () => {
     const code = scanTest.trim()
@@ -423,6 +498,35 @@ export function Settings() {
         </>)}
 
         {activeGroup === 'hardware' && (<>
+        {/* This PC's receipt printer — LAN client only. The host's printer
+            list is host-local (empty here); a client's receipts print on
+            ITS attached printer via the printJob relay, resolved from the
+            name saved below (client-print.json, per machine). */}
+        {isLanClient && (
+          <Section title="This PC's Printer">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="col-span-2">
+                <label className="block text-sm font-semibold text-gray-700 mb-1.5">Receipt printer for this terminal</label>
+                <Select value={clientPrinter} onChange={e => setClientPrinter(e.target.value)}>
+                  <option value="">-- Use Windows default printer --</option>
+                  {clientPrinters.map(p => (
+                    <option key={p.name} value={p.name}>
+                      {p.name} {p.isDefault ? '(Default)' : ''}
+                      {/pdf|xps|onenote|fax/i.test(p.name) ? '— asks to save a file, not a real printer' : ''}
+                    </option>
+                  ))}
+                </Select>
+                <p className="text-xs text-gray-500 mt-1">
+                  Bills generated on this PC print on this printer — not the host's.
+                  {clientPrinters.length === 0 ? ' No printers detected on this machine.' : ''}
+                </p>
+              </div>
+            </div>
+            <Button className="mt-3" size="sm" icon={Save} disabled={clientPrinterBusy} onClick={saveClientPrinter}>
+              {t('common.save')}
+            </Button>
+          </Section>
+        )}
         {/* Printer Settings */}
         <Section title="Printer Settings">
           <div className="grid grid-cols-2 gap-4">
@@ -805,6 +909,85 @@ export function Settings() {
           </div>
         </Section>
 
+        {/* Multi-PC LAN — this PC hosts the data or joins another PC's host.
+            Mode + peers resolve locally so the card works on a client PC too. */}
+        <Section title="Multiple PCs (LAN Sync)">
+          <div className="flex items-start gap-4">
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${lanMode?.mode === 'client' ? 'bg-indigo-100' : 'bg-emerald-100'}`}>
+              <MonitorSmartphone className={`w-5 h-5 ${lanMode?.mode === 'client' ? 'text-indigo-600' : 'text-emerald-600'}`} />
+            </div>
+            <div className="flex-1">
+              <div className="flex items-center gap-2 mb-1">
+                <p className="text-sm font-semibold text-gray-900">Second billing PC on this network</p>
+                {lanMode && (
+                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${lanMode.mode === 'client' ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                    {lanMode.mode === 'client' ? 'CLIENT' : 'HOST'}
+                  </span>
+                )}
+              </div>
+              {lanMode?.mode === 'client' ? (
+                <>
+                  <p className="text-xs text-gray-500 mb-3">
+                    This PC has no database of its own — every screen reads and writes on the host at
+                    <span className="font-mono font-bold text-gray-700"> {lanMode.host}</span>.
+                  </p>
+                  <Button variant="danger" size="sm" loading={lanBusy} onClick={() => setLanConfirm('host')}>Make this PC the host</Button>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-gray-500 mb-3">
+                    This PC holds the database — it is the host. To add a second billing PC: install the
+                    app there, open Settings → Data → Multiple PCs, and join it to one of these addresses:
+                  </p>
+                  {lanJoinUrls.length > 0 ? (
+                    <div className="flex flex-wrap gap-2 mb-3">
+                      {lanJoinUrls.map(u => (
+                        <span key={u} className="font-mono text-[13px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-1.5">{u}</span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-amber-600 font-medium mb-3">No LAN address detected — check the network connection.</p>
+                  )}
+                  {lanPeers.dual && (
+                    <p className="text-xs text-red-600 font-semibold mb-3">
+                      Two host PCs are live on this network — switch one to client mode or sales will split across two databases.
+                    </p>
+                  )}
+                </>
+              )}
+              <div className="border-t border-gray-100 pt-3 mt-1">
+                <p className="text-[11px] font-bold text-gray-500 mb-2">Join this PC to a host:</p>
+                <div className="flex items-center gap-2 max-w-md">
+                  <input
+                    className="flex-1 px-3 py-2 text-sm bg-gray-50 border border-gray-200 rounded-lg focus:border-amber-500 outline-none font-mono"
+                    placeholder="http://192.168.1.5:4077"
+                    value={joinHost}
+                    onChange={e => setJoinHost(e.target.value)}
+                  />
+                  <Button variant="danger" size="sm" loading={lanBusy} onClick={() => setLanConfirm('client')}>Join</Button>
+                </div>
+                {otherHosts.length > 0 && (
+                  <p className="text-[11px] text-gray-400 mt-1.5">
+                    Seen on this network: {otherHosts.map(h => `http://${h.addr}:${h.port}`).join(', ')}
+                  </p>
+                )}
+              </div>
+              <div className="border-t border-gray-100 pt-3 mt-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-semibold text-gray-800">Maintenance mode</p>
+                    <p className="text-[11px] text-gray-500">Freezes all network writes on the host — use before a backup restore or database work.</p>
+                  </div>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={lanMaint} onChange={e => toggleMaintenance(e.target.checked)} className="w-4 h-4 accent-amber-600" />
+                    <span className="text-xs font-semibold text-gray-700">{lanMaint ? 'ON' : 'OFF'}</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </Section>
+
         </>)}
         </div>
       </div>
@@ -856,6 +1039,13 @@ export function Settings() {
 
       <ConfirmDialog isOpen={!!deleteCat} onClose={() => setDeleteCat(null)} onConfirm={handleDeleteCat} loading={deleting}
         title={t('settings.deleteCategory')} message={t('settings.deleteCategoryConfirm').replace('{categoryName}', deleteCat?.name)}
+      />
+
+      <ConfirmDialog isOpen={!!lanConfirm} onClose={() => setLanConfirm(null)} onConfirm={applyLanMode} loading={lanBusy}
+        title={lanConfirm === 'client' ? 'Join this PC to a host?' : 'Make this PC the host?'}
+        message={lanConfirm === 'client'
+          ? `This PC will stop using its own database and send everything to ${joinHost || 'the host'}. The app restarts. Continue?`
+          : 'This PC will hold its own database and serve other PCs and phones. If a different host was live before, data may split — join it instead if that is the main PC. The app restarts. Continue?'}
       />
 
       {/* Tax profile editor modal */}

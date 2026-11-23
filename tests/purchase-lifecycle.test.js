@@ -35,6 +35,10 @@ describe('Purchase Lifecycle (delete draft / cancel confirmed)', () => {
     addCol(db, 'inventory_items', 'case_size', 'INTEGER DEFAULT NULL');
     addCol(db, 'inventory_items', 'mrp', 'REAL DEFAULT NULL');
     addCol(db, 'inventory_items', 'abv_percent', 'REAL DEFAULT NULL');
+    // Pack bridge — PurchaseService confirm reads purchase_unit/conversion_qty.
+    addCol(db, 'inventory_items', 'purchase_unit', 'TEXT DEFAULT NULL');
+    addCol(db, 'inventory_items', 'consumption_unit', 'TEXT DEFAULT NULL');
+    addCol(db, 'inventory_items', 'conversion_qty', 'REAL DEFAULT NULL');
     addCol(db, 'suppliers', 'scm_party_code', 'TEXT DEFAULT NULL');
     addCol(db, 'suppliers', 'district', 'TEXT DEFAULT NULL');
     for (const [col, def] of [

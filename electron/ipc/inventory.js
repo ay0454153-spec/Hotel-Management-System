@@ -2,7 +2,7 @@
 const { ipcMain } = require('electron');
 const { getDb, saveDb } = require('../../database/db');
 const { openingPourCorrection, getStockPools, invalidateStockPools } = require('../../services/excise/ExciseReportService');
-const { altVisible, ALT_REASON, hasColumn } = require('../utils/ledger');
+const { altVisible, ALT_REASON, hasColumn, visClause } = require('../utils/ledger');
 const { requireOwnerPin, requireTxnPin } = require('../utils/pinGuard');
 const { actorHasRole, deniedFor, permGate, actorPerm } = require('../utils/guard');
 const { writeAudit } = require('../utils/audit');
@@ -806,7 +806,12 @@ function registerInventoryHandlers() {
   // inventory:setStock per row (counter preserved, store gets the rest),
   // one transaction for the whole batch, movements tagged 'opening_stock'
   // so seeding is distinguishable from later 'stock_set' corrections.
-  // rows: [{ inventory_item_id, total_stock, name? }]
+  // rows: [{ inventory_item_id, total_stock, name?, place?: 'store'|'counter' }]
+  // place:'counter' — the count is the counter's opening stock (bar seed):
+  // counter_stock takes the total, store gets 0, and a real issue_to_counter
+  // movement carries the delta so the daily register replays it honestly
+  // (c_in on seed day, c_open == prior close, no ~est flag). Default 'store'
+  // keeps the historic behavior (kitchen rows never place at counter).
   handleWrite('inventory:setStockBulk', (_, rows, userId, pin = null) => {
     const deny = permGate('inventory:setStockBulk', pin);
     if (deny) return deny;
@@ -821,12 +826,20 @@ function registerInventoryHandlers() {
       const itemStmt = db.prepare(`SELECT counter_stock, name${invHasParentCols(db) ? ', is_parent_brand' : ''} FROM inventory_items WHERE id = ?`);
       const updateStmt = db.prepare(`
         UPDATE inventory_items
-        SET store_stock = ?, current_stock = ?, updated_at = datetime('now','localtime')
+        SET counter_stock = ?, store_stock = ?, current_stock = ?, updated_at = datetime('now','localtime')
         WHERE id = ?
       `);
       const moveStmt = db.prepare(`
         INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, reason, notes, created_by, created_at)
         VALUES (?, 'adjustment', ?, 'opening', ?, ?, ?, datetime('now','localtime'))
+      `);
+      // Counter-placement pull — same movement_type a real godown→counter
+      // issue writes, but tagged 'opening' so the seed is attributable in
+      // History. bucketAt replays it backward, so pre-seed days keep the
+      // prior counter level and the seed day shows it as →Ctr.
+      const xferStmt = db.prepare(`
+        INSERT INTO stock_movements (inventory_item_id, movement_type, quantity, reference_type, reason, notes, created_by, created_at)
+        VALUES (?, 'issue_to_counter', ?, 'opening', 'opening_stock', ?, ?, datetime('now','localtime'))
       `);
       for (const row of rows) {
         const total = Number(row.total_stock);
@@ -840,9 +853,14 @@ function registerInventoryHandlers() {
         itemStmt.reset();
         if (!item) { errors.push({ name: label, error: 'Item not found' }); continue; }
         if (Number(item.is_parent_brand)) { errors.push({ name: label, error: 'Brand item — set stock on a sub-brand' }); continue; }
-        const counter = Number(item.counter_stock) || 0;
-        const store = Math.max(0, total - counter);
-        updateStmt.run([store, store + counter, row.inventory_item_id]);
+        const priorCounter = Number(item.counter_stock) || 0;
+        const toCounter = hasCounter && row.place === 'counter';
+        // Absolute set: counter mode puts the whole count on the counter
+        // (store 0); store mode preserves the counter and stores the rest.
+        const counter = toCounter ? total : priorCounter;
+        const store = toCounter ? 0 : Math.max(0, total - priorCounter);
+        if (hasCounter) updateStmt.run([counter, store, store + counter, row.inventory_item_id]);
+        else updateStmt.run([store, store + priorCounter, row.inventory_item_id]);
         // Pool split — the physical set is always 'opening_stock' (pool=0 in
         // the excise replay); when part of the row is direct/NTP stock a
         // second marker movement assigns that portion to the exempt pool.
@@ -856,10 +874,20 @@ function registerInventoryHandlers() {
         if (ntpQty > 0) {
           moveStmt.run([row.inventory_item_id, ntpQty, 'opening_stock_ntp', `NTP portion ${ntpQty} of ${total}`, userId || null]);
         }
+        if (toCounter) {
+          // Movement carries only the counter DELTA (prior counter stays the
+          // baseline) so the register's counter book shows c_open = prior
+          // count → c_in = seeded pull → c_close = count. Shrinkage needs
+          // no transfer — the absolute adjustment already records it.
+          const delta = total - priorCounter;
+          if (delta > 0) {
+            xferStmt.run([row.inventory_item_id, delta, `Opening placed at counter (+${delta} of ${total})`, userId || null]);
+          }
+        }
         seedOpeningPour(db, row.inventory_item_id, userId);
         applied++;
       }
-      itemStmt.free(); updateStmt.free(); moveStmt.free();
+      itemStmt.free(); updateStmt.free(); moveStmt.free(); xferStmt.free();
       db.run('COMMIT');
       saveDb();
       invalidateStockPools();
@@ -983,6 +1011,40 @@ function registerInventoryHandlers() {
       }
     }
     return movements;
+  });
+
+  // Per-item billed quantity for today, in ml — pegs contribute qty × peg
+  // ml, sealed rows qty × bottle ml (same formula the margin report uses),
+  // net of line returns. The stock screens divide by bottle_size_ml.
+  ipcMain.handle('inventory:soldToday', () => {
+    const db = getDb();
+    try {
+      const today = new Date().toLocaleDateString('en-CA'); // local — UTC reads yesterday pre-05:30 IST
+      const hasRet = hasColumn(db, 'bill_items', 'returned_quantity');
+      const stmt = db.prepare(`
+        SELECT bi.inventory_item_id AS iid,
+               SUM((bi.quantity - ${hasRet ? 'COALESCE(bi.returned_quantity,0)' : '0'})
+                   * COALESCE(NULLIF(bi.peg_size_ml, 0), ii.bottle_size_ml, 0)) AS ml
+        FROM bill_items bi
+        JOIN bills b ON b.id = bi.bill_id
+        LEFT JOIN inventory_items ii ON ii.id = bi.inventory_item_id
+        WHERE bi.inventory_item_id IS NOT NULL
+          AND date(b.paid_at) = date(?) AND COALESCE(b.is_voided,0) = 0
+          ${visClause(db, 'bills', 'b')}
+        GROUP BY bi.inventory_item_id
+      `);
+      stmt.bind([today]);
+      const out = {};
+      while (stmt.step()) {
+        const r = stmt.getAsObject();
+        out[r.iid] = Number(r.ml) || 0;
+      }
+      stmt.free();
+      return out;
+    } catch (e) {
+      console.error('inventory:soldToday error:', e.message);
+      return {};
+    }
   });
 
   ipcMain.handle('inventory:getLowStockCount', () => {
@@ -1375,5 +1437,7 @@ function registerInventoryHandlers() {
   });
 
 }
+
+module.exports = { registerInventoryHandlers };
 
 module.exports = { registerInventoryHandlers };

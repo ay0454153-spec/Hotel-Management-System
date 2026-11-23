@@ -90,6 +90,9 @@ describe('Phase 1 LAN transport', () => {
     const db = new SQL.Database(fs.readFileSync(fixture));
     MIGRATIONS[0].up(db);
     for (const m of PHASE5_MIGRATIONS) m.up(db);
+    // Bill-print reads bills.customer_* / order revision — fixture predates
+    // them; the shared patch adds every column current code touches.
+    require('./_fixturePatch').patchFixtureSchema(db);
     for (const s of [
       'ALTER TABLE orders ADD COLUMN revision INTEGER NOT NULL DEFAULT 0',
       'ALTER TABLE orders ADD COLUMN order_type TEXT',
@@ -274,5 +277,75 @@ describe('Phase 1 LAN transport', () => {
     const cash = await login('cash@t.com', 'cashpw');
     const r = await invoke('lan:setMaintenance', [true], cash.body.token);
     expect(r.body.code).toBe('FORBIDDEN');
+  });
+
+  // ---- print relay: receipts land on the CLIENT pc, not the host ----
+
+  it('client:* channels are denied remotely — they only exist client-side', async () => {
+    const own = await login('own@t.com', 'ownerpw');
+    // Never registered in operations.js → default-deny. A remote pc must not
+    // be able to reach INTO the host's (or another client's) local print.
+    const r = await invoke('client:printHtml', [{ html: '<p>x</p>' }], own.body.token);
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe('LAN_DENIED');
+  });
+
+  it('generateBill over LAN returns a printJob instead of printing host-side', async () => {
+    const own = await login('own@t.com', 'ownerpw');
+    const otok = own.body.token;
+    const mkOrder = await invoke('orders:create', [{ table_id: 901, items: [], order_type: 'dine_in' }], otok);
+    const orderId = mkOrder.body.orderId;
+    currentDb.run("INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, is_liquor) VALUES ('P0 Food','K',70,50,20,'units',0)");
+    const invId = currentDb.exec('SELECT last_insert_rowid() as id')[0].values[0][0];
+    currentDb.run("INSERT OR REPLACE INTO menu_items (id, name, price, category_id, inventory_item_id, is_available) VALUES (901,'P0 Food',100,1,?,1)", [invId]);
+    currentDb.run("INSERT OR REPLACE INTO bill_sequences (prefix, next_number) VALUES ('B-', 1)");
+
+    const gb = await invoke('billing:generateBill', [{
+      table_id: 901, user_id: 1, order_id: orderId,
+      items: [{ menu_item_id: 901, name: 'P0 Food', quantity: 1, unit_price: 100, is_liquor: false, inventory_item_id: invId, peg_size_ml: null }],
+      subtotal: 100, food_subtotal: 100, liquor_subtotal: 0,
+      gst_percent: 5, gst_amount: 0, food_gst_percent: 5, food_gst_amount: 0,
+      liquor_excise_percent: 0, liquor_excise_amount: 0,
+      discount_type: 'none', discount_value: 0, discount_amount: 0,
+      grand_total: 100, payment_method: 'cash', idempotency_key: 'lan-bill-print-1',
+    }], otok);
+    expect(gb.body.success).toBe(true);
+    // The host rendered the receipt but did NOT print it — html rides back
+    // in the reply for the client's preload to fire at client:printHtml.
+    expect(gb.body.printJob).toBeTruthy();
+    expect(gb.body.printJob.html).toContain('<!DOCTYPE html');
+    expect(gb.body.printJob.html).toContain('P0 Food');
+    expect(gb.body.printResult).toEqual({ remote: true });
+    // The client's own printer resolves it — the host's configured name
+    // must never leak into the job.
+    expect(gb.body.printJob.printerName).toBeUndefined();
+  });
+
+  it('billing:printBill over LAN returns printJob too (reprint path)', async () => {
+    const own = await login('own@t.com', 'ownerpw');
+    const otok = own.body.token;
+    const mkOrder = await invoke('orders:create', [{ table_id: 901, items: [], order_type: 'dine_in' }], otok);
+    const orderId = mkOrder.body.orderId;
+    currentDb.run("INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, is_liquor) VALUES ('P0 Food','K',70,50,20,'units',0)");
+    const invId = currentDb.exec('SELECT last_insert_rowid() as id')[0].values[0][0];
+    currentDb.run("INSERT OR REPLACE INTO menu_items (id, name, price, category_id, inventory_item_id, is_available) VALUES (901,'P0 Food',100,1,?,1)", [invId]);
+    currentDb.run("INSERT OR REPLACE INTO bill_sequences (prefix, next_number) VALUES ('B-', 1)");
+
+    const gb = await invoke('billing:generateBill', [{
+      table_id: 901, user_id: 1, order_id: orderId,
+      items: [{ menu_item_id: 901, name: 'P0 Food', quantity: 1, unit_price: 100, is_liquor: false, inventory_item_id: invId, peg_size_ml: null }],
+      subtotal: 100, food_subtotal: 100, liquor_subtotal: 0,
+      gst_percent: 5, gst_amount: 0, food_gst_percent: 5, food_gst_amount: 0,
+      liquor_excise_percent: 0, liquor_excise_amount: 0,
+      discount_type: 'none', discount_value: 0, discount_amount: 0,
+      grand_total: 100, payment_method: 'cash', idempotency_key: 'lan-bill-print-2',
+    }], otok);
+    expect(gb.body.success).toBe(true);
+
+    const rp = await invoke('billing:printBill', [gb.body.billId], otok);
+    expect(rp.body.success).toBe(true);
+    expect(rp.body.printJob).toBeTruthy();
+    expect(rp.body.printJob.html).toContain('<!DOCTYPE html');
+    expect(rp.body.printJob.printerName).toBeUndefined();
   });
 });

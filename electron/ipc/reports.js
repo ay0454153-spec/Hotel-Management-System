@@ -620,14 +620,20 @@ function registerReportsHandlers() {
     totalSalesStmt.free();
 
     // Payment method breakdown. Khata-pending bills are stored as
-    // payment_method='cash' + khata_status='pending' — split them out so
-    // "collections" never overstates what is actually in hand.
+    // payment_method='khata' + khata_status='pending' — split them out so
+    // "collections" never overstates what is actually in hand, and the
+    // pending total is the owed remainder (grand_total − payments − returns).
     const paymentBreakdownStmt = db.prepare(`
       SELECT
         CASE WHEN khata_status = 'pending' THEN 'khata_pending'
              ELSE payment_method END AS payment_method,
         COUNT(*) as count,
-        SUM(grand_total) as total
+        SUM(CASE WHEN khata_status = 'pending' THEN grand_total
+              - COALESCE((SELECT SUM(p.amount) FROM payments p
+                WHERE p.bill_id = bills.id AND p.status = 'completed'), 0)
+              - COALESCE((SELECT SUM(r.grand_total) FROM sales_returns r
+                WHERE r.bill_id = bills.id), 0)
+              ELSE grand_total END) as total
       FROM bills
       WHERE date(paid_at) = date(?) AND COALESCE(is_voided, 0) = 0 ${visClause(db, 'bills')}
       GROUP BY CASE WHEN khata_status = 'pending' THEN 'khata_pending'
@@ -799,7 +805,12 @@ function registerReportsHandlers() {
             CASE WHEN khata_status = 'pending' THEN 'khata_pending'
                  ELSE payment_method END AS payment_method,
             COUNT(*) as count,
-            COALESCE(SUM(grand_total), 0) as total,
+            COALESCE(SUM(CASE WHEN khata_status = 'pending' THEN grand_total
+                  - COALESCE((SELECT SUM(p.amount) FROM payments p
+                    WHERE p.bill_id = bills.id AND p.status = 'completed'), 0)
+                  - COALESCE((SELECT SUM(r.grand_total) FROM sales_returns r
+                    WHERE r.bill_id = bills.id), 0)
+                  ELSE grand_total END), 0) as total,
             COALESCE(SUM(discount_amount), 0) as discount_total
           FROM bills
           WHERE paid_at >= ? AND paid_at <= ?

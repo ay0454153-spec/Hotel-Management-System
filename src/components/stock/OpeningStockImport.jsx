@@ -166,6 +166,10 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
   // is exposed. 'tp' = excise-tracked opening stock (default, historic
   // behavior); 'ntp' = direct stock with no TP trail.
   const [poolSel, setPoolSel] = useState('tp')
+  // Where the seeded count lands. Bar defaults to the counter — that's
+  // where the bar actually pours from, and the daily register's counter
+  // book opens the next day at this count. Kitchen has no counter.
+  const [placeSel, setPlaceSel] = useState('counter')
 
   const [step, setStep] = useState('input') // input | preview | result
   const [tab, setTab] = useState('grid')   // grid | paste | file | photo
@@ -190,6 +194,7 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
     setPasteText(''); setFileName(''); setPhoto(null); setOcrText('')
     setRows([]); setResult(null); setCommitting(false); setOcrLoading(false)
     setPoolSel('tp')
+    setPlaceSel('counter')
   }, [isOpen, scope])
 
   // Brand shells are display-only and can never hold stock — opening
@@ -493,9 +498,12 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
           total_stock: full + (bar ? open / sizeMl : 0),
           tp_qty: showPoolPick ? tpB : undefined,
           ntp_qty: showPoolPick ? ntpB + (bar ? open / sizeMl : 0) : undefined,
+          // Counter vs godown placement — bar seeds pour from the counter;
+          // kitchen always lands in store (no counter on that side).
+          place: bar ? placeSel : 'store',
         }
       })
-  }, [rows, bar, poolSel, showPoolPick])
+  }, [rows, bar, poolSel, showPoolPick, placeSel])
 
   const stats = useMemo(() => ({
     matched: rows.filter(r => r.item && !r.duplicate).length,
@@ -834,10 +842,34 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
             {stats.invalid > 0 && <span className="px-2 py-1 rounded bg-red-100 text-red-700">{stats.invalid} no qty</span>}
             {stats.dupes > 0 && <span className="px-2 py-1 rounded bg-gray-100 text-gray-600">{stats.dupes} dup (last wins)</span>}
           </div>
+          {/* Placement — where the count physically sits. Counter is the
+              default for bar seeds: the register's counter book opens the
+              next day at this count (written as a real godown→counter pull
+              so today's row shows →Ctr). Godown keeps the old behavior. */}
+          {bar && (
+            <div className="flex items-center gap-3 px-3 py-2 bg-amber-50/60 border border-amber-100 rounded-lg">
+              <span className="text-[11px] font-extrabold text-amber-800 uppercase tracking-wide">Place stock at</span>
+              <div className="flex rounded-lg border border-gray-300 overflow-hidden bg-white">
+                <button onClick={() => setPlaceSel('counter')}
+                  title="Bottles at the bar counter — what the daily register counts"
+                  className={`px-3 py-1.5 text-[11px] font-extrabold transition-colors ${placeSel === 'counter' ? 'bg-amber-500 text-white' : 'text-amber-700 hover:bg-amber-50'}`}>
+                  Counter
+                </button>
+                <button onClick={() => setPlaceSel('store')}
+                  title="Bottles stay in the godown — pull to counter later"
+                  className={`px-3 py-1.5 text-[11px] font-extrabold border-l border-gray-300 transition-colors ${placeSel === 'store' ? 'bg-slate-600 text-white' : 'text-slate-700 hover:bg-slate-50'}`}>
+                  Godown
+                </button>
+              </div>
+              <span className="text-[11px] text-gray-500">{placeSel === 'counter' ? 'Counter opens tomorrow at this count' : 'Counter keeps its current level'}</span>
+            </div>
+          )}
           {stats.counterWarn > 0 && (
             <div className="flex items-start gap-2 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-[11px] text-amber-800">
               <AlertTriangle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
-              {stats.counterWarn} item(s) already hold counter stock — opening stock lands in <b>store</b>; counter is preserved.
+              {stats.counterWarn} item(s) already hold counter stock — {bar && placeSel === 'counter'
+                ? <>the counter level becomes your count exactly (current level is replaced).</>
+                : <>opening stock lands in <b>store</b>; counter is preserved.</>}
             </div>
           )}
 
@@ -1029,7 +1061,7 @@ export function OpeningStockImport({ isOpen, onClose, scope = 'bar', items = [],
             </div>
           )}
           <p className="text-[11px] text-gray-500">
-            Each applied row wrote an <b>opening_stock</b> movement — visible in the item's History. Liquor opening stock is excise-exempt (no TP), so FL-3A receipts are unaffected.
+            Each applied row wrote an <b>opening_stock</b> movement — visible in the item's History.{bar && placeSel === 'counter' ? ' Counter-placed rows also wrote a godown→counter pull, so today’s register shows them under →Ctr and tomorrow’s counter opening matches this count.' : ''} Liquor opening stock is excise-exempt (no TP), so FL-3A receipts are unaffected.
           </p>
         </div>
       )}

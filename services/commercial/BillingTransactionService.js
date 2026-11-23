@@ -1061,7 +1061,7 @@ class BillingTransactionService extends BaseService {
           this._exec(
             `UPDATE bills
              SET paid_at = datetime('now','localtime'),
-                 payment_method = 'cash',
+                 payment_method = 'khata',
                  khata_status = 'pending',
                  khata_customer_name = ?
              WHERE id = ?`,

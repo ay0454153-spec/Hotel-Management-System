@@ -64,6 +64,7 @@ log('MAIN: electron modules required')
 const { getConfig } = require('./lan/config');
 const handlerMap = require('./lan/handlerMap');
 const { startLanServer, stopLanServer, registerLanHandlers } = require('./lan/server');
+const { registerClientPrintHandlers } = require('./lan/clientPrint');
 const { startBeacon, startListener, getActiveHosts } = require('./lan/beacon');
 // Capture every ipcMain.handle registration into a map the LAN server
 // dispatches on — MUST run before any registerXxxHandlers() call.
@@ -320,6 +321,9 @@ function registerAllHandlers() {
   registerDailyRegisterHandlers();
   registerAuditHandlers();
   registerLanHandlers(ipcMain);
+  // Client-local printing — harmless on the host (UI only surfaces it in
+  // client mode), required on clients for the printJob relay in preload.
+  registerClientPrintHandlers(ipcMain);
 }
 
 function registerOpenExternal() {

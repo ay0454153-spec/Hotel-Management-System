@@ -505,6 +505,16 @@ function buildDayReport(db, date) {
   const estBase = hasColumn(db, 'inventory_items', 'counter_stock')
     && hasColumn(db, 'inventory_items', 'store_stock');
 
+  // Counter exempt (NTP) level at a date — ctrPoolAfter of the last
+  // effective movement <= target; pre-movement stock counts as TP, same
+  // convention as the premises pool seed.
+  const ctrExemptAt = (movs, target) => {
+    for (let i = movs.length - 1; i >= 0; i--) {
+      if (movs[i].move_date <= target) return Number(movs[i].ctrPoolAfter) || 0;
+    }
+    return 0;
+  };
+
   const rows = catalogue.map((c) => {
     const dsItem = ds.itemMap.get(c.item_id);
     const movs = ds.byItem.get(c.item_id) || [];
@@ -578,6 +588,16 @@ function buildDayReport(db, date) {
     }
     const dayOutRaw = phys.breakage + phys.other_out;
 
+    // Per-pool bucket split — the counter ledger tracks exempt at the
+    // counter; godown exempt = premises exempt − counter exempt. Each
+    // side clamps to its physical bucket so a drifted ledger can't show
+    // more pool stock in a bucket than bottles physically there.
+    const ntpCop = Math.min(Math.max(0, ctrExemptAt(movs, before)), Math.max(0, lvlOpen.c));
+    const ntpCopNow = Math.min(Math.max(0, ctrExemptAt(movs, date)), Math.max(0, lvlClose.c));
+    const ntpGod = Math.min(Math.max(0, ntpOpen - ntpCop), Math.max(0, lvlOpen.s));
+    const ntpGodNow = Math.min(Math.max(0, ntpPool - ntpCopNow), Math.max(0, lvlClose.s));
+    const ntpG2c = dayMovs.reduce((s, mv) => s + (Number(mv.pull_exempt) || 0), 0);
+
     return {
       item_id: c.item_id,
       name: (c.display_name || '').trim() || c.name,
@@ -650,6 +670,19 @@ function buildDayReport(db, date) {
       ntp_sold: round3(ntpSoldRaw),
       tp_out: round3(dayOutRaw - ntpOutRaw),
       ntp_out: round3(ntpOutRaw),
+      // Per-pool journey — counter opening, godown opening, pulls and the
+      // 'now' (close) levels the Cop/God cells print underneath. TP is
+      // always the bucket remainder: tp_* = bucket total − ntp_*.
+      tp_cop: round3(lvlOpen.c - ntpCop),
+      ntp_cop: round3(ntpCop),
+      tp_god: round3(lvlOpen.s - ntpGod),
+      ntp_god: round3(ntpGod),
+      tp_g2c: round3(phys.counter_in - ntpG2c),
+      ntp_g2c: round3(ntpG2c),
+      tp_copnow: round3(lvlClose.c - ntpCopNow),
+      ntp_copnow: round3(ntpCopNow),
+      tp_godnow: round3(lvlClose.s - ntpGodNow),
+      ntp_godnow: round3(ntpGodNow),
     };
   });
 
@@ -1174,6 +1207,12 @@ function buildRegisterPdfHtml(meta, rep, date) {
   // Column sums over a row set — print totals are computed here because the
   // payload's section subtotals are premises-only.
   const sum = (rows, k) => round3(rows.reduce((s, r) => s + (Number(r[k]) || 0), 0));
+  // open→close in one cell ('0→9'); the day moved only when they differ.
+  const lvlTxt = (a, b) => {
+    const x = Number(a) || 0, y = Number(b) || 0;
+    if (Math.abs(x) < EPS && Math.abs(y) < EPS) return '';
+    return Math.abs(x - y) < EPS ? String(round3(x)) : `${round3(x)}→${round3(y)}`;
+  };
   let rowNo = 0;
   const bodyRows = [];
   for (const sec of rep.sections) {
@@ -1189,11 +1228,11 @@ function buildRegisterPdfHtml(meta, rep, date) {
         <td class="c">${rowNo}</td>
         <td class="l">${esc(r.name)}</td>
         <td class="c">${r.bottle_size_ml || ''}</td>
+        <td class="r">${lvlTxt(r.c_open, r.c_close)}</td>
+        <td class="r">${lvlTxt(r.s_open, r.s_close)}</td>
+        <td class="r">${blankInt(r.opening)}</td>
         <td class="r">${blank0(r.s_in)}</td>
-        <td class="r">${blank0(r.s_close)}</td>
-        <td class="r">${blankInt(r.c_open)}</td>
         <td class="r">${blank0(r.c_in)}</td>
-        <td class="r">${blank0(r.c_close)}</td>
         <td class="r">${blankInt(r.sold)}</td>
         <td class="r">${blankInt(r.closing)}</td>
         <td class="r">${phys}</td>
@@ -1203,9 +1242,10 @@ function buildRegisterPdfHtml(meta, rep, date) {
       </tr>`);
     }
     bodyRows.push(`<tr class="sub"><td></td><td class="l">${esc(sec.label)} total</td><td></td>
-      <td class="r">${blank0(sum(secRows, 's_in'))}</td><td class="r">${blank0(sum(secRows, 's_close'))}</td>
-      <td class="r">${blankInt(sum(secRows, 'c_open'))}</td><td class="r">${blank0(sum(secRows, 'c_in'))}</td>
-      <td class="r">${blank0(sum(secRows, 'c_close'))}</td>
+      <td class="r">${lvlTxt(sum(secRows, 'c_open'), sum(secRows, 'c_close'))}</td>
+      <td class="r">${lvlTxt(sum(secRows, 's_open'), sum(secRows, 's_close'))}</td>
+      <td class="r">${blankInt(sum(secRows, 'opening'))}</td>
+      <td class="r">${blank0(sum(secRows, 's_in'))}</td><td class="r">${blank0(sum(secRows, 'c_in'))}</td>
       <td class="r">${blankInt(sum(secRows, 'sold'))}</td><td class="r">${blankInt(sum(secRows, 'closing'))}</td>
       <td></td><td></td><td></td><td class="r">${blank0(sum(secRows, 'amount'))}</td></tr>`);
   }
@@ -1250,16 +1290,17 @@ function buildRegisterPdfHtml(meta, rep, date) {
     <div class="st">${esc(statusLine)}</div>
     <table>
       <thead><tr>
-        <th>#</th><th>Item</th><th>Size</th><th>Purch</th><th>Godown</th><th>Ctr Op</th>
-        <th>Ctr Recv</th><th>Ctr Cl</th><th>Sold</th><th>Closing</th><th>Physical</th><th>Var</th>
+        <th>#</th><th>Item</th><th>Size</th><th>Cop</th><th>God</th><th>Tot</th>
+        <th>Purch</th><th>G2C</th><th>Sold</th><th>Closing</th><th>Physical</th><th>Var</th>
         <th>Rate ₹</th><th>Amount ₹</th>
       </tr></thead>
       <tbody>
         ${bodyRows.join('\n')}
         <tr class="tot"><td></td><td class="l">GRAND TOTAL</td><td></td>
-          <td class="r">${blank0(sum(all, 's_in'))}</td><td class="r">${blank0(sum(all, 's_close'))}</td>
-          <td class="r">${blankInt(sum(all, 'c_open'))}</td><td class="r">${blank0(sum(all, 'c_in'))}</td>
-          <td class="r">${blank0(sum(all, 'c_close'))}</td>
+          <td class="r">${lvlTxt(sum(all, 'c_open'), sum(all, 'c_close'))}</td>
+          <td class="r">${lvlTxt(sum(all, 's_open'), sum(all, 's_close'))}</td>
+          <td class="r">${blankInt(sum(all, 'opening'))}</td>
+          <td class="r">${blank0(sum(all, 's_in'))}</td><td class="r">${blank0(sum(all, 'c_in'))}</td>
           <td class="r">${blankInt(sum(all, 'sold'))}</td><td class="r">${blankInt(t.closing)}</td>
           <td></td><td></td><td></td><td class="r">${blank0(t.amount)}</td></tr>
       </tbody>
@@ -1280,9 +1321,15 @@ function buildRegisterXlsxAoa(meta, rep, date) {
     [`Licence: ${meta.licenceType}${meta.licenceNumber ? ' · ' + meta.licenceNumber : ''}`],
     [`DAILY STOCK & SALES REGISTER — ${date} — ${rep.report_status.toUpperCase()}${rep.pool_scope ? ` — ${rep.pool_scope === 'ntp' ? 'NON-TP' : 'TP'} POOL` : ''}`],
     [],
-    ['#', 'Category', 'Item', 'Size', 'Purch', 'Godown', 'Ctr Op', 'Ctr Recv',
-      'Ctr Cl', 'Sold', 'Closing', 'Physical', 'Variance', 'Rate ₹', 'Amount ₹', 'Count Status', 'Pool'],
+    ['#', 'Category', 'Item', 'Size', 'Cop', 'God', 'Tot', 'Purch', 'G2C',
+      'Sold', 'Closing', 'Physical', 'Variance', 'Rate ₹', 'Amount ₹', 'Count Status', 'Pool'],
   ];
+  // open→close in one cell — Cop '0→9' means the counter gained 9 today.
+  const lvlTxt = (a, b) => {
+    const x = Number(a) || 0, y = Number(b) || 0;
+    if (Math.abs(x) < EPS && Math.abs(y) < EPS) return '';
+    return Math.abs(x - y) < EPS ? round3(x) : `${round3(x)}→${round3(y)}`;
+  };
   const poolText = (r) => {
     const tp = Number(r.tp_pool) || 0, ntp = Number(r.ntp_pool) || 0;
     const parts = [];
@@ -1294,7 +1341,8 @@ function buildRegisterXlsxAoa(meta, rep, date) {
   for (const r of rep.items) {
     i += 1;
     aoa.push([i, categoryLabel(r.category_key), r.name, r.bottle_size_ml || '',
-      r.s_in, r.s_close, r.c_open, r.c_in, r.c_close, r.sold, r.closing,
+      lvlTxt(r.c_open, r.c_close), lvlTxt(r.s_open, r.s_close), r.opening,
+      r.s_in, r.c_in, r.sold, r.closing,
       r.verification ? r.verification.physical_closing : '',
       r.verification ? r.verification.variance : '',
       rateText(r), r.amount,
@@ -1304,8 +1352,9 @@ function buildRegisterXlsxAoa(meta, rep, date) {
   const sum = (k) => round3(rep.items.reduce((s, r) => s + (Number(r[k]) || 0), 0));
   // Pool-scoped exports — grand total must sum the filtered rows, not
   // premises-level rep.totals (footer must match what's on the sheet).
-  aoa.push(['', '', 'GRAND TOTAL', '', sum('s_in'), sum('s_close'), sum('c_open'),
-    sum('c_in'), sum('c_close'), sum('sold'),
+  aoa.push(['', '', 'GRAND TOTAL', '', lvlTxt(sum('c_open'), sum('c_close')),
+    lvlTxt(sum('s_open'), sum('s_close')), sum('opening'), sum('s_in'),
+    sum('c_in'), sum('sold'),
     rep.pool_scope ? sum('closing') : rep.totals.closing, '', '', '',
     rep.pool_scope ? sum('amount') : rep.totals.amount, '', '']);
   return aoa;

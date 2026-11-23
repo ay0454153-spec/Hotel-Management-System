@@ -20,7 +20,12 @@ function registerLedgerHandlers() {
       const day = db.prepare(`
         SELECT COUNT(*) AS bill_count,
                COALESCE(SUM(grand_total), 0) AS total,
-               COALESCE(SUM(CASE WHEN khata_status = 'pending' THEN grand_total ELSE 0 END), 0) AS khata_pending,
+               COALESCE(SUM(CASE WHEN khata_status = 'pending' THEN grand_total
+                 - COALESCE((SELECT SUM(p.amount) FROM payments p
+                   WHERE p.bill_id = bills.id AND p.status = 'completed'), 0)
+                 - COALESCE((SELECT SUM(r.grand_total) FROM sales_returns r
+                   WHERE r.bill_id = bills.id), 0)
+                 ELSE 0 END), 0) AS khata_pending,
                COALESCE(SUM(CASE WHEN khata_status IS NULL OR khata_status = 'collected' THEN grand_total ELSE 0 END), 0) AS cash_total
         FROM bills
         WHERE COALESCE(ledger, 0) = 1 AND date(paid_at) = date('now','localtime')

@@ -53,7 +53,7 @@ function registerBillingHandlers() {
     // console.log('[FRONTEND DEBUG]', message);
   });
 
-  ipcMain.handle('billing:generateBill', async (_, data, print = true) => {
+  ipcMain.handle('billing:generateBill', async (event, data, print = true) => {
     const deny = deniedFor('billing:generateBill');
     if (deny) return deny;
     const db = getDb()
@@ -106,9 +106,19 @@ function registerBillingHandlers() {
 
       // Handle printing if requested — after COMMIT so print failure cannot rollback the sale
       let printResult = null
+      let printJob = null
       if (print) {
         try {
-          printResult = await printBillInternal(db, result.billId)
+          if (event && event.__lan) {
+            // LAN client asked — the receipt belongs on THAT pc's printer.
+            // Render the job and let the client's preload relay it to
+            // client:printHtml; the host's printer is not the till.
+            const job = await buildBillPrintJob(db, result.billId)
+            printJob = { html: job.html, paperSize: job.paperSize, copies: job.copies }
+            printResult = { remote: true }
+          } else {
+            printResult = await printBillInternal(db, result.billId)
+          }
         } catch (printError) {
           console.error('Print error in generateBill:', printError)
           // Don't fail billing if print fails
@@ -148,6 +158,7 @@ function registerBillingHandlers() {
         lowCounterItems: [],
         unservedBarItems,
         printResult,
+        printJob,
       }
 
     } catch (e) {
@@ -156,9 +167,10 @@ function registerBillingHandlers() {
     }
   })
 
-  // Internal print function (shared with printBill handler).
-  // Pure presentation — reads the bill, renders the configured layout, prints.
-  async function printBillInternal(db, billId) {
+  // Renders a bill into a print job {html, paperSize, printerName, copies}.
+  // Shared by the host print path and the LAN relay (the client gets the
+  // html; printerName is stripped — the client resolves its own device).
+  async function buildBillPrintJob(db, billId) {
     const bill = getBillData(db, billId)
     if (!bill) throw new Error('Bill not found')
 
@@ -168,11 +180,23 @@ function registerBillingHandlers() {
     // can scan-pay too (matches client's old Sahee bills). Best-effort.
     const upiQrDataUrl = bill.upi_id ? await buildUpiQrDataUrl(bill) : null;
 
-    const receiptHTML = buildReceiptHTML(bill, { ...opts, upiQrDataUrl })
-    return printThermalHtml(receiptHTML, {
+    const html = buildReceiptHTML(bill, { ...opts, upiQrDataUrl })
+    return {
+      html,
       paperSize: opts.paperSize,
       printerName: opts.printerName,
       copies: opts.copies,
+    }
+  }
+
+  // Internal print function (shared with printBill handler).
+  // Pure presentation — reads the bill, renders the configured layout, prints.
+  async function printBillInternal(db, billId) {
+    const job = await buildBillPrintJob(db, billId)
+    return printThermalHtml(job.html, {
+      paperSize: job.paperSize,
+      printerName: job.printerName,
+      copies: job.copies,
     })
   }
 
@@ -525,7 +549,12 @@ function registerBillingHandlers() {
         COUNT(*) as bill_count,
         COALESCE(SUM(grand_total), 0) as total_amount,
         COALESCE(SUM(CASE WHEN khata_status = 'pending'
-          THEN grand_total ELSE 0 END), 0) as khata_amount
+          THEN grand_total
+            - COALESCE((SELECT SUM(p.amount) FROM payments p
+              WHERE p.bill_id = bills.id AND p.status = 'completed'), 0)
+            - COALESCE((SELECT SUM(r.grand_total) FROM sales_returns r
+              WHERE r.bill_id = bills.id), 0)
+          ELSE 0 END), 0) as khata_amount
       FROM bills
       WHERE date(paid_at) = date('now', 'localtime')
         AND COALESCE(is_voided, 0) = 0 ${visClause(db, 'bills')}
@@ -565,7 +594,11 @@ function registerBillingHandlers() {
       const resultStmt = db.prepare(`
         SELECT
           COUNT(*) as pendingCount,
-          COALESCE(SUM(b.grand_total), 0) as totalPending
+          COALESCE(SUM(b.grand_total
+            - COALESCE((SELECT SUM(p.amount) FROM payments p
+              WHERE p.bill_id = b.id AND p.status = 'completed'), 0)
+            - COALESCE((SELECT SUM(r.grand_total) FROM sales_returns r
+              WHERE r.bill_id = b.id), 0)), 0) as totalPending
         FROM bills b
         JOIN orders o ON b.order_id = o.id
         WHERE o.table_id = ?
@@ -585,6 +618,19 @@ function registerBillingHandlers() {
     const deny = deniedFor('billing:printBill');
     if (deny) return deny;
     const db = getDb();
+
+    // LAN caller → the print belongs on THAT pc's printer: return rendered
+    // HTML and preload relays it to client:printHtml (electron/lan/
+    // clientPrint.js). The host printer name is stripped — the client
+    // resolves its own configured device.
+    if (event && event.__lan) {
+      try {
+        const job = await buildBillPrintJob(db, billId);
+        return { success: true, printJob: { html: job.html, paperSize: job.paperSize, copies: job.copies } };
+      } catch (e) {
+        return { success: false, error: e.message };
+      }
+    }
 
     // Get full bill data
     const bill = getBillData(db, billId);
@@ -719,7 +765,9 @@ function registerBillingHandlers() {
         COALESCE(b.table_label, t.table_number) as table_number,
         t.floor_name,
         u.name as cashier_name,
-        cu.name as collected_by_name
+        cu.name as collected_by_name,
+        COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = b.id AND p.status = 'completed'), 0) as collected,
+        COALESCE((SELECT SUM(r.grand_total) FROM sales_returns r WHERE r.bill_id = b.id), 0) as returned
       FROM bills b
       LEFT JOIN orders o ON b.order_id = o.id
       LEFT JOIN tables t ON o.table_id = t.id
@@ -730,7 +778,11 @@ function registerBillingHandlers() {
     `);
     const bills = [];
     while (stmt.step()) {
-      bills.push(stmt.getAsObject());
+      const r = stmt.getAsObject();
+      // Owed remainder, not the whole bill — same outstanding rule as
+      // getKhataSummary (partial pay + partial collects + returns reduce it).
+      r.outstanding = Math.max(0, Number(r.grand_total) - Number(r.collected) - Number(r.returned));
+      bills.push(r);
     }
     stmt.free();
     return bills;

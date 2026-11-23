@@ -2721,14 +2721,28 @@ export function PosScreen() {
   // open; sum = remaining settles it.
   const openPayModal = (method = null, amount = null, mode = 'single') => {
     const rem = billPayments ? billPayments.remaining : grandTotal
-    const m = ['cash', 'upi', 'card'].includes(method) ? method
-      : ['cash', 'upi', 'card'].includes(paymentMethodRef.current) ? paymentMethodRef.current
-      : 'cash'
+    // Inherit the cart's method — khata carries into the modal so its chip
+    // lands pre-selected ("Move to Khata"); partial means split mode seeded
+    // with the tender picked in the cart footer.
+    const src = method || paymentMethodRef.current
     const amt = amount !== null ? String(amount) : String(Number(rem.toFixed(2)))
+    if (src === 'partial') {
+      const tender = ['cash', 'upi', 'card'].includes(partialTender) ? partialTender : 'cash'
+      paymentMethodRef.current = tender
+      setPaymentMethod(tender)
+      setPayAmount(amt)
+      setSplits([{ method: tender, amount: amt }])
+      setPayModalMode('split')
+      setSplitKhataMode(false)
+      setPayDiscount('')
+      setShowPayModal(true)
+      return
+    }
+    const m = ['cash', 'upi', 'card', 'khata'].includes(src) ? src : 'cash'
     paymentMethodRef.current = m
     setPaymentMethod(m)
     setPayAmount(amt)
-    setSplits([{ method: m, amount: amt }])
+    setSplits([{ method: m === 'khata' ? 'cash' : m, amount: amt }])
     setPayModalMode(mode === 'split' ? 'split' : 'single')
     setSplitKhataMode(false)
     setPayDiscount('')

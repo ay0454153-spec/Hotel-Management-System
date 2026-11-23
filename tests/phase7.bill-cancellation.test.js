@@ -210,7 +210,9 @@ describe('Phase 7 Bill Cancellation + Stock Reversal', () => {
 
       let err;
       try { svc.cancelBill(res.billId); } catch (e) { err = e; }
-      expect(err.code).toBe('ALREADY_CANCELLED');
+      // Voided bills carry the specific code — the generic ALREADY_CANCELLED
+      // path would let order_id-less bills re-insert refund payment rows.
+      expect(err.code).toBe('BILL_ALREADY_VOIDED');
       expect(all(db, 'SELECT * FROM stock_movements').length).toBe(movCount);
       expect(getItem(db, foodInvId).counter_stock).toBe(20);
       expect(one(db, 'SELECT status FROM orders WHERE id=?', [orderId]).status).toBe('cancelled'); // K
@@ -260,9 +262,12 @@ describe('Phase 7 Bill Cancellation + Stock Reversal', () => {
       expect(getItem(db, foodInvId).counter_stock).toBe(20);
 
       const preMovs = all(db, 'SELECT * FROM stock_movements').length;
-      expect(() => new BillingTransactionService(db).cancelBill(res.billId)).toThrow();
+      // Already-reversed originals are skipped, not re-voided — the bill
+      // still cancels but nothing is restored twice (resync-teardown rule).
+      new BillingTransactionService(db).cancelBill(res.billId);
       expect(all(db, 'SELECT * FROM stock_movements').length).toBe(preMovs); // no second reversal
-      expect(one(db, 'SELECT status FROM orders WHERE id=?', [orderId]).status).toBe('billed');
+      expect(getItem(db, foodInvId).counter_stock).toBe(20); // restored once only
+      expect(one(db, 'SELECT status FROM orders WHERE id=?', [orderId]).status).toBe('cancelled');
     });
   });
 
@@ -415,7 +420,7 @@ describe('Phase 7 Bill Cancellation + Stock Reversal', () => {
       const movCount = all(db, 'SELECT * FROM stock_movements').length;
       const again = await invoke('billing:cancelBill', res.billId, { pin: '1111' });
       expect(again.success).toBe(false);
-      expect(again.code).toBe('ALREADY_CANCELLED');
+      expect(again.code).toBe('BILL_ALREADY_VOIDED');
       expect(all(db, 'SELECT * FROM stock_movements').length).toBe(movCount);
       expect(getItem(db, liquorInvId).counter_stock).toBeCloseTo(10, 6);
     });

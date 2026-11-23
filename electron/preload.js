@@ -15,6 +15,19 @@ const LAN_HOST = (_arg('host') || process.env.HBD_HOST || `http://127.0.0.1:${LA
 const IS_CLIENT = LAN_MODE === 'client';
 const TOKEN_KEY = 'hbd_lan_token';
 const CLIENT_NAME = (() => { try { return require('os').hostname(); } catch (_) { return 'client'; } })();
+// Stable per-machine device id — the host's lan_devices registry + revoke
+// work on PCs the same way they do on phones (the mobile PWA already sends
+// its own id). localStorage keeps it stable across restarts.
+const DEVICE_ID = (() => {
+  try {
+    let d = localStorage.getItem('hbd_device_id');
+    if (!d) {
+      d = 'pc-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      localStorage.setItem('hbd_device_id', d);
+    }
+    return d;
+  } catch (_) { return null; }
+})();
 
 const localInvoke = ipcRenderer.invoke.bind(ipcRenderer);
 const { createQueue, isQueueable } = require('./lan/queue');
@@ -60,6 +73,7 @@ async function rawRemoteInvoke(channel, args) {
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(DEVICE_ID ? { 'X-Device-Id': DEVICE_ID } : {}),
         'X-Client-Name': CLIENT_NAME,
       },
       body: JSON.stringify({ channel, args }),
@@ -72,7 +86,27 @@ async function rawRemoteInvoke(channel, args) {
     // Token expired/revoked — drop it so the next login mints a fresh one.
     try { localStorage.removeItem(TOKEN_KEY); } catch (_) {}
   }
-  return res.json();
+  const data = await res.json();
+  // Print relay — the host rendered a document meant for THIS PC's printer
+  // (receipts print at the till that asked, not at the host). Fire it through
+  // the local print channel and surface the outcome as data.localPrint.
+  // Lives here, not in remoteInvoke: the offline queue's send() calls this
+  // function directly, so queued flushes print too.
+  if (data && data.printJob && data.printJob.html) {
+    try {
+      const lp = await localInvoke('client:printHtml', data.printJob);
+      data.localPrint = lp && lp.success
+        ? { success: true, warning: lp.warning }
+        : { success: false, error: (lp && lp.error) || 'Local print failed' };
+    } catch (e) {
+      data.localPrint = { success: false, error: e.message || 'Local print failed' };
+    }
+    if (!data.localPrint.success && !data.printResult && !data.printWarning) {
+      data.printWarning = 'Local print failed: ' + data.localPrint.error;
+    }
+    delete data.printJob;
+  }
+  return data;
 }
 
 // LAN infrastructure denies ({success:false, code}) are OBJECTS — truthy, so
@@ -102,7 +136,7 @@ async function remoteInvoke(channel, args) {
 }
 
 // These must always run on THIS machine, whatever mode it is in.
-const LOCAL_ONLY = new Set(['app:openExternal', 'lan:discoverPeers', 'lan:getModeConfig', 'lan:setMode']);
+const LOCAL_ONLY = new Set(['app:openExternal', 'lan:discoverPeers', 'lan:getModeConfig', 'lan:setMode', 'client:getPrinters', 'client:getPrinter', 'client:setPrinter', 'client:printHtml']);
 
 const invoke = (channel, ...args) =>
   (IS_CLIENT && !LOCAL_ONLY.has(channel)
@@ -194,6 +228,13 @@ contextBridge.exposeInMainWorld('api', {
   },
   // Client-side helpers the UI uses for the offline/LAN banner and the
   // owner-side maintenance toggle.
+  // Client-local print — this PC's own OS printers + configured device.
+  // LOCAL_ONLY: never touches the host, works offline.
+  client: {
+    getPrinters: () => localInvoke('client:getPrinters'),
+    getPrinter: () => localInvoke('client:getPrinter'),
+    setPrinter: (name) => localInvoke('client:setPrinter', name),
+  },
   lan: {
     isClient: IS_CLIENT,
     host: LAN_HOST,
@@ -364,6 +405,7 @@ contextBridge.exposeInMainWorld('api', {
     setStockBulk: (rows, userId, pin = null) => pinGate(p => invoke('inventory:setStockBulk', rows, userId, p), pin),
     zeroAll: (scope, userId, pin, target) => invoke('inventory:zeroAll', scope, userId, pin, target),
     getMovements: (itemId, limit) => invoke('inventory:getMovements', itemId, limit),
+    soldToday: () => invoke('inventory:soldToday'),
     getLowStockCount: () => invoke('inventory:getLowStockCount'),
     getCategories: () => invoke('inventory:getCategories'),
     issueToCounter: (data, pin = null) => pinGate(p => invoke('inventory:issueToCounter', data, p), pin),
@@ -389,6 +431,7 @@ contextBridge.exposeInMainWorld('api', {
 
   purchases: {
     getSuppliers: () => invoke('purchases:getSuppliers'),
+    supplierScopes: () => invoke('purchases:supplierScopes'),
     addSupplier: (data) => invoke('purchases:addSupplier', data),
     updateSupplier: (id, data) => invoke('purchases:updateSupplier', id, data),
     getAll: (startDate, endDate) => invoke('purchases:getAll', startDate, endDate),

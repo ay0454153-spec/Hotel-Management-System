@@ -6,7 +6,7 @@ import {
   FileSpreadsheet, ClipboardCheck, Lock, LockOpen, Settings2,
   AlertTriangle, RefreshCw, BookOpenCheck, FileText, Receipt,
   MoreHorizontal, Plus, Minus, Maximize2, Minimize2, History,
-  ArrowLeftRight,
+  ArrowLeftRight, Tag, Trash2,
 } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button, IconButton } from '../components/shared/Button'
@@ -1647,6 +1647,192 @@ function DayBillsModal({ date, locked, isOwner, onClose, onChanged }) {
 }
 
 // ---------------------------------------------------------------------------
+// grpRx — a group's optional `match` field is a case-insensitive regex on
+// item names ('grand\s*master'); a bad pattern degrades to manual-only.
+const grpRx = (pat) => { try { return pat ? new RegExp(pat, 'i') : null } catch (_) { return null } }
+// Rows label by display_name ('GM Melon 180ml'); the full inventory name
+// rides in legal_name — a match pattern has to see both.
+const grpRowText = (r) => `${r.name || ''} ${r.legal_name || ''} ${r.parent_name || ''}`
+
+// ---------------------------------------------------------------------------
+// GroupEditorModal — save a named set of brands as a register filter.
+// Groups persist in settings.register_filter_groups (JSON [{id,name,item_ids,
+// match?,excluded_ids?}]) — no schema change; membership keys on item_id so a
+// group survives a brand dropping out of today's catalogue. A `match` group
+// auto-joins every item whose name fits its pattern (new SKUs included);
+// unticking an auto item writes it to excluded_ids.
+// ---------------------------------------------------------------------------
+function GroupEditorModal({ initial, onClose, onSave, onDelete }) {
+  const toast = useToast()
+  const [items, setItems] = useState(null)
+  const [name, setName] = useState(initial?.name || '')
+  const [sel, setSel] = useState(() => new Set(initial?.ids || []))
+  const [q, setQ] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  // Auto set — catalogue items whose name fits this group's pattern.
+  const auto = useMemo(() => {
+    const rx = grpRx(initial?.match)
+    if (!rx || !items) return new Set()
+    return new Set(items.filter((i) => rx.test(grpRowText(i))).map((i) => i.item_id))
+  }, [items, initial?.match])
+
+  useEffect(() => {
+    let alive = true
+    window.api.dailyRegister.suggestCatalog()
+      .then((r) => {
+        if (!alive) return
+        const its = r?.items || []
+        setItems(its)
+        // Match groups pre-tick every auto item — untick = exclude.
+        if (initial?.match) {
+          const rx = grpRx(initial.match)
+          const ex = new Set(initial?.excluded || [])
+          if (rx) setSel((s) => {
+            const n = new Set(s)
+            for (const i of its) if (rx.test(grpRowText(i)) && !ex.has(i.item_id)) n.add(i.item_id)
+            return n
+          })
+        }
+      })
+      .catch(() => { if (alive) setItems([]) })
+    return () => { alive = false }
+  }, [])
+
+  // Search both names — the label ('GM Melon') and the legal name
+  // ('Grand Master's Melon') — or a pattern word the group was built on
+  // can't be found in the picker.
+  const shown = useMemo(() => (items || []).filter((i) => matches(q, i.name, i.legal_name, i.category)), [items, q])
+  const sections = useMemo(() => {
+    const m = new Map()
+    for (const i of shown) {
+      const k = (i.category || 'Other').trim() || 'Other'
+      if (!m.has(k)) m.set(k, [])
+      m.get(k).push(i)
+    }
+    const cats = [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+    // Ticked items pin a 'Selected' section on top — group members stay
+    // visible instead of being buried under their category headings.
+    const picked = shown.filter((i) => sel.has(i.item_id))
+    return picked.length ? [['Selected', picked], ...cats] : cats
+  }, [shown, sel])
+
+  const toggle = (id) => setSel((s) => {
+    const n = new Set(s)
+    n.has(id) ? n.delete(id) : n.add(id)
+    return n
+  })
+
+  const save = async () => {
+    const n = name.trim()
+    if (!n) { toast.error('Name the group first'); return }
+    if (!sel.size) { toast.error('Tick at least one brand'); return }
+    setSaving(true)
+    try {
+      // Manual groups store every tick; match groups store only the diff —
+      // extras in item_ids, unticked auto items in excluded_ids — so the
+      // pattern keeps auto-joining future SKUs.
+      await onSave({
+        id: initial?.id || `g${Date.now().toString(36)}`,
+        name: n,
+        ...(initial?.match ? { match: initial.match } : {}),
+        item_ids: [...sel].filter((x) => !auto.has(x)),
+        excluded_ids: [...auto].filter((x) => !sel.has(x)),
+      })
+    } catch (e) { toast.error(e.message || 'Could not save the group') }
+    setSaving(false)
+  }
+
+  return (
+    <Modal isOpen onClose={onClose} title={initial?.id ? 'Edit filter group' : 'New filter group'} size="md">
+      <input
+        autoFocus
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="Group name — e.g. Premium whiskies"
+        className="w-full px-3 py-2 mb-2 border border-slate-200 rounded-lg text-sm outline-none focus:border-amber-400"
+      />
+      <div className="relative mb-2">
+        <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search brands to include…"
+          className="w-full pl-8 pr-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:border-amber-400"
+        />
+      </div>
+      <div className="max-h-80 overflow-auto border border-slate-100 rounded-xl">
+        {items == null ? (
+          <div className="py-8 text-center text-sm text-slate-400">Loading items…</div>
+        ) : shown.length === 0 ? (
+          <div className="py-8 text-center text-sm text-slate-400">No brands match</div>
+        ) : sections.map(([cat, rows]) => (
+          <div key={cat}>
+            <div className="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wide text-slate-400 bg-slate-50 sticky top-0">{cat}</div>
+            {rows.map((i) => (
+              <label key={i.item_id} className="flex items-center gap-2.5 px-3 py-2 hover:bg-amber-50/60 cursor-pointer border-b border-slate-50">
+                <input type="checkbox" checked={sel.has(i.item_id)} onChange={() => toggle(i.item_id)} className="accent-amber-600" />
+                <span className="flex-1 min-w-0 text-sm font-semibold text-slate-800 line-clamp-2">
+                  {i.name}{i.bottle_size_ml ? <span className="text-xs font-normal text-slate-400"> · {i.bottle_size_ml}ml</span> : ''}
+                </span>
+                {auto.has(i.item_id) && (
+                  <span className="text-[9px] font-extrabold uppercase tracking-wide text-violet-500 bg-violet-50 border border-violet-200 rounded px-1 py-px" title={`Auto-matched by “${initial?.match}” — new items with this name pattern join the group automatically`}>auto</span>
+                )}
+              </label>
+            ))}
+          </div>
+        ))}
+      </div>
+      <div className="flex items-center justify-between gap-2 pt-3">
+        <span className="text-xs text-slate-500">
+          <b className="text-slate-700">{sel.size}</b> selected
+          {initial?.match && auto.size > 0 && <span className="text-violet-500"> · {auto.size} auto</span>}
+        </span>
+        <div className="flex gap-2">
+          {onDelete && (
+            <Button variant="ghost" size="sm" icon={Trash2} onClick={onDelete} className="text-rose-600">Delete</Button>
+          )}
+          <Button size="sm" onClick={save} loading={saving} disabled={items == null || !sel.size || !name.trim()}>Save group</Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+// GroupPickModal — row ⋯ "Add to filter group…": tick which groups hold this
+// brand, or start a new group with it pre-ticked.
+function GroupPickModal({ row, groups, effOf, onToggle, onNew, onClose }) {
+  return (
+    <Modal isOpen onClose={onClose} title={`Groups — ${row.name}`} size="sm">
+      {groups.length === 0 ? (
+        <div className="py-6 text-center text-sm text-slate-400">No filter groups yet — create one below.</div>
+      ) : (
+        <div className="divide-y divide-slate-50 border border-slate-100 rounded-xl max-h-64 overflow-auto">
+          {groups.map((g) => {
+            const eff = effOf(g)
+            return (
+              <label key={g.id} className="flex items-center gap-2.5 px-3 py-2.5 hover:bg-amber-50/60 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={eff.has(row.item_id)}
+                  onChange={(e) => onToggle(g.id, e.target.checked)}
+                  className="accent-amber-600"
+                />
+                <span className="flex-1 text-sm font-semibold text-slate-800">{g.name}</span>
+                <span className="text-xs text-slate-400">{eff.size}</span>
+              </label>
+            )
+          })}
+        </div>
+      )}
+      <div className="flex justify-end pt-3">
+        <Button variant="secondary" size="sm" icon={Plus} onClick={() => onNew(row)}>New group</Button>
+      </div>
+    </Modal>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // AddItemModal — "+ Item": surface a brand that isn't tracked yet as a
 // register row so it can be counted + billed without rebuilding the catalogue.
 // ---------------------------------------------------------------------------
@@ -1738,6 +1924,13 @@ export function DailyReport() {
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('all')
   const [family, setFamily] = useState('all')    // POS liquor family — same classifier the floor uses
+  // Custom brand groups — user-saved item sets persisted in settings
+  // (register_filter_groups). grpId 'all' = no group filter.
+  const [grpId, setGrpId] = useState('all')
+  const [filterGroups, setFilterGroups] = useState([])
+  const [itemNames, setItemNames] = useState(null)   // Map item_id → 'display legal' text for match groups
+  const [grpEdit, setGrpEdit] = useState(null)       // {id?, name, ids:Set} — editor open
+  const [grpPickRow, setGrpPickRow] = useState(null) // row → ⋯ "Add to filter group…"
   const [segment, setSegment] = useState('all') // all | moved | discrepancies | needsCount
   const [book, setBook] = useState('day')       // day (merged) | counter | godown | total — which stock book the grid shows
   // Pool view filter — display-only: which pool holds stock end-of-day.
@@ -1763,6 +1956,48 @@ export function DailyReport() {
     document.addEventListener('mousedown', close)
     return () => document.removeEventListener('mousedown', close)
   }, [rowMenu])
+
+  // Filter groups live in the settings KV — a missing/garbage value degrades
+  // to "no groups" silently; the filter bar just hides the select options.
+  // First run seeds the Grand Master auto group (match-regex, editable);
+  // gm_group_seeded prevents it resurrecting if the user deletes it.
+  useEffect(() => {
+    const st = window.api.settings
+    if (!st?.get) return
+    Promise.all([st.get('register_filter_groups'), st.get('gm_group_seeded')])
+      .then(([v, seeded]) => {
+        let g = []
+        try { g = JSON.parse(v || '[]') } catch (_) { /* corrupt value — ignore */ }
+        if (!Array.isArray(g)) g = []
+        g = g.filter((x) => x && x.id && Array.isArray(x.item_ids))
+        if (seeded || g.some((x) => x && x.match)) { setFilterGroups(g); return }
+        const next = [...g, { id: 'g-gm', name: 'Grand Master', match: 'grand\\s*master', item_ids: [], excluded_ids: [] }]
+        setFilterGroups(next)
+        st.set('register_filter_groups', JSON.stringify(next)).catch(() => {})
+        st.set('gm_group_seeded', '1').catch(() => {})
+      })
+      .catch(() => {})
+  }, [])
+
+  // Match groups need names the day rows don't carry — the register labels
+  // by display_name ('GM Melon') while the legal name lives on the
+  // catalogue payload. Fetch the id → name map once, lazily.
+  useEffect(() => {
+    if (itemNames || !filterGroups.some((g) => g && g.match)) return
+    window.api.dailyRegister.suggestCatalog()
+      .then((r) => {
+        const m = new Map()
+        for (const i of (r?.items || [])) m.set(i.item_id, `${i.name || ''} ${i.legal_name || ''}`)
+        setItemNames(m)
+      })
+      .catch(() => {})
+  }, [filterGroups, itemNames])
+
+  const saveGroups = async (next) => {
+    setFilterGroups(next)
+    try { await window.api.settings.set('register_filter_groups', JSON.stringify(next)) } catch (_) {}
+  }
+
   const hideNonTp = useSettingsStore(s => s.getSetting('hide_non_tp')) === 'true'
   const [openBottles, setOpenBottles] = useState(false)
   // Journey columns (Open·Purch·Godown·→Ctr·Ctr op) — shown by default;
@@ -1840,9 +2075,33 @@ export function DailyReport() {
   const famOf = (r) => normalizeLiquorFamily(
     r.category && r.category !== 'Other' ? r.category : r.name)
 
+  // Effective membership of a group: regex-matched ids ∪ manual
+  // item_ids − excluded_ids. The pattern runs against the catalogue name
+  // map (display + legal name), so a new SKU joins the moment it exists —
+  // and rows only need their item_id to land in the set.
+  const groupEff = useCallback((g) => {
+    const s = new Set(g?.item_ids || [])
+    const rx = grpRx(g?.match)
+    if (rx) {
+      if (itemNames) for (const [id, t] of itemNames) { if (rx.test(t)) s.add(id) }
+      else for (const r of items) if (rx.test(grpRowText(r))) s.add(r.item_id)
+    }
+    for (const x of (g?.excluded_ids || [])) s.delete(x)
+    return s
+  }, [items, itemNames])
+
+  // Active group's membership as a Set — null when 'all' or the group was
+  // deleted out from under the select (shows everything rather than nothing).
+  const grpSet = useMemo(() => {
+    if (grpId === 'all') return null
+    const g = filterGroups.find((x) => x.id === grpId)
+    return g ? groupEff(g) : null
+  }, [grpId, filterGroups, groupEff])
+
   const filtered = useMemo(() => items.filter((r) => {
     if (category !== 'all' && r.category_key !== category) return false
     if (family !== 'all' && famOf(r) !== family) return false
+    if (grpSet && !grpSet.has(r.item_id)) return false
     if (!matches(search, r.name, r.category, r.bottle_size_ml ? `${r.bottle_size_ml}ml` : '')) return false
     if (openBottles && !(r.pending_fraction > EPS)) return false
     // Pool pills — strict separation: TP shows only rows with TP stock or
@@ -1853,7 +2112,7 @@ export function DailyReport() {
     if (segment === 'discrepancies' && !(r.verification && nz(r.verification.variance))) return false
     if (segment === 'needsCount' && r.verification && r.verification.status !== 'draft') return false
     return true
-  }), [items, category, family, search, openBottles, segment, poolSeg, hideNonTp])
+  }), [items, category, family, grpSet, search, openBottles, segment, poolSeg, hideNonTp])
 
   // Search ranking — while a query is typed, names that START with it lead
   // and the rest follow alphabetically ("o" → Old Monk before "Absolut
@@ -2180,6 +2439,7 @@ export function DailyReport() {
                   [Plus, 'text-emerald-600', 'Receive into godown (+R)', () => setRecvModal(r)],
                   [Minus, 'text-rose-500', 'Record breakage / out (+O)', () => setOutModal(r)],
                   ...(nz(r.sold) ? [[ArrowLeftRight, 'text-sky-600', 'Shift sale → brand (+S)', () => setShiftRow(r)]] : []),
+                  [Tag, 'text-violet-600', 'Add to filter group…', () => setGrpPickRow(r)],
                 ].map(([Icon, cls, label, fn], i) => (
                   <button key={i} type="button"
                     onClick={() => { setRowMenu(null); fn() }}
@@ -2238,10 +2498,10 @@ export function DailyReport() {
   const showNtpCols = !hideNonTp && poolSeg !== 'tp'
   const nPoolCols = (showTpCols ? 1 : 0) + (showNtpCols ? 1 : 0)
   // Pool lens — under TP/NTP every visible number is that pool's (no leaks).
-  // Godown/counter/pulls aren't tracked per pool, so those cells hide under
-  // a lens rather than print premises numbers that would lie.
+  // Pool buckets come from the exempt-counter ledger — pulls carry the
+  // godown's exempt share, so Cop/God/G2C resolve per pool.
   const lens = hideNonTp ? 'all' : poolSeg
-  const flowCols = showFlow ? (lens === 'all' ? 5 : 2) : 0
+  const flowCols = showFlow ? 5 : 0
   // Nil pool figures print as a dim dash — an empty pool is '—', not '0'.
   const poolFig = (v, sizeMl) => nz(v) ? zbtl(v, sizeMl) : <span className="text-slate-300">—</span>
   // Missed-sale pool auto-pick — an item sitting in exactly ONE pool drains
@@ -2257,35 +2517,61 @@ export function DailyReport() {
           counter cells hide entirely (movements don't tag pools per bucket,
           so a premises number there would be a leak). */}
       {(!groupedHead || showFlow) && (<>
-        <td className={`${numTd} ${dim(lens === 'all' ? r.opening : r[`${lens}_open`])}`}
-          title={lens === 'all' ? 'Premises opening this morning (counter + godown)' : `${lens.toUpperCase()} pool opening this morning`}
-        >{btl(lens === 'all' ? r.opening_raw : r[`${lens}_open`], r.bottle_size_ml)}</td>
-        <td className={`${numTd} ${dim(lens === 'all' ? r.received : r[`${lens}_recv`])}`}
-          title={lens === 'all' ? 'Purchases received into godown today' : `${lens.toUpperCase()} pool received today`}
-        >
-          {zbtl(lens === 'all' ? r.received : r[`${lens}_recv`], r.bottle_size_ml)}
-          {lens === 'all' && r.received_cases ? <div className="text-xs font-normal text-gray-400">{r.received_cases}</div> : null}
-        </td>
-        {lens === 'all' && (<>
-          <td className={`${numTd} ${dim(r.s_close)}`}
-            title={nz(r.s_in)
-              ? `Godown now — open ${num(r.s_open)} + ${num(r.s_in)} received − ${num(r.c_in)} to counter${nz(r.c_ret) ? ` + ${num(r.c_ret)} back` : ''} = ${num(r.s_close)}`
-              : 'Godown level now'}>
-            {btl(r.s_close, r.bottle_size_ml)}
-            {nz(r.s_in) ? (
-              <div className="mt-0.5">
-                <span className="px-1 py-px rounded bg-emerald-100 text-emerald-700 text-[10px] font-extrabold"
-                  title={`+${num(r.s_in)} received into godown today${r.received_cases ? ` · ${r.received_cases}` : ''}`}>
-                  +{zbtl(r.s_in, r.bottle_size_ml)}
-                </span>
-              </div>
-            ) : null}
+        {lens === 'all' ? (<>
+          {/* COP — counter opening. 'now' = counter level after today's
+              pulls/outs — that's tomorrow's COP, so the carry is visible
+              on this row instead of only in the Counter book. */}
+          <td className={`${numTd} ${dim(r.c_open_raw)}`} title="Counter opening this morning">
+            {btl(r.c_open_raw, r.bottle_size_ml)}
+            {Math.abs((Number(r.c_close_raw) || 0) - (Number(r.c_open_raw) || 0)) > EPS
+              ? <div className="text-xs font-normal text-gray-400">now {btl(r.c_close_raw, r.bottle_size_ml)}</div> : null}
           </td>
+          {/* GOD — godown opening this morning; 'now' = level after
+              receipts and pulls. Client grammar reads the two morning
+              levels left→right before the day's events. */}
+          <td className={`${numTd} ${dim(r.s_open)}`}
+            title={`Godown — open ${num(r.s_open)} + ${num(r.s_in)} received − ${num(r.c_in)} to counter${nz(r.c_ret) ? ` + ${num(r.c_ret)} back` : ''} = ${num(r.s_close)} now`}>
+            {btl(r.s_open, r.bottle_size_ml)}
+            {Math.abs((Number(r.s_close) || 0) - (Number(r.s_open) || 0)) > EPS
+              ? <div className="text-xs font-normal text-gray-400">now {btl(r.s_close, r.bottle_size_ml)}</div> : null}
+          </td>
+          {/* TOT — premises opening = COP + GOD. */}
+          <td className={`${numTd} ${dim(r.opening_raw)}`} title="Total premises opening this morning (counter + godown)">
+            {btl(r.opening_raw, r.bottle_size_ml)}
+          </td>
+          {/* PUR — purchases received into godown today. */}
+          <td className={`${numTd} ${dim(r.received)}`} title="Purchases received into godown today">
+            {zbtl(r.received, r.bottle_size_ml)}
+            {r.received_cases ? <div className="text-xs font-normal text-gray-400">{r.received_cases}</div> : null}
+          </td>
+          {/* G2C — bottles pulled godown → counter today (counter opening
+              seeds land here too — they ARE a godown→counter move). */}
           <td className={`${numTd} ${dim(r.c_in)}`} title="Bottles pulled godown → counter today">
             {zbtl(r.c_in, r.bottle_size_ml)}
             {r.c_pulls > 0 ? <div className="text-xs font-normal text-gray-400">×{r.c_pulls} pull{r.c_pulls > 1 ? 's' : ''}</div> : null}
           </td>
-          <td className={`${numTd} ${dim(r.c_open_raw)}`} title="Counter opening this morning">{btl(r.c_open_raw, r.bottle_size_ml)}</td>
+        </>) : (<>
+          {/* Same journey, pool-scoped: counter exempt ledger splits
+              Cop/God/G2C; Tot/Pur already carry pool figures. */}
+          <td className={`${numTd} ${dim(r[`${lens}_cop`])}`} title={`${lens.toUpperCase()} counter opening this morning`}>
+            {btl(r[`${lens}_cop`], r.bottle_size_ml)}
+            {Math.abs((Number(r[`${lens}_copnow`]) || 0) - (Number(r[`${lens}_cop`]) || 0)) > EPS
+              ? <div className="text-xs font-normal text-gray-400">now {btl(r[`${lens}_copnow`], r.bottle_size_ml)}</div> : null}
+          </td>
+          <td className={`${numTd} ${dim(r[`${lens}_god`])}`} title={`${lens.toUpperCase()} godown opening this morning`}>
+            {btl(r[`${lens}_god`], r.bottle_size_ml)}
+            {Math.abs((Number(r[`${lens}_godnow`]) || 0) - (Number(r[`${lens}_god`]) || 0)) > EPS
+              ? <div className="text-xs font-normal text-gray-400">now {btl(r[`${lens}_godnow`], r.bottle_size_ml)}</div> : null}
+          </td>
+          <td className={`${numTd} ${dim(r[`${lens}_open`])}`} title={`${lens.toUpperCase()} pool opening this morning`}>
+            {btl(r[`${lens}_open`], r.bottle_size_ml)}
+          </td>
+          <td className={`${numTd} ${dim(r[`${lens}_recv`])}`} title={`${lens.toUpperCase()} pool received today`}>
+            {zbtl(r[`${lens}_recv`], r.bottle_size_ml)}
+          </td>
+          <td className={`${numTd} ${dim(r[`${lens}_g2c`])}`} title={`${lens.toUpperCase()} bottles pulled godown → counter today`}>
+            {zbtl(r[`${lens}_g2c`], r.bottle_size_ml)}
+          </td>
         </>)}
       </>)}
       {/* SOLD group — the total anchors the row; pool shares sit beside it. */}
@@ -2304,12 +2590,14 @@ export function DailyReport() {
       )}
       {!groupedHead && expectedCell(r)}
       {countCellEl(r)}
-      {/* CLOSING pool shares — computed; they become tomorrow's pool openings. */}
+      {/* CLOSING pool shares — COUNTER closing per pool (Cop + G2C −
+          Sold). Godown-parked pool stock shows under God 'now', not
+          here; each figure is tomorrow's Cop under the same lens. */}
       {showTpCols && (
-        <td className={`${poolTd} text-indigo-700 !border-l !border-slate-200`} title="Closing TP stock — tomorrow's TP opening">{poolFig(r.tp_pool, r.bottle_size_ml)}</td>
+        <td className={`${poolTd} text-indigo-700 !border-l !border-slate-200`} title="TP stock left at the counter tonight — tomorrow's counter TP opening">{poolFig(r.tp_copnow, r.bottle_size_ml)}</td>
       )}
       {showNtpCols && (
-        <td className={`${poolTd} text-rose-700 !border-l !border-slate-200`} title="Closing non-TP stock — tomorrow's non-TP opening">{poolFig(r.ntp_pool, r.bottle_size_ml)}</td>
+        <td className={`${poolTd} text-rose-700 !border-l !border-slate-200`} title="Non-TP stock left at the counter tonight — tomorrow's counter non-TP opening">{poolFig(r.ntp_copnow, r.bottle_size_ml)}</td>
       )}
       <td className="text-xs text-slate-400 py-1.5 pl-2 !border-l-2 !border-indigo-300">
         <div className="truncate" title={r.rates?.length ? r.rates.map((x) => `${x.unit} ${money(x.rate)}×${num(x.units)}`).join(', ') : ''}>
@@ -2408,7 +2696,7 @@ export function DailyReport() {
   // − outs = expected → count it → variance. With pools visible the day book
   // gets a grouped two-row header: SOLD → Total|TP|NTP, CLOSING → Count|TP|NTP.
   const BOOK_COLS = {
-    day: ['Item', 'Open', 'Purch', 'Godown', '→Ctr', 'Ctr op', 'Sold', 'Expected', 'Count', 'Rate', 'Amount', 'Var', 'Act'],
+    day: ['Item', 'Cop', 'God', 'Tot', 'Pur', 'G2C', 'Sold', 'Expected', 'Count', 'Rate', 'Amount', 'Var', 'Act'],
     counter: ['Item', 'Open', 'From Godown', 'Sold', 'Brk/Out', 'Returned', 'Closing', 'Physical', 'Variance', 'Act'],
     godown: ['Item', 'Open', 'Purchased', 'To Counter', 'From Counter', 'Closing', 'Act'],
     total: ['Item', 'Opening', 'Received', 'Physical', 'Sold', 'Rate', 'Amount', 'Variance', 'Act'],
@@ -2436,7 +2724,7 @@ export function DailyReport() {
   // Tuned so the pooled book fits ~1080px — the table must NOT h-scroll on
   // a 1366 client PC (sidebar 224 + px-6 padding + scrollbar ≈ 290 chrome).
   const dayPoolW = [
-    250, ...(showFlow ? (lens === 'all' ? [44, 44, 44, 44, 44] : [44, 44]) : []),
+    250, ...(showFlow ? [44, 44, 44, 44, 44] : []),
     54, ...(showTpCols ? [46] : []), ...(showNtpCols ? [46] : []),
     150, ...(showTpCols ? [46] : []), ...(showNtpCols ? [46] : []),
     68, 68, 48, 34,
@@ -2453,8 +2741,8 @@ export function DailyReport() {
   const secLine = (rows) =>
     book === 'day'
       ? lens === 'all'
-        ? `O ${num(sumOf(rows, 'opening'))} · +${num(sumOf(rows, 'received'))} · −${num(sumOf(rows, 'sold'))} · = ${num(sumOf(rows, 'closing_raw'))}`
-        : `${lens.toUpperCase()} O ${num(sumOf(rows, `${lens}_open`))} · +${num(sumOf(rows, `${lens}_recv`))} · −${num(sumOf(rows, `${lens}_sold`))} · = ${num(sumOf(rows, `${lens}_pool`))}`
+        ? `COP ${num(sumOf(rows, 'c_open'))} · GOD ${num(sumOf(rows, 's_open'))} · TOT ${num(sumOf(rows, 'opening'))} · +${num(sumOf(rows, 'received'))} · G2C ${num(sumOf(rows, 'c_in'))} · −${num(sumOf(rows, 'sold'))} · = ${num(sumOf(rows, 'closing_raw'))}`
+        : `${lens.toUpperCase()} COP ${num(sumOf(rows, `${lens}_cop`))} · GOD ${num(sumOf(rows, `${lens}_god`))} · TOT ${num(sumOf(rows, `${lens}_open`))} · +${num(sumOf(rows, `${lens}_recv`))} · G2C ${num(sumOf(rows, `${lens}_g2c`))} · −${num(sumOf(rows, `${lens}_sold`))} · = ${num(sumOf(rows, `${lens}_pool`))}`
       : book === 'counter'
         ? `O ${num(sumOf(rows, 'c_open'))} · +${num(sumOf(rows, 'c_in'))} · S ${num(sumOf(rows, 'sold'))} · C ${num(sumOf(rows, 'c_close'))}`
         : book === 'godown'
@@ -2465,18 +2753,19 @@ export function DailyReport() {
     day: groupedHead
       ? [
           ...(showFlow ? (lens === 'all'
-            ? [sumOf(rows, 'opening'), sumOf(rows, 'received'), sumOf(rows, 's_close'),
-              sumOf(rows, 'c_in'), sumOf(rows, 'c_open')]
-            : [sumOf(rows, `${lens}_open`), sumOf(rows, `${lens}_recv`)]) : []),
+            ? [sumOf(rows, 'c_open'), sumOf(rows, 's_open'), sumOf(rows, 'opening'),
+              sumOf(rows, 'received'), sumOf(rows, 'c_in')]
+            : [sumOf(rows, `${lens}_cop`), sumOf(rows, `${lens}_god`), sumOf(rows, `${lens}_open`),
+              sumOf(rows, `${lens}_recv`), sumOf(rows, `${lens}_g2c`)]) : []),
           sumOf(rows, lens === 'all' ? 'sold' : `${lens}_sold`),
           ...(showTpCols ? [sumOf(rows, 'tp_sold')] : []),
           ...(showNtpCols ? [sumOf(rows, 'ntp_sold')] : []),
           null,
-          ...(showTpCols ? [sumOf(rows, 'tp_pool')] : []),
-          ...(showNtpCols ? [sumOf(rows, 'ntp_pool')] : []),
+          ...(showTpCols ? [sumOf(rows, 'tp_copnow')] : []),
+          ...(showNtpCols ? [sumOf(rows, 'ntp_copnow')] : []),
           null, sumOf(rows, lens === 'all' ? 'amount' : `${lens}_amount`), null, null,
         ]
-      : [sumOf(rows, 'opening'), sumOf(rows, 'received'), sumOf(rows, 's_close'), sumOf(rows, 'c_in'), sumOf(rows, 'c_open'), sumOf(rows, 'sold'), sumOf(rows, 'closing_raw'), null, null, sumOf(rows, 'amount'), null, null],
+      : [sumOf(rows, 'c_open'), sumOf(rows, 's_open'), sumOf(rows, 'opening'), sumOf(rows, 'received'), sumOf(rows, 'c_in'), sumOf(rows, 'sold'), sumOf(rows, 'closing_raw'), null, null, sumOf(rows, 'amount'), null, null],
     counter: [sumOf(rows, 'c_open'), sumOf(rows, 'c_in'), sumOf(rows, 'sold'), sumOf(rows, 'breakage') + sumOf(rows, 'other_out'), sumOf(rows, 'c_ret'), sumOf(rows, 'c_close'), null, null, null],
     godown: [sumOf(rows, 's_open'), sumOf(rows, 's_in'), sumOf(rows, 'c_in'), sumOf(rows, 'c_ret'), sumOf(rows, 's_close'), null],
     total: [sumOf(rows, 'opening'), sumOf(rows, 'received'), sumOf(rows, 'closing'), sumOf(rows, 'sold'), null, sumOf(rows, 'amount'), null, null],
@@ -2810,10 +3099,29 @@ export function DailyReport() {
         {groupedHead && (
           <button
             onClick={() => setShowFlow((v) => !v)}
-            title="Show the stock journey columns — Open, Purch, Godown, →Ctr, Ctr op"
+            title="Show the stock journey columns — Cop, Godown, Total, Purch, G2C"
             className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors shadow-sm ${showFlow ? 'bg-indigo-100 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}
           >Flow</button>
         )}
+        <select
+          value={grpId} onChange={(e) => {
+            const v = e.target.value
+            if (v === '__new') { setGrpEdit({ name: '', ids: new Set() }); return }
+            if (v === '__edit') {
+              const g = filterGroups.find((x) => x.id === grpId)
+              if (g) setGrpEdit({ id: g.id, name: g.name, match: g.match, ids: new Set(g.item_ids), excluded: new Set(g.excluded_ids || []) })
+              return
+            }
+            setGrpId(v)
+          }}
+          title="Custom brand group — your own saved sets of brands"
+          className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors shadow-sm outline-none cursor-pointer ${grpId !== 'all' ? 'bg-violet-100 border-violet-300 text-violet-700' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+        >
+          <option value="all">Group</option>
+          {filterGroups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+          {grpId !== 'all' && <option value="__edit">✎ Edit group…</option>}
+          <option value="__new">+ New group…</option>
+        </select>
         {!locked && (
           <button
             onClick={() => setAddOpen(true)}
@@ -2844,7 +3152,7 @@ export function DailyReport() {
             <>
               <div className="fixed inset-0 z-10" onClick={() => setLegendOpen(false)} />
               <div className="absolute right-0 top-7 z-20 w-[36rem] bg-white border border-slate-200 rounded-xl shadow-xl p-4 text-[11px] text-slate-600 leading-relaxed grid grid-cols-2 gap-x-4 gap-y-2">
-                <span><b className="text-slate-800">Open / Purch / Godown / →Ctr / Ctr op</b> — the stock journey: morning level, purchases in, godown now, pulls to the counter, counter opening.</span>
+                <span><b className="text-slate-800">Cop / God / Tot / Pur / G2C</b> — the stock journey: counter opening, godown opening (with today's level below), premises total, purchases in, pulls godown → counter. 'now' under Cop is tonight's counter level — tomorrow's opening.</span>
                 <span><b className="text-slate-800">Sold Tot|TP|NTP</b> — billed + unbilled sales, split by pool. TP is excise-tracked, NTP is direct stock.</span>
                 <span><b className="text-slate-800">Expected</b> — open + purchased − sold − outs: what the book says should be on the premises.</span>
                 <span><b className="text-slate-800">Closing Count</b> — type your count (2+450 = 2 bottles + 450ml open; c = case). Enter empty accepts expected. TP/NTP beside it are the computed pool closings that carry to tomorrow.</span>
@@ -2902,20 +3210,20 @@ export function DailyReport() {
                     </tr>
                     <tr className="text-[10px] uppercase tracking-wider">
                       {showFlow && (<>
-                        <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 border-l-2 border-indigo-300 text-slate-500 bg-slate-50" title={lens === 'all' ? 'Premises opening this morning (counter + godown)' : `${lens.toUpperCase()} pool opening`}>Open</th>
-                        <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-slate-500 bg-slate-50" title={lens === 'all' ? 'Purchases into godown today' : `${lens.toUpperCase()} pool received today`}>Pur</th>
-                        {lens === 'all' && (<>
-                          <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-slate-500 bg-slate-50" title="Godown level now">God</th>
-                          <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-slate-500 bg-slate-50" title="Bottles pulled godown → counter today">→Ct</th>
-                          <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-slate-500 bg-slate-50" title="Counter opening this morning">Cop</th>
-                        </>)}
+                        <>
+                          <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 border-l-2 border-indigo-300 text-slate-500 bg-slate-50" title={lens === 'all' ? 'Counter opening this morning' : `${lens.toUpperCase()} counter opening this morning`}>Cop</th>
+                          <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-slate-500 bg-slate-50" title={lens === 'all' ? 'Godown opening this morning — \'now\' inside the cell is the live level' : `${lens.toUpperCase()} godown opening this morning`}>God</th>
+                          <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-slate-500 bg-slate-50" title={lens === 'all' ? 'Total premises opening (counter + godown)' : `${lens.toUpperCase()} pool total opening`}>Tot</th>
+                          <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-slate-500 bg-slate-50" title={lens === 'all' ? 'Purchases into godown today' : `${lens.toUpperCase()} pool received today`}>Pur</th>
+                          <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-slate-500 bg-slate-50" title={lens === 'all' ? 'Bottles pulled godown → counter today' : `${lens.toUpperCase()} bottles pulled godown → counter`}>G2C</th>
+                        </>
                       </>)}
                       <th className="text-right pr-2 py-1.5 font-bold border-b-2 border-slate-200 border-l-2 border-indigo-300 text-violet-600 bg-violet-50/50" title="Total sold (billed + unbilled pours)">Tot</th>
                       {showTpCols && <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-indigo-500 bg-indigo-50/40" title="Sold from TP (excise-tracked) stock">TP</th>}
                       {showNtpCols && <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-rose-500 bg-rose-50/40" title="Sold from non-TP (direct) stock">NTP</th>}
                       <th className="text-center py-1.5 font-bold border-b-2 border-slate-200 border-l-2 border-indigo-300 text-amber-600 bg-amber-50" title="Sealed bottles + open ml; Enter empty accepts expected; Bill posts a missed sale">Count<span className="block normal-case tracking-normal text-[9px] font-semibold text-amber-500">exp · btl+ml</span></th>
-                      {showTpCols && <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-indigo-500 bg-indigo-50/40" title="Closing TP stock — tomorrow's TP opening">TP</th>}
-                      {showNtpCols && <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-rose-500 bg-rose-50/40" title="Closing non-TP stock — tomorrow's non-TP opening">NTP</th>}
+                      {showTpCols && <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-indigo-500 bg-indigo-50/40" title="TP stock left at the counter — tomorrow's counter TP opening">TP</th>}
+                      {showNtpCols && <th className="text-right pr-1 py-1.5 font-bold border-b-2 border-slate-200 !border-l !border-slate-200 text-rose-500 bg-rose-50/40" title="Non-TP stock left at the counter — tomorrow's counter non-TP opening">NTP</th>}
                     </tr>
                   </>
                 ) : (
@@ -2935,10 +3243,13 @@ export function DailyReport() {
                       title={(h === 'Physical' || h === 'Count')
                         ? 'Bottles, or bottles+open ml (e.g. 2+450); c = case'
                         : h === 'Expected' ? 'Expected closing = open + purchased − sold − outs'
-                        : h === 'Open' ? (book === 'day' ? 'Premises opening this morning (counter + godown)' : book === 'counter' ? 'Counter opening this morning' : 'Godown opening this morning')
-                        : h === '→Ctr' ? 'Bottles pulled godown → counter today'
-                        : h === 'Ctr op' ? 'Counter opening this morning'
-                        : h === 'Purch' ? 'Purchases into godown today'
+                        : h === 'Open' ? (book === 'counter' ? 'Counter opening this morning' : 'Godown opening this morning')
+                        : h === 'Cop' ? 'Counter opening this morning'
+                        : h === 'God' ? 'Godown opening this morning — the Godown book shows today\'s level'
+                        : h === 'Tot' ? 'Total premises opening (counter + godown)'
+                        : h === 'Pur' ? 'Purchases into godown today'
+                        : h === 'G2C' ? 'Bottles pulled godown → counter today'
+                        : h === 'Opening' ? 'Premises opening this morning (counter + godown)'
                         : undefined}
                     >{h}{(h === 'Physical' || h === 'Count') && (
                       <span className="block normal-case tracking-normal text-[9px] font-semibold text-amber-500">
@@ -2966,7 +3277,7 @@ export function DailyReport() {
                         if (!collapsed[key] && selRow != null && rows.some((r) => r.item_id === selRow)) setSelRow(null)
                         setCollapsed((c) => ({ ...c, [key]: !c[key] }))
                       }}
-                      className="bg-slate-100/90 cursor-pointer select-none [&>td]:border-y [&>td]:border-slate-200/60"
+                      className="bg-slate-100/90 cursor-pointer select-none [&>td]:border-t-2 [&>td]:border-t-slate-400 [&>td]:border-b [&>td]:border-b-slate-200/60"
                     >
                       <td colSpan={tableCols} className="px-3 py-2">
                         <div className="flex items-center gap-2">
@@ -2983,7 +3294,7 @@ export function DailyReport() {
                     </tr>
                     {!isCollapsed && rows.map(renderRow)}
                     {!isCollapsed && (
-                      <tr className="bg-slate-50/80 [&>td]:border-b [&>td]:border-slate-200 text-xs font-bold text-slate-500">
+                      <tr className="bg-slate-50/80 [&>td]:border-t-2 [&>td]:border-t-slate-400 [&>td]:border-b-2 [&>td]:border-b-slate-300 text-xs font-bold text-slate-500">
                         <td className="px-3 py-1.5">Section total</td>
                         {secTotalCells(rows).map((v, i) => (
                           <td key={i} className="text-right font-mono tabular-nums pr-2">{v == null ? '' : (i === moneyIdx ? money(v) : num(v))}</td>
@@ -3080,6 +3391,50 @@ export function DailyReport() {
           userId={user?.id}
           onClose={() => setAddOpen(false)}
           onSaved={() => load()}
+        />
+      )}
+      {grpEdit && (
+        <GroupEditorModal
+          initial={grpEdit}
+          onClose={() => setGrpEdit(null)}
+          onDelete={grpEdit.id ? async () => {
+            await saveGroups(filterGroups.filter((g) => g.id !== grpEdit.id))
+            if (grpId === grpEdit.id) setGrpId('all')
+            setGrpEdit(null)
+            toast.success('Group deleted')
+          } : null}
+          onSave={async (g) => {
+            await saveGroups([...filterGroups.filter((x) => x.id !== g.id), g])
+            setGrpId(g.id)
+            setGrpEdit(null)
+            toast.success(`Group “${g.name}” saved — use it in the brand filter`)
+          }}
+        />
+      )}
+      {grpPickRow && (
+        <GroupPickModal
+          row={grpPickRow}
+          groups={filterGroups}
+          effOf={groupEff}
+          onClose={() => setGrpPickRow(null)}
+          onToggle={async (gid, on) => {
+            const iid = grpPickRow.item_id
+            await saveGroups(filterGroups.map((g) => {
+              if (g.id !== gid) return g
+              // Match groups toggle via excluded_ids (auto member) or
+              // item_ids (non-matching row added by hand) — never both.
+              const rx = grpRx(g.match)
+              const autoHas = rx
+                ? (itemNames ? rx.test(itemNames.get(iid) || '') : items.some((r) => r.item_id === iid && rx.test(grpRowText(r))))
+                : false
+              const ids = new Set(g.item_ids || [])
+              const ex = new Set(g.excluded_ids || [])
+              if (on) { ex.delete(iid); if (!autoHas) ids.add(iid) }
+              else { ids.delete(iid); if (autoHas) ex.add(iid) }
+              return { ...g, item_ids: [...ids], excluded_ids: [...ex] }
+            }))
+          }}
+          onNew={(row) => { setGrpPickRow(null); setGrpEdit({ name: '', ids: new Set([row.item_id]) }) }}
         />
       )}
       {reasonModal && (

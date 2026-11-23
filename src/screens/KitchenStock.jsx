@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react'
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useServiceChanged } from '../hooks/useServiceChanged'
-import { UtensilsCrossed, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, Search, ClipboardPaste, ShoppingBasket, X, History, ListChecks, BookOpen, IndianRupee } from 'lucide-react'
+import { UtensilsCrossed, Plus, Edit2, Trash2, ArrowUpDown, RefreshCw, AlertTriangle, Search, ClipboardPaste, ShoppingBasket, X, History, ListChecks, BookOpen, IndianRupee, Package } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { TopBar } from '../components/TopBar'
 import { Button, IconButton } from '../components/shared/Button'
@@ -18,6 +18,7 @@ import { OpeningStockImport } from '../components/stock/OpeningStockImport'
 import { ZeroStockModal } from '../components/stock/ZeroStockModal'
 import { StockCellEdit } from '../components/stock/StockCellEdit'
 import { PriceRewriteModal } from '../components/stock/PriceRewriteModal'
+import { KitchenOrderModal } from '../components/stock/KitchenOrderModal'
 import { ROW_BAND } from '../utils/rowNav'
 import { ExportMenu } from '../components/reports/ExportMenu'
 import { reportDoc } from '../utils/reportDoc'
@@ -57,6 +58,13 @@ export function KitchenStock() {
   const [showZeroConfirm, setShowZeroConfirm] = useState(false)
   const [zeroSel, setZeroSel] = useState(null) // {target, scopeText, count}
   const [showOpening, setShowOpening] = useState(false)
+  // Vendor list for the supplier picker on Add Item — same source as bar stock.
+  const [suppliers, setSuppliers] = useState([])
+  const [supScopes, setSupScopes] = useState({}) // sid → {kitchen,bar,signal} — vendor scope for Daily Buy
+  useEffect(() => {
+    window.api.purchases?.getSuppliers?.().then(s => setSuppliers(Array.isArray(s) ? s : [])).catch(() => {})
+    window.api.purchases?.supplierScopes?.().then(sc => setSupScopes(sc && typeof sc === 'object' && !Array.isArray(sc) ? sc : {})).catch(() => {})
+  }, [])
   const [zeroing, setZeroing] = useState(false)
   // Per-item movement audit log (same shape as Bar Stock's history modal).
   const [showMovements, setShowMovements] = useState(null)
@@ -67,6 +75,8 @@ export function KitchenStock() {
   const [showCoverage, setShowCoverage] = useState(false)
   // Rebuy list — below-min items, prefills Daily Buy lines.
   const [showRebuy, setShowRebuy] = useState(false)
+  // Kitchen Order — vendor-wise indent wizard → draft PO (godown parity).
+  const [orderOpen, setOrderOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [saving, setSaving] = useState(false)
   // Menu-price rewrite — items linked to a sellable menu row (packaged
@@ -88,17 +98,17 @@ export function KitchenStock() {
   const [newMat, setNewMat] = useState({ name: '', unit: 'Kg', rate: '', category: '' })
   const [newMatCatNew, setNewMatCatNew] = useState(false)
   const localTodayStr = () => new Date().toLocaleDateString('en-CA')
-  const [buyForm, setBuyForm] = useState({ payee: 'Bazaar', payment_method: 'cash', category_id: '', date: '' })
+  const [buyForm, setBuyForm] = useState({ payee: 'Bazaar', payment_method: 'cash', category_id: '', date: '', supplier_id: '' })
   const emptyBuyLine = () => ({ inventory_item_id: '', quantity: '', amount: '' })
   const [buyLines, setBuyLines] = useState([emptyBuyLine()])
   const [adjustForm, setAdjustForm] = useState({ movement_type: 'in', quantity: '', notes: '' })
-  const [form, setForm] = useState({ name: '', display_name: '', category: '', current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false, purchase_unit: '', conversion_qty: '' })
+  const [form, setForm] = useState({ name: '', display_name: '', category: '', current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false, purchase_unit: '', conversion_qty: '', preferred_supplier_id: '' })
   // Category field: dropdown of existing categories; '+ New category' flips
   // back to free text for a genuinely new one (same pattern as Bar Stock).
   const [catNewMode, setCatNewMode] = useState(false)
   const catOptions = [...new Set([...categories.filter(c => c !== 'all'), form.category].filter(Boolean))]
   const defaultCat = () => categories.find(c => c !== 'all') || ''
-  const emptyItemForm = () => ({ name: '', display_name: '', category: defaultCat(), current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false, purchase_unit: '', conversion_qty: '' })
+  const emptyItemForm = () => ({ name: '', display_name: '', category: defaultCat(), current_stock: '', unit: 'Kg', min_stock_level: '', cost_per_unit: '', is_liquor: false, purchase_unit: '', conversion_qty: '', preferred_supplier_id: '' })
   const openAddItem = () => { setEditItem(null); setForm(emptyItemForm()); setCatNewMode(false); setShowAdd(true) }
   // Operator-facing name — display_name wins, falls back to the legal name.
   const dn = (i) => (i?.display_name || '').trim() || (i?.name || '')
@@ -154,6 +164,7 @@ export function KitchenStock() {
         purchase_unit: (form.purchase_unit || '').trim() || null,
         consumption_unit: (form.purchase_unit || '').trim() && parseFloat(form.conversion_qty) > 0 ? form.unit : null,
         conversion_qty: (form.purchase_unit || '').trim() ? (parseFloat(form.conversion_qty) || null) : null,
+        preferred_supplier_id: form.preferred_supplier_id === '' ? null : Number(form.preferred_supplier_id),
       }
       if (editItem) {
         const r = await window.api.inventory.update(editItem.id, data)
@@ -263,7 +274,7 @@ export function KitchenStock() {
   // ---- Daily kitchen buy ----
   const openBuy = async () => {
     setBuyLines([emptyBuyLine()])
-    setBuyForm({ payee: 'Bazaar', payment_method: 'cash', category_id: '', date: localTodayStr() })
+    setBuyForm({ payee: 'Bazaar', payment_method: 'cash', category_id: '', date: localTodayStr(), supplier_id: '' })
     setBuyOpen(true)
     if (expCats.length === 0) {
       try {
@@ -356,6 +367,7 @@ export function KitchenStock() {
     setBuyBusy(true)
     const r = await window.api.purchases.kitchenBuy({
       payee: buyForm.payee.trim(),
+      supplier_id: buyForm.supplier_id || null,
       payment_method: buyForm.payment_method,
       category_id: buyForm.category_id || null,
       expense_date: buyForm.date || localTodayStr(),
@@ -428,7 +440,8 @@ export function KitchenStock() {
       cost_per_unit: String(item.cost_per_unit || ''), 
       is_liquor: false,
       purchase_unit: item.purchase_unit || '',
-      conversion_qty: item.conversion_qty ?? ''
+      conversion_qty: item.conversion_qty ?? '',
+      preferred_supplier_id: item.preferred_supplier_id ?? ''
     }); 
     setShowAdd(true) 
   }
@@ -457,8 +470,28 @@ export function KitchenStock() {
   // Category counts for the pills — mirrors the bar's `IMFL · 71` style.
   const catCounts = new Map()
   for (const i of stockItems) catCounts.set(i.category || 'General', (catCounts.get(i.category || 'General') || 0) + 1)
-  // Rebuy candidates — below min (min must be set), suggestion = gap to min.
-  const rebuyItems = stockItems.filter(i => (Number(i.min_stock_level) || 0) > 0 && (Number(i.current_stock) || 0) <= Number(i.min_stock_level))
+  // Rebuy candidates — out of stock OR at/below min. cur <= min keeps the
+  // count aligned with the Low Stock card and the order modal's flags
+  // (empties with no min set still surface for ordering).
+  const rebuyItems = stockItems.filter(i => (Number(i.current_stock) || 0) <= (Number(i.min_stock_level) || 0))
+
+  // Kitchen-scope vendors for the Daily Buy picker — same rule the Kitchen
+  // Order modal uses: server-side pin/bill scopes + local item pins.
+  // Liquor-only vendors hide; no-signal vendors stay visible.
+  const kitchenVendors = useMemo(() => {
+    const kit = new Set(), signal = new Set()
+    for (const s of suppliers) {
+      const sc = supScopes[Number(s.id)]
+      if (!sc || !sc.signal) continue
+      signal.add(Number(s.id))
+      if (sc.kitchen) kit.add(Number(s.id))
+    }
+    for (const i of stockItems) {
+      const sid = Number(i.preferred_supplier_id)
+      if (sid) { kit.add(sid); signal.add(sid) }
+    }
+    return suppliers.filter(s => !signal.has(Number(s.id)) || kit.has(Number(s.id)))
+  }, [suppliers, stockItems, supScopes])
 
   // Unified export doc — mirrors the on-screen filtered table exactly.
   const filterLabel = filter === 'all' ? t('kstock.allKitchen') : filter === 'low' ? t('kstock.lowStock') : filter
@@ -519,7 +552,7 @@ export function KitchenStock() {
   // own onKeyDown so arrows work while typing too. Modals block both.
   const [highlightedIdx, setHighlightedIdx] = useState(-1)
   useEffect(() => { setHighlightedIdx(-1) }, [search, filter])
-  const modalOpen = showAdd || editItem || showAdjust || deleteTarget || showZeroScope || showZeroConfirm || showOpening || cellEdit || buyOpen || newMatOpen || showMovements || showCoverage || showRebuy
+  const modalOpen = showAdd || editItem || showAdjust || deleteTarget || showZeroScope || showZeroConfirm || showOpening || cellEdit || buyOpen || newMatOpen || showMovements || showCoverage || showRebuy || orderOpen
   const navSearchKey = (e) => {
     if (modalOpen) return
     if (e.key === 'ArrowDown') { e.preventDefault(); setHighlightedIdx(i => Math.min(i + 1, filteredItems.length - 1)) }
@@ -571,6 +604,10 @@ export function KitchenStock() {
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm shadow-emerald-200 transition-colors">
               <ShoppingBasket className="w-3.5 h-3.5" /> Daily Buy
             </button>
+            <Button variant="blue" size="sm" icon={Package} onClick={() => setOrderOpen(true)}
+              title="Vendor-wise kitchen indent — pick a supplier, tick what you need, draft PO lands in Purchase History">
+              Kitchen Order{rebuyItems.length > 0 ? ` · ${rebuyItems.length}` : ''}
+            </Button>
             <Button size="sm" icon={Plus} onClick={openAddItem}>Add Item</Button>
           </div>
         }
@@ -820,6 +857,20 @@ export function KitchenStock() {
           </div>
 
           <div className="grid grid-cols-2 gap-3">
+            <Select label="Vendor (kitchen)" value={buyForm.supplier_id}
+              onChange={e => {
+                const sid = e.target.value
+                setBuyForm(f => {
+                  const s = suppliers.find(x => Number(x.id) === Number(sid))
+                  // Vendor pick names the payee unless the operator already
+                  // typed something other than the placeholder default.
+                  const payee = s && (!f.payee.trim() || f.payee === 'Bazaar') ? s.name : f.payee
+                  return { ...f, supplier_id: sid, payee }
+                })
+              }}>
+              <option value="">— none (market buy) —</option>
+              {kitchenVendors.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </Select>
             <Input label="Paid to" placeholder="e.g. Bazaar / vendor name" value={buyForm.payee}
               onChange={e => setBuyForm(f => ({ ...f, payee: e.target.value }))} />
             <div>
@@ -929,7 +980,34 @@ export function KitchenStock() {
               </div>
             )}
           </div>
+          {/* Pinned vendor — same preferred_supplier_id the bar stock form
+              writes; the Daily Buy / purchase list groups by it. */}
           <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1.5">Supplier — usual vendor</label>
+            <select value={form.preferred_supplier_id ?? ''}
+              onChange={e => setForm(f => ({ ...f, preferred_supplier_id: e.target.value === '' ? '' : Number(e.target.value) }))}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
+              <option value="">— none (uses last purchase) —</option>
+              {kitchenVendors.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              {form.preferred_supplier_id !== '' && form.preferred_supplier_id != null
+                && !kitchenVendors.some(s => Number(s.id) === Number(form.preferred_supplier_id)) && (
+                <option value={form.preferred_supplier_id}>
+                  {suppliers.find(s => Number(s.id) === Number(form.preferred_supplier_id))?.name || `Supplier #${form.preferred_supplier_id}`}
+                </option>
+              )}
+            </select>
+          </div>
+          <div>
+            <Input label="Opening Stock" type="number" min="0" placeholder="0" value={form.current_stock} onChange={e => setForm(f=>({...f,current_stock:e.target.value}))} />
+            {!editItem && (
+              <button type="button" onClick={() => { setShowAdd(false); setShowOpening(true) }}
+                className="mt-1 text-[11px] font-semibold text-violet-600 hover:text-violet-800">
+                <ClipboardPaste className="w-3 h-3 inline mr-0.5 -mt-0.5" />Load items — bulk paste from your stock list
+              </button>
+            )}
+          </div>
+          <Input label="Min Stock Level" type="number" min="0" placeholder="0" value={form.min_stock_level} onChange={e => setForm(f=>({...f,min_stock_level:e.target.value}))} />
+          <div className="col-span-2">
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Unit *</label>
             <div className="flex gap-2 mb-2 flex-wrap">
               {['Kg','Grams','Liters','Pieces','gm','ml','pcs','Packets','Boxes'].map(unit => (
@@ -951,8 +1029,6 @@ export function KitchenStock() {
             </div>
             <p className="text-[11px] text-gray-400 mt-1">Recipes and purchases can then use the pack name — stock still counts in {form.unit}.</p>
           </div>
-          <Input label="Opening Stock" type="number" min="0" placeholder="0" value={form.current_stock} onChange={e => setForm(f=>({...f,current_stock:e.target.value}))} />
-          <Input label="Min Stock Level" type="number" min="0" placeholder="0" value={form.min_stock_level} onChange={e => setForm(f=>({...f,min_stock_level:e.target.value}))} />
           <Input label="Cost per Unit" type="number" min="0" step="0.01" placeholder="0.00" value={form.cost_per_unit} onChange={e => setForm(f=>({...f,cost_per_unit:e.target.value}))} />
           <div className="flex flex-col gap-1.5">
             <label className="text-sm font-semibold text-gray-700">Liquor Item</label>
@@ -965,6 +1041,7 @@ export function KitchenStock() {
       </Modal>
 
       <OpeningStockImport isOpen={showOpening} onClose={() => setShowOpening(false)} scope="kitchen" items={stockItems} onApplied={() => load()} />
+      <KitchenOrderModal isOpen={orderOpen} onClose={() => setOrderOpen(false)} items={stockItems} dn={dn} user={user} onChanged={() => load()} />
       <ZeroStockModal
         isOpen={showZeroScope}
         onClose={() => setShowZeroScope(false)}

@@ -63,6 +63,10 @@ export function NtpStock() {
   // Default ON — opening an NTP screen means the operator cares about
   // rows that hold NTP stock; the toggle reveals the full catalogue.
   const [onlyWithNtp, setOnlyWithNtp] = useState(true)
+  // Sold & closing audit columns — hidden until the operator asks; the
+  // default grid stays the compact pool view.
+  const [showSold, setShowSold] = useState(false)
+  const [soldMap, setSoldMap] = useState({})       // itemId → ml billed today
   // Load Counter / Load Godown — same StockPullModal Bar Stock opens.
   const [pullMode, setPullMode] = useState(null)  // 'counter' | 'godown'
 
@@ -85,10 +89,11 @@ export function NtpStock() {
     if (refreshInFlightRef.current) return
     refreshInFlightRef.current = true
     try {
-      const [inv, poolList, poolDef] = await Promise.all([
+      const [inv, poolList, poolDef, sold] = await Promise.all([
         window.api.inventory.getAll('liquor'),
         window.api.inventory.getStockPools ? window.api.inventory.getStockPools() : Promise.resolve([]),
         window.api.settings?.get ? window.api.settings.get('pool_default_priority').catch(() => null) : Promise.resolve(null),
+        window.api.inventory.soldToday ? window.api.inventory.soldToday().catch(() => ({})) : Promise.resolve({}),
       ])
       const poolMap = {}
       ;(Array.isArray(poolList) ? poolList : []).forEach(p => { poolMap[p.inventory_item_id] = p })
@@ -96,6 +101,7 @@ export function NtpStock() {
       // Brand shells hold no stock — only stockable sub-brand rows.
       setItems((Array.isArray(inv) ? inv : []).filter(i => !Number(i.is_parent_brand)))
       if (poolDef != null) setPoolDefault(poolDef === 'tp' ? 'tp' : 'ntp')
+      setSoldMap(sold && typeof sold === 'object' ? sold : {})
     } catch (e) {
       toast.error(e.message || t('ntp.loadFailed'))
     } finally {
@@ -124,6 +130,8 @@ export function NtpStock() {
   const priorityOf = (item) => pools[item.id]?.priority || poolDefault
   const storeOf = (item) => Number(item.store_stock) || 0
   const counterOf = (item) => Number(item.counter_stock) || 0
+  const totalOf = (item) => storeOf(item) + counterOf(item)   // closing = physical on hand
+  const soldOf = (item) => { const sz = Number(item.bottle_size_ml) || 0; return sz > 0 ? (Number(soldMap[item.id]) || 0) / sz : 0 }
   const dn = (i) => (i?.display_name || '').trim() || (i?.name || '')
   // Pull-list badges — same par logic Bar Stock shows on the buttons.
   const belowParCount = items.filter(i => (Number(i.counter_par) || 0) > 0 && Number(i.counter_stock) < Number(i.counter_par)).length
@@ -386,6 +394,10 @@ export function NtpStock() {
           <input type="checkbox" checked={onlyWithNtp} onChange={e => setOnlyWithNtp(e.target.checked)} className="w-4 h-4 accent-rose-500" />
           {t('ntp.onlyWithStock')}
         </label>
+        <label className="flex items-center gap-2 text-sm font-semibold text-gray-600 cursor-pointer select-none">
+          <input type="checkbox" checked={showSold} onChange={e => setShowSold(e.target.checked)} className="w-4 h-4 accent-rose-500" />
+          {t('ntp.showSold')}
+        </label>
       </div>
 
       {/* Table */}
@@ -405,6 +417,8 @@ export function NtpStock() {
                   <th className="text-right px-4 py-2.5 text-rose-600">{t('ntp.ntpStock')} (btl)</th>
                   <th className="text-right px-4 py-2.5">{t('ntp.store')} (btl)</th>
                   <th className="text-right px-4 py-2.5">{t('ntp.counter')} (btl)</th>
+                  {showSold && <th className="text-right px-4 py-2.5">{t('ntp.soldToday')}</th>}
+                  {showSold && <th className="text-right px-4 py-2.5">{t('ntp.closing')} (btl)</th>}
                   <th className="text-center px-4 py-2.5">{t('ntp.sellOrder')}</th>
                   <th className="text-left px-4 py-2.5">{t('common.actions')}</th>
                 </tr>
@@ -428,6 +442,8 @@ export function NtpStock() {
                       </td>
                       <td className="px-4 py-2.5 text-right font-semibold text-gray-700 tabular-nums">{btlMl(item, storeOf(item))}</td>
                       <td className="px-4 py-2.5 text-right text-gray-500 tabular-nums">{btlMl(item, counterOf(item))}</td>
+                      {showSold && <td className="px-4 py-2.5 text-right tabular-nums font-semibold text-amber-600">{soldOf(item) > 0 ? btlMl(item, soldOf(item)) : '—'}</td>}
+                      {showSold && <td className="px-4 py-2.5 text-right tabular-nums font-bold text-gray-800">{btlMl(item, totalOf(item))}</td>}
                       <td className="px-4 py-2.5 text-center">
                         <button
                           onClick={() => setFlipConfirm({ item, next: pri === 'ntp' ? 'tp' : 'ntp' })} disabled={busy}

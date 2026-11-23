@@ -153,6 +153,7 @@ export function BarStock() {
   const [poolDefault, setPoolDefault] = useState('ntp')
   // Vendor list for the preferred-supplier picker (godown order grouping).
   const [suppliers, setSuppliers] = useState([])
+  const [supScopes, setSupScopes] = useState({}) // sid → {kitchen,bar,signal} — bar-scope vendor filter
   // Peg sizes each bottle pours (reverse of menu_items.inventory_item_id).
   const [pours, setPours] = useState({})
   const [menuRows, setMenuRows] = useState([])
@@ -223,17 +224,19 @@ export function BarStock() {
     if (showSpinner) setLoading(true)
 
     try {
-      const [inv, counter, poolList, menuRows, cats, sup, poolDef] = await Promise.all([
+      const [inv, counter, poolList, menuRows, cats, sup, scopes, poolDef] = await Promise.all([
         window.api.inventory.getAll('liquor'),
         window.api.inventory.getCounterStatus(),
         window.api.inventory.getStockPools ? window.api.inventory.getStockPools() : Promise.resolve([]),
         light ? Promise.resolve(null) : (window.api.menu?.getItems ? window.api.menu.getItems() : Promise.resolve([])),
         barCatsRef.current ? Promise.resolve(null) : window.api.menu.getCategories().catch(() => []),
         window.api.purchases.getSuppliers().catch(() => []),
+        window.api.purchases.supplierScopes ? window.api.purchases.supplierScopes().catch(() => ({})) : Promise.resolve({}),
         window.api.settings?.get ? window.api.settings.get('pool_default_priority').catch(() => null) : Promise.resolve(null),
       ])
       setItems(inv)
       setSuppliers(Array.isArray(sup) ? sup : [])
+      setSupScopes(scopes && typeof scopes === 'object' && !Array.isArray(scopes) ? scopes : {})
       if (cats) barCatsRef.current = (Array.isArray(cats) ? cats : []).filter(c => c.item_type === 'bar')
       setCounterStatus(Array.isArray(counter) ? counter : [])
       const poolMap = {}
@@ -1338,6 +1341,24 @@ export function BarStock() {
       setTransferSaving(false)
     }
   }
+
+  // Bar-scope vendors for the preferred-supplier picker — mirror of the
+  // kitchen screen's rule: server-side pin/bill scopes + local liquor pins.
+  // Kitchen-only vendors hide; no-signal vendors stay visible.
+  const barVendors = useMemo(() => {
+    const bar = new Set(), signal = new Set()
+    for (const s of suppliers) {
+      const sc = supScopes[Number(s.id)]
+      if (!sc || !sc.signal) continue
+      signal.add(Number(s.id))
+      if (sc.bar) bar.add(Number(s.id))
+    }
+    for (const i of items) {
+      const sid = Number(i.preferred_supplier_id)
+      if (sid) { bar.add(sid); signal.add(sid) }
+    }
+    return suppliers.filter(s => !signal.has(Number(s.id)) || bar.has(Number(s.id)))
+  }, [suppliers, items, supScopes])
 
   // --- Pool-scoped display math ------------------------------------------
   // The grid renders ONE pool's figures, never a fused view. NTP is
@@ -2487,7 +2508,13 @@ export function BarStock() {
               onChange={e => setForm(f => ({ ...f, preferred_supplier_id: e.target.value === '' ? '' : Number(e.target.value) }))}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
               <option value="">— none (uses last purchase) —</option>
-              {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              {barVendors.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              {form.preferred_supplier_id !== '' && form.preferred_supplier_id != null
+                && !barVendors.some(s => Number(s.id) === Number(form.preferred_supplier_id)) && (
+                <option value={form.preferred_supplier_id}>
+                  {suppliers.find(s => Number(s.id) === Number(form.preferred_supplier_id))?.name || `Supplier #${form.preferred_supplier_id}`}
+                </option>
+              )}
             </select>
           </div>
           </>)}

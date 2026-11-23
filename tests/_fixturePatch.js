@@ -49,6 +49,12 @@ function patchFixtureSchema(db) {
     ['inventory_items', 'parent_item_id', 'INTEGER DEFAULT NULL'],
     ['inventory_items', 'pour_priority', 'INTEGER DEFAULT NULL'],
     ['inventory_items', 'barcode', 'TEXT DEFAULT NULL'],
+    // inventory_items — pack bridge (purchase_unit/conversion_qty); read by
+    // PurchaseService confirm + kitchen pack flows.
+    ['inventory_items', 'purchase_unit', 'TEXT DEFAULT NULL'],
+    ['inventory_items', 'consumption_unit', 'TEXT DEFAULT NULL'],
+    ['inventory_items', 'conversion_qty', 'REAL DEFAULT NULL'],
+    ['inventory_items', 'preferred_supplier_id', 'INTEGER DEFAULT NULL'],
     // stock_movements
     ['stock_movements', 'reason', 'TEXT DEFAULT NULL'],
     // suppliers — SCM party fields

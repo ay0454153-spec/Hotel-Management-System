@@ -309,6 +309,11 @@ function annotateMovements(movements, reversedOriginalIds, defPri = 'ntp', itemM
   // this movement. A stock_zero_reset adjustment wipes the pool too.
   for (const movs of byItem.values()) {
     let pool = 0;
+    // Counter exempt — the share of the pool sitting on the counter.
+    // Pulls move godown's exempt share to the counter (godown exempt =
+    // premises exempt − counter exempt), returns give exempt back first.
+    // Godown exempt is always pool − ctrPool, so every bucket resolves.
+    let ctrPool = 0;
     // Physical on-hand, replayed in parallel — the 'tp' priority needs it to
     // know when the excise side is actually empty so the excess spills to
     // NTP (the register records the pool the bottle physically came from).
@@ -356,6 +361,19 @@ function annotateMovements(movements, reversedOriginalIds, defPri = 'ntp', itemM
         m.exempt_out = take;
         pool -= take;
         phys -= m.quantity;
+        // Exempt outs pour off the counter first — same convention the
+        // bucket replay uses ('out' debits counter before godown).
+        ctrPool = Math.max(0, ctrPool - take);
+      } else if (m.kind === 'transfer') {
+        // A pull's exempt share is capped by what the godown still holds
+        // exempt (pool − ctrPool); returns hand exempt stock back first.
+        if (m.movement_type === 'issue_to_counter') {
+          const take = Math.min(m.quantity, Math.max(0, pool - ctrPool));
+          m.pull_exempt = take;
+          ctrPool += take;
+        } else if (m.movement_type === 'return_to_store') {
+          ctrPool = Math.max(0, ctrPool - m.quantity);
+        }
       } else if (m.kind === 'adjustment') {
         if (rsn === 'stock_zero_reset') { pool = 0; phys = 0; }
         // Absolute stock sets with pool tagging — Opening Stock import and
@@ -380,6 +398,10 @@ function annotateMovements(movements, reversedOriginalIds, defPri = 'ntp', itemM
         else if (rsn === 'mark_ntp') pool = Math.min(Math.max(0, pool + m.quantity), Math.max(0, phys));
         else if (rsn === 'mark_tp') pool = Math.max(0, pool - m.quantity);
       }
+      // Counter exempt can never exceed the premises pool — the clamp
+      // keeps absolute sets, resets and reclass markers consistent.
+      ctrPool = Math.min(Math.max(0, ctrPool), Math.max(0, pool));
+      m.ctrPoolAfter = ctrPool;
       m.poolAfter = pool;
     }
   }

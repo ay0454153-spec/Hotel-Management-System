@@ -188,6 +188,7 @@ const OPS = {
   'purchases:getAll':      { lan: true,  roles: OM, perm: ['screen.purchases', 'screen.purchase_history', 'screen.suppliers'] },  // shared read: Purchases entry, History, Suppliers
   'purchases:getById':     { lan: true,  roles: OM, perm: ['screen.purchases', 'screen.purchase_history'] },
   'purchases:getSuppliers': { lan: true, roles: OMC },             // shared: purchases + expenses + transfers
+  'purchases:supplierScopes': { lan: true, roles: OMC },           // vendor kitchen/bar flags — order pickers
   'purchases:lastRates':   { lan: true,  roles: OM, perm: ['screen.purchases', 'screen.suppliers'] },
   'purchases:soldSince':   { lan: true,  roles: OM, perm: ['screen.purchases', 'screen.suppliers'] },
   'purchases:lastOrderItems': { lan: true, roles: OM, perm: 'screen.purchases' },

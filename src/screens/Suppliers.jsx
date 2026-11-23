@@ -188,22 +188,41 @@ export function Suppliers() {
   }, [purchases, supDues, supPayments])
   const stats = (sid) => statsBySupplier[Number(sid)] || { bills: 0, spent: 0, due: 0, last: '' }
 
-  const unpinnedItems = inventoryItems.filter(i => i.is_liquor && !i.preferred_supplier_id)
+  // Scope — 'all' | 'bar' | 'kitchen'. Kitchen items = non-liquor stock
+  // (menu-dish shadows excluded); kitchen bills carry the KB- invoice / 
+  // 'Kitchen …' notes marker stamped by Daily Buy and Kitchen Order.
+  const [scope, setScope] = useState('all')
+  const isKitchenItem = (i) => !i.is_liquor && !(Number(i.dish_link) > 0)
+  const isKitchenPurchase = (p) =>
+    !!p.has_kitchen || String(p.invoice_number || '').startsWith('KB-') || /^kitchen/i.test(String(p.notes || ''))
+  const scopeOkItem = (i) => scope === 'all' || (scope === 'kitchen' ? isKitchenItem(i) : !!i.is_liquor)
+  const scopeOkPurchase = (p) => scope === 'all' || (scope === 'kitchen' ? isKitchenPurchase(p) : !isKitchenPurchase(p))
+  // A vendor belongs to a scope when it has an in-scope pinned item or an
+  // in-scope bill. Vendors with no signal either way stay visible in all.
+  const scopeOkSupplier = (s) => {
+    if (scope === 'all') return true
+    const brands = supplierBrands(s.id)
+    const pur = purchases.filter(p => Number(p.supplier_id) === Number(s.id) && p.status !== 'cancelled')
+    if (brands.length === 0 && pur.length === 0) return true
+    return brands.some(scopeOkItem) || pur.some(scopeOkPurchase)
+  }
+
+  const unpinnedItems = inventoryItems.filter(i => !i.preferred_supplier_id && scopeOkItem(i))
   const supplierName = (sid) => suppliers.find(s => Number(s.id) === Number(sid))?.name || ''
 
   // Left-list filter — supplier name OR any of its brands matches.
   const q = query.trim().toLowerCase()
   const brandHit = (b) => !q || String(b.name).toLowerCase().includes(q)
-  const visibleSuppliers = !q ? suppliers : suppliers.filter(s =>
-    String(s.name).toLowerCase().includes(q) || supplierBrands(s.id).some(brandHit))
+  const visibleSuppliers = suppliers.filter(s => scopeOkSupplier(s) &&
+    (!q || String(s.name).toLowerCase().includes(q) || supplierBrands(s.id).some(brandHit)))
   const visibleUnpinned = unpinnedItems.filter(brandHit)
 
   const sel = suppliers.find(s => Number(s.id) === Number(selectedId))
-  const selBrands = sel ? supplierBrands(sel.id) : []
+  const selBrands = sel ? supplierBrands(sel.id).filter(scopeOkItem) : []
   const selStats = sel ? stats(sel.id) : null
-  // Every bill for the vendor, newest first — the Bills tab shows them all.
+  // Every bill for the vendor in this scope, newest first — the Bills tab.
   const selBills = sel
-    ? purchases.filter(p => Number(p.supplier_id) === Number(sel.id) && p.status !== 'cancelled')
+    ? purchases.filter(p => Number(p.supplier_id) === Number(sel.id) && p.status !== 'cancelled' && scopeOkPurchase(p))
         .sort((a, b) => String(b.invoice_date || '').localeCompare(String(a.invoice_date || '')))
     : []
   // Ledger — open bills + open dues feed the payment auto-allocation
@@ -427,6 +446,12 @@ export function Suppliers() {
                 onChange={e => setQuery(e.target.value)}
                 className="w-full pl-8 pr-3 py-2 text-sm border border-gray-300 rounded-lg focus:border-amber-500 focus:ring-1 focus:ring-amber-200 outline-none"
               />
+            </div>
+            <div className="flex gap-1.5 mt-2">
+              {[['all', 'All'], ['bar', 'Bar'], ['kitchen', 'Kitchen']].map(([k, l]) => (
+                <button key={k} type="button" onClick={() => setScope(k)}
+                  className={`px-2.5 py-1 text-[11px] font-bold rounded-md border transition-colors ${scope === k ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-500 border-gray-200 hover:border-gray-300'}`}>{l}</button>
+              ))}
             </div>
           </div>
           <div className="flex-1 overflow-y-auto p-2 space-y-1">

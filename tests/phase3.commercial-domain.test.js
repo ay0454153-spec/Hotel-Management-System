@@ -26,6 +26,7 @@ describe('Phase 3 Commercial Domain', () => {
     const db = new SQL.Database(data);
     MIGRATIONS[0].up(db);
     for (const m of PHASE5_MIGRATIONS) m.up(db);
+    require('./_fixturePatch').patchFixtureSchema(db);
     migratedData = db.export();
     db.close();
   });

@@ -503,9 +503,9 @@ export function CartPanel({
             Items region above is the only scroll area in the cart. */}
         <div className="px-3 pb-2.5 pt-1 space-y-1.5 flex-1 min-h-0 overflow-y-auto">
 
-          {/* Method tiles — selectable pre-bill too, so choosing UPI before
-              Generate Bill stamps payment_method='upi' and the printed receipt
-              gets its QR automatically (billing.js:134). Khata/Partial need a
+          {/* Method tiles — selectable pre-bill too, so choosing UPI/Khata
+              before Generate Bill stamps payment_method on the bill (UPI gets
+              its printed QR; khata opens the customer modal). Partial needs a
               persisted bill — visually disabled until one exists. */}
           <div className="grid grid-cols-5 gap-1.5">
             {[
@@ -515,7 +515,7 @@ export function CartPanel({
               { value: 'khata', icon: BookOpen, label: t('pos.khata') || 'Khata', sel: 'bg-amber-500 border-amber-500 text-white', un: 'bg-amber-50/70 border-amber-200 text-amber-700 hover:bg-amber-100 hover:border-amber-300' },
               { value: 'partial', icon: Split, label: 'Partial', sel: 'bg-rose-500 border-rose-500 text-white', un: 'bg-rose-50/70 border-rose-200 text-rose-700 hover:bg-rose-100 hover:border-rose-300' },
             ].map(pm => {
-              const needsBill = (pm.value === 'khata' || pm.value === 'partial') && !generatedBillId
+              const needsBill = pm.value === 'partial' && !generatedBillId
               return (
                 <button key={pm.value} disabled={needsBill} onClick={() => onPaymentMethodChange(pm.value)}
                   className={`flex flex-col items-center gap-0.5 py-1.5 rounded-lg text-[10px] font-extrabold border-2 transition-all ${

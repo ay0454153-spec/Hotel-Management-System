@@ -299,7 +299,12 @@ function registerShiftHandlers() {
         CASE WHEN khata_status = 'pending' THEN 'khata_pending'
              ELSE payment_method END AS payment_method,
         COUNT(*) as count,
-        SUM(grand_total) as total
+        SUM(CASE WHEN khata_status = 'pending' THEN grand_total
+              - COALESCE((SELECT SUM(p.amount) FROM payments p
+                WHERE p.bill_id = bills.id AND p.status = 'completed'), 0)
+              - COALESCE((SELECT SUM(r.grand_total) FROM sales_returns r
+                WHERE r.bill_id = bills.id), 0)
+              ELSE grand_total END) as total
       FROM bills
       WHERE paid_at >= ? AND paid_at <= ?
         AND COALESCE(is_voided, 0) = 0 ${visClause(db, 'bills')}

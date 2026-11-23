@@ -81,6 +81,7 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
   // '' (unassigned). Sending saves the pick back as the pin, so the mapping
   // teaches itself with every order.
   const [suppliers, setSuppliers] = useState([])
+  const [supScopes, setSupScopes] = useState({}) // sid → {kitchen,bar,signal} — bar-scope vendor filter
   const [lastRates, setLastRates] = useState({})
   const [supPick, setSupPick] = useState({})   // id -> supplier_id | ''
   const [sent, setSent] = useState(false)
@@ -129,10 +130,12 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
 
   React.useEffect(() => {
     if (!isOpen || !godown) return
-    Promise.all([window.api.purchases.getSuppliers(), window.api.purchases.lastRates(), window.api.purchases.soldSince()])
-      .then(([s, lr, so]) => {
+    Promise.all([window.api.purchases.getSuppliers(), window.api.purchases.lastRates(), window.api.purchases.soldSince(),
+      window.api.purchases.supplierScopes ? window.api.purchases.supplierScopes().catch(() => ({})) : Promise.resolve({})])
+      .then(([s, lr, so, sc]) => {
         setSuppliers(Array.isArray(s) ? s : []); setLastRates(lr || {})
         setSold(so || {})
+        setSupScopes(sc && typeof sc === 'object' && !Array.isArray(sc) ? sc : {})
         // Suggested qty = what sold since the last buy — only prefill rows
         // the operator hasn't typed into yet.
         setNeeds(n => {
@@ -253,6 +256,31 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
     if (!sid) return '— unassigned —'
     return suppliers.find(s => Number(s.id) === Number(sid))?.name || `Supplier #${sid}`
   }
+
+  // Bar-scope vendors — mirror of the kitchen modal's rule: server-side
+  // pin/bill scopes + local liquor-item pins. Kitchen-only vendors hide;
+  // no-signal vendors stay visible for immediate use.
+  const barVendors = useMemo(() => {
+    const bar = new Set(), signal = new Set()
+    for (const s of suppliers) {
+      const sc = supScopes[Number(s.id)]
+      if (!sc || !sc.signal) continue
+      signal.add(Number(s.id))
+      if (sc.bar) bar.add(Number(s.id))
+    }
+    for (const i of items) {
+      const sid = Number(i.preferred_supplier_id)
+      if (sid) { bar.add(sid); signal.add(sid) }
+    }
+    const liquorIids = new Set(items.map(i => Number(i.id)))
+    for (const [iid, r] of Object.entries(lastRates)) {
+      if (!liquorIids.has(Number(iid))) continue // kitchen-bought rates mustn't bar-scope a vendor
+      const sid = Number(r?.supplier_id)
+      if (sid) { bar.add(sid); signal.add(sid) }
+    }
+    return suppliers.filter(s => !signal.has(Number(s.id)) || bar.has(Number(s.id)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suppliers, items, lastRates, supScopes])
 
   // "Natively unassigned" = no pinned vendor and no last-purchase vendor.
   // Rows stay in the unassigned view after a per-row pick so the operator
@@ -531,7 +559,10 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
               className={`w-full text-[11px] font-bold border rounded-md py-1 px-1 outline-none focus:border-amber-500 ${supOf(i) ? 'text-gray-700 border-gray-300' : 'text-gray-400 border-dashed border-gray-300'}`}
               title="Pick the vendor for this order — remembered after the PO is created">
               <option value="">— assign —</option>
-              {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              {barVendors.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              {supOf(i) && !barVendors.some(s => Number(s.id) === Number(supOf(i))) && (
+                <option value={supOf(i)}>{supName(supOf(i))}</option>
+              )}
             </select>
           </td>
         )}

@@ -205,6 +205,58 @@ function registerPurchasesHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
+  // Supplier scope flags — { [supplier_id]: { kitchen, bar, signal } }.
+  // A vendor carries a kitchen signal when a non-liquor item pins it or a
+  // non-cancelled bill is kitchen (kitchen item line, KB- invoice, or
+  // 'Kitchen …' notes — the markers Daily Buy and Kitchen Order stamp).
+  // Bar = liquor pin or a non-kitchen bill. `signal` = any pin or bill at
+  // all; pickers keep no-signal vendors visible in both scopes. Kept on its
+  // own open channel (like getSuppliers) — scope pickers must not depend on
+  // purchases:getAll, which is screen-perm gated and degrades silently.
+  ipcMain.handle('purchases:supplierScopes', () => {
+    const deny = deniedFor('purchases:supplierScopes');
+    if (deny) return deny;
+    const db = getDb();
+    const scopes = {};
+    const mark = (sid, key) => {
+      sid = Number(sid);
+      if (!sid) return;
+      const s = (scopes[sid] ||= { kitchen: false, bar: false, signal: false });
+      s.signal = true;
+      if (key === 'kitchen') s.kitchen = true; else s.bar = true;
+    };
+    const pinStmt = db.prepare(`
+      SELECT preferred_supplier_id AS sid,
+        MAX(COALESCE(is_liquor, 0) = 1) AS pin_bar,
+        MAX(COALESCE(is_liquor, 0) = 0) AS pin_kit
+      FROM inventory_items
+      WHERE preferred_supplier_id IS NOT NULL AND preferred_supplier_id != ''
+      GROUP BY preferred_supplier_id
+    `);
+    while (pinStmt.step()) {
+      const r = pinStmt.getAsObject();
+      if (r.pin_kit) mark(r.sid, 'kitchen');
+      if (r.pin_bar) mark(r.sid, 'bar');
+    }
+    pinStmt.free();
+    const purStmt = db.prepare(`
+      SELECT p.supplier_id AS sid, p.invoice_number, p.notes,
+        EXISTS(SELECT 1 FROM purchase_items pi
+          JOIN inventory_items ii ON ii.id = pi.inventory_item_id
+          WHERE pi.purchase_id = p.id AND COALESCE(ii.is_liquor,0) = 0) AS has_kitchen
+      FROM purchases p
+      WHERE p.status != 'cancelled' AND p.supplier_id IS NOT NULL
+    `);
+    while (purStmt.step()) {
+      const r = purStmt.getAsObject();
+      const kit = r.has_kitchen || String(r.invoice_number || '').startsWith('KB-')
+        || /^kitchen/i.test(String(r.notes || ''));
+      mark(r.sid, kit ? 'kitchen' : 'bar');
+    }
+    purStmt.free();
+    return scopes;
+  });
+
   // Purchases — optional [startDate, endDate] scopes to invoice_date
   // (created_at fallback); no args = full list (register/history callers).
   ipcMain.handle('purchases:getAll', (_, startDate = null, endDate = null) => {
@@ -218,7 +270,13 @@ function registerPurchasesHandlers() {
     ].filter(Boolean);
     const stmt = db.prepare(`
       SELECT p.*, s.name as supplier_name,
-        (SELECT COUNT(*) FROM purchase_items pi WHERE pi.purchase_id = p.id) as item_count
+        (SELECT COUNT(*) FROM purchase_items pi WHERE pi.purchase_id = p.id) as item_count,
+        EXISTS(SELECT 1 FROM purchase_items pi
+          JOIN inventory_items ii ON ii.id = pi.inventory_item_id
+          WHERE pi.purchase_id = p.id AND COALESCE(ii.is_liquor,0) = 0) as has_kitchen,
+        EXISTS(SELECT 1 FROM purchase_items pi
+          JOIN inventory_items ii ON ii.id = pi.inventory_item_id
+          WHERE pi.purchase_id = p.id AND COALESCE(ii.is_liquor,0) = 1) as has_liquor
       FROM purchases p
       LEFT JOIN suppliers s ON p.supplier_id=s.id
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
@@ -533,7 +591,7 @@ function registerPurchasesHandlers() {
     const db = getDb();
     const purchaseService = new PurchaseService(db);
     const {
-      payee, payment_method, category_id, expense_date, created_by, notes,
+      payee, payment_method, category_id, expense_date, created_by, notes, supplier_id,
     } = data || {};
     const lines = Array.isArray(data?.lines) ? data.lines : [];
     const METHODS = ['cash', 'upi', 'card', 'bank', 'credit'];
@@ -571,12 +629,19 @@ function registerPurchasesHandlers() {
       db.run('BEGIN');
       db._inTx = true;
       try {
+        // Vendor pick is optional — FK-guard: null it if the id is stale.
+        let supId = Number(supplier_id) || null;
+        if (supId) {
+          const sChk = db.prepare('SELECT id FROM suppliers WHERE id = ?');
+          sChk.bind([supId]); const found = sChk.step(); sChk.free();
+          if (!found) supId = null;
+        }
         const pStmt = db.prepare(`
           INSERT INTO purchases (supplier_id, invoice_number, tp_number, tp_date, invoice_date, due_date,
             subtotal, tax_amount, total_amount, status, notes, created_by)
-          VALUES (NULL, '', '', '', ?, '', ?, 0, ?, 'draft', ?, ?)
+          VALUES (?, '', '', '', ?, '', ?, 0, ?, 'draft', ?, ?)
         `);
-        pStmt.run([dateStr, total, total, String(notes || `Kitchen buy — ${payee}`).trim(), created_by || null]);
+        pStmt.run([supId, dateStr, total, total, String(notes || `Kitchen buy — ${payee}`).trim(), created_by || null]);
         purchaseId = db.exec('SELECT last_insert_rowid() as id')[0].values[0][0];
         pStmt.free();
         // Traceable bill number for Purchase History + the expense bill_ref.
