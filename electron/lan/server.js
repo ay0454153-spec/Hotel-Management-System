@@ -446,7 +446,7 @@ function registerLanHandlers(ipcMain) {
       };
     } catch (e) { return { success: false, error: e.message }; }
   });
-  ipcMain.handle('lan:setMode', (_, payload) => {
+  ipcMain.handle('lan:setMode', async (_, payload) => {
     const deny = deniedFor('lan:setMode');
     if (deny) return deny;
     try {
@@ -459,6 +459,21 @@ function registerLanHandlers(ipcMain) {
         const h = String(host || '').trim().replace(/\/+$/, '');
         if (!/^https?:\/\/[\w.-]+(:\d+)?$/.test(h)) {
           return { success: false, error: 'Enter the host address as http://<ip>:4077' };
+        }
+        // Reachability gate — never persist a client config this PC can't
+        // reach: a dead client mode boots straight into "Can't reach the
+        // host PC" with no way back except hand-editing mode.json.
+        try {
+          const ctl = new AbortController();
+          const t = setTimeout(() => ctl.abort(), 4000);
+          const res = await fetch(`${h}/api/hello`, { signal: ctl.signal });
+          clearTimeout(t);
+          const data = await res.json().catch(() => null);
+          if (!data || data.mode !== 'host') {
+            return { success: false, error: 'Something answered at that address, but it is not a HotelBarDost host PC' };
+          }
+        } catch (_) {
+          return { success: false, error: 'Cannot reach the host PC — check both PCs are on the same wifi, and that Windows Firewall on the host allows port 4077' };
         }
         fs.writeFileSync(p, JSON.stringify({ mode: 'client', host: h }));
       } else {

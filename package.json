@@ -72,10 +72,6 @@
       {
         "from": "dist",
         "to": "dist"
-      },
-      {
-        "from": "resources/seed/samindra.db",
-        "to": "seed/samindra.db"
       }
     ],
     "win": {
