@@ -474,6 +474,10 @@ contextBridge.exposeInMainWorld('api', {
     recipeConsumption: (start, end) => invoke('reports:recipeConsumption', start, end),
     waiterPayments: (start, end, waiterId = null) => invoke('reports:waiterPayments', start, end, waiterId),
     waiterTables: (start, end, waiterId = null) => invoke('reports:waiterTables', start, end, waiterId),
+    gstSummary: (start, end) => invoke('reports:gstSummary', start, end),
+    voidedBills: (start, end) => invoke('reports:voidedBills', start, end),
+    wastage: (start, end) => invoke('reports:wastage', start, end),
+    kitchenConsumption: (start, end) => invoke('reports:kitchenConsumption', start, end),
   },
 
   waiterTasks: {

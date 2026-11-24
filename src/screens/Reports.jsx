@@ -19,6 +19,7 @@ import {
   AreaSalesPanel, KhataOutstandingPanel, KhataCollectionsPanel, CustomerHistoryPanel,
   StockSnapshotPanel, StockMovementPanel, VatPanel, TpSalesPanel, WaiterPerformancePanel, TaskCompletionPanel, RecipeConsumptionPanel,
   BillAuditPanel, ProjectedMarginPanel, FoodMarginPanel,
+  GstPanel, VoidedBillsPanel, WastagePanel, KitchenConsumptionPanel,
 } from '../components/reports/panels'
 import { CategorySalesPanel } from '../components/reports/CategorySalesPanel'
 import { EodPanel } from '../components/reports/EodPanel'
@@ -65,6 +66,10 @@ const PANELS = {
   expkitchen: (p) => <ExpensesPanel {...p} initialTab="kitchen" />,
   directpurchases: DirectPurchasesPanel,
   billaudit: BillAuditPanel,
+  gst: GstPanel,
+  voided: VoidedBillsPanel,
+  wastage: WastagePanel,
+  kitchencons: KitchenConsumptionPanel,
 }
 
 // Reports Centre information architecture.
@@ -75,6 +80,7 @@ const GROUPS = [
     { key: 'category', icon: Grid3X3, label: 'Category-wise Sales', desc: 'Sales by category — summary or item detail' },
     { key: 'items', icon: UtensilsCrossed, label: 'Item-wise Sales', desc: 'Items ranked by qty & revenue' },
     { key: 'foodmargin', perm: ['reports.financial'], icon: UtensilsCrossed, label: 'Food Margin', desc: 'Kitchen sales costed via recipes — margin per dish' },
+    { key: 'kitchencons', icon: ChefHat, label: 'Kitchen Consumption', desc: 'Ingredient stock each sale deducted — incl. recipe items' },
     { key: 'bills', icon: Receipt, label: 'Bill-wise Sales', desc: 'Every bill in the period + CSV' },
     { key: 'tables', icon: Grid3X3, label: 'Table-wise Sales', desc: 'Sales grouped by table' },
     { key: 'area', icon: Grid3X3, label: 'Area-wise Sales', desc: 'Sales grouped by floor/area' },
@@ -83,6 +89,7 @@ const GROUPS = [
     { key: 'eod', icon: CalendarDays, label: 'End of Day', desc: 'Daily collection summary' },
     { key: 'discount', icon: Percent, label: 'Discount Summary', desc: 'Discounts given per day' },
     { key: 'ratechanges', perm: ['reports.financial'], icon: IndianRupee, label: 'Rate Changes', desc: 'Bill lines charged above/below list price' },
+    { key: 'voided', perm: ['reports.financial'], icon: AlertTriangle, label: 'Voided Bills', desc: 'Cancelled bills — who voided, when, why' },
   ]},
   { title: 'Liquor', items: [
     { key: 'margin', perm: ['reports.financial'], icon: Wine, label: 'Liquor Margin', desc: 'Revenue, cost & margin per item' },
@@ -97,6 +104,7 @@ const GROUPS = [
     { key: 'movement', icon: History, label: 'Stock Movement', desc: 'Every stock change — audit log' },
     { key: 'transfers', icon: ArrowUpRight, label: 'Stock Transfers', desc: 'NTP stock moved to other hotels — internal sale orders' },
     { key: 'invval', icon: IndianRupee, label: 'Inventory Value', desc: 'Stock valuation + CSV export' },
+    { key: 'wastage', perm: ['reports.financial'], icon: AlertTriangle, label: 'Wastage & Breakage', desc: 'Stock loss entries — reason, qty, cost value' },
   ]},
   { title: 'Purchase', items: [
     { key: 'purchreg', perm: ['screen.purchases', 'screen.purchase_history', 'screen.suppliers'], icon: ShoppingCart, label: 'Purchase Register', desc: 'All supplier invoices & TP bills' },
@@ -128,6 +136,7 @@ const GROUPS = [
     { key: 'discount', icon: Percent, label: 'Discount Summary', desc: 'Discounts given per day' },
     { key: 'ratechanges', perm: ['reports.financial'], icon: IndianRupee, label: 'Rate Changes', desc: 'Bill lines charged above/below list price' },
     { key: 'billaudit', icon: History, label: 'Bill & Money Audit', desc: 'Voids, re-bills, returns, discounts, overrides & rate changes — one ledger' },
+    { key: 'gst', perm: ['reports.financial'], icon: Landmark, label: 'GST Summary', desc: 'Daily taxable & GST totals — food vs liquor split' },
   ]},
   { title: 'Excise / Regulatory', items: [
     { to: '/excise', state: { tab: 'daily' }, icon: FileText, label: 'Excise Daily Register', desc: 'FLR-1/A daily liquor register', badge: 'FL-3A' },

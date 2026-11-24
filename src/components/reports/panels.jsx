@@ -3895,3 +3895,230 @@ export function BillAuditPanel({ onBack }) {
     </ReportShell>
   )
 }
+
+// ---------- GST Summary ----------
+export function GstPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const [range, setRange] = useState(defaultRange())
+  const { data, loading, error } = useReport(
+    () => window.api.reports.gstSummary(range.start, range.end), [range])
+  const days = data?.days || []
+  const tot = data?.totals || { bills: 0, taxable: 0, gst_total: 0, total: 0 }
+
+  const doc = reportDoc({
+    title: 'GST Summary', subtitle: 'Taxable sales and GST collected per day',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    head: [{ label: 'Date' }, { label: 'Bills', right: true }, { label: 'Taxable', right: true }, { label: 'Food GST', right: true }, { label: 'Liquor GST', right: true }, { label: 'GST Total', right: true }, { label: 'Billed Total', right: true }],
+    rows: days.map(d => [fmtDate(d.date), d.bills, fmtC(d.taxable, currency), fmtC(d.food_gst, currency), fmtC(d.liquor_gst, currency), fmtC(d.gst_total, currency), fmtC(d.total, currency)]),
+    foot: [['Total', tot.bills, fmtC(tot.taxable, currency), '', '', fmtC(tot.gst_total, currency), fmtC(tot.total, currency)]],
+  })
+
+  return (
+    <ReportShell title="GST Summary" description="Taxable sales and GST collected ΓÇö food and liquor lanes split"
+      onBack={onBack} loading={loading} error={error} isEmpty={days.length === 0}
+      stats={[
+        { label: 'Bills', value: tot.bills },
+        { label: 'Taxable', value: fmtC(tot.taxable, currency) },
+        { label: 'GST Collected', value: fmtC(tot.gst_total, currency) },
+        { label: 'Billed Total', value: fmtC(tot.total, currency) },
+      ]}
+      emptyText="No billed sales in this range"
+      filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
+      <ReportTable
+        head={[{ label: 'Date' }, { label: 'Bills', right: true }, { label: 'Taxable', right: true }, { label: 'Food GST', right: true }, { label: 'Liquor GST', right: true }, { label: 'GST Total', right: true }, { label: 'Billed Total', right: true }]}
+        footer={<tr className="border-t-2 border-gray-300 font-bold">
+          <Td>Total</Td><Td right>{tot.bills}</Td><Td right>{fmtC(tot.taxable, currency)}</Td><Td></Td><Td></Td>
+          <Td right>{fmtC(tot.gst_total, currency)}</Td><Td right>{fmtC(tot.total, currency)}</Td>
+        </tr>}>
+        {days.map(d => (
+          <tr key={d.date} className="border-b border-gray-100 last:border-0">
+            <Td>{fmtDate(d.date)}</Td>
+            <Td right>{d.bills}</Td>
+            <Td right>{fmtC(d.taxable, currency)}</Td>
+            <Td right>{fmtC(d.food_gst, currency)}</Td>
+            <Td right>{fmtC(d.liquor_gst, currency)}</Td>
+            <Td right bold>{fmtC(d.gst_total, currency)}</Td>
+            <Td right>{fmtC(d.total, currency)}</Td>
+          </tr>
+        ))}
+      </ReportTable>
+    </ReportShell>
+  )
+}
+
+// ---------- Voided Bills ----------
+export function VoidedBillsPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const [range, setRange] = useState(defaultRange())
+  const { data, loading, error } = useReport(
+    () => window.api.reports.voidedBills(range.start, range.end), [range])
+  const rows = Array.isArray(data) ? data : []
+  const totAmt = rows.reduce((s, r) => s + (Number(r.grand_total) || 0), 0)
+
+  const doc = reportDoc({
+    title: 'Voided Bills', subtitle: 'Cancelled bills ΓÇö who voided, when, why',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    head: [{ label: 'Bill' }, { label: 'Amount', right: true }, { label: 'Paid At' }, { label: 'Voided At' }, { label: 'Voided By' }, { label: 'Reason' }],
+    rows: rows.map(r => [r.bill_number || `#${r.id}`, fmtC(r.grand_total, currency), fmtDateTime(r.paid_at || r.billed_at), fmtDateTime(r.voided_at), r.voided_by, r.void_reason || 'ΓÇö']),
+    foot: [['Total', rows.length + ' bills', fmtC(totAmt, currency), '', '', '', '']],
+  })
+
+  return (
+    <ReportShell title="Voided Bills" description="Cancelled bills ΓÇö audit trail of who voided, when and why"
+      onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      stats={[
+        { label: 'Voided Bills', value: rows.length },
+        { label: 'Amount Reversed', value: fmtC(totAmt, currency), tone: 'bad' },
+      ]}
+      emptyText="No voided bills in this range"
+      filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
+      <ReportTable
+        head={[{ label: 'Bill' }, { label: 'Amount', right: true }, { label: 'Paid At' }, { label: 'Voided At' }, { label: 'Voided By' }, { label: 'Reason' }]}>
+        {rows.map(r => (
+          <tr key={r.id} className="border-b border-gray-100 last:border-0">
+            <Td bold>{r.bill_number || `#${r.id}`}</Td>
+            <Td right>{fmtC(r.grand_total, currency)}</Td>
+            <Td>{fmtDateTime(r.paid_at || r.billed_at)}</Td>
+            <Td>{fmtDateTime(r.voided_at)}</Td>
+            <Td>{r.voided_by}</Td>
+            <Td className="text-gray-600">{r.void_reason || 'ΓÇö'}</Td>
+          </tr>
+        ))}
+      </ReportTable>
+    </ReportShell>
+  )
+}
+
+
+// ---------- Wastage / Breakage ----------
+export function WastagePanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const [range, setRange] = useState(defaultRange())
+  const { data, loading, error } = useReport(
+    () => window.api.reports.wastage(range.start, range.end), [range])
+  const rows = Array.isArray(data) ? data : []
+  const totLoss = rows.reduce((s, r) => s + (Number(r.loss_value) || 0), 0)
+  const totQty = rows.reduce((s, r) => s + (Number(r.qty) || 0), 0)
+
+  const doc = reportDoc({
+    title: 'Wastage & Breakage', subtitle: 'Stock lost to breakage, wastage, uttage, damaged',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    head: [{ label: 'Date' }, { label: 'Item' }, { label: 'Type' }, { label: 'Reason' }, { label: 'Qty', right: true }, { label: 'Loss Value', right: true }],
+    rows: rows.map(r => [fmtDate(r.date), r.item_name, r.is_liquor ? 'Liquor' : 'Kitchen', r.reason, r.qty, fmtC(r.loss_value, currency)]),
+    foot: [['Total', '', '', '', Math.round(totQty * 1000) / 1000, fmtC(totLoss, currency)]],
+  })
+
+  return (
+    <ReportShell title="Wastage & Breakage" description="Stock lost to breakage, wastage, uttage or damage ΓÇö with cost impact"
+      onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      stats={[
+        { label: 'Entries', value: rows.length },
+        { label: 'Qty Lost', value: Math.round(totQty * 1000) / 1000 },
+        { label: 'Loss Value', value: fmtC(totLoss, currency), tone: 'bad' },
+      ]}
+      emptyText="No wastage or breakage entries in this range"
+      filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
+      <ReportTable
+        head={[{ label: 'Date' }, { label: 'Item' }, { label: 'Type' }, { label: 'Reason' }, { label: 'Qty', right: true }, { label: 'Loss Value', right: true }]}>
+        {rows.map(r => (
+          <tr key={r.id} className="border-b border-gray-100 last:border-0">
+            <Td>{fmtDate(r.date)}</Td>
+            <Td bold>{r.item_name}</Td>
+            <Td className={r.is_liquor ? 'text-violet-600' : 'text-amber-600'}>{r.is_liquor ? 'Liquor' : 'Kitchen'}</Td>
+            <Td>{r.reason}</Td>
+            <Td right>{r.qty}</Td>
+            <Td right>{fmtC(r.loss_value, currency)}</Td>
+          </tr>
+        ))}
+      </ReportTable>
+    </ReportShell>
+  )
+}
+
+
+// ---------- Kitchen Consumption ----------
+const KCONS_SORTS = [
+  { key: 'cost', label: 'Cost Γåô' },
+  { key: 'qty', label: 'Qty Γåô' },
+  { key: 'name', label: 'Ingredient AΓÇôZ' },
+]
+
+export function KitchenConsumptionPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const [range, setRange] = useState(defaultRange())
+  const [sort, setSort] = useReportSort('kitchencons', KCONS_SORTS, 'cost')
+  const [search, setSearch] = useState('')
+  const { data, loading, error } = useReport(
+    () => window.api.reports.kitchenConsumption(range.start, range.end), [range])
+
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const list = (Array.isArray(data) ? data : [])
+      .filter(r => !q
+        || (r.item_name || '').toLowerCase().includes(q)
+        || (r.menu_item_name || '').toLowerCase().includes(q))
+    const CMP = {
+      name: (a, b) => (a.item_name || '').localeCompare(b.item_name || ''),
+      qty: (a, b) => b.consumed_qty - a.consumed_qty,
+      cost: (a, b) => b.cost_value - a.cost_value,
+    }
+    list.sort(CMP[sort] || CMP.cost)
+    return list
+  }, [data, sort, search])
+
+  const totQty = rows.reduce((s, r) => s + (r.consumed_qty || 0), 0)
+  const totCost = rows.reduce((s, r) => s + (r.cost_value || 0), 0)
+  const ingredients = new Set(rows.map(r => r.inventory_item_id)).size
+
+  const doc = reportDoc({
+    title: 'Kitchen Consumption', subtitle: 'What each sale deducted from kitchen stock ΓÇö per ingredient',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+    head: [{ label: 'Ingredient' }, { label: 'Menu Item' }, { label: 'Qty Used', right: true }, { label: 'Unit' }, { label: 'Bills', right: true }, { label: 'Cost', right: true }],
+    rows: rows.map(r => [r.item_name, r.menu_item_name || 'ΓÇö', r.consumed_qty, r.unit || '', r.bill_count, fmtC(r.cost_value, currency)]),
+    foot: [['Total', '', totQty, '', '', fmtC(totCost, currency)]],
+  })
+
+  return (
+    <ReportShell title="Kitchen Consumption" description="What each sale deducted from kitchen stock ΓÇö per ingredient"
+      onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
+      stats={[
+        { label: 'Ingredients', value: ingredients },
+        { label: 'Qty Used', value: totQty },
+        { label: 'Cost', value: fmtC(totCost, currency) },
+      ]}
+      emptyText="No kitchen stock consumed in this range"
+      filters={
+        <div className="flex items-center gap-2 flex-wrap">
+          <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          <SortBar options={KCONS_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search ingredient / menu itemΓÇª" />
+        </div>
+      }
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
+      <ReportTable
+        head={[{ label: 'Ingredient' }, { label: 'Menu Item' }, { label: 'Qty Used', right: true }, { label: 'Unit' }, { label: 'Bills', right: true }, { label: 'Cost', right: true }]}
+        footer={
+          <tfoot>
+            <tr className="border-t-2 border-gray-200">
+              <Td bold>Total</Td><Td />
+              <Td right bold>{totQty}</Td><Td /><Td />
+              <Td right bold>{fmtC(totCost, currency)}</Td>
+            </tr>
+          </tfoot>
+        }>
+        {rows.map((r, i) => (
+          <tr key={i} className="border-b border-gray-100 last:border-0">
+            <Td bold>{r.item_name}</Td>
+            <Td className="text-gray-600">{r.menu_item_name || 'ΓÇö'}</Td>
+            <Td right>{r.consumed_qty}</Td>
+            <Td>{r.unit || ''}</Td>
+            <Td right>{r.bill_count}</Td>
+            <Td right bold>{fmtC(r.cost_value, currency)}</Td>
+          </tr>
+        ))}
+      </ReportTable>
+    </ReportShell>
+  )
+}

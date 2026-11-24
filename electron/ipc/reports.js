@@ -1295,6 +1295,137 @@ function registerReportsHandlers() {
       return { success: false, code: 'REPORT_ERROR', error: e.message };
     }
   });
+
+  // GST Summary — per-day taxable / GST split (food vs liquor) + totals.
+  ipcMain.handle('reports:gstSummary', (_, startDate, endDate) => {
+    const deny = deniedFor('reports:gstSummary');
+    if (deny) return deny;
+    const db = getDb();
+    try {
+      const dayStmt = db.prepare(`
+        SELECT date(paid_at) AS date,
+          COUNT(*) AS bills,
+          COALESCE(SUM(subtotal),0) AS taxable,
+          COALESCE(SUM(food_subtotal),0) AS food_taxable,
+          COALESCE(SUM(liquor_subtotal),0) AS liquor_taxable,
+          COALESCE(SUM(food_gst_amount),0) AS food_gst,
+          COALESCE(SUM(gst_amount),0) AS liquor_gst,
+          COALESCE(SUM(food_gst_amount) + SUM(gst_amount),0) AS gst_total,
+          COALESCE(SUM(grand_total),0) AS total
+        FROM bills
+        WHERE date(paid_at) BETWEEN date(?) AND date(?) AND COALESCE(is_voided,0)=0 ${visClause(db, 'bills')}
+        GROUP BY date(paid_at) ORDER BY date ASC
+      `);
+      dayStmt.bind([startDate, endDate]);
+      const days = [];
+      while (dayStmt.step()) days.push(dayStmt.getAsObject());
+      dayStmt.free();
+      return {
+        days,
+        totals: days.reduce((t, d) => ({
+          bills: t.bills + (d.bills || 0),
+          taxable: t.taxable + (d.taxable || 0),
+          gst_total: t.gst_total + (d.gst_total || 0),
+          total: t.total + (d.total || 0),
+        }), { bills: 0, taxable: 0, gst_total: 0, total: 0 }),
+      };
+    } catch (e) {
+      console.error('reports:gstSummary error:', e.message);
+      return { days: [], totals: { bills: 0, taxable: 0, gst_total: 0, total: 0 } };
+    }
+  });
+
+  // Voided bills — audit view: who voided, when, why, was it paid.
+  ipcMain.handle('reports:voidedBills', (_, startDate, endDate) => {
+    const deny = deniedFor('reports:voidedBills');
+    if (deny) return deny;
+    const db = getDb();
+    try {
+      const stmt = db.prepare(`
+        SELECT b.id, b.bill_number, b.grand_total, b.paid_at, b.billed_at,
+               b.voided_at, b.void_reason, COALESCE(u.name, '—') AS voided_by
+        FROM bills b
+        LEFT JOIN users u ON b.voided_by = u.id
+        WHERE b.is_voided = 1
+          AND date(COALESCE(b.voided_at, b.billed_at)) BETWEEN date(?) AND date(?) ${visClause(db, 'bills', 'b')}
+        ORDER BY b.voided_at DESC
+      `);
+      stmt.bind([startDate, endDate]);
+      const rows = [];
+      while (stmt.step()) rows.push(stmt.getAsObject());
+      stmt.free();
+      return rows;
+    } catch (e) {
+      console.error('reports:voidedBills error:', e.message);
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
+    }
+  });
+
+  // Wastage / breakage — stock out movements flagged with loss reasons.
+  ipcMain.handle('reports:wastage', (_, startDate, endDate) => {
+    const deny = deniedFor('reports:wastage');
+    if (deny) return deny;
+    const db = getDb();
+    try {
+      const stmt = db.prepare(`
+        SELECT sm.id, date(sm.created_at) AS date, i.name AS item_name,
+               i.is_liquor, sm.reason, sm.quantity AS qty,
+               COALESCE(i.cost_per_unit,0) AS cost_price,
+               sm.quantity * COALESCE(i.cost_per_unit,0) AS loss_value
+        FROM stock_movements sm
+        JOIN inventory_items i ON sm.inventory_item_id = i.id
+        WHERE sm.movement_type = 'out'
+          AND sm.reason IN ('breakage','wastage','uttage','damaged')
+          AND date(sm.created_at) BETWEEN date(?) AND date(?) ${visClause(db, 'stock_movements', 'sm')}
+        ORDER BY sm.created_at DESC
+      `);
+      stmt.bind([startDate, endDate]);
+      const rows = [];
+      while (stmt.step()) rows.push(stmt.getAsObject());
+      stmt.free();
+      return rows;
+    } catch (e) {
+      console.error('reports:wastage error:', e.message);
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
+    }
+  });
+
+  // Kitchen consumption — ingredient-level: what kitchen/food stock each
+  // menu line drained. Reads stock_movements (the BOM engine writes one
+  // row per ingredient) so recipe-driven items show their real usage.
+  ipcMain.handle('reports:kitchenConsumption', (_, startDate, endDate) => {
+    const deny = deniedFor('reports:kitchenConsumption');
+    if (deny) return deny;
+    const db = getDb();
+    try {
+      const stmt = db.prepare(`
+        SELECT
+          i.id AS inventory_item_id, i.name AS item_name, i.unit,
+          oi.item_name AS menu_item_name,
+          SUM(sm.quantity) AS consumed_qty,
+          SUM(sm.quantity * COALESCE(i.cost_per_unit, 0)) AS cost_value,
+          COUNT(DISTINCT sm.reference_id) AS bill_count
+        FROM stock_movements sm
+        JOIN inventory_items i ON sm.inventory_item_id = i.id
+        LEFT JOIN order_items oi ON sm.order_item_id = oi.id
+        WHERE sm.movement_type = 'out' AND sm.is_reversal = 0
+          AND sm.reference_type IN ('bill','sale')
+          AND COALESCE(i.is_liquor, 0) = 0
+          AND date(sm.created_at) BETWEEN date(?) AND date(?)
+          ${visClause(db, 'stock_movements', 'sm')}
+        GROUP BY i.id, oi.item_name
+        ORDER BY cost_value DESC
+      `);
+      stmt.bind([startDate, endDate]);
+      const rows = [];
+      while (stmt.step()) rows.push(stmt.getAsObject());
+      stmt.free();
+      return rows;
+    } catch (e) {
+      console.error('reports:kitchenConsumption error:', e.message);
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
+    }
+  });
 }
 
 module.exports = { registerReportsHandlers };
