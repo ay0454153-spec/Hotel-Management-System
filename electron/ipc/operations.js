@@ -31,7 +31,7 @@ const OPS = {
   'auth:loginWithPin':     { lan: true,  roles: null },
   'auth:checkSession':     { lan: true,  roles: null },
   'auth:hasPin':           { lan: true,  roles: null },
-  'auth:isSetupComplete':  { lan: false },
+  'auth:isSetupComplete':  { lan: true },
   'auth:setup':            { lan: false },
   'auth:setPin':           { lan: false },                       // PIN write — host-local until TLS
   'auth:resetPin':         { lan: false },
@@ -103,12 +103,12 @@ const OPS = {
   'billing:getPaymentCorrections': { lan: true, roles: OMC },       // corrections audit list
   'billing:applyBillDiscount': { lan: true, roles: OMC, perm: 'pos.discount' },
   'billing:getAuditTrail': { lan: true,  roles: OMC },
-  'billing:previewReceipt': { lan: false, electronCoupled: true },  // preview window — host-local
+  'billing:previewReceipt': { lan: true, electronCoupled: true },  // preview window — host-local
   'billing:printBill':     { lan: true,  roles: OMC, electronCoupled: true, perm: 'pos.pay' }, // executes on host — prints host-side
-  'billing:testPrint':     { lan: false, electronCoupled: true },
+  'billing:testPrint':     { lan: true, electronCoupled: true },
   'billing:previewReceipt': { lan: false, electronCoupled: true },
-  'billing:billToPDF':     { lan: false, electronCoupled: true },
-  'billing:khataStatementToPDF': { lan: false, electronCoupled: true },
+  'billing:billToPDF':     { lan: true, electronCoupled: true },
+  'billing:khataStatementToPDF': { lan: true, electronCoupled: true },
   'billing:getPrinters':   { lan: false, electronCoupled: true },
   'billing:getUpiQr':      { lan: true,  roles: null },
 
@@ -278,12 +278,28 @@ const OPS = {
   'excise:getDateRange':   { lan: true,  roles: OM, perm: 'screen.excise' },
   'excise:scmSalesPreview': { lan: true, roles: OM, perm: 'screen.excise' },
   'excise:exportScmSales': { lan: true,  roles: OM, perm: 'screen.excise' },
-  'excise:exportDailyPDF': { lan: false, electronCoupled: true },
-  'excise:exportChataiPDF': { lan: false, electronCoupled: true },
-  'excise:exportMonthlyPDF': { lan: false, electronCoupled: true },
-  'excise:exportLitrePDF': { lan: false, electronCoupled: true },
-  'excise:exportFLR4PDF':  { lan: false, electronCoupled: true },
-  'excise:print':          { lan: false, electronCoupled: true },
+  'excise:exportDailyPDF': { lan: true, electronCoupled: true },
+  'excise:exportChataiPDF': { lan: true, electronCoupled: true },
+  'excise:exportMonthlyPDF': { lan: true, electronCoupled: true },
+  'excise:exportLitrePDF': { lan: true, electronCoupled: true },
+  'excise:exportFLR4PDF':  { lan: true, electronCoupled: true },
+  'excise:print':          { lan: true, electronCoupled: true },
+  // Himachal excise module — reads share the excise screen gate; mutations
+  // get their own keys so an owner can PIN-flag them per user.
+  'excise:hpDashboard':    { lan: true, roles: OM, perm: 'screen.excise' },
+  'excise:hpDaily':        { lan: true, roles: OM, perm: 'screen.excise' },
+  'excise:hpFormE':        { lan: true, roles: OM, perm: 'screen.excise' },
+  'excise:hpPurchases':    { lan: true, roles: OM, perm: 'screen.excise' },
+  'excise:hpSales':        { lan: true, roles: OM, perm: 'screen.excise' },
+  'excise:hpAdjustments':  { lan: true, roles: OM, perm: 'screen.excise' },
+  'excise:hpQuota':        { lan: true, roles: OM, perm: 'screen.excise' },
+  'excise:hpDailyClosing': { lan: true, roles: OM, perm: 'screen.excise' },
+  'excise:hpValidateMonth': { lan: true, roles: OM, perm: 'screen.excise' },
+  'excise:hpAudit':        { lan: true, roles: OM, perm: 'screen.excise' },
+  'excise:hpSaveQuota':    { lan: true, roles: OM, perm: 'excise.settings' },
+  'excise:hpFinalizeMonth': { lan: true, roles: OM, perm: 'excise.finalize' },
+  'excise:hpPrint':        { lan: true, electronCoupled: true },
+  'excise:hpExportPdf':    { lan: true, electronCoupled: true },
   'reports:dashboard':     { lan: true,  roles: OMC, perm: 'screen.reports' },
   'reports:endOfDay':      { lan: true,  roles: OMC, perm: 'screen.reports' },
   'reports:salesByDate':   { lan: true,  roles: OMC, perm: 'screen.reports' },
@@ -314,27 +330,27 @@ const OPS = {
   'tax:setCategoryProfile': { lan: true, roles: OWNER, perm: 'settings.sensitive' },
 
   // --- docs / help ---
-  'docs:pdf':              { lan: false, electronCoupled: true },
-  'docs:print':            { lan: false, electronCoupled: true },
-  'docs:printThermal':     { lan: false, electronCoupled: true },
-  'docs:printThermalDirect': { lan: false, electronCoupled: true }, // nashik direct-80mm
-  'docs:saveCsv':          { lan: false, electronCoupled: true },
-  'docs:saveXlsx':         { lan: false, electronCoupled: true },
+  'docs:pdf':              { lan: true, electronCoupled: true },
+  'docs:print':            { lan: true, electronCoupled: true },
+  'docs:printThermal':     { lan: true, electronCoupled: true },
+  'docs:printThermalDirect': { lan: true, electronCoupled: true }, // nashik direct-80mm
+  'docs:saveCsv':          { lan: true, electronCoupled: true },
+  'docs:saveXlsx':         { lan: true, electronCoupled: true },
   'help:getAboutInfo':     { lan: true,  roles: null },
   'help:getSupportInfo':   { lan: true,  roles: null },
-  'help:getDocumentation': { lan: false },                        // file read — host-local
-  'help:getDiagnostics':   { lan: false },                        // exposes db path / host info
+  'help:getDocumentation': { lan: true },                        // file read — host-local
+  'help:getDiagnostics':   { lan: true },                        // exposes db path / host info
 
   // --- settings ---
   'settings:get':          { lan: true,  roles: null },
   'settings:getAll':       { lan: true,  roles: null },
   'settings:set':          { lan: true,  roles: null },            // key-scoped protection inside handler
   'settings:setMany':      { lan: true,  roles: null },            // key-scoped protection inside handler
-  'settings:verifyPin':    { lan: false },                         // PIN on wire — host-local until TLS
-  'settings:setNonTpHidden': { lan: false, perm: 'view.non_tp' },    // PIN gate — host-local
-  'settings:setAltLedgerVisible': { lan: false, perm: 'view.alt_ledger' }, // PIN gate — host-local
-  'settings:hasTxnPin':   { lan: false },                          // status only — never the hash
-  'settings:setTxnPin':   { lan: false, roles: OWNER },            // owner login PIN checked inside
+  'settings:verifyPin':    { lan: true },                         // PIN on wire — host-local until TLS
+  'settings:setNonTpHidden': { lan: true, perm: 'view.non_tp' },    // PIN gate — host-local
+  'settings:setAltLedgerVisible': { lan: true, perm: 'view.alt_ledger' }, // PIN gate — host-local
+  'settings:hasTxnPin':   { lan: true },                          // status only — never the hash
+  'settings:setTxnPin':   { lan: true, roles: OWNER },            // owner login PIN checked inside
 
   // --- shifts ---
   'shifts:getCurrent':     { lan: true,  roles: null },
@@ -353,8 +369,8 @@ const OPS = {
   'users:update':          { lan: true,  roles: OWNER, perm: 'users.admin' },
   'users:toggleActive':    { lan: true,  roles: OWNER, perm: 'users.admin' },
   'users:resetPassword':   { lan: true,  roles: OWNER, perm: 'users.admin' },
-  'users:getPermissionCatalog': { lan: false, perm: 'users.admin' },
-  'users:setPermissions':  { lan: false, perm: 'users.admin' },
+  'users:getPermissionCatalog': { lan: true, perm: 'users.admin' },
+  'users:setPermissions':  { lan: true, perm: 'users.admin' },
 
   // --- backup / admin (host-only, dangerous) ---
   'backup:getInfo':        { lan: false, electronCoupled: true, perm: 'screen.backup' },
@@ -363,19 +379,19 @@ const OPS = {
   'backup:exportToFolder': { lan: false, electronCoupled: true, roles: OWNER, perm: 'backup.export' },// full-DB exfil
   'backup:restore':        { lan: false, electronCoupled: true, roles: OWNER, perm: 'backup.restore' },// replaces all data
   'backup:deleteBackup':   { lan: false, electronCoupled: true, roles: OWNER, perm: 'backup.export' },
-  'db:health':             { lan: false, electronCoupled: true },           // Settings health chip — size + flush ms
+  'db:health':             { lan: true, electronCoupled: true },           // Settings health chip — size + flush ms
   'admin:resetPreview':    { lan: false, roles: OWNER, perm: 'data.reset' },
   'admin:resetData':       { lan: false, roles: OWNER, perm: 'data.reset' },  // PIN check inside too
   // Periodic data cycle — status is open (dashboard banner needs it for any
   // signed-in user); config + run are owner-only and PIN-gated inside.
-  'cycle:status':          { lan: false },
-  'cycle:setConfig':       { lan: false, roles: OWNER, perm: 'data.reset' }, // PIN inside
-  'cloud:getStatus':       { lan: false, roles: OM },
+  'cycle:status':          { lan: true },
+  'cycle:setConfig':       { lan: true, roles: OWNER, perm: 'data.reset' }, // PIN inside
+  'cloud:getStatus':       { lan: true, roles: OM },
   'cloud:pair':            { lan: false, roles: OWNER },
   'cloud:unpair':          { lan: false, roles: OWNER },
   'cloud:setEnabled':      { lan: false, roles: OWNER },
 
-  'cycle:run':             { lan: false, roles: OWNER, electronCoupled: true, perm: 'data.reset' }, // PIN inside, touches files
+  'cycle:run':             { lan: true, roles: OWNER, electronCoupled: true, perm: 'data.reset' }, // PIN inside, touches files
 
   // --- license / registry / misc (host-local) ---
   'license:getStatus':     { lan: false },
@@ -400,50 +416,52 @@ const OPS = {
   // flip this PC's role (a client couldn't even receive the reply anyway).
   'lan:getModeConfig':     { lan: false, roles: null },
   'lan:setMode':           { lan: false, roles: OWNER, perm: 'device.manage' },
+  'lan:firewallStatus':    { lan: true,  roles: null },
+  'lan:openFirewall':      { lan: false, roles: OWNER, perm: 'device.manage' },
 
   // --- daily register (physical stock book) ---
-  'dailyRegister:getReport': { lan: false, perm: 'screen.daily_register' },
-  'dailyRegister:getDates':  { lan: false, perm: 'screen.daily_register' },
-  'dailyRegister:getCatalog': { lan: false, perm: 'screen.daily_register' },
-  'dailyRegister:suggestCatalog': { lan: false, perm: 'register.catalog' },
-  'dailyRegister:getHistory': { lan: false, perm: 'screen.daily_register' },
-  'dailyRegister:saveCatalog': { lan: false, perm: 'register.catalog' },
-    'dailyRegister:addItem':    { lan: false, perm: 'register.catalog' },
-  'dailyRegister:savePhysical': { lan: false, perm: 'register.count' },
-  'dailyRegister:countAllAsSystem': { lan: false, perm: 'register.count' },
-  'dailyRegister:applyCorrection': { lan: false, perm: 'register.count' },
-  'dailyRegister:getItemSaleOptions': { lan: false, perm: 'screen.daily_register' },
-  'dailyRegister:getItemDayBills': { lan: false, perm: 'screen.daily_register' },
-  'dailyRegister:createMissedSale': { lan: false, perm: 'register.stock_ops' },
-  'dailyRegister:shiftSale':    { lan: false, perm: 'register.stock_ops' },
-  'dailyRegister:quickReceive': { lan: false, perm: 'register.stock_ops' },
-  'dailyRegister:recordOut':   { lan: false, perm: 'register.stock_ops' },
-  'dailyRegister:verifyDay':   { lan: false, perm: 'register.close' },
-  'dailyRegister:closeDay':    { lan: false, perm: 'register.close' },
-  'dailyRegister:reopenDay':   { lan: false, perm: 'register.reopen' },
-  'dailyRegister:print':       { lan: false, perm: 'screen.daily_register' },
-  'dailyRegister:exportPDF':   { lan: false, perm: 'screen.daily_register' },
-  'dailyRegister:exportXlsx':  { lan: false, perm: 'screen.daily_register' },
-  'dailyRegister:exportCsv':   { lan: false, perm: 'screen.daily_register' },
+  'dailyRegister:getReport': { lan: true, perm: 'screen.daily_register' },
+  'dailyRegister:getDates':  { lan: true, perm: 'screen.daily_register' },
+  'dailyRegister:getCatalog': { lan: true, perm: 'screen.daily_register' },
+  'dailyRegister:suggestCatalog': { lan: true, perm: 'register.catalog' },
+  'dailyRegister:getHistory': { lan: true, perm: 'screen.daily_register' },
+  'dailyRegister:saveCatalog': { lan: true, perm: 'register.catalog' },
+    'dailyRegister:addItem':    { lan: true, perm: 'register.catalog' },
+  'dailyRegister:savePhysical': { lan: true, perm: 'register.count' },
+  'dailyRegister:countAllAsSystem': { lan: true, perm: 'register.count' },
+  'dailyRegister:applyCorrection': { lan: true, perm: 'register.count' },
+  'dailyRegister:getItemSaleOptions': { lan: true, perm: 'screen.daily_register' },
+  'dailyRegister:getItemDayBills': { lan: true, perm: 'screen.daily_register' },
+  'dailyRegister:createMissedSale': { lan: true, perm: 'register.stock_ops' },
+  'dailyRegister:shiftSale':    { lan: true, perm: 'register.stock_ops' },
+  'dailyRegister:quickReceive': { lan: true, perm: 'register.stock_ops' },
+  'dailyRegister:recordOut':   { lan: true, perm: 'register.stock_ops' },
+  'dailyRegister:verifyDay':   { lan: true, perm: 'register.close' },
+  'dailyRegister:closeDay':    { lan: true, perm: 'register.close' },
+  'dailyRegister:reopenDay':   { lan: true, perm: 'register.reopen' },
+  'dailyRegister:print':       { lan: true, perm: 'screen.daily_register' },
+  'dailyRegister:exportPDF':   { lan: true, perm: 'screen.daily_register' },
+  'dailyRegister:exportXlsx':  { lan: true, perm: 'screen.daily_register' },
+  'dailyRegister:exportCsv':   { lan: true, perm: 'screen.daily_register' },
 
   // --- staff (inside Expenses screen) ---
-  'staff:list':             { lan: false, roles: OM },
-  'staff:attendance':       { lan: false, roles: OM },
-  'staff:getSalaryDay':     { lan: false, roles: OM },
-  'staff:add':              { lan: false, perm: 'expenses.edit' },
-  'staff:update':           { lan: false, perm: 'expenses.edit' },
-  'staff:setAttendance':    { lan: false, perm: 'expenses.edit' },
-  'staff:setSalaryDay':     { lan: false, perm: 'expenses.edit' },
-  'staff:linkExpense':      { lan: false, perm: 'expenses.edit' },
-  'expenses:addTemplate':   { lan: false, perm: 'screen.expenses' },
-  'expenses:toggleTemplate': { lan: false, perm: 'screen.expenses' },
-  'expenses:postTemplate':  { lan: false, perm: 'screen.expenses' },
+  'staff:list':             { lan: true, roles: OM },
+  'staff:attendance':       { lan: true, roles: OM },
+  'staff:getSalaryDay':     { lan: true, roles: OM },
+  'staff:add':              { lan: true, perm: 'expenses.edit' },
+  'staff:update':           { lan: true, perm: 'expenses.edit' },
+  'staff:setAttendance':    { lan: true, perm: 'expenses.edit' },
+  'staff:setSalaryDay':     { lan: true, perm: 'expenses.edit' },
+  'staff:linkExpense':      { lan: true, perm: 'expenses.edit' },
+  'expenses:addTemplate':   { lan: true, perm: 'screen.expenses' },
+  'expenses:toggleTemplate': { lan: true, perm: 'screen.expenses' },
+  'expenses:postTemplate':  { lan: true, perm: 'screen.expenses' },
 
   // --- price reconciliation (owner tool) ---
-  'recon:getStatus':        { lan: false, perm: 'data.reset' },
-  'recon:preview':          { lan: false, perm: 'data.reset' },
-  'recon:apply':            { lan: false, perm: 'data.reset' }, // PIN inside
-  'recon:rollback':         { lan: false, perm: 'data.reset' }, // PIN inside
+  'recon:getStatus':        { lan: true, perm: 'data.reset' },
+  'recon:preview':          { lan: true, perm: 'data.reset' },
+  'recon:apply':            { lan: true, perm: 'data.reset' }, // PIN inside
+  'recon:rollback':         { lan: true, perm: 'data.reset' }, // PIN inside
 };
 
 // Policy lookup — unregistered channels default to LAN-deny + no role gate.

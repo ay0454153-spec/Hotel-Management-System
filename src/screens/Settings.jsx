@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Database, Store, ReceiptText, Printer, UtensilsCrossed, ShieldCheck, ScrollText, MonitorSmartphone, ArrowUp, ArrowDown } from 'lucide-react'
+import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Database, Store, ReceiptText, Printer, UtensilsCrossed, ShieldCheck, ScrollText, MonitorSmartphone, ArrowUp, ArrowDown, Smartphone, RefreshCw } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { Input, Select, Textarea } from '../components/shared/Input'
@@ -85,6 +85,14 @@ export function Settings() {
   const [dbHealth, setDbHealth] = useState(null)
   // Host LAN addresses — feed the join URLs in the Multi-PC card (host only).
   const [lanInfo, setLanInfo] = useState(null)
+  // Windows Firewall state for the LAN port — missing rule = phones/clients
+  // silently can't reach this host. The button fires a UAC netsh add-rule.
+  const [lanFw, setLanFw] = useState(null)
+  const [lanFwBusy, setLanFwBusy] = useState(false)
+  // Phones/PCs registered on this host (lan_devices) — revoke kills the
+  // device's next request and blocks re-login until allowed again.
+  const [lanDevices, setLanDevices] = useState([])
+  const [lanDevConfirm, setLanDevConfirm] = useState(null) // {id, action, label}
   // Multi-PC mode — host owns the DB; clients route every api call to it.
   // getModeConfig + peers resolve LOCALLY (LOCAL_ONLY) so they work even
   // when this PC is a client and can't reach its host.
@@ -134,6 +142,8 @@ export function Settings() {
     window.api.lan?.maintenanceStatus?.().then(r => { if (r && r.success) setLanMaint(!!r.maintenance) }).catch(() => {})
     if (window.api?.lan?.isClient) return
     window.api.lan?.hostInfo?.().then(r => { if (r && r.success) setLanInfo(r) }).catch(() => {})
+    window.api.lan?.firewallStatus?.().then(r => { if (r && r.success) setLanFw(r) }).catch(() => {})
+    loadDevices()
   }, [])
 
   // Addresses a second PC joins at — raw IP:port (the /m/ URLs are for phones).
@@ -154,6 +164,37 @@ export function Settings() {
       : { mode: 'host' }).catch(() => null)
     if (!r || !r.success) { setLanBusy(false); toast.error((r && r.error) || 'Mode switch failed'); return }
     toast.success('Mode saved — the app is restarting into the new role…')
+  }
+
+  const openFirewall = async () => {
+    setLanFwBusy(true)
+    const r = await window.api.lan?.openFirewall?.().catch(() => null)
+    setLanFwBusy(false)
+    if (r && r.success) {
+      setLanFw(r)
+      toast.success(`Windows Firewall now allows port ${r.port || 4077} — phones and PCs can connect`)
+    } else {
+      toast.error((r && r.error) || 'Firewall rule was not added')
+      // Re-check so a declined UAC doesn't leave a stale 'missing'.
+      window.api.lan?.firewallStatus?.().then(s => { if (s && s.success) setLanFw(s) }).catch(() => {})
+    }
+  }
+
+  const loadDevices = () => window.api.lan?.listDevices?.()
+    .then(r => { if (r && r.success) setLanDevices(r.devices || []) }).catch(() => {})
+
+  const lanDeviceAction = async () => {
+    const c = lanDevConfirm
+    setLanDevConfirm(null)
+    if (!c) return
+    const fn = c.action === 'revoke' ? window.api.lan?.revokeDevice : window.api.lan?.unrevokeDevice
+    const r = await fn?.(c.id).catch(() => null)
+    if (r && r.success) {
+      toast.success(c.action === 'revoke' ? 'Device disconnected — it cannot sign in again' : 'Device access restored')
+    } else {
+      toast.error((r && r.error) || 'Device update failed')
+    }
+    loadDevices()
   }
 
   const toggleMaintenance = async (on) => {
@@ -953,6 +994,94 @@ export function Settings() {
                       Two host PCs are live on this network — switch one to client mode or sales will split across two databases.
                     </p>
                   )}
+                  {lanFw && lanFw.supported && lanFw.status !== 'open' && (
+                    <div className="flex items-center gap-2 mb-3 text-xs">
+                      <span className="text-amber-600 font-semibold">
+                        Windows Firewall may be blocking port {lanFw.port || 4077} — remote devices can't reach this PC.
+                      </span>
+                      <Button size="sm" loading={lanFwBusy} onClick={openFirewall}>Allow port {lanFw.port || 4077}</Button>
+                    </div>
+                  )}
+                  {lanFw && lanFw.supported && lanFw.status === 'open' && (
+                    <p className="text-[11px] text-emerald-600 font-semibold mb-3">Windows Firewall allows port {lanFw.port || 4077}.</p>
+                  )}
+
+                  {/* Phone / tablet pairing — the waiter PWA on /m/ and the
+                      full app on /app/. QRs encode the best LAN URL
+                      (lan:hostInfo ranks the NICs). */}
+                  <div className="border-t border-gray-100 pt-3 mt-1">
+                    <p className="text-[11px] font-bold text-gray-500 mb-2">Phones & tablets — waiter app:</p>
+                    <div className="flex items-start gap-4">
+                      {lanInfo?.qrDataUrl && (
+                        <img src={lanInfo.qrDataUrl} alt="Waiter app QR" className="w-24 h-24 rounded-lg border border-gray-200 flex-shrink-0" />
+                      )}
+                      <div>
+                        <p className="text-xs text-gray-500 mb-2">
+                          On the device's wifi, scan the code or open one of these — order taking only:
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {(lanInfo?.urls || []).map(u => (
+                            <span key={u} className="font-mono text-[13px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-1.5">{u}</span>
+                          ))}
+                          {(lanInfo?.urls || []).length === 0 && (
+                            <span className="text-xs text-amber-600 font-medium">No LAN address detected — check the network connection.</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-4 mt-3">
+                      {lanInfo?.appQrDataUrl && (
+                        <img src={lanInfo.appQrDataUrl} alt="Full app QR" className="w-24 h-24 rounded-lg border border-gray-200 flex-shrink-0" />
+                      )}
+                      <div>
+                        <p className="text-[11px] font-bold text-gray-500 mb-1">Tablets — the entire app:</p>
+                        <p className="text-xs text-gray-500 mb-2">
+                          Scan or open one of these for the full POS (tables, billing, reports) synced to this PC:
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {(lanInfo?.appUrls || []).map(u => (
+                            <span key={u} className="font-mono text-[13px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-1.5">{u}</span>
+                          ))}
+                          {(lanInfo?.appUrls || []).length === 0 && (
+                            <span className="text-xs text-amber-600 font-medium">No LAN address detected — check the network connection.</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Connected devices — every LAN login registers here.
+                      Revoke kills the device's next request + blocks re-login. */}
+                  <div className="border-t border-gray-100 pt-3 mt-3">
+                    <div className="flex items-center justify-between mb-2">
+                      <p className="text-[11px] font-bold text-gray-500">Devices connected to this host</p>
+                      <button type="button" onClick={loadDevices} title="Refresh" className="text-gray-400 hover:text-gray-700">
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    {lanDevices.length === 0 ? (
+                      <p className="text-[11px] text-gray-400">No phones or PCs have connected yet.</p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {lanDevices.map(d => (
+                          <div key={d.device_id} className={`flex items-center gap-2 text-xs rounded-lg px-3 py-2 ${d.revoked ? 'bg-red-50' : 'bg-gray-50'}`}>
+                            <Smartphone className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
+                            <span className="font-semibold text-gray-800 truncate">{d.label || 'Device'}</span>
+                            <span className="text-gray-500 truncate">{d.last_user_name || '—'}{d.last_ip ? ` · ${d.last_ip}` : ''}</span>
+                            <span className="text-gray-400 flex-shrink-0">{d.last_seen || ''}</span>
+                            <span className={`ml-auto flex-shrink-0 font-bold ${d.revoked ? 'text-red-600' : 'text-emerald-600'}`}>
+                              {d.revoked ? 'Revoked' : 'Active'}
+                            </span>
+                            <Button
+                              variant={d.revoked ? 'secondary' : 'danger'} size="sm" className="flex-shrink-0"
+                              onClick={() => setLanDevConfirm({ id: d.device_id, action: d.revoked ? 'unrevoke' : 'revoke', label: d.label || 'This device' })}>
+                              {d.revoked ? 'Allow' : 'Revoke'}
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </>
               )}
               <div className="border-t border-gray-100 pt-3 mt-1">
@@ -967,9 +1096,19 @@ export function Settings() {
                   <Button variant="danger" size="sm" loading={lanBusy} onClick={() => setLanConfirm('client')}>Join</Button>
                 </div>
                 {otherHosts.length > 0 && (
-                  <p className="text-[11px] text-gray-400 mt-1.5">
-                    Seen on this network: {otherHosts.map(h => `http://${h.addr}:${h.port}`).join(', ')}
-                  </p>
+                  <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                    <span className="text-[11px] text-gray-400">Seen on this network — tap to join:</span>
+                    {otherHosts.map(h => {
+                      const u = `http://${h.addr}:${h.port}`
+                      return (
+                        <button
+                          key={h.id || u} type="button"
+                          onClick={() => setJoinHost(u)}
+                          className={`font-mono text-[12px] font-bold rounded-lg px-2.5 py-1 border transition-colors ${joinHost === u ? 'bg-indigo-600 text-white border-indigo-600' : 'text-indigo-700 bg-indigo-50 border-indigo-200 hover:bg-indigo-100'}`}
+                        >{u}</button>
+                      )
+                    })}
+                  </div>
                 )}
               </div>
               <div className="border-t border-gray-100 pt-3 mt-3">
@@ -1036,6 +1175,14 @@ export function Settings() {
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        isOpen={!!lanDevConfirm} onClose={() => setLanDevConfirm(null)} onConfirm={lanDeviceAction}
+        title={lanDevConfirm?.action === 'revoke' ? 'Disconnect this device?' : 'Allow this device again?'}
+        message={lanDevConfirm?.action === 'revoke'
+          ? `${lanDevConfirm?.label || 'This device'} loses access on its next request and cannot sign in again until you allow it.`
+          : `${lanDevConfirm?.label || 'This device'} will be able to sign in to this host again.`}
+      />
 
       <ConfirmDialog isOpen={!!deleteCat} onClose={() => setDeleteCat(null)} onConfirm={handleDeleteCat} loading={deleting}
         title={t('settings.deleteCategory')} message={t('settings.deleteCategoryConfirm').replace('{categoryName}', deleteCat?.name)}

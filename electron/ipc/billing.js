@@ -4,7 +4,11 @@ const { getDb, saveDb, flushDbNow } = require('../../database/db');
 const { buildUpiUrl, buildUpiQrDataUrl } = require('../utils/upi');
 const { isVirtualPrinter, resolvePrintTarget } = require('../utils/silentPrint');
 const { buildReceiptHTML, printThermalHtml, receiptSettings } = require('../utils/receiptPrint');
-const { previewHtml } = require('../utils/docExport');
+const { previewHtml, htmlToPdfBuffer } = require('../utils/docExport');
+
+// Remote callers pass __hbdOutput and get HTML or file bytes back — the host
+// can't show dialogs/previews for a LAN client.
+const fileOut = (buf, fileName, mime) => ({ success: true, fileOut: { b64: Buffer.from(buf).toString('base64'), fileName, mime } });
 const { visClause, hasColumn } = require('../utils/ledger');
 const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, requireOwnerPin, requireTxnPin } = require('../utils/pinGuard');
 const { writeAudit } = require('../utils/audit');
@@ -654,10 +658,14 @@ function registerBillingHandlers() {
   // On-screen receipt preview (Settings → Receipt Layout). Renders the newest
   // real bill through the CURRENT configured layout — or a marked sample bill
   // on a fresh install — into a floating preview window. Zero writes.
-  ipcMain.handle('billing:previewReceipt', async (event, layoutOverride) => {
+  ipcMain.handle('billing:previewReceipt', async (event, layoutOverride, out) => {
     const db = getDb();
     try {
       const opts = receiptSettings(db);
+      if (layoutOverride && typeof layoutOverride === 'object' && layoutOverride.__hbdOutput) {
+        out = layoutOverride; // marker arrived in the first arg slot
+        layoutOverride = null;
+      }
       if (layoutOverride) opts.layout = String(layoutOverride);
 
       let bill = null;
@@ -674,6 +682,15 @@ function registerBillingHandlers() {
       if (sample) {
         html = html.replace('<body>', '<body><div style="text-align:center;font-weight:700;border:1px dashed #000;margin:1mm 0">— SAMPLE PREVIEW —</div>');
       }
+      if (event.__lan) {
+        const mode = out && out.__hbdOutput;
+        if (mode === 'html') return { success: true, printable: true, html };
+        if (mode === 'data') {
+          const buf = await htmlToPdfBuffer(html);
+          return fileOut(buf, 'receipt-preview.pdf', 'application/pdf');
+        }
+        return { success: false, error: 'Remote clients must pass an output mode' };
+      }
       return await previewHtml(html, {
         pageWidth: opts.paperSize === '58mm' ? '58mm' : '80mm',
         title: `Receipt Preview — ${opts.layout}`,
@@ -685,7 +702,7 @@ function registerBillingHandlers() {
 
   // Generate a shareable PDF of the bill. Reuses buildReceiptHTML — the single
   // receipt renderer — so the PDF matches the printed receipt exactly.
-  ipcMain.handle('billing:billToPDF', async (event, billId) => {
+  ipcMain.handle('billing:billToPDF', async (event, billId, out) => {
     const db = getDb();
     const bill = getBillData(db, billId);
     if (!bill) return { success: false, error: 'Bill not found' };
@@ -693,12 +710,24 @@ function registerBillingHandlers() {
     const opts = receiptSettings(db);
 
     const { BrowserWindow, dialog } = require('electron');
-    const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getAllWindows()[0];
+    const win = event.sender
+      ? (BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getAllWindows()[0])
+      : BrowserWindow.getAllWindows()[0];
     let pdfWin = null;
     try {
       const upiQrDataUrl = bill.upi_id ? await buildUpiQrDataUrl(bill) : null;
 
       const receiptHTML = buildReceiptHTML(bill, { ...opts, fontSize: 'medium', upiQrDataUrl });
+      if (event.__lan) {
+        const mode = out && out.__hbdOutput;
+        if (mode === 'html') return { success: true, printable: true, html: receiptHTML };
+        if (mode === 'data') {
+          const pdfData = await htmlToPdfBuffer(receiptHTML);
+          const safeNo = String(bill.bill_number || billId).replace(/[^A-Za-z0-9_-]/g, '_');
+          return fileOut(pdfData, `HotelBarDost_Bill_${safeNo}.pdf`, 'application/pdf');
+        }
+        return { success: false, error: 'Remote clients must pass an output mode' };
+      }
       pdfWin = new BrowserWindow({
         width: 400, height: 800, show: false,
         webPreferences: { nodeIntegration: false, contextIsolation: true }
@@ -745,7 +774,7 @@ function registerBillingHandlers() {
     }
   });
 
-  ipcMain.handle('billing:testPrint', async (event) => {
+  ipcMain.handle('billing:testPrint', async (event, out) => {
     const db = getDb();
     const opts = receiptSettings(db);
     // Test print now exercises the REAL renderer + configured layout so what
@@ -753,6 +782,15 @@ function registerBillingHandlers() {
     const bill = buildSampleBill(db);
     bill.bill_number = 'TEST-PRINT';
     const html = buildReceiptHTML(bill, { ...opts, upiQrDataUrl: null });
+    if (event.__lan) {
+      const mode = out && out.__hbdOutput;
+      if (mode === 'html') return { success: true, printable: true, html };
+      if (mode === 'data') {
+        const buf = await htmlToPdfBuffer(html);
+        return fileOut(buf, 'test-print.pdf', 'application/pdf');
+      }
+      return { success: false, error: 'Remote clients must pass an output mode' };
+    }
     return printThermalHtml(html, { paperSize: opts.paperSize, printerName: opts.printerName, copies: 1 });
   });
 
@@ -1702,7 +1740,7 @@ function registerBillingHandlers() {
   // Khata statement PDF — a dedicated A4 statement (NOT the bill receipt).
   // Data comes from the same customer-history query the UI uses; outstanding
   // is derived (grand_total − completed payments), never stored.
-  ipcMain.handle('billing:khataStatementToPDF', async (event, customerId) => {
+  ipcMain.handle('billing:khataStatementToPDF', async (event, customerId, out) => {
     const db = getDb();
     try {
       const customer = db.prepare(
@@ -1744,6 +1782,17 @@ function registerBillingHandlers() {
       };
 
       const html = buildKhataStatementHTML(cust, bills, business);
+
+      if (event.__lan) {
+        const mode = out && out.__hbdOutput;
+        if (mode === 'html') return { success: true, printable: true, html };
+        if (mode === 'data') {
+          const pdfData = await htmlToPdfBuffer(html);
+          const safeName = String(cust.name || customerId).replace(/[^A-Za-z0-9_-]/g, '_');
+          return fileOut(pdfData, `HotelBarDost_Khata_${safeName}.pdf`, 'application/pdf');
+        }
+        return { success: false, error: 'Remote clients must pass an output mode' };
+      }
 
       const { BrowserWindow, dialog } = require('electron');
       const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getAllWindows()[0];

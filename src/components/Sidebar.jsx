@@ -87,8 +87,16 @@ export function Sidebar() {
   const orderList = parseNavJson(getSetting('sidebar_order'))
   const orderIdx = new Map(orderList.map((to, i) => [to, i]))
 
+  // Browser LAN clients (the /app/ tablet build) can't run machine-local
+  // features — every one of these routes is backed by lan:false channels
+  // (file dialogs, Electron printing, license/backup/perm catalog, or the
+  // host-local daily register). Hide them rather than render dead screens.
+  const BROWSER_HIDDEN = new Set(['/backup', '/import', '/support'])
+  const isBrowserClient = !!window.api?.isBrowserClient
+
   // Per-screen gates on top of the role filter.
   const gatedOff = (item) => {
+    if (isBrowserClient && BROWSER_HIDDEN.has(item.to)) return true
     if (hiddenSet.has(item.to)) return true
     if (item.gate === 'ntp') {
       if (getSetting('screen_ntp_stock') === 'false') return true

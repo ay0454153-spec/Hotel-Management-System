@@ -4,7 +4,13 @@
 const { ipcMain, BrowserWindow } = require('electron');
 const { getDb } = require('../../database/db');
 const svc = require('../../services/excise/ExciseReportService');
-const { savePdfWithDialog, saveBufferWithDialog, previewHtml } = require('../utils/docExport');
+const { savePdfWithDialog, saveBufferWithDialog, previewHtml, htmlToPdfBuffer } = require('../utils/docExport');
+
+// Remote callers (client PCs, /app/ tablets) pass __hbdOutput and receive
+// rendered HTML (printable) or file bytes (fileOut) — the host can't pop
+// previews or dialogs for them.
+const REMOTE_NEEDS_MODE = () => ({ success: false, error: 'Remote clients must pass an output mode' });
+const fileOut = (buf, fileName, mime) => ({ success: true, fileOut: { b64: Buffer.from(buf).toString('base64'), fileName, mime } });
 const { hasColumn } = require('../utils/ledger');
 const { deniedFor } = require('../utils/guard');
 const XLSX = require('xlsx');
@@ -153,8 +159,22 @@ function registerExciseHandlers() {
 
   const exportDoc = (kind, title) => async (event, ...args) => {
     try {
+      // Remote calls carry the output marker as a trailing arg — strip it
+      // before positional params are built.
+      let out = null;
+      if (args.length && args[args.length - 1] && args[args.length - 1].__hbdOutput) {
+        out = args.pop().__hbdOutput;
+      }
       const params = EXCISE_PARAMS[kind](...args);
       const { html, fileName } = buildExciseHtml(kind, params);
+      if (event.__lan) {
+        if (out === 'html') return { success: true, printable: true, html };
+        if (out === 'data') {
+          const buf = await htmlToPdfBuffer(html, { landscape: true });
+          return fileOut(buf, fileName, 'application/pdf');
+        }
+        return REMOTE_NEEDS_MODE();
+      }
       const win = BrowserWindow.fromWebContents(event.sender);
       return await savePdfWithDialog(win, html, {
         title, defaultName: fileName, pdfOptions: { landscape: true },
@@ -174,9 +194,18 @@ function registerExciseHandlers() {
   // excise:print — same HTML as the PDF, shown in the in-app preview window
   // (Print button there opens the OS dialog). kind: 'daily' | 'monthly' |
   // 'litre' | 'chatai' | 'flr4'; params per kind.
-  ipcMain.handle('excise:print', async (_event, kind, params) => {
+  ipcMain.handle('excise:print', async (_event, kind, params, out) => {
     try {
       const { html } = buildExciseHtml(kind, params || {});
+      if (_event.__lan) {
+        const mode = out && out.__hbdOutput;
+        if (mode === 'html') return { success: true, printable: true, html };
+        if (mode === 'data') {
+          const buf = await htmlToPdfBuffer(html, { landscape: true });
+          return fileOut(buf, 'excise-report.pdf', 'application/pdf');
+        }
+        return REMOTE_NEEDS_MODE();
+      }
       return await previewHtml(html, { landscape: true, title: 'Excise Report — Print Preview' });
     } catch (e) {
       console.error('excise:print error:', e.message);
@@ -219,6 +248,11 @@ function registerExciseHandlers() {
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sheet), 'Sheet1');
       const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+      if (event.__lan) {
+        // This channel was already lan:true — without the gate remote calls
+        // crashed on event.sender. fileOut keeps the bytes client-side.
+        return { ...fileOut(buf, `scm-sales-${date}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), missing: data.missing, rows_written: data.rows.length };
+      }
       const win = BrowserWindow.fromWebContents(event.sender);
       const res = await saveBufferWithDialog(win, buf, {
         title: 'Export SCM Daily Sales File',
@@ -232,6 +266,10 @@ function registerExciseHandlers() {
       return { success: false, error: e.message };
     }
   });
+
+  // NOTE: Himachal Pradesh excise handlers intentionally not merged —
+  // they belong to the HP excise module (HpExciseService/HpExciseDocs)
+  // which is a separate feature stack, not part of the LAN tablet cherry-pick.
 }
 
 module.exports = { registerExciseHandlers };

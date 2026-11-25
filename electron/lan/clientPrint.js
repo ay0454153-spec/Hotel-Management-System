@@ -63,6 +63,28 @@ function registerClientPrintHandlers(ipcMain) {
     }
   });
 
+  // Save host-returned export bytes (PDF/xlsx/csv) on THIS PC — the local
+  // counterpart of client:printHtml for fileOut replies from remote output
+  // channels. File picker lands on the machine that asked, never the host.
+  ipcMain.handle('client:saveFile', async (event, file) => {
+    try {
+      const { dialog } = require('electron');
+      const wc = event.sender
+        || (BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0])?.webContents;
+      const win = wc ? BrowserWindow.fromWebContents(wc) : null;
+      const opts = {
+        title: 'Save file',
+        defaultPath: file.fileName || 'export',
+      };
+      const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
+      if (res.canceled || !res.filePath) return { success: false, canceled: true };
+      fs.writeFileSync(res.filePath, Buffer.from(String(file.b64 || ''), 'base64'));
+      return { success: true, path: res.filePath };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
   // Print host-rendered HTML on this PC. printerName inside the job wins
   // (explicit override), else this PC's configured printer, else OS default.
   ipcMain.handle('client:printHtml', async (_, job) => {

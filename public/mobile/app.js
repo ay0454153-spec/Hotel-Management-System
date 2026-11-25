@@ -1048,7 +1048,7 @@ async function renderOrderPicker(tableId) {
     const payTone = o.payment_state === 'paid' ? 'ok' : o.payment_state === 'partially_paid' ? 'warn' : o.bill_id ? 'bad' : null;
     const payLbl = o.payment_state === 'paid' ? 'Paid' : o.payment_state === 'partially_paid' ? 'Part paid' : o.bill_id ? 'Unpaid' : null;
     const label = o.bill_number ? `Bill ${o.bill_number}` : `Order #${o.order_id}`;
-    const draftN = (state.drafts['o:' + o.order_id] || []).reduce((s, l) => s + l.quantity, 0);
+    const draftN = draftLinesOf(state.drafts['o:' + o.order_id]).reduce((s, l) => s + l.quantity, 0);
     return `<button class="arow" onclick="nav('#table/${tableId}?o=${o.order_id}')">
       <span class="arow-ico">${ic(st === 'billed' ? 'bill' : st === 'held' ? 'hold' : 'list')}</span>
       <span class="arow-txt"><b>${esc(label)}</b>
@@ -1058,12 +1058,26 @@ async function renderOrderPicker(tableId) {
       ${ic('chevron')}
     </button>`;
   }).join('');
+  // A table-keyed draft (new-order flow) is invisible to the order list —
+  // surface it as its own row so it never looks lost on the picker.
+  const td = draftEntry(tableId, null);
+  const tdLines = td ? td.lines : [];
+  const tdN = tdLines.reduce((s, l) => s + l.quantity, 0);
+  const draftRow = tdN ? `<button class="arow" onclick="nav('#table/${tableId}?new=1')">
+      <span class="arow-ico">${ic('edit')}</span>
+      <span class="arow-txt"><b>Not sent yet — ${tdN} item${tdN !== 1 ? 's' : ''}</b>
+        <i>ON THIS PHONE ONLY · ${money(tdLines.reduce((s, l) => s + l.quantity * l.unit_price, 0))}</i></span>
+      ${ic('chevron')}
+    </button>` : '';
   mountApp(`Table ${esc(t.table_number || tableId)}`, `
-    ${rows || emptyBox('list', 'No active orders', 'Start one with + New order below.')}
+    ${draftRow}${rows || emptyBox('list', 'No active orders', 'Start one with + New order below.')}
     <button class="btn primary block" style="margin-top:10px" onclick="newOrder(${tableId})">+ New order</button>`,
     { back: '#tables', sub: esc(t.floor_name || 'Table') });
 }
-window.newOrder = function (tableId) { nav('#table/' + tableId + '?new=1'); };
+// Straight to the menu — the draft stays phone-local until Send, so the
+// intermediate "NEW ORDER — nothing sent" screen is a wasted tap. For an
+// occupied table this is an additional order; ?new=1 propagates allowNew.
+window.newOrder = function (tableId) { nav('#menu/' + tableId); };
 // P0-3 handlers — move a pre-order table draft onto the live order, or drop it.
 window.attachOldDraft = function (tableId, orderId) {
   const e = draftEntry(tableId, null);
@@ -1711,7 +1725,7 @@ async function renderMenu(tableId, orderId) {
     ${!tableId ? bannerBox('info', 'bag', qLbl + ' order', 'No table — billed at the counter.') : ''}
     <div id="menu-cats" class="chips chiprow"></div>
     <div id="menu-list" class="mlist"></div>`,
-    { back: orderId ? '#table/' + tableId + '?o=' + orderId : tableId ? '#orders/' + tableId : '#quick',
+    { back: orderId ? '#table/' + tableId + '?o=' + orderId : tableId ? '#table/' + tableId + '?new=1' : '#quick',
       sub: tableId ? 'Table ' + esc((state.tables.find(x => x.id === tableId) || {}).table_number || tableId) : qLbl + ' order — no table',
       right: `<div class="searchbar">${ic('search')}<input type="search" id="menu-q" placeholder="Search the menu" value="${esc(window._menuCtx.q)}" oninput="menuSearch(this.value)"></div>`,
       bottom: `<div id="menu-review"></div>` });
@@ -1845,7 +1859,7 @@ function paintMenuReviewBar(ctx) {
   const t = draft.reduce((s, d) => s + d.quantity * d.unit_price, 0);
   box.innerHTML = n ? actionbar(
     `<button class="btn ghost" onclick="menuDone(${ctx.tableId},${ctx.orderId || 0})">Back to order</button>
-     <button class="btn primary grow" onclick="nav('#review/${ctx.tableId}${ctx.orderId ? '/o' + ctx.orderId : ''}')">
+     <button class="btn primary grow" onclick="nav('#review/${ctx.tableId}${ctx.orderId ? '/o' + ctx.orderId : (ctx.tableId ? '?new=1' : '')}')">
        Review ${n} item${n !== 1 ? 's' : ''} · ${money(t)}</button>`) : '';
 }
 // +/- directly from the menu list (no sheet needed for the common case).
@@ -1982,7 +1996,7 @@ async function renderReview(tableId, orderId) {
     mountApp('Review', emptyBox('list', 'Nothing to send yet',
       'Add items from the menu — they show up here before going to the kitchen.',
       `<button class="btn primary block" style="margin-top:14px" onclick="nav('#menu/${tableId}${orderId ? '/o' + orderId : ''}')">Open menu</button>`),
-      { back: orderId ? '#table/' + tableId + '?o=' + orderId : tableId ? '#orders/' + tableId : '#quick', sub: tableId ? 'Table ' + esc(tLbl) : esc(tLbl) + ' order' });
+      { back: orderId ? '#table/' + tableId + '?o=' + orderId : tableId ? '#table/' + tableId + '?new=1' : '#quick', sub: tableId ? 'Table ' + esc(tLbl) : esc(tLbl) + ' order' });
     return;
   }
 
@@ -2010,7 +2024,7 @@ async function renderReview(tableId, orderId) {
     </div>
     <button class="btn ghost block" style="margin-top:6px" onclick="nav('#menu/${tableId}${orderId ? '/o' + orderId : ''}')">+ Add more items</button>
     <button class="btn ghost danger-text block" style="margin-top:8px" onclick="discardDraftSheet(${tableId},${orderId || 0})">Discard all</button>`,
-    { back: orderId ? '#table/' + tableId + '?o=' + orderId : tableId ? '#orders/' + tableId : '#quick',
+    { back: orderId ? '#table/' + tableId + '?o=' + orderId : tableId ? '#table/' + tableId + '?new=1' : '#quick',
       sub: (tableId ? 'Table ' + esc(tLbl) : esc(tLbl) + ' order') + ' — not sent yet',
       bottom: actionbar(`<button class="btn primary grow" onclick="reviewSend(${tableId},${orderId || 0},${allowNew ? 1 : 0})">
         ${ic('send')} Send ${draftN} item${draftN !== 1 ? 's' : ''} · ${money(draftTotal)}</button>`) });

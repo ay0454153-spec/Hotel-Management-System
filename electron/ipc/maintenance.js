@@ -84,7 +84,7 @@ function executeReset(db, picked, restartNumbering) {
 
 function registerMaintenanceHandlers() {
   // DB health snapshot for the Settings chip — file size + last flush time.
-  // Read-only diagnostics; not LAN-reachable (lan:false in operations.js).
+  // Read-only diagnostics; lan:true so client screens show the host's chip.
   ipcMain.handle('db:health', () => ({ success: true, ...getDbHealth() }));
 
   // Live counts per scope + warnings. No auth — row counts aren't sensitive.

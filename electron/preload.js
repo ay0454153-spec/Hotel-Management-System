@@ -61,7 +61,26 @@ if (IS_CLIENT) {
 // like a refused connection does today, so existing error handling applies.
 const REMOTE_TIMEOUT_MS = 30000;
 
+// Channels whose handler can answer a remote call with output bytes instead
+// of touching host Electron UI (print/PDF/export). The marker travels as a
+// trailing arg the handler reads; the response comes back as {printable,html}
+// (printed on THIS PC via the existing printJob path) or {fileOut:b64} (saved
+// locally through client:saveFile).
+const LAN_OUT_MODES = {
+  'docs:pdf': 'data', 'docs:saveCsv': 'data', 'docs:saveXlsx': 'data',
+  'billing:billToPDF': 'data', 'billing:khataStatementToPDF': 'data',
+  'dailyRegister:exportPDF': 'data', 'dailyRegister:exportXlsx': 'data', 'dailyRegister:exportCsv': 'data',
+  'excise:exportDailyPDF': 'data', 'excise:exportMonthlyPDF': 'data', 'excise:exportLitrePDF': 'data',
+  'excise:exportChataiPDF': 'data', 'excise:exportFLR4PDF': 'data', 'excise:hpExportPdf': 'data',
+  'excise:exportScmSales': 'data',
+  'docs:print': 'html', 'docs:printThermal': 'html', 'docs:printThermalDirect': 'html',
+  'billing:testPrint': 'html', 'billing:previewReceipt': 'html',
+  'excise:print': 'html', 'excise:hpPrint': 'html', 'dailyRegister:print': 'html',
+};
+
 async function rawRemoteInvoke(channel, args) {
+  const mode = LAN_OUT_MODES[channel];
+  if (mode) args = [...args, { __hbdOutput: mode }];
   let token = null;
   try { token = localStorage.getItem(TOKEN_KEY); } catch (_) {}
   const ctl = new AbortController();
@@ -83,10 +102,26 @@ async function rawRemoteInvoke(channel, args) {
     clearTimeout(timer);
   }
   if (res.status === 401) {
-    // Token expired/revoked — drop it so the next login mints a fresh one.
+    // Token expired/revoked — drop it so the next login mints a fresh one,
+    // and rebuild the event stream (its URL bakes the now-dead token in).
     try { localStorage.removeItem(TOKEN_KEY); } catch (_) {}
+    _rebuildEventSource();
   }
   const data = await res.json();
+  // Remote output modes — fileOut → save dialog on THIS PC; printable folds
+  // into the printJob relay so receipts/reports print where they were asked.
+  if (data && data.fileOut && data.fileOut.b64) {
+    try {
+      const r = await localInvoke('client:saveFile', data.fileOut);
+      data.savedTo = (r && r.path) || null;
+      data.path = data.savedTo; // parity with the host's save-dialog result
+    } catch (_) { data.savedTo = null; }
+    delete data.fileOut;
+  }
+  if (data && data.printable && data.html) {
+    data.printJob = { html: data.html };
+    delete data.printable;
+  }
   // Print relay — the host rendered a document meant for THIS PC's printer
   // (receipts print at the till that asked, not at the host). Fire it through
   // the local print channel and surface the outcome as data.localPrint.
@@ -136,7 +171,7 @@ async function remoteInvoke(channel, args) {
 }
 
 // These must always run on THIS machine, whatever mode it is in.
-const LOCAL_ONLY = new Set(['app:openExternal', 'lan:discoverPeers', 'lan:getModeConfig', 'lan:setMode', 'client:getPrinters', 'client:getPrinter', 'client:setPrinter', 'client:printHtml']);
+const LOCAL_ONLY = new Set(['app:openExternal', 'lan:discoverPeers', 'lan:getModeConfig', 'lan:setMode', 'client:getPrinters', 'client:getPrinter', 'client:setPrinter', 'client:printHtml', 'client:saveFile']);
 
 const invoke = (channel, ...args) =>
   (IS_CLIENT && !LOCAL_ONLY.has(channel)
@@ -155,6 +190,25 @@ if (IS_CLIENT) {
 // Push events: ipcRenderer.on on the host PC, EventSource to the host's
 // /api/events on a client PC. Same (channel -> cb) contract either way.
 let _eventSource = null;
+// Track every attached listener so the stream can be rebuilt when the token
+// rotates (login/re-login/401) — the token is baked into the URL, so the old
+// stream would silently 401-loop forever.
+const _esListeners = [];
+function _openEventSource() {
+  let token = null;
+  try { token = localStorage.getItem(TOKEN_KEY); } catch (_) {}
+  _eventSource = new EventSource(`${LAN_HOST}/api/events${token ? `?token=${encodeURIComponent(token)}` : ''}`);
+}
+function _rebuildEventSource() {
+  if (!IS_CLIENT) return;
+  try { if (_eventSource) _eventSource.close(); } catch (_) {}
+  _eventSource = null;
+  if (!_esListeners.length) return;
+  try {
+    _openEventSource();
+    for (const l of _esListeners) _eventSource.addEventListener(l.name, l.handler);
+  } catch (_) { /* next subscribe or token capture retries */ }
+}
 function onChangedRemote(name, cb) {
   if (!IS_CLIENT) {
     const listener = (_, payload) => cb(payload);
@@ -162,16 +216,18 @@ function onChangedRemote(name, cb) {
     return () => ipcRenderer.removeListener(name, listener);
   }
   try {
-    if (!_eventSource) {
-      let token = null;
-      try { token = localStorage.getItem(TOKEN_KEY); } catch (_) {}
-      _eventSource = new EventSource(`${LAN_HOST}/api/events${token ? `?token=${encodeURIComponent(token)}` : ''}`);
-    }
+    if (!_eventSource) _openEventSource();
     const handler = (e) => {
       try { cb(e && e.data ? JSON.parse(e.data) : {}) } catch (_) { cb({}) }
     };
+    const entry = { name, handler };
+    _esListeners.push(entry);
     _eventSource.addEventListener(name, handler);
-    return () => _eventSource.removeEventListener(name, handler);
+    return () => {
+      const i = _esListeners.indexOf(entry);
+      if (i >= 0) _esListeners.splice(i, 1);
+      if (_eventSource) _eventSource.removeEventListener(name, handler);
+    };
   } catch (_) {
     return () => {};
   }
@@ -181,12 +237,16 @@ function onChangedRemote(name, cb) {
 // Authorization header on every later invoke. Logout revokes it host-side.
 const captureToken = async (channel, data) => {
   const r = await invoke(channel, data);
-  if (r && r.token) { try { localStorage.setItem(TOKEN_KEY, r.token); } catch (_) {} }
+  if (r && r.token) {
+    try { localStorage.setItem(TOKEN_KEY, r.token); } catch (_) {}
+    _rebuildEventSource(); // fresh token → fresh stream
+  }
   return r;
 };
 const dropToken = async () => {
   const r = await invoke('auth:logout');
   try { localStorage.removeItem(TOKEN_KEY); } catch (_) {}
+  _rebuildEventSource(); // dead token → close the stream (it just 401s)
   return r;
 };
 
@@ -244,6 +304,8 @@ contextBridge.exposeInMainWorld('api', {
     peers: () => localInvoke('lan:discoverPeers'),
     getModeConfig: () => localInvoke('lan:getModeConfig'),
     setMode: (opts) => localInvoke('lan:setMode', opts),
+    firewallStatus: () => invoke('lan:firewallStatus'),
+    openFirewall: () => localInvoke('lan:openFirewall'),
     hostInfo: () => invoke('lan:hostInfo'),
     listDevices: () => invoke('lan:listDevices'),
     revokeDevice: (deviceId) => invoke('lan:revokeDevice', deviceId),
@@ -574,38 +636,36 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   audit: {
-    getRecent: (limit) => ipcRenderer.invoke('audit:getRecent', limit),
+    getRecent: (limit) => invoke('audit:getRecent', limit),
   },
 
+  // Routed through invoke() — client PCs and tablets reach the register over
+  // LAN now; raw ipcRenderer.invoke would stay on this machine.
   dailyRegister: {
-    getReport: (date) => ipcRenderer.invoke('dailyRegister:getReport', date),
-    getDates: () => ipcRenderer.invoke('dailyRegister:getDates'),
-    getCatalog: () => ipcRenderer.invoke('dailyRegister:getCatalog'),
-    suggestCatalog: () => ipcRenderer.invoke('dailyRegister:suggestCatalog'),
-    saveCatalog: (payload) => ipcRenderer.invoke('dailyRegister:saveCatalog', payload),
-  addItem: (payload) => ipcRenderer.invoke('dailyRegister:addItem', payload),
-    getHistory: (date) => ipcRenderer.invoke('dailyRegister:getHistory', date),
-    savePhysical: (payload) => ipcRenderer.invoke('dailyRegister:savePhysical', payload),
-    countAllAsSystem: (payload) => ipcRenderer.invoke('dailyRegister:countAllAsSystem', payload),
-    applyCorrection: (payload) => ipcRenderer.invoke('dailyRegister:applyCorrection', payload),
-    quickReceive: (payload) => ipcRenderer.invoke('dailyRegister:quickReceive', payload),
-    recordOut: (payload) => ipcRenderer.invoke('dailyRegister:recordOut', payload),
-    getItemSaleOptions: (itemId) => ipcRenderer.invoke('dailyRegister:getItemSaleOptions', itemId),
-    getItemDayBills: (payload) => ipcRenderer.invoke('dailyRegister:getItemDayBills', payload),
-    createMissedSale: (payload) => ipcRenderer.invoke('dailyRegister:createMissedSale', payload),
-    shiftSale: (payload) => ipcRenderer.invoke('dailyRegister:shiftSale', payload),
-    verifyDay: (payload) => ipcRenderer.invoke('dailyRegister:verifyDay', payload),
-    closeDay: (payload) => ipcRenderer.invoke('dailyRegister:closeDay', payload),
-    reopenDay: (payload) => pinGate(pin => ipcRenderer.invoke('dailyRegister:reopenDay', { ...(payload || {}), pin }), payload?.pin),
-    print: (date, opts) => ipcRenderer.invoke('dailyRegister:print', date, opts),
-    exportPDF: (date, opts) => ipcRenderer.invoke('dailyRegister:exportPDF', date, opts),
-    exportXlsx: (date, opts) => ipcRenderer.invoke('dailyRegister:exportXlsx', date, opts),
-    exportCsv: (date, opts) => ipcRenderer.invoke('dailyRegister:exportCsv', date, opts),
-    onChanged: (callback) => {
-      const listener = () => callback();
-      ipcRenderer.on('daily-register-changed', listener);
-      return () => ipcRenderer.removeListener('daily-register-changed', listener);
-    },
+    getReport: (date) => invoke('dailyRegister:getReport', date),
+    getDates: () => invoke('dailyRegister:getDates'),
+    getCatalog: () => invoke('dailyRegister:getCatalog'),
+    suggestCatalog: () => invoke('dailyRegister:suggestCatalog'),
+    saveCatalog: (payload) => invoke('dailyRegister:saveCatalog', payload),
+    addItem: (payload) => invoke('dailyRegister:addItem', payload),
+    getHistory: (date) => invoke('dailyRegister:getHistory', date),
+    savePhysical: (payload) => invoke('dailyRegister:savePhysical', payload),
+    countAllAsSystem: (payload) => invoke('dailyRegister:countAllAsSystem', payload),
+    applyCorrection: (payload) => invoke('dailyRegister:applyCorrection', payload),
+    quickReceive: (payload) => invoke('dailyRegister:quickReceive', payload),
+    recordOut: (payload) => invoke('dailyRegister:recordOut', payload),
+    getItemSaleOptions: (itemId) => invoke('dailyRegister:getItemSaleOptions', itemId),
+    getItemDayBills: (payload) => invoke('dailyRegister:getItemDayBills', payload),
+    createMissedSale: (payload) => invoke('dailyRegister:createMissedSale', payload),
+    shiftSale: (payload) => invoke('dailyRegister:shiftSale', payload),
+    verifyDay: (payload) => invoke('dailyRegister:verifyDay', payload),
+    closeDay: (payload) => invoke('dailyRegister:closeDay', payload),
+    reopenDay: (payload) => pinGate(pin => invoke('dailyRegister:reopenDay', { ...(payload || {}), pin }), payload?.pin),
+    print: (date, opts) => invoke('dailyRegister:print', date, opts),
+    exportPDF: (date, opts) => invoke('dailyRegister:exportPDF', date, opts),
+    exportXlsx: (date, opts) => invoke('dailyRegister:exportXlsx', date, opts),
+    exportCsv: (date, opts) => invoke('dailyRegister:exportCsv', date, opts),
+    onChanged: (callback) => onChangedRemote('daily-register-changed', () => callback()),
   },
 
   // Generic document export — descriptor → branded A4 PDF / OS print / CSV.
@@ -728,11 +788,11 @@ contextBridge.exposeInMainWorld('api', {
     openExternal: (url) => invoke('app:openExternal', url),
   },
 
-  // POS Cloud Agent — outbound channel to the portal (pairing, status,
-  // on/off). Host-side only; on a LAN client these channels don't exist —
-  // callers must tolerate undefined via api.cloud?.status?.().
+  // POS Cloud Agent — outbound channel to the portal. status is lan:true so
+  // clients see the HOST's sync state; pair/unpair/setEnabled stay local —
+  // pairing is a host-side act (lan:false, remote calls get LAN_DENIED).
   cloud: {
-    status: () => localInvoke('cloud:getStatus'),
+    status: () => invoke('cloud:getStatus'),
     pair: (code) => localInvoke('cloud:pair', code),
     unpair: () => localInvoke('cloud:unpair'),
     setEnabled: (on) => localInvoke('cloud:setEnabled', on),

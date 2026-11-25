@@ -143,7 +143,12 @@ describe('Phase 1 LAN transport', () => {
   });
 
   it('host-local channels are denied (403), unknown channels 404', async () => {
-    for (const ch of ['auth:setup', 'backup:restore', 'docs:print', 'maintenance:reset', 'registry:getSettings', 'app:openExternal', 'excise:print']) {
+    // docs:print/excise:print left this list when output channels went
+    // lan:true — they serve remote HTML/bytes instead of host dialogs.
+    // Channels here stay lan:false: setup, backup, dialogs, machine state.
+    // license:getStatus intentionally absent — it's in PUBLIC (pre-auth):
+    // LAN clients legitimately ask the host's license state to boot.
+    for (const ch of ['auth:setup', 'backup:restore', 'backup:create', 'maintenance:reset', 'registry:getSettings', 'app:openExternal', 'billing:getPrinters']) {
       const r = await invoke(ch, []);
       expect(r.status).toBe(403);
       expect(r.body.code).toBe('LAN_DENIED');

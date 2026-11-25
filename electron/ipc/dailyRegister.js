@@ -6,7 +6,11 @@ const { ipcMain, BrowserWindow } = require('electron');
 const { getDb, saveDb, flushDbNow } = require('../../database/db');
 const svc = require('../../services/register/DailyRegisterService');
 const { invalidateStockPools, getExciseMeta } = require('../../services/excise/ExciseReportService');
-const { savePdfWithDialog, saveBufferWithDialog, previewHtml } = require('../utils/docExport');
+const { savePdfWithDialog, saveBufferWithDialog, previewHtml, htmlToPdfBuffer } = require('../utils/docExport');
+
+// Remote callers pass __hbdOutput and get HTML or file bytes back — the host
+// can't show dialogs/previews for a LAN client.
+const fileOut = (buf, fileName, mime) => ({ success: true, fileOut: { b64: Buffer.from(buf).toString('base64'), fileName, mime } });
 const { emitChanged } = require('../utils/events');
 const { deniedFor, permGate } = require('../utils/guard');
 const { requireOwnerPin, requireTxnPin } = require('../utils/pinGuard');
@@ -272,24 +276,42 @@ function registerDailyRegisterHandlers() {
     return { rep, meta: getExciseMeta(db), pool };
   };
 
-  ipcMain.handle('dailyRegister:print', async (_, date, opts) => {
+  ipcMain.handle('dailyRegister:print', async (_, date, opts, out) => {
     const deny = deniedFor('dailyRegister:print');
     if (deny) return deny;
     try {
       const { rep, meta, err, pool } = reportOrError(date, opts);
       if (err) return bad(err);
       const html = svc.buildRegisterPdfHtml(meta, rep, date);
+      if (_.__lan) {
+        const mode = out && out.__hbdOutput;
+        if (mode === 'html') return { success: true, printable: true, html };
+        if (mode === 'data') {
+          const buf = await htmlToPdfBuffer(html);
+          return fileOut(buf, `daily-register-${pool ? `${pool}-` : ''}${date}.pdf`, 'application/pdf');
+        }
+        return { success: false, error: 'Remote clients must pass an output mode' };
+      }
       return await previewHtml(html, { landscape: false, title: `Daily Bar Register${pool ? ` (${pool.toUpperCase()})` : ''} — Print Preview` });
     } catch (e) { console.error('dailyRegister:print error:', e.message); return bad(e.message); }
   });
 
-  ipcMain.handle('dailyRegister:exportPDF', async (event, date, opts) => {
+  ipcMain.handle('dailyRegister:exportPDF', async (event, date, opts, out) => {
     const deny = deniedFor('dailyRegister:exportPDF');
     if (deny) return deny;
     try {
       const { rep, meta, err, pool } = reportOrError(date, opts);
       if (err) return bad(err);
       const html = svc.buildRegisterPdfHtml(meta, rep, date);
+      if (event.__lan) {
+        const mode = out && out.__hbdOutput;
+        if (mode === 'html') return { success: true, printable: true, html };
+        if (mode === 'data') {
+          const buf = await htmlToPdfBuffer(html);
+          return fileOut(buf, `daily-register-${pool ? `${pool}-` : ''}${date}.pdf`, 'application/pdf');
+        }
+        return { success: false, error: 'Remote clients must pass an output mode' };
+      }
       const win = BrowserWindow.fromWebContents(event.sender);
       return await savePdfWithDialog(win, html, {
         title: 'Export Daily Bar Register PDF',
@@ -299,7 +321,7 @@ function registerDailyRegisterHandlers() {
     } catch (e) { console.error('dailyRegister:exportPDF error:', e.message); return bad(e.message); }
   });
 
-  ipcMain.handle('dailyRegister:exportXlsx', async (event, date, opts) => {
+  ipcMain.handle('dailyRegister:exportXlsx', async (event, date, opts, out) => {
     const deny = deniedFor('dailyRegister:exportXlsx');
     if (deny) return deny;
     try {
@@ -309,6 +331,11 @@ function registerDailyRegisterHandlers() {
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), `Register ${date}`);
       const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+      if (event.__lan) {
+        const mode = out && out.__hbdOutput;
+        if (mode === 'data') return fileOut(buf, `daily-register-${pool ? `${pool}-` : ''}${date}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        return { success: false, error: 'Remote clients must pass an output mode' };
+      }
       const win = BrowserWindow.fromWebContents(event.sender);
       return await saveBufferWithDialog(win, buf, {
         title: 'Export Daily Bar Register Excel',
@@ -319,13 +346,18 @@ function registerDailyRegisterHandlers() {
     } catch (e) { console.error('dailyRegister:exportXlsx error:', e.message); return bad(e.message); }
   });
 
-  ipcMain.handle('dailyRegister:exportCsv', async (event, date, opts) => {
+  ipcMain.handle('dailyRegister:exportCsv', async (event, date, opts, out) => {
     const deny = deniedFor('dailyRegister:exportCsv');
     if (deny) return deny;
     try {
       const { rep, meta, err, pool } = reportOrError(date, opts);
       if (err) return bad(err);
       const csv = svc.buildRegisterCsv(meta, rep, date);
+      if (event.__lan) {
+        const mode = out && out.__hbdOutput;
+        if (mode === 'data') return fileOut(Buffer.from(csv, 'utf8'), `daily-register-${pool ? `${pool}-` : ''}${date}.csv`, 'text/csv');
+        return { success: false, error: 'Remote clients must pass an output mode' };
+      }
       const win = BrowserWindow.fromWebContents(event.sender);
       return await saveBufferWithDialog(win, Buffer.from(csv, 'utf8'), {
         title: 'Export Daily Bar Register CSV',

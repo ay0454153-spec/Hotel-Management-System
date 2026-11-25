@@ -42,12 +42,52 @@ function enqueueHandler(fn) {
   return handlerChain;
 }
 
+function serveApp(req, res, pathname) {
+  // /app and /app/ → index.html; /app/<file> → asset; /app/bridge.js comes
+  // from public/ (not the bundle — it's handwritten, not vite output).
+  let rel = (pathname === '/app' || pathname === '/app/') ? '/index.html' : pathname.slice(4);
+  if (rel === '/bridge.js') {
+    if (!fs.existsSync(BRIDGE_FILE)) { res.writeHead(404); res.end('not found'); return; }
+    res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
+    fs.createReadStream(BRIDGE_FILE).pipe(res);
+    return;
+  }
+  let file = resolveWithin(APP_DIR, rel);
+  // Unknown /app/<x> → the shell (refresh on a deep hash route etc.).
+  if (!file) file = resolveWithin(APP_DIR, '/index.html');
+  if (!file) {
+    res.writeHead(503, { 'Content-Type': 'application/json' });
+    res.end('{"error":"app build missing — run npm run build on the host"}');
+    return;
+  }
+  if (file.endsWith('.html')) {
+    // Bridge must exist BEFORE the bundle evaluates — inject as the first
+    // <script> in the served HTML. Cached to one read per request (cheap).
+    let html = fs.readFileSync(file, 'utf8');
+    html = html.replace('<script', '<script src="/app/bridge.js"></script>\n    <script');
+    res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' });
+    res.end(html);
+    return;
+  }
+  res.writeHead(200, {
+    'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
+    'Cache-Control': 'no-cache',
+  });
+  fs.createReadStream(file).pipe(res);
+}
+
 // ---- Mobile PWA static hosting -------------------------------------------
 // The waiter app is plain files under public/mobile/ — served by this same
 // http server so a phone on the LAN needs only the host URL (same-origin
 // /api/* calls, no CORS questions, nothing else to install or build).
 const MOBILE_DIR = path.join(__dirname, '..', '..', 'public', 'mobile');
 const PUBLIC_DIR = path.join(__dirname, '..', '..', 'public');
+// Full renderer build (vite → dist/) — served at /app/ so a tablet on the
+// LAN gets the ENTIRE app, not just the waiter shell. The LAN bridge
+// (public/app-bridge.js) is injected into index.html before the bundle so
+// window.api exists the moment React boots.
+const APP_DIR = path.join(__dirname, '..', '..', 'dist');
+const BRIDGE_FILE = path.join(PUBLIC_DIR, 'app-bridge.js');
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -58,6 +98,10 @@ const MIME = {
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.map': 'application/json',
 };
 
 // resolveWithin returns a real file inside `root` or null (traversal-safe).
@@ -229,7 +273,11 @@ function startLanServer({ port, appName = 'HotelBarDost' }) {
     // ---- handshake -------------------------------------------------------
     // ---- static mobile PWA (everything that isn't /api/*) ---------------
     if (req.method === 'GET' && !url.pathname.startsWith('/api/')) {
-      serveMobile(req, res, url.pathname);
+      if (url.pathname === '/app' || url.pathname.startsWith('/app/')) {
+        serveApp(req, res, url.pathname);
+      } else {
+        serveMobile(req, res, url.pathname);
+      }
       return;
     }
 
@@ -403,6 +451,21 @@ function registerLanHandlers(ipcMain) {
   ipcMain.handle('lan:maintenanceStatus', () => ({
     success: true, maintenance: isLanMaintenance(),
   }));
+  // Windows Firewall on the host — the #1 cause of "phone can't connect":
+  // inbound TCP 4077 blocked with no rule. Status is a read (a client can
+  // also see it); the fix runs an elevated netsh via UAC on the host screen.
+  ipcMain.handle('lan:firewallStatus', async () => {
+    const { checkFirewall } = require('./firewall');
+    const st = await checkFirewall(startedPort || 4077);
+    return { success: true, ...st };
+  });
+  ipcMain.handle('lan:openFirewall', async () => {
+    const deny = deniedFor('lan:openFirewall');
+    if (deny) return deny;
+    const { openFirewall } = require('./firewall');
+    return openFirewall(startedPort || 4077);
+  });
+
   // Distinct host beacons heard on the LAN — a client uses this to refuse
   // operating when two hosts (two databases) are visible at once.
   ipcMain.handle('lan:discoverPeers', () => {
@@ -417,16 +480,19 @@ function registerLanHandlers(ipcMain) {
   // so a phone can open the mobile PWA without typing an IP it has to find.
   ipcMain.handle('lan:hostInfo', async () => {
     const urls = localIPv4s().map((i) => `http://${i.address}:${startedPort || 4077}/m/`);
+    const appUrls = localIPv4s().map((i) => `http://${i.address}:${startedPort || 4077}/app/`);
     let qrDataUrl = null;
+    let appQrDataUrl = null;
     if (urls.length) {
       try {
         const QRCode = require('qrcode');
         qrDataUrl = await QRCode.toDataURL(urls[0], { margin: 1, width: 220 });
+        appQrDataUrl = await QRCode.toDataURL(appUrls[0], { margin: 1, width: 220 });
       } catch (_) { /* qrcode optional */ }
     }
     return {
       success: true, port: startedPort || 4077,
-      addresses: localIPv4s(), urls, qrDataUrl,
+      addresses: localIPv4s(), urls, qrDataUrl, appUrls, appQrDataUrl,
     };
   });
 
