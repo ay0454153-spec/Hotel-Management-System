@@ -78,3 +78,13 @@ input:focus, select:focus, textarea:focus {
 /* POS — cart line flash: brief amber highlight when a line is added or qty-bumped */
 @keyframes lineFlash { 0% { background-color: #FEF3C7; } 100% { background-color: transparent; } }
 .cart-line-flash { animation: lineFlash 0.7s ease-out; }
+
+/* --- LAN tablet / mobile polish (also inert on desktop) --- */
+* { -webkit-tap-highlight-color: transparent; }
+html, body { overscroll-behavior-y: none; }
+
+@media (max-width: 768px) {
+  /* iOS/Android zoom-to-focus kicks in below 16px — the app's compact
+     inputs would otherwise jump-zoom every tap on a phone. */
+  input, select, textarea { font-size: 16px; }
+}

@@ -48,7 +48,7 @@ const SEP = ' border-l-2 border-l-gray-300' // visual boundary between Opening/R
 // Big report picker card — the home view of this screen.
 function ReportCard({ title, sub, desc, icon: Icon, onClick }) {
   return (
-    <button onClick={onClick} className="bg-white border-2 border-gray-200 rounded-2xl p-6 text-left hover:border-amber-400 hover:shadow-md transition-all group">
+    <button onClick={onClick} className="bg-white border-2 border-gray-200 rounded-2xl p-4 sm:p-6 text-left hover:border-amber-400 hover:shadow-md transition-all group">
       <div className="w-12 h-12 rounded-xl bg-amber-50 flex items-center justify-center mb-4 group-hover:bg-amber-100">
         <Icon className="w-6 h-6 text-amber-600" />
       </div>
@@ -455,7 +455,7 @@ export function ExciseRegister() {
           : monthlyMode === 'litre' ? !!litreData
           : !!monthlyData
         return (
-          <div className="px-6 py-3 bg-white border-b border-gray-200 flex items-center gap-3 no-print flex-wrap">
+          <div className="px-3 sm:px-6 py-3 bg-white border-b border-gray-200 flex items-center gap-3 no-print flex-wrap">
             <button onClick={() => setActiveTab('home')} className="flex items-center gap-1 px-3 py-2 rounded-lg text-sm font-bold text-gray-600 bg-white border-2 border-gray-200 hover:border-amber-400 hover:text-amber-700 transition-all">
               <ChevronLeft className="w-4 h-4" /> {t('excise.back')}
             </button>
@@ -488,7 +488,7 @@ export function ExciseRegister() {
         )
       })()}
 
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-6">
         {activeTab === 'home' ? (
           <div className="max-w-4xl mx-auto space-y-6 py-4">
             <div className="text-center">

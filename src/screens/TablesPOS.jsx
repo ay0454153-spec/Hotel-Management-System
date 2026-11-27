@@ -3381,7 +3381,7 @@ export function TablesPOS() {
                       </span>
                     </div>
                     {viewMode === 'tiles' ? (
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                         {area.tables.map(renderTableTile)}
                       </div>
                     ) : (
@@ -3639,7 +3639,7 @@ export function TablesPOS() {
                     // Normal grid for other categories or search
                     <div
                       key={`${activeCat}-${search ? 'search' : 'browse'}`}
-                      className="grid grid-cols-3 gap-3 menu-grid-fade"
+                      className="grid grid-cols-2 sm:grid-cols-3 gap-3 menu-grid-fade"
                     >
                       {displayedItems.map((item, idx) => {
                         const inOrder = localCart.find(i => i.menu_item_id === item.id)
@@ -4002,7 +4002,7 @@ export function TablesPOS() {
                           ⚠️ {tableKhataInfo.pendingCount} pending khata bill(s) — ₹{tableKhataInfo.totalPending.toFixed(0)} unpaid
                         </div>
                       )}
-                      <div className="grid grid-cols-3 gap-1.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                         {[
                           { value: 'cash', icon: Banknote, label: t('pos.cash') },
                           { value: 'upi', icon: Smartphone, label: t('pos.upi') },

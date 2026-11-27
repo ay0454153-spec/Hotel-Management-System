@@ -251,8 +251,8 @@ export function Users() {
         {/* Role permission matrix */}
         <div className="mt-8 max-w-3xl">
           <h3 className="text-sm font-bold text-gray-900 mb-3">{t('users.rolePermissions')}</h3>
-          <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
-            <div className="grid grid-cols-7 bg-gray-50 px-4 py-2.5 text-xs font-bold text-gray-500 uppercase tracking-wider border-b border-gray-200">
+          <div className="bg-white border border-gray-200 rounded-xl overflow-hidden overflow-x-auto">
+            <div className="grid grid-cols-7 min-w-[560px] bg-gray-50 px-4 py-2.5 text-xs font-bold text-gray-500 uppercase tracking-wider border-b border-gray-200">
               <div>{t('users.permission')}</div>{ROLES.map(r=><div key={r} className="capitalize">{r}</div>)}
             </div>
             {[
@@ -267,7 +267,7 @@ export function Users() {
               ['Settings', true,false,false,false,false,false],
               ['Backup', true,false,false,false,false,false],
             ].map(([label,...perms]) => (
-              <div key={label} className="grid grid-cols-7 px-4 py-2.5 border-b border-gray-100 last:border-0 text-sm">
+              <div key={label} className="grid grid-cols-7 min-w-[560px] px-4 py-2.5 border-b border-gray-100 last:border-0 text-sm">
                 <div className="text-gray-700 font-medium">{label}</div>
                 {perms.map((p,i) => <div key={i}>{p ? '✅' : '—'}</div>)}
               </div>

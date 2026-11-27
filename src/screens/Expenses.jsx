@@ -579,7 +579,7 @@ export function Expenses() {
               <button onClick={() => setForm({ ...emptyForm(), category_id: quick.category_id, staff_id: quick.staff_id, payee: quick.payee, amount: quick.amount, payment_method: quick.method })}
                 className="text-xs font-bold text-sky-600 hover:text-sky-700">More options →</button>
             </div>
-            <div className="grid grid-cols-5 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
               {GROUP_TILES.map(g => { const Icon = g.icon; return (
                 <button key={g.grp} onClick={() => setQuick(q => ({ ...q, grp: q.grp === g.grp ? null : g.grp, category_id: '' }))}
                   className={`flex flex-col items-center gap-1 py-3 rounded-xl border-2 text-sm font-extrabold transition-colors ${
@@ -1129,7 +1129,7 @@ export function Expenses() {
       >
         {viewing && (
           <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-3 text-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
               <div><span className="text-[11px] font-bold text-gray-400 uppercase">Amount</span>
                 <div className="text-lg font-extrabold text-rose-700 tabular-nums">{currency}{Number(viewing.amount).toFixed(2)}</div></div>
               <div><span className="text-[11px] font-bold text-gray-400 uppercase">Date</span><div className="font-bold">{viewing.expense_date}</div></div>

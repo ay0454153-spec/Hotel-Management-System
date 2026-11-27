@@ -1035,8 +1035,12 @@ class BillingTransactionService extends BaseService {
   // remaining balance, only the payment row is recorded — the order stays
   // 'billed', paid_at stays unset, and the table is NOT released. Order→paid
   // and table release happen only once completed payments cover grand_total.
-  completePayment({ billId, paymentMethod = 'cash', khataCustomerName = null, khataCustomerId = null, collectedBy = null, amount = null, idempotencyKey = null }) {
-    const VALID_METHODS = new Set(['cash', 'upi', 'card', 'khata']);
+  completePayment({ billId, paymentMethod = 'cash', khataCustomerName = null, khataCustomerId = null, collectedBy = null, amount = null, idempotencyKey = null, paymentReference = null }) {
+    // 'room' = charged to a lodging folio — recorded as a payments row with
+    // reference 'lodging:bills:<id>' so reports can split it out (§10.3: not
+    // drawer money). Only lodging:chargeBillToRoom may settle this method —
+    // the billing:completePayment channel rejects it directly.
+    const VALID_METHODS = new Set(['cash', 'upi', 'card', 'khata', 'room']);
     if (!VALID_METHODS.has(paymentMethod)) {
       throw new CommercialDomainError('INVALID_PAYMENT_METHOD', `Invalid payment method: ${paymentMethod}`);
     }
@@ -1089,6 +1093,7 @@ class BillingTransactionService extends BaseService {
               billId,
               amount: payAmount,
               method: paymentMethod,
+              reference: paymentReference || null,
               collectedBy,
               orderId: bill.order_id,
               idempotencyKey: paymentMethod === 'khata' ? null : idempotencyKey

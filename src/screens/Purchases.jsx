@@ -906,7 +906,7 @@ export function Purchases() {
                 <span className="flex-1" />
                 <span className="text-[11px] text-gray-400 font-semibold">viewing saved purchase — read only</span>
               </div>
-              <div className="grid grid-cols-4 gap-3 text-sm">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
                 <div><span className="text-[11px] font-bold text-gray-400 uppercase">{t('purchases.supplier')}</span><div className="font-bold">{viewing.supplier_name}</div></div>
                 <div><span className="text-[11px] font-bold text-gray-400 uppercase">TP No</span><div className="font-bold font-mono">{viewing.tp_number || '—'}</div></div>
                 <div><span className="text-[11px] font-bold text-gray-400 uppercase">TP Date</span><div className="font-bold">{viewing.tp_date || '—'}</div></div>

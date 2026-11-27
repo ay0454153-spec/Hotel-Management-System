@@ -2886,6 +2886,8 @@ export function StockMovementPanel({ onBack }) {
     return list
   }, [data, dir, search])
 
+  const capped = Array.isArray(data) && data.length >= 500
+
   const doc = reportDoc({
     title: 'Stock Movement', subtitle: 'Latest stock audit log across all items',
     meta: [['Entries', rows.length], ['Filter', dir === 'all' ? 'All types' : (MV_LABEL[dir] || dir)]],

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Database, Store, ReceiptText, Printer, UtensilsCrossed, ShieldCheck, ScrollText, MonitorSmartphone, ArrowUp, ArrowDown, Smartphone, RefreshCw } from 'lucide-react'
+import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Database, Store, ReceiptText, Printer, UtensilsCrossed, ShieldCheck, ScrollText, MonitorSmartphone, ArrowUp, ArrowDown, Smartphone, RefreshCw, BedDouble } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { Input, Select, Textarea } from '../components/shared/Input'
@@ -50,13 +50,41 @@ export function Settings() {
   const [txnPin, setTxnPin] = useState('')
   const [txnOwnerPin, setTxnOwnerPin] = useState('')
   const [txnBusy, setTxnBusy] = useState(false)
+  // Lodging ?pos= link — pasted from the lodging PC's Settings → Hardware;
+  // stored server-side via lodgingLink:set (owner-gated, never readable back).
+  const [lodgingLink, setLodgingLink] = useState(null)
+  const [lodgingLinkUrl, setLodgingLinkUrl] = useState('')
+  const [lodgingLinkBusy, setLodgingLinkBusy] = useState(false)
+
+  const refreshLodgingLink = () => {
+    window.api?.lodgingLink?.status?.().then(setLodgingLink).catch(() => {})
+  }
+
+  const saveLodgingLink = async () => {
+    setLodgingLinkBusy(true)
+    const r = await window.api.lodgingLink.set(lodgingLinkUrl)
+    if (r?.success) {
+      setLodgingLink({ linked: true, host: r.host })
+      setLodgingLinkUrl('')
+      toast.success('Lodging link saved — the Room tender appears in POS.')
+    } else {
+      toast.error(r?.error || 'Could not save the lodging link')
+    }
+    setLodgingLinkBusy(false)
+  }
+
+  const clearLodgingLink = async () => {
+    await window.api.lodgingLink.clear()
+    setLodgingLink({ linked: false })
+    toast.success('Lodging link removed')
+  }
 
   const refreshTxnPin = () => {
     window.api?.settings?.hasTxnPin?.()
       .then(r => setTxnConfigured(!!r?.configured))
       .catch(() => {})
   }
-  useEffect(() => { refreshTxnPin() }, [])
+  useEffect(() => { refreshTxnPin(); refreshLodgingLink() }, [])
 
   const saveTxnPin = async () => {
     if (txnBusy) return
@@ -431,7 +459,7 @@ export function Settings() {
         {activeGroup === 'billing' && (<>
         {/* GST Settings */}
         <Section title={t('settings.gstTaxSettings')}>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Input label={t('settings.foodGst')} type="number" min="0" max="100" value={settings.food_gst_percent||'5'} onChange={e=>setSetting('food_gst_percent',e.target.value)} />
             <Input label={t('settings.liquorGst')} type="number" min="0" max="100" value={settings.liquor_gst_percent||'28'} onChange={e=>setSetting('liquor_gst_percent',e.target.value)} />
             <Select label={t('settings.currencySymbol')} value={settings.currency_symbol||'₹'} onChange={e=>setSetting('currency_symbol',e.target.value)}>
@@ -503,7 +531,7 @@ export function Settings() {
 
         {/* Bill Settings */}
         <Section title={t('settings.billSettings')}>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Input label={t('settings.billPrefix')} placeholder={t('settings.billPrefixPlaceholder')} value={settings.bill_prefix||'BILL'} onChange={e=>setSetting('bill_prefix',e.target.value)} />
             <Input label={t('settings.billStartingNumber')} type="number" min="1" value={settings.bill_starting_number||'1'} onChange={e=>setSetting('bill_starting_number',e.target.value)} />
             <div className="flex flex-col gap-1.5">
@@ -1123,6 +1151,42 @@ export function Settings() {
                   </label>
                 </div>
               </div>
+            </div>
+          </div>
+        </Section>
+
+        <Section title="Lodging (charge to room)">
+          <div className="flex items-start gap-4">
+            <div className="w-10 h-10 rounded-xl bg-violet-100 flex items-center justify-center flex-shrink-0">
+              <BedDouble className="w-5 h-5 text-violet-600" />
+            </div>
+            <div className="flex-1">
+              <p className="text-sm font-semibold text-gray-900 mb-1">Restaurant bills on room folios</p>
+              {lodgingLink?.linked ? (
+                <>
+                  <p className="text-xs text-gray-500 mb-3">
+                    Linked to the lodging app at <span className="font-mono font-bold text-gray-700">{lodgingLink.host}</span> —
+                    the POS shows a Room tender tile; charges settle onto a stay's folio and reverse when a bill is voided.
+                  </p>
+                  <Button variant="danger" size="sm" onClick={clearLodgingLink}>Remove link</Button>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-gray-500 mb-3">
+                    On the lodging PC open Settings → Hardware and copy the "Restaurant POS link" (a <span className="font-mono">?pos=</span> URL).
+                    Paste it here — cashiers then get a Room tile that posts bills onto room folios.
+                  </p>
+                  <div className="flex items-center gap-2 max-w-lg">
+                    <input
+                      className="flex-1 px-3 py-2 text-sm bg-gray-50 border border-gray-200 rounded-lg focus:border-amber-500 outline-none font-mono"
+                      placeholder="http://192.168.1.7:5175/?pos=…"
+                      value={lodgingLinkUrl}
+                      onChange={e => setLodgingLinkUrl(e.target.value)}
+                    />
+                    <Button size="sm" loading={lodgingLinkBusy} onClick={saveLodgingLink} disabled={!lodgingLinkUrl.trim()}>Link</Button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </Section>

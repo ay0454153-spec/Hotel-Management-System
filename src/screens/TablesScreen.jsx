@@ -1392,7 +1392,7 @@ export function TablesScreen() {
         footer={<Button variant="secondary" className="w-full" onClick={() => setTransferSource(null)}>Cancel</Button>}
       >
         <div className="text-xs text-gray-500 mb-3 -mt-1">Move this order to an available table</div>
-        <div className="grid grid-cols-3 gap-2 max-h-[300px] overflow-y-auto">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-[300px] overflow-y-auto">
           {tables.filter(t => t.status === 'available' && t.id !== transferSource?.id).map(t => (
             <button
               key={t.id}
@@ -1440,7 +1440,7 @@ export function TablesScreen() {
         <div className="text-xs text-gray-500 mb-3 -mt-1">
           Check every table in the party — orders, bills and unsent items combine into one bill on the host table. All checked tables stay busy together until that bill is settled.
         </div>
-        <div className="grid grid-cols-3 gap-2 max-h-[260px] overflow-y-auto">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-[260px] overflow-y-auto">
           {tables.filter(t => t.status !== 'reserved' && !t.merged_into).map(t => {
             const billed = t.status === 'billing' || t.order_status === 'billed'
             const cartItems = allTableCartLines(t.id)

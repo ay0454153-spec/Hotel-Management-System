@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
   Plus, Minus, CreditCard, Banknote, Smartphone, Tag, BookOpen,
-  User, Send, RefreshCw, Receipt, Split, MoreVertical,
+  User, Send, RefreshCw, Receipt, Split, MoreVertical, BedDouble,
 } from 'lucide-react'
 import { Button, TileButton } from '../shared/Button'
 import { fmtPrice } from './posUtils'
@@ -16,6 +16,7 @@ export function CartPanel({
   selectedTable,
   tableLabel,               // "G5 + G6" for a merged group; falls back to table_number
   quickBill,
+  lodgingLinked,              // settings key stored → show the 'room' tender
   customerForm,
   onOpenCustomerModal,
   // cart lines
@@ -505,17 +506,18 @@ export function CartPanel({
 
           {/* Method tiles — selectable pre-bill too, so choosing UPI/Khata
               before Generate Bill stamps payment_method on the bill (UPI gets
-              its printed QR; khata opens the customer modal). Partial needs a
-              persisted bill — visually disabled until one exists. */}
-          <div className="grid grid-cols-5 gap-1.5">
+              its printed QR; khata opens the customer modal). Partial and Room
+              need a persisted bill — disabled until one exists. */}
+          <div className={`grid ${lodgingLinked ? 'grid-cols-6' : 'grid-cols-5'} gap-1.5`}>
             {[
               { value: 'cash', icon: Banknote, label: t('pos.cash'), sel: 'bg-emerald-500 border-emerald-500 text-white', un: 'bg-emerald-50/70 border-emerald-200 text-emerald-700 hover:bg-emerald-100 hover:border-emerald-300' },
               { value: 'upi', icon: Smartphone, label: t('pos.upi'), sel: 'bg-indigo-500 border-indigo-500 text-white', un: 'bg-indigo-50/70 border-indigo-200 text-indigo-700 hover:bg-indigo-100 hover:border-indigo-300' },
               { value: 'card', icon: CreditCard, label: t('pos.card'), sel: 'bg-sky-500 border-sky-500 text-white', un: 'bg-sky-50/70 border-sky-200 text-sky-700 hover:bg-sky-100 hover:border-sky-300' },
               { value: 'khata', icon: BookOpen, label: t('pos.khata') || 'Khata', sel: 'bg-amber-500 border-amber-500 text-white', un: 'bg-amber-50/70 border-amber-200 text-amber-700 hover:bg-amber-100 hover:border-amber-300' },
+              ...(lodgingLinked ? [{ value: 'room', icon: BedDouble, label: t('pos.room') || 'Room', sel: 'bg-violet-500 border-violet-500 text-white', un: 'bg-violet-50/70 border-violet-200 text-violet-700 hover:bg-violet-100 hover:border-violet-300' }] : []),
               { value: 'partial', icon: Split, label: 'Partial', sel: 'bg-rose-500 border-rose-500 text-white', un: 'bg-rose-50/70 border-rose-200 text-rose-700 hover:bg-rose-100 hover:border-rose-300' },
             ].map(pm => {
-              const needsBill = pm.value === 'partial' && !generatedBillId
+              const needsBill = (pm.value === 'partial' || pm.value === 'room') && !generatedBillId
               return (
                 <button key={pm.value} disabled={needsBill} onClick={() => onPaymentMethodChange(pm.value)}
                   className={`flex flex-col items-center gap-0.5 py-1.5 rounded-lg text-[10px] font-extrabold border-2 transition-all ${

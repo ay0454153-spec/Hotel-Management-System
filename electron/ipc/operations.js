@@ -93,6 +93,13 @@ const OPS = {
   'billing:getKhataCollections': { lan: true, roles: OMC, perm: 'pos.khata' },
   'billing:getTableKhata': { lan: true,  roles: null },
   'billing:completePayment': { lan: true, roles: OMC, needsKey: true, perm: 'pos.pay' },
+  'lodging:chargeableStays': { lan: true, roles: null },
+  'lodging:chargeBillToRoom': { lan: true, roles: OMC, needsKey: true, perm: 'pos.pay' },
+  'lodging:postingStatus': { lan: true, roles: null },
+  'lodging:listPostings': { lan: true, roles: null },
+  'lodgingLink:status': { lan: true, roles: null },
+  'lodgingLink:set': { lan: false, roles: OWNER },
+  'lodgingLink:clear': { lan: false, roles: OWNER },
   'billing:collectKhata':  { lan: true,  roles: OMC, needsKey: true, perm: 'pos.khata' },
   'billing:cancelBill':    { lan: true,  roles: OMC, perm: 'order.cancel_billed' },
   'billing:voidBill':      { lan: true,  roles: OWNER, perm: 'bill.void' }, // PIN verified inside handler

@@ -103,6 +103,7 @@ const { registerLedgerHandlers } = require('./ipc/ledger');
 const { registerTransferHandlers } = require('./ipc/transfers');
 const { registerCloudHandlers } = require('./ipc/cloud');
 const { registerCycleHandlers, startCycleScheduler } = require('./ipc/cycle');
+const { registerLodgingHandlers } = require('./ipc/lodging');
 const cloudAgent = require('./cloud/agent');
 
 const isDev = !app.isPackaged;
@@ -317,6 +318,7 @@ function registerAllHandlers() {
   registerHelpHandlers();
   registerMaintenanceHandlers();
   registerLedgerHandlers();
+  registerLodgingHandlers();
   registerTransferHandlers();
   registerDailyRegisterHandlers();
   registerAuditHandlers();

@@ -16,6 +16,7 @@ const { getActor } = require('../utils/session');
 const { emitChanged } = require('../utils/events');
 const { deniedFor, permGate } = require('../utils/guard');
 const { bumpOrderRevision } = require('../utils/orderRev');
+const LodgingLink = require('../lodging-link');
 const { getSaleLinePools } = require('../../services/excise/ExciseReportService');
 
 // Per-bill TP/NTP badge — aggregates the excise pool replay's per-line
@@ -49,6 +50,33 @@ function billPoolLabel(db, billIds) {
     }
   } catch (_) { /* pool replay unavailable — badges stay off */ }
   return labels;
+}
+
+/**
+ * Void hook (PRD §10.3 touchpoint 2): a bill settled to 'room' has its money
+ * on the lodging folio — cancelBill's synthetic 'refunded' rows only clear
+ * the POS ledger. Reverse the posting FIRST so a void can never leave the
+ * guest charged on a cancelled bill. Terminal states (nothing posted /
+ * already reversed / withdrawn) are safe to proceed through; a lodging PC
+ * that can't confirm the reversal BLOCKS the void — never silently settle
+ * both sides.
+ */
+async function reverseRoomChargeIfAny(db, billId, reason) {
+  const st = db.prepare(`SELECT id FROM payments WHERE bill_id = ? AND method = 'room' AND status = 'completed'`);
+  st.bind([billId]);
+  const hasRoom = st.step();
+  st.free();
+  if (!hasRoom) return { ok: true };
+  try {
+    await LodgingLink.call('lodging:reversePosCharge', [`bills:${billId}`, reason ? String(reason).slice(0, 200) : 'Bill voided in POS']);
+    return { ok: true };
+  } catch (e) {
+    try {
+      const p = await LodgingLink.call('lodging:getPostingStatus', [`bills:${billId}`]);
+      if (!p || ['reversed', 'withdrawn'].includes(p.status)) return { ok: true }; // already terminal
+    } catch (_) { /* status probe failed — same unreachable path */ }
+    return { ok: false, code: e.code || 'LOD_REVERSE_FAILED', error: `Could not reverse the room charge: ${e.message}` };
+  }
 }
 
 function registerBillingHandlers() {
@@ -207,6 +235,11 @@ function registerBillingHandlers() {
   ipcMain.handle('billing:completePayment', (_, billId, paymentMethod, khataCustomerName = null, khataCustomerId = null, amount = null, idempotencyKey = null) => {
     const deny = deniedFor('billing:completePayment');
     if (deny) return deny;
+    // 'room' must never settle here — settling without lodging:postPosCharge
+    // first would mark the bill paid while the folio is never charged.
+    if (paymentMethod === 'room') {
+      return { success: false, code: 'ROOM_VIA_LODGING', error: 'Use Charge to Room — it posts to the room folio first.' };
+    }
     const db = getDb();
     try {
       // Phase 8: atomic payment — BillingTransactionService -> PaymentService.
@@ -584,11 +617,28 @@ function registerBillingHandlers() {
     const cashResult = cash.getAsObject();
     cash.free();
 
+    // §10.3 — 'room' payments are folio money, not drawer money: expose them
+    // as their own line so EOD/drawer math never counts them as collected.
+    const room = db.prepare(`
+      SELECT COALESCE(SUM(
+        CASE WHEN p.status = 'refunded' THEN -p.amount ELSE p.amount END
+      ), 0) as room_amount
+      FROM payments p
+      JOIN bills b ON p.bill_id = b.id
+      WHERE p.method = 'room' AND p.status IN ('completed', 'refunded')
+        AND date(p.created_at) = date('now', 'localtime')
+        AND COALESCE(b.is_voided, 0) = 0 ${visClause(db, 'bills', 'b')}
+    `);
+    room.step();
+    const roomResult = room.getAsObject();
+    room.free();
+
     return {
       bill_count: totalResult?.bill_count || 0,
       total_amount: totalResult?.total_amount || 0,
       khata_amount: totalResult?.khata_amount || 0,
       cash_amount: cashResult?.cash_amount || 0,
+      room_amount: roomResult?.room_amount || 0,
     };
   });
 
@@ -1379,7 +1429,7 @@ function registerBillingHandlers() {
   // Regenerate-bill is a PosScreen cashier flow (ConfirmDialog, no PIN):
   // opts.regenerate skips the owner-PIN gate and force-voids so bills with
   // recorded payments refund them inside the same tx. Plain voids still PIN.
-  ipcMain.handle('billing:cancelBill', (_, billId, opts = {}) => {
+  ipcMain.handle('billing:cancelBill', async (_, billId, opts = {}) => {
     const deny = deniedFor('billing:cancelBill');
     if (deny) return deny;
     const db = getDb();
@@ -1388,6 +1438,8 @@ function registerBillingHandlers() {
         ? { ok: true, owner: getActor() || { id: null, name: null } }
         : requireTxnPin(db, opts.pin, 'bill_void');
       if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
+      const roomRev = await reverseRoomChargeIfAny(db, billId, opts.reason);
+      if (!roomRev.ok) return { success: false, error: roomRev.error, code: roomRev.code };
       // Phase 7: atomic cancellation — reverses every bill OUT movement
       // (restoring counter stock), cancels the order, and releases the table.
       // All stock mutation flows through BillingTransactionService ->
@@ -1428,7 +1480,7 @@ function registerBillingHandlers() {
   // voided_by/at/reason stamp the audit trail. reopen=true flips the order
   // back to 'open' so its lines can be corrected and re-billed — the "edit a
   // settled bill" path (in-place item mutation is deliberately unsupported).
-  ipcMain.handle('billing:voidBill', (_, { billId, pin, reason = null, reopen = false } = {}) => {
+  ipcMain.handle('billing:voidBill', async (_, { billId, pin, reason = null, reopen = false } = {}) => {
     const deny = deniedFor('billing:voidBill');
     if (deny) return deny;
     const db = getDb();
@@ -1437,6 +1489,9 @@ function registerBillingHandlers() {
       const gate = requireTxnPin(db, pin, scope);
       if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
       const owner = gate.owner;
+
+      const roomRev = await reverseRoomChargeIfAny(db, billId, reason);
+      if (!roomRev.ok) return { success: false, error: roomRev.error, code: roomRev.code };
 
       const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
       const billingTx = new BillingTransactionService(db);

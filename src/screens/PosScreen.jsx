@@ -23,6 +23,7 @@ import { PaymentSuccessModal } from '../components/pos/PaymentSuccessModal'
 import { EBillModal } from '../components/pos/EBillModal'
 import { TableBillsModal } from '../components/pos/TableBillsModal'
 import { SplitUpiQr } from '../components/pos/SplitUpiQr'
+import { RoomChargeModal } from '../components/pos/RoomChargeModal'
 import { ClampedMenu } from '../components/ClampedMenu'
 import { fmtBtlMl } from '../utils/stockFmt'
 import { matches } from '../utils/search'
@@ -331,6 +332,13 @@ export function PosScreen() {
   const [splitKhataMode, setSplitKhataMode] = useState(false)
   const [processingSplits, setProcessingSplits] = useState(false)
   const [payModalMode, setPayModalMode] = useState('single') // 'single' | 'split'
+  const [roomChargeOpen, setRoomChargeOpen] = useState(false)
+  // Room tender tile only exists when this PC is linked to a lodging app
+  // (Settings → LAN). Server-side link state — renderer never sees the URL.
+  const [lodgingLinked, setLodgingLinked] = useState(false)
+  useEffect(() => {
+    window.api?.lodgingLink?.status?.().then((s) => setLodgingLinked(!!s?.linked)).catch(() => {})
+  }, [])
   // Pay-time discount — fixed ₹ off the persisted bill (no PIN). Input only;
   // applied via billing:applyBillDiscount, then remaining re-derives.
   const [payDiscount, setPayDiscount] = useState('')
@@ -2546,6 +2554,11 @@ export function PosScreen() {
     // methodOverride must be a real method string — the modal's onClick passes
     // the click event here, which is truthy but not a valid method.
     const actualPaymentMethod = (typeof methodOverride === 'string' ? methodOverride : null) || paymentMethodRef.current || 'cash'
+
+    // 'room' isn't a tender — it posts the bill to a lodging folio first.
+    // The stay picker owns the charge; a successful post settles the bill.
+    if (actualPaymentMethod === 'room') { setRoomChargeOpen(true); return }
+
     const actualKhataCustomerName = customerForm.customer_name || khataCustomerName || null
     const actualKhataCustomerId = customerForm.customer_id || khataCustomerId || null
 
@@ -3371,6 +3384,7 @@ export function PosScreen() {
                 tableKhataInfo={tableKhataInfo}
                 paymentMethod={paymentMethod}
                 onPaymentMethodChange={handlePaymentMethodChange}
+                lodgingLinked={lodgingLinked}
                 khataCustomerName={khataCustomerName}
                 khataCustResults={khataCustResults}
                 khataCustomerId={khataCustomerId}
@@ -3499,13 +3513,14 @@ export function PosScreen() {
           {payModalMode === 'single' ? (
             <div className="mt-3">
               <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">{t('pos.paymentVia')}</div>
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 {[
                   { id: 'cash', label: 'Cash', sel: 'bg-emerald-500 text-white border-emerald-500', un: 'bg-emerald-50/70 text-emerald-700 border-emerald-200 hover:bg-emerald-100' },
                   { id: 'upi', label: 'UPI', sel: 'bg-indigo-500 text-white border-indigo-500', un: 'bg-indigo-50/70 text-indigo-700 border-indigo-200 hover:bg-indigo-100' },
                   { id: 'card', label: 'Card', sel: 'bg-sky-500 text-white border-sky-500', un: 'bg-sky-50/70 text-sky-700 border-sky-200 hover:bg-sky-100' },
                   { id: 'khata', label: 'Khata', sel: 'bg-amber-500 text-white border-amber-500', un: 'bg-amber-50/70 text-amber-700 border-amber-200 hover:bg-amber-100' },
-                ].map(m => (
+                  { id: 'room', label: 'Room', sel: 'bg-violet-500 text-white border-violet-500', un: 'bg-violet-50/70 text-violet-700 border-violet-200 hover:bg-violet-100' },
+                ].filter(m => m.id !== 'room' || lodgingLinked).map(m => (
                   <button
                     key={m.id}
                     onClick={() => { setPaymentMethod(m.id); paymentMethodRef.current = m.id }}
@@ -3694,6 +3709,17 @@ export function PosScreen() {
           )}
         </div>
       </Modal>
+
+      {/* Charge-to-room — posts the bill to a lodging folio (method='room'
+          settles only after lodging:postPosCharge confirms). */}
+      <RoomChargeModal
+        isOpen={roomChargeOpen}
+        onClose={() => setRoomChargeOpen(false)}
+        billId={generatedBillId}
+        amount={billPayments ? billPayments.remaining : grandTotal}
+        currency={currency}
+        onCharged={async (res) => { setRoomChargeOpen(false); await handleBillFullyPaid(res, 'room') }}
+      />
 
       {/* Customer details modal (quick bill + khata) */}
       <CustomerModal
@@ -4081,7 +4107,7 @@ export function PosScreen() {
       {/* Move-to-table picker — every table except the current merged group. */}
       {moveLineModal && tableCtx && (
         <Modal isOpen size="sm" title={`Move to table — ${moveLineModal.item.item_name || 'Item'}`} onClose={() => setMoveLineModal(null)}>
-          <div className="grid grid-cols-3 gap-2 max-h-[50vh] overflow-y-auto">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-[50vh] overflow-y-auto">
             {tables
               .filter(tb => tb.id !== tableCtx.id && !(liveTableRow?.merged_members || []).some(m => m.id === tb.id))
               .sort((a, b) => String(a.table_number).localeCompare(String(b.table_number), undefined, { numeric: true }))

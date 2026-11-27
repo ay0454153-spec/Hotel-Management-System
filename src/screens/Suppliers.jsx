@@ -568,7 +568,7 @@ export function Suppliers() {
               </div>
 
               {/* ---- KPIs ---- */}
-              <div className="grid grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <Kpi label={t('sup.kpiBrands')} value={selBrands.length} />
                 <Kpi label={t('sup.kpiGodown')} value={selBrands.reduce((a, b) => a + (Number(b.store_stock) || 0), 0)} />
                 <Kpi label={t('sup.kpiBills')} value={selStats.bills} />

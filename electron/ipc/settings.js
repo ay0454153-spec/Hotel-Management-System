@@ -20,6 +20,9 @@ const PROTECTED_KEYS = new Set([
   'cycle_restart_numbering', 'cycle_last_reset_at',
   // Transaction PIN hash — written only via settings:setTxnPin (owner PIN gate).
   'txn_pin_hash',
+  // Lodging ?pos= link — written only via lodgingLink:set (owner-only +
+  // URL validation; the token in it grants charge-to-room writes).
+  'lodging_link',
 ]);
 
 // Sensitive reads — never returned to the renderer via settings:get/getAll.
@@ -28,6 +31,9 @@ const PROTECTED_KEYS = new Set([
 // agent's credential — exposing it to the renderer would leak it to the LAN.
 const SENSITIVE_KEYS = new Set([
   'activation_key', 'install_date', 'last_seen_date',
+  // Lodging ?pos= credential — the whole URL is the auth token for the
+  // charge-to-room LAN lane; written only via lodgingLink:set.
+  'lodging_link',
   'cloud_installation_token',
   // bcrypt hash of the transaction PIN — never readable by the renderer.
   'txn_pin_hash',

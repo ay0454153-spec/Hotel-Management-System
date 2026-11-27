@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState, useEffect } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, Receipt, Grid3X3,
@@ -6,6 +6,7 @@ import {
   Database, LogOut, UtensilsCrossed, FileText, BookOpen, LifeBuoy,
   Activity, Box, HelpCircle, Upload, Wallet,
   BookOpenCheck, ClipboardList, Wine, Landmark, Truck,
+  Menu, X,
 } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
@@ -82,6 +83,11 @@ export function Sidebar() {
   const getSetting = useSettingsStore(s => s.getSetting)
   const t = useT()
 
+  // Mobile drawer — below md the sidebar floats over content; taps
+  // navigate + auto-close. md+ is untouched (static column as before).
+  const [navOpen, setNavOpen] = useState(false)
+  useEffect(() => { setNavOpen(false) }, [pathname])
+
   // Sidebar customization — Settings → Sidebar Layout writes these keys.
   const hiddenSet = new Set(parseNavJson(getSetting('sidebar_hidden')))
   const orderList = parseNavJson(getSetting('sidebar_order'))
@@ -121,17 +127,51 @@ export function Sidebar() {
   const roleColors = { owner: 'bg-purple-500', manager: 'bg-blue-500', cashier: 'bg-amber-500', kitchen: 'bg-orange-500', bar: 'bg-emerald-500', waiter: 'bg-teal-500' }
 
   return (
-    <aside className="w-56 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 border-r border-slate-800 flex flex-col h-screen flex-shrink-0">
+    <>
+      {/* Mobile: hamburger — floats over the screen top-left, hidden on md+.
+          Screens' own headers sit below it (safe because it's a small round
+          button, not a bar — tap targets don't collide on real layouts). */}
+      <button
+        onClick={() => setNavOpen(true)}
+        className="md:hidden fixed top-3 left-3 z-40 w-10 h-10 rounded-xl bg-slate-900/95 border border-slate-700 text-slate-200 flex items-center justify-center shadow-lg"
+        aria-label="Open menu"
+      >
+        <Menu className="w-5 h-5" />
+      </button>
+
+      {/* Mobile: dim overlay while the drawer is open */}
+      {navOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-40 bg-black/50"
+          onClick={() => setNavOpen(false)}
+        />
+      )}
+
+      <aside className={`
+        w-56 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 border-r border-slate-800
+        flex flex-col h-screen flex-shrink-0
+        fixed inset-y-0 left-0 z-50 transform transition-transform duration-200
+        md:static md:z-auto md:translate-x-0 md:transform-none
+        ${navOpen ? 'translate-x-0' : '-translate-x-full'}
+      `}>
       {/* Logo */}
       <div className="px-4 py-4 border-b border-slate-800/80">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 bg-gradient-to-br from-amber-400 to-amber-600 rounded-xl flex items-center justify-center shadow-lg shadow-amber-500/25">
             <UtensilsCrossed className="w-5 h-5 text-white" />
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="text-sm font-extrabold text-white truncate leading-tight">{restaurantName}</div>
             <div className="text-xs text-slate-500 font-medium">Management</div>
           </div>
+          {/* Mobile close — only renders below md */}
+          <button
+            onClick={() => setNavOpen(false)}
+            className="md:hidden w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center flex-shrink-0"
+            aria-label="Close menu"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       </div>
 
@@ -158,6 +198,7 @@ export function Sidebar() {
                 <NavLink
                   key={item.to}
                   to={item.to}
+                  onClick={() => setNavOpen(false)}
                   className={({ isActive }) => `
                     flex items-center gap-2.5 px-3 py-2 rounded-lg mb-0.5
                     text-sm font-medium transition-all duration-150
@@ -198,6 +239,7 @@ export function Sidebar() {
           <LogOut className="w-3.5 h-3.5" /> {t('common.signOut')}
         </button>
       </div>
-    </aside>
+      </aside>
+    </>
   )
 }

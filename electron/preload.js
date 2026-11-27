@@ -432,6 +432,19 @@ contextBridge.exposeInMainWorld('api', {
     getAuditTrail: (range) => invoke('billing:getAuditTrail', range),
   },
 
+  // Lodging link — charge-to-room over the lodging PC's ?pos= LAN lane.
+  lodging: {
+    chargeableStays: (query = '') => invoke('lodging:chargeableStays', query),
+    chargeBillToRoom: (payload) => invoke('lodging:chargeBillToRoom', payload),
+    postingStatus: (posBillId) => invoke('lodging:postingStatus', posBillId),
+    listPostings: () => invoke('lodging:listPostings'),
+  },
+  lodgingLink: {
+    status: () => invoke('lodgingLink:status'),
+    set: (url) => invoke('lodgingLink:set', url),
+    clear: () => invoke('lodgingLink:clear'),
+  },
+
   kot: {
     create: (data) => invoke('kot:create', data),
     getAll: (status, dateFilter) => invoke('kot:getAll', status, dateFilter),

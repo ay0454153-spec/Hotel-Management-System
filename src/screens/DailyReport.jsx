@@ -16,6 +16,7 @@ import { useToast } from '../components/Toast'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
+import { useIsMobile } from '../hooks/useIsMobile'
 import { normalizeLiquorFamily, LIQUOR_FAMILY_ORDER } from '../components/pos/posUtils'
 import { ROW_BAND } from '../utils/rowNav'
 import { matches } from '../utils/search'
@@ -2702,6 +2703,7 @@ export function DailyReport() {
     total: ['Item', 'Opening', 'Received', 'Physical', 'Sold', 'Rate', 'Amount', 'Variance', 'Act'],
   }
   const groupedHead = book === 'day' && !hideNonTp
+  const isMobile = useIsMobile()
   const headCols = groupedHead ? null : BOOK_COLS[book]
   const tableCols = groupedHead ? flowCols + 7 + 2 * nPoolCols : BOOK_COLS[book].length
   const CENTER_COLS = new Set(['Counted', 'Variance', 'Var', 'Physical', 'On hand', 'Count', 'Act'])
@@ -2729,9 +2731,12 @@ export function DailyReport() {
     150, ...(showTpCols ? [46] : []), ...(showNtpCols ? [46] : []),
     68, 68, 48, 34,
   ]
-  const colW = groupedHead ? dayPoolW
+  const colWRaw = groupedHead ? dayPoolW
     : book === 'day' ? COL_W.day13
     : book === 'counter' ? COL_W.counter10 : book === 'godown' ? COL_W.godown7 : COL_W.total9
+  // Phones get a ~72%-scaled column map — same columns, same editing
+  // semantics, just dense enough to scan without much sideways scroll.
+  const colW = isMobile ? colWRaw.map((w) => (w ? Math.round(w * 0.72) : w)) : colWRaw
   // Every column is fixed — the table width IS the column sum; a wider
   // viewport leaves a margin, a narrower one scrolls horizontally.
   const colMinW = colW.reduce((s, w) => s + (w || 0), 0)
@@ -2849,7 +2854,7 @@ export function DailyReport() {
 
       {/* Prior unclosed day — the debt banner. Open it, or bill straight into it. */}
       {data?.prev_unclosed?.date && (
-        <div className="bg-amber-50 border-b border-amber-200 px-6 py-2.5 flex items-center gap-3 flex-wrap">
+        <div className="bg-amber-50 border-b border-amber-200 px-3 sm:px-6 py-2.5 flex items-center gap-3 flex-wrap">
           <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0" />
           <span className="text-sm font-semibold text-amber-800">
             {data.prev_unclosed.date} register is not closed.
@@ -2873,7 +2878,7 @@ export function DailyReport() {
           Compressed chips so nothing wraps to a second row and eats table
           height; long labels shortened (full text stays in tooltips). */}
       {!expanded && (
-      <div className="bg-white/90 backdrop-blur border-b border-slate-200/80 px-6 py-2 flex items-center gap-2 flex-nowrap">
+      <div className="bg-white/90 backdrop-blur border-b border-slate-200/80 px-3 sm:px-6 py-2 flex items-center gap-2 flex-nowrap">
         <div className="flex items-center gap-1">
           <IconButton icon={ChevronLeft} onClick={() => setDate(shiftDate(date, -1))} />
           <div className="flex items-center gap-1.5 px-2.5 py-1 border border-slate-200 rounded-lg bg-slate-50">
@@ -2980,7 +2985,7 @@ export function DailyReport() {
       {!expanded && (
       <div className="border-b border-slate-200/70 bg-gradient-to-b from-white to-slate-50/50">
         {kpiOpen ? (
-          <div className="px-6 pt-2.5 grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <div className="px-3 sm:px-6 pt-2.5 grid grid-cols-2 sm:grid-cols-5 gap-2">
             <Kpi label="Opening" value={num(sumOf(items, 'opening'))} sub={`counter ${num(sumOf(items, 'c_open'))}`} bar="border-l-slate-500" valCls="text-slate-700" />
             <Kpi label="Received" value={num(sumOf(items, 's_in'))} sub="bottles into godown" bar="border-l-emerald-500" valCls="text-emerald-700" />
             <Kpi label="Sold" value={num(sumOf(items, 'sold'))} sub="whole bottles" bar="border-l-indigo-500" valCls="text-indigo-700" />
@@ -2997,7 +3002,7 @@ export function DailyReport() {
           type="button"
           onClick={toggleKpi}
           title={kpiOpen ? 'Hide the day summary' : 'Show the day summary cards'}
-          className="w-full px-6 py-1 flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-400 hover:text-slate-600 transition-colors"
+          className="w-full px-3 sm:px-6 py-1 flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-400 hover:text-slate-600 transition-colors"
         >
           <ChevronRight className={`w-3 h-3 transition-transform ${kpiOpen ? '-rotate-90' : 'rotate-90'}`} />
           {kpiOpen
@@ -3015,7 +3020,7 @@ export function DailyReport() {
 
       {/* Warnings banner */}
       {!expanded && warnChips.length > 0 && (
-        <div className="bg-amber-50 border-b border-amber-200 px-6 py-2 flex items-start gap-2">
+        <div className="bg-amber-50 border-b border-amber-200 px-3 sm:px-6 py-2 flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 text-amber-600 mt-0.5 flex-shrink-0" />
           <div className="text-xs text-amber-800 leading-relaxed">{warnChips.join(' · ')}</div>
         </div>
@@ -3023,7 +3028,7 @@ export function DailyReport() {
 
       {/* Filter strip */}
       {!expanded && (
-      <div className="px-6 pt-2 flex items-center gap-2 flex-wrap">
+      <div className="px-3 sm:px-6 pt-2 flex items-center gap-2 flex-wrap">
         <div className="relative">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
@@ -3174,7 +3179,7 @@ export function DailyReport() {
           sticky DIV is solid). scrollPaddingTop stops focus() landing a
           row under the ~64px header; no top padding on the scrollport =
           no see-through strip where rows used to peek ABOVE the header. */}
-      <div ref={scrollRef} className="flex-1 overflow-auto px-6 pb-2" style={{ scrollPaddingTop: 84, scrollPaddingBottom: 110 }}>
+      <div ref={scrollRef} className="flex-1 overflow-auto px-3 sm:px-6 pb-2" style={{ scrollPaddingTop: 84, scrollPaddingBottom: 110 }}>
         {loading && !items.length ? (
           <div className="py-16 text-center text-sm text-slate-400">Loading register…</div>
         ) : !filtered.length ? (

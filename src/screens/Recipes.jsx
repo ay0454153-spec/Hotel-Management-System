@@ -821,7 +821,7 @@ export function Recipes() {
 
       {/* Stat cards — each one IS the status filter. Click to drill in, click
           again (or Esc) to come back. The gap list is one click from anywhere. */}
-      <div className="px-6 py-3 bg-white border-b border-gray-200 grid grid-cols-5 gap-4">
+      <div className="px-6 py-3 bg-white border-b border-gray-200 grid grid-cols-2 sm:grid-cols-5 gap-4">
         {[
           { k: 'all', label: 'Menu Items', n: stats.total, cls: 'bg-indigo-50 border-indigo-200 text-indigo-800', lbl: 'text-indigo-600' },
           { k: 'ready', label: 'Ready', n: stats.ready, cls: 'bg-emerald-50 border-emerald-200 text-emerald-800', lbl: 'text-emerald-600' },
@@ -1328,7 +1328,7 @@ export function Recipes() {
               {matCats.map(c => <option key={c} value={c} />)}
             </datalist>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-bold text-gray-600 mb-1">Stock unit</label>
               <select

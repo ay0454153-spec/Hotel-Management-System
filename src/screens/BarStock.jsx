@@ -1745,7 +1745,7 @@ export function BarStock() {
           </div>
         </div>
       ) : (
-      <div className="px-6 pt-3 pb-3 grid grid-cols-4 gap-4">
+      <div className="px-6 pt-3 pb-3 grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 flex items-center gap-3">
           <div className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 ${totalBottles < 0 ? 'bg-red-100' : 'bg-indigo-100'}`}>
             <Wine className={`w-5 h-5 ${totalBottles < 0 ? 'text-red-600' : 'text-indigo-600'}`} />
@@ -2252,7 +2252,7 @@ export function BarStock() {
                       {/* Line 2 — stock pools + pricing grid: TP / NTP bottles,
                           TP no (only when TP stock entered), MRP + bottle sale
                           price side by side. */}
-                      <div className="grid grid-cols-6 gap-2 mt-2.5">
+                      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 mt-2.5">
                         <label>
                           <span className="block text-[10px] font-black uppercase tracking-wider text-indigo-500 mb-1">TP btl</span>
                           <input type="number" min="0" step="0.01" placeholder="0" value={row.tp_qty}

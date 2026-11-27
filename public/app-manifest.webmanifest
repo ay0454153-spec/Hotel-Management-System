@@ -1,0 +1,14 @@
+{
+  "name": "HotelBarDost — Bar & Restaurant Management",
+  "short_name": "HotelBarDost",
+  "description": "Full hotel/bar management app on the hotel's own WiFi — served by the host PC.",
+  "start_url": "/app/",
+  "scope": "/app/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    { "src": "/app/icon.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/app/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

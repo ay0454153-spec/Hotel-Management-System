@@ -333,7 +333,7 @@ export function TpStock() {
 
       {/* Summary strip */}
       <div className="px-6 pt-4">
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="bg-indigo-50 border border-indigo-200 rounded-xl px-4 py-3">
             <div className="text-[11px] font-extrabold uppercase tracking-wide text-indigo-600">{t('tp.totalTp')}</div>
             <div className="text-2xl font-extrabold text-indigo-800 tabular-nums">{totalTp.toFixed(2)} <span className="text-sm font-bold">{t('tp.btl')}</span></div>

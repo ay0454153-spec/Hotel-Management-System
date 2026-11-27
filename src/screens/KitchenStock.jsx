@@ -622,7 +622,7 @@ export function KitchenStock() {
             className={`${lowStockCount > 0 ? 'text-red-600' : 'text-gray-400'} hover:underline`}>{lowStockCount} low stock</button>
         </div>
       ) : (
-      <div className="px-6 py-3 bg-white border-b border-gray-200 grid grid-cols-3 gap-4">
+      <div className="px-6 py-3 bg-white border-b border-gray-200 grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
           <div className="text-xs text-emerald-600 font-medium">Total Items</div>
           <div className="text-lg font-bold text-emerald-900 tabular-nums">{totalItems}</div>

@@ -70,7 +70,7 @@ export function Modal({ isOpen, onClose, title, children, footer, size = 'md', c
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4"
       style={{ background: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(2px)' }}
       onMouseDown={(e) => { backdropDown.current = e.target === e.currentTarget }}
       onClick={(e) => { if (e.target === e.currentTarget && backdropDown.current) onClose() }}
@@ -81,7 +81,7 @@ export function Modal({ isOpen, onClose, title, children, footer, size = 'md', c
         aria-modal="true"
         aria-labelledby={titleId}
         onKeyDown={handleKeyDown}
-        className={`bg-white rounded-2xl shadow-2xl w-full ${sizes[size]} max-h-[90vh] flex flex-col animate-scaleIn ${className}`}
+        className={`bg-white rounded-none sm:rounded-2xl shadow-2xl w-full ${sizes[size]} h-full sm:h-auto max-h-full sm:max-h-[90vh] flex flex-col animate-scaleIn ${className}`}
       >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 flex-shrink-0">

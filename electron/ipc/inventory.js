@@ -822,6 +822,9 @@ function registerInventoryHandlers() {
     try {
       let applied = 0;
       const errors = [];
+      // Schema guard — counter_stock exists on every shipped schema, but the
+      // else-branch below keeps a single-bucket path for legacy files.
+      const hasCounter = hasColumn(db, 'inventory_items', 'counter_stock');
       db.run('BEGIN');
       const itemStmt = db.prepare(`SELECT counter_stock, name${invHasParentCols(db) ? ', is_parent_brand' : ''} FROM inventory_items WHERE id = ?`);
       const updateStmt = db.prepare(`

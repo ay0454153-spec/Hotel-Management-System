@@ -292,4 +292,11 @@
       return groups[p];
     },
   });
+
+  // Installable-PWA hook — SW lives beside the bundle at /app/app-sw.js.
+  // Required by Chrome/Android before it offers "Install app"; harmless
+  // where unsupported (iOS installs via share sheet regardless).
+  if ('serviceWorker' in navigator) {
+    try { navigator.serviceWorker.register('/app/app-sw.js'); } catch (_) {}
+  }
 })();
