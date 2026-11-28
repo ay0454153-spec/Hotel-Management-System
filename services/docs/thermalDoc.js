@@ -39,7 +39,7 @@ function buildThermalDocHtml(biz, doc, paperSize = '80mm') {
     @page { size: ${widthMm}mm auto; margin: 0; }
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      font-family: 'Consolas', 'Lucida Console', 'Courier New', monospace;
+      font-family: 'Cascadia Mono', 'Cascadia Code', 'Consolas', 'Lucida Console', 'Courier New', monospace;
       /* Physical heads print ~8mm less than media width (80mm roll -> ~72mm
          printable). An edge-to-edge body put the right-aligned Amount column
          in the dead zone — last digits clipped on paper while the preview

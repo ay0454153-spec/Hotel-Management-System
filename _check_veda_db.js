@@ -1,0 +1,18 @@
+const fs = require('fs')
+const init = require('sql.js')
+init().then(SQL => {
+  const db = new SQL.Database(fs.readFileSync(process.env.APPDATA + '/samindra/clients/hotel-veda/samindra.db'))
+  const q = s => { try { const r = db.exec(s); return r[0] ? r[0].values[0][0] : null } catch (e) { return 'ERR:' + e.message.slice(0, 60) } }
+  console.log('schema v' + q('SELECT MAX(version) FROM schema_version'))
+  console.log('menu_items=' + q('SELECT COUNT(*) FROM menu_items'))
+  console.log('inventory_items=' + q('SELECT COUNT(*) FROM inventory_items'))
+  console.log('liquor_inv=' + q('SELECT COUNT(*) FROM inventory_items WHERE is_liquor=1'))
+  console.log('stocked=' + q('SELECT COUNT(*) FROM inventory_items WHERE current_stock<>0 OR store_stock<>0 OR counter_stock<>0'))
+  console.log('state=' + q("SELECT value FROM settings WHERE key='state_code'"))
+  console.log('licence=' + q("SELECT value FROM settings WHERE key='excise_licence_type'"))
+  console.log('district=' + JSON.stringify(q("SELECT value FROM settings WHERE key='excise_district'")))
+  console.log('users=' + q('SELECT COUNT(*) FROM users'))
+  console.log('bills=' + q('SELECT COUNT(*) FROM bills'))
+  console.log('movements=' + q('SELECT COUNT(*) FROM stock_movements'))
+  db.close()
+}).catch(e => console.log('FAIL', e.message))

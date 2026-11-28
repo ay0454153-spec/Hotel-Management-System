@@ -1,13 +1,15 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react'
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Share2, Play, Square, Banknote, XCircle, ArrowLeftRight, AlertTriangle, ExternalLink, FileSpreadsheet, Printer } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Share2, Play, Square, Banknote, XCircle, ArrowLeftRight, AlertTriangle, ExternalLink, FileSpreadsheet } from 'lucide-react'
 import { ReportShell, fmtC } from './ReportShell'
+import { ExportMenu } from './ExportMenu'
 import { reportDocMulti } from '../../utils/reportDoc'
 import { Button } from '../shared/Button'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useAuthStore } from '../../store/authStore'
 import { useToast } from '../Toast'
 import { Modal } from '../Modal'
+import { ChartCard, MixDonut, BarsChart } from './charts'
 
 // INR note denominations for the drawer count — mirrors the cash-book grid.
 const DENOMS = [500, 200, 100, 50, 20, 10, 5]
@@ -620,15 +622,10 @@ export function EodPanel({ onBack }) {
     })
   }
 
-  const printCashBook = async () => {
-    const doc = buildCashBookDoc()
-    if (!doc) { toast.error('No data for this date'); return }
-    try {
-      const r = await window.api.docs.printThermal(doc)
-      if (r?.success) toast.success('Opened 80mm preview')
-      else if (r && !r.canceled) toast.error(r.error || 'Print failed')
-    } catch (e) { toast.error(e.message) }
-  }
+  // One descriptor drives every Cash Book format — PDF/Print/80mm/XLSX/CSV
+  // all flow through ExportMenu; the bespoke client-layout CSV stays as an
+  // extra because its section order matches the client's own sheet.
+  const cashBookDoc = useMemo(() => buildCashBookDoc(), [eodData, currency])
 
   const handleShareText = () => {
     if (!eodData) return
@@ -657,10 +654,25 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
           <button onClick={() => navigateEodDate(1)} disabled={eodDate >= today} className="p-1.5 hover:bg-gray-100 rounded-lg disabled:opacity-30 disabled:hover:bg-transparent"><ChevronRight className="w-4 h-4" /></button>
         </div>
       }
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Payment Mix" desc="Share of the day's billed total by mode">
+            <MixDonut data={payBreak.map(p => ({ name: PAY_LABEL[p.payment_method] || p.payment_method, value: Number(p.total || 0) }))} money={currency} />
+          </ChartCard>
+          <ChartCard title="Cash vs Digital vs Credit" desc="Where the day's money sits">
+            <BarsChart data={[
+              { x: 'Cash', y: payBreak.filter(p => p.payment_method === 'cash').reduce((s, p) => s + Number(p.total || 0), 0) },
+              { x: 'Digital (UPI+Card)', y: payBreak.filter(p => ['upi', 'card'].includes(p.payment_method)).reduce((s, p) => s + Number(p.total || 0), 0) },
+              { x: 'Khata (credit)', y: khataCredit },
+            ]} money={currency} color="#10B981" />
+          </ChartCard>
+        </div>
+      }
       actions={
         <div className="flex items-center gap-2">
-          <Button variant="secondary" size="sm" icon={FileSpreadsheet} onClick={exportCashBook}>Cash Book</Button>
-          <Button variant="secondary" size="sm" icon={Printer} onClick={printCashBook}>Cash Book 80mm</Button>
+          <ExportMenu doc={cashBookDoc} dateTag={eodDate} label="Cash Book"
+            disabled={!cashBookDoc}
+            extra={[{ key: 'cbcsv', icon: FileSpreadsheet, label: 'Cash Book CSV (client layout)', onClick: exportCashBook }]} />
           <Button variant="secondary" size="sm" icon={Share2} onClick={handleShareText}>Share as Text</Button>
         </div>
       }

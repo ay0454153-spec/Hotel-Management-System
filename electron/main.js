@@ -104,6 +104,7 @@ const { registerTransferHandlers } = require('./ipc/transfers');
 const { registerCloudHandlers } = require('./ipc/cloud');
 const { registerCycleHandlers, startCycleScheduler } = require('./ipc/cycle');
 const { registerLodgingHandlers } = require('./ipc/lodging');
+const { registerGuestHandlers } = require('./ipc/guest');
 const cloudAgent = require('./cloud/agent');
 
 const isDev = !app.isPackaged;
@@ -322,6 +323,7 @@ function registerAllHandlers() {
   registerTransferHandlers();
   registerDailyRegisterHandlers();
   registerAuditHandlers();
+  registerGuestHandlers(ipcMain);
   registerLanHandlers(ipcMain);
   // Client-local printing — harmless on the host (UI only surfaces it in
   // client mode), required on clients for the printJob relay in preload.

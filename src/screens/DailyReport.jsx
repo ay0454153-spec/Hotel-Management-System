@@ -11,6 +11,7 @@ import {
 import { TopBar } from '../components/TopBar'
 import { Button, IconButton } from '../components/shared/Button'
 import { Modal, ConfirmDialog } from '../components/Modal'
+import { AskOwnerButton } from '../components/AskOwnerButton'
 import { EmptyState } from '../components/EmptyState'
 import { useToast } from '../components/Toast'
 import { useAuthStore } from '../store/authStore'
@@ -785,7 +786,7 @@ function CatalogueSetup({ onClose, onSaved }) {
           {tab === 'stock' ? 'Nothing in stock — switch to “All items” to pick from the full list.' : 'No items match.'}
         </div>
       ) : (
-        <div className="max-h-[55vh] overflow-y-auto border border-gray-100 rounded-xl">
+        <div className="max-h-[5] overflow-y-auto border border-gray-100 rounded-xl">
           {groups.map(([cat, rows]) => {
             const catSel = rows.filter((i) => sel.has(i.item_id)).length
             return (
@@ -1213,6 +1214,14 @@ function MissedBillModal({ row, date, userId, locked, defaultPool = '', initialG
                 >{vBusy ? 'Working…' : voidFor.mode === 'restore' ? 'Restore' : 'Void'}</button>
                 <button type="button" onClick={() => setVoidFor(null)} className="text-xs font-semibold text-gray-500 hover:text-gray-700">Cancel</button>
               </div>
+              <div className="mt-2">
+                <AskOwnerButton
+                  kind={voidFor.mode === 'restore' ? 'bill_unvoid' : 'bill_void'}
+                  payload={{ billId: voidFor.id, reason: vReason || null }}
+                  onSent={() => setVoidFor(null)}
+                  compact
+                />
+              </div>
             </div>
           )}
         </div>
@@ -1529,7 +1538,7 @@ function DayBillsModal({ date, locked, isOwner, onClose, onChanged }) {
       ) : list.length === 0 ? (
         <div className="py-8 text-center text-sm text-slate-400">No bills on this day.</div>
       ) : (
-        <div className="max-h-[70vh] overflow-auto divide-y divide-slate-100 -mx-1">
+        <div className="max-h-[7] overflow-auto divide-y divide-slate-100 -mx-1">
           {list.map((b) => {
             const voided = !!Number(b.is_voided)
             const canFix = isOwner && !voided && b.khata_status !== 'pending'
@@ -1640,6 +1649,14 @@ function DayBillsModal({ date, locked, isOwner, onClose, onChanged }) {
               {voidFor.mode === 'restore' ? 'Restore bill' : voidFor.reopen ? 'Void & re-bill' : 'Void bill'}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setVoidFor(null)} disabled={busy}>Cancel</Button>
+          </div>
+          <div className="mt-2">
+            <AskOwnerButton
+              kind={voidFor.mode === 'restore' ? 'bill_unvoid' : 'bill_void'}
+              payload={{ billId: voidFor.id, reason: reason || null, reopen: !!voidFor.reopen }}
+              onSent={() => setVoidFor(null)}
+              compact
+            />
           </div>
         </div>
       )}

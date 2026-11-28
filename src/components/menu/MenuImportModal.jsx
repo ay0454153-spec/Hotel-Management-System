@@ -125,7 +125,7 @@ export function MenuImportModal({ isOpen, onClose, onImported }) {
               {preview.errors > 0 && stat('Errors', preview.errors, 'bg-red-100 text-red-700')}
             </div>
 
-            <div className="border border-gray-200 rounded-lg overflow-hidden max-h-[50vh] overflow-y-auto">
+            <div className="border border-gray-200 rounded-lg overflow-hidden max-h-[5] overflow-y-auto">
               <table className="w-full text-xs">
                 <thead className="bg-gray-50 sticky top-0">
                   <tr>

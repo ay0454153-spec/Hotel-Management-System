@@ -10,6 +10,7 @@ import { useToast } from '../components/Toast'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
+import { permPin } from '../utils/permPin'
 import { BottleStockInput, joinBottleStock } from '../components/BottleStockInput'
 import { fmtBtlMl } from '../utils/stockFmt'
 import { StockPullModal } from '../components/stock/StockPullModal'
@@ -72,6 +73,8 @@ export function TpStock() {
   const [setForm, setSetForm] = useState({ stock_full: '', stock_open_ml: '', notes: '' })
   const [issueModal, setIssueModal] = useState(null)
   const [issueQty, setIssueQty] = useState('')
+  const [ntpModal, setNtpModal] = useState(null)
+  const [ntpForm, setNtpForm] = useState({ stock_full: '', stock_open_ml: '', notes: '' })
   const [historyItem, setHistoryItem] = useState(null)
   const [history, setHistory] = useState([])
   const [flipConfirm, setFlipConfirm] = useState(null) // { item, next }
@@ -293,6 +296,31 @@ export function TpStock() {
     finally { busyRef.current = false; setBusy(false) }
   }
 
+  // ── Re-tag TP → NTP — wrong-TP-entry correction ──────────────
+  // Stock entered under a TP that should never have been excise-tracked
+  // moves to the direct (NTP) pool: physical stock unchanged, one
+  // mark_ntp ledger row shifts the pool balance.
+  const saveNtp = async () => {
+    if (!ntpModal || busyRef.current) return
+    const qty = joinBottleStock(ntpForm.stock_full, ntpForm.stock_open_ml, ntpModal.bottle_size_ml)
+    if (!qty || qty <= 0) { toast.error(t('bstock.enterValidQty')); return }
+    busyRef.current = true; setBusy(true)
+    try {
+      const r = await permPin(pin => window.api.inventory.markPool({
+        inventory_item_id: ntpModal.id, quantity: qty, direction: 'ntp',
+        notes: ntpForm.notes || 'Re-tagged TP → NTP — TP Stock screen',
+        created_by: user?.id,
+      }, pin))
+      if (!r || r.success === false) { if (!r?.cancelled) toast.error(r?.error || t('tp.failed')); return }
+      toast.success(t('tp.markedNtp'))
+      setNtpModal(null)
+      setNtpForm({ stock_full: '', stock_open_ml: '', notes: '' })
+      window.dispatchEvent(new Event('menu-changed'))
+      load()
+    } catch (e) { toast.error(e.message) }
+    finally { busyRef.current = false; setBusy(false) }
+  }
+
   const openHistory = async (item) => {
     setHistoryItem(item); setHistory([])
     try {
@@ -448,6 +476,8 @@ export function TpStock() {
                             title={t('tp.issueToCounter')} onClick={() => { setIssueModal(item); setIssueQty('') }} disabled={busy} />
                           <ActBtn icon={History} label={t('tp.actLog')} tone="bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100"
                             title={t('tp.history')} onClick={() => openHistory(item)} />
+                          <ActBtn icon={Repeat} label={t('tp.actToNtp')} tone="bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
+                            title={t('tp.ntpHint')} onClick={() => { setNtpModal(item); setNtpForm({ stock_full: '', stock_open_ml: '', notes: '' }) }} disabled={busy || tpOf(item) <= 0} />
                         </div>
                       </td>
                     </tr>
@@ -566,13 +596,40 @@ export function TpStock() {
         </Modal>
       )}
 
+      {/* Re-tag TP → NTP — wrong-TP-entry correction */}
+      {ntpModal && (
+        <Modal isOpen title={`${t('tp.ntpTitle')} — ${ntpModal.name}`} onClose={() => setNtpModal(null)}>
+          <div className="mb-3 text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
+            {t('tp.ntpAvailable')}: <span className="font-extrabold">{btlMl(ntpModal, tpOf(ntpModal))} btl</span>
+          </div>
+          <BottleStockInput
+            bottleSizeMl={sizeOf(ntpModal)}
+            full={ntpForm.stock_full} openMl={ntpForm.stock_open_ml}
+            onChange={v => setNtpForm(f => ({ ...f, stock_full: v.full, stock_open_ml: v.openMl }))}
+            label={t('tp.quantity')}
+          />
+          <div className="mt-3">
+            <label className="block text-xs font-semibold text-gray-700 mb-1">{t('tp.notes')}</label>
+            <Input value={ntpForm.notes} onChange={e => setNtpForm(f => ({ ...f, notes: e.target.value }))} placeholder={t('tp.ntpNotesPlaceholder')} />
+          </div>
+          <div className="mt-2 flex items-start gap-2 text-[11px] text-gray-500 bg-rose-50 border border-rose-100 rounded-lg px-3 py-2">
+            <Info className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-rose-400" />
+            <span>{t('tp.ntpHint')}</span>
+          </div>
+          <div className="flex justify-end gap-2 mt-4">
+            <Button variant="secondary" onClick={() => setNtpModal(null)}>{t('common.cancel')}</Button>
+            <Button onClick={saveNtp} disabled={busy || !(joinBottleStock(ntpForm.stock_full, ntpForm.stock_open_ml, ntpModal.bottle_size_ml) > 0)}>{busy ? t('tp.saving') : t('tp.actToNtp')}</Button>
+          </div>
+        </Modal>
+      )}
+
       {/* Movement history */}
       {historyItem && (
         <Modal isOpen size="3xl" title={`${t('tp.history')} — ${historyItem.name}`} onClose={() => setHistoryItem(null)}>
           {history.length === 0 ? (
             <div className="text-center text-gray-400 text-sm py-8">{t('tp.noMovements')}</div>
           ) : (
-            <div className="max-h-[70vh] overflow-auto">
+            <div className="max-h-[7] overflow-auto">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-gray-50">
                   <tr className="text-[11px] font-extrabold uppercase tracking-wide text-gray-500">

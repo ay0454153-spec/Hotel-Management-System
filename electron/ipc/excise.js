@@ -19,9 +19,9 @@ const XLSX = require('xlsx');
 // render through the SAME builder, so printed output is identical to the PDF.
 const EXCISE_DOCS = {
   daily: {
-    data: (db, p) => svc.getDailyRegisterData(db, p.date),
+    data: (db, p) => svc.getDailyRegisterData(db, p.date, p.filter),
     html: (meta, d) => svc.buildDailyPdfHtml(meta, d),
-    file: (p) => `excise-fl3a-${p.date}.pdf`,
+    file: (p) => `excise-fl3a-${p.date}${p.filter && p.filter !== 'all' ? `-${p.filter}` : ''}.pdf`,
   },
   monthly: {
     data: (db, p) => svc.getMonthlyStatementData(db, p.year, p.month),
@@ -34,9 +34,9 @@ const EXCISE_DOCS = {
     file: (p) => `excise-litre-${p.year}-${String(p.month).padStart(2, '0')}.pdf`,
   },
   chatai: {
-    data: (db, p) => svc.getChataiData(db, p.fromDate, p.toDate),
+    data: (db, p) => svc.getChataiData(db, p.fromDate, p.toDate, p.filter),
     html: (meta, d) => svc.buildChataiPdfHtml(meta, d),
-    file: (p) => `excise-fl3-${p.fromDate}-to-${p.toDate}.pdf`,
+    file: (p) => `excise-fl3-${p.fromDate}-to-${p.toDate}${p.filter && p.filter !== 'all' ? `-${p.filter}` : ''}.pdf`,
   },
   flr4: {
     data: (db, p) => svc.getFLR4Data(db, p.year, p.month),
@@ -47,10 +47,10 @@ const EXCISE_DOCS = {
 
 // Positional IPC args → param objects (keeps existing preload signatures).
 const EXCISE_PARAMS = {
-  daily: (date) => ({ date }),
+  daily: (date, filter) => ({ date, filter }),
   monthly: (year, month) => ({ year, month }),
   litre: (year, month) => ({ year, month }),
-  chatai: (fromDate, toDate) => ({ fromDate, toDate }),
+  chatai: (fromDate, toDate, filter) => ({ fromDate, toDate, filter }),
   flr4: (year, month) => ({ year, month }),
 };
 
@@ -72,15 +72,102 @@ function all(db, sql, params = []) {
   return rows;
 }
 
+// --- XLSX builders ---------------------------------------------------------
+// Same service data the PDF builders render, flattened to AoA sheets — one
+// sheet per excise section, licence block on top. Numbers stay numeric so
+// the operator can sum/diff in Excel.
+
+const SHEET_BAD = /[:\\/?*[\]]/g;
+const sheetName = (label) => String(label || 'Sheet').replace(SHEET_BAD, ' ').trim().slice(0, 31) || 'Sheet';
+
+const gridHead = (firstCol, grid) => [
+  firstCol, 'T.P.No.',
+  ...grid.map((s) => `Opening ${svc.sizeLabel(s)}`),
+  ...grid.map((s) => `Receipt ${svc.sizeLabel(s)}`),
+  ...grid.map((s) => `Sale ${svc.sizeLabel(s)}`),
+  ...grid.map((s) => `Closing ${svc.sizeLabel(s)}`),
+];
+const gridRow = (m, grid) => grid.map((s) => Number(m?.[s]) || 0);
+const zeroMap = (grid) => Object.fromEntries(grid.map((s) => [s, 0]));
+
+function dailySheets(data) {
+  return svc.SECTION_DEFS.map((sec) => {
+    const rows = (data.register || []).filter((r) => r.section_key === sec.key);
+    if (!rows.length) return null;
+    const grid = sec.grid;
+    const aoa = [gridHead('Name', grid)];
+    const tot = { opening: zeroMap(grid), receipts: zeroMap(grid), sales: zeroMap(grid), closing: zeroMap(grid) };
+    for (const r of rows) {
+      const tp = [...new Set((r.purchase_details || []).map((p) => (p.tp_number || '').trim()).filter(Boolean))].join(' / ') || '---';
+      aoa.push([r.brand_name, tp,
+        ...gridRow(r.buckets?.opening, grid), ...gridRow(r.buckets?.receipts, grid),
+        ...gridRow(r.buckets?.sales, grid), ...gridRow(r.buckets?.closing, grid)]);
+      grid.forEach((s) => {
+        tot.opening[s] += Number(r.buckets?.opening?.[s]) || 0;
+        tot.receipts[s] += Number(r.buckets?.receipts?.[s]) || 0;
+        tot.sales[s] += Number(r.buckets?.sales?.[s]) || 0;
+        tot.closing[s] += Number(r.buckets?.closing?.[s]) || 0;
+      });
+    }
+    aoa.push([`Total:- ${sec.label}`, '', ...gridRow(tot.opening, grid), ...gridRow(tot.receipts, grid), ...gridRow(tot.sales, grid), ...gridRow(tot.closing, grid)]);
+    return { name: sheetName(sec.label), aoa };
+  }).filter(Boolean);
+}
+
+function monthlySheets(data) {
+  return svc.SECTION_DEFS.map((sec) => {
+    const rows = (data.statement || []).filter((r) => r.section_key === sec.key);
+    if (!rows.length) return null;
+    const aoa = [['Sr', 'Brand', 'Size', 'Opening', 'Received', 'Sold', 'Closing']];
+    rows.forEach((r, i) => aoa.push([i + 1, r.brand_name, `${r.bottle_size_ml} ml`, r.opening_stock, r.total_purchased, r.total_sold, r.closing_stock]));
+    return { name: sheetName(sec.label), aoa };
+  }).filter(Boolean);
+}
+
+function litreSheets(data) {
+  return (data.sections || []).map((sec) => {
+    const aoa = [['Sr', 'Brand', 'Size', 'Opening (L)', 'Receipts (L)', 'Sales (L)', 'Closing (L)']];
+    (sec.rows || []).forEach((r, i) => aoa.push([i + 1, r.brand_name, `${r.bottle_size_ml} ml`, r.opening_litres, r.receipt_litres, r.sale_litres, r.closing_litres]));
+    aoa.push(['', 'Total', '', sec.totals?.opening_litres, sec.totals?.receipt_litres, sec.totals?.sale_litres, sec.totals?.closing_litres]);
+    return { name: sheetName(sec.label), aoa };
+  });
+}
+
+function chataiSheets(data) {
+  return (data.sections || []).map((sec) => {
+    const grid = sec.sizes;
+    const aoa = [gridHead('Date', grid)];
+    for (const d of (sec.days || [])) {
+      aoa.push([svc.fmtChataiDate(d.date), d.tp || '---',
+        ...gridRow(d.opening, grid), ...gridRow(d.receipts, grid),
+        ...gridRow(d.sales, grid), ...gridRow(d.closing, grid)]);
+    }
+    aoa.push(['Total:-', '', ...grid.map(() => ''), ...gridRow(sec.total_receipts, grid), ...gridRow(sec.total_sales, grid), ...grid.map(() => '')]);
+    return { name: sheetName(sec.label), aoa };
+  });
+}
+
+function flr4Sheets(data) {
+  const cols = data.columns || [];
+  const aoa = [['Particulars',
+    ...cols.map((c) => (c.size ? `${c.parent} ${c.sub || ''} ${c.size} ml` : c.parent).replace(/\s+/g, ' ').trim())]];
+  for (const r of (data.rows || [])) {
+    aoa.push([r.label, ...cols.map((c) => (r.values ? (r.values[c.key] ?? '') : ''))]);
+  }
+  return [{ name: 'FLR-4', aoa }];
+}
+
+const EXCISE_XLSX = { daily: dailySheets, monthly: monthlySheets, litre: litreSheets, chatai: chataiSheets, flr4: flr4Sheets };
+
 function registerExciseHandlers() {
   // --- Data handlers -------------------------------------------------------
 
-  ipcMain.handle('excise:getDailyRegister', (_, date) => {
+  ipcMain.handle('excise:getDailyRegister', (_, date, filter) => {
     const deny = deniedFor('excise:getDailyRegister');
     if (deny) return deny;
     const db = getDb();
     try {
-      return svc.getDailyRegisterData(db, date);
+      return svc.getDailyRegisterData(db, date, filter);
     } catch (e) {
       console.error('excise:getDailyRegister error:', e.message);
       return { date, register: [], warnings: {}, generated_at: new Date().toISOString() };
@@ -111,12 +198,12 @@ function registerExciseHandlers() {
     }
   });
 
-  ipcMain.handle('excise:getChatai', (_, fromDate, toDate) => {
+  ipcMain.handle('excise:getChatai', (_, fromDate, toDate, filter) => {
     const deny = deniedFor('excise:getChatai');
     if (deny) return deny;
     const db = getDb();
     try {
-      return svc.getChataiData(db, fromDate, toDate);
+      return svc.getChataiData(db, fromDate, toDate, filter);
     } catch (e) {
       console.error('excise:getChatai error:', e.message);
       return { from_date: fromDate, to_date: toDate, sections: [], warnings: {}, generated_at: new Date().toISOString() };
@@ -190,6 +277,56 @@ function registerExciseHandlers() {
   ipcMain.handle('excise:exportLitrePDF', exportDoc('litre', 'Export Litre-wise Summary PDF'));
   ipcMain.handle('excise:exportChataiPDF', exportDoc('chatai', 'Export FL-3 Period Register PDF'));
   ipcMain.handle('excise:exportFLR4PDF', exportDoc('flr4', 'Export FLR-4 Monthly Return PDF'));
+
+  // excise:exportXlsx — one workbook per report kind, one sheet per excise
+  // section, licence block on top of every sheet. Same service data as the
+  // PDF builders; args mirror the matching get*/export*PDF channels.
+  ipcMain.handle('excise:exportXlsx', async (event, kind, ...args) => {
+    const deny = deniedFor('excise:exportXlsx');
+    if (deny) return deny;
+    try {
+      let out = null;
+      if (args.length && args[args.length - 1] && args[args.length - 1].__hbdOutput) {
+        out = args.pop().__hbdOutput;
+      }
+      const spec = EXCISE_DOCS[kind];
+      const build = EXCISE_XLSX[kind];
+      if (!spec || !build) return { success: false, error: `Unknown excise report: ${kind}` };
+      const params = EXCISE_PARAMS[kind](...args);
+      const db = getDb();
+      const data = spec.data(db, params);
+      const meta = svc.getExciseMeta(db);
+      const sheets = build(data);
+      if (!sheets.length) return { success: false, error: 'No data for this report' };
+      const head = [
+        [String(meta.restaurantName || '').toUpperCase()],
+        [meta.licenceNumber ? `${meta.licenceType || ''} - ${meta.licenceNumber}` : ''],
+        [meta.address || ''],
+        [],
+      ];
+      const wb = XLSX.utils.book_new();
+      for (const s of sheets) {
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([...head, ...s.aoa]), s.name);
+      }
+      const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+      const fileName = spec.file(params).replace(/\.pdf$/i, '.xlsx');
+      const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      if (event.__lan) {
+        if (out === 'data') return fileOut(buf, fileName, mime);
+        return REMOTE_NEEDS_MODE();
+      }
+      const win = BrowserWindow.fromWebContents(event.sender);
+      return await saveBufferWithDialog(win, buf, {
+        title: `Export ${spec.file(params).replace(/\.pdf$/i, '')} XLSX`,
+        defaultName: fileName,
+        ext: 'xlsx',
+        filterName: 'Excel Workbook',
+      });
+    } catch (e) {
+      console.error('excise:exportXlsx error:', e.message);
+      return { success: false, error: e.message };
+    }
+  });
 
   // excise:print — same HTML as the PDF, shown in the in-app preview window
   // (Print button there opens the OS dialog). kind: 'daily' | 'monthly' |

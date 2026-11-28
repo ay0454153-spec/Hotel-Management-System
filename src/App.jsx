@@ -159,7 +159,7 @@ function AppShell() {
   return (
     <>
       <LanBanner />
-      <div className="flex h-screen overflow-hidden bg-gray-50">
+      <div className="flex h-dvh overflow-hidden bg-gray-50">
       {!isPosRoute && <Sidebar />}
       <div className="flex-1 flex flex-col overflow-hidden">
         <Outlet />
@@ -340,7 +340,7 @@ function AppLoader() {
   }, [initAttempt])
 
   if (!licenseChecked) return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
+    <div className="min-h-dvh flex items-center justify-center bg-gray-50">
       <div className="flex flex-col items-center gap-3">
         <div className="w-10 h-10 bg-amber-500 rounded-xl flex items-center justify-center">
           <span className="text-white text-xl">🍷</span>
@@ -353,7 +353,7 @@ function AppLoader() {
 
   if (initError) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="min-h-dvh flex items-center justify-center bg-gray-50">
         <div className="flex flex-col items-center gap-3 max-w-sm text-center px-6">
           <div className="w-10 h-10 bg-amber-500 rounded-xl flex items-center justify-center">
             <span className="text-white text-xl">🍷</span>
@@ -379,7 +379,7 @@ function AppLoader() {
   }
 
   if (checking) return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
+    <div className="min-h-dvh flex items-center justify-center bg-gray-50">
       <div className="flex flex-col items-center gap-3">
         <div className="w-10 h-10 bg-amber-500 rounded-xl flex items-center justify-center">
           <span className="text-white text-xl">🍷</span>

@@ -54,7 +54,7 @@ export function Purchases() {
   const emptyForm = { supplier_id: '', invoice_number: '', tp_number: '', tp_date: today, invoice_date: today, notes: '', status: 'draft',
     excise_exempt: false,
     manual_tp_no: '', received_date: '', inward_no: '', inward_date: '',
-    paid_amount: '', discount_amount: '', tcs_percent: '', extra_charges: '',
+    paid_amount: '', discount_amount: '', tcs_percent: '', extra_charges: '', round_off: '',
     transporter_name: '', transporter_address: '', transporter_route: '', vehicle_no: '',
     driver_name: '', driver_mobile: '', driver_license: '', transporter_city: '' }
   const [form, setForm] = useState(emptyForm)
@@ -407,12 +407,12 @@ export function Purchases() {
       const res = await window.api.menu.setPrice(link.id, price)
       if (!res?.success) { toast.error(res?.error || 'Could not save menu price'); return }
       setMenuItems(mi => mi.map(m => m.id === link.id ? { ...m, price } : m))
-      toast.success(`Menu price → ${currency}${price}`)
+      toast.success(`Menu price → ${currency}${price} · updates the item, not this bill`)
     } else {
       const res = await window.api.menu.addItem({ name: line.item_name, price, inventory_item_id: line.inventory_item_id, is_available: true })
       if (!res?.success) { toast.error(res?.error || 'Could not create menu item'); return }
       setMenuItems(mi => [...mi, { id: res.id, name: line.item_name, price, inventory_item_id: line.inventory_item_id, is_available: 1 }])
-      toast.success(`Menu item created — ${currency}${price}`)
+      toast.success(`Menu item created — ${currency}${price} · updates the item, not this bill`)
     }
     updateLine(idx, { menu_price: price })
   }
@@ -481,6 +481,7 @@ export function Purchases() {
       discount_amount: full.discount_amount || '',
       tcs_percent: full.tcs_percent || '',
       extra_charges: full.extra_charges || '',
+      round_off: full.round_off || '',
       transporter_name: full.transporter_name || '',
       transporter_address: full.transporter_address || '',
       transporter_route: full.transporter_route || '',

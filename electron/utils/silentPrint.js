@@ -90,8 +90,9 @@ function silentPrintHtml(html, { paperSize = '80mm', printerName = '', copies = 
   })();
 }
 
-// Reads the shared thermal_* settings the receipt printer uses — reports
-// ride the same roll/printer/copies config, no new settings needed.
+// Thermal print resolution for reports: dedicated report_* keys first, the
+// receipt thermal_* config as the fallback — stores can point reports at a
+// different roll printer without touching the bill path.
 function thermalPrintSettings(db) {
   const read = (key, fallback) => {
     try {
@@ -104,9 +105,9 @@ function thermalPrintSettings(db) {
     } catch (_) { return fallback; }
   };
   return {
-    paperSize: read('thermal_paper_size', '80mm') || '80mm',
-    printerName: read('thermal_printer_name', '') || '',
-    copies: Number(read('thermal_copies', '1')) || 1,
+    paperSize: read('report_paper_size', '') || read('thermal_paper_size', '80mm') || '80mm',
+    printerName: read('report_printer_name', '') || read('thermal_printer_name', '') || '',
+    copies: Number(read('report_copies', '') || read('thermal_copies', '1')) || 1,
   };
 }
 

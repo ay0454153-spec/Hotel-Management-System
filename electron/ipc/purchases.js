@@ -459,6 +459,7 @@ function registerPurchasesHandlers() {
       discount_amount,
       tcs_percent,
       extra_charges,
+      round_off,
       transporter_name,
       transporter_address,
       transporter_route,
@@ -472,7 +473,12 @@ function registerPurchasesHandlers() {
     try {
       const subtotal = items.reduce((s, i) => s + (i.total_amount || 0), 0);
       const tax_amount = items.reduce((s, i) => s + (i.quantity * i.rate * (i.tax_percent || 0) / 100), 0);
-      const total = subtotal;
+      // Charges-aware payable — the paper bill's real total. Discount
+      // deducts; TCS (on the line subtotal), extra charges and round-off
+      // add. Dues/balance/history all read total_amount, so they must see
+      // this number, not the charge-free subtotal.
+      const tcsAmt = subtotal * (Number(tcs_percent) || 0) / 100;
+      const total = subtotal - (Number(discount_amount) || 0) + tcsAmt + (Number(extra_charges) || 0) + (Number(round_off) || 0);
 
       // Atomic: purchase + items + (optional) confirmation all commit or none do.
       db.run('BEGIN');
@@ -481,19 +487,20 @@ function registerPurchasesHandlers() {
         // excise_exempt: direct (no-TP) purchases update stock but stay out of
         // the excise register. Column-guarded so pre-v28 DBs still work.
         const exemptCol = hasExciseExemptCol(db);
-        const pStmt = exemptCol
-          ? db.prepare(`
-            INSERT INTO purchases (supplier_id, invoice_number, tp_number, tp_date, invoice_date, due_date, subtotal, tax_amount, total_amount, status, notes, created_by,
-              manual_tp_no, received_date, inward_no, inward_date, paid_amount, discount_amount, tcs_percent, extra_charges,
-              transporter_name, transporter_address, transporter_route, vehicle_no, driver_name, driver_mobile, driver_license, transporter_city, excise_exempt)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `)
-          : db.prepare(`
-            INSERT INTO purchases (supplier_id, invoice_number, tp_number, tp_date, invoice_date, due_date, subtotal, tax_amount, total_amount, status, notes, created_by,
-              manual_tp_no, received_date, inward_no, inward_date, paid_amount, discount_amount, tcs_percent, extra_charges,
-              transporter_name, transporter_address, transporter_route, vehicle_no, driver_name, driver_mobile, driver_license, transporter_city)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `);
+        const roCol = hasColumnCheck(db, 'purchases', 'round_off');
+        const pCols = [
+          'supplier_id', 'invoice_number', 'tp_number', 'tp_date', 'invoice_date', 'due_date',
+          'subtotal', 'tax_amount', 'total_amount', 'status', 'notes', 'created_by',
+          'manual_tp_no', 'received_date', 'inward_no', 'inward_date',
+          'paid_amount', 'discount_amount', 'tcs_percent', 'extra_charges',
+          'transporter_name', 'transporter_address', 'transporter_route', 'vehicle_no',
+          'driver_name', 'driver_mobile', 'driver_license', 'transporter_city',
+        ];
+        if (exemptCol) pCols.push('excise_exempt');
+        if (roCol) pCols.push('round_off');
+        const pStmt = db.prepare(
+          `INSERT INTO purchases (${pCols.join(', ')}) VALUES (${pCols.map(() => '?').join(', ')})`
+        );
         const pParams = [
           supplier_id,
           invoice_number || '',
@@ -525,6 +532,7 @@ function registerPurchasesHandlers() {
           transporter_city || null,
         ];
         if (exemptCol) pParams.push(data.excise_exempt ? 1 : 0);
+        if (roCol) pParams.push(Number(round_off) || 0);
         pStmt.run(pParams);
         purchaseId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
         pStmt.free();

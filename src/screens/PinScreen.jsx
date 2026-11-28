@@ -161,7 +161,7 @@ export function PinScreen() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-50 to-amber-50">
+      <div className="min-h-dvh flex items-center justify-center bg-gradient-to-br from-gray-50 to-amber-50">
         <div className="flex flex-col items-center gap-3">
           <div className="w-10 h-10 bg-amber-500 rounded-xl flex items-center justify-center">
             <span className="text-white text-xl">🍷</span>
@@ -174,7 +174,7 @@ export function PinScreen() {
 
   if (showPasswordLogin) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-amber-50 flex p-6 overflow-y-auto">
+      <div className="min-h-dvh bg-gradient-to-br from-gray-50 to-amber-50 flex p-6 overflow-y-auto">
         <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden m-auto">
           <div className="bg-gradient-to-r from-amber-500 to-amber-600 px-8 py-6">
             <button onClick={() => setShowPasswordLogin(false)} className="text-white/80 hover:text-white mb-2 flex items-center gap-1 text-sm">
@@ -197,7 +197,7 @@ export function PinScreen() {
 
   if (forgotMode) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-amber-50 flex p-6 overflow-y-auto">
+      <div className="min-h-dvh bg-gradient-to-br from-gray-50 to-amber-50 flex p-6 overflow-y-auto">
         <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden m-auto">
           <div className="bg-gradient-to-r from-amber-500 to-amber-600 px-8 py-6">
             <button onClick={() => setForgotMode(null)} className="text-white/80 hover:text-white mb-2 flex items-center gap-1 text-sm">
@@ -218,7 +218,7 @@ export function PinScreen() {
   const lockoutSeconds = lockedUntil ? Math.ceil((lockedUntil - Date.now()) / 1000) : 0
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-amber-50 flex flex-col">
+    <div className="min-h-dvh bg-gradient-to-br from-gray-50 to-amber-50 flex flex-col">
       {/* Header */}
       <div className="bg-white border-b border-gray-200 px-6 py-4">
         <div className="max-w-4xl mx-auto flex items-center justify-between">

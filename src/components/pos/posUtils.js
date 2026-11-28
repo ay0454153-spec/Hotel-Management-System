@@ -146,7 +146,7 @@ const STRIP_SUFFIX = /\s*\b(sealed?|pk|pack|parcel)\b/gi
 // Beer strength variants (Mild/Strong/Magnum) fold into the parent brand —
 // one "Tuborg" tile carries M-/ST- prefixed chips instead of two tiles.
 const STRIP_BEER_VARIANT = /\s*\b(mild|strong|magnum)\b/gi
-const cleanName = (s) =>
+export const cleanName = (s) =>
   String(s || '').replace(STRIP_SIZE, ' ').replace(STRIP_SUFFIX, ' ').replace(STRIP_BEER_VARIANT, ' ').replace(/\s+/g, ' ').trim()
 
 // Key is space-insensitive so 'Kingfisher' and 'King Fisher' still fold.
@@ -371,4 +371,43 @@ export const brandRowsSort = (rows, { name = r => r.item_name, ml = r => mlFromN
   for (const [k, items] of groups) best.set(k, items.slice().sort(cmp)[0])
   order.sort((ka, kb) => cmp(best.get(ka), best.get(kb)))
   return order.flatMap(k => groups.get(k).slice().sort((a, b) => ml(a) - ml(b)))
+}
+
+// ---------- Report brand-fold ----------
+// One row per brand: same-name 30/90/180 variants collapse into a brand row
+// whose sizes[] keeps each variant's qty/amount — renders '30×1 · 90×2'.
+// Hooks let panels carry extra per-row fields (cost/margin) into the fold:
+//   name(r)  → display/name source (default r.item_name)
+//   ml(r)    → size in ml (default parsed from name; pass bottle_size_ml when present)
+//   qty(r), amt(r) → folded totals
+//   extra(b, r) → let caller merge extra fields (e.g. cost, ml_sold) into b
+const NO_ML = Number.MAX_SAFE_INTEGER
+export const foldBrands = (rows, { name = r => r.item_name, ml = r => mlFromName(name(r)), qty = r => r.qty_sold, amt = r => r.revenue, extra = null } = {}) => {
+  const order = []
+  const map = new Map()
+  for (const r of rows) {
+    const n = name(r) || ''
+    const k = pegBrandKey({ name: n }) || `n:${String(n).toLowerCase()}`
+    let b = map.get(k)
+    if (!b) { b = { key: k, label: '', sizes: [], items: [], qty: 0, revenue: 0 }; map.set(k, b); order.push(k) }
+    const q = qty(r) || 0
+    const a = amt(r) || 0
+    b.sizes.push({ ml: ml(r), qty: q, revenue: a })
+    b.items.push(r)
+    b.qty += q
+    b.revenue += a
+    const lbl = cleanName(n) || n
+    if (!b.label || lbl.length < b.label.length) b.label = lbl
+    if (extra) extra(b, r)
+  }
+  const list = order.map(k => map.get(k))
+  list.forEach(b => b.sizes.sort((x, y) => x.ml - y.ml))
+  return list
+}
+
+// '30×1 · 90×2 · 180×3' — rows with no ml token contribute nothing; all-no-ml
+// folds show '—' (food items, un-sized SKUs).
+export const sizesText = (b) => {
+  const parts = b.sizes.filter(s => s.ml !== NO_ML).map(s => `${s.ml}×${s.qty}`)
+  return parts.length ? parts.join(' · ') : '—'
 }

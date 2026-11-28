@@ -2934,7 +2934,7 @@ export function BarStock() {
             <div className="flex justify-end mb-2">
               <ExportMenu doc={movementsDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
             </div>
-            <div className="max-h-[70vh] overflow-y-auto divide-y divide-gray-100">
+            <div className="max-h-[7] overflow-y-auto divide-y divide-gray-100">
               {movements.map((m, i) => (
                 <div key={m.id || i} className="flex items-center justify-between py-2 text-xs">
                   <div>

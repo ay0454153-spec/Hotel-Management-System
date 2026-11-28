@@ -1,15 +1,17 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { ArrowLeft, Printer, Download, ArrowUpDown, Check, Search } from 'lucide-react'
+import { ArrowLeft, ArrowUpDown, Check, Search } from 'lucide-react'
 import { Button } from '../shared/Button'
 import { ExportMenu } from './ExportMenu'
 import { format, startOfMonth, endOfMonth, subDays, subMonths, startOfDay } from 'date-fns'
 
 export const fmtC = (v, sym = '₹') => `${sym}${Number(v || 0).toLocaleString('en-IN')}`
 
-export const defaultRange = () => ({
-  start: format(startOfMonth(new Date()), 'yyyy-MM-dd'),
-  end: format(new Date(), 'yyyy-MM-dd'),
-})
+// Default range: Today. Operators open reports expecting the current day —
+// This month / Last 7 / All time remain one-tap presets.
+export const defaultRange = () => {
+  const t = format(new Date(), 'yyyy-MM-dd')
+  return { start: t, end: t }
+}
 
 const dFmt = 'yyyy-MM-dd'
 // 'All time' needs real far-bound dates — empty strings would make date(?)
@@ -148,28 +150,16 @@ export function SortBar({ options, sort, onSort, search, onSearch, searchPlaceho
   )
 }
 
-export function PrintButton() {
-  return (
-    <Button variant="secondary" size="sm" icon={Printer} onClick={() => window.print()}>
-      Print
-    </Button>
-  )
-}
-
-export function CsvButton({ onClick, label = 'Export CSV' }) {
-  return (
-    <Button variant="secondary" size="sm" icon={Download} onClick={onClick}>
-      {label}
-    </Button>
-  )
-}
-
 // Shared report chrome: back link, title, filters, actions, and
 // loading / empty / error states. Panels render their table as children.
 export function ReportShell({
-  title, description, onBack, filters, actions, doc, dateTag, stats,
+  title, description, onBack, filters, actions, doc, dateTag, stats, charts,
   loading, error, isEmpty, emptyText = 'No data for this selection', children,
 }) {
+  // Table | Charts view toggle — only rendered when a panel passes a charts
+  // node. Same state under both views: filters/search/range stay mounted,
+  // so the chart view can never show different filters than the table.
+  const [view, setView] = useState('table')
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between no-print">
@@ -180,8 +170,18 @@ export function ReportShell({
           <ArrowLeft className="w-4 h-4" /> All Reports
           <kbd className="ml-1 text-[10px] font-bold text-gray-400 border border-gray-200 rounded px-1 py-0.5 bg-gray-50">ESC</kbd>
         </button>
-        {(actions || doc) && (
+        {(actions || doc || charts) && (
           <div className="flex items-center gap-2">
+            {charts && (
+              <div className="flex rounded-lg overflow-hidden border border-gray-200">
+                {[['table', 'Table'], ['charts', 'Charts']].map(([k, l]) => (
+                  <button key={k} onClick={() => setView(k)}
+                    className={`px-2.5 py-1.5 text-[11px] font-bold transition-colors ${view === k ? 'bg-amber-500 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'}`}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+            )}
             {actions}
             {doc && <ExportMenu doc={doc} dateTag={dateTag} disabled={isEmpty} />}
           </div>
@@ -228,6 +228,8 @@ export function ReportShell({
           </div>
         ) : isEmpty ? (
           <div className="h-40 flex items-center justify-center text-sm text-gray-400">{emptyText}</div>
+        ) : charts && view === 'charts' ? (
+          charts
         ) : (
           children
         )}

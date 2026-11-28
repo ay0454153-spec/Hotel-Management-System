@@ -72,6 +72,7 @@ const LAN_OUT_MODES = {
   'dailyRegister:exportPDF': 'data', 'dailyRegister:exportXlsx': 'data', 'dailyRegister:exportCsv': 'data',
   'excise:exportDailyPDF': 'data', 'excise:exportMonthlyPDF': 'data', 'excise:exportLitrePDF': 'data',
   'excise:exportChataiPDF': 'data', 'excise:exportFLR4PDF': 'data', 'excise:hpExportPdf': 'data',
+  'excise:exportXlsx': 'data',
   'excise:exportScmSales': 'data',
   'docs:print': 'html', 'docs:printThermal': 'html', 'docs:printThermalDirect': 'html',
   'billing:testPrint': 'html', 'billing:previewReceipt': 'html',
@@ -378,6 +379,7 @@ contextBridge.exposeInMainWorld('api', {
     getById: (id) => invoke('orders:getById', id),
     getActiveByTable: (tableId) => invoke('orders:getActiveByTable', tableId),
     getActiveQuickBill: (orderType) => invoke('orders:getActiveQuickBill', orderType),
+    getActiveQuickOrders: (orderType) => invoke('orders:getActiveQuickOrders', orderType),
     updateCustomer: (orderId, data) => invoke('orders:updateCustomer', orderId, data),
     addItems: (orderId, items, idempotencyKey = null) => invoke('orders:addItems', orderId, items, idempotencyKey),
     // expectedRev is the order's revision at last read — the host rejects the
@@ -420,7 +422,7 @@ contextBridge.exposeInMainWorld('api', {
     getKhataBills: () => invoke('billing:getKhataBills'),
     collectKhata: (billId, collectedBy, method, partialAmount, idempotencyKey = null) => invoke('billing:collectKhata', billId, collectedBy, method, partialAmount, idempotencyKey),
     getKhataSummary: () => invoke('billing:getKhataSummary'),
-    getKhataCollections: () => invoke('billing:getKhataCollections'),
+    getKhataCollections: (startDate = null, endDate = null) => invoke('billing:getKhataCollections', startDate, endDate),
     getKitchenHistory: (date) => invoke('billing:getKitchenHistory', date),
     getBarHistory: (date) => invoke('billing:getBarHistory', date),
     getTableKhata: (tableId) => invoke('billing:getTableKhata', tableId),
@@ -469,6 +471,16 @@ contextBridge.exposeInMainWorld('api', {
     onChanged: (callback) => onChangedRemote('service-changed', callback),
   },
 
+  // ------------------------------------------------------------
+  guest: {
+    listPending: () => invoke('guest:listPending'),
+    setStatus: (id, status, orderId = null) => invoke('guest:setStatus', id, status, orderId),
+    tableQrData: () => invoke('guest:tableQrData'),
+    getEnabled: () => invoke('guest:getEnabled'),
+    setEnabled: (on) => invoke('guest:setEnabled', on),
+    onGuestOrder: (callback) => onChangedRemote('guest-order', callback),
+  },
+
   inventory: {
     getAll: (filter) => invoke('inventory:getAll', filter),
     add: (data) => invoke('inventory:add', data),
@@ -479,7 +491,7 @@ contextBridge.exposeInMainWorld('api', {
     setStock: (data, pin = null) => pinGate(p => invoke('inventory:setStock', data, p), pin),
     setStockBulk: (rows, userId, pin = null) => pinGate(p => invoke('inventory:setStockBulk', rows, userId, p), pin),
     zeroAll: (scope, userId, pin, target) => invoke('inventory:zeroAll', scope, userId, pin, target),
-    getMovements: (itemId, limit) => invoke('inventory:getMovements', itemId, limit),
+    getMovements: (itemId, limit, startDate = null, endDate = null) => invoke('inventory:getMovements', itemId, limit, startDate, endDate),
     soldToday: () => invoke('inventory:soldToday'),
     getLowStockCount: () => invoke('inventory:getLowStockCount'),
     getCategories: () => invoke('inventory:getCategories'),
@@ -538,7 +550,7 @@ contextBridge.exposeInMainWorld('api', {
     topProducts: (start, end, limit) => invoke('reports:topProducts', start, end, limit),
     categoryRevenue: (start, end) => invoke('reports:categoryRevenue', start, end),
     inventoryValue: () => invoke('reports:inventoryValue'),
-    exportCSV: (type, start, end) => invoke('reports:exportCSV', type, start, end),
+
     liquorMargin: (start, end) => invoke('reports:liquorMargin', start, end),
     foodMargin: (start, end) => invoke('reports:foodMargin', start, end),
     projectedMargin: (lookbackDays) => invoke('reports:projectedMargin', lookbackDays),
@@ -632,17 +644,18 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   excise: {
-    getDailyRegister: (date) => invoke('excise:getDailyRegister', date),
+    getDailyRegister: (date, filter) => invoke('excise:getDailyRegister', date, filter),
     getMonthlyStatement: (year, month) => invoke('excise:getMonthlyStatement', year, month),
     getDateRange: () => invoke('excise:getDateRange'),
-    exportDailyPDF: (date) => invoke('excise:exportDailyPDF', date),
+    exportDailyPDF: (date, filter) => invoke('excise:exportDailyPDF', date, filter),
     exportMonthlyPDF: (year, month) => invoke('excise:exportMonthlyPDF', year, month),
-    getChatai: (fromDate, toDate) => invoke('excise:getChatai', fromDate, toDate),
+    getChatai: (fromDate, toDate, filter) => invoke('excise:getChatai', fromDate, toDate, filter),
     getFLR4: (year, month) => invoke('excise:getFLR4', year, month),
     getLitreStatement: (year, month) => invoke('excise:getLitreStatement', year, month),
-    exportChataiPDF: (fromDate, toDate) => invoke('excise:exportChataiPDF', fromDate, toDate),
+    exportChataiPDF: (fromDate, toDate, filter) => invoke('excise:exportChataiPDF', fromDate, toDate, filter),
     exportFLR4PDF: (year, month) => invoke('excise:exportFLR4PDF', year, month),
     exportLitrePDF: (year, month) => invoke('excise:exportLitrePDF', year, month),
+    exportXlsx: (kind, ...args) => invoke('excise:exportXlsx', kind, ...args),
     print: (kind, params) => invoke('excise:print', kind, params),
     scmSalesPreview: (date) => invoke('excise:scmSalesPreview', date),
     exportScmSales: (date) => invoke('excise:exportScmSales', date),
@@ -692,7 +705,7 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   expenses: {
-    getAll: () => invoke('expenses:getAll'),
+    getAll: (startDate = null, endDate = null) => invoke('expenses:getAll', startDate, endDate),
     getById: (id) => invoke('expenses:getById', id),
     getCategories: () => invoke('expenses:getCategories'),
     addCategory: (name, grp) => invoke('expenses:addCategory', name, grp),
@@ -810,6 +823,14 @@ contextBridge.exposeInMainWorld('api', {
     unpair: () => localInvoke('cloud:unpair'),
     setEnabled: (on) => localInvoke('cloud:setEnabled', on),
     onStatus: (cb) => onChangedRemote('cloud:status', cb),
+    // Remote owner approvals — staff-side PIN-gate alternative. localInvoke:
+    // the request posts through THIS host's agent (a LAN client asking would
+    // need its own installation anyway, and host-local is the only place
+    // the mirrored cloud_approvals row has meaning).
+    requestApproval: (req) => localInvoke('cloud:requestApproval', req),
+    listApprovals: () => localInvoke('cloud:listApprovals'),
+    onApprovals: (cb) => onChangedRemote('cloud:approvals', cb),
+    onApprovalEvent: (cb) => onChangedRemote('cloud:approvalEvent', cb),
   },
 
   onWindowResumed: (callback) => {

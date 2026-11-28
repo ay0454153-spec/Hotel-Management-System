@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { Modal } from './Modal'
 import { useToast } from './Toast'
+import { AskOwnerButton } from './AskOwnerButton'
 
 function fmtPrice(n, sym = '₹') { return `${sym}${Number(n || 0).toFixed(2)}` }
 
@@ -190,6 +191,17 @@ export function ReturnModal({ bill, onClose, onDone, preselectItemId = null }) {
             className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-sm font-extrabold disabled:opacity-50 transition-colors"
           ><RotateCcw className="w-3.5 h-3.5" />{busy ? 'Returning…' : 'Return Items'}</button>
         </div>
+        {picked.length > 0 && (
+          <AskOwnerButton
+            kind="sales_return"
+            payload={{
+              billId: bill.id,
+              items: picked.map(bi => ({ bill_item_id: bi.bill_item_id, quantity: sel[bi.bill_item_id] })),
+              reason: reason || null,
+              refundMethod: method,
+            }}
+          />
+        )}
       </div>
     </Modal>
   )

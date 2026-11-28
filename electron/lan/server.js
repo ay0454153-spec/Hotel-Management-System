@@ -81,6 +81,7 @@ function serveApp(req, res, pathname) {
 // http server so a phone on the LAN needs only the host URL (same-origin
 // /api/* calls, no CORS questions, nothing else to install or build).
 const MOBILE_DIR = path.join(__dirname, '..', '..', 'public', 'mobile');
+const GUEST_DIR = path.join(__dirname, '..', '..', 'public', 'guest');
 const PUBLIC_DIR = path.join(__dirname, '..', '..', 'public');
 // Full renderer build (vite → dist/) — served at /app/ so a tablet on the
 // LAN gets the ENTIRE app, not just the waiter shell. The LAN bridge
@@ -118,6 +119,23 @@ function resolveWithin(root, rel) {
 }
 
 function serveMobile(req, res, pathname) {
+  // /g or /g/ → the guest ordering shell; /g/<file> → its static assets.
+  // Table-QR links land here (/g?table=N&t=token) — the shell reads the
+  // query itself; the server only needs to route the path.
+  if (pathname === '/g' || pathname === '/g/') {
+    pathname = '/index.html';
+    const shell = resolveWithin(GUEST_DIR, pathname);
+    if (!shell) { res.writeHead(404); res.end('not found'); return; }
+    res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' });
+    fs.createReadStream(shell).pipe(res);
+    return;
+  } else if (pathname.startsWith('/g/')) {
+    const file = resolveWithin(GUEST_DIR, pathname.slice(2));
+    if (!file) { res.writeHead(404); res.end('not found'); return; }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+    fs.createReadStream(file).pipe(res);
+    return;
+  }
   // / or /m → the app shell; /m/<file> or /mobile/<file> → static assets.
   if (pathname === '/' || pathname === '/m' || pathname === '/m/') {
     pathname = '/index.html';

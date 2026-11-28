@@ -26,9 +26,11 @@ export function TableGrid({
   activeCartTables,     // Set of cartKeys with a non-empty local cart
   cartStartTime,        // ref object: cartKey -> ISO start time
   currency,
+  tileZoom = 1,         // 0.6–1.4 — scales columns + tile contents proportionally
   hoveredTable,
   flashTable,
   onSelectTable,        // (table) => void
+  onPay,                // (table) => void — collect a ready bill without opening POS
   onSelectQuickBill,    // (type) => void
   onContextMenu,        // (e, table) => void
   onHoverTable,         // (tableId|null) => void
@@ -74,6 +76,7 @@ export function TableGrid({
         onMouseLeave={() => onHoverTable(null)}
         className={`${statusStyle} ${isSelected ? 'shadow-[0_0_0_3px_#fff,0_0_0_5px_#111827]' : ''} ${flashTable === table.id ? 'success-flash' : ''} rounded-xl p-2.5 cursor-pointer transition-all relative`}
         style={{
+          zoom: tileZoom,
           minHeight: '96px',
           transition: 'transform 0.15s ease, box-shadow 0.15s ease',
           transform: hoveredTable === table.id && !isSelected ? 'translateY(-2px)' : 'translateY(0)',
@@ -207,6 +210,17 @@ export function TableGrid({
             </span>
           )}
         </div>
+        {/* PAY — collect the ready bill straight from the grid */}
+        {derivedStatus === 'billing' && onPay && (
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); e.preventDefault(); onPay(table) }}
+            title="Collect payment"
+            className="absolute bottom-1.5 left-1.5 px-2.5 py-1 rounded-md bg-white/95 text-emerald-700 text-[10px] font-extrabold tracking-wide shadow hover:bg-white transition-colors"
+          >
+            {t ? t('pos.payHere') : 'PAY'}
+          </button>
+        )}
         {/* Visible options button — same menu as right-click, discoverable */}
         <button
           type="button"
@@ -235,6 +249,7 @@ export function TableGrid({
         key={table.id}
         onClick={() => onSelectTable(table)}
         onContextMenu={(e) => onContextMenu(e, table)}
+        style={{ zoom: tileZoom }}
         className={`flex items-center justify-between px-2.5 py-2 rounded-lg cursor-pointer border transition-colors ${
           isSelected ? 'bg-amber-50 border-amber-400' : 'bg-white border-gray-200 hover:border-amber-300'
         }`}
@@ -276,6 +291,16 @@ export function TableGrid({
               <span className="text-[11px] font-bold text-emerald-600">FREE</span>
             )}
           </div>
+          {derivedStatus === 'billing' && onPay && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); e.preventDefault(); onPay(table) }}
+              title="Collect payment"
+              className="px-2 py-1 rounded-md bg-emerald-600 text-white text-[10px] font-extrabold hover:bg-emerald-700 transition-colors"
+            >
+              {t ? t('pos.payHere') : 'PAY'}
+            </button>
+          )}
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); e.preventDefault(); onContextMenu(e, table) }}
@@ -357,7 +382,7 @@ export function TableGrid({
                 </span>
               </div>
               {viewMode === 'tiles' ? (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '8px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${Math.round(140 * (tileZoom || 1))}px, 1fr))`, gap: '8px' }}>
                   {area.tables.map(renderTableTile)}
                 </div>
               ) : (

@@ -1095,7 +1095,7 @@ export function Recipes() {
                   <span className="w-7" />
                 </div>
               )}
-              <div className="max-h-[46vh] overflow-y-auto pr-1 space-y-3">
+              <div className="max-h-[4] overflow-y-auto pr-1 space-y-3">
               {ingredients.map((ing, i) => {
                 const calc = rowCalc(ing)
                 const err = rowErrs[i]

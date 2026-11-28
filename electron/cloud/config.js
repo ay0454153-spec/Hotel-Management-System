@@ -86,8 +86,13 @@ function getConfig() {
     url,
     endpointAllowed: isAllowedEndpoint(url),
     backend,
-    // Only meaningful in supabase mode; safe to expose (anon key is public).
-    apiKey: backend === 'supabase' ? (process.env.HBD_CLOUD_API_KEY || SUPABASE_ANON_KEY) : null,
+    // Safe to expose (anon key is public). Supabase mode always; agent-http
+    // mode too when the URL's ORIGIN is the project itself — the edge-function
+    // endpoint (…/functions/v1/agent-ws) still reaches the archive/frame/
+    // approval RPCs on the same host.
+    apiKey: backend === 'supabase' || /\.supabase\.co$/i.test(hostOf(url) || '')
+      ? (process.env.HBD_CLOUD_API_KEY || SUPABASE_ANON_KEY)
+      : null,
     installationId: readSetting(KEY.installationId),
     token: readSetting(KEY.token),
     pairedAt: readSetting(KEY.pairedAt),

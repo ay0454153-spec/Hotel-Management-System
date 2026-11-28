@@ -10,6 +10,7 @@ const { previewHtml, htmlToPdfBuffer } = require('../utils/docExport');
 // can't show dialogs/previews for a LAN client.
 const fileOut = (buf, fileName, mime) => ({ success: true, fileOut: { b64: Buffer.from(buf).toString('base64'), fileName, mime } });
 const { visClause, hasColumn } = require('../utils/ledger');
+const cloudApprovals = require('../cloud/approvals');
 const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, requireOwnerPin, requireTxnPin } = require('../utils/pinGuard');
 const { writeAudit } = require('../utils/audit');
 const { getActor } = require('../utils/session');
@@ -905,10 +906,11 @@ function registerBillingHandlers() {
 
   // Khata collections log — every completed payment on a khata bill IS a
   // collection (the bill-time path records no payment row for credit sales).
-  ipcMain.handle('billing:getKhataCollections', () => {
+  ipcMain.handle('billing:getKhataCollections', (_, startDate = null, endDate = null) => {
     const deny = deniedFor('billing:getKhataCollections');
     if (deny) return deny;
     const db = getDb();
+    const ranged = Boolean(startDate && endDate);
     const stmt = db.prepare(`
       SELECT p.id, p.bill_id, p.amount, p.method, p.completed_at, p.created_at,
         b.bill_number, b.khata_customer_name, b.customer_id,
@@ -918,8 +920,10 @@ function registerBillingHandlers() {
       LEFT JOIN customers c ON c.id = b.customer_id
       LEFT JOIN users u ON u.id = p.collected_by
       WHERE b.khata_status IS NOT NULL AND p.status = 'completed' ${visClause(db, 'bills', 'b')}
+      ${ranged ? 'AND date(p.completed_at) BETWEEN date(?) AND date(?)' : ''}
       ORDER BY p.completed_at DESC
     `);
+    if (ranged) stmt.bind([startDate, endDate]);
     const rows = [];
     while (stmt.step()) rows.push(stmt.getAsObject());
     stmt.free();
@@ -1434,9 +1438,11 @@ function registerBillingHandlers() {
     if (deny) return deny;
     const db = getDb();
     try {
-      const gate = opts.regenerate === true
-        ? { ok: true, owner: getActor() || { id: null, name: null } }
-        : requireTxnPin(db, opts.pin, 'bill_void');
+      const gate = opts.remoteApprovalId
+        ? cloudApprovals.gateByApproval(db, opts.remoteApprovalId, 'bill_regenerate')
+        : opts.regenerate === true
+          ? { ok: true, owner: getActor() || { id: null, name: null } }
+          : requireTxnPin(db, opts.pin, 'bill_void');
       if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
       const roomRev = await reverseRoomChargeIfAny(db, billId, opts.reason);
       if (!roomRev.ok) return { success: false, error: roomRev.error, code: roomRev.code };
@@ -1480,13 +1486,15 @@ function registerBillingHandlers() {
   // voided_by/at/reason stamp the audit trail. reopen=true flips the order
   // back to 'open' so its lines can be corrected and re-billed — the "edit a
   // settled bill" path (in-place item mutation is deliberately unsupported).
-  ipcMain.handle('billing:voidBill', async (_, { billId, pin, reason = null, reopen = false } = {}) => {
+  ipcMain.handle('billing:voidBill', async (_, { billId, pin, reason = null, reopen = false, remoteApprovalId = null } = {}) => {
     const deny = deniedFor('billing:voidBill');
     if (deny) return deny;
     const db = getDb();
     const scope = 'bill_void';
     try {
-      const gate = requireTxnPin(db, pin, scope);
+      const gate = remoteApprovalId
+        ? cloudApprovals.gateByApproval(db, remoteApprovalId, scope)
+        : requireTxnPin(db, pin, scope);
       if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
       const owner = gate.owner;
 
@@ -1551,13 +1559,15 @@ function registerBillingHandlers() {
   // Un-void a bill — inverse of billing:voidBill for owner mistakes. Same
   // PIN gate + throttle + audit. cancelBill's synthetic 'refunded' rows are
   // cancelled and every bill movement is re-activated (stock re-deducted).
-  ipcMain.handle('billing:unvoidBill', (_, { billId, pin, reason = null } = {}) => {
+  ipcMain.handle('billing:unvoidBill', (_, { billId, pin, reason = null, remoteApprovalId = null } = {}) => {
     const deny = deniedFor('billing:unvoidBill');
     if (deny) return deny;
     const db = getDb();
     const scope = 'bill_unvoid';
     try {
-      const gate = requireTxnPin(db, pin, scope);
+      const gate = remoteApprovalId
+        ? cloudApprovals.gateByApproval(db, remoteApprovalId, scope)
+        : requireTxnPin(db, pin, scope);
       if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
       const owner = gate.owner;
 
@@ -1591,13 +1601,15 @@ function registerBillingHandlers() {
   // restores each line's own consumption movements, writes a 'refunded'
   // payment capped at net collected (Khata remainder reduces outstanding),
   // and caps cumulative returns per line on bill_items.returned_quantity.
-  ipcMain.handle('billing:returnItems', (_, { billId, items, pin, reason = null, refundMethod = 'cash', idempotencyKey = null } = {}) => {
+  ipcMain.handle('billing:returnItems', (_, { billId, items, pin, reason = null, refundMethod = 'cash', idempotencyKey = null, remoteApprovalId = null } = {}) => {
     const deny = deniedFor('billing:returnItems');
     if (deny) return deny;
     const db = getDb();
     const scope = 'sales_return';
     try {
-      const gate = requireTxnPin(db, pin, scope);
+      const gate = remoteApprovalId
+        ? cloudApprovals.gateByApproval(db, remoteApprovalId, scope)
+        : requireTxnPin(db, pin, scope);
       if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
 
       const { BillingTransactionService } = require('../../services/commercial/BillingTransactionService');
@@ -2065,7 +2077,7 @@ function buildKhataStatementHTML(customer, bills, business) {
   @page { size: A4; margin: 0; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+    font-family: 'Segoe UI Variable Text', 'Segoe UI', 'Nirmala UI', -apple-system, BlinkMacSystemFont, Arial, sans-serif;
     color: #111; background: #fff; padding: 24px 28px; font-size: 12px; line-height: 1.4;
   }
   .biz { text-align: center; margin-bottom: 4px; }

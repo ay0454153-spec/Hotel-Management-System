@@ -683,6 +683,53 @@ export function Settings() {
           <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['thermal_printer_name', 'thermal_paper_size', 'thermal_copies', 'thermal_font_size', 'receipt_layout', 'receipt_footer_text', 'thermal_auto_print'])}>{t('common.save')}</Button>
         </Section>
 
+        {/* Report Printer — Reports centre thermal exports ("Direct Print")
+            can target a different roll printer than receipts. Empty values
+            inherit the receipt thermal config above. */}
+        <Section title="Report Printer">
+          <div className="grid grid-cols-2 gap-4">
+            <div className="col-span-2">
+              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Report Printer</label>
+              <Select
+                value={settings.report_printer_name || ''}
+                onChange={e => setSetting('report_printer_name', e.target.value)}
+              >
+                <option value="">-- Same as receipt printer --</option>
+                {printers.map(p => (
+                  <option key={p.name} value={p.name}>
+                    {p.name} {p.isDefault ? '(Default)' : ''}
+                    {/pdf|xps|onenote|fax/i.test(p.name) ? '— asks to save a file, not a real printer' : ''}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Paper Size</label>
+              <Select
+                value={settings.report_paper_size || ''}
+                onChange={e => setSetting('report_paper_size', e.target.value)}
+              >
+                <option value="">Same as receipt</option>
+                <option value="58mm">58mm (Small)</option>
+                <option value="80mm">80mm (Standard)</option>
+              </Select>
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Print Copies</label>
+              <Select
+                value={settings.report_copies || ''}
+                onChange={e => setSetting('report_copies', e.target.value)}
+              >
+                <option value="">Same as receipt</option>
+                <option value="1">1 Copy</option>
+                <option value="2">2 Copies</option>
+                <option value="3">3 Copies</option>
+              </Select>
+            </div>
+          </div>
+          <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['report_printer_name', 'report_paper_size', 'report_copies'])}>{t('common.save')}</Button>
+        </Section>
+
         {/* Kitchen & Bar Ticket Printers — per-station routing for the
             tickets fired by POS Send. Each station can target MULTIPLE
             printers (comma-separated in the same settings key); an empty

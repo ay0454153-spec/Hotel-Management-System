@@ -28,11 +28,11 @@ body {
   color: var(--text);
   margin: 0;
   overflow: hidden;
-  height: 100vh;
+  height: 10;
   -webkit-font-smoothing: antialiased;
 }
 
-#root { height: 100vh; overflow: hidden; }
+#root { height: 10; overflow: hidden; }
 
 /* Scrollbars */
 ::-webkit-scrollbar { width: 5px; height: 5px; }
@@ -87,4 +87,17 @@ html, body { overscroll-behavior-y: none; }
   /* iOS/Android zoom-to-focus kicks in below 16px — the app's compact
      inputs would otherwise jump-zoom every tap on a phone. */
   input, select, textarea { font-size: 16px; }
+}
+
+/* --- Print stylesheet --- */
+/* Any window.print() path: controls marked .no-print drop out; the rest
+   prints clean — no shadows, no sticky chrome, headers repeat per page. */
+@media print {
+  .no-print, .no-print * { display: none !important; }
+  * { box-shadow: none !important; text-shadow: none !important; animation: none !important; transition: none !important; }
+  body { background: #fff !important; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  [class*="overflow-y-auto"], [class*="overflow-x-auto"] { overflow: visible !important; }
+  .sticky { position: static !important; }
 }

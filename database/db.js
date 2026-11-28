@@ -711,6 +711,20 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         if (!hasColumn(db, 'suppliers', 'district')) {
           db.run("ALTER TABLE suppliers ADD COLUMN district TEXT DEFAULT NULL")
         }
+        // guest_orders — versioned migration v114 creates it, but client DBs
+        // AHEAD of 114 (different schema tracks) skip that path entirely.
+        // IF NOT EXISTS keeps this a no-op wherever the migration already ran.
+        db.run(`CREATE TABLE IF NOT EXISTS guest_orders (
+          id         INTEGER PRIMARY KEY AUTOINCREMENT,
+          table_id   INTEGER NOT NULL,
+          items      TEXT NOT NULL,
+          notes      TEXT,
+          status     TEXT NOT NULL DEFAULT 'pending',
+          order_id   INTEGER,
+          created_at TEXT DEFAULT (datetime('now','localtime')),
+          updated_at TEXT DEFAULT (datetime('now','localtime'))
+        )`)
+
         // purchases — TP header + inward + payment + transporter block
         const purchaseCols = [
           ['manual_tp_no', 'TEXT DEFAULT NULL'],
@@ -721,6 +735,7 @@ function runMigrations(db, preUpgradeBackupPath = null) {
           ['discount_amount', 'REAL DEFAULT 0'],
           ['tcs_percent', 'REAL DEFAULT 0'],
           ['extra_charges', 'REAL DEFAULT 0'],
+          ['round_off', 'REAL DEFAULT 0'],
           ['transporter_name', 'TEXT DEFAULT NULL'],
           ['transporter_address', 'TEXT DEFAULT NULL'],
           ['transporter_route', 'TEXT DEFAULT NULL'],
@@ -2478,6 +2493,42 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         if (!hasColumn(db, 'users', 'phone')) {
           db.run(`ALTER TABLE users ADD COLUMN phone TEXT DEFAULT ''`)
         }
+      }
+    },
+    {
+      version: 113,
+      description: 'cloud_approvals — local mirror of remote owner-approval requests (PIN-gate alternative)',
+      up: (db) => {
+        db.run(`CREATE TABLE IF NOT EXISTS cloud_approvals (
+          request_id   TEXT PRIMARY KEY,
+          kind         TEXT NOT NULL,
+          payload      TEXT,
+          status       TEXT NOT NULL DEFAULT 'pending',
+          requested_by TEXT,
+          decided_by   TEXT,
+          decided_at   TEXT,
+          result       TEXT,
+          created_at   TEXT DEFAULT (datetime('now','localtime'))
+        )`)
+      }
+    },
+    {
+      version: 114,
+      description: 'guest_orders — table-QR guest order requests awaiting staff approval',
+      up: (db) => {
+        // Guest orders stay OUT of orders.status — a pending request is not an
+        // order; staff approval mints the real order + KOT via the existing
+        // pipeline. items is a JSON array of sanitized lines (server-priced).
+        db.run(`CREATE TABLE IF NOT EXISTS guest_orders (
+          id         INTEGER PRIMARY KEY AUTOINCREMENT,
+          table_id   INTEGER NOT NULL,
+          items      TEXT NOT NULL,
+          notes      TEXT,
+          status     TEXT NOT NULL DEFAULT 'pending',
+          order_id   INTEGER,
+          created_at TEXT DEFAULT (datetime('now','localtime')),
+          updated_at TEXT DEFAULT (datetime('now','localtime'))
+        )`)
       }
     },
   ]

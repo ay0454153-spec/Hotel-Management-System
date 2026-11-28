@@ -26,9 +26,11 @@ function csvCell(v) {
 export function docToCsv(doc) {
   const lines = []
   if (doc.title) lines.push(csvCell(doc.title))
+  if (doc.subtitle) lines.push(csvCell(doc.subtitle))
   for (const [l, v] of doc.meta || []) lines.push(`${csvCell(l)},${csvCell(v)}`)
   if (lines.length) lines.push('')
   for (const t of doc.tables || []) {
+    if (t.title) { lines.push(csvCell(t.title)); }
     if (t.head?.length) lines.push(t.head.map((h) => csvCell(h.label)).join(','))
     for (const r of t.rows || []) lines.push(r.map(csvCell).join(','))
     for (const r of t.foot || []) lines.push(r.map(csvCell).join(','))
@@ -42,9 +44,11 @@ export function docToTsv(doc) {
   const cell = (v) => String(v ?? '').replace(/[\t\n\r]+/g, ' ').trim()
   const lines = []
   if (doc.title) lines.push(cell(doc.title))
+  if (doc.subtitle) lines.push(cell(doc.subtitle))
   for (const [l, v] of doc.meta || []) lines.push(`${cell(l)}\t${cell(v)}`)
   if (lines.length) lines.push('')
   for (const t of doc.tables || []) {
+    if (t.title) lines.push(cell(t.title))
     if (t.head?.length) lines.push(t.head.map((h) => cell(h.label)).join('\t'))
     for (const r of t.rows || []) lines.push(r.map(cell).join('\t'))
     for (const r of t.foot || []) lines.push(r.map(cell).join('\t'))
@@ -59,8 +63,10 @@ export function docToHtml(doc) {
   const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   let h = ''
   if (doc.title) h += `<b>${esc(doc.title)}</b><br>`
+  if (doc.subtitle) h += `${esc(doc.subtitle)}<br>`
   for (const [l, v] of doc.meta || []) h += `${esc(l)}\t${esc(v)}<br>`
   for (const t of doc.tables || []) {
+    if (t.title) h += `<br><b>${esc(t.title)}</b><br>`
     h += '<table>'
     if (t.head?.length) h += '<tr>' + t.head.map((x) => `<th>${esc(x?.label ?? x)}</th>`).join('') + '</tr>'
     for (const r of t.rows || []) h += '<tr>' + (Array.isArray(r) ? r : [r]).map((c) => `<td>${esc(c)}</td>`).join('') + '</tr>'

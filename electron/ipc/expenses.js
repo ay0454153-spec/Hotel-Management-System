@@ -244,11 +244,13 @@ const stripBlob = (row) => {
 
 function registerExpensesHandlers() {
 
-  ipcMain.handle('expenses:getAll', () => {
+  ipcMain.handle('expenses:getAll', (_, startDate = null, endDate = null) => {
     const deny = deniedFor('expenses:getAll');
     if (deny) return deny;
     const db = getDb();
-    return allRows(db, `${BASE_SELECT} ORDER BY e.expense_date DESC, e.id DESC`).map(stripBlob);
+    const hasRange = startDate && endDate;
+    const sql = `${BASE_SELECT} ${hasRange ? 'WHERE date(e.expense_date) BETWEEN date(?) AND date(?)' : ''} ORDER BY e.expense_date DESC, e.id DESC`;
+    return allRows(db, sql, hasRange ? [startDate, endDate] : []).map(stripBlob);
   });
 
   ipcMain.handle('expenses:getById', (_, id) => {

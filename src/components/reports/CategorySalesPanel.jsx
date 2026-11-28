@@ -3,7 +3,8 @@ import { ReportShell, DateRangeBar, ReportTable, Td, fmtC, defaultRange, SortBar
 import { reportDoc, reportDocMulti } from '../../utils/reportDoc'
 import { useSettingsStore } from '../../store/settingsStore'
 import { format, parseISO } from 'date-fns'
-import { foodGroupCatIds, barGroupCatIds, FOOD_GROUP_DEFS, BAR_GROUP_DEFS, brandRowsSort } from '../pos/posUtils'
+import { foodGroupCatIds, barGroupCatIds, FOOD_GROUP_DEFS, BAR_GROUP_DEFS, foldBrands, sizesText } from '../pos/posUtils'
+import { ChartCard, MixDonut, BarsChart, HBarChart, keyTotals } from './charts'
 
 // POS rail buckets — the report groups by the same virtual categories the
 // POS screen's rail shows, not raw DB categories. Built once per load from
@@ -26,6 +27,7 @@ const CAT_SORTS = [
   { key: 'amount', label: 'Amount ↓' },
   { key: 'name', label: 'Name A–Z' },
 ]
+
 
 export function CategorySalesPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
@@ -74,13 +76,14 @@ export function CategorySalesPanel({ onBack }) {
     return () => { live = false }
   }, [range])
 
-  // Picker = POS groups that appear in this range's sales, in rail order.
+  // Picker = ALL POS groups in rail order — chips stay visible even for
+  // groups with zero sales in the range, plus stragglers that have data.
   const pickerGroups = useMemo(() => {
     if (!data) return []
     const seen = new Set(data.summary.map(r => groupOfCat(data.catToGrp, r.category)))
     const defs = [...FOOD_GROUP_DEFS, ...BAR_GROUP_DEFS].map(g => g.key)
-    const keys = defs.filter(k => seen.has(k))
-    for (const k of seen) if (!defs.includes(k)) keys.push(k) // 'other'/'uncategorised' stragglers
+    const keys = [...defs, 'uncategorised']
+    for (const k of seen) if (!keys.includes(k)) keys.push(k) // 'other' stragglers
     return keys
   }, [data])
 
@@ -125,14 +128,14 @@ export function CategorySalesPanel({ onBack }) {
       map.set(key, g)
     }
     const list = [...map.values()]
-    // Group order by chosen sort; items inside fold brand-adjacent ml-asc —
-    // same-brand 30/60/90/180 rows stay together like the POS ladder.
-    const cmp = sort === 'name'
-      ? (a, b) => (a.item_name || '').localeCompare(b.item_name || '')
-      : (a, b) => (b.revenue || 0) - (a.revenue || 0)
     if (sort === 'name') list.sort((a, b) => a.category.localeCompare(b.category))
     else list.sort((a, b) => b.amount - a.amount)
-    list.forEach(g => { g.items = brandRowsSort(g.items, { cmp }) })
+    // Fold brand size variants into one row per brand (30/90/180 series).
+    list.forEach(g => {
+      g.brands = foldBrands(g.items)
+      if (sort === 'name') g.brands.sort((a, b) => a.label.localeCompare(b.label))
+      else g.brands.sort((a, b) => b.revenue - a.revenue)
+    })
     return list
   }, [data, selected, sort]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -156,9 +159,9 @@ export function CategorySalesPanel({ onBack }) {
         title: 'Category-wise Sales — Details', subtitle: 'Item-level sales grouped by POS category group',
         meta,
         tables: detailGroups.map((g) => ({
-          head: [{ label: g.category }, { label: 'Qty', right: true }, { label: 'Rate', right: true }, { label: 'Amount', right: true }],
-          rows: g.items.map((it) => [it.item_name, it.qty_sold, fmtC(it.qty_sold ? it.revenue / it.qty_sold : 0, currency), fmtC(it.revenue, currency)]),
-          foot: [[`${g.category} — Subtotal`, g.qty, '', fmtC(g.amount, currency)]],
+          head: [{ label: g.category }, { label: 'Sizes (ml×qty)' }, { label: 'Qty', right: true }, { label: 'Avg Rate', right: true }, { label: 'Amount', right: true }],
+          rows: g.brands.map((b) => [b.label, sizesText(b), b.qty, fmtC(b.qty ? b.revenue / b.qty : 0, currency), fmtC(b.revenue, currency)]),
+          foot: [[`${g.category} — Subtotal`, '', g.qty, '', fmtC(g.amount, currency)]],
         })).concat([{
           head: [{ label: 'Grand Total' }, { label: '', right: true }],
           rows: [[`${detailQty} items`, fmtC(detailAmt, currency)]],
@@ -176,6 +179,28 @@ export function CategorySalesPanel({ onBack }) {
           <SortBar options={CAT_SORTS} sort={sort} onSort={setSort} />
         </div>
       }
+      charts={(() => {
+        const mix = mode === 'summary'
+          ? summaryRows.map(r => ({ name: r.label, value: r.revenue }))
+          : detailGroups.map(g => ({ name: g.category, value: g.amount }))
+        return (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <ChartCard title="Revenue Mix" desc="Share of sales by category group">
+                <MixDonut data={mix} money={currency} />
+              </ChartCard>
+              <ChartCard title="Revenue per Group" desc="Category totals in this range">
+                <BarsChart data={mix.map(m => ({ x: m.name, y: m.value }))} money={currency} />
+              </ChartCard>
+            </div>
+            {mode === 'details' && (
+              <ChartCard title="Top Brands" desc="Highest revenue brands across selected groups">
+                <HBarChart data={keyTotals(detailGroups.flatMap(g => g.brands || []), { key: b => b.label, value: b => b.revenue, top: 12 })} money={currency} />
+              </ChartCard>
+            )}
+          </div>
+        )
+      })()}
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
 
       {/* Category picker */}
@@ -235,23 +260,25 @@ export function CategorySalesPanel({ onBack }) {
             <div key={g.category}>
               <div className="text-xs font-bold text-gray-700 uppercase tracking-wide mb-1.5">{g.category}</div>
               <ReportTable
-                head={[{ label: 'Item' }, { label: 'Qty', right: true }, { label: 'Rate', right: true }, { label: 'Amount', right: true }]}
+                head={[{ label: 'Brand' }, { label: 'Sizes (ml×qty)' }, { label: 'Qty', right: true }, { label: 'Avg Rate', right: true }, { label: 'Amount', right: true }]}
                 footer={
                   <tfoot>
                     <tr className="border-t border-gray-200 bg-gray-50">
                       <Td bold>{g.category} — Subtotal</Td>
+                      <Td />
                       <Td right bold>{g.qty}</Td>
                       <Td right />
                       <Td right bold>{fmtC(g.amount, currency)}</Td>
                     </tr>
                   </tfoot>
                 }>
-                {g.items.map((it, i) => (
+                {g.brands.map((b, i) => (
                   <tr key={i} className="border-b border-gray-100 last:border-0">
-                    <Td>{it.item_name}</Td>
-                    <Td right>{it.qty_sold}</Td>
-                    <Td right>{fmtC(it.qty_sold ? it.revenue / it.qty_sold : 0, currency)}</Td>
-                    <Td right bold>{fmtC(it.revenue, currency)}</Td>
+                    <Td bold>{b.label}</Td>
+                    <Td><span className="text-gray-500 text-[11px]">{sizesText(b)}</span></Td>
+                    <Td right>{b.qty}</Td>
+                    <Td right>{fmtC(b.qty ? b.revenue / b.qty : 0, currency)}</Td>
+                    <Td right bold>{fmtC(b.revenue, currency)}</Td>
                   </tr>
                 ))}
               </ReportTable>

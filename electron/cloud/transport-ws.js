@@ -11,10 +11,47 @@ function wsAvailable() {
   try { require.resolve('ws'); return true; } catch (_) { return false; }
 }
 
-function createWsTransport({ url, tokenProvider }) {
+// Archive/frame/approval RPCs — identical PostgREST contract to
+// transport-supabase. Available only when cfg.url's ORIGIN is the Supabase
+// project itself (the edge-function endpoint shape); on a pure relay host
+// apiKey is null and these fail fast instead of shipping the token
+// cross-origin.
+const RPC_PATH = {
+  archiveBegin: '/rest/v1/rpc/agent_archive_begin',
+  archiveChunk: '/rest/v1/rpc/agent_archive_chunk',
+  archiveCommit: '/rest/v1/rpc/agent_archive_commit',
+  archiveStatus: '/rest/v1/rpc/agent_archive_status',
+  framePush: '/rest/v1/rpc/agent_frame_push',
+  approvalRequest: '/rest/v1/rpc/agent_approval_request',
+};
+
+function createWsTransport({ url, tokenProvider, apiKeyProvider }) {
   let ws = null;
   let onJob = null;
   let onClose = null;
+
+  async function archiveRpc(name, body = {}) {
+    const path = RPC_PATH[name];
+    if (!path) return { ok: false, status: 0, json: { error: 'unknown_rpc' }, authRejected: false };
+    const apiKey = apiKeyProvider && apiKeyProvider();
+    if (!apiKey) return { ok: false, status: 0, json: { error: 'no_api_key' }, authRejected: false };
+    try {
+      const r = await fetch(`${new URL(url).origin}${path}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: apiKey,
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({ p_token: tokenProvider(), ...body }),
+      });
+      const json = await r.json().catch(() => null);
+      const authRejected = r.status === 401 || r.status === 403 || (json && json.code === '28000');
+      return { ok: r.ok && !authRejected, status: r.status, json, authRejected };
+    } catch (e) {
+      return { ok: false, status: 0, json: { error: e.message }, authRejected: false };
+    }
+  }
 
   return {
     name: 'ws',
@@ -25,7 +62,10 @@ function createWsTransport({ url, tokenProvider }) {
         const t = tokenProvider();
         const u = new URL(url);
         u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
-        u.pathname = '/agent/ws';
+        // /agent/ws is the relay path (api.hotelbardost.com); a configured
+        // path (…/functions/v1/agent-ws edge function) is kept as-is —
+        // backendFor() already classifies that URL as agent-http
+        if (!u.pathname || u.pathname === '/') u.pathname = '/agent/ws';
         ws = new WebSocket(u.toString(), {
           headers: t ? { Authorization: `Bearer ${t}` } : {},
         });
@@ -60,6 +100,7 @@ function createWsTransport({ url, tokenProvider }) {
     setJobHandler(fn) { onJob = fn; },
     setCloseHandler(fn) { onClose = fn; },
     close() { try { ws && ws.close(); } catch (_) {} ws = null; },
+    archiveRpc,
   };
 }
 

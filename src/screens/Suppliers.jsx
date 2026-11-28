@@ -644,7 +644,7 @@ export function Suppliers() {
                 {cardView === 'bills' ? (selBills.length === 0 ? (
                   <div className="px-4 py-5 text-sm text-gray-400">No bills from this supplier yet — create one with New Purchase above.</div>
                 ) : (
-                  <div className="max-h-[50vh] overflow-y-auto">
+                  <div className="max-h-[5] overflow-y-auto">
                     <table className="w-full text-xs">
                       <thead className="sticky top-0 z-10">
                         <tr className="bg-gray-50/60 text-[9px] uppercase tracking-wider text-gray-400 border-b border-gray-100">

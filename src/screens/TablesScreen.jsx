@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { Plus, RefreshCw, Grid3X3, List, History, Search, Pencil, ArrowLeftRight, Trash2, RotateCcw, AlertTriangle, LayoutGrid, Merge, GripVertical, Users } from 'lucide-react'
+import { Plus, RefreshCw, Grid3X3, List, History, Search, Pencil, ArrowLeftRight, Trash2, RotateCcw, AlertTriangle, LayoutGrid, Merge, GripVertical, Users, CheckCircle2, Printer, Minus } from 'lucide-react'
 import { useDragReorder } from '../hooks/useDragReorder'
 import { GripHandle } from '../components/shared/GripHandle'
 import { TopBar } from '../components/TopBar'
@@ -13,6 +13,8 @@ import { useAuthStore } from '../store/authStore'
 import { useToast } from '../components/Toast'
 import { useT } from '../hooks/useT'
 import { TableGrid } from '../components/pos/TableGrid'
+import { GuestOrders } from '../components/pos/GuestOrders'
+import { SplitUpiQr } from '../components/pos/SplitUpiQr'
 import { ShiftHistoryModal } from '../components/pos/ShiftHistoryModal'
 import { fmtPrice } from '../components/pos/posUtils'
 import { ClampedMenu } from '../components/ClampedMenu'
@@ -108,6 +110,33 @@ export function TablesScreen() {
   // key 'floor_order' as a JSON array of floor names.
   const [floorOrder, setFloorOrder] = useState([])
   const [floorsReady, setFloorsReady] = useState(false) // gates group chips until floor_order resolves
+
+  // Tile zoom — 60–140%, persisted per machine so each counter picks its
+  // own comfortable density.
+  const [tileZoom, setTileZoom] = useState(() => {
+    const v = Number(localStorage.getItem('hbd.tableZoom'))
+    return v >= 0.6 && v <= 1.4 ? v : 1
+  })
+  const saveZoom = (n) => {
+    const v = Math.min(1.4, Math.max(0.6, Math.round(n * 10) / 10))
+    setTileZoom(v)
+    localStorage.setItem('hbd.tableZoom', String(v))
+  }
+
+  // ---------- pay-from-tables — collect a ready bill without opening POS ----------
+  const [payTable, setPayTable] = useState(null)
+  const [payBills, setPayBills] = useState(null)      // null = loading
+  const [payBill, setPayBill] = useState(null)        // picked bill (auto when only one)
+  const [payMethod, setPayMethod] = useState('cash')
+  const [payAmount, setPayAmount] = useState('')
+  const [payBusy, setPayBusy] = useState(false)
+  const [payDone, setPayDone] = useState(null)        // {billId, amount, method} — success view
+  const [payKhataName, setPayKhataName] = useState('')
+  const [payKhataId, setPayKhataId] = useState(null)
+  const [payKhataResults, setPayKhataResults] = useState([])
+  const [payKhataAll, setPayKhataAll] = useState([])     // quick-pick chips
+  const [payKhataErr, setPayKhataErr] = useState(false) // name required
+  const payIdemRef = useRef(null)
   // Per-area table sequence — settings key 'table_order' = { floorName: [ids] }.
   // Tables absent from the list fall back to naturalTableSort (appended last).
   const [tableOrder, setTableOrder] = useState({})
@@ -260,6 +289,85 @@ export function TablesScreen() {
   }, [contextMenu, showEditTableModal, showAddTableModal, showShiftHistory, transferSource, mergeSource])
 
   // Navigation — table/quick-bill selection opens PosScreen
+  // Merged members' bills live on the host — pay there.
+  const openPay = async (table) => {
+    const host = table.merged_into ? (tables.find(t => t.id === table.merged_into) || table) : table
+    setPayTable(host)
+    setPayBill(null); setPayDone(null); setPayMethod('cash'); setPayAmount('')
+    setPayKhataName(''); setPayKhataId(null); setPayKhataResults([]); setPayKhataAll([]); setPayKhataErr(false)
+    setPayBills(null)
+    const bills = await window.api.billing.getTableBills(host.id)
+    const open = (bills || []).filter(b => Number(b.remaining) > 0)
+    setPayBills(open)
+    if (open.length === 1) pickPayBill(open[0])
+  }
+
+  const pickPayBill = (b) => {
+    setPayBill(b)
+    setPayAmount(String(Number(b.remaining).toFixed(2)))
+  }
+
+  // Pick the khata method → offer existing customers as one-tap chips.
+  const pickPayMethod = (m) => {
+    setPayMethod(m)
+    setPayKhataErr(false)
+    if (m === 'khata' && payKhataAll.length === 0) {
+      window.api.customers.list().then(res => setPayKhataAll(Array.isArray(res) ? res : [])).catch(() => {})
+    }
+  }
+
+  const searchPayKhata = async (q) => {
+    setPayKhataName(q); setPayKhataId(null); setPayKhataErr(false)
+    if (!q || q.trim().length < 2) { setPayKhataResults([]); return }
+    try {
+      const res = await window.api.customers.search(q.trim())
+      setPayKhataResults(Array.isArray(res) ? res : [])
+    } catch { setPayKhataResults([]) }
+  }
+
+  const doPay = async () => {
+    if (!payBill) return
+    const isKhata = payMethod === 'khata'
+    const amount = isKhata ? null : Number(payAmount)
+    if (isKhata && !payKhataName.trim()) { setPayKhataErr(true); return }
+    if (!isKhata) {
+      if (!Number.isFinite(amount) || amount <= 0) { toast.error(t('pos.enterValidAmt')); return }
+      if (amount > Number(payBill.remaining) + 0.001) { toast.error(t('pos.exceedsLeft')); return }
+    }
+    setPayBusy(true)
+    try {
+      const res = await window.api.billing.completePayment(
+        payBill.bill_id, payMethod, isKhata ? payKhataName.trim() : null, payKhataId, amount,
+        (payIdemRef.current ||= crypto.randomUUID()))
+      if (!res?.success) { toast.error(res?.error || 'Payment failed'); return }
+      payIdemRef.current = null
+      if (res.partiallyPaid) {
+        // Split tender — stay on the bill, show the new remaining.
+        const bills = await window.api.billing.getTableBills(payTable.id)
+        const open = (bills || []).filter(b => Number(b.remaining) > 0)
+        setPayBills(open)
+        const upd = open.find(b => b.bill_id === payBill.bill_id)
+        if (upd) pickPayBill(upd)
+        loadTables(); loadTodayStats()
+        toast.success(`${t('pos.collectedWord')} ${fmtPrice(amount, currency)} — ${fmtPrice(res.remaining, currency)} ${t('pos.leftWord')}`)
+        return
+      }
+      setPayDone({ billId: payBill.bill_id, amount: Number(payBill.remaining), method: payMethod })
+      setFlashTable(payTable.id)
+      setTimeout(() => setFlashTable(null), 1600)
+      loadTables(); loadTodayStats()
+    } finally { setPayBusy(false) }
+  }
+
+  const closePay = () => {
+    setPayTable(null); setPayBills(null); setPayBill(null); setPayDone(null)
+    payIdemRef.current = null
+  }
+
+  const printPaidBill = async () => {
+    try { await window.api.billing.printBill(payDone.billId) } catch (e) { toast.error(e.message) }
+  }
+
   const handleSelectTable = (table) => {
     // Merged member — the combined order lives on the host.
     if (table.merged_into) {
@@ -1069,6 +1177,8 @@ export function TablesScreen() {
               >
                 <LayoutGrid className="w-3.5 h-3.5" /> Areas
               </button>
+              {/* Guest QR ordering — bell lights up when a table requests items */}
+              <GuestOrders currency={currency} />
               <div className="flex border border-gray-200 rounded-lg overflow-hidden flex-shrink-0">
                 <button
                   onClick={() => handleViewMode('tiles')}
@@ -1083,6 +1193,32 @@ export function TablesScreen() {
                   className={`px-2 py-1.5 transition-colors ${viewMode === 'list' ? 'bg-amber-500 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'}`}
                 >
                   <List className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {/* Tile zoom — shrink to fit more tables, grow for readability */}
+              <div className="flex items-center border border-gray-200 rounded-lg overflow-hidden flex-shrink-0">
+                <button
+                  onClick={() => saveZoom(tileZoom - 0.1)}
+                  disabled={tileZoom <= 0.6}
+                  title="Smaller tiles"
+                  className="px-1.5 py-1.5 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-40 transition-colors"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => saveZoom(1)}
+                  title="Reset size"
+                  className="px-1.5 py-1.5 text-[10px] font-extrabold tabular-nums text-gray-600 bg-white hover:bg-gray-50 min-w-[38px] transition-colors"
+                >
+                  {Math.round(tileZoom * 100)}%
+                </button>
+                <button
+                  onClick={() => saveZoom(tileZoom + 0.1)}
+                  disabled={tileZoom >= 1.4}
+                  title="Bigger tiles"
+                  className="px-1.5 py-1.5 bg-white text-gray-500 hover:bg-gray-50 disabled:opacity-40 transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
@@ -1100,9 +1236,11 @@ export function TablesScreen() {
             activeCartTables={activeCartTables}
             cartStartTime={cartStartTime}
             currency={currency}
+            tileZoom={tileZoom}
             hoveredTable={hoveredTable}
             flashTable={flashTable}
             onSelectTable={handleSelectTable}
+            onPay={openPay}
             onSelectQuickBill={handleSelectQuickBill}
             onContextMenu={openTableContextMenu}
             onHoverTable={setHoveredTable}
@@ -1631,7 +1769,7 @@ export function TablesScreen() {
           {/* Areas list */}
           <div className="min-w-0">
             <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1.5">Areas</div>
-            <div className="space-y-1.5 max-h-[52vh] overflow-y-auto pr-1">
+            <div className="space-y-1.5 max-h-[5] overflow-y-auto pr-1">
               {areaDraft.map((a, i) => {
                 const isSel = i === selAreaIdx
                 return (
@@ -1682,7 +1820,7 @@ export function TablesScreen() {
               Tables{selArea?.name ? ` — ${selArea.name}` : ''}
             </div>
             {selArea?.tables?.length ? (
-              <div className="space-y-1.5 max-h-[52vh] overflow-y-auto pr-1">
+              <div className="space-y-1.5 max-h-[5] overflow-y-auto pr-1">
                 {selArea.tables.map((tb, ti) => (
                   <div
                     key={tb.id}
@@ -1707,6 +1845,110 @@ export function TablesScreen() {
             )}
           </div>
         </div>
+      </Modal>
+
+      {/* ============ PAY FROM TABLE — collect without opening POS ============ */}
+      <Modal isOpen={!!payTable} onClose={closePay} size="md" onEnter={payDone ? undefined : doPay}
+        title={payTable ? `${payTable.table_number} — ${t('pos.payTitle')}` : ''}
+        footer={payDone ? (
+          <div className="flex items-center justify-between w-full">
+            <Button variant="secondary" onClick={closePay}>{t('common.cancel')}</Button>
+            <Button icon={Printer} onClick={printPaidBill}>{t('pos.printBillBtn')}</Button>
+          </div>
+        ) : payBill ? (<>
+          <Button variant="secondary" onClick={closePay}>{t('common.cancel')}</Button>
+          <Button onClick={doPay} loading={payBusy}
+            disabled={payBusy || (payMethod === 'khata' ? !payKhataName.trim() : !(Number(payAmount) > 0))}>
+            {t('pos.collectWord')}{payMethod !== 'khata' && Number(payAmount) > 0 ? ` ${fmtPrice(Number(payAmount), currency)}` : ''}
+          </Button>
+        </>) : (
+          <Button variant="secondary" onClick={closePay}>{t('common.cancel')}</Button>
+        )}>
+        {payDone ? (
+          <div className="text-center py-4">
+            <div className="w-14 h-14 rounded-full bg-emerald-100 flex items-center justify-center mx-auto mb-3">
+              <CheckCircle2 className="w-8 h-8 text-emerald-600" />
+            </div>
+            <div className="text-lg font-extrabold text-emerald-700">{t('pos.collectedWord')} {fmtPrice(payDone.amount, currency)}</div>
+            <div className="text-xs font-bold text-gray-400 uppercase mt-1">{payDone.method}</div>
+          </div>
+        ) : !payBills ? (
+          <div className="py-8 text-center text-sm font-semibold text-gray-400">…</div>
+        ) : payBills.length === 0 ? (
+          <div className="py-8 text-center text-sm font-semibold text-gray-400">{t('pos.noBillHere')}</div>
+        ) : !payBill ? (
+          <div className="space-y-1.5">
+            <div className="text-xs font-extrabold text-gray-500 uppercase tracking-wider mb-2">{t('pos.chooseBill')}</div>
+            {payBills.map(b => (
+              <button key={b.bill_id} onClick={() => pickPayBill(b)}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border-2 border-gray-200 hover:border-emerald-400 hover:bg-emerald-50/40 transition-colors text-left">
+                <span className="font-extrabold text-gray-800">{b.bill_number}</span>
+                {b.customer_name && <span className="text-xs text-gray-500 truncate">{b.customer_name}</span>}
+                <span className="flex-1" />
+                {b.paid_amount > 0 && <span className="text-[11px] font-bold text-amber-600">{fmtPrice(b.paid_amount, currency)} {t('pos.paidWord')}</span>}
+                <span className="text-sm font-extrabold text-gray-900 tabular-nums">{fmtPrice(b.remaining, currency)}</span>
+              </button>))}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {payBills.length > 1 && (
+              <button onClick={() => setPayBill(null)} className="text-[11px] font-extrabold text-sky-600 hover:underline">‹ {t('pos.allBills')}</button>
+            )}
+            <div className="flex items-center justify-between rounded-xl bg-gray-50 border border-gray-200 px-3 py-2.5">
+              <div>
+                <div className="font-extrabold text-gray-800">{payBill.bill_number}</div>
+                {payBill.customer_name && <div className="text-[11px] text-gray-500">{payBill.customer_name}</div>}
+              </div>
+              <div className="text-right">
+                <div className="text-lg font-extrabold text-gray-900 tabular-nums">{fmtPrice(payBill.remaining, currency)}</div>
+                {payBill.paid_amount > 0 && (
+                  <div className="text-[11px] font-bold text-amber-600">{fmtPrice(payBill.paid_amount, currency)} {t('pos.paidWord')} · {fmtPrice(payBill.remaining, currency)} {t('pos.leftWord')}</div>
+                )}
+              </div>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {[['cash', 'exp.m_cash'], ['upi', 'exp.m_upi'], ['card', 'exp.m_card'], ['khata', 'pos.khataLbl']].map(([v, k]) => (
+                <button key={v} type="button" onClick={() => pickPayMethod(v)}
+                  className={`py-2 rounded-lg text-[11px] font-extrabold uppercase border transition-colors ${
+                    payMethod === v ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-gray-500 border-gray-200 hover:border-emerald-300'}`}>
+                  {t(k)}
+                </button>))}
+            </div>
+            {payMethod === 'khata' ? (
+              <div className="relative space-y-1.5">
+                <Input label={t('pos.khataCust')} value={payKhataName}
+                  onChange={e => searchPayKhata(e.target.value)}
+                  error={payKhataErr ? t('pos.enterCustName') : undefined} autoFocus />
+                {payKhataResults.length > 0 && (
+                  <div className="absolute z-10 left-0 right-0 mt-1 rounded-lg border border-gray-200 bg-white shadow-lg max-h-36 overflow-y-auto">
+                    {payKhataResults.map(c => (
+                      <button key={c.id} type="button"
+                        onClick={() => { setPayKhataName(c.name); setPayKhataId(c.id); setPayKhataResults([]); setPayKhataErr(false) }}
+                        className="w-full text-left px-3 py-2 text-xs font-bold text-gray-700 hover:bg-emerald-50">
+                        {c.name}{c.phone ? ` · ${c.phone}` : ''}
+                      </button>))}
+                  </div>)}
+                {/* One-tap regulars — or type a fresh name for a new khata */}
+                {payKhataResults.length === 0 && !payKhataName && payKhataAll.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {payKhataAll.slice(0, 8).map(c => (
+                      <button key={c.id} type="button"
+                        onClick={() => { setPayKhataName(c.name); setPayKhataId(c.id); setPayKhataErr(false) }}
+                        className="px-2 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[10px] font-extrabold text-emerald-700 hover:bg-emerald-100 transition-colors">
+                        {c.name}
+                      </button>))}
+                  </div>)}
+                <div className="text-[10px] font-semibold text-gray-400">{t('pos.khataPick')}</div>
+              </div>
+            ) : (
+              <>
+                <Input label={t('pos.amountWord')} type="number" min="0" step="0.01" value={payAmount}
+                  onChange={e => setPayAmount(e.target.value)} autoFocus />
+                {payMethod === 'upi' && <SplitUpiQr billId={payBill.bill_id} amount={Number(payAmount) || 0} currency={currency} />}
+              </>
+            )}
+          </div>
+        )}
       </Modal>
 
       {/* Shift History Modal */}

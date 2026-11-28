@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Send, ArrowLeft, Search, Package, History, Printer, FileText } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import { Modal } from '../Modal'
+import { Modal, ConfirmDialog } from '../Modal'
 import { Button } from '../shared/Button'
 import { useToast } from '../Toast'
 import { reportDoc } from '../../utils/reportDoc'
@@ -23,7 +23,7 @@ const emptyBill = () => ({ invoice_number: '', invoice_date: format(new Date(), 
 //             as its own draft), bill block, 80mm/print/PDF and draft-PO
 //             button. Vendor picks write back to preferred_supplier_id so
 //             the next order groups itself.
-export function KitchenOrderModal({ isOpen, onClose, items = [], dn, user, currency = '₹', onChanged, initialSupplier = null }) {
+export function KitchenOrderModal({ isOpen, onClose, items = [], dn, user, currency = '₹', onChanged }) {
   const toast = useToast()
   const navigate = useNavigate()
 
@@ -39,6 +39,8 @@ export function KitchenOrderModal({ isOpen, onClose, items = [], dn, user, curre
   const [bills, setBills] = useState({})             // group key → {invoice_number,invoice_date,notes}
   const [poIds, setPoIds] = useState({})             // group key → created purchase id
   const [sentLines, setSentLines] = useState(new Set()) // iids locked into a drafted PO
+  const [openPo, setOpenPo] = useState({})           // iid → existing draft PO id (prior sessions)
+  const [showDiscard, setShowDiscard] = useState(false)
   const [busy, setBusy] = useState(null)
   const [q, setQ] = useState('')
   const [needsOnly, setNeedsOnly] = useState(false)   // false = whole catalogue visible
@@ -80,10 +82,30 @@ export function KitchenOrderModal({ isOpen, onClose, items = [], dn, user, curre
     if (!isOpen) return
     setStep('pick')
     setPicked(new Set()); setQty({}); setRate({}); setAssign({})
-    setBills({}); setPoIds({}); setSentLines(new Set())
+    setBills({}); setPoIds({}); setSentLines(new Set()); setOpenPo({})
     setQ(''); setNeedsOnly(false); setFCat('all'); setFSup('all')
     setAddingVendor(null); setNewVendor({ name: '', phone: '' })
-    setOrderHist({})
+    setOrderHist({}); setShowDiscard(false)
+
+    // Draft-awareness — items already sitting on an open draft PO lock
+    // here so reopening the modal can't spawn a duplicate order for the
+    // same stock. They still render (disabled) with their PO number.
+    window.api.purchases.getAll()
+      .then(rows => Promise.all((Array.isArray(rows) ? rows : [])
+        .filter(p => p.status === 'draft')
+        .map(d => window.api.purchases.getById(d.id).catch(() => null))))
+      .then(fulls => {
+        const map = {}
+        for (const f of fulls) for (const it of (f?.items || [])) {
+          if (it.inventory_item_id && map[it.inventory_item_id] == null) map[it.inventory_item_id] = f.id
+        }
+        const iids = Object.keys(map).map(Number)
+        if (!iids.length) return
+        setOpenPo(map)
+        setSentLines(prev => new Set([...prev, ...iids]))
+        setPicked(prev => { const n = new Set(prev); for (const id of iids) n.delete(id); return n })
+      })
+      .catch(() => {})
     Promise.all([window.api.purchases.getSuppliers(), window.api.purchases.lastRates(),
       window.api.purchases.supplierScopes ? window.api.purchases.supplierScopes().catch(() => ({})) : Promise.resolve({})])
       .then(([s, lr, sc]) => {
@@ -181,7 +203,7 @@ export function KitchenOrderModal({ isOpen, onClose, items = [], dn, user, curre
     const sorted = [...items].sort((a, b) => rank(a) - rank(b) || String(dn(a)).localeCompare(String(dn(b))))
     const needle = q.trim().toLowerCase()
     return sorted.filter(i => {
-      if (needle && !`${dn(i)} ${i.category || ''}`.toLowerCase().includes(needle)) return false
+      if (needle && !`${dn(i)} ${i.category || ''} ${supName(supOf(i))}`.toLowerCase().includes(needle)) return false
       if (needsOnly && !needsOrder(i)) return false
       if (fCat !== 'all' && (i.category || 'General') !== fCat) return false
       if (fSup !== 'all' && String(supOf(i) || '') !== String(fSup)) return false
@@ -191,9 +213,10 @@ export function KitchenOrderModal({ isOpen, onClose, items = [], dn, user, curre
   }, [items, needsOnly, fCat, fSup, q, picked, assign, lastRates])
 
   const selItems = useMemo(() => items.filter(i => picked.has(i.id)), [items, picked])
-  // A line is orderable once it has a qty — picked-but-empty rows stay on
-  // the pick list and simply don't land in a group.
-  const readyItems = useMemo(() => selItems.filter(i => (Number(qty[i.id]) || 0) > 0), [selItems, qty])
+  // A line is orderable once it has a qty — and isn't already sitting on
+  // an open draft PO (prior-session drafts never join a new order).
+  const readyItems = useMemo(() =>
+    selItems.filter(i => (Number(qty[i.id]) || 0) > 0 && !openPo[i.id]), [selItems, qty, openPo])
   const missingQty = selItems.length - readyItems.length
   const estTotal = readyItems.reduce((s, i) => s + (Number(qty[i.id]) || 0) * (Number(rate[i.id]) || 0), 0)
 
@@ -366,18 +389,21 @@ export function KitchenOrderModal({ isOpen, onClose, items = [], dn, user, curre
 
   const headCell = 'text-left px-3 py-2 text-[11px] font-extrabold text-gray-500 uppercase tracking-wider sticky top-0 bg-gray-50 z-10'
   const sentCount = Object.keys(poIds).length
+  // Picked-but-undrafted lines — closing drops them, so ask first.
+  const unsentCount = [...picked].filter(id => !sentLines.has(id)).length
+  const requestClose = () => { if (unsentCount > 0) setShowDiscard(true); else onClose() }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose}
+    <Modal isOpen={isOpen} onClose={requestClose}
       title={step === 'pick' ? 'Kitchen Order — pick what you need'
         : `Order — ${readyItems.length} line${readyItems.length === 1 ? '' : 's'} · ${groups.length} vendor${groups.length === 1 ? '' : 's'}`}
       size="xl">
-      <div className="space-y-4">
+      <div className="h-full flex flex-col gap-4">
 
         {/* STEP 1 — pick items for the order */}
         {step === 'pick' && (
-          <>
-            <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex-1 min-h-0 flex flex-col gap-4">
+            <div className="flex items-center gap-2 flex-wrap shrink-0">
               <div className="relative flex-1 max-w-xs">
                 <Search className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
                 <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search all items to add…"
@@ -406,7 +432,7 @@ export function KitchenOrderModal({ isOpen, onClose, items = [], dn, user, curre
                 {missingQty > 0 && <span className="text-amber-600"> · {missingQty} need qty</span>}
               </div>
             </div>
-            <div className="border border-gray-200 rounded-lg max-h-[52vh] overflow-auto">
+            <div className="border border-gray-200 rounded-lg flex-1 min-h-0 overflow-auto">
               <table className="w-full text-sm">
                 <thead><tr>
                   <th className={`${headCell} w-8`}></th>
@@ -436,7 +462,7 @@ export function KitchenOrderModal({ isOpen, onClose, items = [], dn, user, curre
                         <td className="px-3 py-2">
                           <div className="font-semibold text-gray-800">{dn(i)}</div>
                           <div className="text-[10px] text-gray-400">
-                            {sent ? <span className="text-blue-600 font-bold">drafted</span>
+                            {sent ? <span className="text-blue-600 font-bold">drafted{openPo[i.id] ? ` · PO-${String(openPo[i.id]).padStart(4, '0')}` : ''}</span>
                               : outOf(i) ? <span className="text-rose-600 font-bold">out of stock</span>
                               : belowMin(i) ? <span className="text-amber-600 font-bold">below min</span> : ''}
                           </div>
@@ -475,27 +501,27 @@ export function KitchenOrderModal({ isOpen, onClose, items = [], dn, user, curre
                 </tbody>
               </table>
             </div>
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" onClick={onClose}>Cancel</Button>
+            <div className="flex justify-end gap-2 shrink-0">
+              <Button variant="secondary" onClick={requestClose}>Cancel</Button>
               <Button variant="blue" icon={Package} onClick={() => setStep('order')} disabled={!readyItems.length}
                 title={missingQty > 0 ? `${missingQty} ticked row(s) have no qty — they won't join a vendor group` : ''}>
                 Review — {readyItems.length} lines
               </Button>
             </div>
-          </>
+          </div>
         )}
 
         {/* STEP 2 — vendor-wise groups, each becomes one draft PO */}
         {step === 'order' && (
-          <>
-            <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex-1 min-h-0 flex flex-col gap-4">
+            <div className="flex items-center gap-2 flex-wrap shrink-0">
               <Button variant="secondary" size="sm" icon={ArrowLeft} onClick={() => setStep('pick')}>Items</Button>
               <div className="text-xs font-bold text-gray-500">
                 {readyItems.length} lines · {groups.length} vendor{groups.length === 1 ? '' : 's'} · est {currency}{Math.round(estTotal).toLocaleString('en-IN')}
                 {missingQty > 0 && <span className="text-amber-600"> · {missingQty} picked row(s) skipped — no qty</span>}
               </div>
             </div>
-            <div className="space-y-3 max-h-[54vh] overflow-auto pr-1">
+            <div className="space-y-3 flex-1 min-h-0 overflow-auto pr-1">
               {groups.map(g => {
                 const key = gkey(g.sid)
                 const poId = poIds[key]
@@ -577,6 +603,8 @@ export function KitchenOrderModal({ isOpen, onClose, items = [], dn, user, curre
                                 <input type="number" min="0" step="0.01" value={rate[i.id] ?? ''} placeholder="0" disabled={locked}
                                   onChange={e => setLineRate(i, e.target.value)}
                                   className="w-20 px-2 py-1 border border-gray-300 rounded-md text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:bg-gray-50" />
+                                {!(Number(rate[i.id]) > 0) && (
+                                  <div className="text-[10px] font-bold text-amber-600 mt-0.5">rate later</div>)}
                               </td>
                               <td className="px-3 py-1.5 w-24 text-right font-bold tabular-nums">{currency}{Math.round(qv * (Number(rate[i.id]) || 0)).toLocaleString('en-IN')}</td>
                             </tr>
@@ -628,12 +656,16 @@ export function KitchenOrderModal({ isOpen, onClose, items = [], dn, user, curre
                 {sentCount > 0 && (
                   <Button variant="secondary" icon={History} onClick={() => { onClose(); navigate('/purchase-history') }}>Open Purchase History</Button>
                 )}
-                <Button variant="secondary" onClick={onClose}>Done</Button>
+                <Button variant="secondary" onClick={requestClose}>Done</Button>
               </div>
             </div>
-          </>
+          </div>
         )}
       </div>
+      <ConfirmDialog isOpen={showDiscard} onClose={() => setShowDiscard(false)}
+        onConfirm={onClose} title="Discard order list?"
+        message={`${unsentCount} picked item${unsentCount === 1 ? '' : 's'} haven't been drafted yet — leaving drops them.`}
+        confirmLabel="Discard" confirmVariant="danger" />
     </Modal>
   )
 }

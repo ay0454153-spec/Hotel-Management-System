@@ -68,7 +68,7 @@ function SetupWizard({ onComplete, onSkip }) {
   const inputCls = 'w-full px-3 py-2.5 text-sm bg-white border border-gray-200 rounded-lg focus:border-amber-500 focus:ring-2 focus:ring-amber-100 outline-none transition-all'
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-amber-50 to-orange-50 flex items-center justify-center p-6">
+    <div className="min-h-dvh bg-gradient-to-br from-amber-50 to-orange-50 flex items-center justify-center p-6">
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden">
         {/* Header */}
         <div className="bg-gradient-to-r from-amber-500 to-amber-600 px-8 py-6">
@@ -328,7 +328,7 @@ export function Login({ isSetup, onSkipSetup }) {
   if (!isSetup) return <SetupWizard onComplete={handleSetupComplete} onSkip={handleSkipSetup} />
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-amber-50 flex items-center justify-center p-6">
+    <div className="min-h-dvh bg-gradient-to-br from-gray-50 to-amber-50 flex items-center justify-center p-6">
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden">
         <div className="bg-gradient-to-r from-amber-500 to-amber-600 px-8 py-8 text-center">
           <div className="w-14 h-14 bg-white/20 rounded-2xl flex items-center justify-center mx-auto mb-3">

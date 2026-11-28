@@ -1087,7 +1087,7 @@ export function KitchenStock() {
             <div className="flex justify-end mb-2">
               <ExportMenu doc={movementsDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
             </div>
-            <div className="max-h-[70vh] overflow-y-auto divide-y divide-gray-100">
+            <div className="max-h-[7] overflow-y-auto divide-y divide-gray-100">
               {movements.map((m, i) => (
                 <div key={m.id || i} className="flex items-center justify-between py-2 text-xs">
                   <div>
@@ -1113,7 +1113,7 @@ export function KitchenStock() {
           These menu items sell but consume <b>no stock</b> — the silent leak that
           pushes ingredient counts wrong. Map a recipe on the Recipes screen.
         </p>
-        <div className="max-h-[60vh] overflow-y-auto divide-y divide-gray-100 border border-gray-200 rounded-lg">
+        <div className="max-h-[6] overflow-y-auto divide-y divide-gray-100 border border-gray-200 rounded-lg">
           {unmappedDishes.map(m => (
             <div key={m.id} className="flex items-center justify-between px-3 py-2 text-xs">
               <div>
@@ -1150,7 +1150,7 @@ export function KitchenStock() {
         </>}
       >
         <p className="text-xs text-gray-500 mb-3">Suggested qty = gap to min level. Sending fills the Daily Buy lines — adjust amounts before booking.</p>
-        <div className="max-h-[60vh] overflow-y-auto divide-y divide-gray-100 border border-gray-200 rounded-lg">
+        <div className="max-h-[6] overflow-y-auto divide-y divide-gray-100 border border-gray-200 rounded-lg">
           {rebuyItems.map(i => {
             const gap = Math.max(0, (Number(i.min_stock_level) || 0) - (Number(i.current_stock) || 0))
             return (

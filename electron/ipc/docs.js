@@ -21,6 +21,13 @@ function senderWindow(event) {
   return BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getAllWindows()[0];
 }
 
+// Wide tables clip in portrait — auto-landscape past 7 head columns.
+// Explicit doc.landscape still wins (it can only widen output).
+function normalizedDoc(doc) {
+  const wide = (doc?.tables || []).some(t => (t.head || []).length > 7);
+  return { ...(doc || {}), landscape: !!(doc?.landscape || wide) };
+}
+
 function buildHtml(doc) {
   const biz = getBizMeta(getDb());
   return buildGenericDocHtml(biz, doc || {});
@@ -35,20 +42,21 @@ function registerDocsHandlers() {
   // docs:pdf — descriptor → branded A4 PDF via save dialog.
   ipcMain.handle('docs:pdf', async (event, doc, fileName, out) => {
     try {
-      const html = buildHtml(doc);
+      const eff = normalizedDoc(doc);
+      const html = buildHtml(eff);
       if (event.__lan) {
         const mode = out && out.__hbdOutput;
         if (mode === 'html') return { success: true, printable: true, html };
         if (mode === 'data') {
-          const buf = await htmlToPdfBuffer(html, { landscape: !!doc?.landscape });
-          return fileOut(buf, safeFileName(fileName || doc?.title, 'pdf'), 'application/pdf');
+          const buf = await htmlToPdfBuffer(html, { landscape: eff.landscape });
+          return fileOut(buf, safeFileName(fileName || eff.title, 'pdf'), 'application/pdf');
         }
         return REMOTE_NEEDS_MODE();
       }
       return await savePdfWithDialog(senderWindow(event), html, {
-        title: `Export ${doc?.title || 'Report'} PDF`,
-        defaultName: safeFileName(fileName || doc?.title, 'pdf'),
-        pdfOptions: { landscape: !!doc?.landscape },
+        title: `Export ${eff.title || 'Report'} PDF`,
+        defaultName: safeFileName(fileName || eff.title, 'pdf'),
+        pdfOptions: { landscape: eff.landscape },
       });
     } catch (e) {
       console.error('docs:pdf error:', e.message);
@@ -60,17 +68,18 @@ function registerDocsHandlers() {
   // the OS dialog so the user picks printer/duplex).
   ipcMain.handle('docs:print', async (event, doc, out) => {
     try {
-      const html = buildHtml(doc);
+      const eff = normalizedDoc(doc);
+      const html = buildHtml(eff);
       if (event.__lan) {
         const mode = out && out.__hbdOutput;
         if (mode === 'html') return { success: true, printable: true, html };
         if (mode === 'data') {
-          const buf = await htmlToPdfBuffer(html, { landscape: !!doc?.landscape });
-          return fileOut(buf, safeFileName(doc?.title, 'pdf'), 'application/pdf');
+          const buf = await htmlToPdfBuffer(html, { landscape: eff.landscape });
+          return fileOut(buf, safeFileName(eff.title, 'pdf'), 'application/pdf');
         }
         return REMOTE_NEEDS_MODE();
       }
-      return await previewHtml(html, { landscape: !!doc?.landscape, title: `${doc?.title || 'Report'} — Print Preview` });
+      return await previewHtml(html, { landscape: eff.landscape, title: `${eff.title || 'Report'} — Print Preview` });
     } catch (e) {
       console.error('docs:print error:', e.message);
       return { success: false, error: e.message };
@@ -188,40 +197,6 @@ function registerDocsHandlers() {
       console.error('docs:saveCsv error:', e.message);
       return { success: false, error: e.message };
     }
-
-  // docs:saveXlsx — same descriptor → real .xlsx workbook. Title+meta land
-  // on a "Summary" sheet; each table becomes its own sheet (head/rows/foot).
-  // SheetJS is already bundled for the daily-register export.
-  ipcMain.handle('docs:saveXlsx', async (event, doc, fileName) => {
-    try {
-      const wb = XLSX.utils.book_new();
-      const metaRows = [];
-      if (doc?.title) metaRows.push([String(doc.title)]);
-      if (doc?.subtitle) metaRows.push([String(doc.subtitle)]);
-      for (const [l, v] of doc?.meta || []) metaRows.push([String(l ?? ''), String(v ?? '')]);
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(metaRows.length ? metaRows : [['Report']]), 'Summary');
-      const tables = doc?.tables?.length ? doc.tables : (doc?.head ? [{ head: doc.head, rows: doc.rows, foot: doc.foot }] : []);
-      tables.forEach((t, i) => {
-        const aoa = [];
-        if (t.title) aoa.push([String(t.title)]);
-        aoa.push((t.head || []).map(h => String(h?.label ?? h ?? '')));
-        for (const r of t.rows || []) aoa.push((Array.isArray(r) ? r : [r]).map(c => c ?? ''));
-        for (const r of t.foot || []) aoa.push((Array.isArray(r) ? r : [r]).map(c => c ?? ''));
-        const name = String(t.title || `Table ${i + 1}`).replace(/[\\/*?:[\]]/g, ' ').slice(0, 31) || `Table ${i + 1}`;
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), name);
-      });
-      const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
-      return await saveBufferWithDialog(senderWindow(event), buf, {
-        title: 'Export Excel',
-        defaultName: safeFileName(fileName || doc?.title, 'xlsx'),
-        ext: 'xlsx',
-        filterName: 'Excel Workbook',
-      });
-    } catch (e) {
-      console.error('docs:saveXlsx error:', e.message);
-      return { success: false, error: e.message };
-    }
-  });
   });
 }
 

@@ -23,6 +23,14 @@ const PUBLIC = new Set([
   'auth:loginWithPin',   // waiter PWA signs in by PIN; throttled server-side
   'license:getStatus',
   'license:getMachineId',
+  // Table-QR guest ordering — the phone holding a table QR never logs in.
+  // These handlers validate the per-table HMAC token themselves and resolve
+  // prices/routing server-side; they can only read the menu + submit/read a
+  // request for the token's own table.
+  'guest:tableInfo',
+  'guest:menu',
+  'guest:order',
+  'guest:status',
 ]);
 
 function isPublic(channel) {

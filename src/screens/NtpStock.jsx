@@ -594,7 +594,7 @@ export function NtpStock() {
           {history.length === 0 ? (
             <div className="text-center text-gray-400 text-sm py-8">{t('ntp.noMovements')}</div>
           ) : (
-            <div className="max-h-[70vh] overflow-auto">
+            <div className="max-h-[7] overflow-auto">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-gray-50">
                   <tr className="text-[11px] font-extrabold uppercase tracking-wide text-gray-500">

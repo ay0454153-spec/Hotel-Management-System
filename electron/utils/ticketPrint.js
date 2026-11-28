@@ -39,7 +39,7 @@ function buildTicketHTML({ station, ticketLabel, tableLabel, items, createdAt, p
   @page { margin: 0; }
   body {
     width: ${widthMm}mm;
-    font-family: 'Courier New', monospace;
+    font-family: 'Cascadia Mono', 'Cascadia Code', 'Consolas', 'Lucida Console', 'Courier New', monospace;
     font-size: 12px;
     font-weight: 600;
     color: #000;

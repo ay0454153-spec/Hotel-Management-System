@@ -673,7 +673,7 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
         </div>
 
         {step === 'supplier' && (
-          <div className="grid grid-cols-3 gap-2.5 max-h-[56vh] overflow-y-auto pr-1">
+          <div className="grid grid-cols-3 gap-2.5 max-h-[5] overflow-y-auto pr-1">
             {supCards.filter(c => c.sid !== '').map(c => (
               <button key={c.sid} type="button" onClick={() => { setPickSup(Number(c.sid)); setStep('items') }}
                 className="text-left rounded-xl border border-gray-200 hover:border-amber-400 bg-white p-3.5 transition-colors">
@@ -719,7 +719,7 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
             )}
             <span className="text-[11px] text-gray-400">Tick = on the order · Qty pre-fills — overtype it · Enter moves Qty → Rate → next row</span>
           </div>
-          <div className="border border-gray-200 rounded-xl overflow-hidden max-h-[46vh] overflow-y-auto">
+          <div className="border border-gray-200 rounded-xl overflow-hidden max-h-[4] overflow-y-auto">
             <table className="w-full">
               <thead><tr className="bg-gray-50 border-b border-gray-200">
                 <th className={`${headCell} w-8 text-center`} title="Tick the brands that go on this order">✓</th>
@@ -844,7 +844,7 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
             </button>
             <span className="text-[11px] text-gray-400">— tick the rows the runner should pull; edit Need before printing</span>
           </div>
-          <div className="border border-gray-200 rounded-xl overflow-hidden max-h-[52vh] overflow-y-auto">
+          <div className="border border-gray-200 rounded-xl overflow-hidden max-h-[5] overflow-y-auto">
             <table className="w-full">
               <thead><tr className="bg-gray-50 border-b border-gray-200">
                 <th className={`${headCell} w-8`}></th>

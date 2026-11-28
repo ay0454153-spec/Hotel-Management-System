@@ -108,6 +108,20 @@ async function handleJob({ job_id, channel, args }) {
     }
   }
 
+  // Remote-approval decision — agent-native, never an IPC whitelist job.
+  // The owner decided in the portal; apply to the local mirror and, when
+  // approved, execute the stored action via its normal IPC handler with a
+  // remoteApprovalId token the PIN gate accepts exactly once.
+  if (channel === 'cloud:approvalDecision') {
+    try {
+      const d = (Array.isArray(args) ? args[0] : args) || {};
+      const r = await applyApprovalDecision(d);
+      return respond(r.ok, r, r.ok ? null : { code: 'APPROVAL_ERROR', error: r.error });
+    } catch (e) {
+      return respond(false, null, { code: 'APPROVAL_ERROR', error: String(e && e.message || e) });
+    }
+  }
+
   if (!isAllowed(channel)) {
     return respond(false, null, { code: 'CLOUD_DENIED', error: 'Operation not allowed via cloud' });
   }
@@ -172,7 +186,7 @@ function makeTransport() {
     return createSupabaseTransport({ url: cfg.url, tokenProvider, apiKeyProvider });
   }
   if (wsAvailable()) {
-    return createWsTransport({ url: cfg.url, tokenProvider });
+    return createWsTransport({ url: cfg.url, tokenProvider, apiKeyProvider });
   }
   return createPollTransport({ url: cfg.url, tokenProvider, installationIdProvider });
 }
@@ -388,4 +402,112 @@ function safeOutboxSummary() {
   try { return outbox.queueSummary(); } catch (_) { return null; }
 }
 
-module.exports = { start, stop, pair, unpair, enable, getStatus };
+// --- remote approvals --------------------------------------------------------
+// Staff-side request: POSTs agent_approval_request with the installation
+// token (same credential model as archiveRpc — supabase transport only),
+// then mirrors the pending row into cloud_approvals so the UI badge and
+// the one-time gate survive restarts. Dedupe is server-side: a re-request
+// for the same pending row returns its existing request_id.
+async function requestApproval({ kind, payload, requester } = {}) {
+  const approvals = require('./approvals');
+  if (!approvals.isValidKind(kind)) return { success: false, error: 'bad kind' };
+  if (!payload || typeof payload !== 'object' || !payload.billId) {
+    return { success: false, error: 'approval payload needs a billId' };
+  }
+  if (!transport || typeof transport.archiveRpc !== 'function') {
+    return { success: false, error: 'Cloud not connected — use the PIN instead' };
+  }
+  const r = await transport.archiveRpc('approvalRequest', {
+    p_kind: kind,
+    p_payload: payload,
+    p_requester: requester || null,
+  });
+  const body = r.json || {};
+  if (!r.ok || body.success === false || !body.request_id) {
+    return { success: false, error: body.error || `approval request failed (${r.status})` };
+  }
+  try {
+    const { getDb } = require('../../database/db');
+    approvals.recordPending(getDb(), {
+      request_id: body.request_id, kind, payload, requested_by: requester,
+    });
+    emitChanged('cloud:approvals');
+  } catch (e) {
+    log('approval mirror failed:', e.message);
+  }
+  return { success: true, request_id: body.request_id, deduped: !!body.deduped };
+}
+
+// Owner decided in the portal — apply to the local mirror, then execute
+// when approved. Execution goes through the REAL ipcMain handler via
+// handlerMap so all downstream logic (audit, reversal service, events)
+// is identical to a PIN-approved run; the remoteApprovalId arg is what
+// replaces the PIN inside the handler.
+async function applyApprovalDecision({ request_id, decision, decided_by_name } = {}) {
+  if (!request_id) return { ok: false, error: 'missing request_id' };
+  const approvals = require('./approvals');
+  let db;
+  try { db = require('../../database/db').getDb(); }
+  catch (e) { return { ok: false, error: 'db unavailable' }; }
+
+  const applied = approvals.applyDecision(db, { request_id, decision, decided_by_name });
+  if (!applied.found) return { ok: true, note: 'unknown request — decision ignored' };
+  const row = applied.row;
+
+  if (decision !== 'approved') {
+    approvals.markResult(db, request_id, 'rejected', { decided_by_name });
+    emitChanged('cloud:approvals');
+    emitChanged('cloud:approvalEvent', { request_id, kind: row.kind, decision: 'rejected', decided_by_name });
+    return { ok: true, decision: 'rejected' };
+  }
+
+  // Terminal states — never re-execute. 'approved' is NOT terminal here:
+  // the first delivery may have crashed after stamping the row but before
+  // the handler ran; only gateByApproval's 'consumed' marks a completed run.
+  if (applied.already && applied.already !== 'approved') {
+    return { ok: true, note: `already ${applied.already}` };
+  }
+
+  // Execute the stored action through its normal handler.
+  const channel = approvals.KIND_CHANNELS[row.kind];
+  const handler = channel && handlerMap.get(channel);
+  if (!handler) {
+    approvals.markResult(db, request_id, 'failed', { error: 'no handler for kind' });
+    emitChanged('cloud:approvals');
+    return { ok: false, error: `no handler for kind ${row.kind}` };
+  }
+  let payload = {};
+  try { payload = row.payload ? JSON.parse(row.payload) : {}; } catch (_) {}
+  const callArgs = approvals.ARG_BUILDERS[row.kind](payload, request_id);
+
+  const prev = getActor();
+  clearActor();
+  if (CLOUD_ACTOR) setActor(CLOUD_ACTOR);
+  let out;
+  try {
+    out = await handler({ __cloud: true, approval_id: request_id }, ...callArgs);
+  } catch (e) {
+    out = { success: false, error: String(e && e.message || e) };
+  } finally {
+    clearActor();
+    if (prev) setActor(prev);
+  }
+
+  const ok = out && out.success !== false;
+  approvals.markResult(db, request_id, ok ? 'executed' : 'failed',
+    ok ? { ok: true } : { error: out && out.error || 'execution failed' });
+  emitChanged('cloud:approvals');
+  emitChanged('cloud:approvalEvent', {
+    request_id, kind: row.kind, decision: 'approved', decided_by_name,
+    ok, error: ok ? null : (out && out.error) || 'execution failed',
+  });
+  return { ok, decision: 'approved', executed: ok, error: ok ? null : out && out.error };
+}
+
+function getApprovals(limit) {
+  try {
+    return require('./approvals').listApprovals(require('../../database/db').getDb(), limit);
+  } catch (_) { return []; }
+}
+
+module.exports = { start, stop, pair, unpair, enable, getStatus, requestApproval, getApprovals };

@@ -35,7 +35,7 @@ import {
   _cartsByTable, _cartStartTime, _sentQtyByCart,
   getActiveCartTables, setActiveCartTables as setActiveCartTablesRegistry,
   _billedToastShown, _resumeCustomerForm,
-  orderCartKey, rekeyCart,
+  orderCartKey, quickOrderKey, rekeyCart,
 } from '../store/posCartRegistry'
 
 // PosScreen — order-taking screen for a single context:
@@ -347,6 +347,7 @@ export function PosScreen() {
   // Multi-order picker — when a table has >1 active order/bill the cashier
   // must explicitly choose one (or '+ New Order').
   const [tableOrdersList, setTableOrdersList] = useState([])
+  const [quickOrdersList, setQuickOrdersList] = useState([]) // counter's parallel bills
   const [showTableBills, setShowTableBills] = useState(false)
   const newOrderIntentRef = useRef(false) // explicit '+ New Order' intent → allow_additional
   // 'New Bill (2nd party)' from TablesScreen arrives as location.state.newOrder.
@@ -585,7 +586,7 @@ export function PosScreen() {
   // Cart storage key — order-scoped slot for dine-in (each bill gets its
   // own cart so switching bills never clobbers a draft), order type for
   // quick bills.
-  const cartKey = tableCtx ? orderCartKey(tableCtx.id, currentOrderId) : quickBill
+  const cartKey = tableCtx ? orderCartKey(tableCtx.id, currentOrderId) : (quickBill ? quickOrderKey(quickBill, currentOrderId) : null)
 
   // Live merged-group label ("G5 + G6") — read from the refreshed tables list
   // since selectedTable keeps a stable reference across syncs.
@@ -617,7 +618,7 @@ export function PosScreen() {
 
       // '#new' is this table's unsaved-draft slot — read it first so a
       // mid-sync draft survives; it folds into the order slot below.
-      const key = tableCtx ? orderCartKey(tableCtx.id, null) : quickBill
+      const key = tableCtx ? orderCartKey(tableCtx.id, null) : quickOrderKey(quickBill, null)
       let restoredCart = cartsByTable.current[key] || []
       let restoredBillId = null
       let restoredBillNumber = null
@@ -752,7 +753,9 @@ export function PosScreen() {
 
       // Persisted orders own 'T<id>#<orderId>'; an orderless table stays on
       // '#new'. rekeyCart folds any '#new' draft lines into the order slot.
-      const slotKey = (tableCtx && restoredOrderId) ? orderCartKey(tableCtx.id, restoredOrderId) : key
+      const slotKey = restoredOrderId
+        ? (tableCtx ? orderCartKey(tableCtx.id, restoredOrderId) : quickBill ? quickOrderKey(quickBill, restoredOrderId) : key)
+        : key
       cartsByTable.current[slotKey] = restoredCart
       rekeyCart(key, slotKey)
       const finalCart = cartsByTable.current[slotKey] || restoredCart
@@ -803,6 +806,16 @@ export function PosScreen() {
       .catch(() => {})
     return () => { dead = true }
   }, [selectedTable?.id, currentOrderId, generatedBillId])
+
+  // Same strip for the counter — parallel takeaway/delivery bills.
+  useEffect(() => {
+    if (!quickBill) { setQuickOrdersList([]); return }
+    let dead = false
+    window.api.orders.getActiveQuickOrders(quickBill)
+      .then(list => { if (!dead) setQuickOrdersList(list || []) })
+      .catch(() => {})
+    return () => { dead = true }
+  }, [quickBill, currentOrderId, generatedBillId])
 
   // Reload menu data when window regains focus (e.g., after adding menu items)
   useEffect(() => {
@@ -1341,6 +1354,7 @@ export function PosScreen() {
         if (createRes?.success) {
           // '#new' draft slot → the real order id so multi-bill carts stay split.
           if (tableCtx) rekeyCart(orderCartKey(tableCtx.id, null), orderCartKey(tableCtx.id, createRes.orderId))
+          else if (quickBill) rekeyCart(quickOrderKey(quickBill, null), quickOrderKey(quickBill, createRes.orderId))
           orderRevRef.current[createRes.orderId] = createRes.revision ?? 0
           setCurrentOrderId(createRes.orderId)
           await loadTables()
@@ -2532,6 +2546,79 @@ export function PosScreen() {
     setLocalCart([])
   }
 
+  // Quick-order multi-bill — same mechanics as tables but keyed
+  // 'Q<type>#<orderId>' so parallel counter bills never share a cart slot.
+  const openQuickOrder = async (o) => {
+    newOrderIntentRef.current = false
+    const key = quickOrderKey(quickBill, o.order_id)
+    // Picked order's customer comes along — don't leak the previous bill's.
+    setCustomerForm({
+      customer_name: o.customer_name || '',
+      customer_phone: '',
+      delivery_address: '',
+    })
+    if (o.order_status === 'billed' && o.bill_id) {
+      try {
+        const bill = await window.api.billing.getBillByOrder(o.order_id)
+        if (bill?.id) {
+          const cart = (bill.items || []).map(item => item.id != null ? { ...item, line_key: 'bi' + item.id } : item)
+          cartsByTable.current[key] = cart
+          sentQtyByCart.current[key] = seedSentQty(cart, null, sentQtyByCart.current[key])
+          setCurrentOrderId(bill.order_id)
+          setGeneratedBillId(bill.id)
+          setGeneratedBillNumber(bill.bill_number || null)
+          setLocalCart(cart)
+          refreshBillPayments(bill.id)
+        }
+      } catch (e) { toast.error(e.message) }
+    } else {
+      try {
+        const order = await window.api.orders.getById(o.order_id)
+        if (order?.id) {
+          const cart = (order.items || []).map(item => ({
+            menu_item_id: item.menu_item_id,
+            line_key: item.id != null ? 'oi' + item.id : undefined,
+            item_name: item.item_name,
+            quantity: item.quantity,
+            unit_price: item.unit_price,
+            original_price: item.original_price ?? null,
+            price_overridden: item.price_overridden ?? 0,
+          }))
+          cartsByTable.current[key] = cart
+          let srv = {}
+          try { srv = await window.api.orders.getSentQuantities(order.id) || {} } catch (_) {}
+          sentQtyByCart.current[key] = seedSentQty(cart, srv, sentQtyByCart.current[key])
+          setCurrentOrderId(order.id)
+          setGeneratedBillId(null)
+          setGeneratedBillNumber(null)
+          setBillPayments(null)
+          setLocalCart(cart)
+          // getById carries the full customer — upgrade the name-only seed.
+          setCustomerForm({
+            customer_name: order.customer_name || '',
+            customer_phone: order.customer_phone || '',
+            delivery_address: order.delivery_address || '',
+          })
+        }
+      } catch (e) { toast.error(e.message) }
+    }
+  }
+
+  const startNewQuickOrder = () => {
+    newOrderIntentRef.current = true
+    setSecondBill(true)
+    const key = quickOrderKey(quickBill, null)
+    cartsByTable.current[key] = []
+    delete sentQtyByCart.current[key]
+    setCurrentOrderId(null)
+    setGeneratedBillId(null)
+    setGeneratedBillNumber(null)
+    setBillPayments(null)
+    setLocalCart([])
+    // Fresh counter bill = fresh customer — never inherit the last bill's.
+    setCustomerForm({ customer_name: '', customer_phone: '', delivery_address: '' })
+  }
+
   // methodOverride/amountOverride let the inline Partial tile record
   // directly through this exact same flow — no duplicated post-payment logic.
   const handleCompletePayment = async (methodOverride = null, amountOverride = null) => {
@@ -2544,8 +2631,30 @@ export function PosScreen() {
     }
   }
 
-  const _runCompletePayment = async (methodOverride = null, amountOverride = null) => {
-    if (!generatedBillId) {
+  // Fast counter lane — unbilled quick order: generate the bill (no print)
+  // and pay it in one chain. Cash/card collect instantly; UPI/Khata still
+  // need the modal (QR confirm / customer name).
+  const handleQuickPay = async (method = null) => {
+    if (!quickBill || generatedBillId || localCart.length === 0 || payInFlightRef.current) return
+    payInFlightRef.current = true // double-tap must not mint a second bill
+    try {
+      const m = ['cash', 'upi', 'card', 'khata'].includes(method) ? method
+        : (['cash', 'upi', 'card', 'khata'].includes(paymentMethodRef.current) ? paymentMethodRef.current : 'cash')
+      const billId = await handleBillGeneration(false)
+      if (!billId) return
+      if (m === 'cash' || m === 'card') {
+        await _runCompletePayment(m, null, billId)
+      } else {
+        openPayModal(m)
+      }
+    } finally {
+      payInFlightRef.current = false
+    }
+  }
+
+  const _runCompletePayment = async (methodOverride = null, amountOverride = null, billIdOverride = null) => {
+    const billId = billIdOverride || generatedBillId
+    if (!billId) {
       toast.error(t('pos.generateBillFirst'))
       return
     }
@@ -2580,7 +2689,7 @@ export function PosScreen() {
     }
 
     const payRes = await window.api.billing.completePayment(
-      generatedBillId, actualPaymentMethod, actualKhataCustomerName, actualKhataCustomerId, amount,
+      billId, actualPaymentMethod, actualKhataCustomerName, actualKhataCustomerId, amount,
       (payIdemKeyRef.current ||= crypto.randomUUID())
     )
 
@@ -2593,7 +2702,7 @@ export function PosScreen() {
       // PARTIAL — payment row recorded, bill stays open. Refresh the ledger,
       // close the modal, and drop back to the inline partial box so the next
       // split is one click away.
-      await refreshBillPayments(generatedBillId)
+      await refreshBillPayments(billId)
       setShowPayModal(false)
       paymentMethodRef.current = 'partial'
       setPaymentMethod('partial')
@@ -2605,7 +2714,7 @@ export function PosScreen() {
     }
 
     if (payRes.success) {
-      await handleBillFullyPaid(payRes, actualPaymentMethod)
+      await handleBillFullyPaid(payRes, actualPaymentMethod, billId)
     } else {
       toast.error(payRes.error)
     }
@@ -2614,7 +2723,8 @@ export function PosScreen() {
   // Full-settlement tail — shared by single-method payment and split-tender
   // confirm. methodLabel lands on the completed-bill share panel
   // ('cash', 'upi', 'cash+upi', 'khata', ...).
-  const handleBillFullyPaid = async (payRes, methodLabel) => {
+  const handleBillFullyPaid = async (payRes, methodLabel, billIdOverride = null) => {
+    const paidBillId = billIdOverride || generatedBillId
     const paidTableId = selectedTable?.id
     const paidKey = cartKey
 
@@ -2627,7 +2737,7 @@ export function PosScreen() {
 
     // 2. Clear cart state
     setLocalCart([])
-    billedToastShownRef.current.delete(generatedBillId)
+    billedToastShownRef.current.delete(paidBillId)
     setGeneratedBillId(null)
     setGeneratedBillNumber(null)
     setCurrentOrderId(null)
@@ -2664,7 +2774,7 @@ export function PosScreen() {
     // paid/pending split, not a single-method label (e.g. 1500 cash + 585
     // khata must not print "Paid via KHATA 2085").
     let settledBill = null
-    try { settledBill = await window.api.billing.getBill(generatedBillId) } catch (_) {}
+    try { settledBill = await window.api.billing.getBill(paidBillId) } catch (_) {}
     const payLine = paymentSummaryLine({
       payments: settledBill?.payments,
       paidAmount: settledBill?.paid_amount,
@@ -2694,21 +2804,23 @@ export function PosScreen() {
       }
     }
 
-    // 6. Capture the completed bill for the post-payment share panel.
-    //    tableId rides along so closing the panel can flash the tile on
-    //    the Tables screen.
-    setCompletedBill({
-      billId: generatedBillId,
-      billNumber: generatedBillNumber || null,
-      grandTotal,
-      paymentMethod: methodLabel,
-      payments: settledBill?.payments || [],
-      paidAmount: settledBill?.paid_amount ?? null,
-      remaining: settledBill?.remaining ?? null,
-      customerPhone: customerForm.customer_phone || null,
-      customerName: customerForm.customer_name || khataCustomerName || null,
-      tableId: paidTableId || null,
-    })
+    // 6. Capture the completed bill for the post-payment share panel —
+    //    table bills get the Print/Share popup; takeaway skips it (counter
+    //    pace: toast + clean cart ready for the next customer).
+    if (!quickBill) {
+      setCompletedBill({
+        billId: paidBillId,
+        billNumber: settledBill?.bill_number || generatedBillNumber || null,
+        grandTotal,
+        paymentMethod: methodLabel,
+        payments: settledBill?.payments || [],
+        paidAmount: settledBill?.paid_amount ?? null,
+        remaining: settledBill?.remaining ?? null,
+        customerPhone: customerForm.customer_phone || null,
+        customerName: customerForm.customer_name || khataCustomerName || null,
+        tableId: paidTableId || null,
+      })
+    }
 
     // 7. Toast — reflect what actually settled: a khata-charged remainder
     // is still pending, so "payment complete" would mislead the cashier.
@@ -2732,6 +2844,18 @@ export function PosScreen() {
   // The pay modal edits `splits` rows; each confirmed row becomes one
   // payments row via billing:completePayment. Sum < remaining keeps the bill
   // open; sum = remaining settles it.
+  // Billed takeaway — cash/card settle in one tap off the tender tile, no
+  // pay modal. UPI keeps the modal (QR confirm), khata needs a customer,
+  // partial needs the amount box. Pulls the bill's real remaining first so
+  // a partially-paid bill records the balance, not the full total.
+  const settleQuickBillDirect = async () => {
+    const m = paymentMethodRef.current
+    if (!['cash', 'card'].includes(m) || !generatedBillId) { openPayModal(); return }
+    const b = await window.api.billing.getBill(generatedBillId).catch(() => null)
+    const rem = Number(b?.remaining ?? billPayments?.remaining ?? grandTotal)
+    await handleCompletePayment(m, rem)
+  }
+
   const openPayModal = (method = null, amount = null, mode = 'single') => {
     const rem = billPayments ? billPayments.remaining : grandTotal
     // Inherit the cart's method — khata carries into the modal so its chip
@@ -2927,7 +3051,7 @@ export function PosScreen() {
     // before clearing generatedBillId/currentOrderId. Without this the 150ms
     // debounced sync races a fast Generate click — _findOrCreateOrder mints a
     // second open order while the sync's create lands a third.
-    const oldKey = selectedTable ? orderCartKey(selectedTable.id, currentOrderId) : quickBill
+    const oldKey = selectedTable ? orderCartKey(selectedTable.id, currentOrderId) : quickOrderKey(quickBill, currentOrderId)
     const items = localCart.map(item => ({
       menu_item_id: item.menu_item_id,
       name: item.item_name,
@@ -2943,8 +3067,9 @@ export function PosScreen() {
       customer_phone: customerForm.customer_phone || null,
       delivery_address: customerForm.delivery_address || null,
     }) : null
-    if (createRes?.success && selectedTable) {
-      rekeyCart(oldKey, orderCartKey(selectedTable.id, createRes.orderId))
+    if (createRes?.success) {
+      const toKey = selectedTable ? orderCartKey(selectedTable.id, createRes.orderId) : quickOrderKey(quickBill, createRes.orderId)
+      rekeyCart(oldKey, toKey)
     }
     setCurrentOrderId(createRes?.orderId || null)
     setGeneratedBillId(null)
@@ -3302,6 +3427,40 @@ export function PosScreen() {
                   </button>
                 </div>
               )}
+              {/* Multi-bill strip — counter edition: parallel takeaway/delivery
+                  bills. Same chip mechanics as tables, 'Q<type>#<orderId>' slots. */}
+              {quickBill && (quickOrdersList.length > 0 || secondBill) && (
+                <div onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY }} className="flex items-center gap-1.5 px-3 pt-2 pb-1 overflow-x-auto flex-shrink-0">
+                  {quickOrdersList.map((o, i) => {
+                    const isCurrent = o.order_id === currentOrderId
+                    const amount = o.bill_id ? o.grand_total : o.order_total
+                    const st = o.order_status === 'billed'
+                      ? (o.payment_state === 'paid' ? ['PAID', 'text-emerald-600'] : o.payment_state === 'partially_paid' ? ['PART', 'text-amber-600'] : ['UNPAID', 'text-red-600'])
+                      : o.order_status === 'held' ? ['HELD', 'text-indigo-600'] : ['OPEN', 'text-blue-600']
+                    return (
+                      <button
+                        key={o.order_id}
+                        onClick={() => { if (!isCurrent) openQuickOrder(o) }}
+                        className={`flex items-center gap-1.5 rounded-lg border-2 px-2 py-1 text-left flex-shrink-0 transition-colors ${
+                          isCurrent ? 'border-amber-500 bg-amber-50' : 'border-gray-200 bg-white hover:border-amber-300'
+                        }`}
+                        title={o.customer_name || undefined}
+                      >
+                        <span className="text-[11px] font-extrabold text-gray-900 whitespace-nowrap">{o.bill_number || `Bill ${i + 1}`}</span>
+                        {Number(amount) > 0 && <span className="text-[11px] font-bold text-gray-500 tabular-nums">{fmtPrice(amount, currency)}</span>}
+                        <span className={`text-[9px] font-black tracking-wide ${st[1]}`}>{st[0]}</span>
+                      </button>
+                    )
+                  })}
+                  <button
+                    onClick={startNewQuickOrder}
+                    className="flex items-center gap-1 rounded-lg border-2 border-dashed border-gray-300 px-2 py-1 text-[11px] font-extrabold text-gray-500 hover:border-amber-400 hover:text-amber-700 hover:bg-amber-50 flex-shrink-0 transition-colors"
+                    title="Start another counter bill"
+                  >
+                    <Plus className="w-3 h-3" /> Bill
+                  </button>
+                </div>
+              )}
               {/* Slide-down table switcher — absolute overlay inside the
                   cart column, never reflows the bill. */}
               <ContextSwitcher
@@ -3399,8 +3558,12 @@ export function PosScreen() {
                 onSaveBill={handleSaveBill}
                 onShowHeldOrders={loadHeldOrders}
                 onGenerateBill={handleGenerateBill}
+                onQuickPay={handleQuickPay}
                 onRegenerateBill={() => setConfirmRegenerateBill(true)}
-                onOpenPayModal={(mode) => openPayModal(null, null, mode)}
+                onOpenPayModal={(mode) => {
+                  if (mode === 'split' || !quickBill) { openPayModal(null, null, mode); return }
+                  settleQuickBillDirect()
+                }}
                 onOpenEBill={() => generatedBillId && setEBillId(generatedBillId)}
                 billPayments={billPayments}
                 partialTender={partialTender}
@@ -4107,7 +4270,7 @@ export function PosScreen() {
       {/* Move-to-table picker — every table except the current merged group. */}
       {moveLineModal && tableCtx && (
         <Modal isOpen size="sm" title={`Move to table — ${moveLineModal.item.item_name || 'Item'}`} onClose={() => setMoveLineModal(null)}>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-[50vh] overflow-y-auto">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-[5] overflow-y-auto">
             {tables
               .filter(tb => tb.id !== tableCtx.id && !(liveTableRow?.merged_members || []).some(m => m.id === tb.id))
               .sort((a, b) => String(a.table_number).localeCompare(String(b.table_number), undefined, { numeric: true }))
@@ -4285,6 +4448,7 @@ export function PosScreen() {
         title="Regenerate Bill?"
         message="This will void the current bill and let you create a new one with all current items."
         confirmLabel="Regenerate"
+        approval={generatedBillId ? { kind: 'bill_regenerate', payload: { billId: generatedBillId, reason: 'regenerate bill' } } : null}
       />
 
       {/* Bill complete — share actions (post-commit, non-blocking) */}

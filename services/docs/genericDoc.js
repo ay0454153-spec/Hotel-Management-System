@@ -19,7 +19,7 @@
 
 const DOC_CSS = `
   @page { size: A4 portrait; margin: 12mm; }
-  body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 11px; color: #111; margin: 0; }
+  body { font-family: 'Segoe UI Variable Text', 'Segoe UI', 'Nirmala UI', Arial, sans-serif; font-size: 11px; color: #111; margin: 0; }
   .hbox { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
   .hbox td { border: 0.8px solid #111; padding: 4px 8px; vertical-align: top; }
   .h-name { font-size: 15px; font-weight: 700; width: 34%; }

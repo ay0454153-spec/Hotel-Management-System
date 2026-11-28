@@ -353,7 +353,7 @@ export function MenuBrowser({
             <div
               data-menu-grid
               className="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-gray-200 rounded-lg shadow-xl overflow-y-auto divide-y divide-gray-50"
-              style={{ maxHeight: 'min(336px, calc(100vh - 140px))' }}
+              style={{ maxHeight: 'min(336px, calc(10 - 140px))' }}
             >
               {displayedItems.map((item, idx) => {
                 const inOrder = localCart.find(i => i.menu_item_id === item.id)

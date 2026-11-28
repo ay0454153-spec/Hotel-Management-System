@@ -50,6 +50,13 @@ export const getLineKey = (item) => item.line_key || item.menu_item_id
 export const orderCartKey = (tableId, orderId) =>
   `T${tableId}#${orderId ?? 'new'}`
 
+// Order-scoped quick keys — 'Qtakeaway#<orderId>' ('#new' = unsaved draft).
+// The counter can run parallel takeaway/delivery bills just like a table runs
+// parallel dine-in bills; the 'Q' prefix keeps them out of tableIdOfKey, so
+// table-scoped helpers never see them.
+export const quickOrderKey = (type, orderId) =>
+  `Q${type}#${orderId ?? 'new'}`
+
 // tableId a cartKey belongs to — dine-in only; null for quick keys.
 export const tableIdOfKey = (k) => {
   const m = /^T(\d+)#/.exec(String(k))

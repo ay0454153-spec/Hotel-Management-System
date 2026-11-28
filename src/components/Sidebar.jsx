@@ -149,7 +149,7 @@ export function Sidebar() {
 
       <aside className={`
         w-56 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 border-r border-slate-800
-        flex flex-col h-screen flex-shrink-0
+        flex flex-col h-dvh flex-shrink-0
         fixed inset-y-0 left-0 z-50 transform transition-transform duration-200
         md:static md:z-auto md:translate-x-0 md:transform-none
         ${navOpen ? 'translate-x-0' : '-translate-x-full'}

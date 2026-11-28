@@ -980,21 +980,29 @@ function registerInventoryHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
-  ipcMain.handle('inventory:getMovements', (_, itemId, limit) => {
+  ipcMain.handle('inventory:getMovements', (_, itemId, limit, startDate = null, endDate = null) => {
     const db = getDb();
     // itemId=null → recent movements across ALL items (reports use this);
     // a real id → per-item audit log (unchanged behaviour).
+    // Optional [startDate, endDate] scopes created_at — reports pass their
+    // range so the panel isn't stuck behind the raw row cap.
     const allItems = itemId == null || itemId === '';
+    const ranged = Boolean(startDate && endDate);
+    const conds = [];
+    const params = [];
+    if (!allItems) { conds.push('sm.inventory_item_id=?'); params.push(itemId); }
+    if (ranged) { conds.push('date(sm.created_at) BETWEEN date(?) AND date(?)'); params.push(startDate, endDate); }
     const stmt = db.prepare(`
       SELECT sm.*, u.name as created_by_name, ii.name as item_name
       FROM stock_movements sm
       LEFT JOIN users u ON sm.created_by=u.id
       LEFT JOIN inventory_items ii ON sm.inventory_item_id=ii.id
-      ${allItems ? '' : 'WHERE sm.inventory_item_id=?'}
+      ${conds.length ? 'WHERE ' + conds.join(' AND ') : ''}
       ORDER BY sm.created_at DESC
       LIMIT ?
     `);
-    stmt.bind(allItems ? [limit || 500] : [itemId, limit || 50]);
+    params.push(limit || (allItems ? 500 : 50));
+    stmt.bind(params);
     let movements = [];
     while (stmt.step()) {
       movements.push(stmt.getAsObject());

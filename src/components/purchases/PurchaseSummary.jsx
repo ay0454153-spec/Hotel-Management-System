@@ -17,15 +17,16 @@ export function PurchaseSummary({ lines, subtotal, taxAmount, form, onChange, cu
     l.stock_type === 'bar' && l.inventory_item_id && (l.tp_no || form.tp_number) && !exciseExempt
   ).length
   const paid = parseFloat(form.paid_amount) || 0
-  const balance = subtotal - paid
 
-  // Invoice cross-check — net payable = lines − discount + TCS + other charges.
-  // Compared against the paper invoice total the operator types in; a mismatch
-  // means a missed/extra line or a wrong charge. Display-only, never persisted.
+  // Net payable = lines − discount + TCS + other charges ± round-off — the
+  // same number the backend stores in total_amount, so Balance, dues and
+  // Purchase History all agree.
   const discount = parseFloat(form.discount_amount) || 0
   const tcsAmt = subtotal * (parseFloat(form.tcs_percent) || 0) / 100
   const extra = parseFloat(form.extra_charges) || 0
-  const netTotal = subtotal - discount + tcsAmt + extra
+  const roundOff = parseFloat(form.round_off) || 0
+  const netTotal = subtotal - discount + tcsAmt + extra + roundOff
+  const balance = netTotal - paid
   const inv = parseFloat(invoiceTotal)
   const invDiff = !isNaN(inv) ? inv - netTotal : null
 
@@ -95,6 +96,11 @@ export function PurchaseSummary({ lines, subtotal, taxAmount, form, onChange, cu
             <input type="number" min="0" step="0.01" className={inputCls} value={form.extra_charges} onChange={set('extra_charges')} />
           </div>
           <div>
+            <label className={labelCls}>Round-off ({currency})</label>
+            <input type="number" step="0.01" className={inputCls} value={form.round_off} onChange={set('round_off')}
+              title="+/- to match the paper bill's rounded total" />
+          </div>
+          <div>
             <label className={labelCls}>Paid ({currency})</label>
             <input type="number" min="0" step="0.01" className={inputCls} value={form.paid_amount} onChange={set('paid_amount')} />
           </div>
@@ -105,7 +111,7 @@ export function PurchaseSummary({ lines, subtotal, taxAmount, form, onChange, cu
       {/* Balance + primary actions — pinned to the rail bottom. */}
       <div className="flex-shrink-0 border-t border-gray-200 px-3 py-2.5 bg-gray-50/60">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider">Balance (total − paid)</span>
+          <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider">Balance (net − paid)</span>
           <span className={`text-lg font-extrabold tabular-nums ${balance > 0 ? 'text-red-600' : 'text-emerald-700'}`}>
             {currency}{balance.toFixed(2)}
           </span>

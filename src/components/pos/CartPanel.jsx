@@ -82,6 +82,7 @@ export function CartPanel({
   onSaveBill,
   onShowHeldOrders,
   onGenerateBill,
+  onQuickPay,               // quickBill fast lane — generate bill + collect in one tap
   onRegenerateBill,
   onOpenPayModal,
   onOpenEBill,
@@ -706,6 +707,19 @@ export function CartPanel({
                     {bartenders.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>
                 </div>
+              )}
+              {/* Counter fast lane — one tap collects the selected method.
+                  Cash/card settle instantly; UPI/Khata still open the modal
+                  (QR confirm / customer name). Print stays optional after. */}
+              {quickBill && localCart.length > 0 && onQuickPay && (
+                <button
+                  onClick={onQuickPay}
+                  title="Generate the bill and collect payment in one step — print is optional after"
+                  className="w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[13px] font-extrabold flex items-center justify-center gap-2 shadow-md shadow-emerald-200 transition-colors"
+                >
+                  <Banknote className="w-4 h-4" />
+                  Collect {fmtPrice(grandTotal, currency)}{{ cash: ' — Cash', upi: ' via UPI', card: ' — Card', khata: ' → Khata' }[paymentMethod] || ' — Cash'}
+                </button>
               )}
               {/* 3-tile action grid — Send / eBill / Generate Bill.
                   eBill = save bill (no print) + show the bill on screen;

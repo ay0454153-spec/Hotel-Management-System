@@ -104,7 +104,7 @@ function registerOrdersHandlers() {
       // Quick orders (takeaway/delivery) have no table. Reuse the latest
       // active quick order of the same type instead of erroring, so the
       // debounced cart sync stays idempotent.
-      if (!table_id && orderType !== 'dine_in') {
+      if (!table_id && orderType !== 'dine_in' && !data?.allow_additional) {
         const quickStmt = db.prepare(`
           SELECT id FROM orders
           WHERE table_id IS NULL AND order_type = ? AND status IN ('open','billed')
@@ -1178,6 +1178,56 @@ function registerOrdersHandlers() {
     return order;
   });
 
+  // ALL active quick orders of a type — drives the counter's multi-bill strip
+  // (parallel takeaway/delivery bills), same shape as orders:getTableOrders.
+  ipcMain.handle('orders:getActiveQuickOrders', (_, orderType) => {
+    const db = getDb();
+    if (!['takeaway', 'delivery'].includes(orderType)) return [];
+    try {
+      const returnsExpr = hasColumn(db, 'sales_returns', 'grand_total')
+        ? 'COALESCE((SELECT SUM(r.grand_total) FROM sales_returns r WHERE r.bill_id = b.id), 0) as returned_total'
+        : '0 as returned_total';
+      const stmt = db.prepare(`
+        SELECT o.id as order_id, o.status as order_status, o.order_type,
+          o.customer_name, o.created_at,
+          b.id as bill_id, b.bill_number, b.grand_total, b.paid_at,
+          b.payment_method, b.khata_status, b.is_voided,
+          COALESCE((SELECT SUM(p.amount) FROM payments p
+                    WHERE p.bill_id = b.id AND p.status = 'completed'), 0)
+          - COALESCE((SELECT SUM(p.amount) FROM payments p
+                    WHERE p.bill_id = b.id AND p.status = 'refunded'), 0) as paid_amount,
+          ${returnsExpr},
+          (SELECT COALESCE(SUM(oi.quantity * oi.unit_price), 0)
+             FROM order_items oi WHERE oi.order_id = o.id) as order_total
+        FROM orders o
+        LEFT JOIN bills b ON b.order_id = o.id AND b.is_voided = 0
+        WHERE o.table_id IS NULL
+          AND o.order_type = ?
+          AND o.status IN ('open','held','billed') ${visClause(db, 'orders', 'o')}
+        ORDER BY o.created_at DESC
+      `);
+      stmt.bind([orderType]);
+      const orders = [];
+      while (stmt.step()) {
+        const row = stmt.getAsObject();
+        if (row.bill_id) {
+          const paid = Number(row.paid_amount || 0);
+          const effective = Math.max(0, Number(row.grand_total || 0) - Number(row.returned_total || 0));
+          row.remaining = Math.max(0, effective - paid);
+          row.payment_state = paid >= effective - 0.001 ? 'paid' : paid > 0 ? 'partially_paid' : 'unpaid';
+        } else {
+          row.remaining = null;
+          row.payment_state = null;
+        }
+        orders.push(row);
+      }
+      stmt.free();
+      return orders;
+    } catch (e) {
+      return [];
+    }
+  });
+
   // Update customer/delivery details on an order (used by + Add Customer)
   ipcMain.handle('orders:updateCustomer', (_, orderId, data) => {
     const deny = deniedFor('orders:updateCustomer');
@@ -1213,6 +1263,9 @@ function registerOrdersHandlers() {
     const db = getDb();
     try {
       const billReqCol = hasColumn(db, 'orders', 'bill_requested_at') ? ', o.bill_requested_at' : ', NULL as bill_requested_at';
+      const returnsExpr = hasColumn(db, 'sales_returns', 'grand_total')
+        ? 'COALESCE((SELECT SUM(r.grand_total) FROM sales_returns r WHERE r.bill_id = b.id), 0) as returned_total'
+        : '0 as returned_total';
       const stmt = db.prepare(`
         SELECT o.id as order_id, o.status as order_status, o.order_type,
           o.customer_name, o.created_at${billReqCol},
@@ -1222,8 +1275,7 @@ function registerOrdersHandlers() {
                     WHERE p.bill_id = b.id AND p.status = 'completed'), 0)
           - COALESCE((SELECT SUM(p.amount) FROM payments p
                     WHERE p.bill_id = b.id AND p.status = 'refunded'), 0) as paid_amount,
-          COALESCE((SELECT SUM(r.grand_total) FROM sales_returns r
-                    WHERE r.bill_id = b.id), 0) as returned_total,
+          ${returnsExpr},
           (SELECT COALESCE(SUM(oi.quantity * oi.unit_price), 0)
              FROM order_items oi WHERE oi.order_id = o.id) as order_total
         FROM orders o

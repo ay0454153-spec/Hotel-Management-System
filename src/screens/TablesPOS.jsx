@@ -4698,7 +4698,7 @@ export function TablesPOS() {
       {/* Close Shift Modal */}
       {showShiftCloseModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col" role="dialog" aria-modal="true">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[9] flex flex-col" role="dialog" aria-modal="true">
             <div className="p-6 border-b border-gray-200 flex items-center justify-between flex-shrink-0">
               <h2 className="text-lg font-bold text-gray-900">Close Shift</h2>
               <button onClick={() => setShowShiftCloseModal(false)} className="p-2 hover:bg-gray-100 rounded-lg">
@@ -4883,7 +4883,7 @@ export function TablesPOS() {
       {/* Shift History Modal */}
       {showShiftHistory && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[9] overflow-y-auto">
             <div className="p-6 border-b border-gray-200 flex items-center justify-between">
               <h2 className="text-lg font-bold text-gray-900">Shift History</h2>
               <button onClick={() => setShowShiftHistory(false)} className="p-2 hover:bg-gray-100 rounded-lg">
@@ -4928,7 +4928,7 @@ export function TablesPOS() {
       {/* Held Orders Modal */}
       {showHeldModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[9] overflow-y-auto">
             <div className="p-6 border-b border-gray-200 flex items-center justify-between">
               <h2 className="text-lg font-bold text-gray-900">{t('pos.heldOrders')}</h2>
               <button onClick={() => setShowHeldModal(false)} className="p-2 hover:bg-gray-100 rounded-lg">

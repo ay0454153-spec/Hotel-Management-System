@@ -36,6 +36,38 @@ const SECTION_DEFS = [
   { key: 'unclassified',  label: 'Unclassified',        cls: null,        origin: null,  grid: GRID_SPIRITS },
 ];
 
+// Category filter — groups report sections into the labels bar staff use.
+// IMFL and MML lead: those are the everyday registers; the rest are occasional.
+// Daily Register + Chatai only — other excise reports keep the full matrix.
+const SECTION_GROUP_DEFS = [
+  { key: 'imfl',     label: 'IMFL',     sections: ['spirits-im'] },
+  { key: 'mml',      label: 'MML',      sections: ['mml'] },
+  { key: 'wine',     label: 'Wine',     sections: ['wine-im', 'wine-imp'] },
+  { key: 'imported', label: 'Imported', sections: ['spirits-imp'] },
+  { key: 'beer',     label: 'Beer',     sections: ['fermented', 'mild'] },
+  { key: 'other',    label: 'Others',   sections: ['bitters', 'unclassified'] },
+];
+
+// filter: undefined | 'all' | group key | section key | array of section keys
+// → Set of section keys to keep, or null for no filtering.
+function resolveSectionKeys(filter) {
+  if (!filter || filter === 'all') return null;
+  const group = SECTION_GROUP_DEFS.find((g) => g.key === filter);
+  if (group) return new Set(group.sections);
+  const arr = Array.isArray(filter) ? filter : [filter];
+  const keys = arr.filter((k) => SECTION_DEFS.some((s) => s.key === k));
+  return keys.length ? new Set(keys) : null;
+}
+
+// Groups that actually contain items — chip list for the UI. Always computed
+// BEFORE filtering so the chips don't vanish when a category is selected.
+function populatedSectionGroups(ds) {
+  const present = new Set(ds.items.map((i) => i.section.key));
+  return SECTION_GROUP_DEFS
+    .filter((g) => g.sections.some((k) => present.has(k)))
+    .map((g) => ({ key: g.key, label: g.label }));
+}
+
 // FLR-4 column matrix — client's expanded layout (dipak monthly.pdf).
 // parent = top-level header (Spirits/Wine/Fermented/Mild/Bitters/Rem.)
 // sub    = second-level header (Imported / Indian Made / No.of Bottles)
@@ -648,9 +680,11 @@ function hasActivity(b) {
 // FL-3A daily register
 // ---------------------------------------------------------------------------
 
-function getDailyRegisterData(db, date) {
+function getDailyRegisterData(db, date, filter) {
   const ds = buildExciseDataset(db);
-  const register = ds.items
+  const keys = resolveSectionKeys(filter);
+  const items = keys ? ds.items.filter((i) => keys.has(i.section.key)) : ds.items;
+  const register = items
     .map((item) => ({ item, b: bucketsForRange(ds, item, date, date) }))
     .filter(({ b }) => hasActivity(b))
     .map(({ item, b }) => {
@@ -691,6 +725,8 @@ function getDailyRegisterData(db, date) {
   return {
     date, register, warnings: ds.warnings, generated_at: new Date().toISOString(),
     sections: SECTION_DEFS.map((s) => ({ key: s.key, label: s.label, grid: s.grid })),
+    section_options: populatedSectionGroups(ds),
+    active_filter: filter || 'all',
   };
 }
 
@@ -741,10 +777,12 @@ function round3(n) { return parseFloat(Number(n || 0).toFixed(3)); }
 // FL-3 period register ("chatai") — date rows × classification sections
 // ---------------------------------------------------------------------------
 
-function getChataiData(db, fromDate, toDate) {
+function getChataiData(db, fromDate, toDate, filter) {
   const ds = buildExciseDataset(db);
+  const keys = resolveSectionKeys(filter);
+  const defs = keys ? SECTION_DEFS.filter((s) => keys.has(s.key)) : SECTION_DEFS;
   const days = dateRange(fromDate, toDate);
-  const sections = SECTION_DEFS.map((sec) => {
+  const sections = defs.map((sec) => {
     const items = ds.items.filter((i) => i.section.key === sec.key);
     if (items.length === 0) return null;
     const dayRows = days.map((d) => {
@@ -784,7 +822,11 @@ function getChataiData(db, fromDate, toDate) {
       days: dayRows, total_receipts: totalReceipts, total_sales: totalSales,
     };
   }).filter(Boolean);
-  return { from_date: fromDate, to_date: toDate, sections, warnings: ds.warnings, generated_at: new Date().toISOString() };
+  return {
+    from_date: fromDate, to_date: toDate, sections, warnings: ds.warnings,
+    section_options: populatedSectionGroups(ds), active_filter: filter || 'all',
+    generated_at: new Date().toISOString(),
+  };
 }
 
 // ---------------------------------------------------------------------------

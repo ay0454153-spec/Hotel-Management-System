@@ -4,7 +4,8 @@ import { useNavigate } from 'react-router-dom'
 import {
   Wallet, Plus, Search, Eye, Pencil, Trash2, XCircle,
   Paperclip, IndianRupee, AlertTriangle, FileText,
-  Users, UserPlus, Repeat, CheckCircle2, Clock, Pause, Play, ChefHat, Zap
+  Users, UserPlus, Repeat, CheckCircle2, Clock, Pause, Play, ChefHat, Zap,
+  PieChart
 } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
@@ -20,7 +21,7 @@ import { useSettingsStore } from '../store/settingsStore'
 import { useT } from '../hooks/useT'
 import { ExportMenu } from '../components/reports/ExportMenu'
 import { reportDoc } from '../utils/reportDoc'
-import { format } from 'date-fns'
+import { format, startOfWeek, endOfWeek, startOfMonth, endOfMonth, subMonths } from 'date-fns'
 
 // EXPENSES — money-out register. Every rupee leaving the business that is
 // NOT a stock purchase: bills, wages, rent, utilities, petty cash. Cash
@@ -123,6 +124,8 @@ export function Expenses() {
     return !v
   })
   const [quick, setQuick] = useState({ grp: null, category_id: '', staff_id: '', payee: '', amount: '', method: 'cash' })
+  const [showReport, setShowReport] = useState(false)
+  const [repPeriod, setRepPeriod] = useState('month')
   const payeeRef = useRef(null)
   const amountRef = useRef(null)
 
@@ -191,6 +194,88 @@ export function Expenses() {
   const filteredTotal = useMemo(
     () => filtered.reduce((a, e) => a + (e.status !== 'void' ? Number(e.amount) || 0 : 0), 0),
     [filtered])
+
+  // ---------- money report — the organized money-out view ----------
+  // Everything below derives client-side from `expenses`, `templates` and
+  // `staffList` — no new backend reads. Void rows are excluded everywhere.
+  const REP_PERIODS = [
+    { key: 'today', label: 'Today' },
+    { key: 'week', label: 'This week' },
+    { key: 'month', label: 'This month' },
+    { key: 'last', label: 'Last month' },
+    { key: 'all', label: 'All time' },
+  ]
+  const repRange = useMemo(() => {
+    const d = new Date()
+    const f = (x) => format(x, 'yyyy-MM-dd')
+    switch (repPeriod) {
+      case 'today': return [today, today]
+      case 'week': return [f(startOfWeek(d, { weekStartsOn: 1 })), f(endOfWeek(d, { weekStartsOn: 1 }))]
+      case 'last': { const lm = subMonths(d, 1); return [f(startOfMonth(lm)), f(endOfMonth(lm))] }
+      case 'all': return ['', '']
+      default: return [f(startOfMonth(d)), f(endOfMonth(d))]
+    }
+  }, [repPeriod, today])
+  const repRangeLabel = useMemo(() => {
+    if (repPeriod === 'all') return t('exp.p_all')
+    if (repRange[0] === repRange[1]) return repRange[0]
+    return `${repRange[0]} → ${repRange[1]}`
+  }, [repPeriod, repRange, t])
+  const repRows = useMemo(
+    () => expenses.filter(e => e.status !== 'void'
+      && (!repRange[0] || (e.expense_date || '') >= repRange[0])
+      && (!repRange[1] || (e.expense_date || '') <= repRange[1])),
+    [expenses, repRange])
+  const repSum = (rows) => rows.reduce((a, e) => a + (Number(e.amount) || 0), 0)
+  const repTotal = useMemo(() => repSum(repRows), [repRows])
+  const repPaid = useMemo(() => repSum(repRows.filter(e => e.status === 'paid')), [repRows])
+  const repPendingRows = useMemo(() => repRows.filter(e => e.status === 'pending').sort((a, b) => (a.expense_date || '').localeCompare(b.expense_date || '')), [repRows])
+  const repPendingTotal = useMemo(() => repSum(repPendingRows), [repPendingRows])
+  const repGroups = useMemo(() => {
+    const m = {}
+    repRows.forEach(e => { const g = e.category_grp || 'admin'; m[g] = (m[g] || 0) + (Number(e.amount) || 0) })
+    return GROUP_TILES.map(gt => ({ ...gt, amt: m[gt.grp] || 0 })).filter(g => g.amt > 0).sort((a, b) => b.amt - a.amt)
+  }, [repRows])
+  const repMethods = useMemo(() => {
+    const m = {}
+    repRows.forEach(e => { m[e.payment_method] = (m[e.payment_method] || 0) + (Number(e.amount) || 0) })
+    return METHODS.map(mm => ({ ...mm, amt: m[mm.value] || 0 }))
+  }, [repRows])
+  const repPayees = useMemo(() => {
+    const m = {}
+    repRows.forEach(e => { const k = e.payee || e.staff_name || e.supplier_name || '—'; m[k] = (m[k] || 0) + (Number(e.amount) || 0) })
+    return Object.entries(m).map(([name, amt]) => ({ name, amt })).sort((a, b) => b.amt - a.amt).slice(0, 6)
+  }, [repRows])
+  const repDays = useMemo(() => {
+    const m = {}
+    repRows.forEach(e => { const k = e.expense_date || ''; m[k] = (m[k] || 0) + (Number(e.amount) || 0) })
+    return Object.entries(m).map(([date, amt]) => ({ date, amt })).sort((a, b) => a.date.localeCompare(b.date))
+  }, [repRows])
+  const repDaysMax = useMemo(() => Math.max(1, ...repDays.map(d => d.amt)), [repDays])
+  const repGroupMax = useMemo(() => Math.max(1, ...repGroups.map(g => g.amt)), [repGroups])
+  const repDoc = useMemo(() => reportDoc({
+    title: 'Money Out Report',
+    subtitle: 'Expenses — bills, wages & running costs',
+    landscape: true,
+    meta: [
+      ['Period', repRangeLabel],
+      ['Entries', repRows.length],
+      ['Total', `${currency}${repTotal.toFixed(2)}`],
+      ['Paid', `${currency}${repPaid.toFixed(2)}`],
+      ['Pending', `${currency}${repPendingTotal.toFixed(2)}`],
+    ],
+    head: [
+      { label: 'EXP #' }, { label: 'Date' }, { label: 'Category' }, { label: 'Group' }, { label: 'Payee' },
+      { label: 'Amount', right: true }, { label: 'Method' }, { label: 'Status' },
+    ],
+    rows: repRows.map(e => [
+      e.expense_number, e.expense_date || '—', e.category_name || '—',
+      (e.category_grp || 'admin').toUpperCase(),
+      e.payee || e.staff_name || e.supplier_name || '—',
+      `${currency}${Number(e.amount).toFixed(2)}`, e.payment_method.toUpperCase(), e.status,
+    ]),
+    foot: [['Total', '', '', '', '', `${currency}${repTotal.toFixed(2)}`, '', '']],
+  }), [repRows, repRangeLabel, repTotal, repPaid, repPendingTotal, currency])
 
   // Quick-add helpers — categories of the picked group, recurring items
   // still due, and today's rows for the simple list.
@@ -533,6 +618,7 @@ export function Expenses() {
               className="px-3 py-1.5 rounded-lg text-xs font-extrabold border border-gray-200 bg-white text-gray-600 hover:border-amber-300 transition-colors">
               {simpleView ? 'Register view' : 'Simple view'}
             </button>
+            <Button size="sm" variant="secondary" icon={PieChart} onClick={() => setShowReport(true)}>{t('exp.reportBtn')}</Button>
             <ExportMenu doc={registerDoc} dateTag={today} />
             <Button size="sm" icon={Plus} onClick={() => setForm(emptyForm())}>Add Expense</Button>
           </div>
@@ -953,6 +1039,145 @@ export function Expenses() {
             </div>)}
         </div>
       </div>
+
+      {/* ============ MONEY REPORT — organized money-out view ============ */}
+      <Modal isOpen={showReport} onClose={() => setShowReport(false)} size="5xl"
+        title={t('exp.repTitle')}
+        footer={
+          <div className="flex items-center justify-between w-full">
+            <span className="text-[11px] font-bold text-gray-400">{repRangeLabel} · {repRows.length} {t('exp.repEntries')}</span>
+            <ExportMenu doc={repDoc} dateTag={repPeriod === 'all' ? 'all' : repRange[0]} label={t('exp.repExport')} />
+          </div>
+        }>
+        <div className="space-y-4">
+          {/* Period pills */}
+          <div className="flex flex-wrap gap-1.5">
+            {REP_PERIODS.map(p => (
+              <button key={p.key} onClick={() => setRepPeriod(p.key)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold transition-colors ${
+                  repPeriod === p.key ? 'bg-rose-600 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
+                {t(`exp.p_${p.key}`)}
+              </button>))}
+          </div>
+
+          {/* Totals */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {[
+              { label: t('exp.repTotalOut'), value: repTotal, cls: 'bg-rose-50 border-rose-200 text-rose-700' },
+              { label: t('exp.repPaid'), value: repPaid, cls: 'bg-emerald-50 border-emerald-200 text-emerald-700' },
+              { label: t('exp.repPending'), value: repPendingTotal, cls: 'bg-orange-50 border-orange-200 text-orange-700' },
+            ].map(c => (
+              <div key={c.label} className={`px-3 py-2 rounded-lg border ${c.cls}`}>
+                <div className="text-[10px] font-extrabold uppercase tracking-wider opacity-80">{c.label}</div>
+                <div className="text-base font-extrabold tabular-nums">{currency}{c.value.toFixed(0)}</div>
+              </div>))}
+            <div className="px-3 py-2 rounded-lg border bg-slate-50 border-slate-200 text-slate-600">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider opacity-80">{t('exp.repEntries')}</div>
+              <div className="text-base font-extrabold tabular-nums">{repRows.length}</div>
+            </div>
+          </div>
+
+          {repRows.length === 0 ? (
+            <div className="text-center text-sm font-semibold text-gray-400 py-10">{t('exp.repEmpty')}</div>
+          ) : (<>
+
+          {/* Where the money went — group split */}
+          <div className="rounded-xl border border-gray-200 bg-white p-4">
+            <div className="text-xs font-extrabold text-gray-500 uppercase tracking-wider mb-3">{t('exp.repWent')}</div>
+            <div className="space-y-2">
+              {repGroups.map(g => { const Icon = g.icon; return (
+                <div key={g.grp} className="flex items-center gap-3">
+                  <Icon className="w-4 h-4 text-rose-400 flex-shrink-0" />
+                  <span className="w-24 text-xs font-extrabold text-gray-700">{t(`exp.grp_${g.grp}`)}</span>
+                  <div className="flex-1 h-4 rounded bg-gray-100 overflow-hidden">
+                    <div className="h-full bg-rose-400/80 rounded" style={{ width: `${(g.amt / repGroupMax) * 100}%` }} />
+                  </div>
+                  <span className="w-24 text-right text-xs font-extrabold tabular-nums text-gray-800">{currency}{g.amt.toFixed(0)}</span>
+                  <span className="w-10 text-right text-[11px] font-bold tabular-nums text-gray-400">{repTotal ? Math.round((g.amt / repTotal) * 100) : 0}%</span>
+                </div>) })}
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3">
+            {/* Paid via — method split */}
+            <div className="rounded-xl border border-gray-200 bg-white p-4">
+              <div className="text-xs font-extrabold text-gray-500 uppercase tracking-wider mb-3">{t('exp.repPaidVia')}</div>
+              <div className="space-y-1.5">
+                {repMethods.map(m => (
+                  <div key={m.value} className="flex items-center gap-2">
+                    <span className="w-16 text-xs font-bold text-gray-500 uppercase">{t(`exp.m_${m.value}`)}</span>
+                    <div className="flex-1 h-3.5 rounded bg-gray-100 overflow-hidden">
+                      {m.amt > 0 && <div className={`h-full rounded ${m.value === 'cash' ? 'bg-amber-400/90' : 'bg-sky-400/80'}`} style={{ width: `${(m.amt / repTotal) * 100}%` }} />}
+                    </div>
+                    <span className="w-20 text-right text-xs font-extrabold tabular-nums text-gray-800">{m.amt > 0 ? `${currency}${m.amt.toFixed(0)}` : '—'}</span>
+                  </div>))}
+              </div>
+            </div>
+
+            {/* Top payees */}
+            <div className="rounded-xl border border-gray-200 bg-white p-4">
+              <div className="text-xs font-extrabold text-gray-500 uppercase tracking-wider mb-3">{t('exp.repTopPayees')}</div>
+              <div className="space-y-1.5">
+                {repPayees.map((p, i) => (
+                  <div key={p.name} className="flex items-center gap-2">
+                    <span className="w-5 text-[10px] font-extrabold text-gray-300">{i + 1}</span>
+                    <span className="flex-1 text-xs font-bold text-gray-700 truncate">{p.name}</span>
+                    <span className="text-xs font-extrabold tabular-nums text-gray-800">{currency}{p.amt.toFixed(0)}</span>
+                  </div>))}
+              </div>
+            </div>
+          </div>
+
+          {/* Still to pay — pending rows + unposted regulars */}
+          <div className="rounded-xl border-2 border-orange-200 bg-orange-50/40 p-4">
+            <div className="flex items-center gap-2 mb-3">
+              <Clock className="w-4 h-4 text-orange-500" />
+              <span className="text-xs font-extrabold text-orange-700 uppercase tracking-wider">{t('exp.repStill')}</span>
+              <span className="flex-1" />
+              <span className="text-xs font-extrabold tabular-nums text-orange-700">{currency}{repPendingTotal.toFixed(0)}</span>
+            </div>
+            {repPendingRows.length === 0 && dueTpls.length === 0 ? (
+              <div className="text-xs font-semibold text-gray-400">{t('exp.repAllSettled')}</div>
+            ) : (
+              <div className="space-y-1.5">
+                {repPendingRows.map(e => (
+                  <div key={e.id} className="flex items-center gap-2 bg-white rounded-lg border border-orange-100 px-3 py-2">
+                    <span className="text-xs font-bold text-rose-700 font-mono">{e.expense_number}</span>
+                    <span className="text-[11px] text-gray-400">{e.expense_date}</span>
+                    <span className="flex-1 text-xs font-bold text-gray-700 truncate">{e.payee || e.staff_name || e.supplier_name || '—'}</span>
+                    <span className="text-xs font-extrabold tabular-nums">{currency}{Number(e.amount).toFixed(0)}</span>
+                    {!isCashier && (
+                      <button onClick={() => { setShowReport(false); askPaid(e) }}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-extrabold hover:bg-emerald-700">{t('exp.repPay')}</button>)}
+                  </div>))}
+                {dueTpls.map(t => (
+                  <div key={`tpl-${t.id}`} className="flex items-center gap-2 bg-white/70 rounded-lg border border-dashed border-violet-200 px-3 py-2">
+                    <Repeat className="w-3.5 h-3.5 text-violet-400" />
+                    <span className="flex-1 text-xs font-bold text-gray-600 truncate">{t.name}</span>
+                    <span className="text-[11px] font-bold text-violet-400">{t.recur}{t.recur === 'monthly' ? ` · day ${t.day_of_month}` : ''}</span>
+                    {t.amount > 0 && <span className="text-xs font-extrabold tabular-nums text-gray-700">{currency}{Number(t.amount).toFixed(0)}</span>}
+                  </div>))}
+              </div>)}
+          </div>
+
+          {/* Day-by-day spend */}
+          {repDays.length > 1 && (
+            <div className="rounded-xl border border-gray-200 bg-white p-4">
+              <div className="text-xs font-extrabold text-gray-500 uppercase tracking-wider mb-3">{t('exp.repDayByDay')}</div>
+              <div className="space-y-1">
+                {repDays.map(d => (
+                  <div key={d.date} className="flex items-center gap-2">
+                    <span className="w-20 text-[11px] font-bold text-gray-500 tabular-nums">{d.date.slice(5).split('-').reverse().join('-')}</span>
+                    <div className="flex-1 h-3.5 rounded bg-gray-100 overflow-hidden">
+                      <div className="h-full bg-rose-300 rounded" style={{ width: `${(d.amt / repDaysMax) * 100}%` }} />
+                    </div>
+                    <span className="w-20 text-right text-xs font-extrabold tabular-nums text-gray-800">{currency}{d.amt.toFixed(0)}</span>
+                  </div>))}
+              </div>
+            </div>)}
+          </>)}
+        </div>
+      </Modal>
 
       {/* ============ ADD / EDIT MODAL ============ */}
       <Modal isOpen={!!form} onClose={() => setForm(null)} onEnter={saveForm}

@@ -290,6 +290,7 @@ const OPS = {
   'excise:exportMonthlyPDF': { lan: true, electronCoupled: true },
   'excise:exportLitrePDF': { lan: true, electronCoupled: true },
   'excise:exportFLR4PDF':  { lan: true, electronCoupled: true },
+  'excise:exportXlsx':     { lan: true, electronCoupled: true },
   'excise:print':          { lan: true, electronCoupled: true },
   // Himachal excise module — reads share the excise screen gate; mutations
   // get their own keys so an owner can PIN-flag them per user.
@@ -317,7 +318,7 @@ const OPS = {
   'reports:inventoryValue': { lan: true, roles: OM, perm: 'reports.financial' },
   'reports:liquorMargin':  { lan: true,  roles: OM, perm: 'reports.financial' },
   'reports:projectedMargin': { lan: true, roles: OM, perm: 'reports.financial' },
-  'reports:exportCSV':     { lan: true,  roles: OMC, perm: 'screen.reports' },
+
   'reports:vat':           { lan: true,  roles: OMC, perm: 'screen.reports' },
   'reports:waiterTables':  { lan: true,  roles: OMC, perm: 'screen.reports' },
   'reports:tpSales':       { lan: true,  roles: OMC, perm: 'screen.reports' },

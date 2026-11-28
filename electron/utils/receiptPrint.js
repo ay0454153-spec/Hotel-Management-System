@@ -213,7 +213,7 @@ ${_itemsTable(list)}
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
 @page { size: ${o.pageSizeMm} auto; margin: 0; }
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { font-family: 'Consolas','Lucida Console','Courier New',monospace; font-size: ${o.baseFontSize}px;
+body { font-family: 'Cascadia Mono','Cascadia Code','Consolas','Lucida Console','Courier New',monospace; font-size: ${o.baseFontSize}px;
        width: ${o.widthMm}mm; margin: 0 auto; padding: 2mm 2mm 2mm 3mm; color: #000; background: #fff; line-height: 1.3; }
 .center { text-align: center; }
 .name { font-size: ${o.baseFontSize + 5}px; font-weight: 900; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 1px; }
@@ -272,7 +272,7 @@ function _buildClassic(bill, o, d) {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
 @page { size: ${o.pageSizeMm} auto; margin: 0; }
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { font-family: 'Courier New',monospace; font-size: ${o.baseFontSize}px;
+body { font-family: 'Cascadia Mono','Cascadia Code','Consolas','Lucida Console','Courier New',monospace; font-size: ${o.baseFontSize}px;
        width: ${o.widthMm}mm; margin: 0 auto; padding: 2mm 2mm 2mm 3mm; color: #000; background: #fff; line-height: 1.3; }
 .center { text-align: center; }
 .name { font-size: ${o.baseFontSize + 4}px; font-weight: 700; text-transform: uppercase; }
@@ -330,7 +330,7 @@ ${list.map(oneLine).join('')}
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
 @page { size: ${o.pageSizeMm} auto; margin: 0; }
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { font-family: 'Consolas','Lucida Console','Courier New',monospace; font-size: ${o.baseFontSize}px;
+body { font-family: 'Cascadia Mono','Cascadia Code','Consolas','Lucida Console','Courier New',monospace; font-size: ${o.baseFontSize}px;
        width: ${o.widthMm}mm; margin: 0 auto; padding: 1.5mm 2mm; color: #000; background: #fff; line-height: 1.22; }
 .center { text-align: center; }
 .name { font-size: ${o.baseFontSize + 3}px; font-weight: 700; text-transform: uppercase; }
@@ -385,7 +385,7 @@ function _buildModern(bill, o, d) {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
 @page { size: ${o.pageSizeMm} auto; margin: 0; }
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { font-family: 'Segoe UI','Nirmala UI',Arial,sans-serif; font-size: ${o.baseFontSize}px;
+body { font-family: 'Segoe UI Variable Text','Segoe UI','Nirmala UI',Arial,sans-serif; font-size: ${o.baseFontSize}px;
        width: ${o.widthMm}mm; margin: 0 auto; padding: 2mm 2.5mm; color: #000; background: #fff; line-height: 1.3; }
 .center { text-align: center; }
 .name { font-size: ${o.baseFontSize + 4}px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; }
@@ -448,7 +448,7 @@ function _buildFolio(bill, o, d) {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
 @page { size: ${o.pageSizeMm} auto; margin: 0; }
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { font-family: 'Consolas','Lucida Console','Courier New',monospace; font-size: ${o.baseFontSize}px;
+body { font-family: 'Cascadia Mono','Cascadia Code','Consolas','Lucida Console','Courier New',monospace; font-size: ${o.baseFontSize}px;
        width: ${o.widthMm}mm; margin: 0 auto; padding: 2mm 2mm; color: #000; background: #fff; line-height: 1.3; }
 .center { text-align: center; }
 .name { font-size: ${o.baseFontSize + 4}px; font-weight: 900; letter-spacing: 1.5px; text-transform: uppercase; }
@@ -508,7 +508,7 @@ ${list.map(line).join('')}
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
 @page { size: ${o.pageSizeMm} auto; margin: 0; }
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { font-family: 'Consolas','Lucida Console','Courier New',monospace; font-size: ${o.baseFontSize}px;
+body { font-family: 'Cascadia Mono','Cascadia Code','Consolas','Lucida Console','Courier New',monospace; font-size: ${o.baseFontSize}px;
        width: ${o.widthMm}mm; margin: 0 auto; padding: 2mm 2mm; color: #000; background: #fff; line-height: 1.22; }
 .center { text-align: center; }
 .name { font-size: ${o.baseFontSize + 3}px; font-weight: 900; text-transform: uppercase; }
@@ -569,7 +569,7 @@ function _buildContour(bill, o, d) {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
 @page { size: ${o.pageSizeMm} auto; margin: 0; }
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { font-family: 'Segoe UI','Nirmala UI',Arial,sans-serif; font-size: ${o.baseFontSize}px;
+body { font-family: 'Segoe UI Variable Text','Segoe UI','Nirmala UI',Arial,sans-serif; font-size: ${o.baseFontSize}px;
        width: ${o.widthMm}mm; margin: 0 auto; padding: 2.5mm 2.5mm; color: #000; background: #fff; line-height: 1.32; }
 .center { text-align: center; }
 .name { font-size: ${o.baseFontSize + 5}px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; }
@@ -633,7 +633,7 @@ ${list.map(item).join('')}
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
 @page { size: ${o.pageSizeMm} auto; margin: 0; }
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { font-family: 'Consolas','Lucida Console','Courier New',monospace; font-size: ${o.baseFontSize - 1}px;
+body { font-family: 'Cascadia Mono','Cascadia Code','Consolas','Lucida Console','Courier New',monospace; font-size: ${o.baseFontSize - 1}px;
        width: ${o.widthMm}mm; margin: 0 auto; padding: 2mm 1.5mm; color: #000; background: #fff; line-height: 1.25; }
 .center { text-align: center; }
 .name { font-size: ${o.baseFontSize + 4}px; font-weight: 900; letter-spacing: 1px; text-transform: uppercase; }

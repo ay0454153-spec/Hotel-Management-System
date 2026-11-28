@@ -99,7 +99,8 @@ function registerReportsHandlers() {
       SELECT oi.item_name, SUM(oi.quantity) as qty_sold, SUM(oi.quantity * oi.unit_price) as revenue
       FROM order_items oi
       JOIN orders o ON oi.order_id=o.id
-      WHERE o.status='paid' AND o.updated_at >= datetime('now','-30 days','localtime') ${visClause(db, 'orders', 'o')}
+      LEFT JOIN bills b ON b.order_id = o.id AND COALESCE(b.is_voided,0)=0
+      WHERE o.status='paid' AND COALESCE(b.paid_at, b.billed_at, o.updated_at) >= datetime('now','-30 days','localtime') ${visClause(db, 'orders', 'o')}
       GROUP BY oi.item_name
       ORDER BY revenue DESC
       LIMIT 8
@@ -238,9 +239,10 @@ function registerReportsHandlers() {
         SUM(oi.quantity * oi.unit_price) as revenue
       FROM order_items oi
       JOIN orders o ON oi.order_id=o.id
+      LEFT JOIN bills b ON b.order_id = o.id AND COALESCE(b.is_voided,0)=0
       LEFT JOIN menu_items mi ON oi.menu_item_id=mi.id
       LEFT JOIN categories c ON mi.category_id=c.id
-      WHERE o.status='paid' AND date(o.updated_at) BETWEEN date(?) AND date(?) ${visClause(db, 'orders', 'o')}
+      WHERE o.status='paid' AND date(COALESCE(b.paid_at, b.billed_at, o.updated_at)) BETWEEN date(?) AND date(?) ${visClause(db, 'orders', 'o')}
       GROUP BY oi.item_name
       ORDER BY revenue DESC
       LIMIT ?
@@ -269,9 +271,10 @@ function registerReportsHandlers() {
         SUM(oi.quantity) as qty
       FROM order_items oi
       JOIN orders o ON oi.order_id=o.id
+      LEFT JOIN bills b ON b.order_id = o.id AND COALESCE(b.is_voided,0)=0
       LEFT JOIN menu_items mi ON oi.menu_item_id=mi.id
       LEFT JOIN categories c ON mi.category_id=c.id
-      WHERE o.status='paid' AND date(o.updated_at) BETWEEN date(?) AND date(?) ${visClause(db, 'orders', 'o')}
+      WHERE o.status='paid' AND date(COALESCE(b.paid_at, b.billed_at, o.updated_at)) BETWEEN date(?) AND date(?) ${visClause(db, 'orders', 'o')}
       GROUP BY c.id
       ORDER BY revenue DESC
     `);
@@ -303,50 +306,6 @@ function registerReportsHandlers() {
       return { items, totalValue };
     } catch (e) {
       console.error('reports:inventoryValue error:', e.message);
-      return { success: false, code: 'REPORT_ERROR', error: e.message };
-    }
-  });
-
-  ipcMain.handle('reports:exportCSV', (_, type, startDate, endDate) => {
-    const deny = deniedFor('reports:exportCSV');
-    if (deny) return deny;
-    const db = getDb();
-    try {
-      let rows = [];
-      let headers = [];
-
-    if (type === 'sales') {
-      headers = ['Date', 'Bill Number', 'Table', 'Grand Total', 'Payment Method', 'GST', 'Discount'];
-      const stmt = db.prepare(`
-        SELECT date(b.paid_at) as date, b.bill_number, COALESCE(b.table_label, t.table_number) as table_number,
-          b.grand_total, b.payment_method, b.gst_amount, b.discount_amount
-        FROM bills b
-        LEFT JOIN orders o ON b.order_id=o.id
-        LEFT JOIN tables t ON o.table_id=t.id
-        WHERE date(b.paid_at) BETWEEN date(?) AND date(?) AND COALESCE(b.is_voided,0)=0 ${visClause(db, 'bills', 'b')}
-        ORDER BY b.paid_at DESC
-      `);
-      stmt.bind([startDate, endDate]);
-      while (stmt.step()) {
-        rows.push(stmt.getAsObject());
-      }
-      stmt.free();
-    } else if (type === 'inventory') {
-      headers = ['Name', 'Category', 'Current Stock', 'Unit', 'Min Level', 'Cost/Unit', 'Total Value'];
-      const stmt = db.prepare('SELECT name, category, current_stock, unit, min_stock_level, cost_per_unit, (current_stock*cost_per_unit) as total_value FROM inventory_items ORDER BY name');
-      while (stmt.step()) {
-        rows.push(stmt.getAsObject());
-      }
-      stmt.free();
-    }
-
-    const csvLines = [headers.join(',')];
-    for (const row of rows) {
-      csvLines.push(Object.values(row).map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
-    }
-    return csvLines.join('\n');
-    } catch (e) {
-      console.error('reports:exportCSV error:', e.message);
       return { success: false, code: 'REPORT_ERROR', error: e.message };
     }
   });
@@ -394,6 +353,7 @@ function registerReportsHandlers() {
         )) as total_margin
       FROM order_items oi
       JOIN orders o ON oi.order_id = o.id
+      LEFT JOIN bills b ON b.order_id = o.id AND COALESCE(b.is_voided,0)=0
       JOIN menu_items mi ON oi.menu_item_id = mi.id
       JOIN inventory_items ii ON mi.inventory_item_id = ii.id
       LEFT JOIN (
@@ -407,7 +367,7 @@ function registerReportsHandlers() {
             GROUP BY pi2.inventory_item_id)
       ) lr ON lr.inventory_item_id = ii.id
       WHERE o.status = 'paid'
-        AND date(o.updated_at) BETWEEN date(?) AND date(?)
+        AND date(COALESCE(b.paid_at, b.billed_at, o.updated_at)) BETWEEN date(?) AND date(?)
         AND ii.is_liquor = 1 ${visClause(db, 'orders', 'o')}
       GROUP BY mi.id
         ORDER BY total_margin DESC
@@ -444,6 +404,7 @@ function registerReportsHandlers() {
         SUM(oi.quantity * oi.unit_price) as revenue
       FROM order_items oi
       JOIN orders o ON oi.order_id = o.id
+      LEFT JOIN bills b ON b.order_id = o.id AND COALESCE(b.is_voided,0)=0
       JOIN menu_items mi ON oi.menu_item_id = mi.id
       LEFT JOIN inventory_items ii ON mi.inventory_item_id = ii.id
       LEFT JOIN (
@@ -457,7 +418,7 @@ function registerReportsHandlers() {
             GROUP BY pi2.inventory_item_id)
       ) lr ON lr.inventory_item_id = ii.id
       WHERE o.status = 'paid'
-        AND date(o.updated_at) BETWEEN date(?) AND date(?)
+        AND date(COALESCE(b.paid_at, b.billed_at, o.updated_at)) BETWEEN date(?) AND date(?)
         AND COALESCE(ii.is_liquor, 0) = 0 ${visClause(db, 'orders', 'o')}
       GROUP BY mi.id
       ORDER BY revenue DESC
@@ -694,8 +655,9 @@ function registerReportsHandlers() {
         SUM(oi.quantity * oi.unit_price) as revenue
       FROM order_items oi
       JOIN orders o ON oi.order_id = o.id
+      LEFT JOIN bills b ON b.order_id = o.id AND COALESCE(b.is_voided,0)=0
       WHERE o.status = 'paid'
-        AND date(o.updated_at) = date(?) ${visClause(db, 'orders', 'o')}
+        AND date(COALESCE(b.paid_at, b.billed_at, o.updated_at)) = date(?) ${visClause(db, 'orders', 'o')}
       GROUP BY oi.item_name
       ORDER BY revenue DESC
       LIMIT 10

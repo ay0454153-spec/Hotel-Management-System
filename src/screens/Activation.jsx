@@ -45,7 +45,7 @@ export function Activation({ onActivated }) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        height: '100vh',
+        height: '10',
         background: '#f9fafb',
       }}>
         <div style={{
@@ -66,7 +66,7 @@ export function Activation({ onActivated }) {
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
-      height: '100vh',
+      height: '10',
       background: '#f9fafb',
       fontFamily:
         '-apple-system, BlinkMacSystemFont, sans-serif',

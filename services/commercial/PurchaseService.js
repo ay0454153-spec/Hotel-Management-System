@@ -203,8 +203,13 @@ class PurchaseService extends BaseService {
 
       const subtotal = items.reduce((s, i) => s + (Number(i.total_amount) || 0), 0);
       const tax_amount = items.reduce((s, i) => s + (Number(i.quantity) || 0) * (Number(i.rate) || 0) * (Number(i.tax_percent) || 0) / 100, 0);
+      // Charges-aware payable — must mirror purchases:create or editing a
+      // draft silently reverts total_amount to the charge-free subtotal.
+      const tcsAmt = subtotal * (Number(data.tcs_percent) || 0) / 100;
+      const total = subtotal - (Number(data.discount_amount) || 0) + tcsAmt + (Number(data.extra_charges) || 0) + (Number(data.round_off) || 0);
 
       const exemptCol = this._hasColumn('purchases', 'excise_exempt');
+      const roCol = this._hasColumn('purchases', 'round_off');
       const params = [
         data.supplier_id,
         data.invoice_number || '',
@@ -214,7 +219,7 @@ class PurchaseService extends BaseService {
         data.due_date || '',
         subtotal,
         tax_amount,
-        subtotal,
+        total,
         data.notes || '',
         data.manual_tp_no || null,
         data.received_date || null,
@@ -234,13 +239,14 @@ class PurchaseService extends BaseService {
         data.transporter_city || null,
       ];
       if (exemptCol) params.push(data.excise_exempt ? 1 : 0);
+      if (roCol) params.push(Number(data.round_off) || 0);
       params.push(purchaseId);
       this._exec(
         `UPDATE purchases SET supplier_id=?, invoice_number=?, tp_number=?, tp_date=?, invoice_date=?, due_date=?,
           subtotal=?, tax_amount=?, total_amount=?, notes=?,
           manual_tp_no=?, received_date=?, inward_no=?, inward_date=?, paid_amount=?, discount_amount=?, tcs_percent=?, extra_charges=?,
           transporter_name=?, transporter_address=?, transporter_route=?, vehicle_no=?, driver_name=?, driver_mobile=?, driver_license=?, transporter_city=?
-          ${exemptCol ? ', excise_exempt=?' : ''} WHERE id=?`,
+          ${exemptCol ? ', excise_exempt=?' : ''}${roCol ? ', round_off=?' : ''} WHERE id=?`,
         params
       );
 

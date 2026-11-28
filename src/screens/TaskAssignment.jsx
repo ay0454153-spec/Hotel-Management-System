@@ -514,7 +514,7 @@ export function TaskAssignment() {
           </Select>
           <div>
             <div className="text-xs font-semibold text-gray-600 mb-2">Tables *</div>
-            <div className="max-h-[50vh] overflow-y-auto border border-gray-200 rounded-lg divide-y">
+            <div className="max-h-[5] overflow-y-auto border border-gray-200 rounded-lg divide-y">
               {(() => {
                 const floors = [...new Set(tables.map(t => t.floor_name || 'Tables'))]
                 return floors.map(floor => (

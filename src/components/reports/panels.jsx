@@ -5,7 +5,8 @@ import { useSettingsStore } from '../../store/settingsStore'
 import { useAuthStore } from '../../store/authStore'
 import { useToast } from '../Toast'
 import { ConfirmDialog } from '../Modal'
-import { brandRowsSort, mlFromName } from '../pos/posUtils'
+import { brandRowsSort, mlFromName, foldBrands, sizesText } from '../pos/posUtils'
+import { ChartCard, ChartEmpty, TrendChart, BarsChart, HBarChart, MixDonut, StackedBars, timeSeries, timeStack, keyTotals, PALETTE } from './charts'
 import { format, parseISO } from 'date-fns'
 
 const fmtDate = (v) => { try { return format(parseISO(v), 'd MMM yyyy') } catch { return v || '—' } }
@@ -61,6 +62,16 @@ export function DailySalesPanel({ onBack }) {
       ]}
       emptyText="No sales in this range"
       filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
+      charts={
+        <div className="space-y-4">
+          <ChartCard title="Sales by Day" desc="Total billed revenue per day">
+            <TrendChart data={timeSeries(rows, { date: r => r.date, value: r => r.total, start: range.start, end: range.end })} money={currency} />
+          </ChartCard>
+          <ChartCard title="Bills per Day" desc="Number of bills per day">
+            <BarsChart data={timeSeries(rows, { date: r => r.date, value: r => r.bill_count, start: range.start, end: range.end })} color="#0EA5E9" />
+          </ChartCard>
+        </div>
+      }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
         head={[{ label: 'Date' }, { label: 'Bills', right: true }, { label: 'Discount', right: true }, { label: 'GST', right: true }, { label: 'Total', right: true }]}
@@ -103,43 +114,57 @@ export function ItemSalesPanel({ onBack }) {
   const [sort, setSort] = useReportSort('items', ITEM_SORTS, 'revenue')
   const [search, setSearch] = useState('')
   const { data, loading, error } = useReport(
-    () => window.api.reports.topProducts(range.start, range.end, 200), [range])
+    () => window.api.reports.topProducts(range.start, range.end, 5000), [range])
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase()
     const list = (Array.isArray(data) ? data : [])
       .filter(r => !q || (r.item_name || '').toLowerCase().includes(q))
-    // Chosen sort ranks each brand group by its best member; rows inside a
-    // group stay adjacent in ml order (30 → 60 → 90 → 180).
+    // Fold same-brand size variants into ONE row — 'Classic Gold' carries a
+    // '30×1 · 90×2' sizes series instead of three separate lines.
+    const brands = foldBrands(list, {
+      extra: (b, r) => { if (!b.cats) b.cats = new Set(); if (r.category) b.cats.add(r.category) },
+    })
+    brands.forEach(b => { b.category = b.cats ? [...b.cats].join(' / ') : '' })
     const CMP = {
-      name: (a, b) => (a.item_name || '').localeCompare(b.item_name || ''),
+      name: (a, b) => a.label.localeCompare(b.label),
       cat: (a, b) => (a.category || '').localeCompare(b.category || '') || (b.revenue || 0) - (a.revenue || 0),
-      qty: (a, b) => (b.qty_sold || 0) - (a.qty_sold || 0),
-      revenue: (a, b) => (b.revenue || 0) - (a.revenue || 0),
+      qty: (a, b) => b.qty - a.qty,
+      revenue: (a, b) => b.revenue - a.revenue,
     }
-    return brandRowsSort(list, { cmp: CMP[sort] || CMP.revenue })
+    return brands.sort(CMP[sort] || CMP.revenue)
   }, [data, sort, search])
 
-  const totQty = rows.reduce((s, r) => s + (r.qty_sold || 0), 0)
+  const totQty = rows.reduce((s, r) => s + (r.qty || 0), 0)
   const totRev = rows.reduce((s, r) => s + (r.revenue || 0), 0)
-  const capped = Array.isArray(data) && data.length >= 200
+  const capped = Array.isArray(data) && data.length >= 5000
 
   const doc = reportDoc({
     title: 'Item-wise Sales', subtitle: 'Items ranked by revenue for the period',
     meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
-    head: [{ label: '#' }, { label: 'Item' }, { label: 'Category' }, { label: 'Qty Sold', right: true }, { label: 'Avg Rate', right: true }, { label: 'Revenue', right: true }],
-    rows: rows.map((r, i) => [i + 1, r.item_name, r.category || '—', r.qty_sold, fmtC(r.qty_sold ? r.revenue / r.qty_sold : 0, currency), fmtC(r.revenue, currency)]),
-    foot: [['', 'Grand Total', '', totQty, '', fmtC(totRev, currency)]],
+    head: [{ label: '#' }, { label: 'Brand' }, { label: 'Category' }, { label: 'Sizes (ml×qty)' }, { label: 'Qty Sold', right: true }, { label: 'Avg Rate', right: true }, { label: 'Revenue', right: true }],
+    rows: rows.map((r, i) => [i + 1, r.label, r.category || '—', sizesText(r), r.qty, fmtC(r.qty ? r.revenue / r.qty : 0, currency), fmtC(r.revenue, currency)]),
+    foot: [['', 'Grand Total', '', '', totQty, '', fmtC(totRev, currency)]],
   })
 
   return (
-    <ReportShell title="Item-wise Sales" description="Items ranked by revenue for the period"
+    <ReportShell title="Item-wise Sales" description="Brands ranked by revenue — sizes folded into one row per brand"
       onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
       stats={[
-        { label: 'Items', value: rows.length },
-        { label: 'Qty Sold', value: rows.reduce((s, r) => s + (r.qty_sold || 0), 0) },
+        { label: 'Brands', value: rows.length },
+        { label: 'Qty Sold', value: rows.reduce((s, r) => s + (r.qty || 0), 0) },
         { label: 'Revenue', value: fmtC(rows.reduce((s, r) => s + (r.revenue || 0), 0), currency) },
       ]}
       emptyText="No items sold in this range"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Revenue Mix" desc="Top brands by share of revenue">
+            <MixDonut data={keyTotals(rows, { key: r => r.label, value: r => r.revenue, top: 8 })} money={currency} />
+          </ChartCard>
+          <ChartCard title="Top Brands" desc="Highest revenue brands">
+            <HBarChart data={keyTotals(rows, { key: r => r.label, value: r => r.revenue, top: 12 })} money={currency} />
+          </ChartCard>
+        </div>
+      }
       filters={
         <div className="flex items-center gap-2 flex-wrap">
           <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
@@ -147,12 +172,17 @@ export function ItemSalesPanel({ onBack }) {
         </div>
       }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
+      {capped && (
+        <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+          Showing the top <span className="font-bold">5,000</span> items by revenue — narrow the date range for the full tail.
+        </div>
+      )}
       <ReportTable
-        head={[{ label: '#' }, { label: 'Item' }, { label: 'Category' }, { label: 'Qty Sold', right: true }, { label: 'Avg Rate', right: true }, { label: 'Revenue', right: true }]}
+        head={[{ label: '#' }, { label: 'Brand' }, { label: 'Category' }, { label: 'Sizes (ml×qty)' }, { label: 'Qty Sold', right: true }, { label: 'Avg Rate', right: true }, { label: 'Revenue', right: true }]}
         footer={
           <tfoot>
             <tr className="border-t-2 border-gray-300 bg-gray-50">
-              <Td /><Td bold>Grand Total</Td><Td />
+              <Td /><Td bold>Grand Total</Td><Td /><Td />
               <Td right bold>{totQty}</Td>
               <Td />
               <Td right bold>{fmtC(totRev, currency)}</Td>
@@ -162,14 +192,15 @@ export function ItemSalesPanel({ onBack }) {
         {rows.map((r, i) => (
           <tr key={i} className="border-b border-gray-100 last:border-0">
             <Td>{i + 1}</Td>
-            <Td>{r.item_name}</Td>
+            <Td bold>{r.label}</Td>
             <Td>
               <span className="px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 text-[11px] font-bold uppercase tracking-wide whitespace-nowrap">
                 {r.category || '—'}
               </span>
             </Td>
-            <Td right>{r.qty_sold}</Td>
-            <Td right>{fmtC(r.qty_sold ? r.revenue / r.qty_sold : 0, currency)}</Td>
+            <Td><span className="text-gray-500 text-[11px]">{sizesText(r)}</span></Td>
+            <Td right>{r.qty}</Td>
+            <Td right>{fmtC(r.qty ? r.revenue / r.qty : 0, currency)}</Td>
             <Td right bold>{fmtC(r.revenue, currency)}</Td>
           </tr>
         ))}
@@ -205,6 +236,16 @@ export function PaymentSalesPanel({ onBack }) {
       ]}
       emptyText="No payments in this range"
       filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Collection Mix" desc="Share of total by payment mode">
+            <MixDonut data={rows.map(r => ({ name: r.payment_method, value: r.total }))} money={currency} />
+          </ChartCard>
+          <ChartCard title="Amount per Mode" desc="Collected total per payment mode">
+            <BarsChart data={rows.map(r => ({ x: r.payment_method, y: r.total }))} money={currency} color="#0EA5E9" />
+          </ChartCard>
+        </div>
+      }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
         head={[{ label: 'Payment Mode' }, { label: 'Bills', right: true }, { label: 'Amount', right: true }, { label: 'Share', right: true }]}
@@ -275,6 +316,16 @@ export function BillSalesPanel({ onBack }) {
         <div className="flex items-center gap-2 flex-wrap">
           <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
           <SortBar options={BILL_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search bill / table…" />
+        </div>
+      }
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Sales by Day" desc="Bill totals per day">
+            <TrendChart data={timeSeries(rows, { date: r => r.paid_at, value: r => r.grand_total, start: range.start, end: range.end })} money={currency} />
+          </ChartCard>
+          <ChartCard title="Payment Mix" desc="Share of billed total by mode">
+            <MixDonut data={keyTotals(rows, { key: r => r.payment_method || 'other', value: r => r.grand_total, top: 6 })} money={currency} />
+          </ChartCard>
         </div>
       }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
@@ -360,6 +411,16 @@ export function TableSalesPanel({ onBack }) {
           <SortBar options={TABLE_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search table…" />
         </div>
       }
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Revenue Mix" desc="Share of sales by table">
+            <MixDonut data={keyTotals(groups, { key: g => g.table, value: g => g.total, top: 8 })} money={currency} />
+          </ChartCard>
+          <ChartCard title="Top Tables" desc="Highest revenue tables">
+            <HBarChart data={keyTotals(groups, { key: g => g.table, value: g => g.total, top: 12 })} money={currency} />
+          </ChartCard>
+        </div>
+      }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
         head={[{ label: 'Table' }, { label: 'Bills', right: true }, { label: 'Total', right: true }]}
@@ -439,6 +500,16 @@ export function AreaSalesPanel({ onBack }) {
           <SortBar options={AREA_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search area…" />
         </div>
       }
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Revenue Mix" desc="Share of sales by area">
+            <MixDonut data={keyTotals(groups, { key: g => g.area, value: g => g.total, top: 8 })} money={currency} />
+          </ChartCard>
+          <ChartCard title="Area Totals" desc="Sales per floor / area">
+            <HBarChart data={keyTotals(groups, { key: g => g.area, value: g => g.total, top: 10 })} money={currency} />
+          </ChartCard>
+        </div>
+      }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
         head={[{ label: 'Area' }, { label: 'Bills', right: true }, { label: 'Total', right: true }]}
@@ -466,8 +537,12 @@ export function AreaSalesPanel({ onBack }) {
 // ---------- Shift-wise Sales ----------
 export function ShiftSalesPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
+  const [range, setRange] = useState(defaultRange())
   const { data, loading, error } = useReport(() => window.api.shifts.getHistory(), [])
-  const shifts = Array.isArray(data) ? data : []
+  const shifts = (Array.isArray(data) ? data : []).filter(s => {
+    const d = String(s.opening_time || '').slice(0, 10)
+    return (!range.start || d >= range.start) && (!range.end || d <= range.end)
+  })
   const [selected, setSelected] = useState(null)
   const [stats, setStats] = useState(null)
   const [statsLoading, setStatsLoading] = useState(false)
@@ -480,6 +555,7 @@ export function ShiftSalesPanel({ onBack }) {
 
   const doc = reportDocMulti({
     title: 'Shift-wise Sales', subtitle: 'Shifts with sales and payment breakdown',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
     tables: [
       {
         head: [{ label: 'Shift' }, { label: 'Opened' }, { label: 'Closed' }],
@@ -503,8 +579,21 @@ export function ShiftSalesPanel({ onBack }) {
   return (
     <ReportShell title="Shift-wise Sales" description="Select a shift to see its sales and payment breakdown"
       onBack={onBack} loading={loading} error={error} isEmpty={shifts.length === 0}
-      emptyText="No shifts recorded"
-      doc={doc}>
+      emptyText="No shifts recorded in this range"
+      filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Shifts per Day" desc="Shifts opened per day">
+            <BarsChart data={timeSeries(shifts, { date: s => s.opening_time, value: () => 1, start: range.start, end: range.end })} color="#8B5CF6" />
+          </ChartCard>
+          <ChartCard title="Selected Shift — Payment Mix" desc={selected ? `Payment split for ${selected.shift_name || `Shift #${selected.id}`}` : 'Pick a shift in the table to fill this'}>
+            {stats?.payment_breakdown?.length
+              ? <MixDonut data={stats.payment_breakdown.map(p => ({ name: p.payment_method, value: Number(p.total) || 0 }))} money={currency} />
+              : <ChartEmpty text="Pick a shift row to see its payment mix" />}
+          </ChartCard>
+        </div>
+      }
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <div className="grid grid-cols-2 gap-5">
         <div>
           <ReportTable head={[{ label: 'Shift' }, { label: 'Opened' }, { label: 'Closed' }]}>
@@ -580,38 +669,56 @@ export function LiquorMarginPanel({ onBack }) {
     const q = search.trim().toLowerCase()
     const list = (Array.isArray(data) ? data : [])
       .filter(r => !q || (r.item_name || '').toLowerCase().includes(q) || (r.brand_name || '').toLowerCase().includes(q))
-    // Same-brand rows stay adjacent; group ranks by its best member under the
-    // chosen sort; inside a group sizes run small→big (bottle ml, name ml fallback).
-    const CMP = {
-      brand: (a, b) => (a.brand_name || '').localeCompare(b.brand_name || '') || (a.item_name || '').localeCompare(b.item_name || ''),
-      size: (a, b) => (a.bottle_size_ml || 0) - (b.bottle_size_ml || 0) || (a.brand_name || '').localeCompare(b.brand_name || ''),
-      revenue: (a, b) => (b.revenue || 0) - (a.revenue || 0),
-      units: (a, b) => (b.units_sold || 0) - (a.units_sold || 0),
-      margin: (a, b) => (b.total_margin || 0) - (a.total_margin || 0),
-    }
-    return brandRowsSort(list, {
+    // Fold same-brand size variants into ONE brand row — sizes[] keeps each
+    // size's units/cost/margin, rendered as a '30×1 · 90×2' series.
+    const brands = foldBrands(list, {
       name: r => r.item_name,
       ml: r => Number(r.bottle_size_ml) || mlFromName(r.item_name),
-      cmp: CMP[sort] || CMP.margin,
+      qty: r => r.units_sold,
+      amt: r => r.revenue,
+      extra: (b, r) => {
+        b.cost = (b.cost || 0) + (r.total_cost || 0)
+        b.margin = (b.margin || 0) + (r.total_margin || 0)
+        b.ml = (b.ml || 0) + (r.ml_sold || 0)
+      },
     })
+    const minMl = (b) => b.sizes.length ? Math.min(...b.sizes.map(s => s.ml)) : Number.MAX_SAFE_INTEGER
+    const CMP = {
+      brand: (a, b) => a.label.localeCompare(b.label),
+      size: (a, b) => minMl(a) - minMl(b) || a.label.localeCompare(b.label),
+      revenue: (a, b) => b.revenue - a.revenue,
+      units: (a, b) => b.qty - a.qty,
+      margin: (a, b) => (b.margin || 0) - (a.margin || 0),
+    }
+    return brands.sort(CMP[sort] || CMP.margin)
   }, [data, sort, search])
 
   const doc = reportDoc({
     title: 'Liquor Margin', subtitle: 'Per-item liquor revenue, cost and margin',
     meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
-    head: [{ label: 'Item' }, { label: 'Brand' }, { label: 'Size', right: true }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }],
-    rows: rows.map((r) => [r.item_name, r.brand_name || '—', r.bottle_size_ml ? `${r.bottle_size_ml}ml` : '—', r.units_sold, fmtC(r.revenue, currency), fmtC(r.total_cost, currency), fmtC(r.total_margin, currency)]),
+    head: [{ label: 'Brand' }, { label: 'Sizes (ml×units)' }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }],
+    rows: rows.map((r) => [r.label, sizesText(r), r.qty, fmtC(r.revenue, currency), fmtC(r.cost, currency), fmtC(r.margin, currency)]),
   })
 
   return (
-    <ReportShell title="Liquor Margin" description="Per-item liquor revenue, cost and margin. Margin = revenue − estimated pour cost."
+    <ReportShell title="Liquor Margin" description="Per-brand liquor revenue, cost and margin — sizes folded. Margin = revenue − estimated pour cost."
       onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
       stats={[
         { label: 'Revenue', value: fmtC(rows.reduce((s, r) => s + (r.revenue || 0), 0), currency) },
-        { label: 'Cost', value: fmtC(rows.reduce((s, r) => s + (r.total_cost || 0), 0), currency) },
-        { label: 'Margin', value: fmtC(rows.reduce((s, r) => s + (r.total_margin || 0), 0), currency), tone: rows.reduce((s, r) => s + (r.total_margin || 0), 0) >= 0 ? 'good' : 'bad' },
+        { label: 'Cost', value: fmtC(rows.reduce((s, r) => s + (r.cost || 0), 0), currency) },
+        { label: 'Margin', value: fmtC(rows.reduce((s, r) => s + (r.margin || 0), 0), currency), tone: rows.reduce((s, r) => s + (r.margin || 0), 0) >= 0 ? 'good' : 'bad' },
       ]}
       emptyText="No liquor sales in this range"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Margin by Brand" desc="Top brands by margin earned">
+            <HBarChart data={keyTotals(rows, { key: r => r.label, value: r => r.margin, top: 12 })} money={currency} color="#10B981" />
+          </ChartCard>
+          <ChartCard title="Revenue Mix" desc="Share of liquor revenue by brand">
+            <MixDonut data={keyTotals(rows, { key: r => r.label, value: r => r.revenue, top: 8 })} money={currency} />
+          </ChartCard>
+        </div>
+      }
       filters={
         <div className="flex items-center gap-2 flex-wrap">
           <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
@@ -620,16 +727,15 @@ export function LiquorMarginPanel({ onBack }) {
       }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
-        head={[{ label: 'Item' }, { label: 'Brand' }, { label: 'Size', right: true }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }]}>
+        head={[{ label: 'Brand' }, { label: 'Sizes (ml×units)' }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }]}>
         {rows.map((r, i) => (
           <tr key={i} className="border-b border-gray-100 last:border-0">
-            <Td>{r.item_name}</Td>
-            <Td className="text-gray-500">{r.brand_name || '—'}</Td>
-            <Td right className="text-gray-500">{r.bottle_size_ml ? `${r.bottle_size_ml}ml` : '—'}</Td>
-            <Td right>{r.units_sold}</Td>
+            <Td bold>{r.label}</Td>
+            <Td><span className="text-gray-500 text-[11px]">{sizesText(r)}</span></Td>
+            <Td right>{r.qty}</Td>
             <Td right>{fmtC(r.revenue, currency)}</Td>
-            <Td right>{fmtC(r.total_cost, currency)}</Td>
-            <Td right className={`font-bold ${Number(r.total_margin) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{fmtC(r.total_margin, currency)}</Td>
+            <Td right>{fmtC(r.cost, currency)}</Td>
+            <Td right className={`font-bold ${Number(r.margin) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{fmtC(r.margin, currency)}</Td>
           </tr>
         ))}
       </ReportTable>
@@ -766,6 +872,16 @@ export function ProjectedMarginPanel({ onBack }) {
         ...(tot.unpriced ? [{ label: 'Not Priced', value: tot.unpriced, tone: 'warn' }] : []),
       ]}
       emptyText="No liquor stock to project — check Show empty or Bar Stock"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Projected Revenue" desc="If today's stock sells out — top brands">
+            <HBarChart data={keyTotals(rows.filter(r => r.projRev != null), { key: r => r.name, value: r => r.projRev, top: 12 })} money={currency} />
+          </ChartCard>
+          <ChartCard title="Projected Margin" desc="Sell-out margin per brand">
+            <HBarChart data={keyTotals(rows.filter(r => r.margin != null), { key: r => r.name, value: r => r.margin, top: 12 })} money={currency} color="#10B981" />
+          </ChartCard>
+        </div>
+      }
       filters={
         <div className="flex items-center gap-2 flex-wrap">
           <div className="flex rounded-lg border border-gray-200 overflow-hidden">
@@ -964,6 +1080,16 @@ export function BrandSalesPanel({ onBack }) {
         { label: 'Revenue', value: fmtC(groups.reduce((s, g) => s + g.revenue, 0), currency) },
       ]}
       emptyText="No liquor sales in this range"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Revenue Mix" desc="Share of liquor revenue by brand">
+            <MixDonut data={keyTotals(groups, { key: g => g.brand, value: g => g.revenue, top: 8 })} money={currency} />
+          </ChartCard>
+          <ChartCard title="Top Brands" desc="Highest revenue brands">
+            <HBarChart data={keyTotals(groups, { key: g => g.brand, value: g => g.revenue, top: 12 })} money={currency} />
+          </ChartCard>
+        </div>
+      }
       filters={
         <div className="flex items-center gap-2 flex-wrap">
           <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
@@ -1121,6 +1247,16 @@ export function FoodMarginPanel({ onBack }) {
         ...(tot.uncosted ? [{ label: 'Uncosted', value: tot.uncosted, tone: 'warn' }] : []),
       ]}
       emptyText="No food sales in this range"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Margin by Dish" desc="Top dishes by margin earned">
+            <HBarChart data={keyTotals(rows.filter(r => r.total_margin != null), { key: r => r.item_name, value: r => r.total_margin, top: 12 })} money={currency} color="#10B981" />
+          </ChartCard>
+          <ChartCard title="Revenue Mix" desc="Share of kitchen revenue">
+            <MixDonut data={keyTotals(rows, { key: r => r.item_name, value: r => r.revenue, top: 8 })} money={currency} />
+          </ChartCard>
+        </div>
+      }
       filters={
         <div className="flex items-center gap-2 flex-wrap">
           <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
@@ -1221,6 +1357,16 @@ export function InventoryValuePanel({ onBack }) {
         { label: 'Total Value', value: fmtC(data?.totalValue, currency) },
       ]}
       emptyText="No inventory items"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Value by Item" desc="Stock value at cost — top items">
+            <HBarChart data={keyTotals(items, { key: r => r.name, value: r => (r.current_stock || 0) * (r.cost_per_unit || 0), top: 12 })} money={currency} />
+          </ChartCard>
+          <ChartCard title="Value Mix" desc="Share of stock value">
+            <MixDonut data={keyTotals(items, { key: r => r.name, value: r => (r.current_stock || 0) * (r.cost_per_unit || 0), top: 8 })} money={currency} />
+          </ChartCard>
+        </div>
+      }
       filters={<SortBar options={INV_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search item…" />}
       doc={doc} dateTag={format(new Date(), 'yyyy-MM-dd')}>
       <div className="mb-3 bg-amber-50 border border-amber-200 rounded-lg px-4 py-2.5 inline-block">
@@ -1324,6 +1470,16 @@ export function PurchaseRegisterPanel({ onBack }) {
           <SortBar options={PREG_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search supplier / invoice / TP…" />
         </div>
       }
+      charts={
+        <div className="space-y-4">
+          <ChartCard title="Purchases by Day" desc="Invoice totals per day — cancelled bills excluded">
+            <TrendChart data={timeSeries(live, { date: r => String(r.invoice_date || r.tp_date || '').slice(0, 10), value: r => r.total_amount, start: range.start, end: range.end })} money={currency} color="#0EA5E9" />
+          </ChartCard>
+          <ChartCard title="Top Suppliers" desc="Purchase value per supplier">
+            <HBarChart data={keyTotals(live, { key: r => r.supplier_name || '—', value: r => r.total_amount, top: 8 })} money={currency} color="#0EA5E9" />
+          </ChartCard>
+        </div>
+      }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
         head={[{ label: 'Date' }, { label: 'Invoice' }, { label: 'TP No' }, { label: 'Supplier' }, { label: 'Items', right: true }, { label: 'Status' }, { label: 'Total', right: true }, { label: 'Paid', right: true }, { label: 'Balance', right: true }]}
@@ -1422,6 +1578,16 @@ export function SupplierPurchasePanel({ onBack }) {
         { label: 'Total', value: fmtC(groups.reduce((s, g) => s + g.total, 0), currency) },
       ]}
       emptyText="No purchases in this period"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Purchase Mix" desc="Share of spend by supplier">
+            <MixDonut data={keyTotals(groups, { key: g => g.supplier, value: g => g.total, top: 8 })} money={currency} />
+          </ChartCard>
+          <ChartCard title="Top Suppliers" desc="Purchase value per supplier">
+            <HBarChart data={keyTotals(groups, { key: g => g.supplier, value: g => g.total, top: 10 })} money={currency} />
+          </ChartCard>
+        </div>
+      }
       filters={<>
         <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
         <SortBar options={SUPPLIER_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search supplier…" />
@@ -1491,6 +1657,16 @@ export function DirectPurchasesPanel({ onBack }) {
         { label: 'Total', value: fmtC(total, currency) },
       ]}
       emptyText="No direct (no-TP) purchases in this period"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Purchases by Day" desc="Exempt invoice totals per day">
+            <TrendChart data={timeSeries(rows, { date: r => r.invoice_date || r.tp_date || r.created_at, value: r => r.total_amount, start: range.start, end: range.end })} money={currency} color="#0EA5E9" />
+          </ChartCard>
+          <ChartCard title="By Supplier" desc="Exempt purchase value per supplier">
+            <HBarChart data={keyTotals(rows, { key: r => r.supplier_name || '—', value: r => r.total_amount, top: 10 })} money={currency} color="#0EA5E9" />
+          </ChartCard>
+        </div>
+      }
       doc={doc} dateTag={`${range.start}_${range.end}`}>
       <ReportTable
         head={[{ label: 'Date' }, { label: 'Supplier' }, { label: 'Invoice' }, { label: 'Items', right: true }, { label: 'Status' }, { label: 'Total', right: true }]}
@@ -1547,6 +1723,16 @@ export function DiscountPanel({ onBack }) {
         { label: 'Disc %', value: totalSales ? `${(totalDisc / totalSales * 100).toFixed(1)}%` : '—' },
       ]}
       emptyText="No discounts given in this range"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Discount by Day" desc="Discounts given per day">
+            <TrendChart data={timeSeries(rows, { date: r => r.date, value: r => r.discount_total, start: range.start, end: range.end })} money={currency} color="#F43F5E" />
+          </ChartCard>
+          <ChartCard title="Discounted Bills per Day" desc="Count of days' discounted bills">
+            <BarsChart data={timeSeries(rows, { date: r => r.date, value: r => r.bill_count, start: range.start, end: range.end })} color="#F43F5E" />
+          </ChartCard>
+        </div>
+      }
       filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
@@ -1612,6 +1798,16 @@ export function RateChangesPanel({ onBack }) {
         { label: 'Below-list total', value: `-${fmtC(belowDiff, currency)}`, tone: 'bad' },
       ]}
       emptyText="No rate changes in this range"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Top Changed Items" desc="Largest absolute rate difference by item">
+            <HBarChart data={keyTotals(rows, { key: r => r.item_name || '—', value: r => Math.abs(Number(r.line_diff) || 0), top: 10 })} money={currency} color="#F43F5E" />
+          </ChartCard>
+          <ChartCard title="Changes per Day" desc="Lines charged off list price per day">
+            <BarsChart data={timeSeries(rows, { date: r => r.paid_at, value: () => 1, start: range.start, end: range.end })} color="#F43F5E" />
+          </ChartCard>
+        </div>
+      }
       filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
@@ -1752,6 +1948,16 @@ export function TransfersPanel({ onBack }) {
         { label: 'Value Moved', value: fmtC(totalAmt, currency) },
       ]}
       emptyText="No transfers in this period"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Transfers by Day" desc="Transfer value per day — cancelled excluded">
+            <TrendChart data={timeSeries(liveTransfers, { date: t => t.transfer_date, value: t => t.total_amount, start: range.start, end: range.end })} money={currency} color="#0EA5E9" />
+          </ChartCard>
+          <ChartCard title="By Receiver" desc="Transfer value per receiving hotel">
+            <HBarChart data={keyTotals(liveTransfers, { key: t => t.receiver_name || '—', value: t => t.total_amount, top: 10 })} money={currency} color="#0EA5E9" />
+          </ChartCard>
+        </div>
+      }
       doc={doc} dateTag={`${range.start}_${range.end}`}>
 
       {/* Per-receiver summary */}
@@ -1864,7 +2070,7 @@ export function ExpensesPanel({ onBack, initialTab = 'register', initialStaffId 
   const [range, setRange] = useState(defaultRange())
   const [tab, setTab] = useState(initialTab)
   const [tick, setTick] = useState(0) // bump to refetch after posting from the ledger
-  const { data, loading, error } = useReport(() => window.api.expenses.getAll(), [tick])
+  const { data, loading, error } = useReport(() => window.api.expenses.getAll(range.start, range.end), [tick, range])
   const { data: staffRows } = useReport(() => (window.api.staff?.list?.() || Promise.resolve([])), [tick])
   const { data: attRows } = useReport(() => (window.api.staff?.attendance?.(range.start, range.end) || Promise.resolve([])), [range.start, range.end, tick])
   const { data: catRows } = useReport(() => (window.api.expenses?.getCategories?.() || Promise.resolve([])), [])
@@ -2221,6 +2427,16 @@ export function ExpensesPanel({ onBack, initialTab = 'register', initialStaffId 
         { label: 'Top Category', value: byCategory[0]?.[0] || '—' },
       ]}
       emptyText="No expenses in this period"
+      charts={['register', 'daily'].includes(tab) ? (
+        <div className="space-y-4">
+          <ChartCard title="Spend by Day" desc="Total expenses per day">
+            <TrendChart data={timeSeries(rows, { date: r => r.expense_date, value: r => r.amount, start: range.start, end: range.end })} money={currency} color="#F43F5E" />
+          </ChartCard>
+          <ChartCard title="Spend by Category" desc="Expense totals per category">
+            <HBarChart data={keyTotals(rows, { key: r => r.category_name || 'Uncategorised', value: r => r.amount, top: 10 })} money={currency} color="#F43F5E" />
+          </ChartCard>
+        </div>
+      ) : undefined}
       doc={doc} dateTag={`${range.start}_${range.end}`}>
 
       {/* Sub-tabs — same data, different cut. Export follows the active tab. */}
@@ -2644,6 +2860,16 @@ export function KhataOutstandingPanel({ onBack }) {
         { label: 'Outstanding', value: fmtC(grandOut, currency) },
       ]}
       emptyText="No khata balance pending"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Top Debtors" desc="Highest outstanding khata balances">
+            <HBarChart data={keyTotals(groups, { key: g => g.customer, value: g => g.total_amount, top: 12 })} money={currency} color="#F43F5E" />
+          </ChartCard>
+          <ChartCard title="Outstanding Mix" desc="Share of outstanding by customer">
+            <MixDonut data={keyTotals(groups, { key: g => g.customer, value: g => g.total_amount, top: 8 })} money={currency} />
+          </ChartCard>
+        </div>
+      }
       filters={
         <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search customer…"
           className="px-3 py-2 text-xs font-medium bg-white border border-gray-200 rounded-lg outline-none focus:border-amber-500 w-44" />
@@ -2674,17 +2900,15 @@ export function KhataOutstandingPanel({ onBack }) {
 export function KhataCollectionsPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
   const [range, setRange] = useState(defaultRange())
-  const { data, loading, error } = useReport(() => window.api.billing.getKhataCollections(), [])
+  const { data, loading, error } = useReport(() => window.api.billing.getKhataCollections(range.start, range.end), [range])
   const [search, setSearch] = useState('')
 
   const rows = useMemo(() => {
-    const list = (Array.isArray(data) ? data : [])
-      .filter(p => (!range.start || String(p.completed_at || '').slice(0, 10) >= range.start)
-        && (!range.end || String(p.completed_at || '').slice(0, 10) <= range.end))
+    const list = Array.isArray(data) ? data : []
     if (!search.trim()) return list
     const q = search.trim().toLowerCase()
     return list.filter(p => (p.cust_name || p.khata_customer_name || '').toLowerCase().includes(q) || String(p.bill_number).includes(q))
-  }, [data, range, search])
+  }, [data, search])
 
   const total = rows.reduce((s, p) => s + (Number(p.amount) || 0), 0)
   const doc = reportDoc({
@@ -2703,6 +2927,16 @@ export function KhataCollectionsPanel({ onBack }) {
         { label: 'Collected', value: fmtC(total, currency) },
       ]}
       emptyText="No collections in this range"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Collections by Day" desc="Khata payments received per day">
+            <TrendChart data={timeSeries(rows, { date: r => r.completed_at, value: r => r.amount, start: range.start, end: range.end })} money={currency} color="#14B8A6" />
+          </ChartCard>
+          <ChartCard title="Method Mix" desc="Share of collections by payment method">
+            <MixDonut data={keyTotals(rows, { key: r => r.method || 'other', value: r => r.amount, top: 6 })} money={currency} />
+          </ChartCard>
+        </div>
+      }
       filters={
         <div className="flex items-center gap-2 flex-wrap">
           <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
@@ -2759,6 +2993,20 @@ export function CustomerHistoryPanel({ onBack }) {
     <ReportShell title="Customer History" description="Pick a customer — every bill, payment and pending due"
       onBack={onBack} loading={cLoading || (custId && hLoading)} error={false}
       isEmpty={custId && bills.length === 0} emptyText="No bills for this customer"
+      charts={custId ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Money Position" desc="Billed vs collected vs outstanding">
+            <BarsChart data={[
+              { x: 'Billed', y: totBilled },
+              { x: 'Collected', y: bills.reduce((s, b) => s + (Number(b.collected) || 0), 0) },
+              { x: 'Outstanding', y: totOut },
+            ]} money={currency} color="#F43F5E" />
+          </ChartCard>
+          <ChartCard title="Billed by Method" desc="Share of this customer's billed total">
+            <MixDonut data={keyTotals(bills.filter(b => !b.is_voided), { key: b => b.payment_method || 'other', value: b => b.grand_total, top: 6 })} money={currency} />
+          </ChartCard>
+        </div>
+      ) : undefined}
       stats={[
         { label: 'Bills', value: bills.length },
         { label: 'Billed', value: fmtC(totBilled, currency) },
@@ -2823,6 +3071,16 @@ export function StockSnapshotPanel({ onBack }) {
   return (
     <ReportShell title="Stock Snapshot" description="Live godown + counter stock per item, valued at cost"
       onBack={onBack} loading={loading} error={error} isEmpty={items.length === 0}
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Value by Item" desc="Stock value at cost — top items">
+            <HBarChart data={keyTotals(items, { key: i => i.display_name || i.name, value: i => (Number(i.current_stock) || 0) * (Number(i.cost_per_unit) || 0), top: 12 })} money={currency} />
+          </ChartCard>
+          <ChartCard title="Value by Category" desc="Share of stock value by category">
+            <MixDonut data={keyTotals(items, { key: i => i.category || 'Uncategorised', value: i => (Number(i.current_stock) || 0) * (Number(i.cost_per_unit) || 0), top: 8 })} money={currency} />
+          </ChartCard>
+        </div>
+      }
       stats={[
         { label: 'Items', value: items.length },
         { label: 'Godown Units', value: items.reduce((s, i) => s + (+i.store_stock || 0), 0) },
@@ -2872,7 +3130,8 @@ export function StockSnapshotPanel({ onBack }) {
 // ---------- Stock Movement ----------
 const MV_LABEL = { in: 'In', out: 'Out', adjustment: 'Adjust', issue_to_counter: 'To Counter', return_to_store: 'To Godown' }
 export function StockMovementPanel({ onBack }) {
-  const { data, loading, error } = useReport(() => window.api.inventory.getMovements(null, 500), [])
+  const [range, setRange] = useState(defaultRange())
+  const { data, loading, error } = useReport(() => window.api.inventory.getMovements(null, 2000, range.start, range.end), [range])
   const [search, setSearch] = useState('')
   const [dir, setDir] = useState('all')
 
@@ -2886,17 +3145,17 @@ export function StockMovementPanel({ onBack }) {
     return list
   }, [data, dir, search])
 
-  const capped = Array.isArray(data) && data.length >= 500
+  const capped = Array.isArray(data) && data.length >= 2000
 
   const doc = reportDoc({
-    title: 'Stock Movement', subtitle: 'Latest stock audit log across all items',
-    meta: [['Entries', rows.length], ['Filter', dir === 'all' ? 'All types' : (MV_LABEL[dir] || dir)]],
+    title: 'Stock Movement', subtitle: 'Stock audit log across all items',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)], ['Entries', rows.length], ['Filter', dir === 'all' ? 'All types' : (MV_LABEL[dir] || dir)]],
     head: [{ label: 'Date' }, { label: 'Item' }, { label: 'Type' }, { label: 'Qty', right: true }, { label: 'Reason' }, { label: 'By' }],
     rows: rows.map(m => [fmtDateTime(m.created_at), m.item_name || `#${m.inventory_item_id}`, MV_LABEL[m.movement_type] || m.movement_type, +m.quantity, m.reason || '—', m.created_by_name || '—']),
   })
 
   return (
-    <ReportShell title="Stock Movement" description="Every stock change — purchases, sales, issues, adjustments (latest 500)"
+    <ReportShell title="Stock Movement" description="Every stock change — purchases, sales, issues, adjustments"
       onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
       stats={[
         { label: 'Entries', value: rows.length },
@@ -2904,6 +3163,7 @@ export function StockMovementPanel({ onBack }) {
       ]}
       filters={
         <div className="flex items-center gap-2 flex-wrap">
+          <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
           <div className="flex rounded-lg overflow-hidden border border-gray-200">
             {[['all', 'All'], ['in', 'In'], ['out', 'Out'], ['issue_to_counter', 'To Counter'], ['adjustment', 'Adjust']].map(([k, l]) => (
               <button key={k} onClick={() => setDir(k)}
@@ -2914,10 +3174,24 @@ export function StockMovementPanel({ onBack }) {
             className="px-3 py-2 text-xs font-medium bg-white border border-gray-200 rounded-lg outline-none focus:border-amber-500 w-40" />
         </div>
       }
-      doc={doc} dateTag="stock-movement">
+      charts={
+        <div className="space-y-4">
+          <ChartCard title="Movements by Day" desc="Entries per day, split by movement type">
+            {(() => {
+              const st = timeStack(rows, { date: r => r.created_at, key: r => MV_LABEL[r.movement_type] || r.movement_type, start: range.start, end: range.end })
+              const C = { In: '#10B981', Out: '#F43F5E', 'To Counter': '#F59E0B', Adjust: '#8B5CF6', 'To Godown': '#0EA5E9' }
+              return <StackedBars data={st.data} series={st.keys.map(k => ({ key: k, label: k, color: C[k] || '#94A3B8' }))} />
+            })()}
+          </ChartCard>
+          <ChartCard title="Entries by Type" desc="Movement count per type in this range">
+            <BarsChart data={keyTotals(rows, { key: r => MV_LABEL[r.movement_type] || r.movement_type, value: () => 1 }).map(t => ({ x: t.name, y: t.value }))} color="#6366F1" />
+          </ChartCard>
+        </div>
+      }
+      doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       {capped && (
         <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
-          Showing the latest <span className="font-bold">500</span> movements — older entries exist in the audit log.
+          Showing the latest <span className="font-bold">2,000</span> movements in this range — narrow the dates for the full log.
         </div>
       )}
       <ReportTable
@@ -3148,6 +3422,16 @@ export function VatPanel({ onBack }) {
         { label: 'No MRP', value: tot.missing, tone: tot.missing > 0 ? 'bad' : undefined },
       ]}
       emptyText="No TP-stock liquor sales in this range"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="VAT by Class" desc="Share of VAT collected per excise class">
+            <MixDonut data={groups.map(g => ({ name: g.cls, value: Number(g.vat) || 0 }))} money={currency} />
+          </ChartCard>
+          <ChartCard title="VAT by Brand" desc="Top brands by VAT amount">
+            <HBarChart data={keyTotals(filtered, { key: r => r.brand_name || '—', value: r => r.vat_amount, top: 10 })} money={currency} color="#8B5CF6" />
+          </ChartCard>
+        </div>
+      }
       filters={
         <div className="flex items-center gap-2 flex-wrap">
           <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
@@ -3344,11 +3628,28 @@ export function TpSalesPanel({ onBack }) {
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return (Array.isArray(data) ? data : [])
+    const list = (Array.isArray(data) ? data : [])
       .filter(r => view === 'all' || (view === 'tp' ? r.tp_qty > 0 : r.ntp_qty > 0))
       .filter(r => !q || (r.item_name || '').toLowerCase().includes(q)
         || (r.brand_name || '').toLowerCase().includes(q)
         || (r.scm_item_code || '').toLowerCase().includes(q))
+    // Fold same-brand size variants into ONE brand row — sizes[] keeps each
+    // variant's TP/NTP split; scm codes dedupe into a list.
+    return foldBrands(list, {
+      ml: r => Number(r.bottle_size_ml) || mlFromName(r.item_name),
+      qty: () => 0, amt: () => 0,
+      extra: (b, r) => {
+        b.tp_qty = (b.tp_qty || 0) + (r.tp_qty || 0)
+        b.tp_bottles = (b.tp_bottles || 0) + (r.tp_bottles || 0)
+        b.tp_value = (b.tp_value || 0) + (r.tp_value || 0)
+        b.ntp_qty = (b.ntp_qty || 0) + (r.ntp_qty || 0)
+        b.ntp_bottles = (b.ntp_bottles || 0) + (r.ntp_bottles || 0)
+        b.ntp_value = (b.ntp_value || 0) + (r.ntp_value || 0)
+        b.unk_value = (b.unk_value || 0) + (r.unk_value || 0)
+        if (!b.scms) b.scms = new Set()
+        if (r.scm_item_code) b.scms.add(r.scm_item_code)
+      },
+    }).map(b => ({ ...b, scm_item_code: b.scms ? [...b.scms].join(' / ') : '' }))
       .sort((a, b) => (b.tp_value + b.ntp_value + b.unk_value) - (a.tp_value + a.ntp_value + a.unk_value))
   }, [data, view, search])
 
@@ -3359,18 +3660,18 @@ export function TpSalesPanel({ onBack }) {
   }), { tpQ: 0, ntpQ: 0, tpV: 0, ntpV: 0, unkV: 0, tpB: 0, ntpB: 0 })
   const q3 = (n) => Math.round((Number(n) || 0) * 1000) / 1000
 
-  const HEAD = [{ label: 'Item' }, { label: 'SCM Code' }, { label: 'TP Qty', right: true }, { label: 'TP Bottles', right: true }, { label: 'TP Value', right: true }, { label: 'Non-TP Qty', right: true }, { label: 'Non-TP Bottles', right: true }, { label: 'Non-TP Value', right: true }]
+  const HEAD = [{ label: 'Brand' }, { label: 'SCM Code' }, { label: 'Sizes' }, { label: 'TP Qty', right: true }, { label: 'TP Bottles', right: true }, { label: 'TP Value', right: true }, { label: 'Non-TP Qty', right: true }, { label: 'Non-TP Bottles', right: true }, { label: 'Non-TP Value', right: true }]
 
   const doc = reportDoc({
     title: 'TP vs Non-TP Sales', subtitle: 'Liquor sales split by stock source (TP / non-TP pool)',
     meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)], ['View', TPS_VIEWS.find(v => v.key === view)?.label || 'All']],
     head: HEAD,
     rows: rows.map((r) => [
-      r.item_name, r.scm_item_code || '—',
+      r.label, r.scm_item_code || '—', sizesText(r),
       q3(r.tp_qty), q3(r.tp_bottles), fmtC(r.tp_value, currency),
       q3(r.ntp_qty), q3(r.ntp_bottles), fmtC(r.ntp_value, currency),
     ]),
-    foot: [['Total', '', q3(tot.tpQ), q3(tot.tpB), fmtC(tot.tpV, currency), q3(tot.ntpQ), q3(tot.ntpB), fmtC(tot.ntpV, currency)]],
+    foot: [['Total', '', '', q3(tot.tpQ), q3(tot.tpB), fmtC(tot.tpV, currency), q3(tot.ntpQ), q3(tot.ntpB), fmtC(tot.ntpV, currency)]],
   })
 
   return (
@@ -3383,6 +3684,24 @@ export function TpSalesPanel({ onBack }) {
         ...(tot.unkV > 0 ? [{ label: 'Unknown Source', value: fmtC(tot.unkV, currency), tone: 'bad' }] : []),
       ]}
       emptyText="No liquor sales in this range"
+      charts={
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <ChartCard title="TP vs Non-TP Mix" desc="Share of liquor sale value by stock source">
+              <MixDonut data={[
+                { name: 'TP', value: tot.tpV },
+                { name: 'Non-TP', value: tot.ntpV },
+                ...(tot.unkV > 0 ? [{ name: 'Unknown', value: tot.unkV }] : []),
+              ]} money={currency} />
+            </ChartCard>
+            <ChartCard title="TP / Non-TP per Brand" desc="Top brands — stacked by source value">
+              <StackedBars
+                data={rows.slice(0, 10).map(r => ({ x: r.label, tp: r.tp_value, ntp: r.ntp_value }))}
+                series={[{ key: 'tp', label: 'TP', color: '#10B981' }, { key: 'ntp', label: 'Non-TP', color: '#F43F5E' }]} money={currency} />
+            </ChartCard>
+          </div>
+        </div>
+      }
       filters={
         <div className="flex items-center gap-2 flex-wrap">
           <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
@@ -3406,6 +3725,7 @@ export function TpSalesPanel({ onBack }) {
             <tr className="border-t-2 border-gray-200">
               <Td bold>Total</Td>
               <Td />
+              <Td />
               <Td right bold>{q3(tot.tpQ)}</Td>
               <Td right bold>{q3(tot.tpB)}</Td>
               <Td right bold className="text-emerald-700">{fmtC(tot.tpV, currency)}</Td>
@@ -3417,15 +3737,16 @@ export function TpSalesPanel({ onBack }) {
         }>
         {rows.map((r, i) => (
           <tr key={i} className="border-b border-gray-100 last:border-0">
-            <Td>
+            <Td bold>
               <span className="flex items-center gap-1.5">
-                {r.item_name}
-                {r.unk_qty > 0 && (
-                  <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px] font-bold uppercase" title="Sale line has no stock movement — source unknown">Unknown {q3(r.unk_qty)}</span>
+                {r.label}
+                {r.unk_value > 0 && (
+                  <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px] font-bold uppercase" title="Sale lines with no stock movement — source unknown">Unknown</span>
                 )}
               </span>
             </Td>
             <Td className="text-gray-500 font-mono text-[11px]">{r.scm_item_code || '—'}</Td>
+            <Td><span className="text-gray-500 text-[11px]">{sizesText(r)}</span></Td>
             <Td right>{q3(r.tp_qty)}</Td>
             <Td right className="text-gray-500">{q3(r.tp_bottles)}</Td>
             <Td right bold className="text-emerald-700">{fmtC(r.tp_value, currency)}</Td>
@@ -3544,6 +3865,16 @@ export function WaiterPerformancePanel({ onBack }) {
         { label: 'Tables Served', value: tot.tables },
       ]}
       emptyText="No waiter sales data in this range"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Sales by Waiter" desc="Billed sales attributed to each waiter">
+            <BarsChart data={rows.map(r => ({ x: r.waiter_name || '—', y: r.total_sales }))} money={currency} color="#8B5CF6" />
+          </ChartCard>
+          <ChartCard title="Sales Mix" desc="Share of waiter-attributed sales">
+            <MixDonut data={keyTotals(rows, { key: r => r.waiter_name || '—', value: r => r.total_sales, top: 8 })} money={currency} />
+          </ChartCard>
+        </div>
+      }
       filters={
         <div className="flex flex-wrap gap-2 items-center">
           <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
@@ -3660,6 +3991,18 @@ export function TaskCompletionPanel({ onBack }) {
       ]}
       filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
       emptyText="No tasks in this range"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Tasks per Waiter" desc="Completed vs open vs cancelled">
+            <StackedBars
+              data={rows.map(w => ({ x: w.name, done: w.completed, open: w.pending, cancelled: w.cancelled }))}
+              series={[{ key: 'done', label: 'Completed', color: '#10B981' }, { key: 'open', label: 'Open', color: '#F59E0B' }, { key: 'cancelled', label: 'Cancelled', color: '#94A3B8' }]} />
+          </ChartCard>
+          <ChartCard title="Status Mix" desc="All tasks in this range by status">
+            <MixDonut data={keyTotals(tasks, { key: t => t.status === 'in_progress' ? 'pending' : t.status || 'pending', value: () => 1, top: 6 })} />
+          </ChartCard>
+        </div>
+      }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
         head={[{ label: 'Waiter' }, { label: 'Total', right: true }, { label: 'Completed', right: true }, { label: 'Open', right: true }, { label: 'Rate', right: true }]}>
@@ -3750,6 +4093,16 @@ export function RecipeConsumptionPanel({ onBack }) {
         { label: 'Revenue', value: fmtC(totRev, currency) },
       ]}
       emptyText="No linked-item sales in this range"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Revenue by Stock Item" desc="Top SKUs by linked-item revenue">
+            <HBarChart data={keyTotals(groups, { key: g => g.sku, value: g => g.revenue, top: 12 })} money={currency} />
+          </ChartCard>
+          <ChartCard title="Consumption Mix" desc="Share of revenue by stock item">
+            <MixDonut data={keyTotals(groups, { key: g => g.sku, value: g => g.revenue, top: 8 })} money={currency} />
+          </ChartCard>
+        </div>
+      }
       filters={
         <div className="flex items-center gap-2 flex-wrap">
           <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
@@ -3876,6 +4229,16 @@ export function BillAuditPanel({ onBack }) {
         { label: 'Rate overrides', value: overrides.length, tone: overrides.length ? 'bad' : 'neutral' },
       ]}
       emptyText="No money-editing events in this range"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Events by Type" desc="Count of each audit event kind">
+            <BarsChart data={keyTotals(rows, { key: r => r.kind, value: () => 1 }).map(t => ({ x: t.name, y: t.value }))} color="#F43F5E" />
+          </ChartCard>
+          <ChartCard title="₹ Impact by Type" desc="Absolute money moved per event kind">
+            <HBarChart data={keyTotals(rows.filter(r => r.amount != null), { key: r => r.kind, value: r => Math.abs(Number(r.amount) || 0), top: 8 })} money={currency} color="#F43F5E" />
+          </ChartCard>
+        </div>
+      }
       filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
@@ -3916,7 +4279,7 @@ export function GstPanel({ onBack }) {
   })
 
   return (
-    <ReportShell title="GST Summary" description="Taxable sales and GST collected ΓÇö food and liquor lanes split"
+    <ReportShell title="GST Summary" description="Taxable sales and GST collected — food and liquor lanes split"
       onBack={onBack} loading={loading} error={error} isEmpty={days.length === 0}
       stats={[
         { label: 'Bills', value: tot.bills },
@@ -3925,6 +4288,18 @@ export function GstPanel({ onBack }) {
         { label: 'Billed Total', value: fmtC(tot.total, currency) },
       ]}
       emptyText="No billed sales in this range"
+      charts={
+        <div className="space-y-4">
+          <ChartCard title="GST Collected by Day" desc="Total GST per day">
+            <TrendChart data={timeSeries(days, { date: d => d.date, value: d => d.gst_total, start: range.start, end: range.end })} money={currency} color="#8B5CF6" />
+          </ChartCard>
+          <ChartCard title="Food vs Liquor GST" desc="GST lanes stacked per day">
+            <StackedBars
+              data={days.map(d => ({ x: d.date, food: Number(d.food_gst) || 0, liquor: Number(d.liquor_gst) || 0 }))}
+              series={[{ key: 'food', label: 'Food GST', color: '#F59E0B' }, { key: 'liquor', label: 'Liquor GST', color: '#8B5CF6' }]} money={currency} />
+          </ChartCard>
+        </div>
+      }
       filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
@@ -3959,21 +4334,31 @@ export function VoidedBillsPanel({ onBack }) {
   const totAmt = rows.reduce((s, r) => s + (Number(r.grand_total) || 0), 0)
 
   const doc = reportDoc({
-    title: 'Voided Bills', subtitle: 'Cancelled bills ΓÇö who voided, when, why',
+    title: 'Voided Bills', subtitle: 'Cancelled bills — who voided, when, why',
     meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
     head: [{ label: 'Bill' }, { label: 'Amount', right: true }, { label: 'Paid At' }, { label: 'Voided At' }, { label: 'Voided By' }, { label: 'Reason' }],
-    rows: rows.map(r => [r.bill_number || `#${r.id}`, fmtC(r.grand_total, currency), fmtDateTime(r.paid_at || r.billed_at), fmtDateTime(r.voided_at), r.voided_by, r.void_reason || 'ΓÇö']),
+    rows: rows.map(r => [r.bill_number || `#${r.id}`, fmtC(r.grand_total, currency), fmtDateTime(r.paid_at || r.billed_at), fmtDateTime(r.voided_at), r.voided_by, r.void_reason || '—']),
     foot: [['Total', rows.length + ' bills', fmtC(totAmt, currency), '', '', '', '']],
   })
 
   return (
-    <ReportShell title="Voided Bills" description="Cancelled bills ΓÇö audit trail of who voided, when and why"
+    <ReportShell title="Voided Bills" description="Cancelled bills — audit trail of who voided, when and why"
       onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
       stats={[
         { label: 'Voided Bills', value: rows.length },
         { label: 'Amount Reversed', value: fmtC(totAmt, currency), tone: 'bad' },
       ]}
       emptyText="No voided bills in this range"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Voided Value by Day" desc="Amount reversed per day">
+            <TrendChart data={timeSeries(rows, { date: r => r.voided_at || r.paid_at || r.billed_at, value: r => r.grand_total, start: range.start, end: range.end })} money={currency} color="#F43F5E" />
+          </ChartCard>
+          <ChartCard title="Voids by Operator" desc="Bills voided per operator">
+            <HBarChart data={keyTotals(rows, { key: r => r.voided_by || '—', value: () => 1, top: 8 })} color="#F43F5E" />
+          </ChartCard>
+        </div>
+      }
       filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
@@ -3985,7 +4370,7 @@ export function VoidedBillsPanel({ onBack }) {
             <Td>{fmtDateTime(r.paid_at || r.billed_at)}</Td>
             <Td>{fmtDateTime(r.voided_at)}</Td>
             <Td>{r.voided_by}</Td>
-            <Td className="text-gray-600">{r.void_reason || 'ΓÇö'}</Td>
+            <Td className="text-gray-600">{r.void_reason || '—'}</Td>
           </tr>
         ))}
       </ReportTable>
@@ -4013,7 +4398,7 @@ export function WastagePanel({ onBack }) {
   })
 
   return (
-    <ReportShell title="Wastage & Breakage" description="Stock lost to breakage, wastage, uttage or damage ΓÇö with cost impact"
+    <ReportShell title="Wastage & Breakage" description="Stock lost to breakage, wastage, uttage or damage — with cost impact"
       onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
       stats={[
         { label: 'Entries', value: rows.length },
@@ -4021,6 +4406,16 @@ export function WastagePanel({ onBack }) {
         { label: 'Loss Value', value: fmtC(totLoss, currency), tone: 'bad' },
       ]}
       emptyText="No wastage or breakage entries in this range"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Loss by Day" desc="Loss value per day">
+            <TrendChart data={timeSeries(rows, { date: r => r.date, value: r => r.loss_value, start: range.start, end: range.end })} money={currency} color="#F43F5E" />
+          </ChartCard>
+          <ChartCard title="Loss by Item" desc="Top items by loss value">
+            <HBarChart data={keyTotals(rows, { key: r => r.item_name || '—', value: r => r.loss_value, top: 10 })} money={currency} color="#F43F5E" />
+          </ChartCard>
+        </div>
+      }
       filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
       <ReportTable
@@ -4043,9 +4438,9 @@ export function WastagePanel({ onBack }) {
 
 // ---------- Kitchen Consumption ----------
 const KCONS_SORTS = [
-  { key: 'cost', label: 'Cost Γåô' },
-  { key: 'qty', label: 'Qty Γåô' },
-  { key: 'name', label: 'Ingredient AΓÇôZ' },
+  { key: 'cost', label: 'Cost ↓' },
+  { key: 'qty', label: 'Qty ↓' },
+  { key: 'name', label: 'Ingredient A–Z' },
 ]
 
 export function KitchenConsumptionPanel({ onBack }) {
@@ -4076,15 +4471,15 @@ export function KitchenConsumptionPanel({ onBack }) {
   const ingredients = new Set(rows.map(r => r.inventory_item_id)).size
 
   const doc = reportDoc({
-    title: 'Kitchen Consumption', subtitle: 'What each sale deducted from kitchen stock ΓÇö per ingredient',
+    title: 'Kitchen Consumption', subtitle: 'What each sale deducted from kitchen stock — per ingredient',
     meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
     head: [{ label: 'Ingredient' }, { label: 'Menu Item' }, { label: 'Qty Used', right: true }, { label: 'Unit' }, { label: 'Bills', right: true }, { label: 'Cost', right: true }],
-    rows: rows.map(r => [r.item_name, r.menu_item_name || 'ΓÇö', r.consumed_qty, r.unit || '', r.bill_count, fmtC(r.cost_value, currency)]),
+    rows: rows.map(r => [r.item_name, r.menu_item_name || '—', r.consumed_qty, r.unit || '', r.bill_count, fmtC(r.cost_value, currency)]),
     foot: [['Total', '', totQty, '', '', fmtC(totCost, currency)]],
   })
 
   return (
-    <ReportShell title="Kitchen Consumption" description="What each sale deducted from kitchen stock ΓÇö per ingredient"
+    <ReportShell title="Kitchen Consumption" description="What each sale deducted from kitchen stock — per ingredient"
       onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
       stats={[
         { label: 'Ingredients', value: ingredients },
@@ -4092,10 +4487,20 @@ export function KitchenConsumptionPanel({ onBack }) {
         { label: 'Cost', value: fmtC(totCost, currency) },
       ]}
       emptyText="No kitchen stock consumed in this range"
+      charts={
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartCard title="Cost by Ingredient" desc="Top ingredients by consumption cost">
+            <HBarChart data={keyTotals(rows, { key: r => r.item_name || '—', value: r => r.cost_value, top: 12 })} money={currency} />
+          </ChartCard>
+          <ChartCard title="Consumption Mix" desc="Share of consumption cost">
+            <MixDonut data={keyTotals(rows, { key: r => r.item_name || '—', value: r => r.cost_value, top: 8 })} money={currency} />
+          </ChartCard>
+        </div>
+      }
       filters={
         <div className="flex items-center gap-2 flex-wrap">
           <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
-          <SortBar options={KCONS_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search ingredient / menu itemΓÇª" />
+          <SortBar options={KCONS_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search ingredient / menu item…" />
         </div>
       }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
@@ -4113,7 +4518,7 @@ export function KitchenConsumptionPanel({ onBack }) {
         {rows.map((r, i) => (
           <tr key={i} className="border-b border-gray-100 last:border-0">
             <Td bold>{r.item_name}</Td>
-            <Td className="text-gray-600">{r.menu_item_name || 'ΓÇö'}</Td>
+            <Td className="text-gray-600">{r.menu_item_name || '—'}</Td>
             <Td right>{r.consumed_qty}</Td>
             <Td>{r.unit || ''}</Td>
             <Td right>{r.bill_count}</Td>

@@ -73,6 +73,9 @@ export function ExciseRegister() {
   const [selectedYear, setSelectedYear] = useState(() => { const d = new Date(); d.setMonth(d.getMonth() - 1); return d.getFullYear() })
   const [registerData, setRegisterData] = useState(null)
   const [search, setSearch] = useState('')
+  // Category filter — 'all' or a section-group key (imfl/mml/wine/imported/beer/other).
+  // Shared by the Daily Register and Chatai tabs; flows into data, print and PDF.
+  const [catFilter, setCatFilter] = useState('all')
   const [monthlyData, setMonthlyData] = useState(null)
   const [litreData, setLitreData] = useState(null)
   const [chataiData, setChataiData] = useState(null)
@@ -102,7 +105,7 @@ export function ExciseRegister() {
   const loadDailyRegister = useCallback(async () => {
     setLoading(true)
     try {
-      const data = await window.api.excise.getDailyRegister(selectedDate)
+      const data = await window.api.excise.getDailyRegister(selectedDate, catFilter)
       if (data && data.success === false) { toast.error(data.error || 'Insufficient permission for this action'); setRegisterData(null) }
       else setRegisterData(data)
     } catch (e) {
@@ -110,7 +113,7 @@ export function ExciseRegister() {
       toast.error(e.message || 'Failed to load daily register')
     }
     setLoading(false)
-  }, [selectedDate])
+  }, [selectedDate, catFilter])
 
   const loadMonthlyStatement = useCallback(async () => {
     setLoading(true)
@@ -141,7 +144,7 @@ export function ExciseRegister() {
   const loadChatai = useCallback(async () => {
     setLoading(true)
     try {
-      const data = await window.api.excise.getChatai(chataiFrom, chataiTo)
+      const data = await window.api.excise.getChatai(chataiFrom, chataiTo, catFilter)
       if (data && data.success === false) { toast.error(data.error || 'Insufficient permission for this action'); setChataiData(null) }
       else setChataiData(data)
     } catch (e) {
@@ -149,7 +152,7 @@ export function ExciseRegister() {
       toast.error(e.message || 'Failed to load chatai register')
     }
     setLoading(false)
-  }, [chataiFrom, chataiTo])
+  }, [chataiFrom, chataiTo, catFilter])
 
   const loadFLR4 = useCallback(async () => {
     setLoading(true)
@@ -231,8 +234,8 @@ export function ExciseRegister() {
   // fresh pages), not a screenshot of the screen.
   const handlePrint = async () => {
     const jobs = {
-      daily: () => registerData && ['daily', { date: selectedDate }],
-      chatai: () => chataiData && ['chatai', { fromDate: chataiFrom, toDate: chataiTo }],
+      daily: () => registerData && ['daily', { date: selectedDate, filter: catFilter }],
+      chatai: () => chataiData && ['chatai', { fromDate: chataiFrom, toDate: chataiTo, filter: catFilter }],
       monthly: () => {
         if (monthlyMode === 'flr4') return flr4Data && ['flr4', { year: selectedYear, month: selectedMonth }]
         if (monthlyMode === 'litre') return litreData && ['litre', { year: selectedYear, month: selectedMonth }]
@@ -330,7 +333,7 @@ export function ExciseRegister() {
 
   const exportDailyPDF = async () => {
     if (!registerData) return
-    const result = await window.api.excise.exportDailyPDF(selectedDate)
+    const result = await window.api.excise.exportDailyPDF(selectedDate, catFilter)
     if (result?.success) {
       toast.success(`PDF exported: ${result.path}`)
     } else if (!result?.canceled) {
@@ -350,7 +353,7 @@ export function ExciseRegister() {
 
   const exportChataiPDF = async () => {
     if (!chataiData) return
-    const result = await window.api.excise.exportChataiPDF(chataiFrom, chataiTo)
+    const result = await window.api.excise.exportChataiPDF(chataiFrom, chataiTo, catFilter)
     if (result?.success) {
       toast.success(`PDF exported: ${result.path}`)
     } else if (!result?.canceled) {
@@ -386,6 +389,42 @@ export function ExciseRegister() {
       return exportMonthlyPDF()
     }
     if (activeTab === 'chatai') return exportChataiPDF()
+  }
+
+  // Same per-tab routing as exportPDF — the workbook holds one sheet per
+  // excise section (see excise:exportXlsx).
+  const exportXLSX = async () => {
+    const call = async (kind, args, ready) => {
+      if (!ready) return
+      const result = await window.api.excise.exportXlsx(kind, ...args)
+      if (result?.success) toast.success(`Excel exported: ${result.path || result.fileOut?.fileName || 'done'}`)
+      else if (result && !result.canceled) toast.error(result.error || 'XLSX export failed')
+    }
+    if (activeTab === 'daily') return call('daily', [selectedDate, catFilter], registerData)
+    if (activeTab === 'monthly') {
+      if (monthlyMode === 'flr4') return call('flr4', [selectedYear, selectedMonth], flr4Data)
+      if (monthlyMode === 'litre') return call('litre', [selectedYear, selectedMonth], litreData)
+      return call('monthly', [selectedYear, selectedMonth], monthlyData)
+    }
+    if (activeTab === 'chatai') return call('chatai', [chataiFrom, chataiTo, catFilter], chataiData)
+  }
+
+  // Category chips — the populated groups the service reports (IMFL/MML first).
+  // 'All' restores the full register; any other chip filters screen + print + PDF.
+  const renderCatChips = (data) => {
+    const opts = data?.section_options || []
+    if (!opts.length) return null
+    const chips = [{ key: 'all', label: t('excise.allCategories') || 'All' }, ...opts]
+    return (
+      <div className="flex items-center gap-2 flex-wrap mt-3 pt-3 border-t border-gray-100">
+        {chips.map(c => (
+          <button key={c.key} onClick={() => setCatFilter(c.key)}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all border-2 ${catFilter === c.key ? 'bg-amber-500 text-white border-amber-500 shadow-sm' : 'bg-white text-gray-600 border-gray-200 hover:border-amber-400 hover:text-amber-700'}`}>
+            {c.label}
+          </button>
+        ))}
+      </div>
+    )
   }
 
   // Data-quality warnings surfaced by the excise dataset (never silently fixed)
@@ -476,6 +515,7 @@ export function ExciseRegister() {
                 </div>
               )}
               <Button variant="secondary" size="sm" icon={FileText} onClick={exportPDF} disabled={!hasData}>PDF</Button>
+              <Button variant="secondary" size="sm" icon={FileSpreadsheet} onClick={exportXLSX} disabled={!hasData}>XLSX</Button>
               {(activeTab === 'daily' || (activeTab === 'monthly' && monthlyMode === 'monthwise')) && (
                 <Button variant="secondary" size="sm" icon={FileSpreadsheet} onClick={activeTab === 'daily' ? exportDailyCSV : exportMonthlyCSV} disabled={!hasData}>CSV</Button>
               )}
@@ -557,6 +597,7 @@ export function ExciseRegister() {
                   </div>
                 )}
               </div>
+              {renderCatChips(registerData)}
               <div className="mt-2 text-[11px] text-gray-400">{licenceLine}</div>
             </div>
 
@@ -584,7 +625,7 @@ export function ExciseRegister() {
                   <div className="px-4 py-2 bg-amber-50 border-b border-amber-100 text-xs font-bold text-amber-800 tracking-wide">
                     FL -3A REPORT OF:&nbsp;&nbsp;{sectionName(sec)}
                   </div>
-                  <div className="overflow-auto max-h-[70vh]">
+                  <div className="overflow-auto max-h-[7]">
                     <table className="w-full border-collapse">
                       <thead>
                         <tr className="bg-gray-50">
@@ -743,7 +784,7 @@ export function ExciseRegister() {
 
             {/* Month-wise table — grouped by excise classification */}
             {monthlyMode === 'monthwise' && monthlyData && (
-              <div className="bg-white border border-gray-200 rounded-xl overflow-auto max-h-[70vh]">
+              <div className="bg-white border border-gray-200 rounded-xl overflow-auto max-h-[7]">
                 <table className="w-full">
                   <thead className="bg-gray-50">
                     <tr>
@@ -807,7 +848,7 @@ export function ExciseRegister() {
                 ) : litreData.sections.map(sec => (
                   <div key={sec.key} className="bg-white border border-gray-200 rounded-xl overflow-hidden">
                     <div className="px-4 py-2 bg-amber-50 text-xs font-bold text-amber-800 uppercase tracking-wider">{sec.label}</div>
-                    <div className="overflow-auto max-h-[70vh]">
+                    <div className="overflow-auto max-h-[7]">
                     <table className="w-full">
                       <thead className="bg-gray-50">
                         <tr>
@@ -866,7 +907,7 @@ export function ExciseRegister() {
                     <div className="text-sm font-bold text-gray-900">Form F.L.R. 4 (See Rule 15[II]) — {flr4Data.month_name}</div>
                     <div className="text-[11px] text-gray-500">Monthly Return of Transactions of Foreign Liquor effected by Vendors, Hotels, Club Licensee</div>
                   </div>
-                  <div className="overflow-auto max-h-[70vh]">
+                  <div className="overflow-auto max-h-[7]">
                     <table className="w-full border-collapse">
                       <thead>
                         <tr className="bg-gray-50">
@@ -929,6 +970,7 @@ export function ExciseRegister() {
                   <input type="date" value={chataiTo} onChange={e => setChataiTo(e.target.value)} max={todayStr()} className="px-3 py-2 border-2 border-gray-200 rounded-lg text-sm font-semibold focus:outline-none focus:border-amber-400" />
                 </div>
               </div>
+              {renderCatChips(chataiData)}
               <div className="mt-2 text-[11px] text-gray-400">{licenceLine}</div>
             </div>
             {renderWarnings(chataiData?.warnings)}
@@ -944,7 +986,7 @@ export function ExciseRegister() {
                     <div className="px-4 py-2 bg-amber-50 border-b border-amber-100 text-xs font-bold text-amber-800 tracking-wide">
                       FL -3&nbsp;&nbsp;[ See Rule 15[1]] REPORT&nbsp;&nbsp;&nbsp;{sectionName(sec)}
                     </div>
-                    <div className="overflow-auto max-h-[70vh]">
+                    <div className="overflow-auto max-h-[7]">
                       <table className="w-full border-collapse">
                         <thead>
                           <tr className="bg-gray-50">

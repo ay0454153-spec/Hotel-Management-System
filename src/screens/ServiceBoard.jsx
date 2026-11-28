@@ -13,6 +13,7 @@ import { useAuthStore } from '../store/authStore'
 import { useT } from '../hooks/useT'
 import { ExportMenu } from '../components/reports/ExportMenu'
 import { ReturnModal } from '../components/ReturnModal'
+import { AskOwnerButton } from '../components/AskOwnerButton'
 import { reportDoc } from '../utils/reportDoc'
 import { ROW_BAND } from '../utils/rowNav'
 import { format, formatDistanceToNow, parseISO } from 'date-fns'
@@ -1123,6 +1124,11 @@ export function ServiceBoard() {
                 className={`flex-1 px-3 py-2.5 rounded-lg text-white text-sm font-extrabold disabled:opacity-50 transition-colors ${voidAsk.unvoid ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'}`}
               >{voidBusy ? (voidAsk.unvoid ? 'Restoring…' : 'Voiding…') : voidAsk.unvoid ? 'Restore Bill' : voidAsk.reopen ? 'Void & Reopen' : 'Void Bill'}</button>
             </div>
+            <AskOwnerButton
+              kind={voidAsk.unvoid ? 'bill_unvoid' : 'bill_void'}
+              payload={{ billId: voidAsk.billId, reason: voidReason || null, reopen: !!voidAsk.reopen }}
+              onSent={() => { setVoidAsk(null); setVoidPin(''); setVoidReason('') }}
+            />
           </div>
         </Modal>
       )}
