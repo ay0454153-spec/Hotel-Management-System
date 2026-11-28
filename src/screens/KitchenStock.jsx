@@ -615,14 +615,14 @@ export function KitchenStock() {
 
       {/* Summary Cards — fold into a one-line strip once the table scrolls */}
       {compactHead ? (
-        <div onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY }} className="px-6 py-1.5 bg-white border-b border-gray-200 flex items-center gap-4 text-[11px] font-bold text-gray-600 overflow-x-auto whitespace-nowrap">
+        <div onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY }} className="px-3 sm:px-6 py-1.5 bg-white border-b border-gray-200 flex items-center gap-4 text-[11px] font-bold text-gray-600 overflow-x-auto whitespace-nowrap">
           <span className="text-emerald-700">{totalItems} items</span>
           <span className="text-amber-700">{currency}{totalValue.toFixed(2)}</span>
           <button onClick={() => setFilter('low')} title="Show low-stock items"
             className={`${lowStockCount > 0 ? 'text-red-600' : 'text-gray-400'} hover:underline`}>{lowStockCount} low stock</button>
         </div>
       ) : (
-      <div className="px-6 py-3 bg-white border-b border-gray-200 grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="px-3 sm:px-6 py-3 bg-white border-b border-gray-200 grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
           <div className="text-xs text-emerald-600 font-medium">Total Items</div>
           <div className="text-lg font-bold text-emerald-900 tabular-nums">{totalItems}</div>
@@ -643,7 +643,7 @@ export function KitchenStock() {
       )}
 
       {/* Filters */}
-      <div className="px-6 py-3 bg-white border-b border-gray-200 flex items-center gap-2 flex-wrap">
+      <div className="px-3 sm:px-6 py-3 bg-white border-b border-gray-200 flex items-center gap-2 flex-wrap">
         <div className="relative">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
           <input

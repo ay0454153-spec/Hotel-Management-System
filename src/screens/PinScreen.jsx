@@ -220,7 +220,7 @@ export function PinScreen() {
   return (
     <div className="min-h-dvh bg-gradient-to-br from-gray-50 to-amber-50 flex flex-col">
       {/* Header */}
-      <div className="bg-white border-b border-gray-200 px-6 py-4">
+      <div className="bg-white border-b border-gray-200 px-3 sm:px-6 py-4">
         <div className="max-w-4xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 bg-amber-100 rounded-xl flex items-center justify-center text-2xl">
@@ -356,7 +356,7 @@ export function PinScreen() {
       </div>
 
       {/* Footer */}
-      <div className="bg-white border-t border-gray-200 px-6 py-4">
+      <div className="bg-white border-t border-gray-200 px-3 sm:px-6 py-4">
         <div className="max-w-4xl mx-auto flex items-center justify-between text-xs text-gray-500">
           <div className="flex items-center gap-2">
             <UtensilsCrossed className="w-4 h-4" />

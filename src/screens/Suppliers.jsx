@@ -433,9 +433,9 @@ export function Suppliers() {
           </div>
         } />
 
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
         {/* ---------- LEFT: supplier list ---------- */}
-        <div className="w-80 flex-shrink-0 bg-white border-r border-gray-200 flex flex-col">
+        <div className="w-full md:w-80 flex-shrink-0 max-h-[40dvh] md:max-h-none bg-white border-b md:border-b-0 md:border-r border-gray-200 flex flex-col">
           <div className="p-3 border-b border-gray-100">
             <div className="relative">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />

@@ -548,7 +548,7 @@ export function ServiceBoard() {
       />
 
       {/* Tabs — one unified screen on /kitchen, /bar and /history */}
-      <div className="px-6 pt-3 bg-white border-b border-gray-200 flex gap-2">
+      <div className="px-3 sm:px-6 pt-3 bg-white border-b border-gray-200 flex gap-2">
         {TABS.map(({ key, label, Icon, count }) => (
           <button
             key={key}
@@ -572,7 +572,7 @@ export function ServiceBoard() {
 
       {/* History filters */}
       {tab === 'history' && (
-        <div className="px-6 pb-3">
+        <div className="px-3 sm:px-6 pb-3">
         <div className="bg-white rounded-2xl border border-gray-200 shadow-sm px-4 py-3 space-y-2">
           {/* Quick-range chips + custom date range */}
           <div className="flex items-center gap-2 flex-wrap">
@@ -676,7 +676,7 @@ export function ServiceBoard() {
 
       {/* History summary strip — sits inside the table card look */}
       {tab === 'history' && (
-        <div className="px-6 pb-3">
+        <div className="px-3 sm:px-6 pb-3">
           <div className="bg-white rounded-2xl border border-gray-200 shadow-sm flex items-center justify-between px-4 py-2.5">
             <div className="text-[13px] font-extrabold text-gray-700">
               {(() => {
@@ -706,7 +706,7 @@ export function ServiceBoard() {
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto px-6 pb-6" style={{ scrollPaddingTop: 52, scrollPaddingBottom: 72 }}>
+      <div className="flex-1 overflow-y-auto px-3 sm:px-6 pb-6" style={{ scrollPaddingTop: 52, scrollPaddingBottom: 72 }}>
         {loading ? (
           <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
         ) : tab === 'kitchen' ? (

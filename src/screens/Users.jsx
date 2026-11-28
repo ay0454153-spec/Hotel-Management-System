@@ -197,7 +197,7 @@ export function Users() {
       <TopBar title={t('users.title')} subtitle={t('users.subtitle')}
         actions={<Button size="sm" icon={Plus} onClick={() => { setEditUser(null); setForm({ name:'',email:'',phone:'',password:'',role:'cashier',pin:'',pinConfirm:'' }); setShowAdd(true) }}>{t('users.addUser')}</Button>}
       />
-      <div className="px-6 pt-4 bg-white border-b border-gray-200 pb-3">
+      <div className="px-3 sm:px-6 pt-4 bg-white border-b border-gray-200 pb-3">
         <div className="relative max-w-xs">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
           <input

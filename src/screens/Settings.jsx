@@ -374,19 +374,20 @@ export function Settings() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <TopBar title={t('settings.title')} subtitle={t('settings.subtitle')} />
-      <div className="flex-1 flex overflow-hidden">
-        {/* Section rail — group navigation, no scrolling needed to find anything */}
-        <nav className="w-52 flex-shrink-0 bg-white border-r border-gray-200 py-4 px-3 space-y-1 overflow-y-auto">
+      <div className="flex-1 flex flex-col sm:flex-row overflow-hidden">
+        {/* Section rail — group navigation, no scrolling needed to find anything.
+            On phones it becomes a horizontal chip strip on top. */}
+        <nav className="w-full sm:w-52 flex-shrink-0 bg-white border-b sm:border-b-0 sm:border-r border-gray-200 p-2 sm:py-4 sm:px-3 flex sm:block gap-1 sm:gap-0 sm:space-y-1 overflow-x-auto sm:overflow-y-auto whitespace-nowrap">
           {GROUPS.map(g => (
             <button key={g.key} onClick={() => setActiveGroup(g.key)}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-semibold transition-colors ${activeGroup === g.key ? 'bg-amber-50 text-amber-800 border-l-2 border-amber-500' : 'text-gray-600 hover:bg-gray-50 border-l-2 border-transparent'}`}>
+              className={`w-auto sm:w-full flex-shrink-0 flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-semibold transition-colors ${activeGroup === g.key ? 'bg-amber-50 text-amber-800 border-l-2 sm:border-l-2 border-amber-500' : 'text-gray-600 hover:bg-gray-50 border-l-2 sm:border-l-2 border-transparent'}`}>
               <g.icon className={`w-4 h-4 ${activeGroup === g.key ? 'text-amber-600' : 'text-gray-400'}`} />
               {g.label}
             </button>
           ))}
         </nav>
 
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
 
         {activeGroup === 'general' && (<>
         {/* Restaurant Info */}

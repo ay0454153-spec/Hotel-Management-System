@@ -821,7 +821,7 @@ export function Recipes() {
 
       {/* Stat cards — each one IS the status filter. Click to drill in, click
           again (or Esc) to come back. The gap list is one click from anywhere. */}
-      <div className="px-6 py-3 bg-white border-b border-gray-200 grid grid-cols-2 sm:grid-cols-5 gap-4">
+      <div className="px-3 sm:px-6 py-3 bg-white border-b border-gray-200 grid grid-cols-2 sm:grid-cols-5 gap-4">
         {[
           { k: 'all', label: 'Menu Items', n: stats.total, cls: 'bg-indigo-50 border-indigo-200 text-indigo-800', lbl: 'text-indigo-600' },
           { k: 'ready', label: 'Ready', n: stats.ready, cls: 'bg-emerald-50 border-emerald-200 text-emerald-800', lbl: 'text-emerald-600' },
@@ -838,7 +838,7 @@ export function Recipes() {
       </div>
 
       {/* Filters */}
-      <div className="px-6 py-3 bg-white border-b border-gray-200 flex items-center gap-3 flex-wrap">
+      <div className="px-3 sm:px-6 py-3 bg-white border-b border-gray-200 flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 min-w-56 max-w-md">
           <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
@@ -881,7 +881,7 @@ export function Recipes() {
       </div>
 
       {/* Table */}
-      <div className="flex-1 overflow-auto px-6 py-4" style={{ scrollPaddingTop: 52, scrollPaddingBottom: 72 }}>
+      <div className="flex-1 overflow-auto px-3 sm:px-6 py-4" style={{ scrollPaddingTop: 52, scrollPaddingBottom: 72 }}>
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
           <table className="w-full text-sm">
             <thead className="bg-gray-50 border-b border-gray-200 sticky top-0 z-10">

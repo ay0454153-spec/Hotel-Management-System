@@ -1651,7 +1651,7 @@ export function BarStock() {
       {/* Toolbar — bulk/data actions on the left, pool sell-order on the
           right. Everything that used to crowd (and clip) the TopBar lives
           here now; nothing was removed. */}
-      <div className="px-6 pt-3">
+      <div className="px-3 sm:px-6 pt-3">
         <div className="bg-white rounded-2xl border border-gray-200 shadow-sm px-4 py-2 flex items-center gap-2 flex-wrap">
           <ExportMenu doc={stockDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} />
           <button onClick={() => setShowOpening(true)}
@@ -1733,7 +1733,7 @@ export function BarStock() {
           replenish queue (counter-empty count preserved as its subtext).
           Once the table scrolls they fold into the compact strip. */}
       {compactHead ? (
-        <div className="px-6 pt-3 pb-3">
+        <div className="px-3 sm:px-6 pt-3 pb-3">
           <div onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY }} className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-1.5 flex items-center gap-4 text-[11px] font-bold text-gray-600 overflow-x-auto whitespace-nowrap">
             <span className="text-indigo-700">{items.length} items · {totalBottles.toFixed(2)} btl</span>
             <span className="text-gray-400 font-medium">store {storeBottles.toFixed(1)} · counter {counterBottles.toFixed(1)}</span>
@@ -1745,7 +1745,7 @@ export function BarStock() {
           </div>
         </div>
       ) : (
-      <div className="px-6 pt-3 pb-3 grid grid-cols-2 sm:grid-cols-4 gap-4">
+      <div className="px-3 sm:px-6 pt-3 pb-3 grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 flex items-center gap-3">
           <div className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 ${totalBottles < 0 ? 'bg-red-100' : 'bg-indigo-100'}`}>
             <Wine className={`w-5 h-5 ${totalBottles < 0 ? 'text-red-600' : 'text-indigo-600'}`} />
@@ -1803,7 +1803,7 @@ export function BarStock() {
       {/* Filters card — one search box covers brand/short name/category/
           SCM code/bottle size; pills only list categories that actually
           have liquor items, biggest first. */}
-      <div className="px-6 pb-3">
+      <div className="px-3 sm:px-6 pb-3">
         <div className="bg-white rounded-2xl border border-gray-200 shadow-sm px-4 py-2.5">
           <div className="flex items-center gap-2 flex-wrap">
             <div className="relative">
@@ -1879,7 +1879,7 @@ export function BarStock() {
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto px-6 pb-6" style={{ scrollPaddingTop: 52, scrollPaddingBottom: 72 }} onScroll={(e) => setCompactHead(e.currentTarget.scrollTop > 80)}>
+      <div className="flex-1 overflow-auto px-3 sm:px-6 pb-6" style={{ scrollPaddingTop: 52, scrollPaddingBottom: 72 }} onScroll={(e) => setCompactHead(e.currentTarget.scrollTop > 80)}>
         {loading && items.length === 0 ? (
           <div className="flex items-center justify-center h-48"><div className="w-6 h-6 border-2 border-amber-500/30 border-t-amber-500 rounded-full animate-spin" /></div>
         ) : items.length === 0 ? (

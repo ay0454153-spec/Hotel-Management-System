@@ -209,7 +209,7 @@ export function TaskAssignment() {
           </div>
         }
       />
-      <div className="px-6 pt-4 bg-white border-b border-gray-200 pb-3">
+      <div className="px-3 sm:px-6 pt-4 bg-white border-b border-gray-200 pb-3">
         <div className="flex items-center gap-3 flex-wrap">
           <div className="max-w-xs">
             <Select value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>

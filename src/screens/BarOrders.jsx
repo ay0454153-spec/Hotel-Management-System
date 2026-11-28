@@ -93,7 +93,7 @@ export function BarOrders() {
       />
 
       {/* Date filter */}
-      <div className="px-6 py-3 bg-white border-b border-gray-200">
+      <div className="px-3 sm:px-6 py-3 bg-white border-b border-gray-200">
         <div className="flex items-center gap-2">
           <label className="text-xs font-semibold text-gray-700">Date:</label>
           <input

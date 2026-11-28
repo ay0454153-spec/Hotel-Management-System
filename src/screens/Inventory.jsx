@@ -112,7 +112,7 @@ export function Inventory() {
       />
 
       {/* Filters */}
-      <div className="px-6 py-3 bg-white border-b border-gray-200 flex items-center gap-2 flex-wrap">
+      <div className="px-3 sm:px-6 py-3 bg-white border-b border-gray-200 flex items-center gap-2 flex-wrap">
         {[['all',t('inventory.allItems')], ['low',t('inventory.lowStock')], ['liquor',t('inventory.liquorOnly')]].map(([f,l]) => (
           <button key={f} onClick={() => setFilter(f)}
             className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all ${filter===f ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}

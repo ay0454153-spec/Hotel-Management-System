@@ -603,8 +603,8 @@ export function MenuItems() {
       />
 
       <div className="flex flex-1 overflow-hidden">
-        {/* Category sidebar */}
-        <div className="w-48 bg-white border-r border-gray-200 flex flex-col overflow-hidden flex-shrink-0">
+        {/* Category sidebar — hidden on phones, replaced by the chip strip below */}
+        <div className="w-48 bg-white border-r border-gray-200 hidden md:flex flex-col overflow-hidden flex-shrink-0">
           <div className="p-3 border-b border-gray-100 flex items-center justify-between">
             <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">{t('menu.categories')}</span>
             <button
@@ -664,6 +664,19 @@ export function MenuItems() {
 
         {/* Items table */}
         <div className="flex-1 flex flex-col overflow-hidden">
+          {/* Mobile category strip — replaces the hidden sidebar on phones */}
+          <div className="md:hidden bg-white border-b border-gray-200 flex items-center gap-1.5 px-3 py-2 overflow-x-auto whitespace-nowrap">
+            <button onClick={() => setActiveCat('all')}
+              className={`px-3 py-1.5 text-xs font-bold rounded-full border flex-shrink-0 transition-colors ${activeCat === 'all' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200'}`}>
+              {t('menu.allItems')} · {items.length}
+            </button>
+            {categories.map(cat => (
+              <button key={cat.id} onClick={() => setActiveCat(cat.id)}
+                className={`px-3 py-1.5 text-xs font-bold rounded-full border flex-shrink-0 transition-colors ${activeCat === cat.id ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200'}`}>
+                {cat.icon} {cat.name}
+              </button>
+            ))}
+          </div>
           {/* Search bar */}
           <div className="p-3 bg-white border-b border-gray-200 flex items-center gap-3 flex-wrap">
             <div className="relative flex-1 max-w-xs">

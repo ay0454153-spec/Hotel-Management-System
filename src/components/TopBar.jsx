@@ -178,7 +178,7 @@ export function TopBar({ title, subtitle, actions }) {
   const mlRemaining = totalPegs && pegSize ? totalPegs * parseFloat(pegSize) : 0
 
   return (
-    <header className="min-h-14 py-1.5 bg-white border-b border-gray-200 flex items-center px-6 gap-x-4 gap-y-1.5 flex-wrap flex-shrink-0 shadow-sm">
+    <header className="min-h-14 py-1.5 bg-white border-b border-gray-200 flex items-center px-3 sm:px-6 gap-x-4 gap-y-1.5 flex-wrap flex-shrink-0 shadow-sm">
       <div className="flex-1 min-w-0">
         <h1 className="text-base font-extrabold text-gray-900 leading-tight">{title}</h1>
         {subtitle && <p className="text-xs text-gray-500">{subtitle}</p>}

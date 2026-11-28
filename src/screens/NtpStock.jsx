@@ -354,7 +354,7 @@ export function NtpStock() {
       />
 
       {/* Summary strip */}
-      <div className="px-6 pt-4">
+      <div className="px-3 sm:px-6 pt-4">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">
             <div className="text-[11px] font-extrabold uppercase tracking-wide text-rose-600">{t('ntp.totalNtp')}</div>
@@ -382,7 +382,7 @@ export function NtpStock() {
       )}
 
       {/* Filter bar */}
-      <div className="px-6 py-3 flex items-center gap-3 flex-wrap">
+      <div className="px-3 sm:px-6 py-3 flex items-center gap-3 flex-wrap">
         <div className="relative flex-1 max-w-sm">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
@@ -401,7 +401,7 @@ export function NtpStock() {
       </div>
 
       {/* Table */}
-      <div className="flex-1 overflow-auto px-6 pb-6">
+      <div className="flex-1 overflow-auto px-3 sm:px-6 pb-6">
         {loading ? (
           <div className="flex items-center justify-center py-20 text-gray-400 text-sm">{t('common.loading')}</div>
         ) : rows.length === 0 ? (

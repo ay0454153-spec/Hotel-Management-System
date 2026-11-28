@@ -998,7 +998,7 @@ export function Purchases() {
                 it (Tally/Marg style — the grid IS the editor); right rail =
                 summary + save actions. The page never scrolls — only the
                 items grid scrolls. */}
-            <div className="flex-1 min-h-0 flex gap-3">
+            <div className="flex-1 min-h-0 flex flex-col md:flex-row gap-3 overflow-y-auto">
               <div className="flex-1 min-w-0 flex flex-col">
                 <PurchaseItemsGrid
                   lines={lines}
@@ -1036,8 +1036,8 @@ export function Purchases() {
                 />
               </div>
 
-              {/* Right rail — summary, charges, save actions. */}
-              <div className="w-80 flex-shrink-0">
+              {/* Right rail — summary, charges, save actions. Stacks below the grid on phones. */}
+              <div className="w-full md:w-80 flex-shrink-0">
                 <PurchaseSummary
                   lines={lines}
                   subtotal={subtotal}
