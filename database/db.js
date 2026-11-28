@@ -2531,6 +2531,40 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         )`)
       }
     },
+    {
+      version: 115,
+      description: 'users.email nullable — staff may be created with mobile number only',
+      up: (db) => {
+        const s = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'")
+        const row = s.step() ? s.getAsObject() : null
+        s.free()
+        const ddl = row?.sql
+        if (!ddl) return
+        // SQLite UNIQUE treats NULLs as distinct — dropping NOT NULL alone
+        // makes email optional while the existing autoindex keeps enforcing
+        // uniqueness for real addresses. writable_schema patches the stored
+        // DDL in place — zero row movement, so referencing FKs (bills,
+        // orders, audit_events…) stay intact.
+        const patched = ddl
+          .replace(/email\s+TEXT\s+UNIQUE\s+NOT\s+NULL/i, 'email TEXT UNIQUE')
+          .replace(/email\s+TEXT\s+NOT\s+NULL\s+UNIQUE/i, 'email TEXT UNIQUE')
+        if (patched === ddl) return // already nullable or unexpected shape
+        db.run('PRAGMA writable_schema=ON')
+        const u = db.prepare("UPDATE sqlite_master SET sql=? WHERE type='table' AND name='users'")
+        u.run([patched])
+        u.free()
+        db.run('PRAGMA writable_schema=OFF')
+        // Reparse cookie so this live connection sees the relaxed column now.
+        try {
+          const sv = db.prepare('PRAGMA schema_version')
+          const cur = sv.step() ? sv.getAsObject().schema_version : 0
+          sv.free()
+          db.exec('PRAGMA schema_version = ' + (Number(cur) + 1))
+        } catch (_) { /* next launch reparses regardless */ }
+        const chk = db.exec('PRAGMA integrity_check')[0]?.values?.[0]?.[0]
+        if (chk !== 'ok') throw new Error('users.email patch failed integrity_check: ' + chk)
+      }
+    },
   ]
 
   const currentVersion = getSchemaVersion(db)

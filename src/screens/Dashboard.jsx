@@ -215,10 +215,22 @@ export function Dashboard() {
           if (!rows.length) return null
           const ACTION_LABELS = {
             bill_void: 'voided bill',
+            bill_unvoid: 'restored voided bill',
+            order_reopen: 'reopened billed order',
+            sales_return: 'processed a sales return on',
+            sale_shift: 'shifted a sale on',
             stock_zero: 'zeroed stock',
+            stock_correction: 'made a stock correction for',
             item_delete: 'deleted item',
             table_delete: 'deleted table',
+            table_reset: 'force-reset table',
             expense_delete: 'deleted expense',
+            reset_data: 'reset data —',
+            pin_use: 'used owner PIN for',
+            pin_fail: 'failed a PIN attempt on',
+            price_override: 'overrode a price on',
+            menu_price_change: 'changed menu price of',
+            supplier_merge: 'merged suppliers',
           }
           return (
             <div>

@@ -138,7 +138,15 @@ function registerDailyRegisterHandlers() {
       const gate = requireTxnPin(db, p.pin, 'stock_correction');
       if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
       const res = svc.applyCorrection(db, { ...p, userId: gate.owner?.id || p.userId || null });
-      if (res.success) afterWrite(true); // stock commit → flush now + BarStock refresh
+      if (res.success) {
+        writeAudit(db, {
+          actorId: gate.owner?.id ?? null, actorName: gate.owner?.name ?? null,
+          action: 'stock_correction', entityType: 'daily_register',
+          entityLabel: p.date,
+          detail: String(p.reason || p.note || '').slice(0, 200) || null,
+        });
+        afterWrite(true); // stock commit → flush now + BarStock refresh
+      }
       return res;
     } catch (e) { console.error('dailyRegister:applyCorrection error:', e.message); return bad(e.message); }
   });

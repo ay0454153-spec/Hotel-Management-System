@@ -87,6 +87,8 @@ const PERM_LIST = [
   { key: 'bill.void',           group: 'finance', label: 'Void / unvoid bill',                   dangerous: true, alwaysPin: true, perms: [1,0,0,0,0,0] },
   { key: 'bill.return',         group: 'finance', label: 'Sales return',                         dangerous: true, alwaysPin: true, perms: [1,0,0,0,0,0] },
   { key: 'order.cancel_billed', group: 'finance', label: 'Cancel billed order / bill',           dangerous: true, alwaysPin: true, perms: [1,1,1,0,0,0] },
+  { key: 'excise.settings',     group: 'finance', label: 'HP excise quota/settings writes',      pinCapable: true, perms: [1,1,0,0,0,0] },
+  { key: 'excise.finalize',     group: 'finance', label: 'HP excise finalize month',             dangerous: true, pinCapable: true, perms: [1,1,0,0,0,0] },
 
   // ---- Admin -----------------------------------------------------------------
   { key: 'screen.users',        group: 'admin', label: 'Users screen (view)',                 perms: [1,1,0,0,0,0] },

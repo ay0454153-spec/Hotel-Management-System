@@ -12,6 +12,7 @@ const { getDb, saveDb, flushDbNow, getDbFilePath, getDbHealth } = require('../..
 const { visClause } = require('../utils/ledger');
 const { requireTxnPin } = require('../utils/pinGuard');
 const { deniedFor } = require('../utils/guard');
+const { writeAudit } = require('../utils/audit');
 
 // Scope → delete list in FK-safe child-first order. Explicit deletes — we do
 // not rely on ON DELETE CASCADE firing in sql.js.
@@ -141,6 +142,12 @@ function registerMaintenanceHandlers() {
       fs.copyFileSync(dbPath, backupPath);
 
       const deleted = executeReset(db, picked, restartNumbering);
+      writeAudit(db, {
+        actorId: gate.owner?.id ?? null, actorName: gate.owner?.name ?? null,
+        action: 'reset_data', entityType: 'data',
+        entityLabel: picked.join(', '),
+        detail: restartNumbering ? 'numbering restarted' : null,
+      });
       saveDb();
       return { success: true, deleted, backup: backupPath };
     } catch (e) {

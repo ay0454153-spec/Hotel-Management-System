@@ -3,38 +3,51 @@ import { ReportShell, DateRangeBar, ReportTable, Td, fmtC, defaultRange, SortBar
 import { reportDoc, reportDocMulti } from '../../utils/reportDoc'
 import { useSettingsStore } from '../../store/settingsStore'
 import { format, parseISO } from 'date-fns'
-import { foodGroupCatIds, barGroupCatIds, FOOD_GROUP_DEFS, BAR_GROUP_DEFS, foldBrands, sizesText } from '../pos/posUtils'
+import { BAR_EXTRA_CAT_NAMES, foldBrands, mlFromName } from '../pos/posUtils'
 import { ChartCard, MixDonut, BarsChart, HBarChart, keyTotals } from './charts'
 
-// POS rail buckets — the report groups by the same virtual categories the
-// POS screen's rail shows, not raw DB categories. Built once per load from
-// the same classify* helpers posUtils exposes.
-const GROUP_META = {
-  ...Object.fromEntries([...FOOD_GROUP_DEFS, ...BAR_GROUP_DEFS].map(g => [g.key, g])),
-  uncategorised: { key: 'uncategorised', label: 'Uncategorised', icon: '❓' },
-}
-const groupOfCat = (catToGrp, catName) =>
-  catToGrp?.get(catName) || (catName === 'Uncategorised' ? 'uncategorised' : 'other')
+const NO_ML = Number.MAX_SAFE_INTEGER
+
+// Category-wise Sales — groups by the DB's REAL categories (chips = the
+// category registry, not the POS rail's virtual groups). Bar/Food splits on
+// item_type; bar-counter extras (CIGARETTES/COLD DRINKS/BEVERAGES) are typed
+// 'kitchen' in some client DBs but belong to the bar counter — same rule the
+// POS rail uses.
+const UNCAT = 'Uncategorised'
+const catSide = (c) =>
+  c === UNCAT ? 'food'
+    : c?.item_type === 'bar' || BAR_EXTRA_CAT_NAMES[(c?.name || '').toUpperCase()] ? 'bar' : 'food'
 
 const fmtDate = (v) => { try { return format(parseISO(v), 'd MMM yyyy') } catch { return v || '—' } }
 
-// Category-wise Sales — the client's reference report.
-// Summary:  categoryRevenue (category → qty → amount)
-// Details:  topProducts (item → qty → revenue) grouped by category via
-//           menu.getItems name→category map. Same 'paid orders' semantics
-//           as the summary source. No new backend endpoints.
+const fmtMl = (ml) => ml >= 1000 ? `${(ml / 1000).toFixed(2)} L` : `${Math.round(ml)}ml`
+
+// Brand volume in 'X btl + Y ml' fractions. btl = the brand's dominant
+// linked-SKU bottle size; below one bottle shows plain ml ('240ml'); without
+// a known bottle size it falls back to total ml ('1.50 L').
+const volText = (b) => {
+  if (!b.totalMl) return '—'
+  const btl = Number(b.btlMl)
+  if (!btl) return fmtMl(b.totalMl)
+  const whole = Math.floor(b.totalMl / btl + 1e-9)
+  const rem = Math.round(b.totalMl - whole * btl)
+  if (whole && rem) return `${whole} btl + ${rem}ml`
+  if (whole) return `${whole} btl`
+  return `${Math.round(b.totalMl)}ml`
+}
+
 const CAT_SORTS = [
   { key: 'amount', label: 'Amount ↓' },
   { key: 'name', label: 'Name A–Z' },
 ]
-
 
 export function CategorySalesPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
   const [range, setRange] = useState(defaultRange())
   const [sort, setSort] = useReportSort('category', CAT_SORTS, 'amount')
   const [mode, setMode] = useState('summary')
-  const [selected, setSelected] = useState(null) // null = all
+  const [side, setSide] = useState('all') // all | bar | food
+  const [selected, setSelected] = useState(null) // null = all chips on
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
@@ -49,95 +62,117 @@ export function CategorySalesPanel({ onBack }) {
       window.api.reports.topProducts(range.start, range.end, 2000),
     ]).then(([cats, allCats, menuItems, items]) => {
       if (!live) return
-      // item_name → category_name map for details mode
-      const catOf = new Map()
-      for (const m of menuItems || []) catOf.set(m.name, m.category_name || 'Uncategorised')
-      // Category id → POS group key, same helpers the POS rail uses.
-      const catList = Array.isArray(allCats) ? allCats : []
-      const itemList = Array.isArray(menuItems) ? menuItems : []
-      const liquorCatIds = new Set()
-      catList.forEach(c => { if (c.item_type === 'bar' || c.name === 'Liquor') liquorCatIds.add(c.id) })
-      const groupSets = {
-        ...foodGroupCatIds(catList.filter(c => !liquorCatIds.has(c.id))),
-        ...barGroupCatIds(catList, liquorCatIds, itemList),
+      // item_name → { cat, pegMl, btlMl } — real category + linked-bottle size
+      // so Details can show volume in ml + bottle-equivalents.
+      const info = new Map()
+      for (const m of menuItems || []) {
+        info.set(m.name, {
+          cat: m.category_name || UNCAT,
+          pegMl: Number(m.peg_size_ml) || null,
+          btlMl: Number(m.bottle_size_ml) || null,
+        })
       }
-      const idToKey = new Map()
-      for (const [key, ids] of Object.entries(groupSets)) for (const id of ids) idToKey.set(id, key)
-      const catToGrp = new Map() // category name → POS group key
-      for (const c of catList) catToGrp.set(c.name, idToKey.get(c.id) || 'other')
+      const catList = Array.isArray(allCats) ? allCats : []
       setData({
         summary: Array.isArray(cats) ? cats : [],
-        catToGrp,
+        catList,
+        info,
         items: Array.isArray(items) ? items : [],
-        catOf,
       })
       setLoading(false)
     }).catch(() => { if (live) { setError(true); setLoading(false) } })
     return () => { live = false }
   }, [range])
 
-  // Picker = ALL POS groups in rail order — chips stay visible even for
-  // groups with zero sales in the range, plus stragglers that have data.
-  const pickerGroups = useMemo(() => {
+  // Chips = real categories in registry order + 'Uncategorised' only when the
+  // range actually sold unmapped rows (custom lines / renamed items).
+  const pickerCats = useMemo(() => {
     if (!data) return []
-    const seen = new Set(data.summary.map(r => groupOfCat(data.catToGrp, r.category)))
-    const defs = [...FOOD_GROUP_DEFS, ...BAR_GROUP_DEFS].map(g => g.key)
-    const keys = [...defs, 'uncategorised']
-    for (const k of seen) if (!keys.includes(k)) keys.push(k) // 'other' stragglers
-    return keys
-  }, [data])
+    const hasUncat = data.summary.some(r => !r.category || r.category === UNCAT)
+      || data.items.some(it => !(data.info.get(it.item_name)?.cat) || data.info.get(it.item_name)?.cat === UNCAT)
+    const list = data.catList.map(c => ({ key: c.name, label: c.name, icon: c.icon || '', side: catSide(c) }))
+    if (hasUncat) list.push({ key: UNCAT, label: UNCAT, icon: '❓', side: 'food' })
+    return list.filter(c => side === 'all' || c.side === side)
+  }, [data, side])
 
-  const isSel = (key) => selected === null || selected.has(key)
-  const toggle = (key) => {
+  const isSel = (name) => selected === null || selected.has(name)
+  const toggle = (name) => {
     setSelected(prev => {
-      const next = new Set(prev === null ? pickerGroups : prev)
-      if (next.has(key)) next.delete(key); else next.add(key)
+      const next = new Set(prev === null ? pickerCats.map(c => c.key) : prev)
+      if (next.has(name)) next.delete(name); else next.add(name)
       return next
     })
   }
-  const allChecked = selected === null || selected.size === pickerGroups.length
+  const allChecked = selected === null || selected.size === pickerCats.length
 
-  // Summary rows folded into POS groups, filtered by selection, then sorted
+  // Summary — one row per real category.
   const summaryRows = useMemo(() => {
-    const byGrp = new Map()
+    const byCat = new Map()
     for (const r of (data?.summary || [])) {
-      const key = groupOfCat(data?.catToGrp, r.category)
-      if (!isSel(key)) continue
-      const g = byGrp.get(key) || { key, qty: 0, revenue: 0 }
+      const name = r.category || UNCAT
+      const cat = data?.catList.find(c => c.name === name)
+      if (side !== 'all' && catSide(cat || UNCAT) !== side) continue
+      if (!isSel(name)) continue
+      const g = byCat.get(name) || { name, icon: cat?.icon || '', qty: 0, revenue: 0 }
       g.qty += r.qty || 0
       g.revenue += r.revenue || 0
-      byGrp.set(key, g)
+      byCat.set(name, g)
     }
-    const list = [...byGrp.values()].map(g => ({ ...g, icon: GROUP_META[g.key]?.icon || '', label: GROUP_META[g.key]?.label || g.key }))
-    if (sort === 'name') list.sort((a, b) => a.label.localeCompare(b.label))
+    const list = [...byCat.values()]
+    if (sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name))
     else list.sort((a, b) => (b.revenue || 0) - (a.revenue || 0))
     return list
-  }, [data, selected, sort]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data, selected, sort, side]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Details: group sold items by mapped category
+  // Details — sections per real category; brand rows alphabetical, sizes ml↑.
   const detailGroups = useMemo(() => {
     if (!data) return []
     const map = new Map()
     for (const it of data.items) {
-      const key = groupOfCat(data.catToGrp, data.catOf.get(it.item_name) || 'Other')
-      if (!isSel(key)) continue
-      const g = map.get(key) || { category: GROUP_META[key]?.label || key, items: [], qty: 0, amount: 0 }
+      const name = it.category || data.info.get(it.item_name)?.cat || UNCAT
+      const cat = data.catList.find(c => c.name === name)
+      if (side !== 'all' && catSide(cat || UNCAT) !== side) continue
+      if (!isSel(name)) continue
+      const g = map.get(name) || { category: name, icon: cat?.icon || '', items: [], qty: 0, amount: 0 }
       g.items.push(it)
       g.qty += it.qty_sold || 0
       g.amount += it.revenue || 0
-      map.set(key, g)
+      map.set(name, g)
     }
     const list = [...map.values()]
     if (sort === 'name') list.sort((a, b) => a.category.localeCompare(b.category))
     else list.sort((a, b) => b.amount - a.amount)
-    // Fold brand size variants into one row per brand (30/90/180 series).
     list.forEach(g => {
-      g.brands = foldBrands(g.items)
-      if (sort === 'name') g.brands.sort((a, b) => a.label.localeCompare(b.label))
-      else g.brands.sort((a, b) => b.revenue - a.revenue)
+      g.brands = foldBrands(g.items, {
+        ml: r => data.info.get(r.item_name)?.pegMl || mlFromName(r.item_name),
+        extra: (b, r) => {
+          const s = b.sizes[b.sizes.length - 1]
+          if (s) { s.btlMl = data.info.get(r.item_name)?.btlMl || null; s.name = r.item_name }
+        },
+      })
+      g.brands.forEach(b => {
+        // Merge same-ml size entries (differently-spelled names, same pour).
+        const mm = new Map()
+        for (const s of b.sizes) {
+          const e = mm.get(s.ml) || { ml: s.ml, qty: 0, revenue: 0, name: s.name, btlMl: s.btlMl }
+          e.qty += s.qty; e.revenue += s.revenue
+          if (s.name && s.name.length < (e.name || '').length) e.name = s.name
+          if (!e.btlMl && s.btlMl) e.btlMl = s.btlMl
+          mm.set(s.ml, e)
+        }
+        b.sizes = [...mm.values()].sort((x, y) => x.ml - y.ml) // NO_ML sorts last
+        // Dominant linked-bottle size (by qty sold) → the fraction base.
+        const cnt = {}
+        b.sizes.forEach(s => { if (s.btlMl && s.ml !== NO_ML) cnt[s.btlMl] = (cnt[s.btlMl] || 0) + s.qty })
+        b.btlMl = Number(Object.entries(cnt).sort((x, y) => y[1] - x[1])[0]?.[0]) || null
+        b.totalMl = b.sizes.reduce((x, s) => s.ml === NO_ML ? x : x + s.ml * s.qty, 0)
+      })
+      // Client rule: brands alphabetical; inside a brand, sizes ascend 30→90→bottle.
+      g.brands.sort((a, b) => a.label.localeCompare(b.label))
+      g.totalMl = g.brands.reduce((s, b) => s + b.totalMl, 0)
     })
     return list
-  }, [data, selected, sort]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data, selected, sort, side]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const grandQty = summaryRows.reduce((s, r) => s + (r.qty || 0), 0)
   const grandAmt = summaryRows.reduce((s, r) => s + (r.revenue || 0), 0)
@@ -146,22 +181,26 @@ export function CategorySalesPanel({ onBack }) {
 
   const isEmpty = mode === 'summary' ? summaryRows.length === 0 : detailGroups.length === 0
 
-  const meta = [['From', fmtDate(range.start)], ['To', fmtDate(range.end)], ['Mode', mode === 'summary' ? 'Summary' : 'Details']]
+  const meta = [['From', fmtDate(range.start)], ['To', fmtDate(range.end)], ['Mode', mode === 'summary' ? 'Summary' : 'Details'], ['View', side === 'all' ? 'All' : side === 'bar' ? 'Bar' : 'Food']]
   const doc = mode === 'summary'
     ? reportDoc({
-        title: 'Category-wise Sales', subtitle: 'Sales grouped by POS category group',
+        title: 'Category-wise Sales', subtitle: 'Sales grouped by menu category',
         meta,
         head: [{ label: 'Category' }, { label: 'Qty', right: true }, { label: 'Amount', right: true }],
-        rows: summaryRows.map((r) => [`${r.icon || ''} ${r.label}`.trim(), r.qty, fmtC(r.revenue, currency)]),
+        rows: summaryRows.map((r) => [`${r.icon || ''} ${r.name}`.trim(), r.qty, fmtC(r.revenue, currency)]),
         foot: [['Grand Total', grandQty, fmtC(grandAmt, currency)]],
       })
     : reportDocMulti({
-        title: 'Category-wise Sales — Details', subtitle: 'Item-level sales grouped by POS category group',
+        title: 'Category-wise Sales — Details', subtitle: 'Item-level sales grouped by menu category',
         meta,
         tables: detailGroups.map((g) => ({
-          head: [{ label: g.category }, { label: 'Sizes (ml×qty)' }, { label: 'Qty', right: true }, { label: 'Avg Rate', right: true }, { label: 'Amount', right: true }],
-          rows: g.brands.map((b) => [b.label, sizesText(b), b.qty, fmtC(b.qty ? b.revenue / b.qty : 0, currency), fmtC(b.revenue, currency)]),
-          foot: [[`${g.category} — Subtotal`, '', g.qty, '', fmtC(g.amount, currency)]],
+          head: [{ label: g.category }, { label: 'Qty', right: true }, { label: 'Volume', right: true }, { label: 'Rate', right: true }, { label: 'Amount', right: true }],
+          rows: g.brands.flatMap((b) => {
+            const head = [b.label, b.qty, volText(b), '', fmtC(b.revenue, currency)]
+            if (b.sizes.length <= 1) return [head]
+            return [head, ...b.sizes.map(s => [`   ${s.ml !== NO_ML ? `${s.ml} ml` : s.name || '—'}`, s.qty, s.ml !== NO_ML ? fmtMl(s.ml * s.qty) : '—', fmtC(s.qty ? s.revenue / s.qty : 0, currency), fmtC(s.revenue, currency)])]
+          }),
+          foot: [[`${g.category} — Subtotal`, g.qty, '', '', fmtC(g.amount, currency)]],
         })).concat([{
           head: [{ label: 'Grand Total' }, { label: '', right: true }],
           rows: [[`${detailQty} items`, fmtC(detailAmt, currency)]],
@@ -181,20 +220,20 @@ export function CategorySalesPanel({ onBack }) {
       }
       charts={(() => {
         const mix = mode === 'summary'
-          ? summaryRows.map(r => ({ name: r.label, value: r.revenue }))
+          ? summaryRows.map(r => ({ name: r.name, value: r.revenue }))
           : detailGroups.map(g => ({ name: g.category, value: g.amount }))
         return (
           <div className="space-y-4">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <ChartCard title="Revenue Mix" desc="Share of sales by category group">
+              <ChartCard title="Revenue Mix" desc="Share of sales by category">
                 <MixDonut data={mix} money={currency} />
               </ChartCard>
-              <ChartCard title="Revenue per Group" desc="Category totals in this range">
+              <ChartCard title="Revenue per Category" desc="Category totals in this range">
                 <BarsChart data={mix.map(m => ({ x: m.name, y: m.value }))} money={currency} />
               </ChartCard>
             </div>
             {mode === 'details' && (
-              <ChartCard title="Top Brands" desc="Highest revenue brands across selected groups">
+              <ChartCard title="Top Brands" desc="Highest revenue brands across selected categories">
                 <HBarChart data={keyTotals(detailGroups.flatMap(g => g.brands || []), { key: b => b.label, value: b => b.revenue, top: 12 })} money={currency} />
               </ChartCard>
             )}
@@ -203,7 +242,17 @@ export function CategorySalesPanel({ onBack }) {
       })()}
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
 
-      {/* Category picker */}
+      {/* Side toggle — All / Bar / Food */}
+      <div className="flex gap-1.5 mb-3 no-print">
+        {[['all', 'All'], ['bar', 'Bar'], ['food', 'Food']].map(([k, label]) => (
+          <button key={k} onClick={() => { setSide(k); setSelected(null) }}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold border transition-colors ${side === k ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* Category picker — real categories */}
       <div className="mb-4 no-print">
         <div className="flex flex-wrap items-center gap-1.5">
           <button
@@ -211,16 +260,13 @@ export function CategorySalesPanel({ onBack }) {
             className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors ${allChecked ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
             ✓ Select All
           </button>
-          {pickerGroups.map(key => {
-            const g = GROUP_META[key] || { icon: '', label: key }
-            return (
-              <button key={key}
-                onClick={() => toggle(key)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${isSel(key) && !allChecked ? 'bg-amber-100 text-amber-800 border-amber-300' : isSel(key) ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-white text-gray-400 border-gray-200 hover:border-gray-300'}`}>
-                {g.icon} {g.label}
-              </button>
-            )
-          })}
+          {pickerCats.map(c => (
+            <button key={c.key}
+              onClick={() => toggle(c.key)}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${isSel(c.key) && !allChecked ? 'bg-amber-100 text-amber-800 border-amber-300' : isSel(c.key) ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-white text-gray-400 border-gray-200 hover:border-gray-300'}`}>
+              {c.icon} {c.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -246,9 +292,9 @@ export function CategorySalesPanel({ onBack }) {
               </tr>
             </tfoot>
           }>
-          {summaryRows.map((r, i) => (
-            <tr key={i} className="border-b border-gray-100 last:border-0">
-              <Td>{r.icon} {r.label}</Td>
+          {summaryRows.map((r) => (
+            <tr key={r.name} className="border-b border-gray-100 last:border-0">
+              <Td>{r.icon} {r.name}</Td>
               <Td right>{r.qty}</Td>
               <Td right bold>{fmtC(r.revenue, currency)}</Td>
             </tr>
@@ -258,29 +304,44 @@ export function CategorySalesPanel({ onBack }) {
         <div className="space-y-5">
           {detailGroups.map(g => (
             <div key={g.category}>
-              <div className="text-xs font-bold text-gray-700 uppercase tracking-wide mb-1.5">{g.category}</div>
+              <div className="text-xs font-bold text-gray-700 uppercase tracking-wide mb-1.5">
+                {g.icon} {g.category}
+                {g.totalMl > 0 && <span className="ml-2 font-normal normal-case text-gray-400">· {fmtMl(g.totalMl)} sold</span>}
+              </div>
               <ReportTable
-                head={[{ label: 'Brand' }, { label: 'Sizes (ml×qty)' }, { label: 'Qty', right: true }, { label: 'Avg Rate', right: true }, { label: 'Amount', right: true }]}
+                head={[{ label: 'Brand' }, { label: 'Qty', right: true }, { label: 'Volume', right: true }, { label: 'Rate', right: true }, { label: 'Amount', right: true }]}
                 footer={
                   <tfoot>
                     <tr className="border-t border-gray-200 bg-gray-50">
                       <Td bold>{g.category} — Subtotal</Td>
-                      <Td />
                       <Td right bold>{g.qty}</Td>
+                      <Td right />
                       <Td right />
                       <Td right bold>{fmtC(g.amount, currency)}</Td>
                     </tr>
                   </tfoot>
                 }>
-                {g.brands.map((b, i) => (
-                  <tr key={i} className="border-b border-gray-100 last:border-0">
-                    <Td bold>{b.label}</Td>
-                    <Td><span className="text-gray-500 text-[11px]">{sizesText(b)}</span></Td>
-                    <Td right>{b.qty}</Td>
-                    <Td right>{fmtC(b.qty ? b.revenue / b.qty : 0, currency)}</Td>
-                    <Td right bold>{fmtC(b.revenue, currency)}</Td>
-                  </tr>
-                ))}
+                {g.brands.flatMap((b, i) => {
+                  const head = (
+                    <tr key={`b${i}`} className="border-t-2 border-gray-200 bg-white">
+                      <Td bold>{b.label}</Td>
+                      <Td right>{b.qty}</Td>
+                      <Td right><span className="text-gray-500 text-[11px]">{volText(b)}</span></Td>
+                      <Td right />
+                      <Td right bold>{fmtC(b.revenue, currency)}</Td>
+                    </tr>
+                  )
+                  if (b.sizes.length <= 1) return [head]
+                  return [head, ...b.sizes.map((s, j) => (
+                    <tr key={`b${i}s${j}`} className="border-b border-gray-100 bg-gray-50/40">
+                      <Td><span className="pl-4 text-gray-500 text-[11px]">↳ {s.ml !== NO_ML ? `${s.ml} ml` : s.name || '—'}</span></Td>
+                      <Td right><span className="text-gray-600">{s.qty}</span></Td>
+                      <Td right><span className="text-gray-400 text-[11px]">{s.ml !== NO_ML ? fmtMl(s.ml * s.qty) : '—'}</span></Td>
+                      <Td right><span className="text-gray-600">{fmtC(s.qty ? s.revenue / s.qty : 0, currency)}</span></Td>
+                      <Td right><span className="text-gray-600">{fmtC(s.revenue, currency)}</span></Td>
+                    </tr>
+                  ))]
+                })}
               </ReportTable>
             </div>
           ))}

@@ -488,6 +488,22 @@ function registerTablesHandlers() {
         throw txErr;
       }
 
+      // Force-reset with paid bills is a money-reversal — audit it like a void.
+      if (owner) {
+        try {
+          const tn = db.prepare('SELECT table_number FROM tables WHERE id=?');
+          tn.bind([id]);
+          const tnRow = tn.step() ? tn.getAsObject() : null;
+          tn.free();
+          writeAudit(db, {
+            actorId: owner.id, actorName: owner.name,
+            action: 'table_reset', entityType: 'table', entityId: id,
+            entityLabel: tnRow?.table_number || `#${id}`,
+            detail: `${voidedBills} paid bill(s) voided in force reset`,
+          });
+        } catch (_) { /* audit best-effort */ }
+      }
+
       flushDbNow(); // bill voids + pour releases are stock/money commits — disk now
       emitChanged('tables-changed');
       return { success: true, cancelledOrders: activeOrders.length + billedOrders.length, voidedBills, carried };

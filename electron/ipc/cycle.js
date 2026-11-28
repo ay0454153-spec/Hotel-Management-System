@@ -20,6 +20,7 @@ const path = require('path');
 const { getDb, saveDb, flushDbNow, getDbFilePath } = require('../../database/db');
 const { pinThrottleCheck, pinThrottleFail, pinThrottleReset, findOwnerByPin, requireTxnPin } = require('../utils/pinGuard');
 const { deniedFor } = require('../utils/guard');
+const { writeAudit } = require('../utils/audit');
 const { emitChanged } = require('../utils/events');
 const { executeReset, SCOPE_ORDER } = require('./maintenance');
 
@@ -66,6 +67,13 @@ function readConfig(db) {
 // object the handler can return directly.
 function pinGate(db, pin, scope) {
   const gate = requireTxnPin(db, pin, scope);
+  try {
+    writeAudit(db, {
+      actorId: gate.owner?.id ?? null, actorName: gate.owner?.name ?? null,
+      action: 'pin_use', entityType: 'perm', entityLabel: scope,
+      detail: gate.txn ? 'shared transaction PIN' : `owner PIN — ${gate.owner?.name || 'owner'}`,
+    });
+  } catch (_) { /* audit best-effort */ }
   if (!gate.ok) return { error: { success: false, error: gate.error, lockedFor: gate.lockedFor } };
   return { owner: gate.owner };
 }

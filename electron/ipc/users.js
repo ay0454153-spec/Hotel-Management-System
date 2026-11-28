@@ -76,18 +76,23 @@ function registerUsersHandlers() {
     const db = getDb();
     const { name, email, password, role, pin } = data;
     const phone = cleanPhone(data.phone);
-    if (!name || !email || !password) return { success: false, error: 'Required fields missing' };
+    // Email OR mobile — at least one contact (v115 made email nullable).
+    if (!name || !password || (!email && !phone)) return { success: false, error: 'Name, password, and email or mobile number are required' };
     if (pin && !/^\d{4}$/.test(pin)) return { success: false, error: 'PIN must be exactly 4 digits' };
     // Role is allowlisted — a caller may never mint arbitrary role strings.
     const allowedRoles = ['owner', 'manager', 'cashier', 'kitchen', 'bar', 'waiter'];
     if (role && !allowedRoles.includes(role)) {
       return { success: false, error: 'Invalid role' };
     }
-    const existingStmt = db.prepare('SELECT id FROM users WHERE email=?');
-    existingStmt.bind([email]);
-    const existing = existingStmt.getAsObject();
-    existingStmt.free();
-    if (existing && existing.id) return { success: false, error: 'Email already exists' };
+    // Email uniqueness only applies when an email was given — NULL emails are
+    // all distinct under UNIQUE, so phone-only staff never collide.
+    if (email) {
+      const existingStmt = db.prepare('SELECT id FROM users WHERE email=?');
+      existingStmt.bind([email]);
+      const existing = existingStmt.getAsObject();
+      existingStmt.free();
+      if (existing && existing.id) return { success: false, error: 'Email already exists' };
+    }
     try {
       const hash = bcrypt.hashSync(password, 10);
       const hasPhone = usersHasPhone(db);
@@ -95,8 +100,8 @@ function registerUsersHandlers() {
         ? 'INSERT INTO users (name, email, password_hash, role, pin, phone) VALUES (?, ?, ?, ?, ?, ?)'
         : 'INSERT INTO users (name, email, password_hash, role, pin) VALUES (?, ?, ?, ?, ?)');
       stmt.run(hasPhone
-        ? [name, email, hash, role || 'cashier', pin ? hashPin(pin) : null, phone]
-        : [name, email, hash, role || 'cashier', pin ? hashPin(pin) : null]);
+        ? [name, email || null, hash, role || 'cashier', pin ? hashPin(pin) : null, phone]
+        : [name, email || null, hash, role || 'cashier', pin ? hashPin(pin) : null]);
       const id = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       stmt.free();
       saveDb();
@@ -118,7 +123,8 @@ function registerUsersHandlers() {
       keepStmt.free();
       if (!keep || !keep.name) return { success: false, error: 'User not found' };
       const name = data.name !== undefined ? data.name : keep.name;
-      const email = data.email !== undefined ? data.email : keep.email;
+      // Empty email → NULL (UNIQUE-distinct; '' would collide with other blanks)
+      const email = data.email !== undefined ? (String(data.email).trim() || null) : keep.email;
       const phone = data.phone !== undefined ? cleanPhone(data.phone) : (keep.phone || '');
       const allowedRoles = ['owner', 'manager', 'cashier', 'kitchen', 'bar', 'waiter'];
       if (data.role !== undefined && !allowedRoles.includes(data.role)) {

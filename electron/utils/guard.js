@@ -94,6 +94,17 @@ function permGate(channel, pin, scope) {
   const { getDb } = require('../../database/db');
   const gate = requireTxnPin(getDb(), pin, scope || key);
   if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
+  // PIN-flagged access used — trace it: which action, who at the terminal,
+  // and which PIN approved it (shared txn PIN vs an owner login PIN).
+  try {
+    const { writeAudit } = require('./audit');
+    writeAudit(getDb(), {
+      actorId: actor?.id ?? null, actorName: actor?.name ?? null,
+      action: 'pin_use', entityType: 'perm',
+      entityLabel: scope || key,
+      detail: gate.txn ? 'shared transaction PIN' : `owner PIN — ${gate.owner?.name || 'owner'}`,
+    });
+  } catch (_) { /* audit never breaks the gate */ }
   return null;
 }
 

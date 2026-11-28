@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { useServiceChanged } from '../hooks/useServiceChanged'
-import { Users as UsersIcon, Plus, Edit2, UserX, UserCheck, Key, Lock, Search, Shield } from 'lucide-react'
+import { Users as UsersIcon, Plus, Edit2, UserX, UserCheck, Key, Lock, Search, Shield, KeyRound } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -11,6 +11,19 @@ import { useToast } from '../components/Toast'
 import { useAuthStore } from '../store/authStore'
 import { useT } from '../hooks/useT'
 import { TILE_BAND } from '../utils/rowNav'
+
+// Label map for the PIN-activity feed — unknown actions fall back to the raw name.
+const PIN_ACTION_LABELS = {
+  pin_use: 'PIN-approved action', pin_fail: 'Wrong PIN entered',
+  bill_void: 'Voided bill', bill_unvoid: 'Restored voided bill',
+  order_reopen: 'Reopened billed order', sales_return: 'Sales return',
+  sale_shift: 'Shifted sale to another day', expense_delete: 'Deleted expense',
+  item_delete: 'Deleted stock SKU', stock_zero: 'Zeroed stock',
+  stock_correction: 'Stock correction', table_delete: 'Deleted table',
+  table_reset: 'Force-reset table (paid bills)', reset_data: 'Data reset',
+  price_override: 'Price override', menu_price_change: 'Menu price change',
+  supplier_merge: 'Merged suppliers',
+}
 
 const ROLES = ['owner','manager','cashier','kitchen','bar','waiter']
 const ROLE_COLORS = { owner:'purple', manager:'blue', cashier:'amber', kitchen:'orange', bar:'green', waiter:'gray' }
@@ -30,6 +43,15 @@ export function Users() {
   const [pwdForm, setPwdForm] = useState({ password: '', confirm: '' })
   const [pinForm, setPinForm] = useState({ pin: '', confirm: '' })
   const [form, setForm] = useState({ name: '', email: '', phone: '', password: '', role: 'cashier', pin: '', pinConfirm: '' })
+  const [generatedPin, setGeneratedPin] = useState('')
+  // Transaction PIN — same gate as Settings → Security, surfaced here while
+  // the owner is already managing staff access. Save requires owner login PIN.
+  const [txnOpen, setTxnOpen] = useState(false)
+  const [txnConfigured, setTxnConfigured] = useState(false)
+  const [txnPin, setTxnPin] = useState('')
+  const [txnOwnerPin, setTxnOwnerPin] = useState('')
+  const [txnBusy, setTxnBusy] = useState(false)
+  const [txnActivity, setTxnActivity] = useState([])
   // Access drawer — preset + per-key overrides for one target user.
   const [accessUser, setAccessUser] = useState(null)
   const [catalog, setCatalog] = useState(null)
@@ -53,14 +75,44 @@ export function Users() {
     }
   }, [])
 
-  useEffect(() => { load() }, [])
+  useEffect(() => { load(); refreshTxnPin() }, [])
+
+  const refreshTxnPin = () => {
+    window.api?.settings?.hasTxnPin?.()
+      .then(r => setTxnConfigured(!!r?.configured))
+      .catch(() => {})
+  }
+
+  // Fetch the gated-action feed each time the modal opens — "where the txn
+  // PIN was used, and by whom".
+  useEffect(() => {
+    if (!txnOpen) return
+    window.api?.audit?.getRecent?.(50)
+      .then(r => setTxnActivity(Array.isArray(r) ? r : []))
+      .catch(() => setTxnActivity([]))
+  }, [txnOpen])
+
+  const saveTxnPin = async () => {
+    if (txnBusy) return
+    setTxnBusy(true)
+    try {
+      const r = await window.api.settings.setTxnPin(txnPin, txnOwnerPin)
+      if (r?.success) {
+        toast.success('Transaction PIN saved — it now approves all stock & money changes')
+        setTxnPin(''); setTxnOwnerPin(''); setTxnOpen(false); refreshTxnPin()
+      } else {
+        toast.error(r?.error || 'Could not save transaction PIN')
+      }
+    } catch (e) { toast.error(e.message) }
+    setTxnBusy(false)
+  }
 
   // users:* writes broadcast service-changed — staff edits on another
   // screen/PC refresh this list instantly.
   useServiceChanged(load)
 
   const handleSave = async () => {
-    if (!form.name || !form.email) { toast.error(t('users.nameEmailRequired')); return }
+    if (!form.name || (!form.email && !form.phone)) { toast.error('Name plus email or mobile number is required'); return }
     if (!editUser && !form.password) { toast.error(t('users.passwordRequired')); return }
     if (!editUser && form.password.length < 6) { toast.error(t('users.passwordMinLength')); return }
     if (!editUser && form.pin !== form.pinConfirm) { toast.error(t('pin.pinsDoNotMatch')); return }
@@ -75,7 +127,7 @@ export function Users() {
       if (!r.success) { toast.error(r.error); return }
       toast.success(t('users.userCreated'))
     }
-    setShowAdd(false); setEditUser(null)
+    setShowAdd(false); setEditUser(null); setGeneratedPin('')
     setForm({ name: '', email: '', phone: '', password: '', role: 'cashier', pin: '', pinConfirm: '' }); load()
   }
 
@@ -91,6 +143,13 @@ export function Users() {
     const r = await window.api.users.resetPassword(showPwd.id, pwdForm.password)
     if (!r.success) { toast.error(r.error); return }
     toast.success(t('users.passwordReset')); setShowPwd(null); setPwdForm({ password: '', confirm: '' })
+  }
+
+  // Random 4-digit PIN — owner generates once, shares it with the staff member.
+  const generatePin = () => {
+    const p = String(1000 + Math.floor(Math.random() * 9000))
+    setForm(f => ({ ...f, pin: p, pinConfirm: p }))
+    setGeneratedPin(p)
   }
 
   const handleSetPin = async () => {
@@ -195,7 +254,10 @@ export function Users() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <TopBar title={t('users.title')} subtitle={t('users.subtitle')}
-        actions={<Button size="sm" icon={Plus} onClick={() => { setEditUser(null); setForm({ name:'',email:'',phone:'',password:'',role:'cashier',pin:'',pinConfirm:'' }); setShowAdd(true) }}>{t('users.addUser')}</Button>}
+        actions={<>
+          <Button size="sm" variant="secondary" icon={KeyRound} onClick={() => setTxnOpen(true)}>Transaction PIN</Button>
+          <Button size="sm" icon={Plus} onClick={() => { setEditUser(null); setGeneratedPin(''); setForm({ name:'',email:'',phone:'',password:'',role:'cashier',pin:'',pinConfirm:'' }); setShowAdd(true) }}>{t('users.addUser')}</Button>
+        </>}
       />
       <div className="px-3 sm:px-6 pt-4 bg-white border-b border-gray-200 pb-3">
         <div className="relative max-w-xs">
@@ -282,11 +344,18 @@ export function Users() {
       >
         <div className="space-y-4">
           <Input label={`${t('users.fullName')} *`} placeholder={t('users.fullNamePlaceholder')} value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} />
-          <Input label={`${t('users.email')} *`} type="email" placeholder={t('users.emailPlaceholder')} value={form.email} onChange={e=>setForm(f=>({...f,email:e.target.value}))} />
+          <Input label={t('users.email')} type="email" placeholder={t('users.emailPlaceholder')} value={form.email} onChange={e=>setForm(f=>({...f,email:e.target.value}))} />
           <Input label={t('users.phone')} type="tel" inputMode="tel" placeholder={t('users.phonePlaceholder')} value={form.phone} onChange={e=>setForm(f=>({...f,phone:e.target.value.replace(/[^\d+\-\s()]/g,'')}))} />
+          {!editUser && <p className="text-[11px] text-gray-400 -mt-2">Provide email or mobile number — at least one is required.</p>}
           {!editUser && <Input label={`${t('users.password')} *`} type="password" placeholder={t('users.min6Chars')} value={form.password} onChange={e=>setForm(f=>({...f,password:e.target.value}))} />}
           {!editUser && <>
-            <Input label={`${t('pin.newPin')}`} type="password" inputMode="numeric" pattern="[0-9]*" maxLength={4} placeholder={t('login.pinPlaceholder')} value={form.pin} onChange={e=>setForm(f=>({...f,pin:e.target.value.replace(/\D/g,'')}))} />
+            <div>
+              <Input label={`${t('pin.newPin')}`} type="password" inputMode="numeric" pattern="[0-9]*" maxLength={4} placeholder={t('login.pinPlaceholder')} value={form.pin} onChange={e=>{ setGeneratedPin(''); setForm(f=>({...f,pin:e.target.value.replace(/\D/g,'')})) }} />
+              <div className="flex items-center gap-2 mt-1">
+                <button type="button" onClick={generatePin} className="text-xs font-semibold text-sky-700 hover:underline">Generate</button>
+                {generatedPin && <span className="text-xs font-mono text-gray-500">{generatedPin} — share with the staff member</span>}
+              </div>
+            </div>
             <Input label={`${t('pin.confirmPin')}`} type="password" inputMode="numeric" pattern="[0-9]*" maxLength={4} placeholder={t('login.pinPlaceholder')} value={form.pinConfirm} onChange={e=>setForm(f=>({...f,pinConfirm:e.target.value.replace(/\D/g,'')}))} />
           </>}
           <Select label={`${t('users.role')} *`} value={form.role} onChange={e=>setForm(f=>({...f,role:e.target.value}))}>
@@ -313,6 +382,48 @@ export function Users() {
           <Input label={t('setup.pinDigits')} type="text" inputMode="numeric" pattern="[0-9]*" maxLength={4} placeholder={t('login.pinPlaceholder')} value={pinForm.pin} onChange={e=>setPinForm(f=>({...f,pin:e.target.value}))} />
           <Input label={t('setup.confirmPin')} type="text" inputMode="numeric" pattern="[0-9]*" maxLength={4} placeholder={t('login.pinPlaceholder')} value={pinForm.confirm} onChange={e=>setPinForm(f=>({...f,confirm:e.target.value}))} />
           <p className="text-xs text-gray-500">{t('setup.pinSetupDesc')}</p>
+        </div>
+      </Modal>
+
+      {/* Transaction PIN — same control as Settings → Security */}
+      <Modal isOpen={txnOpen} onClose={() => setTxnOpen(false)} title="Transaction PIN" size="sm" onEnter={saveTxnPin}
+        footer={<><Button variant="secondary" onClick={() => setTxnOpen(false)}>{t('common.cancel')}</Button><Button onClick={saveTxnPin} loading={txnBusy} disabled={!/^\d{4}$/.test(txnPin) || !/^\d{4}$/.test(txnOwnerPin)}>{txnConfigured ? 'Change PIN' : 'Set PIN'}</Button></>}
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-gray-600">
+            Void/restore bills, sales returns, stock corrections, zeroing and resets ask for this PIN —
+            separate from everyone's login PIN.
+          </p>
+          <div className={`text-xs font-bold ${txnConfigured ? 'text-emerald-700' : 'text-amber-700'}`}>
+            {txnConfigured ? 'Active — transaction PIN approves all gated actions' : 'Not set — owner login PIN approves gated actions'}
+          </div>
+          <Input
+            label={txnConfigured ? 'New transaction PIN (4 digits)' : 'Transaction PIN (4 digits)'}
+            type="password" inputMode="numeric" maxLength={4}
+            value={txnPin} onChange={e => setTxnPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+          />
+          <Input
+            label="Your owner login PIN (confirms the change)"
+            type="password" inputMode="numeric" maxLength={4}
+            value={txnOwnerPin} onChange={e => setTxnOwnerPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+          />
+
+          <div className="pt-3 border-t border-gray-100">
+            <p className="text-[11px] font-bold text-gray-500 uppercase tracking-wide mb-1.5">Recent PIN-approved actions</p>
+            {txnActivity.length === 0 ? (
+              <p className="text-xs text-gray-400">No gated actions recorded yet.</p>
+            ) : (
+              <div className="max-h-44 overflow-y-auto space-y-1">
+                {txnActivity.slice(0, 25).map(r => (
+                  <div key={r.id} className="flex items-baseline gap-2 text-xs">
+                    <span className={`shrink-0 font-semibold ${r.action === 'pin_fail' ? 'text-red-600' : 'text-gray-800'}`}>{PIN_ACTION_LABELS[r.action] || r.action}</span>
+                    {r.entity_label && <span className="text-gray-500 truncate">{r.entity_label}</span>}
+                    <span className="ml-auto shrink-0 text-gray-400">{r.actor_name || 'system'} · {String(r.created_at || '').slice(5, 16)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </Modal>
 

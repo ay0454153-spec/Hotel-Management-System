@@ -21,6 +21,21 @@ function pinThrottleFail(scope) {
 
 function pinThrottleReset(scope) { pinAttempts.delete(scope); }
 
+// A wrong PIN is a signal, not noise — leave a trace. Best-effort: audit
+// failure must never change the gate's verdict.
+function auditPinFail(db, scope, which) {
+  try {
+    const { writeAudit } = require('./audit');
+    let actor = null;
+    try { actor = require('./session').getActor(); } catch (_) { /* no session */ }
+    writeAudit(db, {
+      actorId: actor?.id ?? null, actorName: actor?.name ?? null,
+      action: 'pin_fail', entityType: 'pin',
+      entityLabel: scope, detail: which === 'txn' ? 'transaction PIN' : 'owner PIN',
+    });
+  } catch (_) { /* audit table absent on old schemas */ }
+}
+
 const bcrypt = require('bcryptjs');
 
 // Newer client lineages store the PIN bcrypt-hashed in users.pin; older
@@ -102,6 +117,7 @@ function requireTxnPin(db, pin, scope) {
   if (!hash) return requireOwnerPin(db, pin, scope);
   if (!pinMatches(hash, pin)) {
     pinThrottleFail(scope);
+    auditPinFail(db, scope, 'txn');
     return { ok: false, error: 'Incorrect transaction PIN' };
   }
   pinThrottleReset(scope);
