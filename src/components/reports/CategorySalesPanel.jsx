@@ -22,18 +22,48 @@ const fmtDate = (v) => { try { return format(parseISO(v), 'd MMM yyyy') } catch 
 
 const fmtMl = (ml) => ml >= 1000 ? `${(ml / 1000).toFixed(2)} L` : `${Math.round(ml)}ml`
 
-// Brand volume in 'X btl + Y ml' fractions. btl = the brand's dominant
-// linked-SKU bottle size; below one bottle shows plain ml ('240ml'); without
-// a known bottle size it falls back to total ml ('1.50 L').
+// Brand volume in 'X btl + Y ml' fractions. Pours draining the SAME linked
+// SKU accumulate across pour sizes first (30ml×5 + 60ml×4 reads '2 btl +
+// 30ml' off the 180ml bottle — the register convention); sizes linked to
+// DIFFERENT bottle sizes each fraction on their own bottle (500ml cans +
+// 650ml bottles → '7 btl'). Sizes with no bottle basis land in the ml tail.
 const volText = (b) => {
   if (!b.totalMl) return '—'
-  const btl = Number(b.btlMl)
-  if (!btl) return fmtMl(b.totalMl)
-  const whole = Math.floor(b.totalMl / btl + 1e-9)
-  const rem = Math.round(b.totalMl - whole * btl)
+  const groups = new Map() // btlMl → ml
+  let freeMl = 0
+  for (const s of b.sizes) {
+    if (s.ml === NO_ML) continue
+    const v = s.ml * s.qty
+    if (s.btlMl > 0) groups.set(s.btlMl, (groups.get(s.btlMl) || 0) + v)
+    else freeMl += v
+  }
+  if (!groups.size) return fmtMl(b.totalMl)
+  let whole = 0, rem = freeMl
+  for (const [bs, v] of groups) {
+    const w = Math.floor(v / bs + 1e-9)
+    whole += w
+    rem += Math.round(v - w * bs)
+  }
   if (whole && rem) return `${whole} btl + ${rem}ml`
   if (whole) return `${whole} btl`
-  return `${Math.round(b.totalMl)}ml`
+  return `${rem}ml`
+}
+
+// Bottle-equivalent Qty — each size's ml×qty ÷ its OWN linked bottle size
+// (per-size keeps a 750-sealed + 30ml-peg brand honest; the register book
+// reads bottles, not pours). Lines with no volume basis count at face
+// value; brands with no volume at all keep the line count.
+const fmtQ = (v) => Number.isInteger(v) ? String(v) : (Math.round(v * 100) / 100).toFixed(2)
+const btlQty = (b) => {
+  let eq = 0, mlQty = 0
+  for (const sz of b.sizes || []) {
+    if (sz.ml !== NO_ML && sz.btlMl > 0) { eq += (sz.ml * sz.qty) / sz.btlMl; mlQty += sz.qty }
+  }
+  return eq > 0 ? eq + (b.qty - mlQty) : b.qty
+}
+const btlText = (b) => {
+  const v = btlQty(b)
+  return v !== b.qty ? `${v.toFixed(2)} btl` : `${b.qty}`
 }
 
 const CAT_SORTS = [
@@ -114,9 +144,20 @@ export function CategorySalesPanel({ onBack }) {
       if (side !== 'all' && catSide(cat || UNCAT) !== side) continue
       if (!isSel(name)) continue
       const g = byCat.get(name) || { name, icon: cat?.icon || '', qty: 0, revenue: 0 }
-      g.qty += r.qty || 0
       g.revenue += r.revenue || 0
       byCat.set(name, g)
+    }
+    // Bottle-equivalent qty per category — peg ml and sealed ml each divided
+    // by their linked SKU's bottle size; non-liquor rows keep the count.
+    for (const g of byCat.values()) {
+      let q = 0
+      for (const it of data.items) {
+        const itCat = it.category || data.info.get(it.item_name)?.cat || UNCAT
+        if (itCat !== g.name) continue
+        const bs = Number(it.bottle_size_ml) || 0
+        q += bs > 0 && it.ml_sold > 0 ? it.ml_sold / bs : (it.qty_sold || 0)
+      }
+      g.qty = q
     }
     const list = [...byCat.values()]
     if (sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name))
@@ -133,9 +174,8 @@ export function CategorySalesPanel({ onBack }) {
       const cat = data.catList.find(c => c.name === name)
       if (side !== 'all' && catSide(cat || UNCAT) !== side) continue
       if (!isSel(name)) continue
-      const g = map.get(name) || { category: name, icon: cat?.icon || '', items: [], qty: 0, amount: 0 }
+      const g = map.get(name) || { category: name, icon: cat?.icon || '', items: [], amount: 0 }
       g.items.push(it)
-      g.qty += it.qty_sold || 0
       g.amount += it.revenue || 0
       map.set(name, g)
     }
@@ -170,13 +210,14 @@ export function CategorySalesPanel({ onBack }) {
       // Client rule: brands alphabetical; inside a brand, sizes ascend 30→90→bottle.
       g.brands.sort((a, b) => a.label.localeCompare(b.label))
       g.totalMl = g.brands.reduce((s, b) => s + b.totalMl, 0)
+      g.btlQty = g.brands.reduce((s, b) => s + btlQty(b), 0)
     })
     return list
   }, [data, selected, sort, side]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const grandQty = summaryRows.reduce((s, r) => s + (r.qty || 0), 0)
   const grandAmt = summaryRows.reduce((s, r) => s + (r.revenue || 0), 0)
-  const detailQty = detailGroups.reduce((s, g) => s + g.qty, 0)
+  const detailQty = detailGroups.reduce((s, g) => s + (g.btlQty || 0), 0)
   const detailAmt = detailGroups.reduce((s, g) => s + g.amount, 0)
 
   const isEmpty = mode === 'summary' ? summaryRows.length === 0 : detailGroups.length === 0
@@ -187,8 +228,8 @@ export function CategorySalesPanel({ onBack }) {
         title: 'Category-wise Sales', subtitle: 'Sales grouped by menu category',
         meta,
         head: [{ label: 'Category' }, { label: 'Qty', right: true }, { label: 'Amount', right: true }],
-        rows: summaryRows.map((r) => [`${r.icon || ''} ${r.name}`.trim(), r.qty, fmtC(r.revenue, currency)]),
-        foot: [['Grand Total', grandQty, fmtC(grandAmt, currency)]],
+        rows: summaryRows.map((r) => [`${r.icon || ''} ${r.name}`.trim(), fmtQ(r.qty), fmtC(r.revenue, currency)]),
+        foot: [['Grand Total', fmtQ(grandQty), fmtC(grandAmt, currency)]],
       })
     : reportDocMulti({
         title: 'Category-wise Sales — Details', subtitle: 'Item-level sales grouped by menu category',
@@ -196,14 +237,14 @@ export function CategorySalesPanel({ onBack }) {
         tables: detailGroups.map((g) => ({
           head: [{ label: g.category }, { label: 'Qty', right: true }, { label: 'Volume', right: true }, { label: 'Rate', right: true }, { label: 'Amount', right: true }],
           rows: g.brands.flatMap((b) => {
-            const head = [b.label, b.qty, volText(b), '', fmtC(b.revenue, currency)]
+            const head = [b.label, btlText(b), volText(b), '', fmtC(b.revenue, currency)]
             if (b.sizes.length <= 1) return [head]
-            return [head, ...b.sizes.map(s => [`   ${s.ml !== NO_ML ? `${s.ml} ml` : s.name || '—'}`, s.qty, s.ml !== NO_ML ? fmtMl(s.ml * s.qty) : '—', fmtC(s.qty ? s.revenue / s.qty : 0, currency), fmtC(s.revenue, currency)])]
+            return [head, ...b.sizes.map(s => [`   ${s.ml !== NO_ML ? `${s.ml} ml` : s.name || '—'}`, `${s.qty}${s.btlMl && s.ml < s.btlMl ? ' pours' : ''}`, s.ml !== NO_ML ? fmtMl(s.ml * s.qty) : '—', fmtC(s.qty ? s.revenue / s.qty : 0, currency), fmtC(s.revenue, currency)])]
           }),
-          foot: [[`${g.category} — Subtotal`, g.qty, '', '', fmtC(g.amount, currency)]],
+          foot: [[`${g.category} — Subtotal`, fmtQ(g.btlQty || 0), '', '', fmtC(g.amount, currency)]],
         })).concat([{
           head: [{ label: 'Grand Total' }, { label: '', right: true }],
-          rows: [[`${detailQty} items`, fmtC(detailAmt, currency)]],
+          rows: [[`${fmtQ(detailQty)} sold`, fmtC(detailAmt, currency)]],
         }]),
       })
 
@@ -287,7 +328,7 @@ export function CategorySalesPanel({ onBack }) {
             <tfoot>
               <tr className="border-t-2 border-gray-200">
                 <Td bold>Grand Total</Td>
-                <Td right bold>{grandQty}</Td>
+                <Td right bold>{fmtQ(grandQty)}</Td>
                 <Td right bold>{fmtC(grandAmt, currency)}</Td>
               </tr>
             </tfoot>
@@ -295,7 +336,7 @@ export function CategorySalesPanel({ onBack }) {
           {summaryRows.map((r) => (
             <tr key={r.name} className="border-b border-gray-100 last:border-0">
               <Td>{r.icon} {r.name}</Td>
-              <Td right>{r.qty}</Td>
+              <Td right>{fmtQ(r.qty)}</Td>
               <Td right bold>{fmtC(r.revenue, currency)}</Td>
             </tr>
           ))}
@@ -314,7 +355,7 @@ export function CategorySalesPanel({ onBack }) {
                   <tfoot>
                     <tr className="border-t border-gray-200 bg-gray-50">
                       <Td bold>{g.category} — Subtotal</Td>
-                      <Td right bold>{g.qty}</Td>
+                      <Td right bold>{fmtQ(g.btlQty || 0)}</Td>
                       <Td right />
                       <Td right />
                       <Td right bold>{fmtC(g.amount, currency)}</Td>
@@ -322,11 +363,16 @@ export function CategorySalesPanel({ onBack }) {
                   </tfoot>
                 }>
                 {g.brands.flatMap((b, i) => {
+                  const eq = btlQty(b)
                   const head = (
                     <tr key={`b${i}`} className="border-t-2 border-gray-200 bg-white">
                       <Td bold>{b.label}</Td>
-                      <Td right>{b.qty}</Td>
-                      <Td right><span className="text-gray-500 text-[11px]">{volText(b)}</span></Td>
+                      <Td right>
+                        {eq !== b.qty
+                          ? <span title={`${b.qty} pours/bottles sold`}>{eq.toFixed(2)} <span className="text-[9px] font-bold uppercase text-gray-400">btl</span></span>
+                          : b.qty}
+                      </Td>
+                      <Td right><span className="text-sm font-semibold text-gray-700">{volText(b)}</span></Td>
                       <Td right />
                       <Td right bold>{fmtC(b.revenue, currency)}</Td>
                     </tr>
@@ -334,11 +380,11 @@ export function CategorySalesPanel({ onBack }) {
                   if (b.sizes.length <= 1) return [head]
                   return [head, ...b.sizes.map((s, j) => (
                     <tr key={`b${i}s${j}`} className="border-b border-gray-100 bg-gray-50/40">
-                      <Td><span className="pl-4 text-gray-500 text-[11px]">↳ {s.ml !== NO_ML ? `${s.ml} ml` : s.name || '—'}</span></Td>
-                      <Td right><span className="text-gray-600">{s.qty}</span></Td>
-                      <Td right><span className="text-gray-400 text-[11px]">{s.ml !== NO_ML ? fmtMl(s.ml * s.qty) : '—'}</span></Td>
-                      <Td right><span className="text-gray-600">{fmtC(s.qty ? s.revenue / s.qty : 0, currency)}</span></Td>
-                      <Td right><span className="text-gray-600">{fmtC(s.revenue, currency)}</span></Td>
+                      <Td><span className="pl-4 text-xs font-semibold text-gray-600">↳ {s.ml !== NO_ML ? `${s.ml} ml` : s.name || '—'}</span></Td>
+                      <Td right><span className="text-xs font-medium text-gray-700">{s.qty}{s.btlMl && s.ml < s.btlMl ? <span className="text-[9px] font-bold uppercase text-amber-600"> pours</span> : ''}</span></Td>
+                      <Td right><span className="text-xs font-medium text-gray-600">{s.ml !== NO_ML ? fmtMl(s.ml * s.qty) : '—'}</span></Td>
+                      <Td right><span className="text-xs text-gray-600">{fmtC(s.qty ? s.revenue / s.qty : 0, currency)}</span></Td>
+                      <Td right><span className="text-xs font-medium text-gray-700">{fmtC(s.revenue, currency)}</span></Td>
                     </tr>
                   ))]
                 })}
@@ -347,7 +393,7 @@ export function CategorySalesPanel({ onBack }) {
           ))}
           <div className="border-t-2 border-gray-300 pt-3 flex justify-between text-base font-extrabold text-gray-900">
             <span>Grand Total</span>
-            <span>{detailQty} items · {fmtC(detailAmt, currency)}</span>
+            <span>{fmtQ(detailQty)} sold · {fmtC(detailAmt, currency)}</span>
           </div>
         </div>
       )}

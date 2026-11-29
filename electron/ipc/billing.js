@@ -773,7 +773,7 @@ function registerBillingHandlers() {
         const mode = out && out.__hbdOutput;
         if (mode === 'html') return { success: true, printable: true, html: receiptHTML };
         if (mode === 'data') {
-          const pdfData = await htmlToPdfBuffer(receiptHTML);
+          const pdfData = await htmlToPdfBuffer(receiptHTML, { preferCSSPageSize: true });
           const safeNo = String(bill.bill_number || billId).replace(/[^A-Za-z0-9_-]/g, '_');
           return fileOut(pdfData, `HotelBarDost_Bill_${safeNo}.pdf`, 'application/pdf');
         }
@@ -785,9 +785,13 @@ function registerBillingHandlers() {
       });
       await pdfWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(receiptHTML)}`);
 
+      // preferCSSPageSize — the receipt HTML already declares
+      // `@page { size: 80mm auto; margin: 0 }`, so Chromium sizes the PDF
+      // off that. The old custom pageSize dict (microns) was emitted as
+      // inches → a ~2m-wide MediaBox → the PDF looked blank.
       const pdfData = await pdfWin.webContents.printToPDF({
         printBackground: true,
-        pageSize: { width: opts.paperSize === '58mm' ? 58000 : 80000, height: 297000 },
+        preferCSSPageSize: true,
         margins: { marginType: 'custom', top: 0, bottom: 0, left: 0, right: 0 }
       });
       pdfWin.close(); pdfWin = null;
@@ -1430,9 +1434,12 @@ function registerBillingHandlers() {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
-  // Regenerate-bill is a PosScreen cashier flow (ConfirmDialog, no PIN):
-  // opts.regenerate skips the owner-PIN gate and force-voids so bills with
-  // recorded payments refund them inside the same tx. Plain voids still PIN.
+  // Regenerate-bill is a PosScreen cashier flow (PinConfirmModal). It still
+  // requires the txn PIN (or owner PIN when txn PIN isn't configured) — the
+  // printed bill is a fiscal document, so removing/reverting it can't be a
+  // PIN-less click. Cloud approval path kept for remote-owner sign-off.
+  // opts.regenerate only controls forceVoid (bills with recorded payments
+  // refund them inside the same tx).
   ipcMain.handle('billing:cancelBill', async (_, billId, opts = {}) => {
     const deny = deniedFor('billing:cancelBill');
     if (deny) return deny;
@@ -1440,9 +1447,7 @@ function registerBillingHandlers() {
     try {
       const gate = opts.remoteApprovalId
         ? cloudApprovals.gateByApproval(db, opts.remoteApprovalId, 'bill_regenerate')
-        : opts.regenerate === true
-          ? { ok: true, owner: getActor() || { id: null, name: null } }
-          : requireTxnPin(db, opts.pin, 'bill_void');
+        : requireTxnPin(db, opts.pin, 'bill_void');
       if (!gate.ok) return { success: false, error: gate.error, lockedFor: gate.lockedFor };
       const roomRev = await reverseRoomChargeIfAny(db, billId, opts.reason);
       if (!roomRev.ok) return { success: false, error: roomRev.error, code: roomRev.code };

@@ -31,6 +31,30 @@ function useReport(load, deps) {
   return { data, loading, error }
 }
 
+// Bottle-equivalent qty for folded brand rows: each row's ml_sold ÷ its
+// linked bottle size, plus any non-volume lines at face value — the
+// register book reads bottles, not pour counts. Rows without a linked
+// bottle (food, cigarettes, unsized SKUs) keep the plain line count.
+const btlEffQ = (b) => (b.btlEq || 0) > 0 ? b.btlEq + (b.qty - (b.mlQty || 0)) : b.qty
+const fmtQ = (v) => Number.isInteger(v) ? String(v) : (Math.round(v * 100) / 100).toFixed(2)
+const accBtl = (b, r, qtyKey = 'qty_sold') => {
+  const bs = Number(r.bottle_size_ml) || 0
+  if (bs > 0 && Number(r.ml_sold) > 0) {
+    b.btlEq = (b.btlEq || 0) + r.ml_sold / bs
+    b.mlQty = (b.mlQty || 0) + (Number(r[qtyKey]) || 0)
+  }
+}
+const btlQtyCell = (b) => {
+  const q = btlEffQ(b)
+  return q !== b.qty
+    ? <span title={`${b.qty} pours/bottles sold`}>{q.toFixed(2)} <span className="text-[9px] font-bold uppercase text-gray-400">btl</span></span>
+    : <span>{b.qty}</span>
+}
+const btlQtyText = (b) => {
+  const q = btlEffQ(b)
+  return q !== b.qty ? `${q.toFixed(2)} btl (${b.qty})` : `${b.qty}`
+}
+
 // ---------- Daily Sales ----------
 export function DailySalesPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
@@ -122,19 +146,19 @@ export function ItemSalesPanel({ onBack }) {
     // Fold same-brand size variants into ONE row — 'Classic Gold' carries a
     // '30×1 · 90×2' sizes series instead of three separate lines.
     const brands = foldBrands(list, {
-      extra: (b, r) => { if (!b.cats) b.cats = new Set(); if (r.category) b.cats.add(r.category) },
+      extra: (b, r) => { if (!b.cats) b.cats = new Set(); if (r.category) b.cats.add(r.category); accBtl(b, r) },
     })
     brands.forEach(b => { b.category = b.cats ? [...b.cats].join(' / ') : '' })
     const CMP = {
       name: (a, b) => a.label.localeCompare(b.label),
       cat: (a, b) => (a.category || '').localeCompare(b.category || '') || (b.revenue || 0) - (a.revenue || 0),
-      qty: (a, b) => b.qty - a.qty,
+      qty: (a, b) => btlEffQ(b) - btlEffQ(a),
       revenue: (a, b) => b.revenue - a.revenue,
     }
     return brands.sort(CMP[sort] || CMP.revenue)
   }, [data, sort, search])
 
-  const totQty = rows.reduce((s, r) => s + (r.qty || 0), 0)
+  const totQty = rows.reduce((s, r) => s + btlEffQ(r), 0)
   const totRev = rows.reduce((s, r) => s + (r.revenue || 0), 0)
   const capped = Array.isArray(data) && data.length >= 5000
 
@@ -142,8 +166,8 @@ export function ItemSalesPanel({ onBack }) {
     title: 'Item-wise Sales', subtitle: 'Items ranked by revenue for the period',
     meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
     head: [{ label: '#' }, { label: 'Brand' }, { label: 'Category' }, { label: 'Sizes (ml×qty)' }, { label: 'Qty Sold', right: true }, { label: 'Avg Rate', right: true }, { label: 'Revenue', right: true }],
-    rows: rows.map((r, i) => [i + 1, r.label, r.category || '—', sizesText(r), r.qty, fmtC(r.qty ? r.revenue / r.qty : 0, currency), fmtC(r.revenue, currency)]),
-    foot: [['', 'Grand Total', '', '', totQty, '', fmtC(totRev, currency)]],
+    rows: rows.map((r, i) => [i + 1, r.label, r.category || '—', sizesText(r), btlQtyText(r), fmtC(r.qty ? r.revenue / r.qty : 0, currency), fmtC(r.revenue, currency)]),
+    foot: [['', 'Grand Total', '', '', fmtQ(totQty), '', fmtC(totRev, currency)]],
   })
 
   return (
@@ -151,7 +175,7 @@ export function ItemSalesPanel({ onBack }) {
       onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
       stats={[
         { label: 'Brands', value: rows.length },
-        { label: 'Qty Sold', value: rows.reduce((s, r) => s + (r.qty || 0), 0) },
+        { label: 'Qty Sold', value: fmtQ(rows.reduce((s, r) => s + btlEffQ(r), 0)) },
         { label: 'Revenue', value: fmtC(rows.reduce((s, r) => s + (r.revenue || 0), 0), currency) },
       ]}
       emptyText="No items sold in this range"
@@ -183,7 +207,7 @@ export function ItemSalesPanel({ onBack }) {
           <tfoot>
             <tr className="border-t-2 border-gray-300 bg-gray-50">
               <Td /><Td bold>Grand Total</Td><Td /><Td />
-              <Td right bold>{totQty}</Td>
+              <Td right bold>{fmtQ(totQty)}</Td>
               <Td />
               <Td right bold>{fmtC(totRev, currency)}</Td>
             </tr>
@@ -199,7 +223,7 @@ export function ItemSalesPanel({ onBack }) {
               </span>
             </Td>
             <Td><span className="text-gray-500 text-[11px]">{sizesText(r)}</span></Td>
-            <Td right>{r.qty}</Td>
+            <Td right>{btlQtyCell(r)}</Td>
             <Td right>{fmtC(r.qty ? r.revenue / r.qty : 0, currency)}</Td>
             <Td right bold>{fmtC(r.revenue, currency)}</Td>
           </tr>
@@ -210,6 +234,13 @@ export function ItemSalesPanel({ onBack }) {
 }
 
 // ---------- Payment-wise Sales ----------
+const partBadge = (r) => r.part_count > 0 && (
+  <span title={`${fmtC(r.part_total)} collected via split/partial payments`}
+    className="ml-1.5 align-middle inline-block text-[9px] font-bold uppercase tracking-wide text-red-700 bg-red-50 border border-red-200 rounded px-1 py-px">
+    part ×{r.part_count}
+  </span>
+)
+
 export function PaymentSalesPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
   const [range, setRange] = useState(defaultRange())
@@ -217,22 +248,24 @@ export function PaymentSalesPanel({ onBack }) {
     () => window.api.reports.paymentMethods(range.start, range.end), [range])
   const rows = Array.isArray(data) ? data : []
   const grand = rows.reduce((s, r) => s + r.total, 0)
+  const collected = rows.filter(r => r.payment_method !== 'khata').reduce((s, r) => s + r.total, 0)
+  const credit = rows.find(r => r.payment_method === 'khata')?.total || 0
 
   const doc = reportDoc({
     title: 'Payment-wise Sales', subtitle: 'Collection split by payment mode',
     meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
     head: [{ label: 'Payment Mode' }, { label: 'Bills', right: true }, { label: 'Amount', right: true }, { label: 'Share', right: true }],
-    rows: rows.map((r) => [r.payment_method, r.count, fmtC(r.total, currency), grand ? `${(r.total / grand * 100).toFixed(1)}%` : '—']),
+    rows: rows.map((r) => [`${r.payment_method === 'khata' ? 'Khata (credit)' : r.payment_method}${r.part_count ? ` — part ×${r.part_count}` : ''}`, r.count, fmtC(r.total, currency), grand ? `${(r.total / grand * 100).toFixed(1)}%` : '—']),
     foot: [['Total', rows.reduce((s, r) => s + r.count, 0), fmtC(grand, currency), '100%']],
   })
 
   return (
-    <ReportShell title="Payment-wise Sales" description="Collection split by payment mode"
+    <ReportShell title="Payment-wise Sales" description="Collection split by payment mode — splits counted per leg, part-paid bills flagged"
       onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
       stats={[
-        { label: 'Collected', value: fmtC(grand, currency) },
+        { label: 'Collected', value: fmtC(collected, currency) },
+        { label: 'Khata Credit', value: fmtC(credit, currency) },
         { label: 'Bills', value: rows.reduce((s, r) => s + r.count, 0) },
-        { label: 'Modes', value: rows.length },
       ]}
       emptyText="No payments in this range"
       filters={<DateRangeBar start={range.start} end={range.end} onChange={setRange} />}
@@ -259,7 +292,7 @@ export function PaymentSalesPanel({ onBack }) {
         }>
         {rows.map((r, i) => (
           <tr key={i} className="border-b border-gray-100 last:border-0">
-            <Td className="capitalize">{r.payment_method}</Td>
+            <Td className="capitalize">{r.payment_method === 'khata' ? 'Khata (credit)' : r.payment_method}{partBadge(r)}</Td>
             <Td right>{r.count}</Td>
             <Td right bold>{fmtC(r.total, currency)}</Td>
             <Td right>{grand ? `${(r.total / grand * 100).toFixed(1)}%` : '—'}</Td>
@@ -680,6 +713,7 @@ export function LiquorMarginPanel({ onBack }) {
         b.cost = (b.cost || 0) + (r.total_cost || 0)
         b.margin = (b.margin || 0) + (r.total_margin || 0)
         b.ml = (b.ml || 0) + (r.ml_sold || 0)
+        accBtl(b, r, 'units_sold')
       },
     })
     const minMl = (b) => b.sizes.length ? Math.min(...b.sizes.map(s => s.ml)) : Number.MAX_SAFE_INTEGER
@@ -687,7 +721,7 @@ export function LiquorMarginPanel({ onBack }) {
       brand: (a, b) => a.label.localeCompare(b.label),
       size: (a, b) => minMl(a) - minMl(b) || a.label.localeCompare(b.label),
       revenue: (a, b) => b.revenue - a.revenue,
-      units: (a, b) => b.qty - a.qty,
+      units: (a, b) => btlEffQ(b) - btlEffQ(a),
       margin: (a, b) => (b.margin || 0) - (a.margin || 0),
     }
     return brands.sort(CMP[sort] || CMP.margin)
@@ -697,7 +731,7 @@ export function LiquorMarginPanel({ onBack }) {
     title: 'Liquor Margin', subtitle: 'Per-item liquor revenue, cost and margin',
     meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
     head: [{ label: 'Brand' }, { label: 'Sizes (ml×units)' }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }],
-    rows: rows.map((r) => [r.label, sizesText(r), r.qty, fmtC(r.revenue, currency), fmtC(r.cost, currency), fmtC(r.margin, currency)]),
+    rows: rows.map((r) => [r.label, sizesText(r), btlQtyText(r), fmtC(r.revenue, currency), fmtC(r.cost, currency), fmtC(r.margin, currency)]),
   })
 
   return (
@@ -732,7 +766,7 @@ export function LiquorMarginPanel({ onBack }) {
           <tr key={i} className="border-b border-gray-100 last:border-0">
             <Td bold>{r.label}</Td>
             <Td><span className="text-gray-500 text-[11px]">{sizesText(r)}</span></Td>
-            <Td right>{r.qty}</Td>
+            <Td right>{btlQtyCell(r)}</Td>
             <Td right>{fmtC(r.revenue, currency)}</Td>
             <Td right>{fmtC(r.cost, currency)}</Td>
             <Td right className={`font-bold ${Number(r.margin) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{fmtC(r.margin, currency)}</Td>

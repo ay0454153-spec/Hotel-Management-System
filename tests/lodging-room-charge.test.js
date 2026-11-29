@@ -90,7 +90,7 @@ describe('Lodging charge-to-room (POS side)', () => {
   function freshDb() {
     const db = new SQL.Database(migratedData);
     currentDb = db;
-    db.run("INSERT OR IGNORE INTO users (id, name, email, password_hash, role) VALUES (1, 'Admin', 'a@t.com', 'h', 'owner')");
+    db.run("INSERT OR REPLACE INTO users (id, name, email, password_hash, role, pin, is_active) VALUES (1, 'Admin', 'a@t.com', 'h', 'owner', '1234', 1)");
     db.run("INSERT OR REPLACE INTO tables (id, table_number, floor_name, status) VALUES (900, 'T900', 'G', 'available')");
     db.run("INSERT INTO inventory_items (name, category, current_stock, store_stock, counter_stock, unit, is_liquor) VALUES ('PM Food', 'Kitchen', 100, 100, 0, 'units', 0)");
     const fid = db.exec('SELECT last_insert_rowid() as id')[0].values[0][0];
@@ -199,7 +199,7 @@ describe('Lodging charge-to-room (POS side)', () => {
     await invoke('lodging:chargeBillToRoom', { billId, stayId: 7 });
     POSTINGS.length = 0;
 
-    const res = await invoke('billing:cancelBill', billId, { regenerate: true, reason: 'guest moved' });
+    const res = await invoke('billing:cancelBill', billId, { regenerate: true, pin: '1234', reason: 'guest moved' });
     expect(res.error).toBeUndefined();
     expect(res.success).toBe(true);
     const rev = POSTINGS.find(p => p.channel === 'lodging:reversePosCharge');
@@ -216,7 +216,7 @@ describe('Lodging charge-to-room (POS side)', () => {
     await invoke('lodging:chargeBillToRoom', { billId, stayId: 7 });
 
     fetchMode = 'throw';
-    const res = await invoke('billing:cancelBill', billId, { regenerate: true });
+    const res = await invoke('billing:cancelBill', billId, { regenerate: true, pin: '1234' });
     expect(res.success).toBe(false);
     expect(res.error).toMatch(/reverse/i);
     expect(one(db, 'SELECT is_voided FROM bills WHERE id=?', [billId]).is_voided).toBe(0);

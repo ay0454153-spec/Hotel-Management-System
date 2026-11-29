@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import {
   Plus, Minus, CreditCard, Banknote, Smartphone, Tag, BookOpen,
   User, Send, RefreshCw, Receipt, Split, MoreVertical, BedDouble,
+  ListChecks,
 } from 'lucide-react'
 import { Button, TileButton } from '../shared/Button'
 import { fmtPrice } from './posUtils'
@@ -85,6 +86,7 @@ export function CartPanel({
   onQuickPay,               // quickBill fast lane — generate bill + collect in one tap
   onRegenerateBill,
   onOpenPayModal,
+  onOpenPayModalManual, // always opens the Record Payment modal (discount/split/custom amt)
   onOpenEBill,
   billPayments,           // {paid_amount, remaining, payments[]} | null — partial-pay progress
   // partial payment — 'partial' is a UI-only method mode; partialTender is
@@ -344,9 +346,9 @@ export function CartPanel({
                         />
                       ) : (
                         <button
-                          className={`text-[12px] font-bold tabular-nums leading-tight hover:text-rose-600 ${item.price_overridden ? 'text-rose-600' : 'text-gray-500 hover:text-amber-600'}`}
-                          title={item.price_overridden ? `Rate overridden — was ${fmtPrice(item.original_price ?? item.unit_price, currency)}` : 'Tap to edit rate'}
-                          onClick={() => onRateEditStart(idx, String(item.unit_price))}
+                          className={`text-[12px] font-bold tabular-nums leading-tight hover:text-rose-600 ${item.price_overridden ? 'text-rose-600' : 'text-gray-500 hover:text-amber-600'} ${generatedBillId ? 'opacity-50 cursor-not-allowed' : ''}`}
+                          title={generatedBillId ? 'Regenerate bill to change price' : (item.price_overridden ? `Rate overridden — was ${fmtPrice(item.original_price ?? item.unit_price, currency)}` : 'Tap to edit rate')}
+                          onClick={() => { if (!generatedBillId) onRateEditStart(idx, String(item.unit_price)) }}
                         >
                           {item.price_overridden && item.original_price != null && (
                             <span className="line-through opacity-60 mr-1">{fmtPrice(item.original_price, currency)}</span>
@@ -360,13 +362,16 @@ export function CartPanel({
                     <div className="flex items-center gap-1 flex-shrink-0">
                       <button
                         onClick={() => onUpdateQty(item, -1)}
+                        title={generatedBillId ? 'Regenerate bill to reduce or remove' : undefined}
                         className={`w-[30px] h-[30px] flex items-center justify-center rounded-md transition-colors ${
-                          confirmRemoveId === lineKey
-                            ? 'bg-red-500 hover:bg-red-600 text-white'
-                            : 'bg-gray-100 hover:bg-gray-200 text-gray-600'
+                          generatedBillId
+                            ? 'bg-gray-100 text-gray-300 cursor-not-allowed'
+                            : confirmRemoveId === lineKey
+                              ? 'bg-red-500 hover:bg-red-600 text-white'
+                              : 'bg-gray-100 hover:bg-gray-200 text-gray-600'
                         }`}
                       >
-                        {confirmRemoveId === lineKey ? <span className="text-[11px] font-bold">?</span> : <Minus className="w-3.5 h-3.5" />}
+                        {confirmRemoveId === lineKey && !generatedBillId ? <span className="text-[11px] font-bold">?</span> : <Minus className="w-3.5 h-3.5" />}
                       </button>
                       {editingQtyIdx === idx ? (
                         <input
@@ -576,7 +581,7 @@ export function CartPanel({
                                 if (Number.isFinite(amt) && amt > 0 && amt <= billRemaining + 0.001) onRecordPartial(amt, partialTender)
                               }
                             }}
-                            className="w-full pl-6 pr-2 py-1.5 text-base font-extrabold text-gray-900 border-2 border-rose-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-400 focus:border-rose-400 bg-white"
+                            className="w-full pl-6 pr-2 py-1.5 text-base font-extrabold text-gray-900 border-2 border-rose-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-400 focus:border-rose-400 bg-white no-spin"
                             autoFocus
                           />
                         </div>
@@ -664,12 +669,24 @@ export function CartPanel({
                   <Split className="w-4 h-4" /> {Number(partialAmount) >= billRemaining - 0.001 ? 'Complete Payment' : 'Record'} {fmtPrice(Number(partialAmount) || 0, currency)}{partialTender === 'upi' ? ' via UPI' : ''}
                 </button>
               ) : (
-                <button
-                  onClick={() => onOpenPayModal()}
-                  className="w-full py-2 bg-amber-500 hover:bg-amber-600 text-white text-[13px] font-bold rounded-xl flex items-center justify-center gap-2 transition-colors shadow-sm shadow-amber-200"
-                >
-                  <CreditCard className="w-4 h-4" /> {t('pos.completePayment')} · {fmtPrice(billPayments ? billPayments.remaining : grandTotal, currency)}
-                </button>
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={() => onOpenPayModal()}
+                    className="flex-1 py-2 bg-amber-500 hover:bg-amber-600 text-white text-[13px] font-bold rounded-xl flex items-center justify-center gap-2 transition-colors shadow-sm shadow-amber-200"
+                  >
+                    <CreditCard className="w-4 h-4" /> {t('pos.completePayment')} · {fmtPrice(billPayments ? billPayments.remaining : grandTotal, currency)}
+                  </button>
+                  {onOpenPayModalManual && (
+                    <button
+                      onClick={onOpenPayModalManual}
+                      title="Payment details — discount, split or a custom amount"
+                      className="px-2 py-1.5 rounded-xl border-2 border-amber-300 text-amber-600 hover:bg-amber-50 transition-colors flex flex-col items-center justify-center gap-0.5"
+                    >
+                      <ListChecks className="w-4 h-4" />
+                      <span className="text-[8px] font-extrabold leading-none tracking-wide">MORE</span>
+                    </button>
+                  )}
+                </div>
               )}
               {/* SECONDARY — eBill + Regen under the CTA, small, same row for
                   both partial and non-partial modes. */}

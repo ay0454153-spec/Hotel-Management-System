@@ -89,6 +89,12 @@ html, body { overscroll-behavior-y: none; }
   input, select, textarea { font-size: 16px; }
 }
 
+/* POS number fields use quick-amount chips / direct typing — the native
+   up/down spinners are visual noise and misfire on touch. */
+input.no-spin::-webkit-outer-spin-button,
+input.no-spin::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+input.no-spin { -moz-appearance: textfield; appearance: textfield; }
+
 /* --- Print stylesheet --- */
 /* Any window.print() path: controls marked .no-print drop out; the rest
    prints clean — no shadows, no sticky chrome, headers repeat per page. */

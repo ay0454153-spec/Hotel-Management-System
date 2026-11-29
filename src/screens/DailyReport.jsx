@@ -2116,6 +2116,17 @@ export function DailyReport() {
     return g ? groupEff(g) : null
   }, [grpId, filterGroups, groupEff])
 
+  // item_id → first matching saved-group name — drives the bold sub-brand
+  // blocks inside each section (Grand Master, etc.). First group wins when
+  // an item sits in more than one.
+  const grpOf = useMemo(() => {
+    const m = new Map()
+    for (const g of filterGroups) {
+      for (const id of groupEff(g)) if (!m.has(id)) m.set(id, g.name)
+    }
+    return m
+  }, [filterGroups, groupEff])
+
   const filtered = useMemo(() => items.filter((r) => {
     if (category !== 'all' && r.category_key !== category) return false
     if (family !== 'all' && famOf(r) !== family) return false
@@ -3314,7 +3325,47 @@ export function DailyReport() {
                         </div>
                       </td>
                     </tr>
-                    {!isCollapsed && rows.map(renderRow)}
+                    {!isCollapsed && (() => {
+                      // Sub-brand blocks — saved groups with 2+ items in this
+                      // section render under a bold sub-header + subtotal row;
+                      // singletons and ungrouped items stay flat.
+                      const byGrp = new Map()
+                      for (const r of rows) {
+                        const g = grpOf.get(r.item_id)
+                        if (!g) continue
+                        if (!byGrp.has(g)) byGrp.set(g, [])
+                        byGrp.get(g).push(r)
+                      }
+                      const grpRows = new Set()
+                      for (const m of byGrp.values()) if (m.length >= 2) m.forEach((r) => grpRows.add(r.item_id))
+                      const emitted = new Set()
+                      const blocks = []
+                      for (const r of rows) {
+                        const g = grpOf.get(r.item_id)
+                        if (g && grpRows.has(r.item_id)) {
+                          if (emitted.has(g)) continue
+                          emitted.add(g)
+                          blocks.push({ t: 'g', g, members: byGrp.get(g) })
+                        } else blocks.push({ t: 'r', r })
+                      }
+                      return blocks.map((b, bi) => b.t === 'r' ? renderRow(b.r) : (
+                        <React.Fragment key={`sg-${bi}`}>
+                          <tr className="bg-amber-100 [&>td]:border-t-2 [&>td]:border-t-amber-400 [&>td]:border-b [&>td]:border-b-amber-200">
+                            <td colSpan={tableCols} className="px-3 py-1.5">
+                              <span className="pl-3 text-xs font-extrabold uppercase tracking-[0.1em] text-amber-900">{b.g}</span>
+                              <span className="ml-2 text-[11px] font-bold text-amber-600 tabular-nums">{b.members.length} items</span>
+                            </td>
+                          </tr>
+                          {b.members.map(renderRow)}
+                          <tr className="bg-amber-100/80 text-xs font-black text-amber-950 [&>td]:border-t-2 [&>td]:border-t-amber-400">
+                            <td className="px-3 py-1.5 pl-6 uppercase tracking-wide">{b.g} — subtotal</td>
+                            {secTotalCells(b.members).map((v, i) => (
+                              <td key={i} className="text-right font-mono tabular-nums pr-2">{v == null ? '' : (i === moneyIdx ? money(v) : num(v))}</td>
+                            ))}
+                          </tr>
+                        </React.Fragment>
+                      ))
+                    })()}
                     {!isCollapsed && (
                       <tr className="bg-slate-50/80 [&>td]:border-t-2 [&>td]:border-t-slate-400 [&>td]:border-b-2 [&>td]:border-b-slate-300 text-xs font-bold text-slate-500">
                         <td className="px-3 py-1.5">Section total</td>

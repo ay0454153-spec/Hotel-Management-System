@@ -11,7 +11,7 @@ import { useSettingsStore } from '../store/settingsStore'
 import { useToast } from '../components/Toast'
 import { useT } from '../hooks/useT'
 import { useServiceChanged } from '../hooks/useServiceChanged'
-import { buildBillShareText, paymentSummaryLine, waMeUrl, smsUrl } from '../utils/billShare'
+import { paymentSummaryLine } from '../utils/billShare'
 import { MenuBrowser } from '../components/pos/MenuBrowser'
 import { QuickEditMenu } from '../components/menu/QuickEditMenu'
 import { CartPanel } from '../components/pos/CartPanel'
@@ -19,7 +19,6 @@ import { ContextSwitcher } from '../components/pos/ContextSwitcher'
 import { CustomerModal } from '../components/pos/CustomerModal'
 import { LiquorVariationModal } from '../components/pos/LiquorVariationModal'
 import { HeldOrdersModal } from '../components/pos/HeldOrdersModal'
-import { PaymentSuccessModal } from '../components/pos/PaymentSuccessModal'
 import { EBillModal } from '../components/pos/EBillModal'
 import { TableBillsModal } from '../components/pos/TableBillsModal'
 import { SplitUpiQr } from '../components/pos/SplitUpiQr'
@@ -307,7 +306,6 @@ export function PosScreen() {
   const [currentOrderId, setCurrentOrderId] = useState(null)
   const [generatedBillId, setGeneratedBillId] = useState(null)
   const [generatedBillNumber, setGeneratedBillNumber] = useState(null) // display no. (BILL-0012) — billId alone can't render it
-  const [completedBill, setCompletedBill] = useState(null)
   // Dead-order guard — set when the persisted order under this cart went
   // cancelled/paid/billed elsewhere (a bill void kills the order). The cart
   // shows a banner + one-click re-bill instead of erroring on Generate Bill.
@@ -317,6 +315,10 @@ export function PosScreen() {
   const [editingQtyIdx, setEditingQtyIdx] = useState(null)
   const [editingQtyValue, setEditingQtyValue] = useState('')
   const [showPayModal, setShowPayModal] = useState(false)
+  // Pay-modal bill verify — persisted bill items fetched on modal open so
+  // the cashier can eyeball the bill before tapping Complete.
+  const [payVerifyItems, setPayVerifyItems] = useState([])
+  const [showBillVerify, setShowBillVerify] = useState(false)
   // Partial/split payment state — derived from the payments ledger via
   // billing:getBill. billPayments = {paid_amount, remaining, payments[],
   // payment_state}; payAmount = the amount being recorded now (defaults to
@@ -342,6 +344,7 @@ export function PosScreen() {
   // Pay-time discount — fixed ₹ off the persisted bill (no PIN). Input only;
   // applied via billing:applyBillDiscount, then remaining re-derives.
   const [payDiscount, setPayDiscount] = useState('')
+  const [payDiscountMode, setPayDiscountMode] = useState('fixed') // 'fixed' ₹ | 'percent' %
   const [payDiscountBusy, setPayDiscountBusy] = useState(false)
   const [eBillId, setEBillId] = useState(null) // bill id for the read-only eBill preview
   // Multi-order picker — when a table has >1 active order/bill the cashier
@@ -943,7 +946,7 @@ export function PosScreen() {
   // Keep a ref in sync with latest state so the barcode listener (registered once) always reads fresh values
   useEffect(() => {
     scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId, allMenuItems, menuTiers, mrpMode: settings.price_display_mode === 'mrp', barcodeEnabled: settings.barcode_scanner_enabled !== 'false',
-      modalOpen: !!(completedBill || eBillId || showTableBills || showHeldModal || confirmRegenerateBill || showCustomerModal || variationModal || showShortcuts || tileMenu || cartLineMenu || moveLineModal || addPegModal || priceOverride || stockAct),
+      modalOpen: !!(eBillId || showTableBills || showHeldModal || confirmRegenerateBill || showCustomerModal || variationModal || showShortcuts || tileMenu || cartLineMenu || moveLineModal || addPegModal || priceOverride || stockAct),
       clearSearch: () => { setSearch(''); setHighlightedIdx(-1) } }
   })
 
@@ -1078,7 +1081,7 @@ export function PosScreen() {
       ctxSwitcherOpen, setCtxSwitcherOpen,
       // Any modal/overlay open → grid keys stay out (Enter during the
       // bill-complete popup would otherwise add the first search result).
-      modalOpen: !!(completedBill || eBillId || showTableBills || showHeldModal || confirmRegenerateBill || showCustomerModal || variationModal || showShortcuts || tileMenu || cartLineMenu || moveLineModal || addPegModal || priceOverride || stockAct),
+      modalOpen: !!(eBillId || showTableBills || showHeldModal || confirmRegenerateBill || showCustomerModal || variationModal || showShortcuts || tileMenu || cartLineMenu || moveLineModal || addPegModal || priceOverride || stockAct),
     }
   })
 
@@ -1268,7 +1271,12 @@ export function PosScreen() {
   // Hydrate the payments ledger whenever the pay modal opens — paid/remaining/
   // history are derived from payments rows, never stored.
   useEffect(() => {
-    if (showPayModal && generatedBillId) refreshBillPayments(generatedBillId)
+    if (showPayModal && generatedBillId) {
+      refreshBillPayments(generatedBillId)
+      window.api.billing.getBill(generatedBillId)
+        .then(b => setPayVerifyItems(b?.items || []))
+        .catch(() => setPayVerifyItems([]))
+    } else { setPayVerifyItems([]); setShowBillVerify(false) }
   }, [showPayModal, generatedBillId])
 
   // Update activeCartTables when table/quick-bill is selected based on saved cart
@@ -1775,6 +1783,13 @@ export function PosScreen() {
     : 'Search items — matki fry, dal tadka, royal stag...'
 
   const handleUpdateQty = (orderItem, delta) => {
+    // Billed lines are frozen on the printed bill — reducing/removing needs
+    // Regenerate (PIN). Adding qty stays free; it becomes unsent stock the
+    // next bill/regenerate picks up.
+    if (delta < 0 && generatedBillId) {
+      toast.error('Bill generated — use Regenerate to reduce or remove')
+      return
+    }
     const lineId = orderItem.line_key || orderItem.menu_item_id
     const newQty = orderItem.quantity + delta
     if (newQty <= 0) {
@@ -1799,6 +1814,11 @@ export function PosScreen() {
 
   // Commit an inline rate edit on a cart line (tap price → type → Enter/blur).
   const commitRateEdit = (idx) => {
+    if (generatedBillId) {
+      toast.error('Bill generated — use Regenerate to change price')
+      setEditingRateIdx(null); setEditingRateValue('')
+      return
+    }
     const val = parseFloat(editingRateValue)
     if (Number.isFinite(val) && val >= 0) {
       setLocalCart(prev => prev.map((i, n) => n === idx ? { ...i, unit_price: val } : i))
@@ -1815,6 +1835,11 @@ export function PosScreen() {
     const item = localCart[idx]
     const raw = editingQtyValue.trim()
     const num = raw === '' ? NaN : Number(raw)
+    if (item && Number.isInteger(num) && generatedBillId && num < item.quantity) {
+      toast.error('Bill generated — use Regenerate to reduce or remove')
+      setEditingQtyIdx(null); setEditingQtyValue('')
+      return
+    }
     if (item && Number.isInteger(num)) {
       const lineId = item.line_key || item.menu_item_id
       if (num <= 0) {
@@ -1961,6 +1986,10 @@ export function PosScreen() {
   // anywhere, so it moves inside the cart registry only.
   const moveLineToTable = async (item, idx, targetTable) => {
     setMoveLineModal(null)
+    if (generatedBillId) {
+      toast.error('Bill generated — use Regenerate to move items')
+      return
+    }
     const lineKey = item.line_key || item.menu_item_id
     if (currentOrderId) {
       const res = await window.api.orders.moveLines(currentOrderId, targetTable.id, [{
@@ -2024,6 +2053,13 @@ export function PosScreen() {
     updateActiveCartTables(prev => new Set([...prev, key]))
     if (!cartsByTable.current[key] || cartsByTable.current[key].length === 0) {
       cartStartTime.current[key] = new Date().toISOString()
+    }
+    if (generatedBillId && localCart.some(i => i.menu_item_id === item.id)) {
+      // Billed line — a price change here would desync the printed bill.
+      // Not-in-cart stays allowed: that's an ADD at a custom price.
+      toast.error('Bill generated — use Regenerate to change price')
+      setPriceOverride(null); setPriceOverrideValue('')
+      return
     }
     setLocalCart(prev => {
       const existing = prev.find(i => i.menu_item_id === item.id)
@@ -2759,7 +2795,7 @@ export function PosScreen() {
     setSplits([])
     setSplitKhataMode(false)
     setPayModalMode('single')
-    setPayDiscount('')
+    setPayDiscount(''); setPayDiscountMode('fixed')
     setKhataCustomerName('')
     setKhataCustomerId(null)
     setKhataCustResults([])
@@ -2804,22 +2840,11 @@ export function PosScreen() {
       }
     }
 
-    // 6. Capture the completed bill for the post-payment share panel —
-    //    table bills get the Print/Share popup; takeaway skips it (counter
-    //    pace: toast + clean cart ready for the next customer).
+    // 6. No success popup — table bills land back on Tables with the table
+    //    flashed (same as the old popup's Done); takeaway already just
+    //    toasts + clears. Print/share stays available via eBill when needed.
     if (!quickBill) {
-      setCompletedBill({
-        billId: paidBillId,
-        billNumber: settledBill?.bill_number || generatedBillNumber || null,
-        grandTotal,
-        paymentMethod: methodLabel,
-        payments: settledBill?.payments || [],
-        paidAmount: settledBill?.paid_amount ?? null,
-        remaining: settledBill?.remaining ?? null,
-        customerPhone: customerForm.customer_phone || null,
-        customerName: customerForm.customer_name || khataCustomerName || null,
-        tableId: paidTableId || null,
-      })
+      navigate('/tables', { state: { flashTable: paidTableId || null } })
     }
 
     // 7. Toast — reflect what actually settled: a khata-charged remainder
@@ -2848,7 +2873,7 @@ export function PosScreen() {
   // pay modal. UPI keeps the modal (QR confirm), khata needs a customer,
   // partial needs the amount box. Pulls the bill's real remaining first so
   // a partially-paid bill records the balance, not the full total.
-  const settleQuickBillDirect = async () => {
+  const settleBillDirect = async () => {
     const m = paymentMethodRef.current
     if (!['cash', 'card'].includes(m) || !generatedBillId) { openPayModal(); return }
     const b = await window.api.billing.getBill(generatedBillId).catch(() => null)
@@ -2871,7 +2896,7 @@ export function PosScreen() {
       setSplits([{ method: tender, amount: amt }])
       setPayModalMode('split')
       setSplitKhataMode(false)
-      setPayDiscount('')
+      setPayDiscount(''); setPayDiscountMode('fixed')
       setShowPayModal(true)
       return
     }
@@ -2882,7 +2907,7 @@ export function PosScreen() {
     setSplits([{ method: m === 'khata' ? 'cash' : m, amount: amt }])
     setPayModalMode(mode === 'split' ? 'split' : 'single')
     setSplitKhataMode(false)
-    setPayDiscount('')
+    setPayDiscount(''); setPayDiscountMode('fixed')
     setShowPayModal(true)
   }
   // Split mode is only reachable from the partial box's "Split across
@@ -2953,74 +2978,25 @@ export function PosScreen() {
     handleCompletePayment(tender, amount)
   }
 
-  // Post-payment share actions — all post-commit and non-blocking. A share
-  // failure never affects the completed bill.
-  const shareText = () => buildBillShareText({
-    restaurantName: settings?.restaurant_name,
-    billNumber: completedBill?.billNumber || null,
-    date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
-    total: completedBill?.grandTotal,
-    paymentMethod: completedBill?.paymentMethod,
-    payments: completedBill?.payments,
-    paidAmount: completedBill?.paidAmount,
-    remaining: completedBill?.remaining,
-  })
-
-  // Done path — shared by the button, Esc (Modal) and Enter below.
-  const closeSuccess = () => {
-    const flashId = completedBill?.tableId || null
-    setCompletedBill(null)
-    navigate('/tables', { state: { flashTable: flashId } })
-  }
-
-  // Enter dismisses the success popup like clicking Done — capture phase so
-  // it beats the grid keyboard handler (modalOpen also blocks it, belt+braces).
-  useEffect(() => {
-    if (!completedBill) return
-    const onEnter = (e) => {
-      if (e.key !== 'Enter') return
-      e.preventDefault(); e.stopPropagation()
-      closeSuccess()
-    }
-    window.addEventListener('keydown', onEnter, true)
-    return () => window.removeEventListener('keydown', onEnter, true)
-  }, [completedBill])
-
-  const sharePrint = async () => {
-    if (!completedBill?.billId) return
-    try { await window.api.billing.printBill(completedBill.billId) } catch (e) { toast.error(e.message) }
-  }
-  const shareWhatsApp = () => {
-    const url = waMeUrl(completedBill?.customerPhone, shareText())
-    if (!url) { toast.error(t('pos.noPhoneWhatsApp')); return }
-    window.api.app?.openExternal?.(url)
-  }
-  const shareSms = () => {
-    const url = smsUrl(completedBill?.customerPhone, shareText())
-    if (!url) { toast.error(t('pos.noPhoneSms')); return }
-    window.api.app?.openExternal?.(url)
-  }
-  const sharePdf = async () => {
-    if (!completedBill?.billId) return
-    try {
-      const r = await window.api.billing.toPDF(completedBill.billId)
-      if (r?.success) toast.success(t('pos.pdfSaved'))
-      else if (!r?.cancelled) toast.error(r?.error || t('pos.pdfFailed'))
-    } catch (e) { toast.error(e.message) }
-  }
+  // Post-payment share lives in eBill (bill preview has print/PDF/share) —
+  // the success popup was removed so payment lands straight back on Tables.
 
   // Pay-time discount — fixed ₹ only, no PIN. Applies to the persisted bill
   // (incl. partially paid); the server caps it below the remaining balance,
   // then the modal's Bill Total/remaining re-derive from the lowered total.
   const handleApplyPayDiscount = async () => {
     if (!generatedBillId || payDiscountBusy) return
-    const amt = Number(payDiscount)
-    if (!Number.isFinite(amt) || amt <= 0) { toast.error('Enter a valid discount amount'); return }
+    const rem = billPayments ? billPayments.remaining : grandTotal
+    const raw = Number(payDiscount)
+    if (!Number.isFinite(raw) || raw <= 0) { toast.error('Enter a valid discount'); return }
+    if (payDiscountMode === 'percent' && raw > 100) { toast.error('Discount % can\'t exceed 100'); return }
+    // % converts client-side to a fixed ₹ amount — same applyBillDiscount IPC.
+    const amt = payDiscountMode === 'percent' ? Number((rem * raw / 100).toFixed(2)) : raw
     setPayDiscountBusy(true)
     try {
       const res = await window.api.billing.applyBillDiscount(generatedBillId, amt)
       if (!res?.success) { toast.error(res?.error || 'Discount failed'); return }
-      setPayDiscount('')
+      setPayDiscount(''); setPayDiscountMode('fixed')
       await refreshBillPayments(generatedBillId)
       toast.success(`Discount ${fmtPrice(amt, currency)} applied — new total ${fmtPrice(res.grand_total, currency)}`)
     } catch (e) { toast.error(e.message) }
@@ -3561,9 +3537,12 @@ export function PosScreen() {
                 onQuickPay={handleQuickPay}
                 onRegenerateBill={() => setConfirmRegenerateBill(true)}
                 onOpenPayModal={(mode) => {
-                  if (mode === 'split' || !quickBill) { openPayModal(null, null, mode); return }
-                  settleQuickBillDirect()
+                  if (mode === 'split') { openPayModal(null, null, mode); return }
+                  // Fast lane for tables too — cash/card settle in one tap;
+                  // upi/khata/room/partial fall through to the modal inside.
+                  settleBillDirect()
                 }}
+                onOpenPayModalManual={() => openPayModal()}
                 onOpenEBill={() => generatedBillId && setEBillId(generatedBillId)}
                 billPayments={billPayments}
                 partialTender={partialTender}
@@ -3645,65 +3624,50 @@ export function PosScreen() {
                 {fmtPrice(billPayments ? billPayments.remaining : grandTotal, currency)}
               </span>
             </div>
+            {/* Live settle preview — remaining after a pending (un-applied)
+                discount and/or the typed payment amount. */}
+            {(() => {
+              const rem = billPayments ? billPayments.remaining : grandTotal
+              const dRaw = Number(payDiscount) || 0
+              const dAmt = dRaw > 0
+                ? (payDiscountMode === 'percent' ? rem * dRaw / 100 : dRaw)
+                : 0
+              const pAmt = payModalMode === 'single' && paymentMethod !== 'khata'
+                ? (Number(payAmount) || 0)
+                : 0
+              if (!(dAmt > 0 || pAmt > 0)) return null
+              const after = rem - Math.min(dAmt, rem) - pAmt
+              return (
+                <div className="flex justify-between text-[11px] font-extrabold">
+                  <span className="text-gray-500">After {dAmt > 0 ? 'discount + ' : ''}this payment</span>
+                  <span className="text-emerald-600">
+                    {after > 0.001 ? `→ ${fmtPrice(after, currency)} left` : '→ fully covered'}
+                  </span>
+                </div>
+              )
+            })()}
           </div>
-
-          {/* Pay-time discount — fixed ₹ off the bill total, no PIN. Applies
-              to the persisted bill (partially paid OK); remaining re-derives
-              from the lowered grand_total. */}
-          {generatedBillId && (billPayments ? billPayments.remaining : grandTotal) > 0.001 && (
-            <div className="mt-3 flex items-center gap-2">
-              <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider shrink-0">Discount ₹</span>
-              <input
-                type="number" min="0" step="0.01"
-                value={payDiscount}
-                onChange={e => setPayDiscount(e.target.value)}
-                placeholder="0.00"
-                className="flex-1 min-w-0 px-2.5 py-1.5 text-sm font-bold text-gray-900 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 text-right"
-              />
-              <button
-                type="button"
-                disabled={payDiscountBusy || !(Number(payDiscount) > 0)}
-                onClick={handleApplyPayDiscount}
-                className="px-3 py-1.5 rounded-lg text-[11px] font-extrabold uppercase bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40"
-              >
-                {payDiscountBusy ? 'Applying…' : 'Apply'}
-              </button>
-            </div>
-          )}
 
           {/* Single mode — one method + one amount. Typing less than the
               remaining records a partial; khata is a whole-bill method chip. */}
           {payModalMode === 'single' ? (
             <div className="mt-3">
-              <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">{t('pos.paymentVia')}</div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                {[
-                  { id: 'cash', label: 'Cash', sel: 'bg-emerald-500 text-white border-emerald-500', un: 'bg-emerald-50/70 text-emerald-700 border-emerald-200 hover:bg-emerald-100' },
-                  { id: 'upi', label: 'UPI', sel: 'bg-indigo-500 text-white border-indigo-500', un: 'bg-indigo-50/70 text-indigo-700 border-indigo-200 hover:bg-indigo-100' },
-                  { id: 'card', label: 'Card', sel: 'bg-sky-500 text-white border-sky-500', un: 'bg-sky-50/70 text-sky-700 border-sky-200 hover:bg-sky-100' },
-                  { id: 'khata', label: 'Khata', sel: 'bg-amber-500 text-white border-amber-500', un: 'bg-amber-50/70 text-amber-700 border-amber-200 hover:bg-amber-100' },
-                  { id: 'room', label: 'Room', sel: 'bg-violet-500 text-white border-violet-500', un: 'bg-violet-50/70 text-violet-700 border-violet-200 hover:bg-violet-100' },
-                ].filter(m => m.id !== 'room' || lodgingLinked).map(m => (
-                  <button
-                    key={m.id}
-                    onClick={() => { setPaymentMethod(m.id); paymentMethodRef.current = m.id }}
-                    className={`py-1.5 rounded-lg text-[11px] font-extrabold uppercase border-2 transition-colors ${paymentMethod === m.id ? m.sel : m.un}`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
+              {/* Amount first — reads top-down: total → amount → method → confirm.
+                  Hidden for khata (whole-bill credit). */}
               {paymentMethod !== 'khata' && (
-                <div className="mt-3">
-                  <input
-                    type="number" min="0" step="0.01"
-                    value={payAmount}
-                    onChange={e => setPayAmount(e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleCompletePayment() } }}
-                    className="w-full px-3 py-2.5 text-lg font-bold text-gray-900 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 text-center"
-                    autoFocus
-                  />
-                  {/* Quick amounts — one-tap splits; only fills the input. */}
+                <div>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-lg font-extrabold text-gray-400 select-none">₹</span>
+                    <input
+                      type="number" min="0" step="0.01"
+                      value={payAmount}
+                      onChange={e => setPayAmount(e.target.value)}
+                      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleCompletePayment() } }}
+                      className="w-full pl-7 pr-3 py-2.5 text-lg font-bold text-gray-900 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 text-center no-spin"
+                      autoFocus
+                    />
+                  </div>
+                  {/* Quick amounts — one-tap fills; only fills the input. */}
                   {(() => {
                     const rem = billPayments ? billPayments.remaining : grandTotal
                     const chips = [
@@ -3729,13 +3693,26 @@ export function PosScreen() {
                       </div>
                     )
                   })()}
-                  {Number(payAmount) > 0 && Number(payAmount) < (billPayments ? billPayments.remaining : grandTotal) - 0.001 && (
-                    <div className="text-[11px] text-amber-700 mt-1 text-center font-semibold">
-                      Partial — {fmtPrice((billPayments ? billPayments.remaining : grandTotal) - Number(payAmount), currency)} will remain
-                    </div>
-                  )}
                 </div>
               )}
+              <div className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5 mt-3">{t('pos.paymentVia')}</div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {[
+                  { id: 'cash', label: 'Cash', sel: 'bg-emerald-500 text-white border-emerald-500', un: 'bg-emerald-50/70 text-emerald-700 border-emerald-200 hover:bg-emerald-100' },
+                  { id: 'upi', label: 'UPI', sel: 'bg-indigo-500 text-white border-indigo-500', un: 'bg-indigo-50/70 text-indigo-700 border-indigo-200 hover:bg-indigo-100' },
+                  { id: 'card', label: 'Card', sel: 'bg-sky-500 text-white border-sky-500', un: 'bg-sky-50/70 text-sky-700 border-sky-200 hover:bg-sky-100' },
+                  { id: 'khata', label: 'Khata', sel: 'bg-amber-500 text-white border-amber-500', un: 'bg-amber-50/70 text-amber-700 border-amber-200 hover:bg-amber-100' },
+                  { id: 'room', label: 'Room', sel: 'bg-violet-500 text-white border-violet-500', un: 'bg-violet-50/70 text-violet-700 border-violet-200 hover:bg-violet-100' },
+                ].filter(m => m.id !== 'room' || lodgingLinked).map(m => (
+                  <button
+                    key={m.id}
+                    onClick={() => { setPaymentMethod(m.id); paymentMethodRef.current = m.id }}
+                    className={`py-1.5 rounded-lg text-[11px] font-extrabold uppercase border-2 transition-colors ${paymentMethod === m.id ? m.sel : m.un}`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
               {paymentMethod === 'upi' && (
                 <SplitUpiQr billId={generatedBillId} amount={payAmount} currency={currency} />
               )}
@@ -3798,7 +3775,7 @@ export function PosScreen() {
                       value={row.amount}
                       onChange={e => updateSplit(i, 'amount', e.target.value)}
                       placeholder="0.00"
-                      className="flex-1 min-w-0 px-2.5 py-1.5 text-sm font-bold text-gray-900 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 text-right"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 text-sm font-bold text-gray-900 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 text-right no-spin"
                     />
                     {splits.length > 1 && (
                       <button onClick={() => removeSplit(i)} className="w-6 h-6 shrink-0 rounded-md text-gray-400 hover:text-red-500 hover:bg-red-50 font-bold">×</button>
@@ -3852,6 +3829,82 @@ export function PosScreen() {
                 className="mt-2 text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 underline underline-offset-2"
               >
                 ← Back to split payment
+              </button>
+            </div>
+          )}
+
+          {/* Bill verify — persisted items; names stay visible in the strip
+              so the cashier eyeballs what they're collecting, expand for full. */}
+          {generatedBillId && payVerifyItems.length > 0 && (
+            <div className="mt-3 rounded-xl border border-gray-200 overflow-hidden">
+              <button type="button" onClick={() => setShowBillVerify(v => !v)}
+                className="w-full flex items-center justify-between gap-2 px-3 py-2 bg-gray-100 text-[12px] font-bold text-gray-700">
+                <span className="min-w-0 truncate">Verify bill ({payVerifyItems.length}) — {payVerifyItems.map(it => `${it.item_name} ×${it.quantity}`).join(', ')}</span>
+                <span className="shrink-0 text-gray-400">{showBillVerify ? '▲' : '▼'}</span>
+              </button>
+              {showBillVerify && (
+                <div className="max-h-44 overflow-y-auto">
+                  {payVerifyItems.map((it, i) => (
+                    <div key={i} className="flex items-baseline justify-between gap-2 px-3 py-1.5 border-t border-gray-100 text-[13px]">
+                      <span className="min-w-0 truncate font-semibold text-gray-800">{it.item_name} <span className="text-gray-400 font-normal">×{it.quantity}</span></span>
+                      <span className="shrink-0 text-gray-400 text-[11px]">@{fmtPrice(it.unit_price, currency)}</span>
+                      <span className="shrink-0 font-extrabold text-gray-900">{fmtPrice(it.quantity * it.unit_price, currency)}</span>
+                    </div>
+                  ))}
+                  <div className="flex justify-between px-3 py-2 border-t-2 border-gray-200 bg-gray-50 text-[13px] font-extrabold text-gray-900">
+                    <span>Bill total</span>
+                    <span>{fmtPrice(billPayments?.grand_total ?? grandTotal, currency)}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Pay-time discount — fixed ₹ off the bill total, no PIN. Applies
+              to the persisted bill (partially paid OK); remaining re-derives
+              from the lowered grand_total. */}
+          {generatedBillId && (billPayments ? billPayments.remaining : grandTotal) > 0.001 && (
+            <div className="mt-3 flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider shrink-0">Discount</span>
+              {/* ₹ / % — % converts to a fixed ₹ amount on Apply (same IPC). */}
+              <div className="flex rounded-lg border border-gray-300 overflow-hidden shrink-0">
+                {['fixed', 'percent'].map(m => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setPayDiscountMode(m)}
+                    className={`px-2 py-1.5 text-[11px] font-extrabold transition-colors ${payDiscountMode === m ? 'bg-amber-500 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'}`}
+                  >
+                    {m === 'fixed' ? '₹' : '%'}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="number" min="0" step="0.01"
+                value={payDiscount}
+                onChange={e => setPayDiscount(e.target.value)}
+                placeholder={payDiscountMode === 'percent' ? '%' : '0.00'}
+                className="flex-1 min-w-0 px-2.5 py-1.5 text-sm font-bold text-gray-900 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400 text-right no-spin"
+              />
+              {/* Live — what remaining becomes if this discount is applied. */}
+              {(() => {
+                const rem = billPayments ? billPayments.remaining : grandTotal
+                const dRaw = Number(payDiscount) || 0
+                if (!(dRaw > 0)) return null
+                const dAmt = payDiscountMode === 'percent' ? rem * dRaw / 100 : dRaw
+                return (
+                  <span className="shrink-0 text-[11px] font-extrabold text-emerald-600">
+                    −{fmtPrice(dAmt, currency)} → {fmtPrice(Math.max(0, rem - dAmt), currency)}
+                  </span>
+                )
+              })()}
+              <button
+                type="button"
+                disabled={payDiscountBusy || !(Number(payDiscount) > 0)}
+                onClick={handleApplyPayDiscount}
+                className="px-3 py-1.5 rounded-lg text-[11px] font-extrabold uppercase bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40"
+              >
+                {payDiscountBusy ? 'Applying…' : 'Apply'}
               </button>
             </div>
           )}
@@ -4254,8 +4307,9 @@ export function PosScreen() {
                 </button>
               )
             })()}
-            {/* Dine-in only — quick/parcel lines have no table to move to. */}
-            {tableCtx && (
+            {/* Dine-in only — quick/parcel lines have no table to move to.
+                Billed lines can't move (bill is printed — Regenerate first). */}
+            {tableCtx && !generatedBillId && (
               <button
                 onClick={() => { setMoveLineModal({ item: cartLineMenu.item, idx: cartLineMenu.idx }); setCartLineMenu(null) }}
                 className="w-full text-left px-3 py-2 text-[12.5px] font-semibold text-gray-700 hover:bg-sky-50 hover:text-sky-700 transition-colors border-t border-gray-100"
@@ -4470,15 +4524,6 @@ export function PosScreen() {
         currency={currency}
       />
 
-      <PaymentSuccessModal
-        completedBill={completedBill}
-        onClose={closeSuccess}
-        onPrint={sharePrint}
-        onSharePdf={sharePdf}
-        onWhatsApp={shareWhatsApp}
-        onSms={shareSms}
-        currency={currency}
-      />
 
       {/* Keyboard shortcuts help — F1 or ? */}
       <Modal

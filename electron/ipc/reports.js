@@ -203,24 +203,110 @@ function registerReportsHandlers() {
     }
   });
 
+  // Payment-wise Sales — reads the payments LEDGER per leg, not
+  // bills.payment_method (which only remembers the last method used: a
+  // cash+UPI split hid one leg under the other). Part = a bill settled by
+  // more than one leg, or not yet fully covered — flagged so the owner can
+  // spot split/partial collections. Khata shows as outstanding credit.
   ipcMain.handle('reports:paymentMethods', (_, startDate, endDate) => {
     const deny = deniedFor('reports:paymentMethods');
     if (deny) return deny;
     const db = getDb();
     try {
-      const stmt = db.prepare(`
-      SELECT payment_method, COUNT(*) as count, SUM(grand_total) as total
-      FROM bills
-      WHERE date(paid_at) BETWEEN date(?) AND date(?) AND COALESCE(is_voided,0)=0 ${visClause(db, 'bills')}
-      GROUP BY payment_method
-    `);
-    stmt.bind([startDate, endDate]);
-    const results = [];
-    while (stmt.step()) {
-      results.push(stmt.getAsObject());
-    }
-    stmt.free();
-    return results;
+      const q = (sql, p = []) => {
+        const st = db.prepare(sql); st.bind(p);
+        const r = []; while (st.step()) r.push(st.getAsObject());
+        st.free(); return r;
+      };
+      const vis = visClause(db, 'bills', 'b');
+      const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+
+      // Every money leg in range (completed receipts + refunds), non-voided.
+      const legs = q(`
+        SELECT p.bill_id, p.method, p.amount, p.status, b.grand_total
+        FROM payments p JOIN bills b ON b.id = p.bill_id
+        WHERE date(COALESCE(p.completed_at, p.created_at)) BETWEEN date(?) AND date(?)
+          AND COALESCE(b.is_voided,0)=0 ${vis}`, [startDate, endDate]);
+
+      // Whole-bill settlement state for every bill touched in range — legs
+      // may span days, so judge 'part' on the full ledger, not this window.
+      const billPaid = new Map();
+      for (const r of q(`
+        SELECT bill_id,
+          SUM(CASE WHEN status='completed' THEN amount WHEN status='refunded' THEN -amount ELSE 0 END) AS paid,
+          SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS legs
+        FROM payments GROUP BY bill_id`)) billPaid.set(r.bill_id, r);
+
+      // Khata (credit) bills raised in range — no sale-time payment row.
+      const khata = q(`
+        SELECT b.id, b.grand_total,
+          COALESCE((SELECT SUM(CASE WHEN p.status='completed' THEN p.amount WHEN p.status='refunded' THEN -p.amount ELSE 0 END)
+                    FROM payments p WHERE p.bill_id = b.id), 0) AS collected
+        FROM bills b
+        WHERE b.payment_method='khata' AND COALESCE(b.is_voided,0)=0
+          AND date(b.paid_at) BETWEEN date(?) AND date(?) ${vis}`, [startDate, endDate]);
+
+      // Legacy safety net — paid non-khata bills with NO payment rows at all
+      // (pre-ledger data) still show under their stamped method.
+      const legacy = q(`
+        SELECT b.id, b.payment_method, b.grand_total
+        FROM bills b
+        WHERE date(b.paid_at) BETWEEN date(?) AND date(?) AND COALESCE(b.is_voided,0)=0 ${vis}
+          AND COALESCE(b.payment_method,'cash') <> 'khata'
+          AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.bill_id = b.id AND p.status='completed')`,
+        [startDate, endDate]);
+
+      const rows = new Map();
+      const row = (m) => {
+        if (!rows.has(m)) rows.set(m, { payment_method: m, _bills: new Set(), _part: new Set(), total: 0, part_total: 0 });
+        return rows.get(m);
+      };
+      ['cash', 'upi', 'card', 'khata'].forEach(row); // canonical modes always present
+
+      const gtOf = new Map();
+      const signed = (l) => (l.status === 'completed' ? 1 : -1) * (Number(l.amount) || 0);
+      for (const l of legs) {
+        gtOf.set(l.bill_id, Number(l.grand_total) || 0);
+        if (l.status !== 'completed' && l.status !== 'refunded') continue;
+        const r = row(l.method || 'cash');
+        r.total += signed(l);
+        if (l.status === 'completed') r._bills.add(l.bill_id);
+      }
+      // part = multi-leg or under-settled bill; tag every mode that carried
+      // its in-range money.
+      for (const l of legs) {
+        if (l.status !== 'completed' && l.status !== 'refunded') continue;
+        const info = billPaid.get(l.bill_id) || { paid: 0, legs: 0 };
+        const gt = gtOf.get(l.bill_id) || 0;
+        if (info.legs > 1 || Number(info.paid) < gt - 0.005) {
+          const r = row(l.method || 'cash');
+          r._part.add(l.bill_id);
+          r.part_total += signed(l);
+        }
+      }
+      for (const b of legacy) {
+        const r = row(b.payment_method || 'cash');
+        r.total += Number(b.grand_total) || 0;
+        r._bills.add(b.id);
+      }
+      for (const k of khata) {
+        const r = row('khata');
+        const out = Math.max(0, (Number(k.grand_total) || 0) - (Number(k.collected) || 0));
+        r.total += out;
+        r._bills.add(k.id);
+        if (k.collected > 0.005 && out > 0.005) { r._part.add(k.id); r.part_total += out; }
+      }
+
+      const ORDER = { cash: 0, upi: 1, card: 2, khata: 3, room: 4 };
+      return [...rows.values()]
+        .map(r => ({
+          payment_method: r.payment_method,
+          count: r._bills.size,
+          total: round2(r.total),
+          part_count: r._part.size,
+          part_total: round2(r.part_total),
+        }))
+        .sort((a, b) => (ORDER[a.payment_method] ?? 9) - (ORDER[b.payment_method] ?? 9) || b.total - a.total);
     } catch (e) {
       console.error('reports:paymentMethods error:', e.message);
       return { success: false, code: 'REPORT_ERROR', error: e.message };
@@ -236,11 +322,17 @@ function registerReportsHandlers() {
       SELECT oi.item_name, mi.price as current_price,
         MIN(COALESCE(c.name,'Uncategorised')) as category,
         SUM(oi.quantity) as qty_sold,
+        -- Volume sold: peg lines qty×peg ml, sealed lines qty×bottle ml.
+        -- bottle_size_ml lets panels convert to bottle-equivalents
+        -- (the register-book unit) instead of raw line counts.
+        SUM(oi.quantity * COALESCE(NULLIF(mi.peg_size_ml, 0), ii.bottle_size_ml, 0)) as ml_sold,
+        MIN(ii.bottle_size_ml) as bottle_size_ml,
         SUM(oi.quantity * oi.unit_price) as revenue
       FROM order_items oi
       JOIN orders o ON oi.order_id=o.id
       LEFT JOIN bills b ON b.order_id = o.id AND COALESCE(b.is_voided,0)=0
       LEFT JOIN menu_items mi ON oi.menu_item_id=mi.id
+      LEFT JOIN inventory_items ii ON mi.inventory_item_id=ii.id
       LEFT JOIN categories c ON mi.category_id=c.id
       WHERE o.status='paid' AND date(COALESCE(b.paid_at, b.billed_at, o.updated_at)) BETWEEN date(?) AND date(?) ${visClause(db, 'orders', 'o')}
       GROUP BY oi.item_name
