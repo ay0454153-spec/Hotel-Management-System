@@ -9,7 +9,11 @@ import { fmtPrice } from './posUtils'
 // bill (items + payments ledger) via billing:getBill and renders it for the
 // customer to view on the POS screen. Fully offline: no network, no share,
 // no mutation — opening this modal changes nothing in the database.
-export function EBillModal({ billId, onClose, currency }) {
+//
+// draftBill: a cart-shaped estimate shown before a bill exists — the
+// customer-facing 'live bill' preview. Re-renders when the prop updates.
+export function EBillModal({ billId, draftBill = null, onClose, currency }) {
+  const isDraft = !billId && !!draftBill
   const [bill, setBill] = useState(null)
   const [error, setError] = useState(null)
   const [pdfBusy, setPdfBusy] = useState(false)
@@ -46,6 +50,7 @@ export function EBillModal({ billId, onClose, currency }) {
   }
 
   useEffect(() => {
+    if (isDraft) { setBill(draftBill); setError(null); return }
     if (!billId) { setBill(null); setError(null); return }
     let cancelled = false
     setBill(null)
@@ -54,6 +59,18 @@ export function EBillModal({ billId, onClose, currency }) {
       .then(b => { if (!cancelled) (b && b.id) ? setBill(b) : setError('Bill not found') })
       .catch(e => { if (!cancelled) setError(e.message) })
     return () => { cancelled = true }
+  }, [billId, draftBill, isDraft])
+
+  // Live bill — while open, every payment/post-bill edit refetches so the
+  // customer-facing view never shows a stale total.
+  useEffect(() => {
+    if (!billId) return undefined
+    const off = window.api.service?.onChanged?.(() => {
+      window.api.billing.getBill(billId)
+        .then(b => { if (b?.id) setBill(b) })
+        .catch(() => {})
+    })
+    return () => { if (typeof off === 'function') off() }
   }, [billId])
 
   const payments = (bill?.payments || []).filter(p => p.status === 'completed')
@@ -61,7 +78,9 @@ export function EBillModal({ billId, onClose, currency }) {
   const remaining = Number(bill?.remaining ?? bill?.grand_total ?? 0)
   const state = bill?.payment_state || 'unpaid'
 
-  const stateBadge = {
+  const stateBadge = isDraft
+    ? { label: 'DRAFT', cls: 'bg-amber-50 text-amber-700 border-amber-200' }
+    : {
     paid: { label: 'PAID', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
     partially_paid: { label: 'PARTIALLY PAID', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
     unpaid: { label: 'UNPAID', cls: 'bg-gray-100 text-gray-600 border-gray-200' },
@@ -69,15 +88,21 @@ export function EBillModal({ billId, onClose, currency }) {
   }[state] || { label: state.toUpperCase(), cls: 'bg-gray-100 text-gray-600 border-gray-200' }
 
   return (
-    <Modal isOpen={!!billId} onClose={onClose} title="eBill" size="sm"
+    <Modal isOpen={!!billId || isDraft} onClose={onClose} title={isDraft ? 'Bill preview' : 'eBill'} size="sm"
       footer={
         <div className="flex gap-2">
-          <Button variant="secondary" icon={FileDown} loading={pdfBusy} disabled={!bill} onClick={handleSharePdf} className="flex-1">
-            Share PDF
-          </Button>
-          <Button variant="secondary" icon={Printer} loading={printBusy} disabled={!bill} onClick={handlePrint} className="flex-1">
-            Print
-          </Button>
+          {isDraft ? (
+            <div className="flex-1 self-center text-[11px] font-bold text-amber-600">Draft — not billed yet</div>
+          ) : (
+            <>
+              <Button variant="secondary" icon={FileDown} loading={pdfBusy} disabled={!bill} onClick={handleSharePdf} className="flex-1">
+                Share PDF
+              </Button>
+              <Button variant="secondary" icon={Printer} loading={printBusy} disabled={!bill} onClick={handlePrint} className="flex-1">
+                Print
+              </Button>
+            </>
+          )}
           <Button onClick={onClose} className="flex-1">Close</Button>
         </div>
       }

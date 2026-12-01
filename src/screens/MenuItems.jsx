@@ -347,8 +347,19 @@ export function MenuItems() {
             .sort((a, b) => (a.peg_size_ml ?? 0) - (b.peg_size_ml ?? 0))
       : [], [items, pegBrand])
 
+  // Brand groups collapse to just the bottle-name header — tap opens
+  // that brand's peg-ml rows. openBrands = expanded keys (empty = all
+  // collapsed). Bar view with no search only; flat lists stay flat.
+  const [openBrands, setOpenBrands] = useState(new Set())
+  const toggleBrand = (key) => setOpenBrands(prev => {
+    const next = new Set(prev)
+    if (next.has(key)) next.delete(key); else next.add(key)
+    return next
+  })
+
   // Flat row list for the table. Bar view (no search) → brand-header
   // marker rows interleaved; pegs sort ascending, sealed bottles last.
+  // A collapsed group emits the header row only.
   const displayRows = useMemo(() => {
     if (typeFilter !== 'bar' || search.trim()) return filtered.map(i => ({ item: i }))
     const map = new Map()
@@ -367,11 +378,13 @@ export function MenuItems() {
           (Number(b.bottle_size_ml) || 0) - (Number(a.bottle_size_ml) || 0)),
       }))
       .sort((a, b) => a.label.localeCompare(b.label))
-      .flatMap(g => [
-        { header: true, key: g.key, label: g.label, count: g.items.length },
-        ...g.items.map(i => ({ item: i })),
-      ])
-  }, [filtered, typeFilter, search])
+      .flatMap(g => openBrands.has(g.key)
+        ? [
+            { header: true, key: g.key, label: g.label, count: g.items.length },
+            ...g.items.map(i => ({ item: i })),
+          ]
+        : [{ header: true, key: g.key, label: g.label, count: g.items.length }])
+  }, [filtered, typeFilter, search, openBrands])
 
   // Arrow-key nav — ↑/↓ move the highlighted item row (headers skipped),
   // Enter opens edit. Works both while typing in search (input onKeyDown)
@@ -780,14 +793,18 @@ export function MenuItems() {
                 <tbody className="divide-y divide-gray-50">
                   {displayRows.map(row => {
                     if (row.header) {
+                      const open = openBrands.has(row.key)
                       return (
-                        <tr key={`brand-${row.key}`} className="bg-violet-50/70 border-y border-violet-100">
+                        <tr key={`brand-${row.key}`} onClick={() => toggleBrand(row.key)}
+                          className="bg-violet-50/70 border-y border-violet-100 cursor-pointer hover:bg-violet-100/70"
+                          title="Tap to see the peg/size rows">
                           <td colSpan={6} className="px-5 py-2 text-[11px] font-extrabold text-violet-800 uppercase tracking-wide">
+                            <span className="mr-1 text-[9px] text-violet-400">{open ? '▼' : '▶'}</span>
                             {row.label}
                             <span className="ml-2 font-semibold text-violet-400 normal-case">{row.count} item{row.count !== 1 ? 's' : ''}</span>
                             {items.some(i => i.peg_size_ml && (pegBrandKey(i) || `item-${i.id}`) === row.key) && (
                               <button
-                                onClick={() => openPegBrand(row.key)}
+                                onClick={(e) => { e.stopPropagation(); openPegBrand(row.key) }}
                                 title="Peg/ml versions — price + which bottle it pours from"
                                 className="ml-2 px-1.5 py-0.5 rounded-md bg-violet-100 text-violet-700 hover:bg-violet-200 border border-violet-200 text-[10px] normal-case transition-colors"
                               >peg/ml</button>

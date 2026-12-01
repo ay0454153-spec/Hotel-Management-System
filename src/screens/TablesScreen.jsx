@@ -22,7 +22,7 @@ import {
   _cartsByTable, _cartStartTime, _sentQtyByCart,
   getActiveCartTables, setActiveCartTables as setActiveCartTablesRegistry,
   orderCartKey, tableIdOfKey, allTableCartLines, tableHasCart,
-  deleteTableCarts, moveTableCarts,
+  deleteTableCarts, deleteOrderCart, moveTableCarts, tableCartKeys,
 } from '../store/posCartRegistry'
 
 // TablesScreen — table grid + quick-bill entry points. Clicking a table or
@@ -43,6 +43,7 @@ export function TablesScreen() {
   const { currency, foodGst, liquorGst } = useSettingsStore(s => ({
     currency: s.currency(), foodGst: s.foodGst(), liquorGst: s.liquorGst()
   }))
+  const shiftsOn = useSettingsStore(s => s.shiftsEnabled())
 
   // Data
   const [tables, setTables] = useState([])
@@ -170,6 +171,19 @@ export function TablesScreen() {
   // Load data
   const loadTables = useCallback(async () => {
     const t = await window.api.tables.getAll()
+    // Settle reconciliation — a table with no live orders can't have a live
+    // cart. 'T<id>#<n>' slots left by payments done outside PosScreen (grid
+    // PAY, another device) would keep the tile green 'occupied' forever.
+    // '#new' slots are unsaved drafts typed on THIS device — never purge.
+    let purged = false
+    for (const row of t || []) {
+      if (Number(row.active_order_count) !== 0) continue
+      for (const k of tableCartKeys(row.id)) {
+        const m = /^T\d+#(\d+)$/.exec(k)
+        if (m) { deleteOrderCart(row.id, Number(m[1])); purged = true }
+      }
+    }
+    if (purged) setActiveCartTables(new Set(getActiveCartTables()))
     setTables(t)
   }, [])
 
@@ -325,6 +339,26 @@ export function TablesScreen() {
     } catch { setPayKhataResults([]) }
   }
 
+  // Typed name isn't a saved customer — persist it and link, same as the
+  // POS khata dropdown, so the ledger groups by a real person.
+  const createPayKhataCustomer = async () => {
+    const name = payKhataName.trim()
+    if (name.length < 2) return
+    try {
+      const res = await window.api.customers.create({ name })
+      if (res?.success && res.customer) {
+        setPayKhataName(res.customer.name); setPayKhataId(res.customer.id)
+        setPayKhataResults([]); setPayKhataErr(false)
+        setPayKhataAll(prev => prev.some(c => c.id === res.customer.id) ? prev : [...prev, res.customer])
+        toast.success(`Customer "${name}" saved`)
+      } else {
+        toast.error(res?.error || 'Could not save customer')
+      }
+    } catch (_) {
+      toast.error('Could not save customer')
+    }
+  }
+
   const doPay = async () => {
     if (!payBill) return
     const isKhata = payMethod === 'khata'
@@ -352,6 +386,11 @@ export function TablesScreen() {
         toast.success(`${t('pos.collectedWord')} ${fmtPrice(amount, currency)} — ${fmtPrice(res.remaining, currency)} ${t('pos.leftWord')}`)
         return
       }
+      // Settled — drop this order's cart slot so its lines can't keep the
+      // tile 'occupied'-green via hasActiveForTable (PosScreen's own pay
+      // path does the same for its cartKey).
+      if (payBill.order_id != null) deleteOrderCart(payTable.id, payBill.order_id)
+      setActiveCartTables(new Set(getActiveCartTables()))
       setPayDone({ billId: payBill.bill_id, amount: Number(payBill.remaining), method: payMethod })
       setFlashTable(payTable.id)
       setTimeout(() => setFlashTable(null), 1600)
@@ -1097,7 +1136,7 @@ export function TablesScreen() {
         actions={
           <>
             <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => { loadTables(); loadTodayStats(); loadQuickOrders() }}>{t('common.refresh')}</Button>
-            <Button variant="secondary" size="sm" icon={History} onClick={openShiftHistory} title="Shift history" />
+            {shiftsOn && <Button variant="secondary" size="sm" icon={History} onClick={openShiftHistory} title="Shift history" />}
           </>
         }
       />
@@ -1919,7 +1958,7 @@ export function TablesScreen() {
                 <Input label={t('pos.khataCust')} value={payKhataName}
                   onChange={e => searchPayKhata(e.target.value)}
                   error={payKhataErr ? t('pos.enterCustName') : undefined} autoFocus />
-                {payKhataResults.length > 0 && (
+                {payKhataName.trim().length >= 2 && !payKhataId && (
                   <div className="absolute z-10 left-0 right-0 mt-1 rounded-lg border border-gray-200 bg-white shadow-lg max-h-36 overflow-y-auto">
                     {payKhataResults.map(c => (
                       <button key={c.id} type="button"
@@ -1927,6 +1966,14 @@ export function TablesScreen() {
                         className="w-full text-left px-3 py-2 text-xs font-bold text-gray-700 hover:bg-emerald-50">
                         {c.name}{c.phone ? ` · ${c.phone}` : ''}
                       </button>))}
+                    {/* Typed name isn't saved — offer to create it so the
+                        khata ledger groups by this person. */}
+                    {!payKhataResults.some(c => c.name.trim().toLowerCase() === payKhataName.trim().toLowerCase()) && (
+                      <button type="button" onClick={createPayKhataCustomer}
+                        className="w-full text-left px-3 py-2 text-xs font-bold text-emerald-700 bg-emerald-50/60 border-t border-gray-100 hover:bg-emerald-50">
+                        + Save “{payKhataName.trim()}” as new customer
+                      </button>
+                    )}
                   </div>)}
                 {/* One-tap regulars — or type a fresh name for a new khata */}
                 {payKhataResults.length === 0 && !payKhataName && payKhataAll.length > 0 && (

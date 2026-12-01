@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import {
   Plus, Minus, CreditCard, Banknote, Smartphone, Tag, BookOpen,
   User, Send, RefreshCw, Receipt, Split, MoreVertical, BedDouble,
-  ListChecks,
+  ListChecks, Eye,
 } from 'lucide-react'
 import { Button, TileButton } from '../shared/Button'
 import { fmtPrice } from './posUtils'
@@ -73,6 +73,7 @@ export function CartPanel({
   khataCustomerId,
   onKhataSearch,
   onKhataSelect,
+  onKhataCreate,           // () => void — persists the typed name via customers:create
   // actions
   hasLiquorInCart,
   bartenders,
@@ -88,6 +89,7 @@ export function CartPanel({
   onOpenPayModal,
   onOpenPayModalManual, // always opens the Record Payment modal (discount/split/custom amt)
   onOpenEBill,
+  onViewBill,            // opens the live bill preview (draft pre-bill, real bill after)
   billPayments,           // {paid_amount, remaining, payments[]} | null — partial-pay progress
   // partial payment — 'partial' is a UI-only method mode; partialTender is
   // the real tender (cash/upi/card) the amount is recorded under.
@@ -203,6 +205,19 @@ export function CartPanel({
           </div>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0 ml-2">
+          {/* View Bill — live customer-facing preview: the persisted bill
+              once billed, a draft estimate while items are still being
+              added. Next to the customer/table strip per client ask. */}
+          {onViewBill && (
+            <button
+              onClick={onViewBill}
+              disabled={!generatedBillId && localCart.length === 0}
+              className="flex items-center gap-1 text-[11px] font-extrabold text-indigo-700 bg-indigo-100 hover:bg-indigo-200 border border-indigo-200 rounded-lg px-2 py-1 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              title="Show the bill on screen — live preview for the customer"
+            >
+              <Eye className="w-3 h-3" /> Bill
+            </button>
+          )}
           <button
             onClick={onAddCustom}
             className="flex items-center gap-1 text-[11px] font-extrabold text-amber-700 bg-amber-100 hover:bg-amber-200 border border-amber-200 rounded-lg px-2 py-1 transition-colors"
@@ -618,7 +633,7 @@ export function CartPanel({
                         className="w-full px-2.5 text-[12px] bg-white border border-gray-200 rounded-lg focus:border-amber-500 outline-none"
                         style={{ height: '28px' }}
                       />
-                      {khataCustResults.length > 0 && (
+                      {khataCustomerName.trim().length >= 2 && !khataCustomerId && (
                         <div ref={khataListRef} className="absolute top-full left-0 right-0 mt-1 border border-gray-200 rounded-lg bg-white shadow-lg z-20" style={{ maxHeight: '140px', overflowY: 'auto' }}>
                           {khataCustResults.map((c, i) => (
                             <button key={c.id} onClick={() => onKhataSelect(c)}
@@ -626,6 +641,15 @@ export function CartPanel({
                               {c.name}{c.phone ? ` · ${c.phone}` : ''}
                             </button>
                           ))}
+                          {/* Typed name isn't a saved customer — offer to
+                              save it so khata reports group by this person
+                              and the name is reusable next time. */}
+                          {onKhataCreate && !khataCustResults.some(c => c.name.trim().toLowerCase() === khataCustomerName.trim().toLowerCase()) && (
+                            <button onClick={onKhataCreate}
+                              className="block w-full text-left px-2.5 py-1.5 text-[12px] font-bold text-emerald-700 bg-emerald-50/60 border-t border-gray-100 hover:bg-emerald-50">
+                              + Save “{khataCustomerName.trim()}” as new customer
+                            </button>
+                          )}
                         </div>
                       )}
                       {(khataCustomerId || paymentMethod === 'khata') && (

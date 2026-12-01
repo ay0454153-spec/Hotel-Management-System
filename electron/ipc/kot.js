@@ -224,7 +224,7 @@ function registerKotHandlers() {
     if (conditions.length > 0) {
       query += ' WHERE ' + conditions.join(' AND ');
     }
-    query += ' ORDER BY k.created_at ASC';
+    query += ' ORDER BY k.created_at DESC, k.id DESC';
 
     const stmt = db.prepare(query);
     stmt.bind(params);
@@ -318,7 +318,7 @@ function registerKotHandlers() {
         // Status is operational only — stock already consumed at kot:create
       // via consumeForTicket; billing claims those movements later.
       }
-      saveDb();
+      flushDbNow(); // status flips must survive a crash — not on the debounce
       emitChanged('service-changed', { scope: 'tickets' });
       if (status === 'ready') {
         // Targeted ping so the owning waiter's phone buzzes — scoped

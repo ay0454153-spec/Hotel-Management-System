@@ -4,6 +4,7 @@ import { ToastProvider } from './components/Toast'
 import { Sidebar } from './components/Sidebar'
 import { PinOverlay } from './components/PinOverlay'
 import { PinGateHost } from './components/PinGateHost'
+import { ApprovalToasts } from './components/ApprovalToasts'
 import { useAuthStore } from './store/authStore'
 import { useSettingsStore } from './store/settingsStore'
 import { useT } from './hooks/useT'
@@ -35,6 +36,7 @@ import { Khata } from './screens/Khata'
 import { Import } from './screens/Import'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { LanBanner } from './components/LanBanner'
+import { ShiftHandover } from './components/ShiftHandover'
 import ContactSupport from './screens/ContactSupport'
 import Diagnostics from './screens/Diagnostics'
 import Documentation from './screens/Documentation'
@@ -164,6 +166,9 @@ function AppShell() {
       <div className="flex-1 flex flex-col overflow-hidden">
         <Outlet />
       </div>
+      {/* Shift follows the login — takeover/start prompts for owner/manager.
+          Mounted BEFORE PinOverlay so the lock screen covers these prompts. */}
+      <ShiftHandover />
       <PinOverlay 
         visible={showPinOverlay} 
         onDismiss={() => setShowPinOverlay(false)} 
@@ -438,6 +443,7 @@ function AppLoader() {
 export default function App() {
   return (
     <ToastProvider>
+      <ApprovalToasts />
       <AppLoader />
     </ToastProvider>
   )

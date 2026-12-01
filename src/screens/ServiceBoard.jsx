@@ -194,9 +194,11 @@ export function ServiceBoard() {
 
   const loadLive = useCallback(async () => {
     try {
+      // 'all' date — the live queue is every undelivered ticket; an overnight
+      // pending KOT must still show next morning, not vanish at midnight.
       const [k, b] = await Promise.all([
-        window.api.kot.getAll('all', 'today'),
-        window.api.bar.getAll('all', 'today'),
+        window.api.kot.getAll('all', 'all'),
+        window.api.bar.getAll('all', 'all'),
       ])
       setKots(k || [])
       setBarOrders(b || [])
@@ -933,7 +935,9 @@ export function ServiceBoard() {
               {/* Items — owner sees the hand-priced marker + was→now rate */}
               <div className="border-t border-gray-100 pt-2 divide-y divide-gray-50">
                 {(viewBill.items || []).map((item, i) => {
-                  const ovr = isOwner && item.price_overridden && item.original_price != null
+                  // Boolean(): price_overridden is a SQLite int — 'x && 0'
+                  // renders a literal 0 next to the item name.
+                  const ovr = Boolean(isOwner && item.price_overridden && item.original_price != null)
                   return (
                     <div key={i} className="flex justify-between py-1.5">
                       <span className="text-gray-700">
@@ -947,7 +951,7 @@ export function ServiceBoard() {
                         ) : null}
                         {item.source_name ? (
                           <span
-                            className="ml-1.5 text-[10px] font-semibold text-slate-400"
+                            className="ml-1.5 text-[11px] font-semibold text-gray-500"
                             title={`Poured from ${item.source_name}`}
                           >· {item.source_name}</span>
                         ) : null}

@@ -17,6 +17,7 @@ const { app } = require('electron');
 const { getConfig, setPaired, clearPairing, setEnabled } = require('./config');
 const { isAllowed } = require('./jobs');
 const { createPollTransport } = require('./transport-poll');
+const { createRealtimeSignals } = require('./realtime');
 const { createWsTransport, wsAvailable } = require('./transport-ws');
 const { createSupabaseTransport } = require('./transport-supabase');
 const handlerMap = require('../lan/handlerMap');
@@ -46,6 +47,7 @@ let state = {
 };
 
 let transport = null;
+let realtime = null;   // postgres_changes wake-up subscriber (supabase backend only)
 let buffer = [];
 let heartbeatTimer = null;
 let reconnectTimer = null;
@@ -251,6 +253,23 @@ async function connect() {
   try {
     await transport.connect();
     backoffIdx = 0;
+    // Realtime wake-ups — supabase backend only. Signals carry no payload;
+    // they trigger instant poll cycles and flip the transport into lazy
+    // pacing. The 4 s server-wait loop resumes automatically if the socket
+    // drops, so jobs can never be stranded by a realtime outage.
+    if (cfg.backend === 'supabase' && transport.pollSoon) {
+      try {
+        if (realtime) { try { realtime.stop(); } catch (_) {} realtime = null; }
+        realtime = createRealtimeSignals({
+          url: cfg.url,
+          apiKeyProvider: () => getConfig().apiKey,
+          installationIdProvider: () => getConfig().installationId,
+          onSignal: () => { try { transport && transport.pollSoon && transport.pollSoon(); } catch (_) {} },
+          onStateChange: (on) => { try { transport && transport.setRealtimeActive && transport.setRealtimeActive(on); } catch (_) {} },
+        });
+        realtime.start();
+      } catch (e) { log('realtime start failed:', e.message); }
+    }
     setStatus('online', {
       transport: transport.name,
       connectedAt: Date.now(),
@@ -293,6 +312,7 @@ async function stop() {
   started = false;
   clearTimeout(reconnectTimer);
   clearInterval(heartbeatTimer);
+  if (realtime) { try { realtime.stop(); } catch (_) {} realtime = null; }
   if (transport) { try { transport.close(); } catch (_) {} transport = null; }
   if (removeSink) { try { removeSink(); } catch (_) {} removeSink = null; }
   try { uploader.stopUploader(); } catch (_) {}

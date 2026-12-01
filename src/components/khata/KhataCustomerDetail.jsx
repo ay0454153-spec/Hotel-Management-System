@@ -1,8 +1,11 @@
 import React, { useState, useEffect } from 'react'
 import { Modal } from '../Modal'
 import { Button } from '../shared/Button'
-import { User, FileText, MessageCircle, MessageSquare, BellRing, IndianRupee, Receipt, ChevronDown, ChevronUp } from 'lucide-react'
+import { User, FileText, MessageCircle, MessageSquare, BellRing, IndianRupee, Receipt, ChevronDown, ChevronUp, Printer } from 'lucide-react'
 import { parseISO, isValid, format } from 'date-fns'
+import { ExportMenu } from '../reports/ExportMenu'
+import { reportDoc } from '../../utils/reportDoc'
+import { useToast } from '../Toast'
 
 function safeDate(v) {
   if (!v) return null
@@ -68,6 +71,8 @@ export function KhataCustomerDetail({
   const [amount, setAmount] = useState('')
   const [openBill, setOpenBill] = useState(null)      // expanded bill id
   const [billDetail, setBillDetail] = useState({})    // bill id -> {loading,data,error}
+  const [printBusy, setPrintBusy] = useState(null)    // bill id currently printing
+  const toast = useToast()
 
   useEffect(() => {
     if (!isOpen) return
@@ -79,6 +84,36 @@ export function KhataCustomerDetail({
   const bills = history || []
   const pending = bills.filter(b => b.khata_status === 'pending' && !b.is_voided)
   const totalOutstanding = pending.reduce((s, b) => s + Number(b.outstanding || 0), 0)
+
+  // Bill-history report — the exact rows on screen, exported through the
+  // same doc pipeline every report uses (PDF / print / CSV / Excel).
+  const historyDoc = reportDoc({
+    title: `Khata Bill Report — ${customer.customer || customer.name}`,
+    subtitle: `As of ${format(new Date(), 'dd MMM yyyy, h:mm a')}`,
+    meta: [
+      customer.phone ? ['Phone', customer.phone] : null,
+      customer.group_name ? ['Group', customer.group_name] : null,
+      ['Outstanding', fmt(totalOutstanding)],
+    ].filter(Boolean),
+    head: [
+      { label: 'Bill' }, { label: 'Date' }, { label: 'Status' },
+      { label: 'Total', right: true }, { label: 'Paid', right: true }, { label: 'Due', right: true },
+    ],
+    rows: bills.map(b => [
+      b.bill_number,
+      fmtDate(b.paid_at),
+      b.is_voided ? 'Voided' : (b.khata_status === 'pending' ? 'Pending' : 'Collected'),
+      fmt(b.grand_total),
+      fmt(b.collected),
+      fmt(b.outstanding),
+    ]),
+    foot: bills.length ? [[
+      'Total', '', '',
+      fmt(bills.reduce((s, b) => s + Number(b.grand_total || 0), 0)),
+      fmt(bills.reduce((s, b) => s + Number(b.collected || 0), 0)),
+      fmt(bills.reduce((s, b) => s + Number(b.outstanding || 0), 0)),
+    ]] : [],
+  })
 
   const startCollect = (bill) => { setCollectBill(bill); setAmount('') }
   // Tap a bill row → expand/collapse its receipt; items lazy-load once.
@@ -99,6 +134,21 @@ export function KhataCustomerDetail({
     const amt = amount ? parseFloat(amount) : null
     onCollect(collectBill.id, method, amt)
     setCollectBill(null); setAmount('')
+  }
+
+  // Print the expanded bill straight from the ledger — same receipt the
+  // cashier gets, no need to hunt it down on the POS screen.
+  const printBill = async (billId) => {
+    if (printBusy) return
+    setPrintBusy(billId)
+    try {
+      const r = await window.api.billing.printBill(billId)
+      if (!r?.success) toast.error(r?.error || 'Print failed')
+    } catch (e) {
+      toast.error(e.message)
+    } finally {
+      setPrintBusy(null)
+    }
   }
 
   return (
@@ -137,7 +187,10 @@ export function KhataCustomerDetail({
 
         {/* Bill history */}
         <div>
-          <div className="text-xs font-bold text-gray-600 uppercase tracking-wide mb-2">Bill History</div>
+          <div className="flex items-center justify-between mb-2">
+            <div className="text-xs font-bold text-gray-600 uppercase tracking-wide">Bill History</div>
+            <ExportMenu doc={historyDoc} dateTag={format(new Date(), 'yyyy-MM-dd')} label="Report" disabled={!bills.length} />
+          </div>
           <div className="border border-gray-200 rounded-lg overflow-hidden max-h-64 overflow-y-auto">
             {historyLoading ? (
               <div className="py-8 text-center text-sm text-gray-400">Loading…</div>
@@ -184,6 +237,14 @@ export function KhataCustomerDetail({
                         {openBill === b.id && (
                           <tr>
                             <td colSpan={6} className="px-3 py-2 bg-gray-50/80">
+                              {billDetail[b.id]?.data && (
+                                <div className="flex justify-end mb-1">
+                                  <button onClick={() => printBill(b.id)} disabled={printBusy === b.id}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 transition-colors disabled:opacity-50">
+                                    <Printer className="w-3 h-3" /> {printBusy === b.id ? 'Printing…' : 'Print Bill'}
+                                  </button>
+                                </div>
+                              )}
                               <BillLines detail={billDetail[b.id]} fmt={fmt} />
                             </td>
                           </tr>

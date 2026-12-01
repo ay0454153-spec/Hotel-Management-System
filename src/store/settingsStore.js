@@ -21,4 +21,9 @@ export const useSettingsStore = create((set, get) => ({
   restaurantName: () => get().settings['restaurant_name'] ?? 'Restaurant',
   foodGst: () => parseFloat(get().settings['food_gst_percent'] ?? '5'),
   liquorGst: () => parseFloat(get().settings['liquor_gst_percent'] ?? '28'),
+
+  // Shift & cash tracking — 'false' hides every shift surface (login
+  // handover, TopBar chip, POS pill, EOD Shift & Cash card, shift-history
+  // tiles). Missing key reads enabled — nothing changes for existing clients.
+  shiftsEnabled: () => get().settings['shift_enabled'] !== 'false',
 }))

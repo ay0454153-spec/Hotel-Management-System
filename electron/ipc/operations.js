@@ -398,6 +398,12 @@ const OPS = {
   'cloud:pair':            { lan: false, roles: OWNER },
   'cloud:unpair':          { lan: false, roles: OWNER },
   'cloud:setEnabled':      { lan: false, roles: OWNER },
+  // Remote approvals — the agent lives on the HOST, so these MUST be
+  // LAN-reachable: a client PC's "Ask owner remotely" routes here and the
+  // host's paired agent posts it. Any signed-in staff may ASK (the whole
+  // point is staff don't hold the PIN); execution stays gated server-side.
+  'cloud:requestApproval': { lan: true },
+  'cloud:listApprovals':   { lan: true },
 
   'cycle:run':             { lan: true, roles: OWNER, electronCoupled: true, perm: 'data.reset' }, // PIN inside, touches files
 

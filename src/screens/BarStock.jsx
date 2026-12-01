@@ -1544,6 +1544,7 @@ export function BarStock() {
   const stockDoc = reportDoc({
     title: 'Bar Stock',
     subtitle: 'Liquor store & counter stock',
+    landscape: true,
     meta: [
       ['Filter', filterLabel],
       ...(search.trim() ? [['Search', search.trim()]] : []),

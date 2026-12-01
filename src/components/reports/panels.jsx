@@ -164,6 +164,7 @@ export function ItemSalesPanel({ onBack }) {
 
   const doc = reportDoc({
     title: 'Item-wise Sales', subtitle: 'Items ranked by revenue for the period',
+    landscape: true,
     meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
     head: [{ label: '#' }, { label: 'Brand' }, { label: 'Category' }, { label: 'Sizes (ml×qty)' }, { label: 'Qty Sold', right: true }, { label: 'Avg Rate', right: true }, { label: 'Revenue', right: true }],
     rows: rows.map((r, i) => [i + 1, r.label, r.category || '—', sizesText(r), btlQtyText(r), fmtC(r.qty ? r.revenue / r.qty : 0, currency), fmtC(r.revenue, currency)]),
@@ -244,20 +245,73 @@ const partBadge = (r) => r.part_count > 0 && (
 export function PaymentSalesPanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
   const [range, setRange] = useState(defaultRange())
+  const [mode, setMode] = useState('summary') // summary | details
+  const [pmSel, setPmSel] = useState('all')   // payment-mode filter chip
   const { data, loading, error } = useReport(
-    () => window.api.reports.paymentMethods(range.start, range.end), [range])
-  const rows = Array.isArray(data) ? data : []
+    () => Promise.all([
+      window.api.reports.paymentMethods(range.start, range.end),
+      window.api.billing.getByDateRange(range.start, range.end),
+    ]), [range])
+  const rows = Array.isArray(data?.[0]) ? data[0] : []
+  const billRows = Array.isArray(data?.[1]) ? data[1] : []
   const grand = rows.reduce((s, r) => s + r.total, 0)
   const collected = rows.filter(r => r.payment_method !== 'khata').reduce((s, r) => s + r.total, 0)
   const credit = rows.find(r => r.payment_method === 'khata')?.total || 0
 
-  const doc = reportDoc({
-    title: 'Payment-wise Sales', subtitle: 'Collection split by payment mode',
-    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
-    head: [{ label: 'Payment Mode' }, { label: 'Bills', right: true }, { label: 'Amount', right: true }, { label: 'Share', right: true }],
-    rows: rows.map((r) => [`${r.payment_method === 'khata' ? 'Khata (credit)' : r.payment_method}${r.part_count ? ` — part ×${r.part_count}` : ''}`, r.count, fmtC(r.total, currency), grand ? `${(r.total / grand * 100).toFixed(1)}%` : '—']),
-    foot: [['Total', rows.reduce((s, r) => s + r.count, 0), fmtC(grand, currency), '100%']],
-  })
+  const pmLabel = (m) => m === 'khata' ? 'Khata (credit)' : (m || 'unknown')
+
+  // Mode chips — canonical order first, any extra methods the data adds last.
+  const pmMethods = useMemo(() => {
+    const have = new Set(billRows.map(b => b.payment_method || 'unknown'))
+    const canon = ['cash', 'upi', 'card', 'khata'].filter(m => have.has(m))
+    const rest = [...have].filter(m => !canon.includes(m)).sort()
+    return [...canon, ...rest]
+  }, [billRows])
+
+  // Details — bills grouped by payment mode (part-paid keeps its stored method).
+  const pmGroups = useMemo(() => {
+    const map = new Map()
+    for (const b of billRows) {
+      const m = b.payment_method || 'unknown'
+      if (pmSel !== 'all' && m !== pmSel) continue
+      const g = map.get(m) || { method: m, rows: [], total: 0 }
+      g.rows.push(b); g.total += b.grand_total || 0
+      map.set(m, g)
+    }
+    const list = [...map.values()]
+    list.forEach(g => g.rows.sort((x, y) => String(y.paid_at || y.created_at || '').localeCompare(String(x.paid_at || x.created_at || ''))))
+    return list
+  }, [billRows, pmSel])
+
+  const billTime = (b) => String(b.paid_at || b.created_at || '').slice(0, 16) || '—'
+  const billCust = (b) => b.customer_name || b.khata_customer_name || '—'
+
+  const doc = mode === 'details'
+    ? reportDocMulti({
+        title: 'Payment-wise Sales — Details', subtitle: 'Bill-level collection by payment mode',
+        meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)], ['Mode', pmSel === 'all' ? 'All' : pmLabel(pmSel)]],
+        tables: pmGroups.map((g) => ({
+          head: [{ label: pmLabel(g.method) }, { label: 'Time' }, { label: 'Table' }, { label: 'Customer' }, { label: 'Amount', right: true }],
+          rows: g.rows.map((b) => [
+            `${b.bill_number || '—'}${b.is_voided ? ' (void)' : ''}`,
+            billTime(b),
+            b.table_number ? `Table ${b.table_number}` : 'Quick',
+            billCust(b),
+            fmtC(b.grand_total, currency),
+          ]),
+          foot: [[`${pmLabel(g.method)} — Subtotal`, `${g.rows.length} bill${g.rows.length !== 1 ? 's' : ''}`, '', '', fmtC(g.total, currency)]],
+        })).concat([{
+          head: [{ label: 'Grand Total' }, { label: '', right: true }],
+          rows: [[`${pmGroups.reduce((s, g) => s + g.rows.length, 0)} bills`, fmtC(pmGroups.reduce((s, g) => s + g.total, 0), currency)]],
+        }]),
+      })
+    : reportDoc({
+        title: 'Payment-wise Sales', subtitle: 'Collection split by payment mode',
+        meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+        head: [{ label: 'Payment Mode' }, { label: 'Bills', right: true }, { label: 'Amount', right: true }, { label: 'Share', right: true }],
+        rows: rows.map((r) => [`${r.payment_method === 'khata' ? 'Khata (credit)' : r.payment_method}${r.part_count ? ` — part ×${r.part_count}` : ''}`, r.count, fmtC(r.total, currency), grand ? `${(r.total / grand * 100).toFixed(1)}%` : '—']),
+        foot: [['Total', rows.reduce((s, r) => s + r.count, 0), fmtC(grand, currency), '100%']],
+      })
 
   return (
     <ReportShell title="Payment-wise Sales" description="Collection split by payment mode — splits counted per leg, part-paid bills flagged"
@@ -280,25 +334,84 @@ export function PaymentSalesPanel({ onBack }) {
         </div>
       }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
-      <ReportTable
-        head={[{ label: 'Payment Mode' }, { label: 'Bills', right: true }, { label: 'Amount', right: true }, { label: 'Share', right: true }]}
-        footer={
-          <tfoot>
-            <tr className="border-t-2 border-gray-200">
-              <Td bold>Total</Td><Td right bold>{rows.reduce((s, r) => s + r.count, 0)}</Td>
-              <Td right bold>{fmtC(grand, currency)}</Td><Td right bold>100%</Td>
-            </tr>
-          </tfoot>
-        }>
-        {rows.map((r, i) => (
-          <tr key={i} className="border-b border-gray-100 last:border-0">
-            <Td className="capitalize">{r.payment_method === 'khata' ? 'Khata (credit)' : r.payment_method}{partBadge(r)}</Td>
-            <Td right>{r.count}</Td>
-            <Td right bold>{fmtC(r.total, currency)}</Td>
-            <Td right>{grand ? `${(r.total / grand * 100).toFixed(1)}%` : '—'}</Td>
-          </tr>
+
+      {/* Mode toggle + payment-mode chips — drill into one mode's bills */}
+      <div className="flex gap-2 mb-2 no-print">
+        {[['summary', 'Summary'], ['details', 'Details']].map(([k, label]) => (
+          <button key={k} onClick={() => setMode(k)}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold border transition-colors ${mode === k ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
+            {label}
+          </button>
         ))}
-      </ReportTable>
+      </div>
+      {mode === 'details' && (
+        <div className="flex flex-wrap items-center gap-1.5 mb-4 no-print">
+          {[['all', '✓ All'], ...pmMethods.map(m => [m, pmLabel(m)])].map(([k, label]) => (
+            <button key={k} onClick={() => setPmSel(k)}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold capitalize border transition-colors ${pmSel === k ? 'bg-amber-100 text-amber-800 border-amber-300' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {mode === 'summary' ? (
+        <ReportTable
+          head={[{ label: 'Payment Mode' }, { label: 'Bills', right: true }, { label: 'Amount', right: true }, { label: 'Share', right: true }]}
+          footer={
+            <tfoot>
+              <tr className="border-t-2 border-gray-200">
+                <Td bold>Total</Td><Td right bold>{rows.reduce((s, r) => s + r.count, 0)}</Td>
+                <Td right bold>{fmtC(grand, currency)}</Td><Td right bold>100%</Td>
+              </tr>
+            </tfoot>
+          }>
+          {rows.map((r, i) => (
+            <tr key={i} className="border-b border-gray-100 last:border-0">
+              <Td className="capitalize">{r.payment_method === 'khata' ? 'Khata (credit)' : r.payment_method}{partBadge(r)}</Td>
+              <Td right>{r.count}</Td>
+              <Td right bold>{fmtC(r.total, currency)}</Td>
+              <Td right>{grand ? `${(r.total / grand * 100).toFixed(1)}%` : '—'}</Td>
+            </tr>
+          ))}
+        </ReportTable>
+      ) : (
+        <div className="space-y-5">
+          {pmGroups.map((g) => (
+            <div key={g.method}>
+              <div className="text-xs font-bold text-gray-700 uppercase tracking-wide mb-1.5 capitalize">
+                {pmLabel(g.method)}
+                <span className="ml-2 font-normal normal-case text-gray-400">· {g.rows.length} bill{g.rows.length !== 1 ? 's' : ''} · {fmtC(g.total, currency)}</span>
+              </div>
+              <ReportTable
+                head={[{ label: 'Bill' }, { label: 'Time' }, { label: 'Table' }, { label: 'Customer' }, { label: 'Amount', right: true }]}
+                footer={
+                  <tfoot>
+                    <tr className="border-t border-gray-200 bg-gray-50">
+                      <Td bold>{pmLabel(g.method)} — Subtotal</Td>
+                      <Td /><Td /><Td />
+                      <Td right bold>{fmtC(g.total, currency)}</Td>
+                    </tr>
+                  </tfoot>
+                }>
+                {g.rows.map((b, i) => (
+                  <tr key={i} className={`border-b border-gray-100 last:border-0 ${b.is_voided ? 'opacity-50' : ''}`}>
+                    <Td><span className="font-mono text-xs font-semibold text-gray-700">{b.bill_number || '—'}{b.is_voided ? ' (void)' : ''}</span></Td>
+                    <Td><span className="text-xs text-gray-500">{billTime(b)}</span></Td>
+                    <Td><span className="text-xs text-gray-600">{b.table_number ? `Table ${b.table_number}` : 'Quick'}</span></Td>
+                    <Td><span className="text-xs text-gray-600">{billCust(b)}</span></Td>
+                    <Td right bold>{fmtC(b.grand_total, currency)}</Td>
+                  </tr>
+                ))}
+              </ReportTable>
+            </div>
+          ))}
+          <div className="border-t-2 border-gray-300 pt-3 flex justify-between text-base font-extrabold text-gray-900">
+            <span>Grand Total</span>
+            <span>{pmGroups.reduce((s, g) => s + g.rows.length, 0)} bills · {fmtC(pmGroups.reduce((s, g) => s + g.total, 0), currency)}</span>
+          </div>
+        </div>
+      )}
     </ReportShell>
   )
 }
@@ -402,6 +515,7 @@ export function TableSalesPanel({ onBack }) {
   const [range, setRange] = useState(defaultRange())
   const [sort, setSort] = useReportSort('tables', TABLE_SORTS, 'total')
   const [search, setSearch] = useState('')
+  const [mode, setMode] = useState('summary') // summary | details (bill list per table)
   const { data, loading, error } = useReport(
     () => window.api.billing.getByDateRange(range.start, range.end), [range])
 
@@ -411,23 +525,46 @@ export function TableSalesPanel({ onBack }) {
     for (const b of data || []) {
       const key = b.table_number ? `Table ${b.table_number}` : 'Quick Bill (Takeaway/Delivery)'
       if (q && !key.toLowerCase().includes(q)) continue
-      const g = map.get(key) || { table: key, bills: 0, total: 0 }
+      const g = map.get(key) || { table: key, bills: 0, total: 0, rows: [] }
       g.bills += 1; g.total += b.grand_total || 0
+      g.rows.push(b)
       map.set(key, g)
     }
     const list = [...map.values()]
     if (sort === 'name') list.sort((a, b) => a.table.localeCompare(b.table, undefined, { numeric: true }))
     else list.sort((a, b) => b.total - a.total)
+    // Bill rows newest-first inside each table.
+    list.forEach(g => g.rows.sort((x, y) => String(y.paid_at || y.created_at || '').localeCompare(String(x.paid_at || x.created_at || ''))))
     return list
   }, [data, sort, search])
 
-  const doc = reportDoc({
-    title: 'Table-wise Sales', subtitle: 'Sales grouped by table; quick bills kept separate',
-    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
-    head: [{ label: 'Table' }, { label: 'Bills', right: true }, { label: 'Total', right: true }],
-    rows: groups.map((g) => [g.table, g.bills, fmtC(g.total, currency)]),
-    foot: [['Grand Total', groups.reduce((s, g) => s + g.bills, 0), fmtC(groups.reduce((s, g) => s + g.total, 0), currency)]],
-  })
+  const billTime = (b) => String(b.paid_at || b.created_at || '').slice(0, 16) || '—'
+  const billCust = (b) => b.customer_name || b.khata_customer_name || '—'
+
+  const doc = mode === 'details'
+    ? reportDocMulti({
+        title: 'Table-wise Sales — Details', subtitle: 'Bill-level sales grouped by table',
+        meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+        tables: groups.map((g) => ({
+          head: [{ label: g.table }, { label: 'Time' }, { label: 'Customer' }, { label: 'Method' }, { label: 'Amount', right: true }],
+          rows: g.rows.map((b) => [
+            `${b.bill_number || '—'}${b.is_voided ? ' (void)' : ''}`,
+            billTime(b), billCust(b), b.payment_method || '—',
+            fmtC(b.grand_total, currency),
+          ]),
+          foot: [[`${g.table} — Subtotal`, `${g.bills} bill${g.bills !== 1 ? 's' : ''}`, '', '', fmtC(g.total, currency)]],
+        })).concat([{
+          head: [{ label: 'Grand Total' }, { label: '', right: true }],
+          rows: [[`${groups.reduce((s, g) => s + g.bills, 0)} bills`, fmtC(groups.reduce((s, g) => s + g.total, 0), currency)]],
+        }]),
+      })
+    : reportDoc({
+        title: 'Table-wise Sales', subtitle: 'Sales grouped by table; quick bills kept separate',
+        meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
+        head: [{ label: 'Table' }, { label: 'Bills', right: true }, { label: 'Total', right: true }],
+        rows: groups.map((g) => [g.table, g.bills, fmtC(g.total, currency)]),
+        foot: [['Grand Total', groups.reduce((s, g) => s + g.bills, 0), fmtC(groups.reduce((s, g) => s + g.total, 0), currency)]],
+      })
 
   return (
     <ReportShell title="Table-wise Sales" description="Sales grouped by table; quick bills kept separate"
@@ -455,25 +592,74 @@ export function TableSalesPanel({ onBack }) {
         </div>
       }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
-      <ReportTable
-        head={[{ label: 'Table' }, { label: 'Bills', right: true }, { label: 'Total', right: true }]}
-        footer={
-          <tfoot>
-            <tr className="border-t-2 border-gray-200">
-              <Td bold>Grand Total</Td>
-              <Td right bold>{groups.reduce((s, g) => s + g.bills, 0)}</Td>
-              <Td right bold>{fmtC(groups.reduce((s, g) => s + g.total, 0), currency)}</Td>
-            </tr>
-          </tfoot>
-        }>
-        {groups.map((g, i) => (
-          <tr key={i} className="border-b border-gray-100 last:border-0">
-            <Td>{g.table}</Td>
-            <Td right>{g.bills}</Td>
-            <Td right bold>{fmtC(g.total, currency)}</Td>
-          </tr>
+
+      {/* Mode toggle — per-table totals vs the bill list under each table */}
+      <div className="flex gap-2 mb-4 no-print">
+        {[['summary', 'Summary'], ['details', 'Details']].map(([k, label]) => (
+          <button key={k} onClick={() => setMode(k)}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold border transition-colors ${mode === k ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
+            {label}
+          </button>
         ))}
-      </ReportTable>
+      </div>
+
+      {mode === 'summary' ? (
+        <ReportTable
+          head={[{ label: 'Table' }, { label: 'Bills', right: true }, { label: 'Total', right: true }]}
+          footer={
+            <tfoot>
+              <tr className="border-t-2 border-gray-200">
+                <Td bold>Grand Total</Td>
+                <Td right bold>{groups.reduce((s, g) => s + g.bills, 0)}</Td>
+                <Td right bold>{fmtC(groups.reduce((s, g) => s + g.total, 0), currency)}</Td>
+              </tr>
+            </tfoot>
+          }>
+          {groups.map((g, i) => (
+            <tr key={i} className="border-b border-gray-100 last:border-0">
+              <Td>{g.table}</Td>
+              <Td right>{g.bills}</Td>
+              <Td right bold>{fmtC(g.total, currency)}</Td>
+            </tr>
+          ))}
+        </ReportTable>
+      ) : (
+        <div className="space-y-5">
+          {groups.map((g) => (
+            <div key={g.table}>
+              <div className="text-xs font-bold text-gray-700 uppercase tracking-wide mb-1.5">
+                {g.table}
+                <span className="ml-2 font-normal normal-case text-gray-400">· {g.bills} bill{g.bills !== 1 ? 's' : ''} · {fmtC(g.total, currency)}</span>
+              </div>
+              <ReportTable
+                head={[{ label: 'Bill' }, { label: 'Time' }, { label: 'Customer' }, { label: 'Method' }, { label: 'Amount', right: true }]}
+                footer={
+                  <tfoot>
+                    <tr className="border-t border-gray-200 bg-gray-50">
+                      <Td bold>{g.table} — Subtotal</Td>
+                      <Td /><Td /><Td />
+                      <Td right bold>{fmtC(g.total, currency)}</Td>
+                    </tr>
+                  </tfoot>
+                }>
+                {g.rows.map((b, i) => (
+                  <tr key={i} className={`border-b border-gray-100 last:border-0 ${b.is_voided ? 'opacity-50' : ''}`}>
+                    <Td><span className="font-mono text-xs font-semibold text-gray-700">{b.bill_number || '—'}{b.is_voided ? ' (void)' : ''}</span></Td>
+                    <Td><span className="text-xs text-gray-500">{billTime(b)}</span></Td>
+                    <Td><span className="text-xs text-gray-600">{billCust(b)}</span></Td>
+                    <Td><span className="text-xs font-semibold uppercase text-gray-500">{b.payment_method || '—'}</span></Td>
+                    <Td right bold>{fmtC(b.grand_total, currency)}</Td>
+                  </tr>
+                ))}
+              </ReportTable>
+            </div>
+          ))}
+          <div className="border-t-2 border-gray-300 pt-3 flex justify-between text-base font-extrabold text-gray-900">
+            <span>Grand Total</span>
+            <span>{groups.reduce((s, g) => s + g.bills, 0)} bills · {fmtC(groups.reduce((s, g) => s + g.total, 0), currency)}</span>
+          </div>
+        </div>
+      )}
     </ReportShell>
   )
 }
@@ -883,6 +1069,7 @@ export function ProjectedMarginPanel({ onBack }) {
 
   const doc = reportDoc({
     title: 'Stock Profit Projection', subtitle: `Sealed bottles — projected revenue & margin if today's stock sells out. Pace: last ${data?.lookbackDays || lb} days.`,
+    landscape: true,
     meta: [['As of', fmtDate(new Date().toISOString())], ['Pace', `${data?.lookbackDays || lb} days`]],
     head: [{ label: 'Brand' }, { label: 'Stock', right: true }, { label: 'Buy ₹', right: true }, { label: 'Stock Cost', right: true }, { label: 'Sell ₹', right: true }, { label: 'Proj. Revenue', right: true }, { label: 'Proj. Margin', right: true }, { label: 'Monthly ₹', right: true }],
     rows: rows.map((r) => [r.name, stockCell(r),
@@ -1094,6 +1281,7 @@ export function BrandSalesPanel({ onBack }) {
 
   const doc = reportDoc({
     title: 'Brand-wise Sales', subtitle: 'Liquor sales grouped by brand',
+    landscape: true,
     meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
     head: [{ label: 'Brand' }, { label: 'Size', right: true }, { label: 'MRP', right: true }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }],
     rows: groups.map((g) => {
@@ -1261,6 +1449,7 @@ export function FoodMarginPanel({ onBack }) {
 
   const doc = reportDoc({
     title: 'Food Margin', subtitle: 'Kitchen sales — cost from recipes / linked stock / purchase rate',
+    landscape: true,
     meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
     head: [{ label: 'Item' }, { label: 'Qty', right: true }, { label: 'Sell ₹', right: true }, { label: 'Unit Cost', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }],
     rows: rows.map((r) => [r.item_name, r.units_sold, r.menu_price != null ? fmtC(r.menu_price, currency) : '—',
@@ -1472,6 +1661,7 @@ export function PurchaseRegisterPanel({ onBack }) {
 
   const doc = reportDoc({
     title: 'Purchase Register', subtitle: 'All supplier purchase bills for the period',
+    landscape: true,
     meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
     head: [{ label: 'Date' }, { label: 'Invoice' }, { label: 'TP No' }, { label: 'Supplier' }, { label: 'Items', right: true }, { label: 'Status' }, { label: 'Total', right: true }, { label: 'Paid', right: true }, { label: 'Balance', right: true }],
     rows: rows.map(p => [

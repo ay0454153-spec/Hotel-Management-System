@@ -33,6 +33,18 @@ function createSupabaseTransport({ url, tokenProvider, apiKeyProvider }) {
   let polling = false;
   let onJob = null;
   let onClose = null;
+  // Realtime-aware pacing. With live postgres_changes signals the agent no
+  // longer needs the server-side 4 s hold: polls become instant round-trips
+  // fired on wake-up pings, with a slow safety cycle underneath. Without
+  // realtime the classic tight loop runs unchanged. inFlight serializes
+  // polls — concurrent agent_poll calls could both read the same pending
+  // job before either marks it delivered (the RPC is not atomic-claim).
+  let rtActive = false;
+  let inFlight = false;
+  let dirty = false;
+  let idleTimer = null;
+  let idleResolve = null;
+  const RT_IDLE_MS = 45000; // fallback cycle when realtime drives the wakeups
 
   const headers = () => ({
     'Content-Type': 'application/json',
@@ -65,33 +77,80 @@ function createSupabaseTransport({ url, tokenProvider, apiKeyProvider }) {
     }
   }
 
-  async function pollLoop() {
-    polling = true;
-    while (!closed) {
-      try {
+  async function pollOnce() {
+    if (inFlight) { dirty = true; return true; }
+    inFlight = true;
+    try {
+      do {
+        dirty = false;
         const r = await rpc(RPC.poll, {
           p_token: tokenProvider(),
-          p_wait_ms: POLL_WAIT_MS,
+          // Realtime-connected: instant round-trip, the wake-up ping decides
+          // WHEN. Fallback mode: server holds up to 4 s re-checking itself.
+          p_wait_ms: rtActive ? 0 : POLL_WAIT_MS,
         });
-        if (closed) return;
+        if (closed) return false;
         if (r.status === 401 || r.status === 403 || (r.json && r.json.code === '28000')) {
+          polling = false;
           onClose && onClose(new Error(`auth rejected: ${r.status}`));
-          return;
+          return false;
         }
         if (!r.ok) {
+          polling = false;
           onClose && onClose(new Error(`poll failed: ${r.status}`));
-          return;
+          return false;
         }
         const jobs = (r.json && r.json.jobs) || [];
         for (const job of jobs) {
           try { onJob && onJob(job); } catch (_) {}
         }
-      } catch (err) {
-        if (closed) return;
-        onClose && onClose(err);
-        return;
-      }
+        // dirty = a wake-up arrived mid-poll; re-poll immediately so a job
+        // inserted during this round-trip isn't left for the idle timer.
+      } while (dirty && !closed);
+      return !closed;
+    } catch (err) {
+      if (!closed) { polling = false; onClose && onClose(err); }
+      return false;
+    } finally {
+      inFlight = false;
     }
+  }
+
+  async function pollLoop() {
+    polling = true;
+    while (!closed) {
+      const alive = await pollOnce();
+      if (closed) return;
+      if (!alive || !polling) return; // closed/auth-dead — agent reconnects fresh
+      if (rtActive) {
+        // Realtime drives wake-ups; sleep the fallback cycle but wake
+        // instantly on a signal (pollSoon) or mode flip.
+        await new Promise((res) => {
+          idleResolve = res;
+          idleTimer = setTimeout(() => { idleResolve = null; res(); }, RT_IDLE_MS);
+          idleTimer.unref?.();
+        });
+        clearTimeout(idleTimer);
+        idleResolve = null;
+      }
+      // fallback mode: loop straight back — the server already held the
+      // previous request up to 4 s, so the cadence is bounded server-side.
+    }
+  }
+
+  // Realtime wake-up: interrupt the idle sleep so the next poll cycle fires
+  // now. Mid-poll signals are absorbed by the dirty flag inside pollOnce.
+  function pollSoon() {
+    if (idleResolve) { try { idleResolve(); } catch (_) {} }
+    else dirty = true;
+  }
+
+  // Flip pacing modes live. Realtime up → instant polls + lazy fallback;
+  // realtime down → classic tight server-wait loop. Wakes the idle sleep
+  // either way so the new mode applies immediately.
+  function setRealtimeActive(on) {
+    rtActive = !!on;
+    if (idleResolve) { try { idleResolve(); } catch (_) {} }
   }
 
   // Archive upload RPCs (agent_archive_* from supabase migration 005).
@@ -120,9 +179,14 @@ function createSupabaseTransport({ url, tokenProvider, apiKeyProvider }) {
     },
     send,
     archiveRpc,
+    pollSoon,
+    setRealtimeActive,
     setJobHandler(fn) { onJob = fn; },
     setCloseHandler(fn) { onClose = fn; },
-    close() { closed = true; },
+    close() {
+      closed = true;
+      if (idleResolve) { try { idleResolve(); } catch (_) {} }
+    },
   };
 }
 

@@ -1672,6 +1672,31 @@ const grpRx = (pat) => { try { return pat ? new RegExp(pat, 'i') : null } catch 
 // rides in legal_name — a match pattern has to see both.
 const grpRowText = (r) => `${r.name || ''} ${r.legal_name || ''} ${r.parent_name || ''}`
 
+// grpAddTo / grpRemoveFrom — shared membership juggling. Manual groups carry
+// the id in item_ids; match groups add by clearing excluded_ids and remove by
+// writing it, so the regex keeps auto-joining future SKUs.
+const grpAddTo = (g, iid, autoHas) => {
+  const ids = new Set(g.item_ids || [])
+  const ex = new Set(g.excluded_ids || [])
+  ex.delete(iid); if (!autoHas) ids.add(iid)
+  return { ...g, item_ids: [...ids], excluded_ids: [...ex] }
+}
+const grpRemoveFrom = (g, iid, autoHas) => {
+  const ids = new Set(g.item_ids || [])
+  const ex = new Set(g.excluded_ids || [])
+  ids.delete(iid); if (autoHas) ex.add(iid)
+  return { ...g, item_ids: [...ids], excluded_ids: [...ex] }
+}
+// effIds — local copy of the effective-membership rule so modals can compute
+// "is this item in any group" without the register row set.
+const effIds = (g, items) => {
+  const s = new Set(g.item_ids || [])
+  const rx = grpRx(g.match)
+  if (rx && items) for (const i of items) if (rx.test(grpRowText(i))) s.add(i.item_id)
+  for (const x of g.excluded_ids || []) s.delete(x)
+  return s
+}
+
 // ---------------------------------------------------------------------------
 // GroupEditorModal — save a named set of brands as a register filter.
 // Groups persist in settings.register_filter_groups (JSON [{id,name,item_ids,
@@ -1680,13 +1705,14 @@ const grpRowText = (r) => `${r.name || ''} ${r.legal_name || ''} ${r.parent_name
 // auto-joins every item whose name fits its pattern (new SKUs included);
 // unticking an auto item writes it to excluded_ids.
 // ---------------------------------------------------------------------------
-function GroupEditorModal({ initial, onClose, onSave, onDelete }) {
+function GroupEditorModal({ initial, onClose, onSave, onDelete, groups }) {
   const toast = useToast()
   const [items, setItems] = useState(null)
   const [name, setName] = useState(initial?.name || '')
   const [sel, setSel] = useState(() => new Set(initial?.ids || []))
   const [q, setQ] = useState('')
   const [saving, setSaving] = useState(false)
+  const [moveOut, setMoveOut] = useState(true)
 
   // Auto set — catalogue items whose name fits this group's pattern.
   const auto = useMemo(() => {
@@ -1721,6 +1747,20 @@ function GroupEditorModal({ initial, onClose, onSave, onDelete }) {
   // ('Grand Master's Melon') — or a pattern word the group was built on
   // can't be found in the picker.
   const shown = useMemo(() => (items || []).filter((i) => matches(q, i.name, i.legal_name, i.category)), [items, q])
+
+  // Ungrouped set — items that are members of NO saved group. These are the
+  // leftovers an operator sweeps into a group; unticked members of the group
+  // being edited still sit in their own categories (they're 'in a group').
+  const inAnyGroup = useMemo(() => {
+    const u = new Set()
+    for (const g of groups || []) for (const id of effIds(g, items)) u.add(id)
+    return u
+  }, [groups, items])
+  const ungroupedShown = useMemo(
+    () => shown.filter((i) => !inAnyGroup.has(i.item_id) && !sel.has(i.item_id)),
+    [shown, inAnyGroup, sel],
+  )
+
   const sections = useMemo(() => {
     const m = new Map()
     for (const i of shown) {
@@ -1732,8 +1772,36 @@ function GroupEditorModal({ initial, onClose, onSave, onDelete }) {
     // Ticked items pin a 'Selected' section on top — group members stay
     // visible instead of being buried under their category headings.
     const picked = shown.filter((i) => sel.has(i.item_id))
-    return picked.length ? [['Selected', picked], ...cats] : cats
-  }, [shown, sel])
+    const head = []
+    if (picked.length) head.push(['Selected', picked])
+    if (ungroupedShown.length) head.push([`Ungrouped (${ungroupedShown.length})`, ungroupedShown])
+    return [...head, ...cats]
+  }, [shown, sel, ungroupedShown])
+
+  // Master checkbox — scoped to the search-filtered rows; empty search = the
+  // whole catalogue. Indeterminate when only some shown rows are ticked.
+  const shownTicked = useMemo(() => shown.filter((i) => sel.has(i.item_id)).length, [shown, sel])
+  const allShown = shown.length > 0 && shownTicked === shown.length
+  const someShown = shownTicked > 0 && !allShown
+  const setAllShown = (on) => setSel((s) => {
+    const n = new Set(s)
+    for (const i of shown) on ? n.add(i.item_id) : n.delete(i.item_id)
+    return n
+  })
+
+  // Ticked items that already live in another group — saving with 'move' pulls
+  // them out of those groups instead of double-joining them.
+  const moveCandidates = useMemo(() => {
+    if (!groups) return []
+    const out = []
+    for (const iid of sel) {
+      for (const g of groups) {
+        if (g.id === initial?.id) continue
+        if (effIds(g, items).has(iid)) { out.push(iid); break }
+      }
+    }
+    return out
+  }, [sel, groups, items, initial?.id])
 
   const toggle = (id) => setSel((s) => {
     const n = new Set(s)
@@ -1756,7 +1824,7 @@ function GroupEditorModal({ initial, onClose, onSave, onDelete }) {
         ...(initial?.match ? { match: initial.match } : {}),
         item_ids: [...sel].filter((x) => !auto.has(x)),
         excluded_ids: [...auto].filter((x) => !sel.has(x)),
-      })
+      }, moveOut && moveCandidates.length ? moveCandidates : null)
     } catch (e) { toast.error(e.message || 'Could not save the group') }
     setSaving(false)
   }
@@ -1779,6 +1847,18 @@ function GroupEditorModal({ initial, onClose, onSave, onDelete }) {
           className="w-full pl-8 pr-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:border-amber-400"
         />
       </div>
+      <label className="flex items-center gap-2.5 mb-2 px-1 cursor-pointer select-none">
+        <input
+          type="checkbox"
+          ref={(el) => { if (el) el.indeterminate = someShown }}
+          checked={allShown}
+          onChange={(e) => setAllShown(e.target.checked)}
+          className="accent-amber-600"
+        />
+        <span className="text-xs font-bold text-slate-600">
+          Select all{q ? ` (${shown.length} shown)` : items ? ` (${items.length})` : ''}
+        </span>
+      </label>
       <div className="max-h-80 overflow-auto border border-slate-100 rounded-xl">
         {items == null ? (
           <div className="py-8 text-center text-sm text-slate-400">Loading items…</div>
@@ -1802,10 +1882,16 @@ function GroupEditorModal({ initial, onClose, onSave, onDelete }) {
         ))}
       </div>
       <div className="flex items-center justify-between gap-2 pt-3">
-        <span className="text-xs text-slate-500">
+        <div className="text-xs text-slate-500">
           <b className="text-slate-700">{sel.size}</b> selected
           {initial?.match && auto.size > 0 && <span className="text-violet-500"> · {auto.size} auto</span>}
-        </span>
+          {moveCandidates.length > 0 && (
+            <label className="flex items-center gap-1.5 mt-1 cursor-pointer select-none text-amber-700 font-semibold">
+              <input type="checkbox" checked={moveOut} onChange={(e) => setMoveOut(e.target.checked)} className="accent-amber-600" />
+              Move {moveCandidates.length} item{moveCandidates.length > 1 ? 's' : ''} out of other groups
+            </label>
+          )}
+        </div>
         <div className="flex gap-2">
           {onDelete && (
             <Button variant="ghost" size="sm" icon={Trash2} onClick={onDelete} className="text-rose-600">Delete</Button>
@@ -1817,11 +1903,17 @@ function GroupEditorModal({ initial, onClose, onSave, onDelete }) {
   )
 }
 
-// GroupPickModal — row ⋯ "Add to filter group…": tick which groups hold this
-// brand, or start a new group with it pre-ticked.
+// GroupPickModal — row ⋯ "Groups…": tick which groups hold this brand, or
+// start a new group with it pre-ticked. Ticking a group MOVES the brand out of
+// every other group by default — 'Keep in other groups' preserves multi-join.
 function GroupPickModal({ row, groups, effOf, onToggle, onNew, onClose }) {
+  const [keep, setKeep] = useState(false)
+  const memberOf = groups.filter((g) => effOf(g).has(row.item_id)).map((g) => g.name)
   return (
     <Modal isOpen onClose={onClose} title={`Groups — ${row.name}`} size="sm">
+      <div className="pb-2 text-xs text-slate-500">
+        {memberOf.length ? <>In: <b className="text-slate-700">{memberOf.join(', ')}</b></> : <span className="italic">Ungrouped</span>}
+      </div>
       {groups.length === 0 ? (
         <div className="py-6 text-center text-sm text-slate-400">No filter groups yet — create one below.</div>
       ) : (
@@ -1833,7 +1925,7 @@ function GroupPickModal({ row, groups, effOf, onToggle, onNew, onClose }) {
                 <input
                   type="checkbox"
                   checked={eff.has(row.item_id)}
-                  onChange={(e) => onToggle(g.id, e.target.checked)}
+                  onChange={(e) => onToggle(g.id, e.target.checked, keep)}
                   className="accent-amber-600"
                 />
                 <span className="flex-1 text-sm font-semibold text-slate-800">{g.name}</span>
@@ -1843,7 +1935,11 @@ function GroupPickModal({ row, groups, effOf, onToggle, onNew, onClose }) {
           })}
         </div>
       )}
-      <div className="flex justify-end pt-3">
+      <div className="flex items-center justify-between gap-2 pt-3">
+        <label className="flex items-center gap-1.5 cursor-pointer select-none text-xs font-semibold text-slate-600" title="On: brand stays in its current groups too. Off (default): ticking a group moves it out of the others.">
+          <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} className="accent-amber-600" />
+          Keep in other groups
+        </label>
         <Button variant="secondary" size="sm" icon={Plus} onClick={() => onNew(row)}>New group</Button>
       </div>
     </Modal>
@@ -2112,9 +2208,28 @@ export function DailyReport() {
   // deleted out from under the select (shows everything rather than nothing).
   const grpSet = useMemo(() => {
     if (grpId === 'all') return null
+    // '__ungrouped' — items that belong to no saved group; lets the operator
+    // sweep leftover brands into groups before closing the day.
+    if (grpId === '__ungrouped') {
+      const u = new Set()
+      for (const g of filterGroups) for (const id of groupEff(g)) u.add(id)
+      const none = new Set()
+      for (const r of items) if (!u.has(r.item_id)) none.add(r.item_id)
+      return none
+    }
     const g = filterGroups.find((x) => x.id === grpId)
     return g ? groupEff(g) : null
-  }, [grpId, filterGroups, groupEff])
+  }, [grpId, filterGroups, groupEff, items])
+
+  // autoHasFor — does a match group's regex already cover this item? Used by
+  // grpAddTo/grpRemoveFrom so moves write excluded_ids only when needed.
+  const autoHasFor = useCallback((g, iid) => {
+    const rx = grpRx(g?.match)
+    if (!rx) return false
+    return itemNames
+      ? rx.test(itemNames.get(iid) || '')
+      : items.some((r) => r.item_id === iid && rx.test(grpRowText(r)))
+  }, [itemNames, items])
 
   // item_id → first matching saved-group name — drives the bold sub-brand
   // blocks inside each section (Grand Master, etc.). First group wins when
@@ -2468,7 +2583,7 @@ export function DailyReport() {
                   [Plus, 'text-emerald-600', 'Receive into godown (+R)', () => setRecvModal(r)],
                   [Minus, 'text-rose-500', 'Record breakage / out (+O)', () => setOutModal(r)],
                   ...(nz(r.sold) ? [[ArrowLeftRight, 'text-sky-600', 'Shift sale → brand (+S)', () => setShiftRow(r)]] : []),
-                  [Tag, 'text-violet-600', 'Add to filter group…', () => setGrpPickRow(r)],
+                  [Tag, 'text-violet-600', 'Groups…', () => setGrpPickRow(r)],
                 ].map(([Icon, cls, label, fn], i) => (
                   <button key={i} type="button"
                     onClick={() => { setRowMenu(null); fn() }}
@@ -2551,7 +2666,7 @@ export function DailyReport() {
               pulls/outs — that's tomorrow's COP, so the carry is visible
               on this row instead of only in the Counter book. */}
           <td className={`${numTd} ${dim(r.c_open_raw)}`} title="Counter opening this morning">
-            {btl(r.c_open_raw, r.bottle_size_ml)}
+            {zbtl(r.c_open_raw, r.bottle_size_ml)}
             {Math.abs((Number(r.c_close_raw) || 0) - (Number(r.c_open_raw) || 0)) > EPS
               ? <div className="text-xs font-normal text-gray-400">now {btl(r.c_close_raw, r.bottle_size_ml)}</div> : null}
           </td>
@@ -2560,13 +2675,13 @@ export function DailyReport() {
               levels left→right before the day's events. */}
           <td className={`${numTd} ${dim(r.s_open)}`}
             title={`Godown — open ${num(r.s_open)} + ${num(r.s_in)} received − ${num(r.c_in)} to counter${nz(r.c_ret) ? ` + ${num(r.c_ret)} back` : ''} = ${num(r.s_close)} now`}>
-            {btl(r.s_open, r.bottle_size_ml)}
+            {zbtl(r.s_open, r.bottle_size_ml)}
             {Math.abs((Number(r.s_close) || 0) - (Number(r.s_open) || 0)) > EPS
               ? <div className="text-xs font-normal text-gray-400">now {btl(r.s_close, r.bottle_size_ml)}</div> : null}
           </td>
           {/* TOT — premises opening = COP + GOD. */}
           <td className={`${numTd} ${dim(r.opening_raw)}`} title="Total premises opening this morning (counter + godown)">
-            {btl(r.opening_raw, r.bottle_size_ml)}
+            {zbtl(r.opening_raw, r.bottle_size_ml)}
           </td>
           {/* PUR — purchases received into godown today. */}
           <td className={`${numTd} ${dim(r.received)}`} title="Purchases received into godown today">
@@ -2583,17 +2698,17 @@ export function DailyReport() {
           {/* Same journey, pool-scoped: counter exempt ledger splits
               Cop/God/G2C; Tot/Pur already carry pool figures. */}
           <td className={`${numTd} ${dim(r[`${lens}_cop`])}`} title={`${lens.toUpperCase()} counter opening this morning`}>
-            {btl(r[`${lens}_cop`], r.bottle_size_ml)}
+            {zbtl(r[`${lens}_cop`], r.bottle_size_ml)}
             {Math.abs((Number(r[`${lens}_copnow`]) || 0) - (Number(r[`${lens}_cop`]) || 0)) > EPS
               ? <div className="text-xs font-normal text-gray-400">now {btl(r[`${lens}_copnow`], r.bottle_size_ml)}</div> : null}
           </td>
           <td className={`${numTd} ${dim(r[`${lens}_god`])}`} title={`${lens.toUpperCase()} godown opening this morning`}>
-            {btl(r[`${lens}_god`], r.bottle_size_ml)}
+            {zbtl(r[`${lens}_god`], r.bottle_size_ml)}
             {Math.abs((Number(r[`${lens}_godnow`]) || 0) - (Number(r[`${lens}_god`]) || 0)) > EPS
               ? <div className="text-xs font-normal text-gray-400">now {btl(r[`${lens}_godnow`], r.bottle_size_ml)}</div> : null}
           </td>
           <td className={`${numTd} ${dim(r[`${lens}_open`])}`} title={`${lens.toUpperCase()} pool opening this morning`}>
-            {btl(r[`${lens}_open`], r.bottle_size_ml)}
+            {zbtl(r[`${lens}_open`], r.bottle_size_ml)}
           </td>
           <td className={`${numTd} ${dim(r[`${lens}_recv`])}`} title={`${lens.toUpperCase()} pool received today`}>
             {zbtl(r[`${lens}_recv`], r.bottle_size_ml)}
@@ -2648,7 +2763,7 @@ export function DailyReport() {
     return (
       <tr key={r.item_id} data-iid={r.item_id} className={rowClsFor(r)} onClick={selectRow(r)}>
         {itemCell(r)}
-        <td className={`${numTd} ${dim(r.c_open_raw)}`}>{btl(r.c_open_raw, r.bottle_size_ml)}</td>
+        <td className={`${numTd} ${dim(r.c_open_raw)}`}>{zbtl(r.c_open_raw, r.bottle_size_ml)}</td>
         <td className={`${numTd} text-emerald-700 font-semibold ${dim(r.c_in)}`}>
           {zbtl(r.c_in, r.bottle_size_ml)}
           {r.c_pulls > 0 ? <div className="text-xs font-normal text-gray-400">×{r.c_pulls} pull{r.c_pulls > 1 ? 's' : ''}</div> : null}
@@ -2656,7 +2771,7 @@ export function DailyReport() {
         {soldCell(r)}
         <td className={`${numTd} ${dim(outs)}`}>{zbtl(outs, r.bottle_size_ml)}</td>
         <td className={`${numTd} ${dim(r.c_ret)}`}>{zbtl(r.c_ret, r.bottle_size_ml)}</td>
-        <td className={`${numTd} font-bold text-gray-900 ${dim(r.c_close_raw)}`}>{btl(r.c_close_raw, r.bottle_size_ml)}</td>
+        <td className={`${numTd} font-bold text-gray-900 ${dim(r.c_close_raw)}`}>{zbtl(r.c_close_raw, r.bottle_size_ml)}</td>
         {countCellEl(r)}
         {varCellEl(r)}
         {actCellEl(r)}
@@ -2669,7 +2784,7 @@ export function DailyReport() {
   const renderGodownRow = (r) => (
     <tr key={r.item_id} data-iid={r.item_id} className={rowClsFor(r)} onClick={selectRow(r)}>
       {itemCell(r)}
-      <td className={`${numTd} ${dim(r.s_open)}`}>{btl(r.s_open, r.bottle_size_ml)}</td>
+      <td className={`${numTd} ${dim(r.s_open)}`}>{zbtl(r.s_open, r.bottle_size_ml)}</td>
       <td className={`${numTd} text-emerald-700 font-semibold ${dim(r.s_in)}`}>
         {zbtl(r.s_in, r.bottle_size_ml)}
         {r.received_cases ? <div className="text-xs font-normal text-gray-400">{r.received_cases}</div> : null}
@@ -2680,7 +2795,7 @@ export function DailyReport() {
         title={nz(r.s_in)
           ? `Godown now — open ${num(r.s_open)} + ${num(r.s_in)} received − ${num(r.c_in)} to counter${nz(r.c_ret) ? ` + ${num(r.c_ret)} back` : ''} = ${num(r.s_close)}`
           : 'Godown closing level'}>
-        {btl(r.s_close, r.bottle_size_ml)}
+        {zbtl(r.s_close, r.bottle_size_ml)}
         {nz(r.s_in) ? (
           <div className="mt-0.5">
             <span className="px-1 py-px rounded bg-emerald-100 text-emerald-700 text-[10px] font-extrabold font-normal"
@@ -2698,7 +2813,7 @@ export function DailyReport() {
   const renderTotalRow = (r) => (
     <tr key={r.item_id} data-iid={r.item_id} className={rowClsFor(r)} onClick={selectRow(r)}>
       {itemCell(r)}
-      <td className={`${numTd} ${dim(r.opening_raw)}`}>{btl(r.opening_raw, r.bottle_size_ml)}</td>
+      <td className={`${numTd} ${dim(r.opening_raw)}`}>{zbtl(r.opening_raw, r.bottle_size_ml)}</td>
       <td className={`${numTd} ${dim(r.received)}`}>
         {zbtl(r.received, r.bottle_size_ml)}
         {r.received_cases ? <div className="text-xs text-gray-400">{r.received_cases}</div> : null}
@@ -3152,7 +3267,8 @@ export function DailyReport() {
         >
           <option value="all">Group</option>
           {filterGroups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-          {grpId !== 'all' && <option value="__edit">✎ Edit group…</option>}
+          <option value="__ungrouped">Ungrouped</option>
+          {grpId !== 'all' && grpId !== '__ungrouped' && <option value="__edit">✎ Edit group…</option>}
           <option value="__new">+ New group…</option>
         </select>
         {!locked && (
@@ -3468,6 +3584,7 @@ export function DailyReport() {
       )}
       {grpEdit && (
         <GroupEditorModal
+          groups={filterGroups}
           initial={grpEdit}
           onClose={() => setGrpEdit(null)}
           onDelete={grpEdit.id ? async () => {
@@ -3476,8 +3593,19 @@ export function DailyReport() {
             setGrpEdit(null)
             toast.success('Group deleted')
           } : null}
-          onSave={async (g) => {
-            await saveGroups([...filterGroups.filter((x) => x.id !== g.id), g])
+          onSave={async (g, moveIds) => {
+            let next = [...filterGroups.filter((x) => x.id !== g.id), g]
+            // Bulk move: pull the saved members out of every other group so
+            // assignment stays exclusive instead of silently double-joining.
+            if (moveIds?.length) {
+              next = next.map((x) => {
+                if (x.id === g.id) return x
+                let y = x
+                for (const iid of moveIds) if (groupEff(x).has(iid)) y = grpRemoveFrom(y, iid, autoHasFor(x, iid))
+                return y
+              })
+            }
+            await saveGroups(next)
             setGrpId(g.id)
             setGrpEdit(null)
             toast.success(`Group “${g.name}” saved — use it in the brand filter`)
@@ -3490,21 +3618,18 @@ export function DailyReport() {
           groups={filterGroups}
           effOf={groupEff}
           onClose={() => setGrpPickRow(null)}
-          onToggle={async (gid, on) => {
+          onToggle={async (gid, on, keep) => {
             const iid = grpPickRow.item_id
             await saveGroups(filterGroups.map((g) => {
-              if (g.id !== gid) return g
-              // Match groups toggle via excluded_ids (auto member) or
-              // item_ids (non-matching row added by hand) — never both.
-              const rx = grpRx(g.match)
-              const autoHas = rx
-                ? (itemNames ? rx.test(itemNames.get(iid) || '') : items.some((r) => r.item_id === iid && rx.test(grpRowText(r))))
-                : false
-              const ids = new Set(g.item_ids || [])
-              const ex = new Set(g.excluded_ids || [])
-              if (on) { ex.delete(iid); if (!autoHas) ids.add(iid) }
-              else { ids.delete(iid); if (autoHas) ex.add(iid) }
-              return { ...g, item_ids: [...ids], excluded_ids: [...ex] }
+              if (g.id === gid) {
+                return on ? grpAddTo(g, iid, autoHasFor(g, iid)) : grpRemoveFrom(g, iid, autoHasFor(g, iid))
+              }
+              // Move semantics: adding to the picked group removes the brand
+              // from every other group unless 'Keep in other groups' is on.
+              if (on && !keep && groupEff(g).has(iid)) {
+                return grpRemoveFrom(g, iid, autoHasFor(g, iid))
+              }
+              return g
             }))
           }}
           onNew={(row) => { setGrpPickRow(null); setGrpEdit({ name: '', ids: new Set([row.item_id]) }) }}

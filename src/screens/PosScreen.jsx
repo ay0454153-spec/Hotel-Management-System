@@ -126,6 +126,7 @@ export function PosScreen() {
   const { foodGst, liquorGst, currency, settings } = useSettingsStore(s => ({
     foodGst: s.foodGst(), liquorGst: s.liquorGst(), currency: s.currency(), settings: s.settings
   }))
+  const shiftsOn = useSettingsStore(s => s.shiftsEnabled())
   // Owner's NTP-visibility gate — when non-TP figures are hidden, the
   // TP/NTP switch must not leak pool existence on the POS screen either.
   const hideNonTp = settings?.hide_non_tp === true || settings?.hide_non_tp === 'true' || settings?.hide_non_tp === '1'
@@ -269,6 +270,24 @@ export function PosScreen() {
     setKhataCustResults([])
   }
 
+  // Typed name isn't a saved customer — persist it and link, so the khata
+  // ledger groups by a real person and the name is reusable.
+  const createKhataCustomer = async () => {
+    const name = khataCustomerName.trim()
+    if (name.length < 2) return
+    try {
+      const res = await window.api.customers.create({ name })
+      if (res?.success && res.customer) {
+        selectKhataCustomer(res.customer)
+        toast.success(`Customer "${name}" saved`)
+      } else {
+        toast.error(res?.error || 'Could not save customer')
+      }
+    } catch (_) {
+      toast.error('Could not save customer')
+    }
+  }
+
   const [variationModal, setVariationModal] = useState(null) // { brandName, family, items }
 
   const handlePaymentMethodChange = async (method) => {
@@ -347,6 +366,7 @@ export function PosScreen() {
   const [payDiscountMode, setPayDiscountMode] = useState('fixed') // 'fixed' ₹ | 'percent' %
   const [payDiscountBusy, setPayDiscountBusy] = useState(false)
   const [eBillId, setEBillId] = useState(null) // bill id for the read-only eBill preview
+  const [billPreviewOpen, setBillPreviewOpen] = useState(false) // pre-bill draft preview open
   // Multi-order picker — when a table has >1 active order/bill the cashier
   // must explicitly choose one (or '+ New Order').
   const [tableOrdersList, setTableOrdersList] = useState([])
@@ -405,7 +425,9 @@ export function PosScreen() {
   const payIdemKeyRef = useRef(null)
   // KOT/BOT send keys — a retried send (toast lost, double-fire) replays the
   // backend's stored ticket result instead of a duplicate ticket + re-pour.
-  const sendIdemKeyRef = useRef(null)
+  // Keyed per cartKey: a table switch mid-attempt must not replay another
+  // order's ticket identity.
+  const sendIdemKeyRef = useRef({})
   // orders.revision per orderId — the host's optimistic-write check on
   // replaceItems. Seeded on order create/restore; advanced on each response.
   const orderRevRef = useRef({})
@@ -946,7 +968,7 @@ export function PosScreen() {
   // Keep a ref in sync with latest state so the barcode listener (registered once) always reads fresh values
   useEffect(() => {
     scannerStateRef.current = { selectedTable, quickBill, localCart, showPayModal, generatedBillId, allMenuItems, menuTiers, mrpMode: settings.price_display_mode === 'mrp', barcodeEnabled: settings.barcode_scanner_enabled !== 'false',
-      modalOpen: !!(eBillId || showTableBills || showHeldModal || confirmRegenerateBill || showCustomerModal || variationModal || showShortcuts || tileMenu || cartLineMenu || moveLineModal || addPegModal || priceOverride || stockAct),
+      modalOpen: !!(eBillId || billPreviewOpen || showTableBills || showHeldModal || confirmRegenerateBill || showCustomerModal || variationModal || showShortcuts || tileMenu || cartLineMenu || moveLineModal || addPegModal || priceOverride || stockAct),
       clearSearch: () => { setSearch(''); setHighlightedIdx(-1) } }
   })
 
@@ -1081,7 +1103,7 @@ export function PosScreen() {
       ctxSwitcherOpen, setCtxSwitcherOpen,
       // Any modal/overlay open → grid keys stay out (Enter during the
       // bill-complete popup would otherwise add the first search result).
-      modalOpen: !!(eBillId || showTableBills || showHeldModal || confirmRegenerateBill || showCustomerModal || variationModal || showShortcuts || tileMenu || cartLineMenu || moveLineModal || addPegModal || priceOverride || stockAct),
+      modalOpen: !!(eBillId || billPreviewOpen || showTableBills || showHeldModal || confirmRegenerateBill || showCustomerModal || variationModal || showShortcuts || tileMenu || cartLineMenu || moveLineModal || addPegModal || priceOverride || stockAct),
     }
   })
 
@@ -1499,6 +1521,42 @@ export function PosScreen() {
   const liquorTax = taxResult ? taxResult.liquor : flatLiquorTax
   const totalTax = taxResult ? taxResult.total : (flatFoodTax + flatLiquorTax)
   const grandTotal = taxableAmount + totalTax
+
+  // Draft bill for the live 'View Bill' preview — cart-shaped estimate in
+  // the same shape billing:getBill returns; recomputes as items are added
+  // so the customer-facing modal stays live before a bill exists.
+  const eBillDraft = useMemo(() => {
+    if (!billPreviewOpen || generatedBillId || localCart.length === 0) return null
+    return {
+      bill_number: 'DRAFT',
+      table_number: selectedTable ? selectedTable.table_number : null,
+      order_type: quickBill || (selectedTable ? 'dine_in' : null),
+      customer_name: customerForm.customer_name || khataCustomerName || null,
+      created_at: new Date().toISOString(),
+      items: localCart.map(i => ({
+        item_name: i.item_name,
+        quantity: i.quantity,
+        unit_price: i.unit_price,
+        total: i.unit_price * i.quantity,
+      })),
+      subtotal,
+      food_subtotal: foodSubtotal,
+      liquor_subtotal: liquorSubtotal,
+      food_gst_amount: foodTax,
+      food_gst_percent: foodGst,
+      liquor_excise_amount: liquorTax,
+      liquor_excise_percent: liquorGst,
+      discount_amount: discountAmount,
+      grand_total: grandTotal,
+      paid_amount: 0,
+      remaining: grandTotal,
+      payment_state: 'unpaid',
+      payments: [],
+      payment_method: null,
+    }
+  }, [billPreviewOpen, generatedBillId, localCart, selectedTable, quickBill,
+      customerForm, khataCustomerName, subtotal, foodSubtotal, liquorSubtotal,
+      foodTax, liquorTax, foodGst, liquorGst, discountAmount, grandTotal])
 
   // Category counts for pills
   const categoryCounts = useMemo(() => {
@@ -2242,7 +2300,8 @@ export function PosScreen() {
     // the server scopes idempotency by key alone, so a shared key collides as
     // "key reused with a different request". Armed lazily so a retried send
     // after an ambiguous result replays the ticket instead of duplicating it.
-    const sendKeys = (sendIdemKeyRef.current ||= { kot: crypto.randomUUID(), bar: crypto.randomUUID() })
+    // Scoped per cartKey — a send on table B can never reuse table A's key.
+    const sendKeys = ((sendIdemKeyRef.current ||= {})[cartKey] ||= { kot: crypto.randomUUID(), bar: crypto.randomUUID() })
     const results = []
     if (foodDelta.length > 0) {
       const res = await window.api.kot.create({
@@ -2278,11 +2337,11 @@ export function PosScreen() {
     if (failed.length > 0) {
       // Validation rejections are definitive — clear the key so the NEXT tap
       // starts a fresh attempt. A key whose send actually landed replays.
-      sendIdemKeyRef.current = null
+      delete sendIdemKeyRef.current[cartKey]
       toast.error(failed.map(r => `${r.type}: ${r.res?.error || 'failed'}`).join(' · '))
       return
     }
-    sendIdemKeyRef.current = null
+    delete sendIdemKeyRef.current[cartKey]
 
     // Mark sent quantities
     const next = { ...(sentQtyByCart.current[cartKey] || {}) }
@@ -2304,6 +2363,17 @@ export function PosScreen() {
       if (clampedLines.length) {
         toast.info(`${clampedLines.map(c => c.name || `#${c.menu_item_id}`).join(', ')} — already sent, skipped`)
       }
+    }
+    // Self-heal the local sent map when the server trimmed this send — lines
+    // were fired from another device, so our map was stale. Re-seeding from
+    // the authoritative count stops every later send re-clamping the same
+    // lines.
+    if (clampedLines.length || allSkipped) {
+      try {
+        const srv = await window.api.orders.getSentQuantities(currentOrderId) || {}
+        sentQtyByCart.current[cartKey] = seedSentQty(localCart, srv, sentQtyByCart.current[cartKey])
+        setSentTick(t => t + 1)
+      } catch (_) { /* keep the just-marked map — next send re-clamps at worst */ }
     }
     // Ticket printed? Warn when a station printer didn't fire — the ticket
     // is still live on the Service Board, just not on paper.
@@ -2345,6 +2415,13 @@ export function PosScreen() {
   const handleSaveBill = async () => {
     const billId = await handleBillGeneration(false)
     if (billId) setEBillId(billId)
+  }
+
+  // View Bill — persisted bill once billed; live cart draft before that.
+  const openBillPreview = () => {
+    if (generatedBillId) { setEBillId(generatedBillId); return }
+    if (localCart.length === 0) return
+    setBillPreviewOpen(true)
   }
 
   const handleBillGeneration = async (print) => {
@@ -2707,11 +2784,26 @@ export function PosScreen() {
     const actualKhataCustomerName = customerForm.customer_name || khataCustomerName || null
     const actualKhataCustomerId = customerForm.customer_id || khataCustomerId || null
 
+    // Pending discount typed in the modal — the Record tap applies it too,
+    // no separate APPLY click. Writes to the persisted bill first (server
+    // caps/validates), then remaining re-derives from the lowered total
+    // before the payment amount is checked.
+    const dRaw = Number(payDiscount) || 0
+    let remaining = billPayments ? billPayments.remaining : grandTotal
+    if (dRaw > 0) {
+      if (payDiscountMode === 'percent' && dRaw > 100) { toast.error('Discount % can\'t exceed 100'); return }
+      const dAmt = payDiscountMode === 'percent' ? Number((remaining * dRaw / 100).toFixed(2)) : dRaw
+      const dRes = await window.api.billing.applyBillDiscount(billId, dAmt).catch(() => null)
+      if (!dRes?.success) { toast.error(dRes?.error || 'Discount failed'); return }
+      setPayDiscount(''); setPayDiscountMode('fixed')
+      remaining = Number(dRes.remaining)
+      refreshBillPayments(billId)
+    }
+
     // Amount being recorded — khata is whole-bill (no amount); other methods
     // use the editable input which defaults to the remaining balance. The
     // service stays authoritative; this is only cashier assistance.
     const isKhata = actualPaymentMethod === 'khata'
-    const remaining = billPayments ? billPayments.remaining : grandTotal
     const amount = isKhata ? null : (amountOverride !== null ? Number(amountOverride) : Number(payAmount))
     if (!isKhata) {
       if (!Number.isFinite(amount) || amount <= 0) {
@@ -2933,7 +3025,20 @@ export function PosScreen() {
 
   const handleConfirmSplits = async () => {
     if (!generatedBillId || processingSplits) return
-    const rem = billPayments ? billPayments.remaining : grandTotal
+    // Pending discount — apply before the split sum is validated (same
+    // rule as single-tender: Record applies it, no separate APPLY tap) so
+    // legs are checked against the post-discount remaining.
+    const dRaw = Number(payDiscount) || 0
+    let rem = billPayments ? billPayments.remaining : grandTotal
+    if (dRaw > 0) {
+      if (payDiscountMode === 'percent' && dRaw > 100) { toast.error('Discount % can\'t exceed 100'); return }
+      const dAmt = payDiscountMode === 'percent' ? Number((rem * dRaw / 100).toFixed(2)) : dRaw
+      const dRes = await window.api.billing.applyBillDiscount(generatedBillId, dAmt).catch(() => null)
+      if (!dRes?.success) { toast.error(dRes?.error || 'Discount failed'); return }
+      setPayDiscount(''); setPayDiscountMode('fixed')
+      rem = Number(dRes.remaining)
+      refreshBillPayments(generatedBillId)
+    }
     const rows = splits
       .map(r => ({ method: r.method, amount: Number(r.amount) }))
       .filter(r => Number.isFinite(r.amount) && r.amount > 0)
@@ -3292,6 +3397,7 @@ export function PosScreen() {
             </div>
           )}
           {/* Shift — End of Day holds the whole cash ritual (float → drawer → settle) */}
+          {shiftsOn && (
           <button
             onClick={() => navigate('/reports', { state: { report: 'eod' } })}
             title={currentShift ? `End of Day — settle cash (shift started ${String(currentShift.opening_time || '').slice(11, 16)})` : 'End of Day — start a shift'}
@@ -3300,6 +3406,7 @@ export function PosScreen() {
             <span className={`w-1.5 h-1.5 rounded-full ${currentShift ? 'bg-emerald-500' : 'bg-gray-400'}`} />
             {currentShift ? 'Shift' : 'Open Shift'}
           </button>
+          )}
           <button
             onClick={() => setShowShortcuts(v => !v)}
             title="Keyboard shortcuts (F1)"
@@ -3525,6 +3632,7 @@ export function PosScreen() {
                 khataCustomerId={khataCustomerId}
                 onKhataSearch={searchKhataCustomers}
                 onKhataSelect={selectKhataCustomer}
+                onKhataCreate={createKhataCustomer}
                 hasLiquorInCart={hasLiquorInCart}
                 bartenders={bartenders}
                 selectedBartender={selectedBartender}
@@ -3544,6 +3652,7 @@ export function PosScreen() {
                 }}
                 onOpenPayModalManual={() => openPayModal()}
                 onOpenEBill={() => generatedBillId && setEBillId(generatedBillId)}
+                onViewBill={openBillPreview}
                 billPayments={billPayments}
                 partialTender={partialTender}
                 onPartialTenderChange={setPartialTender}
@@ -4509,7 +4618,8 @@ export function PosScreen() {
       {/* eBill — local, read-only bill preview (no network, no mutation) */}
       <EBillModal
         billId={eBillId}
-        onClose={() => setEBillId(null)}
+        draftBill={eBillDraft}
+        onClose={() => { setEBillId(null); setBillPreviewOpen(false) }}
         currency={currency}
       />
 

@@ -3,9 +3,11 @@ import { useNavigate } from 'react-router-dom'
 import { Play, Square, Calculator, ArrowLeftRight, GlassWater, TrendingUp } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { useLangStore } from '../store/langStore'
+import { useSettingsStore } from '../store/settingsStore'
 
 export function TopBar({ title, subtitle, actions }) {
   const { user } = useAuthStore()
+  const shiftsOn = useSettingsStore(s => s.shiftsEnabled())
   const { lang, toggleLang } = useLangStore()
   const navigate = useNavigate()
   const [time, setTime] = useState(new Date())
@@ -189,7 +191,7 @@ export function TopBar({ title, subtitle, actions }) {
 
         {/* Shift Management — jumps to the End of Day screen (Daily Collection)
             where the full cash ritual lives: float, drawer position, settle. */}
-        {currentShift ? (
+        {shiftsOn && (currentShift ? (
           <button
             onClick={() => navigate('/reports', { state: { report: 'eod' } })}
             title="End of Day — collections & settle cash"
@@ -208,7 +210,7 @@ export function TopBar({ title, subtitle, actions }) {
             <Play className="w-3.5 h-3.5 text-amber-600" />
             <span className="text-amber-700">Open Shift</span>
           </button>
-        )}
+        ))}
 
         {/* Language Toggle */}
         <button

@@ -233,6 +233,8 @@ export function Reports() {
   const currency = useSettingsStore(s => s.currency())
   // Owner-only visibility mode — Direct Purchases tile/panel disappear.
   const hideNonTp = useSettingsStore(s => s.getSetting('hide_non_tp')) === 'true'
+  // shift_enabled='false' hides the shift-wise tiles + panels everywhere.
+  const shiftsOn = useSettingsStore(s => s.shiftsEnabled())
   const [activeReport, setActiveReport] = useState(null)
   const [glance, setGlance] = useState(null)
   const can = useAuthStore(s => s.can)
@@ -241,7 +243,8 @@ export function Reports() {
   const tileAllowed = (item) => !item.perm || item.perm.some(p => can(p))
   const nonTpKeys = new Set(GROUPS.flatMap(g => g.items).filter(i => i.nonTp && i.key).map(i => i.key))
   const keyAllowed = (key) => { const it = GROUPS.flatMap(g => g.items).find(i => i.key === key); return !it || tileAllowed(it) }
-  const Panel = activeReport && !(hideNonTp && nonTpKeys.has(activeReport)) && keyAllowed(activeReport) ? PANELS[activeReport] : null
+  const Panel = activeReport && !(hideNonTp && nonTpKeys.has(activeReport)) && keyAllowed(activeReport)
+    && !(activeReport === 'shift' && !shiftsOn) ? PANELS[activeReport] : null
 
   useEffect(() => {
     let live = true
@@ -257,11 +260,11 @@ export function Reports() {
   const [deepStaffId, setDeepStaffId] = useState(null)
   useEffect(() => {
     const key = location.state?.report
-    if (key && PANELS[key]) {
+    if (key && PANELS[key] && !(key === 'shift' && !shiftsOn)) {
       setActiveReport(key)
       setDeepStaffId(location.state?.staffId ?? null)
     }
-  }, [location.state])
+  }, [location.state, shiftsOn])
 
   // Esc inside a report returns to the hub — matches modal behaviour.
   useEffect(() => {
@@ -293,7 +296,7 @@ export function Reports() {
                     <span className="text-[11px] font-semibold text-gray-400">{group.items.length}</span>
                   </div>
                   <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
-                    {group.items.filter(item => !(item.nonTp && hideNonTp) && tileAllowed(item)).map(item => (
+                    {group.items.filter(item => !(item.nonTp && hideNonTp) && tileAllowed(item) && !(item.key === 'shift' && !shiftsOn)).map(item => (
                       <ReportCard
                         key={item.label}
                         icon={item.icon}

@@ -227,7 +227,7 @@ function registerBarHandlers() {
     if (conditions.length > 0) {
       query += ' WHERE ' + conditions.join(' AND ');
     }
-    query += ' ORDER BY bo.created_at ASC';
+    query += ' ORDER BY bo.created_at DESC, bo.id DESC';
 
     const stmt = db.prepare(query);
     stmt.bind(params);
@@ -317,7 +317,7 @@ function registerBarHandlers() {
 
       // Ticket status is operational only — the pour already consumed stock
       // at bar:create via consumeForTicket; billing claims those movements.
-      saveDb();
+      flushDbNow(); // status flips must survive a crash — not on the debounce
       emitChanged('service-changed', { scope: 'tickets' });
       if (status === 'ready') {
         try {

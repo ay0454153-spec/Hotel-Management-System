@@ -66,6 +66,14 @@ const btlText = (b) => {
   return v !== b.qty ? `${v.toFixed(2)} btl` : `${b.qty}`
 }
 
+// Size shown beside the brand name — only when the whole brand sold at
+// ONE ml size ('Old Monk · 180ml'). Multi-size brands leave the ml rows
+// to carry each size; a bottle-basis tag here just confuses the label.
+const sizeTag = (b) => {
+  const mls = [...new Set(b.sizes.filter(s => s.ml !== NO_ML).map(s => s.ml))]
+  return mls.length === 1 ? `· ${mls[0]}ml` : ''
+}
+
 const CAT_SORTS = [
   { key: 'amount', label: 'Amount ↓' },
   { key: 'name', label: 'Name A–Z' },
@@ -78,6 +86,7 @@ export function CategorySalesPanel({ onBack }) {
   const [mode, setMode] = useState('summary')
   const [side, setSide] = useState('all') // all | bar | food
   const [selected, setSelected] = useState(null) // null = all chips on
+  const [openBrands, setOpenBrands] = useState(new Set()) // 'cat|brand' keys expanded for size rows
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
@@ -211,6 +220,9 @@ export function CategorySalesPanel({ onBack }) {
       g.brands.sort((a, b) => a.label.localeCompare(b.label))
       g.totalMl = g.brands.reduce((s, b) => s + b.totalMl, 0)
       g.btlQty = g.brands.reduce((s, b) => s + btlQty(b), 0)
+      // Piece count — pours + bottles at face value; the export's subtotal
+      // under the Qty column sums that column, like the classic report.
+      g.pieceQty = g.brands.reduce((s, b) => s + b.sizes.reduce((x, sl) => x + (sl.qty || 0), 0), 0)
     })
     return list
   }, [data, selected, sort, side]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -221,6 +233,19 @@ export function CategorySalesPanel({ onBack }) {
   const detailAmt = detailGroups.reduce((s, g) => s + g.amount, 0)
 
   const isEmpty = mode === 'summary' ? summaryRows.length === 0 : detailGroups.length === 0
+
+  // Every expandable brand key — drives 'Expand all / Collapse all'.
+  const allBrandKeys = useMemo(() =>
+    detailGroups.flatMap(g =>
+      g.brands.filter(b => b.sizes.some(s => s.ml !== NO_ML)).map(b => `${g.category}|${b.label}`)),
+    [detailGroups])
+  const allOpen = allBrandKeys.length > 0 && openBrands.size >= allBrandKeys.length
+  const toggleBrand = (key) => setOpenBrands(prev => {
+    const next = new Set(prev)
+    if (next.has(key)) next.delete(key); else next.add(key)
+    return next
+  })
+  const toggleAllBrands = () => setOpenBrands(allOpen ? new Set() : new Set(allBrandKeys))
 
   const meta = [['From', fmtDate(range.start)], ['To', fmtDate(range.end)], ['Mode', mode === 'summary' ? 'Summary' : 'Details'], ['View', side === 'all' ? 'All' : side === 'bar' ? 'Bar' : 'Food']]
   const doc = mode === 'summary'
@@ -234,18 +259,31 @@ export function CategorySalesPanel({ onBack }) {
     : reportDocMulti({
         title: 'Category-wise Sales — Details', subtitle: 'Item-level sales grouped by menu category',
         meta,
-        tables: detailGroups.map((g) => ({
-          head: [{ label: g.category }, { label: 'Qty', right: true }, { label: 'Volume', right: true }, { label: 'Rate', right: true }, { label: 'Amount', right: true }],
-          rows: g.brands.flatMap((b) => {
-            const head = [b.label, btlText(b), volText(b), '', fmtC(b.revenue, currency)]
-            if (b.sizes.length <= 1) return [head]
-            return [head, ...b.sizes.map(s => [`   ${s.ml !== NO_ML ? `${s.ml} ml` : s.name || '—'}`, `${s.qty}${s.btlMl && s.ml < s.btlMl ? ' pours' : ''}`, s.ml !== NO_ML ? fmtMl(s.ml * s.qty) : '—', fmtC(s.qty ? s.revenue / s.qty : 0, currency), fmtC(s.revenue, currency)])]
-          }),
-          foot: [[`${g.category} — Subtotal`, fmtQ(g.btlQty || 0), '', '', fmtC(g.amount, currency)]],
-        })).concat([{
-          head: [{ label: 'Grand Total' }, { label: '', right: true }],
-          rows: [[`${fmtQ(detailQty)} sold`, fmtC(detailAmt, currency)]],
-        }]),
+        tables: (() => {
+          // Classic Category Wise Sale Report — plain 2-decimal numbers, no
+          // currency glyphs; subtotal rows are bare (numbers under their
+          // columns, no label); Grand Total sits as the final foot row.
+          const dec2 = (n) => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+          const tables = detailGroups.map((g) => ({
+            head: [{ label: g.category }, { label: 'Qty', right: true }, { label: 'Rate', right: true }, { label: 'Amount', right: true }],
+            rows: g.brands.flatMap((b) =>
+              b.sizes.map((s) => {
+                const name = s.ml !== NO_ML ? `${b.label} ${s.ml}ml` : (s.name || b.label)
+                return [name, Number(s.qty || 0).toFixed(2), dec2(s.qty ? s.revenue / s.qty : 0), dec2(s.revenue)]
+              })
+            ),
+            foot: [['', (g.pieceQty || 0).toFixed(2), '', dec2(g.amount)]],
+          }))
+          if (tables.length) {
+            tables[tables.length - 1].foot.push([
+              'Grand Total:',
+              detailGroups.reduce((s, g) => s + (g.pieceQty || 0), 0).toFixed(2),
+              '',
+              dec2(detailAmt),
+            ])
+          }
+          return tables
+        })(),
       })
 
   return (
@@ -297,28 +335,34 @@ export function CategorySalesPanel({ onBack }) {
       <div className="mb-4 no-print">
         <div className="flex flex-wrap items-center gap-1.5">
           <button
-            onClick={() => setSelected(null)}
+            onClick={() => setSelected(allChecked ? new Set() : null)}
             className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors ${allChecked ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
-            ✓ Select All
+            {allChecked ? '✓' : '☐'} Select All
           </button>
           {pickerCats.map(c => (
             <button key={c.key}
               onClick={() => toggle(c.key)}
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${isSel(c.key) && !allChecked ? 'bg-amber-100 text-amber-800 border-amber-300' : isSel(c.key) ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-white text-gray-400 border-gray-200 hover:border-gray-300'}`}>
-              {c.icon} {c.label}
+              {isSel(c.key) ? '✓' : '☐'} {c.icon} {c.label}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Mode toggle */}
-      <div className="flex gap-2 mb-4 no-print">
+      {/* Mode toggle + expand-all for the size rows */}
+      <div className="flex items-center gap-2 mb-4 no-print">
         {[['summary', 'Summary'], ['details', 'Details']].map(([k, label]) => (
           <button key={k} onClick={() => setMode(k)}
             className={`px-3.5 py-1.5 rounded-lg text-xs font-bold border transition-colors ${mode === k ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
             {label}
           </button>
         ))}
+        {mode === 'details' && allBrandKeys.length > 0 && (
+          <button onClick={toggleAllBrands}
+            className="ml-auto px-3 py-1.5 rounded-lg text-xs font-bold border border-gray-200 bg-white text-gray-600 hover:border-gray-300 transition-colors">
+            {allOpen ? '▴ Collapse all' : '▾ Expand all'}
+          </button>
+        )}
       </div>
 
       {mode === 'summary' ? (
@@ -364,9 +408,21 @@ export function CategorySalesPanel({ onBack }) {
                 }>
                 {g.brands.flatMap((b, i) => {
                   const eq = btlQty(b)
+                  const tag = sizeTag(b)
+                  const brandKey = `${g.category}|${b.label}`
+                  const hasMl = b.sizes.some(s => s.ml !== NO_ML)
+                  const open = openBrands.has(brandKey)
                   const head = (
-                    <tr key={`b${i}`} className="border-t-2 border-gray-200 bg-white">
-                      <Td bold>{b.label}</Td>
+                    <tr key={`b${i}`}
+                      onClick={hasMl ? () => toggleBrand(brandKey) : undefined}
+                      className={`border-t-2 border-gray-200 bg-white ${hasMl ? 'cursor-pointer hover:bg-amber-50/50' : ''} ${open ? 'bg-amber-50/40' : ''}`}
+                      title={hasMl ? 'Tap to see the size/peg rows' : undefined}>
+                      <Td bold>
+                        <span className="inline-flex items-center gap-1">
+                          {hasMl && <span className="text-[9px] text-gray-400">{open ? '▼' : '▶'}</span>}
+                          {b.label}{tag && <span className="text-xs font-semibold text-gray-400"> {tag}</span>}
+                        </span>
+                      </Td>
                       <Td right>
                         {eq !== b.qty
                           ? <span title={`${b.qty} pours/bottles sold`}>{eq.toFixed(2)} <span className="text-[9px] font-bold uppercase text-gray-400">btl</span></span>
@@ -377,7 +433,9 @@ export function CategorySalesPanel({ onBack }) {
                       <Td right bold>{fmtC(b.revenue, currency)}</Td>
                     </tr>
                   )
-                  if (b.sizes.length <= 1) return [head]
+                  // Head row only until tapped — clicking a brand opens its
+                  // ↳ size/peg rows (qty, volume, rate, amount each).
+                  if (!hasMl || !open) return [head]
                   return [head, ...b.sizes.map((s, j) => (
                     <tr key={`b${i}s${j}`} className="border-b border-gray-100 bg-gray-50/40">
                       <Td><span className="pl-4 text-xs font-semibold text-gray-600">↳ {s.ml !== NO_ML ? `${s.ml} ml` : s.name || '—'}</span></Td>

@@ -823,12 +823,13 @@ contextBridge.exposeInMainWorld('api', {
     unpair: () => localInvoke('cloud:unpair'),
     setEnabled: (on) => localInvoke('cloud:setEnabled', on),
     onStatus: (cb) => onChangedRemote('cloud:status', cb),
-    // Remote owner approvals — staff-side PIN-gate alternative. localInvoke:
-    // the request posts through THIS host's agent (a LAN client asking would
-    // need its own installation anyway, and host-local is the only place
-    // the mirrored cloud_approvals row has meaning).
-    requestApproval: (req) => localInvoke('cloud:requestApproval', req),
-    listApprovals: () => localInvoke('cloud:listApprovals'),
+    // Remote owner approvals — staff-side PIN-gate alternative. Routed
+    // invoke (NOT localInvoke): the cloud agent only runs on the HOST, so a
+    // LAN client's "Ask owner remotely" must travel to it — a client-local
+    // call would hit the client's own unpaired agent and silently fail.
+    // The mirrored cloud_approvals row lives in the host DB either way.
+    requestApproval: (req) => invoke('cloud:requestApproval', req),
+    listApprovals: () => invoke('cloud:listApprovals'),
     onApprovals: (cb) => onChangedRemote('cloud:approvals', cb),
     onApprovalEvent: (cb) => onChangedRemote('cloud:approvalEvent', cb),
   },

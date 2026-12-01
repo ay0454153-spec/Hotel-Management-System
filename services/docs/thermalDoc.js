@@ -39,7 +39,9 @@ function buildThermalDocHtml(biz, doc, paperSize = '80mm') {
     @page { size: ${widthMm}mm auto; margin: 0; }
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      font-family: 'Cascadia Mono', 'Cascadia Code', 'Consolas', 'Lucida Console', 'Courier New', monospace;
+      /* Reference print is proportional sans — right-aligned numerics carry
+         the columns, monospace just wastes roll width. */
+      font-family: 'Segoe UI', 'Nirmala UI', Arial, sans-serif;
       /* Physical heads print ~8mm less than media width (80mm roll -> ~72mm
          printable). An edge-to-edge body put the right-aligned Amount column
          in the dead zone — last digits clipped on paper while the preview
@@ -63,26 +65,36 @@ function buildThermalDocHtml(biz, doc, paperSize = '80mm') {
     .meta td { padding: 0; font-size: ${base - 1}px; }
     .meta .l { font-weight: 600; }
     .meta .r { text-align: right; font-weight: 700; white-space: nowrap; }
-    /* Section band for multi-table docs — dashed frame owns its table. */
-    .band { font-weight: 900; text-transform: uppercase; text-align: center;
-            font-size: ${base}px; letter-spacing: 0.5px; padding: 2px 0;
-            border-top: 1px dashed #000; border-bottom: 1px dashed #000;
-            margin: 4px 0 2px; }
+    /* Category label — reference style: small teal text on its own line,
+       left-aligned. NOT a strip. Prints as dark-grey bold on mono thermal. */
+    .band { font-weight: 700; text-align: left; color: #0f766e;
+            font-size: ${base}px; padding: 3px 0 0;
+            margin: 0; }
     table.main { width: 100%; border-collapse: collapse;
-                 font-size: ${base + colAdj}px; margin-bottom: 5px; }
-    .main th { font-weight: 900; text-align: left; border-bottom: 2px solid #000;
-               padding: ${cellPad}; }
-    .main td { padding: ${cellPad}; vertical-align: top; font-weight: 600; }
-    .main td.r, .main th.r { text-align: right; white-space: nowrap; }
+                 font-size: ${base + colAdj}px; margin-bottom: 5px;
+                 /* Tabular digits — every numeric column lines up digit-for-
+                    digit even in a proportional face. This is what makes the
+                    reference print read so clean. */
+                 font-variant-numeric: tabular-nums; }
+    .main th { font-weight: 800; text-align: left; border-bottom: 2px solid #000;
+               padding: ${cellPad}; letter-spacing: .2px; }
+    .main td { padding: ${cellPad}; vertical-align: top; font-weight: 600;
+               padding-top: 2px; padding-bottom: 2px; }
+    /* Numeric columns need air — rate/amount were reading as one string. */
+    .main td.r, .main th.r { text-align: right; white-space: nowrap; padding-left: 5px; }
     .main td.r { font-weight: 700; }
+    /* Item names carry the row — medium-bold like the reference. */
+    .main td:first-child { font-weight: 700; }
     .main td:first-child { max-width: ${Math.round(widthMm * 0.45)}mm;
                            overflow-wrap: anywhere; }
+    /* Amount column — the money column reads heaviest. */
+    .main td.r:last-child, .main th.r:last-child { font-weight: 800; }
     /* Subtotals — every foot row gets a top rule + bold. */
     .main tfoot td { font-weight: 700; border-top: 1px solid #000; padding-top: 2px; }
-    /* Grand total — inverted band, unmistakable on a hung roll. */
-    .main tfoot tr.grand td { background: #000; color: #fff; border: none;
-                              font-weight: 900; font-size: ${base + colAdj + 3}px;
-                              padding: 3px 2px; }
+    /* Grand total — reference style: plain bold row, heavier top rule.
+       No inverted band. */
+    .main tfoot tr.grand td { border-top: 2px solid #000;
+                              font-weight: 900; font-size: ${base + colAdj + 1}px; }
     .foot { font-size: ${base - 2}px; text-align: center; margin-top: 4px; }
     /* Classic receipt cut marker. */
     .cut { text-align: center; letter-spacing: 5px; font-size: ${base}px;
@@ -101,30 +113,38 @@ function buildThermalDocHtml(biz, doc, paperSize = '80mm') {
     // stays a BLANK <th> so column count matches the rows (slicing would shift
     // every cell one column left under the wrong header).
     const colHeads = multi && heads[0]?.label
-      ? [{ ...heads[0], label: '' }, ...heads.slice(1)]
+      ? [{ ...heads[0], label: 'Item' }, ...heads.slice(1)]
       : heads;
     const headRow = colHeads.length
       ? `<thead><tr>${colHeads.map((h) => `<th class="${h.right ? 'r' : ''}">${esc(h.label)}</th>`).join('')}</tr></thead>`
       : '';
+    // Reference layout — one row per item; the name wraps inside its own
+    // column (numbers stay on the first line). Numeric columns print plain:
+    // the rupee glyph is stripped so columns never collide on the roll.
+    const cell = (c, i) => {
+      const right = heads[i]?.right;
+      const v = right ? String(c ?? '').replace(/₹\s?/g, '') : String(c ?? '');
+      return `<td class="${right ? 'r' : ''}">${esc(v)}</td>`;
+    };
+    const rowHtml = (r) => `<tr>${r.map(cell).join('')}</tr>`;
     // When head[0] is promoted, row cell 0 is the item label — it stays.
-    const body = `<tbody>${rows
-      .map((r) => `<tr>${r.map((c, i) => `<td class="${heads[i]?.right ? 'r' : ''}">${esc(c)}</td>`).join('')}</tr>`)
-      .join('')}</tbody>`;
+    const body = `<tbody>${rows.map(rowHtml).join('')}</tbody>`;
     const foot = foots.length
       ? `<tfoot>${foots.map((r) => {
           const grand = /grand\s*total/i.test(String(r[0] ?? ''));
-          return `<tr class="${grand ? 'grand' : ''}">${r
-            .map((c, i) => `<td class="${heads[i]?.right ? 'r' : ''}">${esc(c)}</td>`).join('')}</tr>`;
+          return `<tr class="${grand ? 'grand' : ''}">${r.map(cell).join('')}</tr>`;
         }).join('')}</tfoot>`
       : '';
     const band = multi && heads[0]?.label
-      ? `<div class="band">· ${esc(heads[0].label)} ·</div>` : '';
+      ? `<div class="band">${esc(heads[0].label)}</div>` : '';
     return `${band}<table class="main">${headRow}${body}${foot}</table>`;
   };
 
   return `<!doctype html><html><head><meta charset="utf-8"/><style>${css}</style></head><body>
     <div class="center hname">${esc(biz.restaurantName || 'HotelBarDost')}</div>
     ${biz.address ? `<div class="center quiet">${esc(biz.address)}${biz.district ? `, ${esc(biz.district)}` : ''}</div>` : ''}
+    ${biz.phone ? `<div class="center quiet">${esc(biz.phone)}</div>` : ''}
+    ${biz.gstin ? `<div class="center quiet">GSTIN: ${esc(biz.gstin)}</div>` : ''}
     ${biz.licence ? `<div class="center quiet">${esc(biz.licence)}</div>` : ''}
     <div class="rule-thick"></div>
     <div class="rtitle">${esc(doc.title || 'Report')}</div>

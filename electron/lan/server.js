@@ -497,8 +497,19 @@ function registerLanHandlers(ipcMain) {
   // Host's own LAN addresses + port — the desktop UI shows this (URL + QR)
   // so a phone can open the mobile PWA without typing an IP it has to find.
   ipcMain.handle('lan:hostInfo', async () => {
-    const urls = localIPv4s().map((i) => `http://${i.address}:${startedPort || 4077}/m/`);
-    const appUrls = localIPv4s().map((i) => `http://${i.address}:${startedPort || 4077}/app/`);
+    // QR-scan reachability: phones on the shop wifi can only reach classic
+    // private LAN ranges. Tailscale/CGNAT (100.64.0.0/10) NICs are virtual —
+    // scanning a QR that encodes one leads nowhere, so they rank last.
+    const rankNic = (ip) => {
+      if (/^192\.168\./.test(ip)) return 0;
+      if (/^10\./.test(ip)) return 1;
+      if (/^172\.(1[6-9]|2\d|3[01])\./.test(ip)) return 2;
+      if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip)) return 9; // CGNAT/Tailscale
+      return 5;
+    };
+    const nics = [...localIPv4s()].sort((a, b) => rankNic(a.address) - rankNic(b.address));
+    const urls = nics.map((i) => `http://${i.address}:${startedPort || 4077}/m/`);
+    const appUrls = nics.map((i) => `http://${i.address}:${startedPort || 4077}/app/`);
     let qrDataUrl = null;
     let appQrDataUrl = null;
     if (urls.length) {

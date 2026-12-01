@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Database, Store, ReceiptText, Printer, UtensilsCrossed, ShieldCheck, ScrollText, MonitorSmartphone, ArrowUp, ArrowDown, Smartphone, RefreshCw, BedDouble } from 'lucide-react'
+import { Settings as SettingsIcon, Plus, Edit2, Trash2, Save, Database, Store, ReceiptText, Printer, UtensilsCrossed, ShieldCheck, ScrollText, MonitorSmartphone, ArrowUp, ArrowDown, Smartphone, RefreshCw, BedDouble, CloudCog } from 'lucide-react'
 import { TopBar } from '../components/TopBar'
 import { Button } from '../components/shared/Button'
 import { Input, Select, Textarea } from '../components/shared/Input'
@@ -130,6 +130,11 @@ export function Settings() {
   const [lanBusy, setLanBusy] = useState(false)
   const [lanConfirm, setLanConfirm] = useState(null) // 'host' | 'client' | null
   const [lanMaint, setLanMaint] = useState(false)
+  // Owner cloud pairing — links this host's data to the owner portal.
+  // Backend (electron/cloud/agent.js) is fully wired; this is its only UI.
+  const [cloudSt, setCloudSt] = useState(null)
+  const [pairCode, setPairCode] = useState('')
+  const [cloudBusy, setCloudBusy] = useState(false)
   // Client-PC receipt printer — this PC's own OS printers via api.client
   // (LOCAL_ONLY). The host printer list above stays empty on a client;
   // receipts bill-side print HERE through the printJob relay.
@@ -160,6 +165,49 @@ export function Settings() {
       else toast.error(r?.error || 'Could not save printer')
     } catch (e) { toast.error(e.message) }
     setClientPrinterBusy(false)
+  }
+
+  const loadCloud = async () => {
+    try {
+      const r = await window.api.cloud?.status?.()
+      if (r) setCloudSt(r)
+    } catch (_) { /* cloud agent optional */ }
+  }
+  useEffect(() => {
+    loadCloud()
+    // Live status — the agent emits cloud:status on connect/disconnect/pair.
+    const off = window.api.cloud?.onStatus?.(s => { if (s) setCloudSt(prev => ({ ...prev, ...s })) })
+    return () => { if (typeof off === 'function') off() }
+  }, [])
+
+  const cloudPair = async () => {
+    if (!pairCode.trim() || cloudBusy) return
+    setCloudBusy(true)
+    try {
+      const r = await window.api.cloud.pair(pairCode.trim())
+      if (r?.success) { toast.success('Linked to the owner portal'); setPairCode('') }
+      else toast.error(r?.error || 'Pairing failed — check the code')
+    } catch (e) { toast.error(e.message) }
+    setCloudBusy(false)
+    loadCloud()
+  }
+  const cloudUnpair = async () => {
+    if (cloudBusy) return
+    setCloudBusy(true)
+    try {
+      const r = await window.api.cloud.unpair()
+      if (r?.success) toast.success('Unlinked from the owner portal')
+      else toast.error(r?.error || 'Could not unlink')
+    } catch (e) { toast.error(e.message) }
+    setCloudBusy(false)
+    loadCloud()
+  }
+  const cloudToggle = async (on) => {
+    if (cloudBusy) return
+    setCloudBusy(true)
+    try { await window.api.cloud.setEnabled(on) } catch (_) {}
+    setCloudBusy(false)
+    loadCloud()
   }
 
   useEffect(() => {
@@ -454,6 +502,31 @@ export function Settings() {
             })}
           </div>
           <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['screen_ntp_stock','sidebar_hidden','sidebar_order'])}>{t('common.save')}</Button>
+        </Section>
+
+        {/* Shift & Cash — the drawer-session ritual (login prompt, TopBar
+            chip, POS pill, EOD settle card) hides entirely when off. Past
+            shifts stay in the DB; turning it back on restores everything. */}
+        <Section title="Shift &amp; Cash Tracking">
+          <p className="text-xs text-gray-500 mb-3">
+            Turned off, staff are never asked to open a shift — no login
+            prompt, no TopBar chip, no End-of-Day settle card. Past shifts
+            remain in history. Turn it back on any time.
+          </p>
+          <div className="max-w-sm">
+            <Select label="Shift tracking" value={settings.shift_enabled || 'true'} onChange={e => setSetting('shift_enabled', e.target.value)}>
+              <option value="true">On — open/settle shifts &amp; drawer cash</option>
+              <option value="false">Off — no shift prompts anywhere</option>
+            </Select>
+          </div>
+          {((settings.shift_enabled || 'true') !== 'false') !== useSettingsStore.getState().shiftsEnabled() && (
+            <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-3 inline-block">
+              Unsaved change — takes effect across all screens after Save.
+            </p>
+          )}
+          <div>
+            <Button className="mt-4" size="sm" icon={Save} onClick={() => saveSection(['shift_enabled'])}>{t('common.save')}</Button>
+          </div>
         </Section>
         </>)}
 
@@ -1082,48 +1155,108 @@ export function Settings() {
                     <p className="text-[11px] text-emerald-600 font-semibold mb-3">Windows Firewall allows port {lanFw.port || 4077}.</p>
                   )}
 
-                  {/* Phone / tablet pairing — the waiter PWA on /m/ and the
-                      full app on /app/. QRs encode the best LAN URL
-                      (lan:hostInfo ranks the NICs). */}
+                  {/* Phone / tablet pairing — waiter PWA on /m/ (left) and the
+                      full app on /app/ (right), side by side so a scanner picks
+                      the right one at a glance. QRs encode the best LAN URL
+                      (lan:hostInfo ranks the NICs — real LAN first, Tailscale last). */}
                   <div className="border-t border-gray-100 pt-3 mt-1">
-                    <p className="text-[11px] font-bold text-gray-500 mb-2">Phones & tablets — waiter app:</p>
-                    <div className="flex items-start gap-4">
-                      {lanInfo?.qrDataUrl && (
-                        <img src={lanInfo.qrDataUrl} alt="Waiter app QR" className="w-24 h-24 rounded-lg border border-gray-200 flex-shrink-0" />
-                      )}
-                      <div>
-                        <p className="text-xs text-gray-500 mb-2">
-                          On the device's wifi, scan the code or open one of these — order taking only:
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          {(lanInfo?.urls || []).map(u => (
-                            <span key={u} className="font-mono text-[13px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-1.5">{u}</span>
-                          ))}
-                          {(lanInfo?.urls || []).length === 0 && (
-                            <span className="text-xs text-amber-600 font-medium">No LAN address detected — check the network connection.</span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      {/* LEFT — waiter app */}
+                      <div className="border border-emerald-200 bg-emerald-50/40 rounded-xl p-3">
+                        <p className="text-[11px] font-extrabold text-emerald-700 uppercase tracking-wide mb-1">Waiter app — order taking</p>
+                        <div className="flex items-start gap-3">
+                          {lanInfo?.qrDataUrl && (
+                            <img src={lanInfo.qrDataUrl} alt="Waiter app QR" className="w-24 h-24 rounded-lg border border-emerald-200 bg-white flex-shrink-0" />
                           )}
+                          <div className="min-w-0">
+                            <p className="text-xs text-gray-500 mb-2">Phones on this wifi — scan or open:</p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {(lanInfo?.urls || []).map(u => (
+                                <span key={u} className="font-mono text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1">{u}</span>
+                              ))}
+                              {(lanInfo?.urls || []).length === 0 && (
+                                <span className="text-xs text-amber-600 font-medium">No LAN address detected — check the network connection.</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                      {/* RIGHT — full app */}
+                      <div className="border border-indigo-200 bg-indigo-50/40 rounded-xl p-3">
+                        <p className="text-[11px] font-extrabold text-indigo-700 uppercase tracking-wide mb-1">Full app — tablets / billing</p>
+                        <div className="flex items-start gap-3">
+                          {lanInfo?.appQrDataUrl && (
+                            <img src={lanInfo.appQrDataUrl} alt="Full app QR" className="w-24 h-24 rounded-lg border border-indigo-200 bg-white flex-shrink-0" />
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-xs text-gray-500 mb-2">Full POS (tables, billing, reports) synced here:</p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {(lanInfo?.appUrls || []).map(u => (
+                                <span key={u} className="font-mono text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-2 py-1">{u}</span>
+                              ))}
+                              {(lanInfo?.appUrls || []).length === 0 && (
+                                <span className="text-xs text-amber-600 font-medium">No LAN address detected — check the network connection.</span>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-start gap-4 mt-3">
-                      {lanInfo?.appQrDataUrl && (
-                        <img src={lanInfo.appQrDataUrl} alt="Full app QR" className="w-24 h-24 rounded-lg border border-gray-200 flex-shrink-0" />
+                  </div>
+
+                  {/* Owner portal pairing — the cloud agent's only UI. Owner
+                      mints a pairing code in the portal and pastes it here;
+                      pairing is owner-gated in the IPC layer too. */}
+                  <div className="border-t border-gray-100 pt-3 mt-3">
+                    <div className="flex items-center gap-2 mb-1">
+                      <CloudCog className="w-4 h-4 text-sky-600" />
+                      <p className="text-[11px] font-bold text-gray-500">Owner portal — remote access</p>
+                      {cloudSt && (
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          cloudSt.status === 'online' ? 'bg-emerald-100 text-emerald-700'
+                          : cloudSt.status === 'unpaired' ? 'bg-gray-100 text-gray-500'
+                          : cloudSt.status === 'disabled' ? 'bg-gray-100 text-gray-500'
+                          : 'bg-amber-100 text-amber-700'}`}>
+                          {cloudSt.status === 'online' ? 'Connected'
+                           : cloudSt.status === 'unpaired' ? 'Not linked'
+                           : cloudSt.status === 'disabled' ? 'Paused'
+                           : cloudSt.status === 'connecting' ? 'Connecting…'
+                           : cloudSt.status === 'offline' ? 'Offline — retrying'
+                           : cloudSt.status}
+                        </span>
                       )}
-                      <div>
-                        <p className="text-[11px] font-bold text-gray-500 mb-1">Tablets — the entire app:</p>
-                        <p className="text-xs text-gray-500 mb-2">
-                          Scan or open one of these for the full POS (tables, billing, reports) synced to this PC:
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          {(lanInfo?.appUrls || []).map(u => (
-                            <span key={u} className="font-mono text-[13px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-1.5">{u}</span>
-                          ))}
-                          {(lanInfo?.appUrls || []).length === 0 && (
-                            <span className="text-xs text-amber-600 font-medium">No LAN address detected — check the network connection.</span>
-                          )}
-                        </div>
-                      </div>
                     </div>
+                    {!cloudSt?.paired ? (
+                      <>
+                        <p className="text-xs text-gray-500 mb-2">
+                          Paste the pairing code from your owner portal account to link this PC — sales,
+                          reports and remote approvals then reach your phone anywhere.
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text" value={pairCode} onChange={e => setPairCode(e.target.value)}
+                            placeholder="Pairing code"
+                            className="flex-1 max-w-xs px-3 py-2 border border-gray-300 rounded-lg text-sm font-mono font-bold tracking-wide focus:outline-none focus:ring-2 focus:ring-sky-400"
+                          />
+                          <Button size="sm" loading={cloudBusy} disabled={!pairCode.trim()} onClick={cloudPair}>Link</Button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-xs text-gray-500 mb-2">
+                          Linked{cloudSt.pairedAt ? ` since ${String(cloudSt.pairedAt).slice(0, 10)}` : ''}
+                          {cloudSt.url ? ` · ${cloudSt.url.replace(/^https?:\/\//, '')}` : ''}.
+                          {cloudSt.status === 'online' ? ' Live data is flowing to the portal.' : ''}
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <Button size="sm" variant="secondary" loading={cloudBusy}
+                            onClick={() => cloudToggle(!cloudSt.enabled)}>
+                            {cloudSt.enabled ? 'Pause sync' : 'Resume sync'}
+                          </Button>
+                          <Button size="sm" variant="danger" loading={cloudBusy} onClick={cloudUnpair}>Unlink</Button>
+                        </div>
+                      </>
+                    )}
                   </div>
 
                   {/* Connected devices — every LAN login registers here.

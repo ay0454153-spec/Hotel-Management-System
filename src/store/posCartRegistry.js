@@ -148,6 +148,23 @@ export const deleteTableCarts = (tableId) => {
   return [...keys]
 }
 
+// Drop ONE bill-slot of a table — used when an order settles outside
+// PosScreen (tables-grid PAY, pay on another device). Without this the
+// leftover slot keeps hasActiveForTable true and the tile stays green
+// 'occupied' forever. The table's other live bills keep their slots.
+export const deleteOrderCart = (tableId, orderId) => {
+  const key = orderCartKey(tableId, orderId)
+  delete _cartsByTable[key]
+  delete _sentQtyByCart[key]
+  delete _cartStartTime[key]
+  if (_activeCartTables.has(key)) {
+    const next = new Set(_activeCartTables)
+    next.delete(key)
+    _activeCartTables = next
+  }
+  return key
+}
+
 // Move ALL of a table's bill-slots to another table (shift-table flow).
 // Returns {from,to} key pairs so the active-cart Set can be re-pointed.
 export const moveTableCarts = (fromId, toId) => {

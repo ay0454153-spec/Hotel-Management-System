@@ -504,6 +504,7 @@ export function KitchenStock() {
       ['Items', filteredItems.length],
       ['Stock Value', `${currency}${totalValue.toFixed(2)}`],
     ],
+    landscape: true,
     head: [
       { label: 'Item' }, { label: 'Category' }, { label: 'Stock', right: true },
       { label: 'Min', right: true },

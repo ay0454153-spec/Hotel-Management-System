@@ -6,6 +6,12 @@ const { deniedFor } = require('../utils/guard');
 const fs = require('fs');
 const path = require('path');
 
+// Smart shift label — the 3pm line splits the lunch crew from the evening
+// crew. Caller can always override; this is just the sensible default.
+function autoShiftLabel() {
+  return new Date().getHours() < 15 ? 'Morning' : 'Evening'
+}
+
 function registerShiftHandlers() {
   ipcMain.handle('shifts:getHistory', () => {
     const deny = deniedFor('shifts:getHistory');
@@ -63,7 +69,9 @@ function registerShiftHandlers() {
         INSERT INTO shifts (opened_by, shift_name, opening_time, opening_cash, notes)
         VALUES (?, ?, datetime('now','localtime'), ?, ?)
       `);
-      stmt.run([opened_by, shift_name || 'Day Shift', opening_cash || 0, notes || '']);
+      // Negative float is a typo, not a debt — clamp at the door so the
+      // drawer's expected-cash math never starts below zero.
+      stmt.run([opened_by, shift_name || autoShiftLabel(), Math.max(0, Number(opening_cash) || 0), notes || '']);
       const shiftId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
       stmt.free();
       flushDbNow(); // day boundary — shift open must land on disk
@@ -75,7 +83,8 @@ function registerShiftHandlers() {
     const deny = deniedFor('shifts:close');
     if (deny) return deny;
     const db = getDb();
-    const { closed_by, closing_cash, expected_closing_cash, cash_variance, cash_withdrawn, cash_carried, shift_notes, cash_denoms } = data;
+    const { closed_by, closing_cash, expected_closing_cash, cash_variance, cash_withdrawn, cash_carried, shift_notes, cash_denoms,
+            next_opened_by, next_shift_name, next_opening_cash } = data;
     try {
       // Guard: only close a shift that is actually open — a second close would
       // silently overwrite closing_time and the settlement figures.
@@ -97,7 +106,9 @@ function registerShiftHandlers() {
           SET closed_by = ?, closing_time = datetime('now','localtime'), closing_cash = ?, expected_closing_cash = ?, cash_variance = ?, cash_withdrawn = ?, cash_carried = ?, shift_notes = ?
           WHERE id = ?
         `);
-        stmt.run([closed_by, closing_cash || 0, expected_closing_cash || 0, cash_variance || 0, cash_withdrawn || 0, cash_carried || 0, shift_notes || '', id]);
+        // Cash fields clamp at 0 — a typed '-' must not inflate the carry or
+        // under-report the withdrawal. Variance stays signed on purpose.
+        stmt.run([closed_by, Math.max(0, Number(closing_cash) || 0), Number(expected_closing_cash) || 0, Number(cash_variance) || 0, Math.max(0, Number(cash_withdrawn) || 0), Math.max(0, Number(cash_carried) || 0), shift_notes || '', id]);
         stmt.free();
 
         // Note-wise drawer count for the Daily Cash Book — [{d:500, n:943}].
@@ -116,11 +127,14 @@ function registerShiftHandlers() {
         // Auto-resume: the drawer never sleeps — settling ends this shift and
         // the next one opens immediately, carrying the leftover cash as its
         // float. A shift may run for days; close is just a cash handover.
+        // Handover: at a manager switch the INCOMING owner is recorded —
+        // next_opened_by differs from closed_by, and the log stays honest
+        // about who counted (closed_by) vs who now owns the drawer.
         const nextStmt = db.prepare(`
           INSERT INTO shifts (opened_by, shift_name, opening_time, opening_cash, notes)
-          VALUES (?, 'Day Shift', datetime('now','localtime'), ?, '')
+          VALUES (?, ?, datetime('now','localtime'), ?, '')
         `);
-        nextStmt.run([closed_by, cash_carried || 0]);
+        nextStmt.run([next_opened_by || closed_by, next_shift_name || autoShiftLabel(), Math.max(0, Number(next_opening_cash != null ? next_opening_cash : cash_carried) || 0)]);
         nextStmt.free();
         nextShiftId = db.exec("SELECT last_insert_rowid() as id")[0].values[0][0];
         db.run('COMMIT');
@@ -293,7 +307,15 @@ function registerShiftHandlers() {
     stats.cash_sales = cashRow.cash_sales;
 
     // Payment breakdown — khata-pending split out like endOfDay so credit
-    // never reads as cash in hand.
+    // never reads as cash in hand. sales_returns is optional (some builds
+    // never create it) — treat its share as zero when the table is absent.
+    const hasReturns = (db.exec(
+      "SELECT COUNT(*) AS c FROM sqlite_master WHERE type='table' AND name='sales_returns'"
+    )[0]?.values?.[0]?.[0] || 0) > 0;
+    const returnsSql = hasReturns
+      ? `- COALESCE((SELECT SUM(r.grand_total) FROM sales_returns r
+                WHERE r.bill_id = bills.id), 0)`
+      : '';
     const paymentStmt = db.prepare(`
       SELECT
         CASE WHEN khata_status = 'pending' THEN 'khata_pending'
@@ -302,8 +324,7 @@ function registerShiftHandlers() {
         SUM(CASE WHEN khata_status = 'pending' THEN grand_total
               - COALESCE((SELECT SUM(p.amount) FROM payments p
                 WHERE p.bill_id = bills.id AND p.status = 'completed'), 0)
-              - COALESCE((SELECT SUM(r.grand_total) FROM sales_returns r
-                WHERE r.bill_id = bills.id), 0)
+              ${returnsSql}
               ELSE grand_total END) as total
       FROM bills
       WHERE paid_at >= ? AND paid_at <= ?
@@ -324,15 +345,31 @@ function registerShiftHandlers() {
     // whichever shift was running when the entry was recorded absorbs it —
     // gap-time entries land on the next shift, and two same-date shifts can
     // never double-count since windows don't overlap.
-    const expStmt = db.prepare(`
-      SELECT COALESCE(SUM(amount), 0) AS cash_expenses, COUNT(*) AS cash_expense_count
-      FROM expenses
-      WHERE payment_method = 'cash' AND status IN ('recorded', 'paid')
-        AND (shift_id = ? OR (shift_id IS NULL AND created_at >= ? AND created_at <= ?))
-    `);
-    expStmt.bind([shiftId, windowStart, endTime]);
-    const expRow = expStmt.step() ? expStmt.getAsObject() : {};
-    expStmt.free();
+    // Only money that actually left the drawer counts: 'pending' expenses
+    // are promises, not outflows — they join on mark-paid (paid_at). For
+    // shift-less rows the sweep keys on when cash moved (paid_at if set).
+    const expTimeCol = (() => {
+      try {
+        const s = db.prepare(`SELECT name FROM pragma_table_info('expenses') WHERE name='paid_at'`);
+        const found = s.step(); s.free();
+        return found ? 'COALESCE(paid_at, created_at)' : 'created_at';
+      } catch (_) { return 'created_at'; }
+    })();
+    // Guarded like pours/ovr — pre-expenses-migration schemas lack the
+    // table and a bare prepare would blow up the whole stats response.
+    let expRow = { cash_expenses: 0, cash_expense_count: 0 };
+    try {
+      const expStmt = db.prepare(`
+        SELECT COALESCE(SUM(amount), 0) AS cash_expenses, COUNT(*) AS cash_expense_count
+        FROM expenses
+        WHERE payment_method = 'cash' AND status IN ('recorded','paid')
+          AND (shift_id = ? OR (shift_id IS NULL AND ${expTimeCol} >= ? AND ${expTimeCol} <= ?))
+      `);
+      expStmt.bind([shiftId, windowStart, endTime]);
+      const row = expStmt.step() ? expStmt.getAsObject() : null;
+      expStmt.free();
+      if (row) expRow = row;
+    } catch (_) { /* expenses table absent on very old schemas */ }
 
     // Day-close warnings — pending khata billed in this window + orders never
     // settled. Surfaced in the close settlement so nothing slips past EOD.
@@ -396,6 +433,29 @@ function registerShiftHandlers() {
     } catch (_) { /* opened_shift_id absent pre-v52 */ }
     const carriedIn = carriedOrders.filter(o => o.carried_in);
 
+    // Pours in window — stock that left the shelf during this shift.
+    // Billed pours carry bill_item_id; pours claimed by still-open tables sit
+    // as unclaimed 'order' OUT movements (reason='pour'). Reversals excluded.
+    // Grouped per item so the incoming manager sees "what poured". Top 8.
+    let pours = []
+    try {
+      const pStmt = db.prepare(`
+        SELECT ii.name AS item_name, COALESCE(SUM(sm.quantity), 0) AS qty, COUNT(*) AS lines
+        FROM stock_movements sm
+        LEFT JOIN inventory_items ii ON ii.id = sm.inventory_item_id
+        WHERE sm.movement_type = 'out'
+          AND COALESCE(sm.is_reversal, 0) = 0
+          AND (sm.bill_item_id IS NOT NULL OR sm.reason = 'pour')
+          AND sm.created_at >= ? AND sm.created_at <= ?
+        GROUP BY sm.inventory_item_id
+        ORDER BY qty DESC
+        LIMIT 8
+      `)
+      pStmt.bind([windowStart, endTime])
+      while (pStmt.step()) pours.push(pStmt.getAsObject())
+      pStmt.free()
+    } catch (_) { /* stock_movements cols absent on very old schemas */ }
+
     return {
       ...stats,
       opening_cash: shift.opening_cash,
@@ -410,6 +470,7 @@ function registerShiftHandlers() {
       carried_in_total: carriedIn.reduce((s, o) => s + (Number(o.total) || 0), 0),
       overridden_lines: ovr.count,
       overridden_diff: ovr.diff,
+      pours,
     };
   });
 }
