@@ -35,7 +35,10 @@ const BUFFER_MAX = 500;
 // but report handlers may read actor for scoping — give them a neutral
 // one. The LAN lesson applies: identity comes from the authenticated
 // agent session (installation token), never from job args.
-const CLOUD_ACTOR = { id: null, name: 'cloud-agent', role: 'owner' };
+// id must be non-null: session.setActor() silently drops actors without one,
+// which left every cloud job unauthenticated (NOT_AUTHENTICATED) whenever no
+// staff member was signed in at the counter. Matches Lodging's sentinel.
+const CLOUD_ACTOR = { id: 'cloud-agent', name: 'cloud-agent', role: 'owner' };
 
 let state = {
   status: 'off',           // off | connecting | online | offline | unpaired | disabled

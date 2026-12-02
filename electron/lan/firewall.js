@@ -6,7 +6,12 @@
 // on the host screen, no installer needed).
 const { execFile } = require('child_process');
 
-const RULE_NAME = 'HotelBarDost LAN';
+// Space-free on purpose: Start-Process -ArgumentList strips embedded quotes
+// on their way to the native exe (verified — netsh receives the token broken),
+// so `name="HotelBarDost LAN"` never actually created a rule even when the
+// user approved the UAC prompt. No spaces, no quoting, nothing left to mangle.
+const RULE_NAME = 'HotelBarDost-LAN';
+const LEGACY_RULE_NAME = 'HotelBarDost LAN';
 
 // Run a PowerShell one-liner; resolve { ok, out } — never throws.
 function ps(cmd, timeoutMs = 8000) {
@@ -22,7 +27,7 @@ function ps(cmd, timeoutMs = 8000) {
 async function checkFirewall(port) {
   if (process.platform !== 'win32') return { supported: false, status: 'na', port };
   const { ok, out } = await ps(
-    `(Get-NetFirewallRule -DisplayName '${RULE_NAME}' -ErrorAction SilentlyContinue | Measure-Object).Count`,
+    `(Get-NetFirewallRule -DisplayName '${RULE_NAME}','${LEGACY_RULE_NAME}' -ErrorAction SilentlyContinue | Measure-Object).Count`,
     15000); // cold PowerShell + first rule enumeration can exceed 8s
   if (!ok) return { supported: true, status: 'unknown', rule: RULE_NAME, port };
   return { supported: true, status: parseInt(out, 10) > 0 ? 'open' : 'missing', rule: RULE_NAME, port };
@@ -31,7 +36,7 @@ async function checkFirewall(port) {
 // Fires the UAC prompt on the host screen, then re-checks the rule.
 async function openFirewall(port) {
   if (process.platform !== 'win32') return { success: false, error: 'Windows only' };
-  const argList = ['advfirewall', 'firewall', 'add', 'rule', `name="${RULE_NAME}"`,
+  const argList = ['advfirewall', 'firewall', 'add', 'rule', `name=${RULE_NAME}`,
     'dir=in', 'action=allow', 'protocol=TCP', `localport=${port}`]
     .map((a) => `'${a.replace(/'/g, "''")}'`).join(',');
   // -Wait keeps the outer shell alive until the elevated netsh exits, so the
