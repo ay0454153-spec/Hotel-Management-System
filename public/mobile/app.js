@@ -532,7 +532,8 @@ function agoLabel(ts) {
 function appShell(title, bodyHtml, opts) {
   opts = opts || {};
   const connBanner =
-    (!state.online ? bannerBox('bad', 'wifiOff', 'Cannot reach the host', 'Your unsent items are safe on this phone. Nothing can be sent right now.') : '') +
+    (!state.online ? bannerBox('bad', 'wifiOff', 'Cannot reach the host', 'Your unsent items are safe on this phone. Nothing can be sent right now.',
+      `<button class="btn ghost small" style="white-space:nowrap" onclick="resetHost()">Reset host</button>`) : '') +
     (state.maintenance ? bannerBox('warn', 'hold', 'Host is in maintenance', 'Orders are paused for a moment. Unsent items stay on this phone.') : '') +
     (state.outbox.length && state.online ? bannerBox('warn', 'clock', `${state.outbox.length} pending send${state.outbox.length > 1 ? 's' : ''}`, 'Retrying in the background — do not re-enter these items.') : '');
   return `
@@ -672,7 +673,8 @@ async function renderLogin() {
   } catch (e) {
     if (e.code !== 'NOT_AUTHENTICATED') {
       mount(appShell('Sign in', `<div class="card centerbox"><div class="err">Host unreachable.</div>
-        <button class="btn ghost block" onclick="nav('#connect')">Change host</button></div>`, {}));
+        <button class="btn ghost block" onclick="nav('#connect')">Change host</button>
+        <button class="btn danger block" style="margin-top:8px" onclick="resetHost()">Reset host link</button></div>`, {}));
       setOnlineFlag(false);
       return;
     }
@@ -762,6 +764,20 @@ window.doPwLogin = async function () {
     } else err.textContent = (r && r.error) || 'Login failed';
   } catch (e) { err.textContent = e.message || 'Host unreachable'; }
 };
+// Forget the saved host link entirely (dead/changed host, moved network) —
+// wipes host + session and lands on the connect screen for a fresh pair.
+// Offered wherever the host is unreachable so a waiter is never trapped on
+// an error screen with only Retry.
+window.resetHost = function () {
+  confirmSheet('Reset host link?',
+    'This phone will forget the saved host (' + esc(state.host || '') + ') and sign out. You can connect again with the correct host address — the desktop LAN panel shows it.',
+    'Reset host', () => {
+      lsDel(LS.host); lsDel(LS.token); lsDel(LS.user);
+      state.host = null; state.token = null; state.user = null;
+      if (es) { es.close(); es = null; }
+      location.hash = '#connect';
+    }, true);
+};
 window.doLogout = async function () {
   try { await invoke('auth:logout', []); } catch (_) {}
   state.token = null; state.user = null; state.drafts = {};
@@ -834,7 +850,8 @@ async function renderTables() {
   } catch (e) {
     if (e.code === 'NOT_AUTHENTICATED') return;
     mountApp('Tables', `<div class="card"><div class="err">${esc(e.message)}</div>
-      <button class="btn ghost block" onclick="refreshCurrent()">Retry</button></div>`,
+      <button class="btn ghost block" onclick="refreshCurrent()">Retry</button>
+      <button class="btn danger block" style="margin-top:8px" onclick="resetHost()">Reset host link</button></div>`,
       { logout: true, refresh: true, tab: 'tables' });
     return;
   }
