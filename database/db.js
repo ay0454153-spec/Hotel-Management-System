@@ -2565,6 +2565,144 @@ function runMigrations(db, preUpgradeBackupPath = null) {
         if (chk !== 'ok') throw new Error('users.email patch failed integrity_check: ' + chk)
       }
     },
+    {
+      // Margin/valuation reports must cost each sale at the cost in force
+      // on the sale date, not today's cost — same defect class mrp_history
+      // (v79) fixed for MRP. confirmPurchase() appends a row per confirmed
+      // line; inventory:update appends on manual cost edits; this backfill
+      // rebuilds history from existing purchase lines (rate as-of the
+      // invoice date, applying the same purchase-unit conversion the
+      // confirm path uses) so pre-existing sales price correctly.
+      version: 116,
+      description: 'cost_history — cost-per-unit effective-date trail; backfilled from purchase lines by invoice date',
+      up: (db) => {
+        db.run(`CREATE TABLE IF NOT EXISTS cost_history (
+          id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+          inventory_item_id  INTEGER NOT NULL REFERENCES inventory_items(id),
+          cost_per_unit      REAL,
+          recorded_at        TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+          source             TEXT,
+          purchase_item_id   INTEGER DEFAULT NULL
+        )`)
+        db.run(`CREATE INDEX IF NOT EXISTS idx_cost_history_item_time
+                ON cost_history(inventory_item_id, recorded_at)`)
+        try {
+          const rows = []
+          const q = db.prepare(`
+            SELECT pi.id as purchase_item_id, pi.inventory_item_id, pi.rate, pi.unit,
+                   ii.unit as stock_unit, ii.purchase_unit, ii.conversion_qty,
+                   COALESCE(NULLIF(p.invoice_date,''), NULLIF(p.tp_date,''), date(p.created_at)) as eff_date
+            FROM purchase_items pi
+            JOIN purchases p ON p.id = pi.purchase_id
+            JOIN inventory_items ii ON ii.id = pi.inventory_item_id
+            WHERE pi.inventory_item_id IS NOT NULL AND COALESCE(p.status,'') != 'cancelled' AND pi.rate > 0
+            ORDER BY eff_date, pi.id`)
+          while (q.step()) rows.push(q.getAsObject())
+          q.free()
+          // Same canonicalization + conversion as PurchaseService.confirmPurchase:
+          // a line priced in stock units converts up by the pack factor;
+          // otherwise the line rate is already per purchase unit.
+          const canon = (u) => String(u || '').trim().toLowerCase().replace(/s$/, '')
+          const ins = db.prepare(
+            'INSERT INTO cost_history (inventory_item_id, cost_per_unit, recorded_at, source, purchase_item_id) VALUES (?, ?, ?, ?, ?)')
+          for (const r of rows) {
+            const conv = Number(r.conversion_qty) || 0
+            const lineU = canon(r.unit), stockU = canon(r.stock_unit), packU = canon(r.purchase_unit)
+            const costRate = (packU && conv > 0 && lineU === stockU && lineU !== packU)
+              ? Number(r.rate) * conv : Number(r.rate)
+            ins.run([r.inventory_item_id, costRate, String(r.eff_date), 'purchase_backfill', r.purchase_item_id])
+          }
+          ins.free()
+          // Baseline for costed items with no purchase history — same
+          // uniform-history approximation as the mrp_history baseline.
+          db.run(`INSERT INTO cost_history (inventory_item_id, cost_per_unit, recorded_at, source)
+                  SELECT ii.id, ii.cost_per_unit, '2000-01-01 00:00:00', 'baseline'
+                  FROM inventory_items ii
+                  WHERE ii.cost_per_unit > 0
+                    AND NOT EXISTS (SELECT 1 FROM cost_history ch WHERE ch.inventory_item_id = ii.id)`)
+        } catch (_) { /* purchase tables absent on minimal test schemas — baseline-only is fine */ }
+      }
+    },
+    {
+      version: 117,
+      description: 'suppliers.channel — tp/ntp/both vendor typing for the godown purchase-list filter',
+      up: (db) => {
+        if (!hasColumn(db, 'suppliers', 'channel')) {
+          // 'both' default — existing vendors stay visible on both screens
+          // until the operator types them; nothing disappears overnight.
+          db.run("ALTER TABLE suppliers ADD COLUMN channel TEXT NOT NULL DEFAULT 'both'")
+        }
+      }
+    },
+    {
+      version: 118,
+      description: 'channel-aware costing — cost_history self-heal for divergent DBs + channel column + tp/ntp-aware backfill',
+      up: (db) => {
+        // Self-heal: divergent-lineage restores can carry the v116 stamp
+        // without the table (seen in the field) — CREATE IF NOT EXISTS makes
+        // this migration repair them instead of trusting the version chain.
+        db.run(`CREATE TABLE IF NOT EXISTS cost_history (
+          id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+          inventory_item_id  INTEGER NOT NULL REFERENCES inventory_items(id),
+          cost_per_unit      REAL,
+          recorded_at        TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+          source             TEXT,
+          purchase_item_id   INTEGER DEFAULT NULL
+        )`)
+        db.run(`CREATE INDEX IF NOT EXISTS idx_cost_history_item_time
+                ON cost_history(inventory_item_id, recorded_at)`)
+        // Channel — 'tp' / 'ntp' / NULL. NULL rows (master-cost edits,
+        // baselines) apply to BOTH channels as fallback; purchase-derived
+        // rows carry their purchase's excise visibility, matching the pool
+        // replay rule exactly: excise_exempt purchase → 'ntp', else 'tp'.
+        if (!hasColumn(db, 'cost_history', 'channel')) {
+          db.run("ALTER TABLE cost_history ADD COLUMN channel TEXT DEFAULT NULL")
+        }
+        try {
+          // Backfill channel on rows already linked to purchase lines
+          // (healthy v116 DBs) — idempotent, only touches NULL rows.
+          db.run(`UPDATE cost_history SET channel = (
+                    SELECT CASE WHEN COALESCE(p.excise_exempt,0) = 1 THEN 'ntp' ELSE 'tp' END
+                    FROM purchase_items pi JOIN purchases p ON p.id = pi.purchase_id
+                    WHERE pi.id = cost_history.purchase_item_id)
+                  WHERE purchase_item_id IS NOT NULL AND channel IS NULL`)
+          // Purchase-line backfill, per-row guarded so re-runs never duplicate
+          // (v116 may have already backfilled on healthy DBs).
+          const rows = []
+          const q = db.prepare(`
+            SELECT pi.id as purchase_item_id, pi.inventory_item_id, pi.rate, pi.unit,
+                   ii.unit as stock_unit, ii.purchase_unit, ii.conversion_qty,
+                   COALESCE(NULLIF(p.invoice_date,''), NULLIF(p.tp_date,''), date(p.created_at)) as eff_date,
+                   CASE WHEN COALESCE(p.excise_exempt,0) = 1 THEN 'ntp' ELSE 'tp' END as ch
+            FROM purchase_items pi
+            JOIN purchases p ON p.id = pi.purchase_id
+            JOIN inventory_items ii ON ii.id = pi.inventory_item_id
+            WHERE pi.inventory_item_id IS NOT NULL AND COALESCE(p.status,'') != 'cancelled' AND pi.rate > 0
+              AND NOT EXISTS (SELECT 1 FROM cost_history ch WHERE ch.purchase_item_id = pi.id)
+            ORDER BY eff_date, pi.id`)
+          while (q.step()) rows.push(q.getAsObject())
+          q.free()
+          const canon = (u) => String(u || '').trim().toLowerCase().replace(/s$/, '')
+          const ins = db.prepare(
+            'INSERT INTO cost_history (inventory_item_id, cost_per_unit, recorded_at, source, purchase_item_id, channel) VALUES (?, ?, ?, ?, ?, ?)')
+          for (const r of rows) {
+            const conv = Number(r.conversion_qty) || 0
+            const lineU = canon(r.unit), stockU = canon(r.stock_unit), packU = canon(r.purchase_unit)
+            const costRate = (packU && conv > 0 && lineU === stockU && lineU !== packU)
+              ? Number(r.rate) * conv : Number(r.rate)
+            ins.run([r.inventory_item_id, costRate, String(r.eff_date), 'purchase_backfill', r.purchase_item_id, r.ch])
+          }
+          ins.free()
+          // Baseline for costed items with no purchase history — channel-less
+          // (applies to both pools), same uniform-history approximation as v116.
+          db.run(`INSERT INTO cost_history (inventory_item_id, cost_per_unit, recorded_at, source)
+                  SELECT ii.id, ii.cost_per_unit, '2000-01-01 00:00:00', 'baseline'
+                  FROM inventory_items ii
+                  WHERE ii.cost_per_unit > 0
+                    AND NOT EXISTS (SELECT 1 FROM cost_history ch WHERE ch.inventory_item_id = ii.id)`)
+        } catch (_) { /* purchase tables absent on minimal test schemas — baseline-only is fine */ }
+      }
+    },
   ]
 
   const currentVersion = getSchemaVersion(db)

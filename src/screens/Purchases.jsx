@@ -68,7 +68,7 @@ export function Purchases() {
   // Committed purchase lines — added via the item composer, edited via the grid.
   const [lines, setLines] = useState([])
   // Item composer state — Type (Liquor/Kitchen) → product typeahead → qty/price.
-  const emptyEntry = { inventory_item_id: '', item_name: '', quantity: '1', unit: '', rate: '', total_price: '', tax_percent: '0', tp_no: '', qty_cases: '', case_size: '', batch_no: '', mfg_month: '', mrp: '', menu_price: '' }
+  const emptyEntry = { inventory_item_id: '', item_name: '', quantity: '1', unit: '', qty_unit: 'btl', rate: '', total_price: '', tax_percent: '0', tp_no: '', qty_cases: '', case_size: '', batch_no: '', mfg_month: '', mrp: '', menu_price: '' }
   const [entry, setEntry] = useState(emptyEntry)
   const [entryType, setEntryType] = useState('bar')
   const [showOpening, setShowOpening] = useState(false)
@@ -306,17 +306,33 @@ export function Purchases() {
       setDupPending(true)
       return
     }
-    const q = parseFloat(entry.quantity) || 0
-    const r = parseFloat(entry.rate) || 0
+    // Case-mode conversion — when the operator entered in CASES, the Qty box
+    // counted cases and Rate was per case. Stock posts in stock units, so:
+    //   quantity_stock = qty_cases × case_size
+    //   rate_stock     = rate_case ÷ case_size
+    // Line total q·r is invariant under the conversion. qty_cases/case_size
+    // are committed on the line so the grid + history keep the case view.
+    const cs = parseFloat(entry.case_size) || 0
+    const caseMode = entry.qty_unit === 'case' && cs > 0 && item
+    const qIn = parseFloat(entry.quantity) || 0
+    const rIn = parseFloat(entry.rate) || 0
     const tx = parseFloat(entry.tax_percent) || 0
+    const q = caseMode ? qIn * cs : qIn
+    const r = caseMode ? rIn / cs : rIn
     // _custom is composer UI state — never belongs on a committed line.
     const { _custom, ...lineEntry } = entry
     setLines(prev => [...prev, {
       ...lineEntry,
+      quantity: String(q),
+      rate: String(Math.round(r * 100) / 100),
+      total_price: q > 0 ? (q * r).toFixed(2) : lineEntry.total_price,
+      qty_cases: caseMode ? String(qIn) : (lineEntry.qty_cases || ''),
       // TP auto-fill: a blank line TP inherits the bill-header TP so the
       // operator doesn't retype it on every liquor line. Still editable.
       tp_no: entry.tp_no || form.tp_number || '',
-      item_name: item ? ((item.display_name || '').trim() || item.name) : entry.item_name.trim(),
+      // Full inventory name on purchase lines — the short POS display_name
+      // alias hides brand+size the operator verifies against the invoice.
+      item_name: item ? ((item.name || '').trim() || item.display_name) : entry.item_name.trim(),
       // Linked lines always carry the item's stock unit — quantity posts
       // raw into store_stock, so the label must match the stored qty basis.
       unit: item ? (item.unit || 'units') : (lineEntry.unit || 'units'),
@@ -328,7 +344,7 @@ export function Purchases() {
       total_amount: q * r * (1 + tx / 100),
     }])
     // Keep Type + case size for fast repeat entry; clear the rest, refocus search.
-    setEntry({ ...emptyEntry, unit: entryType === 'bar' ? t('inventory.unitBottles') : 'units', case_size: entry.case_size })
+    setEntry({ ...emptyEntry, unit: entryType === 'bar' ? t('inventory.unitBottles') : 'units', case_size: entry.case_size, qty_unit: entry.qty_unit || 'btl' })
     setDupPending(false)
     setTimeout(() => entryRef.current?.focusSearch(), 0)
   }

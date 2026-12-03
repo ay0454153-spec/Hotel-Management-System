@@ -7,6 +7,7 @@ import { useToast } from '../Toast'
 import { ConfirmDialog } from '../Modal'
 import { brandRowsSort, mlFromName, foldBrands, sizesText } from '../pos/posUtils'
 import { ChartCard, ChartEmpty, TrendChart, BarsChart, HBarChart, MixDonut, StackedBars, timeSeries, timeStack, keyTotals, PALETTE } from './charts'
+import { CostWorksheetModal } from './CostWorksheetModal'
 import { format, parseISO } from 'date-fns'
 
 const fmtDate = (v) => { try { return format(parseISO(v), 'd MMM yyyy') } catch { return v || '—' } }
@@ -882,15 +883,22 @@ export function LiquorMarginPanel({ onBack }) {
   const [range, setRange] = useState(defaultRange())
   const [sort, setSort] = useReportSort('margin', MARGIN_SORTS, 'margin')
   const [search, setSearch] = useState('')
+  // TP/NTP channel filter — same pool semantics as Brand-wise Sales.
+  const [chan, setChan] = useState('all')
+  const [costSheet, setCostSheet] = useState(false)
+  // Bumping tick re-runs the report — cost saves reprice sales going forward.
+  const [tick, setTick] = useState(0)
   const { data, loading, error } = useReport(
-    () => window.api.reports.liquorMargin(range.start, range.end), [range])
+    () => window.api.reports.liquorMargin(range.start, range.end), [range, tick])
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase()
     const list = (Array.isArray(data) ? data : [])
       .filter(r => !q || (r.item_name || '').toLowerCase().includes(q) || (r.brand_name || '').toLowerCase().includes(q))
-    // Fold same-brand size variants into ONE brand row — sizes[] keeps each
-    // size's units/cost/margin, rendered as a '30×1 · 90×2' series.
-    const brands = foldBrands(list, {
+      .filter(r => chan === 'all' || r.channel === chan)
+    // Fold within each channel separately — TP and NTP stock of the same
+    // brand can cost differently, so their margins must never blend. Each
+    // folded brand carries its channel through as a row tag.
+    const foldCfg = {
       name: r => r.item_name,
       ml: r => Number(r.bottle_size_ml) || mlFromName(r.item_name),
       qty: r => r.units_sold,
@@ -898,35 +906,68 @@ export function LiquorMarginPanel({ onBack }) {
       extra: (b, r) => {
         b.cost = (b.cost || 0) + (r.total_cost || 0)
         b.margin = (b.margin || 0) + (r.total_margin || 0)
+        b.mrpTotal = (b.mrpTotal || 0) + (r.total_mrp || 0)
+        b.mrpMargin = (b.mrpMargin || 0) + (r.mrp_margin || 0)
+        b.costKnown = b.costKnown || !!r.costKnown
         b.ml = (b.ml || 0) + (r.ml_sold || 0)
+        // NOTE: accBtl itself accumulates ml_sold/bottle_size into b.btlEq —
+        // do not add it here as well or every per-bottle rate halves.
         accBtl(b, r, 'units_sold')
       },
-    })
+    }
+    const parts = new Map()
+    for (const r of list) {
+      const c = r.channel || ''
+      if (!parts.has(c)) parts.set(c, [])
+      parts.get(c).push(r)
+    }
+    const brands = []
+    for (const [c, rowsC] of parts) {
+      for (const b of foldBrands(rowsC, foldCfg)) {
+        b.channel = c || null
+        brands.push(b)
+      }
+    }
     const minMl = (b) => b.sizes.length ? Math.min(...b.sizes.map(s => s.ml)) : Number.MAX_SAFE_INTEGER
     const CMP = {
-      brand: (a, b) => a.label.localeCompare(b.label),
+      brand: (a, b) => a.label.localeCompare(b.label) || String(a.channel).localeCompare(String(b.channel)),
       size: (a, b) => minMl(a) - minMl(b) || a.label.localeCompare(b.label),
       revenue: (a, b) => b.revenue - a.revenue,
       units: (a, b) => btlEffQ(b) - btlEffQ(a),
       margin: (a, b) => (b.margin || 0) - (a.margin || 0),
     }
     return brands.sort(CMP[sort] || CMP.margin)
-  }, [data, sort, search])
+  }, [data, sort, search, chan])
+
+  // Per-bottle-equivalent rates — weighted across the brand's size mix.
+  const buyBtl = (r) => r.costKnown && r.btlEq > 0 ? r.cost / r.btlEq : null
+  const mrpBtl = (r) => r.btlEq > 0 ? r.mrpTotal / r.btlEq : null
+  const saleBtl = (r) => r.btlEq > 0 ? r.revenue / r.btlEq : null
+  const mgnPct = (r) => r.costKnown && r.revenue > 0 ? (r.margin / r.revenue) * 100 : null
+  const chanTag = (r) => r.channel ? ` (${r.channel.toUpperCase()})` : ''
 
   const doc = reportDoc({
-    title: 'Liquor Margin', subtitle: 'Per-item liquor revenue, cost and margin',
+    title: 'Liquor Margin', subtitle: 'Per-item liquor revenue, cost, MRP and margin — cost/MRP as-of sale date',
     meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)]],
-    head: [{ label: 'Brand' }, { label: 'Sizes (ml×units)' }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }],
-    rows: rows.map((r) => [r.label, sizesText(r), btlQtyText(r), fmtC(r.revenue, currency), fmtC(r.cost, currency), fmtC(r.margin, currency)]),
+    head: [{ label: 'Brand' }, { label: 'Sizes (ml×units)' }, { label: 'Qty (btl)', right: true }, { label: 'Buy/btl', right: true }, { label: 'MRP/btl', right: true }, { label: 'Sale/btl', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }, { label: 'Mgn %', right: true }],
+    rows: rows.map((r) => [r.label + chanTag(r), sizesText(r), btlQtyText(r),
+      buyBtl(r) != null ? fmtC(buyBtl(r), currency) : '—',
+      mrpBtl(r) != null ? fmtC(mrpBtl(r), currency) : '—',
+      saleBtl(r) != null ? fmtC(saleBtl(r), currency) : '—',
+      fmtC(r.revenue, currency),
+      r.costKnown ? fmtC(r.cost, currency) : '—',
+      r.costKnown ? fmtC(r.margin, currency) : '—',
+      mgnPct(r) != null ? `${mgnPct(r).toFixed(1)}%` : '—']),
   })
 
   return (
-    <ReportShell title="Liquor Margin" description="Per-brand liquor revenue, cost and margin — sizes folded. Margin = revenue − estimated pour cost."
+    <ReportShell title="Liquor Margin" description="Per-brand liquor revenue, cost, MRP and margin — sizes folded. Cost/MRP resolved as-of each sale date; edits never reprice past sales."
       onBack={onBack} loading={loading} error={error} isEmpty={rows.length === 0}
       stats={[
         { label: 'Revenue', value: fmtC(rows.reduce((s, r) => s + (r.revenue || 0), 0), currency) },
         { label: 'Cost', value: fmtC(rows.reduce((s, r) => s + (r.cost || 0), 0), currency) },
         { label: 'Margin', value: fmtC(rows.reduce((s, r) => s + (r.margin || 0), 0), currency), tone: rows.reduce((s, r) => s + (r.margin || 0), 0) >= 0 ? 'good' : 'bad' },
+        { label: 'MRP − Sale', value: fmtC(rows.reduce((s, r) => s + (r.mrpMargin || 0), 0), currency), tone: rows.reduce((s, r) => s + (r.mrpMargin || 0), 0) >= 0 ? 'good' : 'bad' },
       ]}
       emptyText="No liquor sales in this range"
       charts={
@@ -942,20 +983,49 @@ export function LiquorMarginPanel({ onBack }) {
       filters={
         <div className="flex items-center gap-2 flex-wrap">
           <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          {/* Channel filter — TP/NTP margins never blend across pools. */}
+          <div className="flex rounded-lg border border-gray-200 overflow-hidden">
+            {[['all', 'All'], ['tp', 'TP'], ['ntp', 'NTP']].map(([v, lbl]) => (
+              <button key={v} type="button" onClick={() => setChan(v)}
+                title={v === 'all' ? 'Both channels, split per row' : `Only ${lbl}-sourced sales — unattributed rows hidden`}
+                className={`px-2.5 py-1.5 text-[11px] font-extrabold tracking-wide transition-colors ${
+                  chan === v
+                    ? v === 'tp' ? 'bg-amber-500 text-white' : v === 'ntp' ? 'bg-violet-500 text-white' : 'bg-slate-600 text-white'
+                    : 'text-gray-500 hover:bg-gray-50'
+                }`}>{lbl}</button>
+            ))}
+          </div>
           <SortBar options={MARGIN_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search item / brand…" />
+          <button type="button" onClick={() => setCostSheet(true)}
+            title="Bulk-enter purchase costs for every liquor brand in one grid — closes the NO COST gaps"
+            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-extrabold hover:bg-emerald-700">
+            Fix costs
+          </button>
         </div>
       }
       doc={doc} dateTag={`${range.start}_to_${range.end}`}>
+      <CostWorksheetModal isOpen={costSheet} onClose={() => setCostSheet(false)} onSaved={() => setTick(t => t + 1)} />
       <ReportTable
-        head={[{ label: 'Brand' }, { label: 'Sizes (ml×units)' }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }]}>
+        head={[{ label: 'Brand' }, { label: 'Sizes (ml×units)' }, { label: 'Qty (btl)', right: true }, { label: 'Buy/btl', right: true }, { label: 'MRP/btl', right: true }, { label: 'Sale/btl', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }, { label: 'Mgn %', right: true }]}>
         {rows.map((r, i) => (
           <tr key={i} className="border-b border-gray-100 last:border-0">
-            <Td bold>{r.label}</Td>
+            <Td bold>
+              <span className="flex items-center gap-1.5">
+                {r.label}
+                {r.channel === 'tp' && <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-extrabold uppercase" title="Sold from excise-tracked (TP) stock — costed at TP purchase rates">TP</span>}
+                {r.channel === 'ntp' && <span className="px-1 py-0.5 rounded bg-violet-100 text-violet-700 text-[9px] font-extrabold uppercase" title="Sold from non-TP (exempt) stock — costed at NTP purchase rates">NTP</span>}
+                {!r.costKnown && <span className="px-1 py-0.5 rounded bg-rose-100 text-rose-700 text-[9px] font-bold uppercase" title="No cost rate anywhere for this brand — enter it via the cost worksheet or a purchase">No cost</span>}
+              </span>
+            </Td>
             <Td><span className="text-gray-500 text-[11px]">{sizesText(r)}</span></Td>
             <Td right>{btlQtyCell(r)}</Td>
+            <Td right className="text-gray-600">{buyBtl(r) != null ? fmtC(buyBtl(r), currency) : <span className="text-gray-300">—</span>}</Td>
+            <Td right className="text-gray-500">{mrpBtl(r) != null ? fmtC(mrpBtl(r), currency) : '—'}</Td>
+            <Td right className="text-gray-600">{saleBtl(r) != null ? fmtC(saleBtl(r), currency) : '—'}</Td>
             <Td right>{fmtC(r.revenue, currency)}</Td>
-            <Td right>{fmtC(r.cost, currency)}</Td>
-            <Td right className={`font-bold ${Number(r.margin) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{fmtC(r.margin, currency)}</Td>
+            <Td right>{r.costKnown ? fmtC(r.cost, currency) : <span className="text-gray-300" title="No purchase cost recorded for this item">—</span>}</Td>
+            <Td right className={`font-bold ${Number(r.margin) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{r.costKnown ? fmtC(r.margin, currency) : <span className="text-gray-300">—</span>}</Td>
+            <Td right className={`font-bold ${(mgnPct(r) ?? 0) >= 20 ? 'text-emerald-600' : (mgnPct(r) ?? 0) >= 0 ? 'text-amber-600' : 'text-red-600'}`}>{mgnPct(r) != null ? `${mgnPct(r).toFixed(1)}%` : <span className="text-gray-300">—</span>}</Td>
           </tr>
         ))}
       </ReportTable>
@@ -1208,6 +1278,9 @@ export function BrandSalesPanel({ onBack }) {
   const [range, setRange] = useState(defaultRange())
   const [sort, setSort] = useReportSort('brand', BRAND_SORTS, 'register')
   const [search, setSearch] = useState('')
+  // TP/NTP channel filter — rows are channel-split by the backend (excise
+  // pool replay); unattributed drift rows only show in the 'all' view.
+  const [chan, setChan] = useState('all')
   // ov[invId] = { mrp?, cost? } — operator-entered rates, applied live and
   // persisted to inventory_items via inventory:update.
   const [ov, setOv] = useState({})
@@ -1227,14 +1300,16 @@ export function BrandSalesPanel({ onBack }) {
     } catch (e) { toast.error(e.message) }
   }
 
-  // Group by brand + bottle size so the register view can segment by ml.
+  // Group by brand + bottle size + channel — TP and NTP purchases of the
+  // same brand can cost differently, so their margins never blend.
   const groups = useMemo(() => {
     const q = search.trim().toLowerCase()
     const map = new Map()
     for (const r of data || []) {
       if (q && !(r.brand_name || '').toLowerCase().includes(q)) continue
-      const key = `${r.brand_name || 'Other'}|${r.bottle_size_ml || 0}`
-      const g = map.get(key) || { brand: r.brand_name || 'Other', size: r.bottle_size_ml || 0, units: 0, ml: 0, revenue: 0, cost: 0, margin: 0, mrp: 0, invId: null, noCost: true }
+      if (chan !== 'all' && r.channel !== chan) continue
+      const key = `${r.brand_name || 'Other'}|${r.bottle_size_ml || 0}|${r.channel || ''}`
+      const g = map.get(key) || { brand: r.brand_name || 'Other', size: r.bottle_size_ml || 0, channel: r.channel || null, units: 0, ml: 0, revenue: 0, cost: 0, margin: 0, mrp: 0, invId: null, noCost: true }
       g.units += r.units_sold || 0; g.ml += r.ml_sold || 0
       g.revenue += r.revenue || 0
       g.cost += r.total_cost || 0; g.margin += r.total_margin || 0
@@ -1254,10 +1329,10 @@ export function BrandSalesPanel({ onBack }) {
     }
     if (sort === 'brand') list.sort((a, b) => a.brand.localeCompare(b.brand) || a.size - b.size)
     else if (sort === 'units') list.sort((a, b) => b.units - a.units)
-    else if (sort === 'register') list.sort((a, b) => a.size - b.size || a.brand.localeCompare(b.brand))
+    else if (sort === 'register') list.sort((a, b) => a.size - b.size || a.brand.localeCompare(b.brand) || String(a.channel).localeCompare(String(b.channel)))
     else list.sort((a, b) => b.revenue - a.revenue)
     return list
-  }, [data, sort, search, ov])
+  }, [data, sort, search, ov, chan])
 
   // Bottle-equivalents: peg ml sold ÷ bottle size — the register reads
   // bottles, not peg counts. Whole-bottle groups keep the raw count.
@@ -1286,7 +1361,7 @@ export function BrandSalesPanel({ onBack }) {
     head: [{ label: 'Brand' }, { label: 'Size', right: true }, { label: 'MRP', right: true }, { label: 'Units Sold', right: true }, { label: 'Revenue', right: true }, { label: 'Cost', right: true }, { label: 'Margin', right: true }],
     rows: groups.map((g) => {
       const btlEq = g.size > 0 ? g.ml / g.size : g.units
-      return [g.brand, g.size ? `${g.size}ml` : '—', g.mrp > 0 ? fmtC(g.mrp, currency) : '—',
+      return [g.channel ? `${g.brand} (${g.channel.toUpperCase()})` : g.brand, g.size ? `${g.size}ml` : '—', g.mrp > 0 ? fmtC(g.mrp, currency) : '—',
         btlEq !== g.units ? `${btlEq.toFixed(2)} btl (${g.units})` : g.units,
         fmtC(g.revenue, currency), fmtC(g.cost, currency), fmtC(g.margin, currency)]
     }),
@@ -1315,6 +1390,19 @@ export function BrandSalesPanel({ onBack }) {
       filters={
         <div className="flex items-center gap-2 flex-wrap">
           <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          {/* Channel filter — TP/NTP stock of the same brand can carry
+              different purchase prices; margins never blend across pools. */}
+          <div className="flex rounded-lg border border-gray-200 overflow-hidden">
+            {[['all', 'All'], ['tp', 'TP'], ['ntp', 'NTP']].map(([v, lbl]) => (
+              <button key={v} type="button" onClick={() => setChan(v)}
+                title={v === 'all' ? 'Both channels, split per row' : `Only ${lbl}-sourced sales — unattributed rows hidden`}
+                className={`px-2.5 py-1.5 text-[11px] font-extrabold tracking-wide transition-colors ${
+                  chan === v
+                    ? v === 'tp' ? 'bg-amber-500 text-white' : v === 'ntp' ? 'bg-violet-500 text-white' : 'bg-slate-600 text-white'
+                    : 'text-gray-500 hover:bg-gray-50'
+                }`}>{lbl}</button>
+            ))}
+          </div>
           <SortBar options={BRAND_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search brand…" />
         </div>
       }
@@ -1350,6 +1438,8 @@ export function BrandSalesPanel({ onBack }) {
                 <Td>
                   <span className="flex items-center gap-1.5">
                     {g.brand}
+                    {g.channel === 'tp' && <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-extrabold uppercase" title="Sold from excise-tracked (TP) stock — costed at TP purchase rates">TP</span>}
+                    {g.channel === 'ntp' && <span className="px-1 py-0.5 rounded bg-violet-100 text-violet-700 text-[9px] font-extrabold uppercase" title="Sold from non-TP (exempt) stock — costed at NTP purchase rates">NTP</span>}
                     {g.noCost && <span className="px-1 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold uppercase" title="No cost rate on this SKU — margin is overstated">No cost</span>}
                   </span>
                 </Td>
@@ -1553,7 +1643,10 @@ export function InventoryValuePanel({ onBack }) {
   const currency = useSettingsStore(s => s.currency())
   const [sort, setSort] = useReportSort('invval', INV_SORTS, 'name')
   const [search, setSearch] = useState('')
-  const { data, loading, error } = useReport(() => window.api.reports.inventoryValue(), [])
+  // As-of date — blank means today (live stock × latest cost). A past date
+  // backward-replays stock through movements and resolves cost at that date.
+  const [asOf, setAsOf] = useState('')
+  const { data, loading, error } = useReport(() => window.api.reports.inventoryValue(asOf || undefined), [asOf])
   const items = useMemo(() => {
     const q = search.trim().toLowerCase()
     const list = (data?.items || [])
@@ -1564,16 +1657,17 @@ export function InventoryValuePanel({ onBack }) {
     return list
   }, [data, sort, search])
 
+  const asOfLabel = asOf || format(new Date(), 'yyyy-MM-dd')
   const doc = reportDoc({
-    title: 'Inventory Value', subtitle: 'Current stock valuation at cost price',
-    meta: [['As on', fmtDate(format(new Date(), 'yyyy-MM-dd'))]], // local date — toISOString is UTC
+    title: 'Inventory Value', subtitle: asOf ? `Stock valuation as of ${fmtDate(asOf)} — replayed stock × as-of cost` : 'Current stock valuation at cost price',
+    meta: [['As on', fmtDate(asOfLabel)]],
     head: [{ label: 'Item' }, { label: 'Stock', right: true }, { label: 'Unit' }, { label: 'Cost/Unit', right: true }, { label: 'Value', right: true }],
     rows: items.map((r) => [r.name, r.current_stock, r.unit, fmtC(r.cost_per_unit, currency), fmtC((r.current_stock || 0) * (r.cost_per_unit || 0), currency)]),
     foot: [['Total Inventory Value', '', '', '', fmtC(data?.totalValue, currency)]],
   })
 
   return (
-    <ReportShell title="Inventory Value" description="Current stock valuation at cost price"
+    <ReportShell title="Inventory Value" description="Stock valuation at cost — pick a past date for an as-of valuation (stock replayed through movements, cost at that date)"
       onBack={onBack} loading={loading} error={error} isEmpty={items.length === 0}
       stats={[
         { label: 'Items', value: items.length },
@@ -1590,8 +1684,18 @@ export function InventoryValuePanel({ onBack }) {
           </ChartCard>
         </div>
       }
-      filters={<SortBar options={INV_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search item…" />}
-      doc={doc} dateTag={format(new Date(), 'yyyy-MM-dd')}>
+      filters={
+        <div className="flex items-center gap-2 flex-wrap">
+          <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-600">
+            As of
+            <input type="date" value={asOf} max={format(new Date(), 'yyyy-MM-dd')} onChange={e => setAsOf(e.target.value)}
+              className="px-2 py-1.5 text-xs font-medium bg-white border border-gray-200 rounded-lg outline-none focus:border-amber-500" />
+            {asOf && <button type="button" onClick={() => setAsOf('')} className="text-[11px] font-bold text-gray-400 hover:text-red-500">✕ today</button>}
+          </label>
+          <SortBar options={INV_SORTS} sort={sort} onSort={setSort} search={search} onSearch={setSearch} searchPlaceholder="Search item…" />
+        </div>
+      }
+      doc={doc} dateTag={asOfLabel}>
       <div className="mb-3 bg-amber-50 border border-amber-200 rounded-lg px-4 py-2.5 inline-block">
         <span className="text-xs text-amber-700 font-semibold">Total Inventory Value: </span>
         <span className="text-base font-extrabold text-amber-800">{fmtC(data?.totalValue, currency)}</span>
@@ -3345,6 +3449,150 @@ export function StockSnapshotPanel({ onBack }) {
             <Td right>{fmtC(i.cost_per_unit, currency)}</Td>
             <Td right>{fmtC((i.current_stock || 0) * (i.cost_per_unit || 0), currency)}</Td>
           </tr>
+        ))}
+      </ReportTable>
+    </ReportShell>
+  )
+}
+
+// ---------- Stock Summary ----------
+// Range stock book per liquor item, category-grouped with subtotals:
+//   Opening (= previous day's closing — chains with the daily register)
+//   + Receipts + Returns − Sales − Breakage − Other Out ± Adjustments
+//   = Closing.
+// The Adjustments column is the honest balancing residual — everything the
+// known buckets can't explain lands there instead of breaking the math.
+const fmtQty = (v) => {
+  const n = Number(v) || 0
+  return n === 0 ? '—' : (Math.abs(n % 1) < 0.001 ? String(Math.round(n)) : n.toFixed(2))
+}
+export function StockSummaryPanel({ onBack }) {
+  const currency = useSettingsStore(s => s.currency())
+  const [range, setRange] = useState(defaultRange())
+  const [search, setSearch] = useState('')
+  const [scope, setScope] = useState('bar')
+  const { data, loading, error } = useReport(
+    () => window.api.reports.stockSummary(range.start, range.end, scope), [range, scope])
+
+  // Category-grouped rows: [header row] items… [subtotal row] — flat list
+  // with row-type tags so the SAME structure drives screen + print/Excel.
+  const groups = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const list = (Array.isArray(data) ? data : [])
+      .filter(r => !q || (r.item_name || '').toLowerCase().includes(q))
+    const byCat = new Map()
+    for (const r of list) {
+      const cat = r.category || 'Other'
+      if (!byCat.has(cat)) byCat.set(cat, [])
+      byCat.get(cat).push(r)
+    }
+    const sumCat = (rows, k) => rows.reduce((s, r) => s + (Number(r[k]) || 0), 0)
+    return [...byCat.entries()].map(([cat, rows]) => ({
+      cat, rows,
+      sub: {
+        opening: sumCat(rows, 'opening'), receipts: sumCat(rows, 'receipts'),
+        returns: sumCat(rows, 'returns'), sales: sumCat(rows, 'sales'),
+        breakage: sumCat(rows, 'breakage'), other_out: sumCat(rows, 'other_out'),
+        adjustments: sumCat(rows, 'adjustments'), closing: sumCat(rows, 'closing'),
+      },
+    }))
+  }, [data, search])
+
+  const totals = useMemo(() => groups.reduce((t, g) => ({
+    opening: t.opening + g.sub.opening, receipts: t.receipts + g.sub.receipts,
+    returns: t.returns + g.sub.returns, sales: t.sales + g.sub.sales,
+    breakage: t.breakage + g.sub.breakage, other_out: t.other_out + g.sub.other_out,
+    adjustments: t.adjustments + g.sub.adjustments, closing: t.closing + g.sub.closing,
+  }), { opening: 0, receipts: 0, returns: 0, sales: 0, breakage: 0, other_out: 0, adjustments: 0, closing: 0 }), [groups])
+
+  const HEAD = [{ label: 'Item' }, { label: scope === 'kitchen' ? 'Unit' : 'Size', right: true }, { label: 'Opening', right: true }, { label: 'Receipts', right: true }, { label: 'Returns', right: true }, { label: 'Sales', right: true }, { label: 'Breakage', right: true }, { label: 'Other Out', right: true }, { label: 'Adjust ±', right: true }, { label: 'Closing', right: true }]
+  const sizeOf = (r) => scope === 'kitchen' ? (r.unit || '—') : (r.bottle_size_ml ? `${r.bottle_size_ml}` : '—')
+  const rowCells = (r) => [r.item_name, sizeOf(r), fmtQty(r.opening), fmtQty(r.receipts), fmtQty(r.returns), fmtQty(r.sales), fmtQty(r.breakage), fmtQty(r.other_out), fmtQty(r.adjustments), fmtQty(r.closing)]
+  const subCells = (label, s) => [label, '', fmtQty(s.opening), fmtQty(s.receipts), fmtQty(s.returns), fmtQty(s.sales), fmtQty(s.breakage), fmtQty(s.other_out), fmtQty(s.adjustments), fmtQty(s.closing)]
+
+  const doc = reportDoc({
+    title: scope === 'kitchen' ? 'Stock Summary — Kitchen' : 'Stock Summary — Bar', subtitle: 'Opening + receipts − sales ± adjustments = closing — chains with the daily register',
+    meta: [['From', fmtDate(range.start)], ['To', fmtDate(range.end)], ['Scope', scope.toUpperCase()]],
+    head: HEAD,
+    rows: groups.flatMap(g => [
+      [`▸ ${g.cat}`, '', '', '', '', '', '', '', '', ''],
+      ...g.rows.map(rowCells),
+      subCells(`${g.cat} — subtotal`, g.sub),
+    ]),
+    foot: [subCells('GRAND TOTAL', totals)],
+  })
+
+  return (
+    <ReportShell title="Stock Summary" description="Per-item stock book for the range — opening chains from the previous day's closing; adjustments are the balancing residual"
+      onBack={onBack} loading={loading} error={error} isEmpty={groups.length === 0}
+      stats={[
+        { label: `Opening${scope === 'bar' ? ' (btl)' : ''}`, value: fmtQty(totals.opening) },
+        { label: 'Receipts', value: fmtQty(totals.receipts) },
+        { label: 'Sales', value: fmtQty(totals.sales) },
+        { label: `Closing${scope === 'bar' ? ' (btl)' : ''}`, value: fmtQty(totals.closing) },
+      ]}
+      emptyText={scope === 'kitchen' ? 'No kitchen stock activity in this range' : 'No liquor stock activity in this range'}
+      filters={
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex rounded-lg overflow-hidden border border-gray-200">
+            {[['bar', 'Bar'], ['kitchen', 'Kitchen']].map(([k, l]) => (
+              <button key={k} onClick={() => setScope(k)}
+                className={`px-3 py-1.5 text-xs font-bold ${scope === k ? 'bg-sky-600 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'}`}>{l}</button>
+            ))}
+          </div>
+          <DateRangeBar start={range.start} end={range.end} onChange={setRange} />
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search item…"
+            className="px-3 py-2 text-xs font-medium bg-white border border-gray-200 rounded-lg outline-none focus:border-amber-500 w-40" />
+        </div>
+      }
+      doc={doc} dateTag={`${scope}-${range.start}_to_${range.end}`}>
+      <ReportTable head={HEAD}
+        footer={
+          <tfoot><tr className="border-t-2 border-gray-400 bg-gray-100">
+            <Td bold>GRAND TOTAL</Td><Td />
+            <Td right bold>{fmtQty(totals.opening)}</Td>
+            <Td right bold>{fmtQty(totals.receipts)}</Td>
+            <Td right bold>{fmtQty(totals.returns)}</Td>
+            <Td right bold>{fmtQty(totals.sales)}</Td>
+            <Td right bold>{fmtQty(totals.breakage)}</Td>
+            <Td right bold>{fmtQty(totals.other_out)}</Td>
+            <Td right bold>{fmtQty(totals.adjustments)}</Td>
+            <Td right bold>{fmtQty(totals.closing)}</Td>
+          </tr></tfoot>
+        }>
+        {groups.map(g => (
+          <React.Fragment key={g.cat}>
+            <tr className="bg-sky-50/70 border-b border-sky-100">
+              <Td bold className="text-sky-800 uppercase tracking-wide text-[11px]">{g.cat}</Td>
+              <Td /><Td /><Td /><Td /><Td /><Td /><Td /><Td /><Td />
+            </tr>
+            {g.rows.map((r, i) => (
+              <tr key={i} className="border-b border-gray-100">
+                <Td bold>{r.item_name}</Td>
+                <Td right><span className="text-gray-400 text-[11px]">{sizeOf(r)}</span></Td>
+                <Td right>{fmtQty(r.opening)}</Td>
+                <Td right className="text-emerald-700">{fmtQty(r.receipts)}</Td>
+                <Td right>{fmtQty(r.returns)}</Td>
+                <Td right className="text-rose-700">{fmtQty(r.sales)}</Td>
+                <Td right>{fmtQty(r.breakage)}</Td>
+                <Td right>{fmtQty(r.other_out)}</Td>
+                <Td right className={Number(r.adjustments) !== 0 ? 'text-amber-700 font-bold' : ''}>{fmtQty(r.adjustments)}</Td>
+                <Td right bold>{fmtQty(r.closing)}</Td>
+              </tr>
+            ))}
+            <tr className="border-b-2 border-gray-300 bg-gray-50">
+              <Td bold className="text-gray-600">{g.cat} — subtotal</Td>
+              <Td />
+              <Td right bold>{fmtQty(g.sub.opening)}</Td>
+              <Td right bold>{fmtQty(g.sub.receipts)}</Td>
+              <Td right bold>{fmtQty(g.sub.returns)}</Td>
+              <Td right bold>{fmtQty(g.sub.sales)}</Td>
+              <Td right bold>{fmtQty(g.sub.breakage)}</Td>
+              <Td right bold>{fmtQty(g.sub.other_out)}</Td>
+              <Td right bold>{fmtQty(g.sub.adjustments)}</Td>
+              <Td right bold>{fmtQty(g.sub.closing)}</Td>
+            </tr>
+          </React.Fragment>
         ))}
       </ReportTable>
     </ReportShell>

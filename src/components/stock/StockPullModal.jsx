@@ -23,7 +23,7 @@ const emptyBill = () => ({ tp_number: '', tp_date: format(new Date(), 'yyyy-MM-d
 //
 // Both reuse the docs.* export pipeline (A4 PDF / OS print / thermal preview)
 // so the printed list matches the on-screen numbers exactly.
-export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, user, dn, currency = '₹', onChanged, pools = {}, hideNtp = false, initialSupplier = null }) {
+export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, user, dn, currency = '₹', onChanged, pools = {}, hideNtp = false, initialSupplier = null, channel = null }) {
   const toast = useToast()
   const navigate = useNavigate()
   const godown = mode === 'godown'
@@ -307,6 +307,16 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
 
   // Step-1 supplier cards — every vendor that owns ≥1 item, sorted by the
   // suggested order size (sold since last buy). Stats preview the PO.
+  // Liquor channel typing — TP/NTP stock screens pass their channel; vendors
+  // typed for the other channel hide UNLESS a brand here is explicitly pinned
+  // to them (pins win — the card stays, carrying a mismatch warning chip).
+  // 'both'/untyped vendors and the unassigned card always show. Kitchen and
+  // bar flows pass no channel — nothing filters.
+  const chanOf = (sid) => {
+    if (!sid) return 'both'
+    const ch = suppliers.find(s => Number(s.id) === Number(sid))?.channel
+    return ['tp', 'ntp'].includes(ch) ? ch : 'both'
+  }
   const supCards = useMemo(() => {
     if (!godown) return []
     const m = new Map()
@@ -319,10 +329,16 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
       const sug = g.filter(i => soldOf(i) > 0)
       const sugBtl = sug.reduce((s, i) => s + Math.ceil(soldOf(i)), 0)
       const est = sug.reduce((s, i) => s + Math.ceil(soldOf(i)) * rateOf(i), 0)
-      return { sid, items: g.length, sug: sug.length, sugBtl, est }
-    }).sort((a, b) => (a.sid === '' ? 1 : b.sid === '' ? -1 : b.sugBtl - a.sugBtl || a.items - b.items))
+      // Channel visibility — mismatch tolerated only for an explicit pin.
+      const vch = chanOf(sid)
+      const mismatch = !!(channel && sid !== '' && vch !== 'both' && vch !== channel)
+      const pinnedHere = mismatch && g.some(i => Number(i.preferred_supplier_id) === Number(sid))
+      if (mismatch && !pinnedHere) return null
+      return { sid, items: g.length, sug: sug.length, sugBtl, est, warn: mismatch ? vch : null }
+    }).filter(Boolean)
+      .sort((a, b) => (a.sid === '' ? 1 : b.sid === '' ? -1 : b.sugBtl - a.sugBtl || a.items - b.items))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [godown, rows, supPick, suppliers, lastRates, sold])
+  }, [godown, rows, supPick, suppliers, lastRates, sold, channel])
 
   // "+ Add item" — any liquor SKU not already in this supplier's order can
   // be pulled in; the pick pins the supplier on send like a manual reassign.
@@ -676,8 +692,16 @@ export function StockPullModal({ mode = 'counter', items = [], isOpen, onClose, 
           <div className="grid grid-cols-3 gap-2.5 max-h-[5] overflow-y-auto pr-1">
             {supCards.filter(c => c.sid !== '').map(c => (
               <button key={c.sid} type="button" onClick={() => { setPickSup(Number(c.sid)); setStep('items') }}
-                className="text-left rounded-xl border border-gray-200 hover:border-amber-400 bg-white p-3.5 transition-colors">
-                <div className="text-sm font-extrabold text-gray-900 truncate">{supName(c.sid)}</div>
+                className={`text-left rounded-xl border bg-white p-3.5 transition-colors ${c.warn ? 'border-amber-300 hover:border-amber-500' : 'border-gray-200 hover:border-amber-400'}`}>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-sm font-extrabold text-gray-900 truncate">{supName(c.sid)}</span>
+                  {c.warn && (
+                    <span className="flex-shrink-0 px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-amber-100 text-amber-700 border border-amber-200"
+                      title={`This vendor is typed ${c.warn.toUpperCase()}-only — a pinned brand keeps them visible here. Retype the vendor or re-pin the brand.`}>
+                      {c.warn.toUpperCase()} VENDOR
+                    </span>
+                  )}
+                </div>
                 <div className="mt-1 text-[11px] text-gray-500">{c.items} brands · {c.sug} sold since last buy</div>
                 {c.sugBtl > 0 && (
                   <div className="mt-0.5 text-[11px] font-bold text-amber-700">

@@ -553,6 +553,17 @@ function registerInventoryHandlers() {
           h.free();
         }
       } catch (_) { /* audit insert must never fail the update */ }
+      // Cost effective-date trail — margin/valuation reports resolve cost
+      // as-of the sale date. Same pattern as the MRP trail above.
+      try {
+        const oldCost = keep && keep.cost_per_unit != null ? Number(keep.cost_per_unit) : null;
+        const newCost = updCost != null ? Number(updCost) : null;
+        if (oldCost !== newCost && hasColumn(db, 'cost_history', 'cost_per_unit')) {
+          const hc = db.prepare("INSERT INTO cost_history (inventory_item_id, cost_per_unit, recorded_at, source) VALUES (?, ?, datetime('now','localtime'), 'edit')");
+          hc.run([id, newCost]);
+          hc.free();
+        }
+      } catch (_) { /* audit insert must never fail the update */ }
       if (data.current_stock !== undefined && !shell) seedOpeningPour(db, id, data.created_by);
       saveDb();
       invalidateStockPools();

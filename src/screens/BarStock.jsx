@@ -2509,7 +2509,7 @@ export function BarStock() {
               onChange={e => setForm(f => ({ ...f, preferred_supplier_id: e.target.value === '' ? '' : Number(e.target.value) }))}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white">
               <option value="">— none (uses last purchase) —</option>
-              {barVendors.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              {barVendors.map(s => <option key={s.id} value={s.id}>{s.name}{['tp','ntp'].includes(s.channel) ? ` (${s.channel.toUpperCase()} vendor)` : ''}</option>)}
               {form.preferred_supplier_id !== '' && form.preferred_supplier_id != null
                 && !barVendors.some(s => Number(s.id) === Number(form.preferred_supplier_id)) && (
                 <option value={form.preferred_supplier_id}>

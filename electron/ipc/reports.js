@@ -2,7 +2,8 @@
 const { ipcMain } = require('electron');
 const { getDb } = require('../../database/db');
 const { visClause } = require('../utils/ledger');
-const { getSaleLinePools } = require('../../services/excise/ExciseReportService');
+const { getSaleLinePools, buildExciseDataset, closingAt } = require('../../services/excise/ExciseReportService');
+const { normalizeUnit } = require('../../services/stock/RecipeService');
 const { deniedFor } = require('../utils/guard');
 
 function registerReportsHandlers() {
@@ -383,19 +384,86 @@ function registerReportsHandlers() {
     }
   });
 
-  ipcMain.handle('reports:inventoryValue', () => {
+  // Inventory valuation — optionally AS-OF a date. Stock is backward-replayed
+  // from current_stock through stock_movements (same in/out-only signing the
+  // register's closingAt uses — transfers net zero item-wide, adjustment-kind
+  // rows stay the documented residual). Cost resolves as-of the same date
+  // from cost_history so a valuation for last month uses last month's rates.
+  // No date = today, which collapses to live stock × latest cost.
+  ipcMain.handle('reports:inventoryValue', (_, asOfDate) => {
     const deny = deniedFor('reports:inventoryValue');
     if (deny) return deny;
     const db = getDb();
     try {
-      const stmt = db.prepare('SELECT name, current_stock, cost_per_unit, unit FROM inventory_items');
-    const items = [];
-    while (stmt.step()) {
-      items.push(stmt.getAsObject());
-    }
-    stmt.free();
+      const useAsOf = typeof asOfDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(asOfDate);
+      // Net movement AFTER the as-of date per item (in +, out −) — reversal-
+      // pair rows excluded on both sides, exactly like the excise dataset.
+      const netAfter = new Map();
+      if (useAsOf) {
+        const mv = db.prepare(`
+          SELECT inventory_item_id,
+                 SUM(CASE WHEN movement_type = 'in' THEN quantity
+                          WHEN movement_type = 'out' THEN -quantity ELSE 0 END) AS net
+          FROM stock_movements
+          WHERE date(created_at) > date(?)
+            AND COALESCE(is_reversal, 0) = 0
+            AND id NOT IN (SELECT related_movement_id FROM stock_movements
+                           WHERE is_reversal = 1 AND related_movement_id IS NOT NULL)
+            AND movement_type IN ('in', 'out')
+          GROUP BY inventory_item_id`);
+        mv.bind([asOfDate]);
+        while (mv.step()) {
+          const r = mv.getAsObject();
+          netAfter.set(Number(r.inventory_item_id), Number(r.net) || 0);
+        }
+        mv.free();
+      }
+      // Cost history — latest row per item at or before the as-of instant.
+      // Without a date the effective instant is "now", i.e. the newest entry.
+      let histRows = [];
+      try {
+        const hq = db.prepare(`
+          SELECT inventory_item_id, cost_per_unit, recorded_at
+          FROM cost_history ORDER BY inventory_item_id, recorded_at, id`);
+        const byItemHist = new Map();
+        while (hq.step()) {
+          const r = hq.getAsObject();
+          if (!byItemHist.has(r.inventory_item_id)) byItemHist.set(r.inventory_item_id, []);
+          byItemHist.get(r.inventory_item_id).push(r);
+        }
+        hq.free();
+        histRows = byItemHist;
+      } catch (_) { /* pre-v116 schema — no history */ }
+      const costAsOf = (itemId, ts) => {
+        const rows = histRows.get(itemId);
+        if (!rows || !rows.length) return null;
+        if (!ts) return rows[rows.length - 1].cost_per_unit;
+        let best = null;
+        for (const r of rows) {
+          if (r.recorded_at <= ts) best = r.cost_per_unit;
+          else break;
+        }
+        return best;
+      };
+      const cutoff = useAsOf ? asOfDate + ' 23:59:59' : null;
+      const stmt = db.prepare('SELECT id, name, current_stock, cost_per_unit, unit FROM inventory_items');
+      const items = [];
+      while (stmt.step()) {
+        const row = stmt.getAsObject();
+        const id = Number(row.id);
+        const stockNow = Number(row.current_stock) || 0;
+        const stockAt = useAsOf ? stockNow - (netAfter.get(id) || 0) : stockNow;
+        const cost = costAsOf(id, cutoff) ?? (Number(row.cost_per_unit) || 0);
+        items.push({
+          name: row.name,
+          current_stock: Math.round(stockAt * 1000) / 1000,
+          cost_per_unit: cost,
+          unit: row.unit,
+        });
+      }
+      stmt.free();
       const totalValue = items.reduce((s, i) => s + i.current_stock * (i.cost_per_unit || 0), 0);
-      return { items, totalValue };
+      return { items, totalValue, as_of: asOfDate || null };
     } catch (e) {
       console.error('reports:inventoryValue error:', e.message);
       return { success: false, code: 'REPORT_ERROR', error: e.message };
@@ -407,42 +475,67 @@ function registerReportsHandlers() {
     if (deny) return deny;
     const db = getDb();
     try {
-      // sql.js Statement has no .all() — bind + step loop like every other handler.
+      // Channel-aware margin. Three moving parts:
+      //   1. Row-level sales (no SQL aggregation) — channel splits are
+      //      per-bill-line, so grouping must happen in JS after attribution.
+      //   2. Pool attribution comes from getSaleLinePools — the SAME exempt-
+      //      pool replay the excise registers use, so the margin report never
+      //      disagrees with the register about which bottle was TP vs NTP.
+      //   3. Cost resolves as-of the sale datetime PER CHANNEL: purchase rows
+      //      carry their excise visibility (exempt→ntp, tracked→tp); channel-
+      //      less rows (master edits, baselines) apply to both. Fallback:
+      //      as-of → live master cost → latest purchase rate.
+      const tableExists = (name) => {
+        try {
+          const q = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?");
+          q.bind([name]);
+          const found = q.step();
+          q.free();
+          return !!found;
+        } catch (_) { return false }
+      };
+      const hasCostHist = tableExists('cost_history');
+      const hasMrpHist = tableExists('mrp_history');
+      const hasChannel = hasCostHist && (() => {
+        try {
+          const q = db.prepare("SELECT 1 FROM pragma_table_info('cost_history') WHERE name='channel'");
+          const f = q.step(); q.free(); return !!f;
+        } catch (_) { return false }
+      })();
+      const saleTs = "COALESCE(b.paid_at, b.billed_at, o.updated_at)";
+      const mrpAsof = hasMrpHist
+        ? `(SELECT mh.mrp FROM mrp_history mh WHERE mh.inventory_item_id = ii.id AND mh.recorded_at <= ${saleTs} ORDER BY mh.recorded_at DESC, mh.id DESC LIMIT 1)`
+        : 'NULL';
+      const mrpRate = `COALESCE(${mrpAsof}, ii.mrp)`;
+      const mrpScaled = `CASE
+            WHEN mi.peg_size_ml IS NULL OR mi.peg_size_ml = 0 THEN ${mrpRate}
+            WHEN ii.bottle_size_ml > 0 THEN ${mrpRate} / ii.bottle_size_ml * mi.peg_size_ml
+            ELSE NULL
+          END`;
       const stmt = db.prepare(`
       SELECT
+        oi.id as order_item_id,
+        mi.id as menu_item_id,
         mi.name as item_name,
         ii.name as brand_name,
         ii.id as inventory_item_id,
         ii.bottle_size_ml,
         ii.mrp,
         ii.cost_per_unit,
+        ii.unit as stock_unit,
+        ii.purchase_unit,
+        ii.conversion_qty,
         lr.rate as buy_rate,
         mi.price as menu_price,
         mi.peg_size_ml,
         ii.commission_type,
         ii.commission_value,
-        SUM(oi.quantity) as units_sold,
-        -- ml sold: pegs contribute qty × peg ml, sealed rows qty × bottle ml —
-        -- the panel converts this to bottle-equivalents per brand.
-        SUM(oi.quantity * COALESCE(NULLIF(mi.peg_size_ml, 0), ii.bottle_size_ml, 0)) as ml_sold,
-        SUM(oi.quantity * oi.unit_price) as revenue,
-        -- Cost rate: SKU cost_per_unit first, latest purchase rate when the
-        -- SKU was never costed — purchase history is the authoritative buy.
-        SUM(oi.quantity * (
-          CASE
-            WHEN mi.peg_size_ml IS NULL OR mi.peg_size_ml = 0 THEN COALESCE(NULLIF(ii.cost_per_unit,0), lr.rate)
-            WHEN ii.bottle_size_ml > 0 THEN COALESCE(NULLIF(ii.cost_per_unit,0), lr.rate) / ii.bottle_size_ml * mi.peg_size_ml
-            ELSE NULL
-          END
-        )) as total_cost,
-        SUM(oi.quantity * oi.unit_price) -
-        SUM(oi.quantity * (
-          CASE
-            WHEN mi.peg_size_ml IS NULL OR mi.peg_size_ml = 0 THEN COALESCE(NULLIF(ii.cost_per_unit,0), lr.rate)
-            WHEN ii.bottle_size_ml > 0 THEN COALESCE(NULLIF(ii.cost_per_unit,0), lr.rate) / ii.bottle_size_ml * mi.peg_size_ml
-            ELSE NULL
-          END
-        )) as total_margin
+        oi.quantity,
+        oi.unit_price,
+        ${saleTs} as sale_ts,
+        oi.quantity * COALESCE(NULLIF(mi.peg_size_ml, 0), ii.bottle_size_ml, 0) as row_ml,
+        oi.quantity * oi.unit_price as row_revenue,
+        oi.quantity * (${mrpScaled}) as row_mrp
       FROM order_items oi
       JOIN orders o ON oi.order_id = o.id
       LEFT JOIN bills b ON b.order_id = o.id AND COALESCE(b.is_voided,0)=0
@@ -461,16 +554,289 @@ function registerReportsHandlers() {
       WHERE o.status = 'paid'
         AND date(COALESCE(b.paid_at, b.billed_at, o.updated_at)) BETWEEN date(?) AND date(?)
         AND ii.is_liquor = 1 ${visClause(db, 'orders', 'o')}
-      GROUP BY mi.id
-        ORDER BY total_margin DESC
       `);
       stmt.bind([startDate, endDate]);
-      const rows = [];
-      while (stmt.step()) rows.push(stmt.getAsObject());
+      const lines = [];
+      while (stmt.step()) lines.push(stmt.getAsObject());
       stmt.free();
+
+      // Cost history in memory — tiny table (one row per price event);
+      // per-(item, channel) ascending by time for as-of binary resolution.
+      const costByItem = new Map(); // iid → [{recorded_at, cost, channel, id}]
+      if (hasCostHist) {
+        try {
+          const q = db.prepare(`SELECT inventory_item_id, cost_per_unit, recorded_at${hasChannel ? ', channel' : ", NULL as channel"}, id, source FROM cost_history ORDER BY recorded_at, id`);
+          while (q.step()) {
+            const r = q.getAsObject();
+            const iid = Number(r.inventory_item_id);
+            if (!costByItem.has(iid)) costByItem.set(iid, []);
+            costByItem.get(iid).push({ at: String(r.recorded_at), cost: Number(r.cost_per_unit), channel: r.channel || null, id: Number(r.id), source: r.source || null });
+          }
+          q.free();
+        } catch (_) { /* absent on pre-v116 schemas */ }
+      }
+      // As-of cost per channel: latest row ≤ saleTs, skipping rows of the
+      // OTHER channel. Newer information always wins (a later channel-less
+      // master edit is the operator correcting cost); channel-specific rows
+      // only break same-timestamp ties. List is time-ascending.
+      // Returns the winning ROW (not just the cost) — the source matters:
+      // purchase-confirm writes pack-priced rates for case-bought items
+      // (rate × conversion_qty = per-BOX), while baselines and manual cost
+      // entries are per stock unit. The report prices per bottle, so only
+      // purchase-sourced rows on pack-converted items get divided back down.
+      const costAsof = (iid, channel, ts) => {
+        const list = costByItem.get(Number(iid));
+        if (!list || !list.length) return null;
+        let best = null;
+        for (const r of list) {
+          if (r.at > ts) break;
+          if (channel && r.channel && r.channel !== channel) continue;
+          best = r; // time-ascending — the last qualifying row is the resolution
+        }
+        return best;
+      };
+      const canonU = (u) => normalizeUnit(u || '').toLowerCase().replace(/s$/, '');
+      // Per-bottle normalization: pack-purchased items (stock unit ≠ purchase
+      // unit, conversion_qty > 1) store purchase-derived costs per PACK.
+      const perBottle = (cost, source, ln) => {
+        // purchase + purchase_backfill rows both store the pack-priced rate
+        // (rate × conversion_qty); baseline/manual rows are per stock unit.
+        if (cost == null || !source || !source.startsWith('purchase')) return cost;
+        const conv = Number(ln.conversion_qty) || 0;
+        const stockU = canonU(ln.stock_unit), packU = canonU(ln.purchase_unit);
+        if (packU && conv > 1 && stockU && stockU !== packU) return cost / conv;
+        return cost;
+      };
+
+      // Pool attribution — bill_item → {qty, ntp} from the excise replay,
+      // bridged onto order items. Share, not absolute qty, is what transfers
+      // (stock units vs sale units differ on peg rows).
+      let linePools = new Map();
+      try { linePools = getSaleLinePools(db) || new Map(); } catch (_) { /* excise replay unavailable */ }
+      const bridge = new Map(); // order_item_id → {qty, ntp}
+      try {
+        const q = db.prepare('SELECT id, order_item_id FROM bill_items WHERE order_item_id IS NOT NULL');
+        while (q.step()) {
+          const r = q.getAsObject();
+          const lp = linePools.get(Number(r.id));
+          if (!lp || !lp.qty) continue;
+          const key = Number(r.order_item_id);
+          const cur = bridge.get(key) || { qty: 0, ntp: 0 };
+          cur.qty += Number(lp.qty) || 0;
+          cur.ntp += Number(lp.ntp) || 0;
+          bridge.set(key, cur);
+        }
+        q.free();
+      } catch (_) { /* bill_items absent on minimal schemas */ }
+
+      // Aggregate per menu_item × channel. A line with no attribution (data
+      // drift, never-consumed rows) lands in channel NULL — displayed untagged,
+      // costed channel-less, exactly like the pre-split report.
+      const groups = new Map(); // `${menu_item_id}|${channel}` → agg
+      for (const ln of lines) {
+        const split = bridge.get(Number(ln.order_item_id));
+        const shares = [];
+        if (split && split.qty > 0) {
+          const ntpShare = Math.min(1, Math.max(0, (split.ntp || 0) / split.qty));
+          if (ntpShare > 0.0001) shares.push({ channel: 'ntp', share: ntpShare });
+          if (ntpShare < 0.9999) shares.push({ channel: 'tp', share: 1 - ntpShare });
+        }
+        if (!shares.length) shares.push({ channel: null, share: 1 });
+
+        const peg = Number(ln.peg_size_ml) || 0;
+        const btl = Number(ln.bottle_size_ml) || 0;
+        const scale = (rate) => {
+          if (rate == null) return null;
+          if (!peg) return rate;
+          return btl > 0 ? rate / btl * peg : null;
+        };
+        for (const { channel, share } of shares) {
+          const key = `${ln.menu_item_id}|${channel || ''}`;
+          if (!groups.has(key)) {
+            groups.set(key, {
+              item_name: ln.item_name, brand_name: ln.brand_name,
+              inventory_item_id: ln.inventory_item_id, bottle_size_ml: ln.bottle_size_ml,
+              mrp: ln.mrp, cost_per_unit: ln.cost_per_unit, buy_rate: ln.buy_rate,
+              menu_price: ln.menu_price, peg_size_ml: ln.peg_size_ml,
+              commission_type: ln.commission_type, commission_value: ln.commission_value,
+              channel,
+              units_sold: 0, ml_sold: 0, revenue: 0, total_cost: 0, total_mrp: 0,
+              costKnown: false,
+            });
+          }
+          const g = groups.get(key);
+          const qShare = Number(ln.quantity) * share;
+          const ts = String(ln.sale_ts || '');
+          // Channel-aware rate → channel-less as-of → live master → latest buy.
+          // History rows win as whole rows so a purchase-sourced rate keeps
+          // its pack-pricing provenance into perBottle normalization.
+          const rowCh = channel ? costAsof(ln.inventory_item_id, channel, ts) : null;
+          const rowAny = costAsof(ln.inventory_item_id, null, ts);
+          const master = Number(ln.cost_per_unit) || 0;
+          const fallback = master > 0 ? master : (Number(ln.buy_rate) || null);
+          const win = rowCh || rowAny;
+          const rate = win ? perBottle(win.cost, win.source, ln) : fallback;
+          // Unknown cost ≠ zero cost — the panel must not show ₹0 for a brand
+          // that simply has no rate data anywhere in the chain.
+          if (rate != null) g.costKnown = true;
+          const scaled = scale(rate);
+          const cost = scaled == null ? 0 : qShare * scaled;
+
+          g.units_sold += qShare;
+          g.ml_sold += (Number(ln.row_ml) || 0) * share;
+          g.revenue += (Number(ln.row_revenue) || 0) * share;
+          g.total_cost += cost;
+          g.total_mrp += (Number(ln.row_mrp) || 0) * share;
+        }
+      }
+      const rows = [...groups.values()].map(g => ({
+        ...g,
+        total_margin: g.revenue - g.total_cost,
+        mrp_margin: g.total_mrp - g.revenue,
+        avg_cost_per_unit: g.units_sold > 0 ? g.total_cost / g.units_sold : null,
+        avg_mrp_per_unit: g.units_sold > 0 ? g.total_mrp / g.units_sold : null,
+        avg_sell_per_unit: g.units_sold > 0 ? g.revenue / g.units_sold : null,
+      }));
+      rows.sort((a, b) => (b.total_margin || 0) - (a.total_margin || 0));
       return rows;
     } catch (e) {
       console.error('reports:liquorMargin error:', e.message);
+      return { success: false, code: 'REPORT_ERROR', error: e.message };
+    }
+  });
+
+  // Stock summary — range stock book per liquor item:
+  //   Opening (= previous close at the day before start) + Receipts + Returns
+  //   − Sales − Breakage − Other Out ± Adjustments = Closing.
+  // Opening/closing replay through the SAME closingAt machinery the daily
+  // register uses, so the report chains exactly with the register's close.
+  // Adjustments are the honest balancing residual — adjustment-kind movements
+  // are not delta-quantifiable (documented excise limitation), so anything the
+  // known buckets can't explain lands there instead of silently breaking the
+  // arithmetic.
+  ipcMain.handle('reports:stockSummary', (_, startDate, endDate, scope) => {
+    const deny = deniedFor('reports:stockSummary');
+    if (deny) return deny;
+    const db = getDb();
+    try {
+      // Day before the range — opening IS the previous day's closing.
+      const d0 = new Date(startDate + 'T00:00:00');
+      d0.setDate(d0.getDate() - 1);
+      const before = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}`;
+      const kitchen = scope === 'kitchen';
+      const rows = [];
+
+      if (!kitchen) {
+        // LIQUOR — replay through the same machinery as the daily register.
+        const ds = buildExciseDataset(db);
+        for (const item of ds.items) {
+          const opening = closingAt(ds, item, before);
+          const closing = closingAt(ds, item, endDate);
+          const movs = (ds.byItem.get(item.id) || [])
+            .filter((m) => m.move_date >= startDate && m.move_date <= endDate);
+          const sum = (pred) => movs.filter(pred).reduce((s, m) => s + m.quantity, 0);
+          const receipts = sum((m) => m.kind === 'receipt');
+          const returns = sum((m) => m.kind === 'sale_return');
+          const sales = sum((m) => m.kind === 'sale');
+          const breakage = sum((m) => m.kind === 'breakage');
+          const otherOut = sum((m) => m.kind === 'other_out');
+          const residual = closing - opening - (receipts + returns - sales - breakage - otherOut);
+          const hasActivity = movs.length > 0 || Math.abs(opening) > 0.0005 || Math.abs(closing) > 0.0005;
+          if (!hasActivity) continue;
+          rows.push({
+            inventory_item_id: item.id,
+            item_name: item.name,
+            category: item.category || 'Other',
+            bottle_size_ml: item.bottle_size_ml,
+            opening: Math.round(opening * 1000) / 1000,
+            receipts: Math.round(receipts * 1000) / 1000,
+            returns: Math.round(returns * 1000) / 1000,
+            sales: Math.round(sales * 1000) / 1000,
+            breakage: Math.round(breakage * 1000) / 1000,
+            other_out: Math.round(otherOut * 1000) / 1000,
+            adjustments: Math.round(residual * 1000) / 1000,
+            closing: Math.round(closing * 1000) / 1000,
+          });
+        }
+      } else {
+        // KITCHEN — non-liquor items. The excise dataset is liquor-only, so
+        // this scope replays raw stock_movements with the same signing rules
+        // (in +/out −, reversal pairs excluded both sides, transfers net zero
+        // item-wide) and the same kind classification. Adjustments stay the
+        // honest balancing residual, identical to the liquor scope.
+        const BREAKAGE_RE = /break|damage|waste|spoil|expir|leak/i;
+        const items = [];
+        const iq = db.prepare("SELECT id, name, category, unit, current_stock FROM inventory_items WHERE COALESCE(is_liquor,0) = 0");
+        while (iq.step()) items.push(iq.getAsObject());
+        iq.free();
+        // All movements for kitchen items, reversal-annotated.
+        const reversedIds = new Set();
+        const rv = db.prepare('SELECT DISTINCT related_movement_id AS id FROM stock_movements WHERE is_reversal = 1 AND related_movement_id IS NOT NULL');
+        while (rv.step()) reversedIds.add(Number(rv.getAsObject().id));
+        rv.free();
+        const mv = db.prepare(`
+          SELECT id, inventory_item_id, movement_type, reference_type, quantity, reason, created_at, is_reversal
+          FROM stock_movements`);
+        const byItem = new Map();
+        while (mv.step()) {
+          const m = mv.getAsObject();
+          m.quantity = Number(m.quantity) || 0;
+          m.move_date = String(m.created_at || '').slice(0, 10);
+          if (Number(m.is_reversal) === 1 || reversedIds.has(Number(m.id))) continue;
+          if (!byItem.has(m.inventory_item_id)) byItem.set(m.inventory_item_id, []);
+          byItem.get(m.inventory_item_id).push(m);
+        }
+        mv.free();
+        const closeAt = (itemId, stockNow, date) => {
+          let netAfter = 0;
+          for (const m of (byItem.get(itemId) || [])) {
+            if (m.move_date <= date) continue;
+            if (m.movement_type === 'in') netAfter += m.quantity;
+            else if (m.movement_type === 'out') netAfter -= m.quantity;
+          }
+          return stockNow - netAfter;
+        };
+        for (const item of items) {
+          const id = Number(item.id);
+          const stockNow = Number(item.current_stock) || 0;
+          const opening = closeAt(id, stockNow, before);
+          const closing = closeAt(id, stockNow, endDate);
+          const movs = (byItem.get(id) || []).filter((m) => m.move_date >= startDate && m.move_date <= endDate);
+          let receipts = 0, returns = 0, sales = 0, breakage = 0, otherOut = 0;
+          for (const m of movs) {
+            if (m.movement_type === 'in') {
+              if (m.reference_type === 'sales_return') returns += m.quantity;
+              else receipts += m.quantity; // purchase or manual-in — kitchen treats any 'in' as receipt; adjustments surface via residual anyway
+            } else if (m.movement_type === 'out') {
+              if (m.reference_type === 'bill') sales += m.quantity;
+              else if (BREAKAGE_RE.test(String(m.reason || ''))) breakage += m.quantity;
+              else otherOut += m.quantity;
+            }
+          }
+          const residual = closing - opening - (receipts + returns - sales - breakage - otherOut);
+          const hasActivity = movs.length > 0 || Math.abs(opening) > 0.0005 || Math.abs(closing) > 0.0005;
+          if (!hasActivity) continue;
+          rows.push({
+            inventory_item_id: id,
+            item_name: item.name,
+            category: item.category || 'Other',
+            bottle_size_ml: null,
+            unit: item.unit || 'units',
+            opening: Math.round(opening * 1000) / 1000,
+            receipts: Math.round(receipts * 1000) / 1000,
+            returns: Math.round(returns * 1000) / 1000,
+            sales: Math.round(sales * 1000) / 1000,
+            breakage: Math.round(breakage * 1000) / 1000,
+            other_out: Math.round(otherOut * 1000) / 1000,
+            adjustments: Math.round(residual * 1000) / 1000,
+            closing: Math.round(closing * 1000) / 1000,
+          });
+        }
+      }
+      rows.sort((a, b) => a.category.localeCompare(b.category) || a.item_name.localeCompare(b.item_name));
+      return rows;
+    } catch (e) {
+      console.error('reports:stockSummary error:', e.message);
       return { success: false, code: 'REPORT_ERROR', error: e.message };
     }
   });
@@ -484,76 +850,147 @@ function registerReportsHandlers() {
     if (deny) return deny;
     const db = getDb();
     try {
+      // AS-OF-DATE COSTING — same defect class as the liquor margin fix:
+      // every sale row is costed at the rate in force on ITS sale datetime.
+      // Recipe ingredients and direct stock links both resolve through
+      // cost_history (v116); cost edits today never reprice past sales.
+      // Rows resolve per-sale then group in JS — unit_cost shown on the
+      // report is the average across the range (rows may span cost eras).
+      const { RecipeService, convertUnit } = require('../../services/stock/RecipeService');
+      const recipeSvc = new RecipeService(db);
+
+      // cost_history → per-item sorted rows.
+      const byItemHist = new Map();
+      try {
+        const hq = db.prepare('SELECT inventory_item_id, cost_per_unit, recorded_at FROM cost_history ORDER BY inventory_item_id, recorded_at, id');
+        while (hq.step()) {
+          const r = hq.getAsObject();
+          if (!byItemHist.has(r.inventory_item_id)) byItemHist.set(r.inventory_item_id, []);
+          byItemHist.get(r.inventory_item_id).push(r);
+        }
+        hq.free();
+      } catch (_) { /* pre-v116 schema */ }
+      // Live cost fallback per inventory item.
+      const liveCost = new Map();
+      const lc = db.prepare('SELECT id, cost_per_unit FROM inventory_items');
+      while (lc.step()) {
+        const r = lc.getAsObject();
+        liveCost.set(Number(r.id), Number(r.cost_per_unit) || 0);
+      }
+      lc.free();
+      const costAsOf = (itemId, ts) => {
+        const rows = byItemHist.get(itemId);
+        if (rows && rows.length) {
+          let best = null;
+          for (const r of rows) {
+            if (r.recorded_at <= ts) best = r.cost_per_unit;
+            else break;
+          }
+          if (best != null && best > 0) return best;
+        }
+        const live = liveCost.get(itemId);
+        return live > 0 ? live : null;
+      };
+
+      // Per-sale-row query — grouping happens in JS after as-of resolution.
       const stmt = db.prepare(`
       SELECT
         mi.id as menu_item_id,
         oi.item_name,
         mi.price as menu_price,
         mi.inventory_item_id,
-        ii.cost_per_unit as link_cost,
-        lr.rate as link_buy_rate,
-        SUM(oi.quantity) as units_sold,
-        SUM(oi.quantity * oi.unit_price) as revenue
+        oi.quantity,
+        oi.unit_price,
+        COALESCE(b.paid_at, b.billed_at, o.updated_at) as sale_ts
       FROM order_items oi
       JOIN orders o ON oi.order_id = o.id
       LEFT JOIN bills b ON b.order_id = o.id AND COALESCE(b.is_voided,0)=0
       JOIN menu_items mi ON oi.menu_item_id = mi.id
       LEFT JOIN inventory_items ii ON mi.inventory_item_id = ii.id
-      LEFT JOIN (
-        SELECT pi.inventory_item_id, pi.rate
-        FROM purchase_items pi JOIN purchases p ON p.id = pi.purchase_id
-        WHERE pi.inventory_item_id IS NOT NULL AND p.status != 'cancelled' AND pi.rate > 0
-          AND (pi.inventory_item_id, p.invoice_date, p.id, pi.id) IN (
-            SELECT pi2.inventory_item_id, MAX(p2.invoice_date), MAX(p2.id), MAX(pi2.id)
-            FROM purchase_items pi2 JOIN purchases p2 ON p2.id = pi2.purchase_id
-            WHERE p2.status != 'cancelled'
-            GROUP BY pi2.inventory_item_id)
-      ) lr ON lr.inventory_item_id = ii.id
       WHERE o.status = 'paid'
         AND date(COALESCE(b.paid_at, b.billed_at, o.updated_at)) BETWEEN date(?) AND date(?)
         AND COALESCE(ii.is_liquor, 0) = 0 ${visClause(db, 'orders', 'o')}
-      GROUP BY mi.id
-      ORDER BY revenue DESC
       `);
       stmt.bind([startDate, endDate]);
-      const { RecipeService } = require('../../services/stock/RecipeService');
-      const recipeSvc = new RecipeService(db);
-      const rows = [];
+
+      // Recipe structure cache — ingredients don't change within a report run.
+      const recipeCache = new Map();
+      const recipeFor = (menuItemId) => {
+        if (!recipeCache.has(menuItemId)) recipeCache.set(menuItemId, recipeSvc.getRecipeForMenuItem(menuItemId) || null);
+        return recipeCache.get(menuItemId);
+      };
+      // As-of recipe cost at a sale timestamp — identical math to
+      // RecipeService.recipeCost but ingredient costs resolve at `ts`.
+      const recipeCostAsOf = (menuItemId, ts) => {
+        const recipe = recipeFor(menuItemId);
+        if (!recipe) return null;
+        const yld = Number(recipe.yield_servings) > 0 ? Number(recipe.yield_servings) : 1;
+        let cost = 0, incomplete = false;
+        for (const ing of recipe.ingredients) {
+          const conv = Number(ing.conversion_qty) || 0;
+          const ingCost = costAsOf(Number(ing.inventory_item_id), ts);
+          if (conv <= 0 || !(ingCost > 0)) { incomplete = true; continue; }
+          const costPerConsumption = ingCost / conv;
+          const qty = convertUnit((Number(ing.quantity) || 0) / yld, ing.unit, ing.consumption_unit || ing.unit);
+          if (qty === null) { incomplete = true; continue; }
+          cost += qty * costPerConsumption;
+        }
+        return { cost, incomplete: incomplete || !(cost > 0) };
+      };
+
+      const grouped = new Map();
       while (stmt.step()) {
         const r = stmt.getAsObject();
-        // Same precedence the bill's consumption uses: recipe → direct link
-        // → purchase rate. `unit_cost` is per serving.
+        const menuItemId = Number(r.menu_item_id);
+        const qty = Number(r.quantity) || 0;
+        const lineRevenue = qty * (Number(r.unit_price) || 0);
+        const ts = String(r.sale_ts || '');
         let unitCost = null, costSrc = null, incomplete = false;
-        const rc = recipeSvc.recipeCost(r.menu_item_id);
+        const rc = recipeCostAsOf(menuItemId, ts);
         if (rc) {
           unitCost = rc.cost > 0 ? rc.cost : null;
           costSrc = 'recipe';
-          incomplete = rc.incomplete || !(rc.cost > 0);
-        } else if (Number(r.link_cost) > 0) {
-          unitCost = Number(r.link_cost);
-          costSrc = 'stock';
-        } else if (Number(r.link_buy_rate) > 0) {
-          unitCost = Number(r.link_buy_rate);
-          costSrc = 'purchase';
+          incomplete = rc.incomplete;
+        } else {
+          const linkId = Number(r.inventory_item_id) || null;
+          const c = linkId ? costAsOf(linkId, ts) : null;
+          if (c != null) { unitCost = c; costSrc = 'stock'; }
         }
-        const units = Number(r.units_sold) || 0;
-        const revenue = Number(r.revenue) || 0;
-        const totalCost = unitCost != null ? unitCost * units : null;
-        rows.push({
-          menu_item_id: r.menu_item_id,
-          item_name: r.item_name,
-          menu_price: r.menu_price,
-          inventory_item_id: r.inventory_item_id,
-          units_sold: units,
-          revenue,
-          unit_cost: unitCost,
-          cost_src: costSrc,
-          cost_incomplete: incomplete,
-          total_cost: totalCost,
-          total_margin: totalCost != null ? revenue - totalCost : null,
-        });
+        if (!grouped.has(menuItemId)) {
+          grouped.set(menuItemId, {
+            menu_item_id: menuItemId,
+            item_name: r.item_name,
+            menu_price: r.menu_price,
+            inventory_item_id: r.inventory_item_id,
+            units_sold: 0, revenue: 0, total_cost: 0, costed_units: 0,
+            cost_src: costSrc, cost_incomplete: false, any_cost: false,
+          });
+        }
+        const g = grouped.get(menuItemId);
+        g.units_sold += qty;
+        g.revenue += lineRevenue;
+        if (unitCost != null) {
+          g.total_cost += unitCost * qty;
+          g.costed_units += qty;
+          g.any_cost = true;
+          if (!g.cost_src) g.cost_src = costSrc;
+        }
+        if (incomplete) g.cost_incomplete = true;
       }
       stmt.free();
+      const rows = [...grouped.values()].map((g) => ({
+        menu_item_id: g.menu_item_id,
+        item_name: g.item_name,
+        menu_price: g.menu_price,
+        inventory_item_id: g.inventory_item_id,
+        units_sold: g.units_sold,
+        revenue: g.revenue,
+        unit_cost: g.costed_units > 0 ? Math.round((g.total_cost / g.costed_units) * 100) / 100 : null,
+        cost_src: g.cost_src,
+        cost_incomplete: g.cost_incomplete,
+        total_cost: g.any_cost ? Math.round(g.total_cost * 100) / 100 : null,
+        total_margin: g.any_cost ? Math.round((g.revenue - g.total_cost) * 100) / 100 : null,
+      })).sort((a, b) => b.revenue - a.revenue);
       return rows;
     } catch (e) {
       console.error('reports:foodMargin error:', e.message);

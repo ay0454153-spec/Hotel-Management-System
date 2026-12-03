@@ -641,7 +641,7 @@ export function NtpStock() {
       {/* Load Counter / Load Godown — same checklist modal as Bar Stock */}
       <StockPullModal mode={pullMode || 'counter'} isOpen={!!pullMode} onClose={() => setPullMode(null)}
         items={items} user={user} dn={dn} currency={currency} onChanged={load}
-        pools={pools} hideNtp={hideNonTp} />
+        pools={pools} hideNtp={hideNonTp} channel="ntp" />
     </div>
   )
 }

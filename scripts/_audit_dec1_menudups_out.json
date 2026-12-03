@@ -1,0 +1,592 @@
+[
+  {
+    "inv": 229,
+    "inv_name": "Royal Green Supreme Blended Whisky 180ml",
+    "scm": "SCMPL0033758",
+    "dups": [
+      {
+        "peg_ml": "30",
+        "rows": [
+          {
+            "id": 703,
+            "name": "Royal Green (30 Ml)",
+            "price": 50,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1150,
+            "name": "Royal Green Supreme Blended Whisky 30ml",
+            "price": 60,
+            "avail": 1,
+            "sold": 0
+          }
+        ]
+      },
+      {
+        "peg_ml": "60",
+        "rows": [
+          {
+            "id": 66,
+            "name": "Royal Green 60ml",
+            "price": 73,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1151,
+            "name": "Royal Green Supreme Blended Whisky 60ml",
+            "price": 110,
+            "avail": 1,
+            "sold": 0
+          }
+        ]
+      },
+      {
+        "peg_ml": "90",
+        "rows": [
+          {
+            "id": 702,
+            "name": "Royal Green 90ml",
+            "price": 150,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1152,
+            "name": "Royal Green Supreme Blended Whisky 90ml",
+            "price": 150,
+            "avail": 1,
+            "sold": 0
+          }
+        ]
+      },
+      {
+        "peg_ml": "180",
+        "rows": [
+          {
+            "id": 29,
+            "name": "Royal Green 180ml",
+            "price": 300,
+            "avail": 1,
+            "sold": 12
+          },
+          {
+            "id": 1153,
+            "name": "Royal Green Supreme Blended Whisky 180ml",
+            "price": 300,
+            "avail": 1,
+            "sold": 0
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "inv": 244,
+    "inv_name": "OAKSMITH GOLD INTERNATIONAL BLENDED WHISKY 180ml Pet",
+    "scm": "SCMPL0036598",
+    "dups": [
+      {
+        "peg_ml": "180",
+        "rows": [
+          {
+            "id": 281,
+            "name": "Oaksmith Gold 180ml pet",
+            "price": 550,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1053,
+            "name": "Oaksmith Gold 180ml pet 30ml",
+            "price": 92,
+            "avail": 1,
+            "sold": 0
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "inv": 268,
+    "inv_name": "Legacy PREMIUM BLENDED WHISKY 180ml Pet",
+    "scm": "SCMPL0041173",
+    "dups": [
+      {
+        "peg_ml": "180",
+        "rows": [
+          {
+            "id": 871,
+            "name": "Legacy 180ml pet",
+            "price": 450,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1035,
+            "name": "Legacy 180ml pet 30ml",
+            "price": 75,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1036,
+            "name": "Legacy 180ml pet 60ml",
+            "price": 150,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1037,
+            "name": "Legacy 180ml pet 90ml",
+            "price": 225,
+            "avail": 1,
+            "sold": 0
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "inv": 285,
+    "inv_name": "Radico NV Goa Classic Gin & Lime Duet 180ml Pet",
+    "scm": "SCMPL0044932",
+    "dups": [
+      {
+        "peg_ml": "180",
+        "rows": [
+          {
+            "id": 106,
+            "name": "Goa Gin 180ml Pet",
+            "price": 200,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1062,
+            "name": "Goa Gin 180ml Pet 30ml",
+            "price": 33,
+            "avail": 1,
+            "sold": 0
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "inv": 521,
+    "inv_name": "Royal Challenge Classic Premium Whisky 180ml Pet",
+    "scm": "SCMPL0042623",
+    "dups": [
+      {
+        "peg_ml": "180",
+        "rows": [
+          {
+            "id": 924,
+            "name": "RC 180ml Pet",
+            "price": 300,
+            "avail": 1,
+            "sold": 98
+          },
+          {
+            "id": 1064,
+            "name": "RC 180ml Pet 30ml",
+            "price": 50,
+            "avail": 1,
+            "sold": 4
+          },
+          {
+            "id": 1065,
+            "name": "RC 180ml Pet 60ml",
+            "price": 100,
+            "avail": 1,
+            "sold": 2
+          },
+          {
+            "id": 1066,
+            "name": "RC 180ml Pet 90ml",
+            "price": 150,
+            "avail": 1,
+            "sold": 24
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "inv": 532,
+    "inv_name": "M2 MAGIC MOMENTS Jamun Spicy Mint VIVID FLAVOURED VODKA 180ml Pet",
+    "scm": "SCMPL0042888",
+    "dups": [
+      {
+        "peg_ml": "180",
+        "rows": [
+          {
+            "id": 136,
+            "name": "MM Jamun 180ml Pet",
+            "price": 320,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1044,
+            "name": "MM Jamun 180ml Pet 30ml",
+            "price": 53,
+            "avail": 1,
+            "sold": 0
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "inv": 561,
+    "inv_name": "Signature Rare Aged Whisky 180ml Pet",
+    "scm": "SCMPL0040595",
+    "dups": [
+      {
+        "peg_ml": "180",
+        "rows": [
+          {
+            "id": 326,
+            "name": "Signature 180ml Pet",
+            "price": 500,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1074,
+            "name": "Signature 180ml Pet 30ml",
+            "price": 83,
+            "avail": 1,
+            "sold": 0
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "inv": 579,
+    "inv_name": "TEACHER'S HIGHLAND CREAM BLENDED SCOTCH WHISKY(w) 180ml Pet",
+    "scm": "SCMPL0036601",
+    "dups": [
+      {
+        "peg_ml": "180",
+        "rows": [
+          {
+            "id": 970,
+            "name": "Teacher Highland 180ml pet",
+            "price": 850,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1078,
+            "name": "Teacher Highland 180ml pet 30ml",
+            "price": 142,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1079,
+            "name": "Teacher Highland 180ml pet 60ml",
+            "price": 283,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1080,
+            "name": "Teacher Highland 180ml pet 90ml",
+            "price": 425,
+            "avail": 1,
+            "sold": 0
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "inv": 591,
+    "inv_name": "KING STEVEN RED THE ROYAL WHISKY 180ml Pet",
+    "scm": "SCMPL0043744",
+    "dups": [
+      {
+        "peg_ml": "180",
+        "rows": [
+          {
+            "id": 867,
+            "name": "King Steven Red 180ml Pet",
+            "price": 210,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1032,
+            "name": "King Steven Red 180ml Pet 30ml",
+            "price": 35,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1033,
+            "name": "King Steven Red 180ml Pet 60ml",
+            "price": 70,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1034,
+            "name": "King Steven Red 180ml Pet 90ml",
+            "price": 105,
+            "avail": 1,
+            "sold": 0
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "inv": 595,
+    "inv_name": "PARSOV MANGO CHILLI - PARTY EDITION VODKA 180ml Pet",
+    "scm": "SCMPL0046230",
+    "dups": [
+      {
+        "peg_ml": "180",
+        "rows": [
+          {
+            "id": 921,
+            "name": "Parsov Mango 180ml Pet",
+            "price": 240,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1058,
+            "name": "Parsov Mango 180ml Pet 30ml",
+            "price": 40,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1059,
+            "name": "Parsov Mango 180ml Pet 60ml",
+            "price": 80,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1060,
+            "name": "Parsov Mango 180ml Pet 90ml",
+            "price": 120,
+            "avail": 1,
+            "sold": 0
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "inv": 600,
+    "inv_name": "M2 Magic Moments Alphonso Mango Vivid Flavoured Vodka 180ml Pet",
+    "scm": "SCMPL0042779",
+    "dups": [
+      {
+        "peg_ml": "180",
+        "rows": [
+          {
+            "id": 879,
+            "name": "MM Mango 180ml Pet",
+            "price": 320,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1041,
+            "name": "MM Mango 180ml Pet 30ml",
+            "price": 53,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1042,
+            "name": "MM Mango 180ml Pet 60ml",
+            "price": 107,
+            "avail": 1,
+            "sold": 2
+          },
+          {
+            "id": 1043,
+            "name": "MM Mango 180ml Pet 90ml",
+            "price": 160,
+            "avail": 1,
+            "sold": 0
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "inv": 601,
+    "inv_name": "M2 MAGIC MOMENTS REMIX LEMON VIVID FLAVOURED VODKA 180ml Pet",
+    "scm": "SCMPL0045946",
+    "dups": [
+      {
+        "peg_ml": "180",
+        "rows": [
+          {
+            "id": 880,
+            "name": "MM Lemon 180ml Pet",
+            "price": 320,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1046,
+            "name": "MM Lemon 180ml Pet 30ml",
+            "price": 53,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1047,
+            "name": "MM Lemon 180ml Pet 60ml",
+            "price": 107,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1048,
+            "name": "MM Lemon 180ml Pet 90ml",
+            "price": 160,
+            "avail": 1,
+            "sold": 0
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "inv": 602,
+    "inv_name": "M2 MAGIC MOMENTS AAM PANNA VIVID FLAVOURED VODKA 180ml Pet",
+    "scm": "SCMPL0047648",
+    "dups": [
+      {
+        "peg_ml": "180",
+        "rows": [
+          {
+            "id": 878,
+            "name": "MM Aam Panna 180ml Pet",
+            "price": 320,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1038,
+            "name": "MM Aam Panna 180ml Pet 30ml",
+            "price": 53,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1039,
+            "name": "MM Aam Panna 180ml Pet 60ml",
+            "price": 107,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1040,
+            "name": "MM Aam Panna 180ml Pet 90ml",
+            "price": 160,
+            "avail": 1,
+            "sold": 0
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "inv": 642,
+    "inv_name": "MUMBAI MALT WHISKY 180ml",
+    "scm": "SCMPL0043154",
+    "dups": [
+      {
+        "peg_ml": "30",
+        "rows": [
+          {
+            "id": 902,
+            "name": "Mumbai Malt 30ml",
+            "price": 35,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1138,
+            "name": "MUMBAI MALT WHISKY 30ml",
+            "price": 40,
+            "avail": 1,
+            "sold": 0
+          }
+        ]
+      },
+      {
+        "peg_ml": "60",
+        "rows": [
+          {
+            "id": 903,
+            "name": "Mumbai Malt 60ml",
+            "price": 65,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1139,
+            "name": "MUMBAI MALT WHISKY 60ml",
+            "price": 70,
+            "avail": 1,
+            "sold": 0
+          }
+        ]
+      },
+      {
+        "peg_ml": "90",
+        "rows": [
+          {
+            "id": 904,
+            "name": "Mumbai Malt 90ml",
+            "price": 100,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1140,
+            "name": "MUMBAI MALT WHISKY 90ml",
+            "price": 100,
+            "avail": 1,
+            "sold": 0
+          }
+        ]
+      },
+      {
+        "peg_ml": "180",
+        "rows": [
+          {
+            "id": 901,
+            "name": "Mumbai Malt 180 Ml",
+            "price": 200,
+            "avail": 1,
+            "sold": 0
+          },
+          {
+            "id": 1141,
+            "name": "MUMBAI MALT WHISKY 180ml",
+            "price": 200,
+            "avail": 1,
+            "sold": 0
+          }
+        ]
+      }
+    ]
+  }
+]

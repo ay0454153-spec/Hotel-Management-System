@@ -1,4 +1,4 @@
-import React, { useRef } from 'react'
+import React, { useRef, useState } from 'react'
 import { Input } from './shared/Input'
 
 // Full bottles + open-bottle ml entry — the operator thinks in "9 bottles
@@ -17,6 +17,19 @@ export function BottleStockInput({ bottleSizeMl, caseSize, full, openMl, onChang
   // ml chips — the leftover in ONE opened bottle only.
   const mlChips = [30, 60, 90, 120, 150].filter(m => m < size)
   const addBottles = (n) => onChange({ full: String(fullN + n), openMl })
+  // Unit dropdown — btl counts single bottles, cs counts whole cases and
+  // converts × case_size on every keystroke. Parent state always stays in
+  // bottles; only the input's meaning changes. Inverse display is bottles ÷
+  // case size (2dp) — exact for whole cases, approximate for loose counts,
+  // which is fine because the open-ml box carries the remainder.
+  const [qtyUnit, setQtyUnit] = useState('btl')
+  const caseMode = qtyUnit === 'cs' && caseN > 0
+  const caseDisplay = caseN > 0 ? String(Math.round((fullN / caseN) * 100) / 100).replace(/\.0+$/, '') : ''
+  const onFullTyped = (v) => {
+    if (!caseMode) { onChange({ full: v, openMl }); return }
+    const c = parseFloat(v)
+    onChange({ full: c > 0 ? String(Math.round(c * caseN)) : '', openMl })
+  }
   const rowRef = useRef(null)
   const lbl = 'block text-[11px] font-extrabold uppercase tracking-wide text-gray-600 mb-1'
   return (
@@ -24,11 +37,24 @@ export function BottleStockInput({ bottleSizeMl, caseSize, full, openMl, onChang
       <label className="block text-xs font-semibold text-gray-700 mb-1.5">{label}</label>
       <div className="flex items-start gap-2" ref={rowRef}>
         <div className="flex-1">
-          <div className={lbl}>Full bottles</div>
+          <div className={`${lbl} flex items-center justify-between gap-1`}>
+            <span>{caseMode ? 'Full cases' : 'Full bottles'}</span>
+            {caseN > 0 && (
+              <select
+                value={qtyUnit}
+                onChange={e => setQtyUnit(e.target.value)}
+                title="Count in bottles or whole cases — cases convert × case size automatically"
+                className="text-[11px] font-bold normal-case tracking-normal bg-white border border-gray-200 rounded px-1 py-0.5 outline-none focus:border-amber-400"
+              >
+                <option value="btl">btl</option>
+                <option value="cs">cs ×{caseN}</option>
+              </select>
+            )}
+          </div>
           <Input
-            type="number" min="0" step="1" placeholder="0"
-            value={full}
-            onChange={e => onChange({ full: e.target.value, openMl })}
+            type="number" min="0" step={caseMode ? 'any' : '1'} placeholder="0"
+            value={caseMode ? (full === '' ? '' : caseDisplay) : full}
+            onChange={e => onFullTyped(e.target.value)}
             onKeyDown={e => {
               if (e.key === 'Enter') {
                 e.preventDefault(); e.stopPropagation()

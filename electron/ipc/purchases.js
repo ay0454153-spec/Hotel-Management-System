@@ -170,6 +170,9 @@ function registerPurchasesHandlers() {
     ['bank_account', d => d.bank_account || ''],
     ['ifsc', d => (d.ifsc || '').toUpperCase()],
     ['upi_id', d => d.upi_id || ''],
+    // tp/ntp/both — anything outside the enum falls back to 'both' so a
+    // mistyped client never hides a vendor everywhere.
+    ['channel', d => ['tp', 'ntp'].includes(d.channel) ? d.channel : 'both'],
   ];
 
   ipcMain.handle('purchases:addSupplier', (_, data) => {

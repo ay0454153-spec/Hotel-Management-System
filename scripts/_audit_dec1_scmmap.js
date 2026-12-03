@@ -1,0 +1,20 @@
+const fs = require('fs');
+const initSqlJs = require('sql.js');
+const DBP = 'C:/Users/sachR/Downloads/hotelbardost-backup-1796041897365.db';
+(async () => {
+  const SQL = await initSqlJs();
+  const db = new SQL.Database(fs.readFileSync(DBP));
+  const all = (q, p = []) => { const s = db.prepare(q); s.bind(p); const r = []; while (s.step()) r.push(s.getAsObject()); s.free(); return r; };
+  console.log('--- scm_code_map total rows ---');
+  console.log(JSON.stringify(all(`SELECT COUNT(*) n FROM scm_code_map`)));
+  console.log('--- scm_code_map rows (all, code-sorted) ---');
+  all(`SELECT * FROM scm_code_map ORDER BY code`).forEach(r => console.log(JSON.stringify(r)));
+  console.log('--- inventory rows sharing name-prefix Budweiser/Magnum via norm (strip punct) ---');
+  all(`SELECT id,name,scm_item_code,bottle_size_ml FROM inventory_items WHERE LOWER(name) LIKE '%magnum%'`).forEach(r => console.log(JSON.stringify(r)));
+  console.log('--- any other trailing-dot names that collide with stripped version ---');
+  const rows = all(`SELECT id,name FROM inventory_items`);
+  const strip = s => String(s||'').toLowerCase().replace(/[^a-z0-9 ]/g,'').replace(/\s+/g,' ').trim();
+  const by = {};
+  rows.forEach(r => { const k = strip(r.name); (by[k] = by[k] || []).push(r); });
+  Object.entries(by).filter(([k, v]) => v.length > 1).forEach(([k, v]) => console.log(k, '=>', v.map(x => x.id + ':' + x.name).join(' | ')));
+})();

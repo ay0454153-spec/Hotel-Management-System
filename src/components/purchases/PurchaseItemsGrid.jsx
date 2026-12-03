@@ -2,20 +2,17 @@ import React, { useState, useRef, useEffect } from 'react'
 import { Pencil, Trash2, Check, X, Wine, UtensilsCrossed, Package, ShoppingCart, Copy, ClipboardPaste } from 'lucide-react'
 
 // BILL ITEMS — the client's purchase mini-grid, redesigned for glanceability.
-// Columns: # | Product | Qty | Purchase | Menu | Total | TP | Status | Actions
+// Columns: # | Product | Qty | Purchase | Menu | Total | TP | Actions
 //
-// Status semantics (frontend display only — backend unchanged), one pill:
-//   POSTED    = confirmed purchase (only when `posted` prop is true)
-//   N/A       = custom/unlinked line (no stock, no excise)
-//   ! NO TP   = liquor + linked + no TP + not exempt — blocks excise posting
-//   DIRECT    = excise-exempt bill (stock posts, register skips it)
-//   READY     = linked line, will post to store on confirm
-// A draft NEVER shows POSTED.
+// The old Status column was removed — everything it said is already visible:
+// no-TP liquor lines tint amber and the TP column itself shows '— NO TP'.
 //
-// Inline edit covers Qty / Purchase rate / TP (frontend line state) plus the
-// Menu cell — which writes to the ITEM's menu price via onMenuPrice (menu_items
-// price update, or menu item creation when none exists). It is item master
-// data, saved immediately — independent of the draft bill.
+// Inline edit covers Qty / Purchase rate / Total / TP (frontend line state)
+// plus the Menu cell — which writes to the ITEM's menu price via onMenuPrice
+// (menu_items price update, or menu item creation when none exists). It is
+// item master data, saved immediately — independent of the draft bill.
+// Editing TOTAL derives the unit rate (total ÷ qty) exactly like the
+// composer — qty·rate is the truth, total is the invoice-facing input.
 export function PurchaseItemsGrid({
   lines, onUpdateLine, onRemove, onClearAll, onDuplicate,
   exciseExempt, hasHeaderTp, currency, t, posted = false, onMenuPrice,
@@ -39,9 +36,41 @@ export function PurchaseItemsGrid({
 
   const startEdit = (i) => {
     const l = lines[i]
-    setDraft({ quantity: String(l.quantity ?? ''), rate: String(l.rate ?? ''), tp_no: l.tp_no || '' })
+    // Seed the editable total WITHOUT the tax uplift — the operator keys the
+    // invoice line amount; rate derives as total ÷ qty, same as the composer.
+    const q0 = parseFloat(l.quantity) || 0
+    const r0 = parseFloat(l.rate) || 0
+    setDraft({
+      quantity: String(l.quantity ?? ''),
+      rate: String(l.rate ?? ''),
+      total: q0 > 0 && r0 >= 0 ? (q0 * r0).toFixed(2) : '',
+      tp_no: l.tp_no || '',
+    })
     setEditIdx(i)
     setSelIdx(i)
+  }
+  // Total → rate derivation inside the row editor: editing the invoice-line
+  // total back-fills the unit rate; editing rate/qty keeps total in sync.
+  const editTotal = (v) => {
+    setDraft(d => {
+      const q = parseFloat(d.quantity) || 0
+      const t = parseFloat(v)
+      return { ...d, total: v, ...(q > 0 && !isNaN(t) ? { rate: (t / q).toFixed(2) } : {}) }
+    })
+  }
+  const editQty = (v) => {
+    setDraft(d => {
+      const q = parseFloat(v) || 0
+      const t = parseFloat(d.total)
+      return { ...d, quantity: v, ...(q > 0 && !isNaN(t) ? { rate: (t / q).toFixed(2) } : {}) }
+    })
+  }
+  const editRate = (v) => {
+    setDraft(d => {
+      const q = parseFloat(d.quantity) || 0
+      const r = parseFloat(v)
+      return { ...d, rate: v, ...(q > 0 && !isNaN(r) ? { total: (r * q).toFixed(2) } : {}) }
+    })
   }
   const cancelEdit = () => setEditIdx(-1)
   const saveEdit = (i) => {
@@ -183,7 +212,6 @@ export function PurchaseItemsGrid({
                   <th className="px-2 py-2 text-right w-20">Menu</th>
                   <th className="px-2 py-2 text-right w-24">{t('purchases.total')}</th>
                   {showTp && <th className="px-2 py-2 text-center w-20">TP</th>}
-                  <th className="px-2 py-2 text-center w-24">Status</th>
                   <th className="px-2 py-2 text-center w-16">Actions</th>
                 </tr>
               </thead>
@@ -242,7 +270,7 @@ export function PurchaseItemsGrid({
                       <td className="px-2 py-1.5 text-center">
                         {editing ? (
                           <input autoFocus type="number" min="0" step="any" className={editInput}
-                            value={draft.quantity} onChange={e => setDraft(d => ({ ...d, quantity: e.target.value }))} />
+                            value={draft.quantity} onChange={e => editQty(e.target.value)} />
                         ) : (
                           <span className="font-bold text-gray-900 text-[13px] tabular-nums">{l.quantity}
                             <span className="text-[11px] font-normal text-gray-400 ml-0.5">{l.unit}</span>
@@ -254,7 +282,7 @@ export function PurchaseItemsGrid({
                       <td className={numCls}>
                         {editing ? (
                           <input type="number" min="0" step="any" className={editInput}
-                            value={draft.rate} onChange={e => setDraft(d => ({ ...d, rate: e.target.value }))} />
+                            value={draft.rate} onChange={e => editRate(e.target.value)} />
                         ) : (
                           <span className="font-medium text-gray-600">{fmt(l.rate)}</span>
                         )}
@@ -297,12 +325,13 @@ export function PurchaseItemsGrid({
                         })()}
                       </td>
 
-                      {/* Total — strongest value */}
+                      {/* Total — strongest value; editable in row edit mode.
+                          Keys the invoice amount, rate derives (total ÷ qty). */}
                       <td className={numCls}>
                         {editing ? (
-                          <span className="font-extrabold text-amber-700">
-                            {fmt((parseFloat(draft.quantity) || 0) * (parseFloat(draft.rate) || 0) * (1 + (parseFloat(l.tax_percent) || 0) / 100))}
-                          </span>
+                          <input type="number" min="0" step="any" className={`${editInput} font-extrabold`}
+                            title="Invoice line total — rate derives as total ÷ qty"
+                            value={draft.total} onChange={e => editTotal(e.target.value)} />
                         ) : (
                           <span className="font-extrabold text-gray-900 text-[13px]">{fmt(l.total_amount)}</span>
                         )}
@@ -325,17 +354,6 @@ export function PurchaseItemsGrid({
                         )}
                       </td>
                       )}
-
-                      {/* Status — one pill: posted / no-TP warning / direct /
-                          ready / n-a. Excise readiness is implied for liquor
-                          lines with a TP; the warn state is the blocker. */}
-                      <td className="px-2 py-1.5 text-center">
-                        {posted ? statusBadge('posted')
-                          : !linked ? statusBadge('na')
-                          : exciseWarn ? statusBadge('warn')
-                          : exciseExempt ? pill('DIRECT', 'bg-rose-50 text-rose-700 border border-rose-200')
-                          : statusBadge('ready')}
-                      </td>
 
                       {/* Actions — edit/save/cancel/delete */}
                       <td className="px-2 py-1.5">

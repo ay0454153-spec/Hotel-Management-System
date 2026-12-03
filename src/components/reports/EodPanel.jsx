@@ -40,7 +40,17 @@ export function EodPanel({ onBack }) {
   const [settling, setSettling] = useState(false)
   const [counted, setCounted] = useState('')
   const [denoms, setDenoms] = useState({}) // note-wise count → shifts.cash_denoms
+  // Last-touched wins: 'notes' = the grid drives the total, 'manual' = the
+  // lump-sum box does. Without this the grid overwrote manual edits every
+  // keystroke and the box was dead once any note count existed.
+  const [countSrc, setCountSrc] = useState(null) // null | 'notes' | 'manual'
   const [taken, setTaken] = useState('')
+  // Editable float — the operator can type what stays in the drawer and the
+  // take-home back-computes. Focus-local text avoids fighting the derived value.
+  const [floatFocus, setFloatFocus] = useState(false)
+  const [floatText, setFloatText] = useState('')
+  const [upiCounted, setUpiCounted] = useState('') // UPI verify — blank = matches billed
+  const [cashCounted, setCashCounted] = useState('') // Cash verify — blank = matches billed
   const [sNotes, setSNotes] = useState('')
   const [confirmClose, setConfirmClose] = useState(false)
   const [dayBusy, setDayBusy] = useState(false)
@@ -229,6 +239,7 @@ export function EodPanel({ onBack }) {
   // today and split bills land in the ledger without a same-window bill.
   const cashBilled = Number(payBreak.find(p => p.payment_method === 'cash')?.total || 0)
   const cashGap = cashSales - cashBilled
+  const upiBilledN = Number(payBreak.find(p => p.payment_method === 'upi')?.total || 0)
   // This shift's cash-out entries — expenses auto-link to the open shift;
   // unlinked same-day rows still count (created while it was running).
   const shiftCashOuts = !shiftOpen ? [] : (eodData?.cashExpenses || []).filter(e =>
@@ -236,9 +247,10 @@ export function EodPanel({ onBack }) {
   // Physical count — blank means the drawer matches expectation (variance 0).
   const countedN = counted === '' ? null : (parseFloat(counted) || 0)
   const denomTotal = DENOMS.reduce((s, d) => s + d * (parseInt(denoms[d], 10) || 0), 0)
-  // Notes entered ARE the count — a typed lump sum only counts when the grid
-  // stays empty.
-  useEffect(() => { if (denomTotal > 0) setCounted(String(denomTotal)) }, [denomTotal])
+  // Notes entered ARE the count — until the operator types the lump-sum box
+  // directly. Manual wins from that keystroke on; touching the grid again
+  // hands control back. Whichever was touched last owns the total.
+  useEffect(() => { if (countSrc !== 'manual' && denomTotal > 0) setCounted(String(denomTotal)) }, [denomTotal, countSrc])
   const drawerTotal = countedN == null ? expectedDrawer : countedN
   const varianceN = countedN == null ? 0 : countedN - expectedDrawer
   const takenN = parseFloat(taken) || 0
@@ -400,7 +412,8 @@ export function EodPanel({ onBack }) {
   const attnClear = attnOpenOrders === 0 && attnKhataCount === 0 && attnOvr === 0 && attnUnpaid === 0
 
   const resetSettle = () => {
-    setSettling(false); setCounted(''); setDenoms({}); setTaken(''); setSNotes(''); setConfirmClose(false)
+    setSettling(false); setCounted(''); setDenoms({}); setCountSrc(null); setTaken(''); setSNotes(''); setConfirmClose(false)
+    setUpiCounted(''); setCashCounted(''); setFloatFocus(false); setFloatText('')
     clearTimeout(confirmTimer.current)
   }
 
@@ -436,6 +449,19 @@ export function EodPanel({ onBack }) {
     if (takenTooHigh) { toast.error('Take-home is more than the expected cash'); return }
     setDayBusy(true)
     try {
+      // Collection verification — cash/UPI amounts edited in the collections
+      // rows that differ from billed ride along in the shift notes.
+      let notesOut = sNotes.trim()
+      const verifyTag = (label, typed, billed) => {
+        const diff = typed - billed
+        if (Math.abs(diff) < 0.01) return null
+        return `${label} verified ${fmtC(typed, currency)} vs billed ${fmtC(billed, currency)} (${diff > 0 ? '+' : '−'}${fmtC(Math.abs(diff), currency)})`
+      }
+      const verifyNotes = [
+        upiCounted === '' || upiCounted == null ? null : verifyTag('UPI', parseFloat(upiCounted) || 0, upiBilledN),
+        cashCounted === '' || cashCounted == null ? null : verifyTag('Cash', parseFloat(cashCounted) || 0, cashBilled),
+      ].filter(Boolean)
+      if (verifyNotes.length) notesOut = [notesOut, ...verifyNotes].filter(Boolean).join(' · ')
       const r = await window.api.shifts.close(shiftOpen.id, {
         closed_by: user?.id,
         closing_cash: Math.max(0, drawerTotal),
@@ -443,7 +469,7 @@ export function EodPanel({ onBack }) {
         cash_variance: varianceN,
         cash_withdrawn: takenN,
         cash_carried: Math.max(0, carried),
-        shift_notes: sNotes,
+        shift_notes: notesOut,
         cash_denoms: DENOMS.map(d => ({ d, n: parseInt(denoms[d], 10) || 0 })).filter(x => x.n > 0),
       })
       if (!r?.success) { toast.error(r?.error || 'Failed to close the day'); setDayBusy(false); return }
@@ -888,6 +914,16 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                       <div className="space-y-1 text-sm">
                         {payBreak.map(p => {
                           const pending = p.payment_method === 'khata_pending'
+                          // Cash/UPI amounts are editable right here — verify
+                          // what was actually received against the system total.
+                          // The edit is an annotation: it never rewrites the
+                          // billed math; a difference shows inline and rides
+                          // the settle notes at close.
+                          const editable = p.payment_method === 'cash' || p.payment_method === 'upi'
+                          const sysAmt = Math.round((Number(p.total) || 0) * 100) / 100
+                          const vGet = p.payment_method === 'cash' ? cashCounted : upiCounted
+                          const vSet = p.payment_method === 'cash' ? setCashCounted : setUpiCounted
+                          const vDiff = vGet === '' ? 0 : (parseFloat(vGet) || 0) - sysAmt
                           return (
                             <div key={p.payment_method} className="flex justify-between items-center">
                               <span className="flex items-center gap-1.5 text-gray-600">
@@ -896,7 +932,28 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                                 <span className="text-gray-400"> × {p.count}</span>
                                 {pending && <span className="ml-1 text-[10px] font-bold text-amber-600">· not collected</span>}
                               </span>
-                              <span className={`font-semibold tabular-nums ${pending ? 'text-amber-700' : 'text-gray-900'}`}>{fmtC(p.total, currency)}</span>
+                              {editable ? (
+                                <span className="flex items-center gap-1.5">
+                                  {Math.abs(vDiff) >= 0.01 && (
+                                    <span className={`text-[10px] font-extrabold ${vDiff < 0 ? 'text-red-600' : 'text-emerald-600'}`}
+                                      title={`System billed ${fmtC(sysAmt, currency)}`}>
+                                      {vDiff > 0 ? '+' : '−'}{fmtC(Math.abs(vDiff), currency)}
+                                    </span>
+                                  )}
+                                  <input type="number" min="0" inputMode="decimal"
+                                    value={vGet === '' ? String(sysAmt) : vGet}
+                                    onFocus={e => { if (vGet === '') vSet(String(sysAmt)); requestAnimationFrame(() => e.target.select()) }}
+                                    onChange={e => vSet(e.target.value)}
+                                    title={`Verify the actual ${PAY_LABEL[p.payment_method]} received — edit if it differs`}
+                                    className={`w-24 px-1.5 py-0.5 text-right font-semibold tabular-nums rounded border transition-colors focus:outline-none focus:ring-1 ${
+                                      Math.abs(vDiff) >= 0.01
+                                        ? 'border-red-300 bg-red-50 text-red-700 focus:ring-red-400'
+                                        : 'border-transparent bg-transparent hover:border-gray-300 focus:border-amber-400 focus:bg-white text-gray-900 focus:ring-amber-400'
+                                    }`} />
+                                </span>
+                              ) : (
+                                <span className={`font-semibold tabular-nums ${pending ? 'text-amber-700' : 'text-gray-900'}`}>{fmtC(p.total, currency)}</span>
+                              )}
                             </div>
                           )
                         })}
@@ -961,8 +1018,9 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                         return (
                           <React.Fragment key={d}>
                             <span className="font-bold text-gray-500 tabular-nums">{d} ×</span>
-                            <input type="number" min="0" value={denoms[d] ?? ''}
-                              onChange={e => setDenoms(p => ({ ...p, [d]: e.target.value }))}
+                            <input type="number" min="0" value={denoms[d] ?? ''} inputMode="numeric"
+                              onFocus={e => e.target.select()}
+                              onChange={e => { setDenoms(p => ({ ...p, [d]: e.target.value })); setCountSrc('notes') }}
                               placeholder="0"
                               className="w-full px-1.5 py-0.5 border border-gray-200 rounded text-xs font-bold text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-amber-400" />
                             <span className="w-16 text-right tabular-nums font-semibold text-gray-400">{n ? fmtC(d * n, currency) : ''}</span>
@@ -980,9 +1038,14 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                     <label className="block text-[11px] font-bold text-gray-500">
                       Or type the total counted — skip the note grid. <span className="text-gray-400 font-semibold">Blank = matches {fmtC(expectedDrawer, currency)}</span>
                     </label>
-                    <input type="number" min="0" value={counted} onChange={e => setCounted(e.target.value)}
+                    <input type="number" min="0" value={counted} inputMode="decimal"
+                      onFocus={e => e.target.select()}
+                      onChange={e => { setCounted(e.target.value); setCountSrc('manual') }}
                       placeholder={`Total cash in drawer (₹)`}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg text-base font-extrabold text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-400" />
+                    {countSrc === 'manual' && denomTotal > 0 && (
+                      <div className="text-[11px] font-semibold text-sky-600">Manual total in use — notes total {fmtC(denomTotal, currency)} ignored. Edit any note to count by notes again.</div>
+                    )}
                     {countedN != null && (
                       <div className={`flex justify-between text-sm font-bold ${varianceN < 0 ? 'text-red-600' : varianceN > 0 ? 'text-emerald-600' : 'text-gray-500'}`}>
                         <span>{varianceN < 0 ? 'Shortfall' : varianceN > 0 ? 'Excess' : 'Matches expected'}</span>
@@ -992,13 +1055,36 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                   </div>
                   <div className="border border-gray-200 rounded-lg p-3 space-y-2">
                     <span className="text-xs font-extrabold uppercase tracking-wide text-gray-500">Take home</span>
-                    <input type="number" min="0" value={taken} onChange={e => setTaken(e.target.value)}
+                    <input type="number" min="0" value={taken} inputMode="decimal"
+                      onFocus={e => e.target.select()}
+                      onChange={e => setTaken(e.target.value)}
                       placeholder="Cash taken home (₹) — 0 = keep all"
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg text-base font-extrabold text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-400" />
                     {takenTooHigh && <div className="text-[11px] font-bold text-red-600">Can't take more than {fmtC(drawerTotal, currency)}.</div>}
-                    <div className="flex items-center justify-between bg-violet-50 border border-violet-200 rounded-lg px-3 py-2">
+                    {/* One-tap fills — the common cases are never typed. */}
+                    <div className="flex gap-1.5">
+                      <button type="button" onClick={() => setTaken(String(Math.max(0, Math.round(drawerTotal * 100) / 100)))}
+                        className="flex-1 py-1 rounded-md text-[11px] font-extrabold text-amber-700 bg-amber-50 border border-amber-200 hover:bg-amber-100 transition-colors">TAKE ALL</button>
+                      <button type="button" onClick={() => setTaken(String(Math.max(0, Math.round((drawerTotal - 1000) * 100) / 100)))}
+                        title={`Take everything except a ${currency}1,000 float`}
+                        className="flex-1 py-1 rounded-md text-[11px] font-extrabold text-violet-700 bg-violet-50 border border-violet-200 hover:bg-violet-100 transition-colors">LEAVE {currency}1,000</button>
+                      <button type="button" onClick={() => setTaken('0')}
+                        className="flex-1 py-1 rounded-md text-[11px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition-colors">KEEP ALL</button>
+                    </div>
+                    {/* Float is editable too — type what stays and take-home
+                        back-computes. Last keystroke in either box wins. */}
+                    <div className="flex items-center justify-between gap-2 bg-violet-50 border border-violet-200 rounded-lg px-3 py-1.5">
                       <span className="text-xs font-bold text-violet-700">Left in drawer — next shift's float</span>
-                      <span className="text-sm font-extrabold text-violet-700 tabular-nums">{fmtC(Math.max(0, carried), currency)}</span>
+                      <input type="number" min="0" inputMode="decimal"
+                        value={floatFocus ? floatText : String(Math.max(0, Math.round(carried * 100) / 100))}
+                        onFocus={e => { setFloatFocus(true); setFloatText(String(Math.max(0, Math.round(carried * 100) / 100))); requestAnimationFrame(() => e.target.select()) }}
+                        onBlur={() => setFloatFocus(false)}
+                        onChange={e => {
+                          setFloatText(e.target.value)
+                          const f = parseFloat(e.target.value)
+                          if (!isNaN(f) && f >= 0) setTaken(String(Math.max(0, Math.round((drawerTotal - f) * 100) / 100)))
+                        }}
+                        className="w-24 px-1.5 py-0.5 bg-white border border-violet-300 rounded text-sm font-extrabold text-violet-700 text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-violet-400" />
                     </div>
                   </div>
                   <textarea value={sNotes} onChange={e => setSNotes(e.target.value)} rows={2}
@@ -1011,7 +1097,7 @@ vs Yesterday: ${d.yesterdaySales.total > 0 ? ((d.totalSales.grand_total - d.yest
                     </button>
                     <button onClick={handleCloseDayTap} disabled={dayBusy || takenTooHigh}
                       className={`flex-1 py-2 text-sm font-extrabold text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed ${confirmClose ? 'bg-red-700 animate-pulse' : 'bg-red-600 hover:bg-red-700'}`}>
-                      {dayBusy ? 'Settling…' : confirmClose ? 'Sure? Tap again' : 'Settle'}
+                      {dayBusy ? 'Settling…' : confirmClose ? 'Sure? Tap again' : `Settle — take ${fmtC(takenN, currency)} · leave ${fmtC(Math.max(0, carried), currency)}`}
                     </button>
                   </div>
                 </div>

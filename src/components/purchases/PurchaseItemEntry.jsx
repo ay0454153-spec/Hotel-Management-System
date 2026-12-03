@@ -40,7 +40,10 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
     return () => document.removeEventListener('mousedown', close)
   }, [])
 
-  const dn = (i) => (i?.display_name || '').trim() || (i?.name || '')
+  // Purchase/stock work needs the FULL inventory name — display_name is the
+  // short POS-board alias and hides the brand+size the operator must verify
+  // against the supplier invoice.
+  const dn = (i) => (i?.name || '').trim() || (i?.display_name || '')
   const iq = itemQuery.trim().toLowerCase()
   const itemResults = (iq
     ? items.filter(i =>
@@ -125,14 +128,31 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
     onChange('qty_cases', v)
     const cs = parseFloat(entry.case_size) || 0
     const c = parseFloat(v) || 0
-    if (cs > 0 && c > 0) onChange('quantity', String(c * cs))
+    if (cs > 0 && c > 0 && entry.qty_unit !== 'case') onChange('quantity', String(c * cs))
   }
   const onCaseSize = (e) => {
     const v = e.target.value
     onChange('case_size', v)
     const cs = parseFloat(v) || 0
     const c = parseFloat(entry.qty_cases) || 0
-    if (cs > 0 && c > 0) onChange('quantity', String(c * cs))
+    if (cs > 0 && c > 0 && entry.qty_unit !== 'case') onChange('quantity', String(c * cs))
+  }
+
+  // Qty-unit dropdown — btl (stock unit) vs case (pack). In case mode the Qty
+  // box counts CASES and Rate is per case; addLine converts both to stock
+  // units (× case_size / ÷ case_size) so stock math and per-bottle costing
+  // stay correct while the line total is invariant.
+  const stockUnitLabel = selectedItem?.unit || entry.unit || 'units'
+  const packUnitLabel = selectedItem?.purchase_unit || 'cs'
+  const hasPack = selectedItem && (parseFloat(entry.case_size) > 0 || Number(selectedItem.case_size) > 0 || Number(selectedItem.conversion_qty) > 0)
+  const inCaseMode = entry.qty_unit === 'case' && hasPack
+  const onQtyUnit = (e) => {
+    const v = e.target.value
+    onChange('qty_unit', v)
+    // Recompute rate from total under the new qty meaning so nothing is stale.
+    const qv = parseFloat(entry.quantity) || 0
+    const tp = parseFloat(entry.total_price)
+    if (qv > 0 && !isNaN(tp)) onChange('rate', (tp / qv).toFixed(2))
   }
 
   // Enter advances the chain; Enter on the last field (TP) commits the line.
@@ -231,6 +251,7 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
                         className={`w-full text-left px-3 py-1.5 flex items-center justify-between gap-2 ${i === hi ? 'bg-amber-50' : ''}`}>
                         <span className="text-xs font-medium text-gray-900 truncate">
                           {dn(item)}{item.is_liquor && item.bottle_size_ml ? ` · ${item.bottle_size_ml}ml` : ''}
+                          {item.scm_item_code ? <span className="text-violet-500 font-bold"> · {item.scm_item_code}</span> : null}
                         </span>
                         <span className="text-[11px] text-gray-400 whitespace-nowrap">
                           {item.category ? `${item.category} · ` : ''}store {item.store_stock ?? 0}{lr ? ` · last ${currency}${Number(lr.rate).toFixed(0)}` : ''}
@@ -253,6 +274,7 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
               last purchase rate, menu price — informational only. */}
           {selectedItem && (
             <div className="flex items-center gap-3 mt-1 text-[11px] flex-wrap">
+              {selectedItem.scm_item_code && <span className="font-bold text-violet-600" title="SCM / excise item code">{selectedItem.scm_item_code}</span>}
               <span className="text-gray-500">{selectedItem.category || '—'} · {sizeLabel}</span>
               <span className="text-gray-500">Store: <span className="font-bold text-gray-800">{selectedItem.store_stock ?? 0}</span></span>
               <span className="text-gray-400">Counter: {selectedItem.counter_stock ?? 0}</span>
@@ -264,10 +286,19 @@ export const PurchaseItemEntry = forwardRef(function PurchaseItemEntry(
         </div>
 
         <div className="w-16 flex-shrink-0">
-          <label className={labelCls}>Qty *</label>
+          <label className={labelCls}>Qty *{inCaseMode ? ' (cs)' : ''}</label>
           <input ref={qtyRef} type="number" min="0" step="any" className={inputCls} placeholder="0"
             value={entry.quantity} onChange={onQty} onFocus={selectOnFocus} onKeyDown={enterTo(totalRef)} />
         </div>
+        {hasPack && (
+          <div className="w-16 flex-shrink-0" title="Unit the Qty box counts in — btl = single bottles, case = whole cases (converted to bottles × per-case on ADD)">
+            <label className={labelCls}>Unit</label>
+            <select className={inputCls} value={entry.qty_unit === 'case' ? 'case' : 'btl'} onChange={onQtyUnit}>
+              <option value="btl">{stockUnitLabel === 'bottles' ? 'btl' : stockUnitLabel}</option>
+              <option value="case">{packUnitLabel === 'case' || packUnitLabel === 'cases' ? 'cs' : packUnitLabel}</option>
+            </select>
+          </div>
+        )}
         <div className="w-24 flex-shrink-0">
           <label className={labelCls}>Total ({currency}) *</label>
           <input ref={totalRef} type="number" min="0" step="any" className={inputCls} placeholder="0.00"

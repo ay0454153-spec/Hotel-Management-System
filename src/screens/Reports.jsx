@@ -19,7 +19,7 @@ import {
   AreaSalesPanel, KhataOutstandingPanel, KhataCollectionsPanel, CustomerHistoryPanel,
   StockSnapshotPanel, StockMovementPanel, VatPanel, TpSalesPanel, WaiterPerformancePanel, TaskCompletionPanel, RecipeConsumptionPanel,
   BillAuditPanel, ProjectedMarginPanel, FoodMarginPanel,
-  GstPanel, VoidedBillsPanel, WastagePanel, KitchenConsumptionPanel,
+  GstPanel, VoidedBillsPanel, WastagePanel, KitchenConsumptionPanel, StockSummaryPanel,
 } from '../components/reports/panels'
 import { CategorySalesPanel } from '../components/reports/CategorySalesPanel'
 import { EodPanel } from '../components/reports/EodPanel'
@@ -44,6 +44,7 @@ const PANELS = {
   vat: VatPanel,
   tpsales: TpSalesPanel,
   recipecons: RecipeConsumptionPanel,
+  stocksummary: StockSummaryPanel,
   snapshot: StockSnapshotPanel,
   movement: StockMovementPanel,
   invval: InventoryValuePanel,
@@ -100,6 +101,7 @@ const GROUPS = [
     { key: 'recipecons', icon: Wine, label: 'Item Recipe Sale', desc: 'What each sale deducted — pegs as ml per bottle SKU (Petpooja recipe report)' },
   ]},
   { title: 'Stock', items: [
+    { key: 'stocksummary', icon: Box, label: 'Stock Summary', desc: 'Opening + receipts − sales ± adjustments = closing, per item' },
     { key: 'snapshot', icon: Box, label: 'Stock Snapshot', desc: 'Live godown + counter stock per item' },
     { key: 'movement', icon: History, label: 'Stock Movement', desc: 'Every stock change — audit log' },
     { key: 'transfers', icon: ArrowUpRight, label: 'Stock Transfers', desc: 'NTP stock moved to other hotels — internal sale orders' },

@@ -116,6 +116,24 @@ class PurchaseService extends BaseService {
             "UPDATE inventory_items SET cost_per_unit = ?, updated_at = datetime('now','localtime') WHERE id = ?",
             [costRate, it.inventory_item_id]
           );
+          // Cost effective-date trail — margin/valuation reports resolve
+          // cost as-of the sale date. Channel matches the excise pool replay
+          // rule exactly: excise-exempt purchase → 'ntp', tracked → 'tp'.
+          // Never let the audit insert fail the confirm (cost_history is
+          // absent on pre-v116 schemas); channel column may be absent too.
+          try {
+            this._exec(
+              "INSERT INTO cost_history (inventory_item_id, cost_per_unit, recorded_at, source, purchase_item_id, channel) VALUES (?, ?, datetime('now','localtime'), 'purchase', ?, ?)",
+              [it.inventory_item_id, costRate, it.id, Number(p.excise_exempt) === 1 ? 'ntp' : 'tp']
+            );
+          } catch (_) {
+            try {
+              this._exec(
+                "INSERT INTO cost_history (inventory_item_id, cost_per_unit, recorded_at, source, purchase_item_id) VALUES (?, ?, datetime('now','localtime'), 'purchase', ?)",
+                [it.inventory_item_id, costRate, it.id]
+              );
+            } catch (_) { /* audit insert must never fail the confirm */ }
+          }
         }
         const mrp = Number(it.mrp) || 0;
         if (mrp > 0) {

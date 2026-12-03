@@ -549,9 +549,10 @@ contextBridge.exposeInMainWorld('api', {
     paymentMethods: (start, end) => invoke('reports:paymentMethods', start, end),
     topProducts: (start, end, limit) => invoke('reports:topProducts', start, end, limit),
     categoryRevenue: (start, end) => invoke('reports:categoryRevenue', start, end),
-    inventoryValue: () => invoke('reports:inventoryValue'),
+    inventoryValue: (asOfDate) => invoke('reports:inventoryValue', asOfDate),
 
     liquorMargin: (start, end) => invoke('reports:liquorMargin', start, end),
+    stockSummary: (start, end, scope) => invoke('reports:stockSummary', start, end, scope),
     foodMargin: (start, end) => invoke('reports:foodMargin', start, end),
     projectedMargin: (lookbackDays) => invoke('reports:projectedMargin', lookbackDays),
     endOfDay: (date) => invoke('reports:endOfDay', date),
