@@ -168,6 +168,59 @@ function setOnline(on) {
   if (on) drainOutbox();
 }
 
+// ---------- host rediscovery ----------
+// A router reboot hands the PC a fresh DHCP address and every saved
+// 'hbd_mob_host' on every phone dies at once — same subnet, new last
+// octet. Rather than stranding every waiter, walk the saved host's /24
+// asking each address /api/hello and adopt the one that answers host.
+let hostScanning = false;
+async function findHostOnLan(onProgress) {
+  if (hostScanning) return null;
+  hostScanning = true;
+  try {
+    const base = (() => { try { return new URL(state.host).hostname; } catch (_) { return ''; } })();
+    const m = base.match(/^(\d+\.\d+\.\d+)\.(\d+)$/);
+    if (!m) return null;
+    const prefix = m[1], selfLast = Number(m[2]);
+    // Likely octets first (old IP, router-adjacent, common static picks),
+    // then the remaining sweep.
+    const order = [];
+    for (const oct of [selfLast, 1, 2, 100, 101, 200, 254]) {
+      if (oct >= 1 && oct <= 254 && !order.includes(oct)) order.push(oct);
+    }
+    for (let i = 1; i <= 254; i++) if (!order.includes(i)) order.push(i);
+    const probe = (ip) => {
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), 1200);
+      return fetch(`http://${ip}:4077/api/hello`, { signal: ctl.signal })
+        .then(r => r.json())
+        .then(h => (h && h.mode === 'host') ? `http://${ip}:4077` : Promise.reject())
+        .finally(() => clearTimeout(t));
+    };
+    const BATCH = 16;
+    for (let i = 0; i < order.length; i += BATCH) {
+      const chunk = order.slice(i, i + BATCH);
+      const winner = await Promise.any(chunk.map(oct => probe(`${prefix}.${oct}`))).catch(() => null);
+      if (winner) return winner;
+      if (onProgress) onProgress(Math.min(99, Math.round(((i + chunk.length) / order.length) * 100)));
+    }
+    return null;
+  } finally { hostScanning = false; }
+}
+
+window.findHost = async function () {
+  const err = document.getElementById('conn-err');
+  const note = (txt) => { const el = document.getElementById('conn-err'); if (el) el.textContent = txt; else if (err) err.textContent = txt; };
+  note('Searching this network for the host…');
+  const found = await findHostOnLan(p => note(`Searching this network for the host… ${p}%`));
+  if (found) {
+    state.host = found; lsSet(LS.host, found); setOnlineFlag(true);
+    nav('#login');
+  } else {
+    note('No host found on this network — make sure the PC is on the same Wi-Fi and the app is open.');
+  }
+};
+
 // ---------- outbox (offline send queue, replay-safe keys) ----------
 function enqueue(op) {
   if (op.at == null) op.at = Date.now();
@@ -643,6 +696,7 @@ function renderConnect() {
         </div>
         <div id="conn-err" class="err"></div>
         <button class="btn primary block" onclick="doConnect()">Connect</button>
+        <button class="btn ghost block" style="margin-top:8px" onclick="findHost()">Find host on this network</button>
       </div>
     </div></div>`);
 }
@@ -673,9 +727,14 @@ async function renderLogin() {
   } catch (e) {
     if (e.code !== 'NOT_AUTHENTICATED') {
       mount(appShell('Sign in', `<div class="card centerbox"><div class="err">Host unreachable.</div>
-        <button class="btn ghost block" onclick="nav('#connect')">Change host</button>
+        <div id="conn-err" class="muted small"></div>
+        <button class="btn primary block" onclick="findHost()">Find host on this network</button>
+        <button class="btn ghost block" style="margin-top:8px" onclick="nav('#connect')">Change host</button>
         <button class="btn danger block" style="margin-top:8px" onclick="resetHost()">Reset host link</button></div>`, {}));
       setOnlineFlag(false);
+      // Host likely moved IP after a router reboot — same subnet, new
+      // address. Auto-sweep once; the phones heal themselves.
+      findHost();
       return;
     }
   }

@@ -117,12 +117,17 @@ let windowMinimizedAt = null;
 let lanMode = 'host';
 let lanHost = null;
 let lanPort = 4077;
+let lanQuitConfirmed = false; // user chose "Quit anyway" in the close guard
+let isQuitting = false;
 
 app.on('second-instance', () => {
-  if (!mainWindow) return
+  if (!mainWindow || mainWindow.isDestroyed()) return
   if (mainWindow.isMinimized()) {
     mainWindow.restore()
   }
+  // The close-guard hides the window instead of quitting while devices are
+  // connected — relaunching the app is how staff bring it back.
+  mainWindow.show()
   mainWindow.focus()
 })
 
@@ -180,6 +185,39 @@ function createWindow() {
     if (input.control && input.shift && input.key.toLowerCase() === 'i') {
       mainWindow.webContents.openDevTools();
     }
+  });
+
+  // The LAN server lives and dies with this process — closing the window
+  // while phones/tablets are connected strands every waiter mid-shift with
+  // zero warning. Offer to keep the app alive in the background instead.
+  mainWindow.on('close', (e) => {
+    if (lanMode !== 'host' || lanQuitConfirmed || isQuitting) return;
+    try {
+      const lanDevices = require('./lan/devices');
+      const cutoff = Date.now() - 15 * 60 * 1000;
+      const recent = lanDevices.list().filter(d => {
+        if (d.revoked) return false;
+        const t = d.last_seen ? new Date(String(d.last_seen).replace(' ', 'T')).getTime() : 0;
+        return t && t >= cutoff;
+      });
+      if (!recent.length) return;
+      const r = dialog.showMessageBoxSync(mainWindow, {
+        type: 'warning',
+        title: 'Devices connected',
+        message: `${recent.length} device${recent.length > 1 ? 's' : ''} connected to this PC's server recently`,
+        detail: 'Waiter phones and tablets take orders through this PC — quitting disconnects them all immediately.\n\nKeep running hides this window and leaves the server up; relaunch the app anytime to reopen it.',
+        buttons: ['Keep running', 'Quit anyway'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      });
+      if (r === 0) {
+        e.preventDefault();
+        mainWindow.hide();
+        return;
+      }
+      lanQuitConfirmed = true;
+    } catch (_) { /* device registry not ready — never block closing */ }
   });
 
   mainWindow.on('closed', () => {
@@ -651,5 +689,6 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  isQuitting = true;
   closeDb();
 });

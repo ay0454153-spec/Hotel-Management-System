@@ -224,6 +224,14 @@ export function Settings() {
 
   // Addresses a second PC joins at — raw IP:port (the /m/ URLs are for phones).
   const lanJoinUrls = (lanInfo?.addresses || []).map(a => `http://${a.address}:${lanInfo.port || lanMode?.port || 4077}`)
+// Devices whose last-seen IP sits on a different /24 than every address this
+// host currently has — the signature of phones/tablets stranded on another
+// router or a phone hotspot (the classic 'nothing can connect' complaint).
+const hostSubnets = new Set((lanInfo?.addresses || []).map(a => (String(a.address).match(/^(\d+\.\d+\.\d+)\./) || [])[1]).filter(Boolean))
+const strandedDevices = (lanDevices || []).filter(d => {
+  const m = String(d.last_ip || '').match(/^(\d+\.\d+\.\d+)\./)
+  return m && hostSubnets.size > 0 && !hostSubnets.has(m[1])
+})
   const otherHosts = (lanPeers.hosts || []).filter(h => h.id !== lanMode?.hostname)
 
   const applyLanMode = async () => {
@@ -1153,6 +1161,17 @@ export function Settings() {
                   )}
                   {lanFw && lanFw.supported && lanFw.status === 'open' && (
                     <p className="text-[11px] text-emerald-600 font-semibold mb-3">Windows Firewall allows port {lanFw.port || 4077}.</p>
+                  )}
+                  {strandedDevices.length > 0 && (
+                    <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs">
+                      <p className="font-bold text-red-700">{strandedDevices.length} device{strandedDevices.length > 1 ? 's' : ''} last connected from a different network</p>
+                      <p className="text-red-600 mt-0.5">
+                        {strandedDevices.slice(0, 3).map(d => `${d.label || d.device_id} (${d.last_ip})`).join(', ')}
+                        {strandedDevices.length > 3 ? ` +${strandedDevices.length - 3} more` : ''} — these devices are
+                        probably on another router or a phone hotspot. They must join the same Wi-Fi as this PC,
+                        then use the app's "Find host on this network" or re-scan the QR below.
+                      </p>
+                    </div>
                   )}
 
                   {/* Phone / tablet pairing — waiter PWA on /m/ (left) and the
