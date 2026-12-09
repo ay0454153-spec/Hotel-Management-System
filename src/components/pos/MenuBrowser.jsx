@@ -34,6 +34,12 @@ export function MenuBrowser({
   // items
   displayedItems,
   brandGroups,            // liquor browse: [{key,label,items,bottles,minPrice,sizeCount}] | null
+  searchGroups,           // search rows folded by brand — multi-item rows open the variation modal | null
+  searchRows,             // searchGroups with expanded-group size rows spliced in (flat nav order) | null
+  expandedGroup,          // key of the brand whose sizes are expanded inline
+  onToggleExpand,         // (groupKey) => void — expand/collapse inline sizes
+  sizePickStyle,          // 'inline' | 'popup' — how multi-size brands open
+  onSizePickStyle,        // (style) => void — cashier's persisted choice
   hotBrandKeys,           // Set<brandKey> — top sellers get a HOT tag on the row
   onOpenVariation,        // ({brandName, items, bottles, edit?}) => void
   onBrandRightClick,      // (group, singleItem|null, x, y) => void — right-click → options menu
@@ -353,37 +359,106 @@ export function MenuBrowser({
             <div
               data-menu-grid
               className="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-gray-200 rounded-lg shadow-xl overflow-y-auto divide-y divide-gray-50"
-              style={{ maxHeight: 'min(336px, calc(10 - 140px))' }}
+              style={{ maxHeight: 'min(336px, calc(100vh - 140px))' }}
             >
-              {displayedItems.map((item, idx) => {
-                const inOrder = localCart.find(i => i.menu_item_id === item.id)
+              {(searchRows || searchGroups || displayedItems.map(item => ({ key: `item-${item.id}`, label: item.name, items: [item] }))).map((g, idx) => {
+                const multi = g.items.length > 1
+                const item = g.items[0]
+                const inOrderQty = g.isSizeRow ? (localCart.find(i => i.menu_item_id === g.item.id)?.quantity || 0) : g.items.reduce((n, it) => n + (localCart.find(i => i.menu_item_id === it.id)?.quantity || 0), 0)
                 const noPrice = !item.price || Number(item.price) <= 0
+                const groupNoPrice = g.items.every(i => !i.price || Number(i.price) <= 0)
+                const disabled = g.isSizeRow ? noPrice : (multi ? groupNoPrice : noPrice)
                 const armed = highlightedIdx < 0 ? idx === 0 : idx === highlightedIdx
-                return (
+                const sizeLadder = [...new Set(g.items.map(i => Number(i.peg_size_ml || i.bottle_size_ml)).filter(Boolean))].sort((a, b) => a - b)
+                const priced = g.items.map(i => Number(i.price)).filter(p => p > 0)
+                const priceMin = priced.length ? Math.min(...priced) : 0
+                const priceMax = priced.length ? Math.max(...priced) : 0
+                const isExpanded = multi && expandedGroup === g.key
+                // Expanded size child — slim amber row nested under the brand.
+                if (g.isSizeRow) return (
                   <button
-                    key={item.id}
+                    key={g.key}
                     type="button"
                     data-item-idx={idx}
-                    disabled={noPrice}
+                    disabled={disabled}
                     onMouseDown={e => e.preventDefault()}
-                    onClick={() => !noPrice && onAddToCart(item)}
-                    onContextMenu={(e) => { e.preventDefault(); onItemRightClick?.(item, e.clientX, e.clientY) }}
-                    className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-left ${noPrice ? 'opacity-50 cursor-not-allowed' : 'hover:bg-amber-50'} ${armed ? INSET_BAND : ''}`}
+                    onClick={() => { if (!disabled) onAddToCart(g.item) }}
+                    className={`w-full flex items-center gap-2.5 pl-8 pr-3 py-1 text-left bg-amber-50/60 ${disabled ? 'opacity-50 cursor-not-allowed' : 'hover:bg-amber-100'} ${armed ? INSET_BAND : ''}`}
+                  >
+                    <span className="flex-1 min-w-0">
+                      <span className="text-[12px] font-bold text-amber-900 truncate">
+                        {item.peg_size_ml ? `${item.peg_size_ml}ml` : 'Bottle'}
+                      </span>
+                    </span>
+                    {inOrderQty > 0 && <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0">{inOrderQty}</span>}
+                    <span className={`text-[13px] font-extrabold flex-shrink-0 ${disabled ? 'text-gray-400' : 'text-amber-600'}`}>
+                      {fmtPrice(item.price, currency)}
+                    </span>
+                    {!noPrice && (
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        data-qty-idx={idx}
+                        defaultValue="1"
+                        title="Qty — type a number, Enter adds that many"
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => e.stopPropagation()}
+                        onContextMenu={(e) => e.stopPropagation()}
+                        onChange={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/\D/g, '').slice(0, 3) }}
+                        onBlur={(e) => { if (e.relatedTarget !== searchInputRef?.current) setSearchFocused(false) }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault(); e.stopPropagation()
+                            const q = Math.max(1, Math.round(Number(e.currentTarget.value) || 1))
+                            onAddToCart(g.item, q)
+                          } else if (e.key === 'Escape') {
+                            e.stopPropagation(); searchInputRef?.current?.focus()
+                          }
+                        }}
+                        className="w-9 text-center text-[12px] font-bold text-gray-800 bg-gray-50 border border-gray-300 rounded-md py-0.5 flex-shrink-0 focus:border-amber-500 focus:bg-white outline-none"
+                      />
+                    )}
+                  </button>
+                )
+                return (
+                  <button
+                    key={g.key}
+                    type="button"
+                    data-item-idx={idx}
+                    disabled={disabled}
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={() => {
+                      if (disabled) return
+                      // Multi-size brand → inline expand or variation popup
+                      // (cashier's pick-style); single → direct add.
+                      if (multi) {
+                        if (sizePickStyle === 'inline') { onToggleExpand?.(g.key); return }
+                        onOpenVariation?.({ brandName: g.label, items: g.items, bottles: g.bottles }); return
+                      }
+                      onAddToCart(item)
+                    }}
+                    onContextMenu={(e) => { e.preventDefault(); multi ? onBrandRightClick?.(g, null, e.clientX, e.clientY) : onItemRightClick?.(item, e.clientX, e.clientY) }}
+                    className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-left ${disabled ? 'opacity-50 cursor-not-allowed' : 'hover:bg-amber-50'} ${armed ? INSET_BAND : ''} ${isExpanded ? 'bg-amber-50' : ''}`}
                   >
                     <span className="text-base leading-none flex-shrink-0">{item.category_icon || '🍽️'}</span>
                     <span className="flex-1 min-w-0">
                       <span className="block text-[12.5px] font-bold text-gray-900 truncate">
-                        <Hi text={item.name} />
-                        {item.peg_size_ml && !String(item.name).toLowerCase().includes(`${item.peg_size_ml}ml`) && <span className="ml-1 text-[9.5px] font-semibold text-gray-500">{item.peg_size_ml}ml</span>}
+                        <Hi text={multi ? g.label : item.name} />
+                        {!multi && item.peg_size_ml && !String(item.name).toLowerCase().includes(`${item.peg_size_ml}ml`) && <span className="ml-1 text-[9.5px] font-semibold text-gray-500">{item.peg_size_ml}ml</span>}
+                        {multi && sizeLadder.length > 0 && <span className="ml-1 text-[9.5px] font-semibold text-gray-500">{sizeLadder.join('/')}</span>}
                       </span>
                       <span className="block text-[9.5px] text-gray-500 truncate">
                         {item.short_code && <span className="font-bold text-gray-600 mr-1.5">{item.short_code}</span>}
-                        {item.category_name}
+                        {multi ? `${item.category_name} · ${g.items.length} sizes` : item.category_name}
                       </span>
                     </span>
-                    {inOrder && <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0">{inOrder.quantity}</span>}
-                    <span className={`text-[13px] font-extrabold flex-shrink-0 ${noPrice ? 'text-gray-400' : 'text-amber-600'}`}>{fmtPrice(item.price, currency)}</span>
-                    {!noPrice && (
+                    {inOrderQty > 0 && <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0">{inOrderQty}</span>}
+                    <span className={`text-[13px] font-extrabold flex-shrink-0 ${disabled ? 'text-gray-400' : 'text-amber-600'}`}>
+                      {multi && priceMax > priceMin ? `${fmtPrice(priceMin, currency)}–${fmtPrice(priceMax, currency)}` : fmtPrice(multi ? priceMin : item.price, currency)}
+                    </span>
+                    {multi
+                      ? !disabled && <span className={`text-[10px] font-extrabold border rounded px-1.5 py-0.5 flex-shrink-0 ${isExpanded ? 'text-amber-700 bg-amber-100 border-amber-300' : 'text-purple-700 bg-purple-50 border-purple-200'}`}>{isExpanded ? '▴ SIZES' : '▾ SIZES'}</span>
+                      : !noPrice && (
                       <input
                         type="text"
                         inputMode="numeric"
@@ -413,7 +488,7 @@ export function MenuBrowser({
                 )
               })}
               <div className="sticky bottom-0 px-3 py-1 text-[11px] font-semibold text-gray-400 text-center bg-gray-50 border-t border-gray-100">
-                {displayedItems.length} item{displayedItems.length !== 1 ? 's' : ''} · Enter arms qty → Enter adds · ↑↓ pick · Esc list
+                {(searchGroups || displayedItems).length} result{(searchGroups || displayedItems).length !== 1 ? 's' : ''} · Enter arms qty → Enter adds · ↑↓ pick · Esc list
               </div>
             </div>
           )}
@@ -447,6 +522,16 @@ export function MenuBrowser({
                     key={k}
                     onClick={() => pickSearchLayout(k)}
                     className={`flex-1 py-1.5 rounded-md text-[11px] font-bold border transition-colors ${searchLayout === k ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-500 border-gray-200 hover:border-amber-400'}`}
+                  >{l}</button>
+                ))}
+              </div>
+              <div className="px-3 pt-1 pb-1 text-[10px] font-extrabold uppercase tracking-[0.14em] text-gray-400">Size pick</div>
+              <div className="flex gap-1 px-3 pb-1.5">
+                {[['inline', 'Inline'], ['popup', 'Popup']].map(([k, l]) => (
+                  <button
+                    key={k}
+                    onClick={() => onSizePickStyle?.(k)}
+                    className={`flex-1 py-1.5 rounded-md text-[11px] font-bold border transition-colors ${sizePickStyle === k ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-gray-500 border-gray-200 hover:border-amber-400'}`}
                   >{l}</button>
                 ))}
               </div>
@@ -554,25 +639,103 @@ export function MenuBrowser({
               className="menu-grid-fade"
               style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '6px' }}
             >
-              {displayedItems.map((item, idx) => {
-                const inOrder = localCart.find(i => i.menu_item_id === item.id)
+              {(searchRows || searchGroups || displayedItems.map(item => ({ key: `item-${item.id}`, label: item.name, items: [item] }))).map((g, idx) => {
+                const multi = g.items.length > 1
+                const item = g.items[0]
+                // Any variant already on the bill shows as a summed badge on
+                // the brand row; single rows keep the per-item badge.
+                const inOrderQty = g.isSizeRow ? (localCart.find(i => i.menu_item_id === g.item.id)?.quantity || 0) : g.items.reduce((n, it) => n + (localCart.find(i => i.menu_item_id === it.id)?.quantity || 0), 0)
+                const inOrder = inOrderQty > 0
                 const noPrice = !item.price || Number(item.price) <= 0
-                const noStock = preparableMap[item.id] === 0
+                // A multi-size row is dead only when EVERY size lacks a price.
+                const groupNoPrice = g.items.every(i => !i.price || Number(i.price) <= 0)
+                const noStock = g.isSizeRow ? preparableMap[g.item.id] === 0 : (!multi && preparableMap[item.id] === 0)
                 // noPrice = hard block. noStock = warning only — sale allowed.
-                const disabled = noPrice
+                const disabled = g.isSizeRow ? noPrice : (multi ? groupNoPrice : noPrice)
                 const highlighted = highlightedIdx < 0 ? (searchFocused && idx === 0) : idx === highlightedIdx
-                return (
+                const sizeLadder = [...new Set(g.items.map(i => Number(i.peg_size_ml || i.bottle_size_ml)).filter(Boolean))].sort((a, b) => a - b)
+                const priced = g.items.map(i => Number(i.price)).filter(p => p > 0)
+                const priceMin = priced.length ? Math.min(...priced) : 0
+                const priceMax = priced.length ? Math.max(...priced) : 0
+                const isExpanded = multi && expandedGroup === g.key
+                // Expanded size child — slim amber row nested under the brand.
+                if (g.isSizeRow) return (
                   <div
-                    key={item.id}
+                    key={g.key}
                     data-item-idx={idx}
                     onClick={() => {
                       if (disabled) return
+                      const box = document.querySelector(`input[data-qty-idx="${idx}"]`)
+                      if (box) { box.focus(); box.select() } else onAddToCart(g.item)
+                    }}
+                    className={`flex items-center gap-3 bg-amber-50/60 border-l-4 border-l-amber-300 border border-amber-100 rounded-lg ml-6 px-3 py-1.5 text-left transition-all ${
+                      disabled
+                        ? 'opacity-50 cursor-not-allowed'
+                        : `cursor-pointer hover:bg-amber-100 ${noStock ? 'opacity-60' : ''}`
+                    } ${highlighted ? TILE_BAND : ''}`}
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[13px] font-bold text-amber-900 truncate">
+                        {item.peg_size_ml ? `${item.peg_size_ml}ml` : 'Bottle'}
+                      </div>
+                    </div>
+                    {disabled && (
+                      <span className="text-[10px] font-extrabold text-gray-500 bg-gray-100 rounded px-1.5 py-0.5 flex-shrink-0">NO PRICE</span>
+                    )}
+                    {noStock && !noPrice && (
+                      <span className="text-[10px] font-extrabold text-red-600 bg-red-50 rounded px-1.5 py-0.5 flex-shrink-0">NO STOCK</span>
+                    )}
+                    <div className={`text-[14px] font-extrabold flex-shrink-0 ${disabled ? 'text-gray-400' : 'text-amber-600'}`}>
+                      {fmtPrice(item.price, currency)}
+                    </div>
+                    {!noPrice && (
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        data-qty-idx={idx}
+                        defaultValue="1"
+                        title="Qty — type a number, Enter adds that many"
+                        onClick={(e) => e.stopPropagation()}
+                        onContextMenu={(e) => e.stopPropagation()}
+                        onChange={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/\D/g, '').slice(0, 3) }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault(); e.stopPropagation()
+                            const q = Math.max(1, Math.round(Number(e.currentTarget.value) || 1))
+                            onAddToCart(g.item, q)
+                          } else if (e.key === 'Escape') {
+                            e.stopPropagation(); searchInputRef?.current?.focus()
+                          }
+                        }}
+                        className="w-10 text-center text-[12px] font-bold text-gray-800 bg-gray-50 border border-gray-300 rounded-md py-0.5 flex-shrink-0 focus:border-amber-500 focus:bg-white outline-none"
+                      />
+                    )}
+                    {inOrder && (
+                      <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0">
+                        {inOrderQty}
+                      </span>
+                    )}
+                    {!noPrice && <Plus className="w-4 h-4 text-gray-400 flex-shrink-0" />}
+                  </div>
+                )
+                return (
+                  <div
+                    key={g.key}
+                    data-item-idx={idx}
+                    onClick={() => {
+                      if (disabled) return
+                      // Multi-size brand → inline expand or the variation
+                      // popup, per the cashier's size-pick style.
+                      if (multi) {
+                        if (sizePickStyle === 'inline') { onToggleExpand?.(g.key); return }
+                        onOpenVariation?.({ brandName: g.label, items: g.items, bottles: g.bottles }); return
+                      }
                       // Click = arm qty first, never instant-add — Enter in the
                       // box commits. Rows without a qty box (no price) fall back.
                       const box = document.querySelector(`input[data-qty-idx="${idx}"]`)
                       if (box) { box.focus(); box.select() } else onAddToCart(item)
                     }}
-                    onContextMenu={(e) => { e.preventDefault(); onItemRightClick?.(item, e.clientX, e.clientY) }}
+                    onContextMenu={(e) => { e.preventDefault(); multi ? onBrandRightClick?.(g, null, e.clientX, e.clientY) : onItemRightClick?.(item, e.clientX, e.clientY) }}
                     className={`flex items-center gap-3 bg-white border rounded-lg px-3 py-2 text-left transition-all ${
                       disabled
                         ? 'opacity-50 cursor-not-allowed border-gray-200'
@@ -582,19 +745,22 @@ export function MenuBrowser({
                     <div className="text-lg leading-none flex-shrink-0">{item.category_icon || '🍽️'}</div>
                     <div className="flex-1 min-w-0">
                       <div className="text-[13px] font-bold text-gray-900 truncate">
-                        {item.name}
-                        {item.peg_size_ml && !String(item.name).toLowerCase().includes(`${item.peg_size_ml}ml`) && <span className="ml-1.5 text-[11px] font-semibold text-gray-500">{item.peg_size_ml}ml</span>}
+                        {multi ? g.label : item.name}
+                        {!multi && item.peg_size_ml && !String(item.name).toLowerCase().includes(`${item.peg_size_ml}ml`) && <span className="ml-1.5 text-[11px] font-semibold text-gray-500">{item.peg_size_ml}ml</span>}
+                        {multi && sizeLadder.length > 0 && <span className="ml-1.5 text-[11px] font-semibold text-gray-500">{sizeLadder.join('/')}</span>}
                       </div>
-                      <div className="text-[11px] text-gray-500 truncate">{item.category_name}</div>
+                      <div className="text-[11px] text-gray-500 truncate">{multi ? `${item.category_name} · ${g.items.length} sizes` : item.category_name}</div>
                     </div>
-                    {noPrice && (
+                    {disabled && (
                       <span className="text-[10px] font-extrabold text-gray-500 bg-gray-100 rounded px-1.5 py-0.5 flex-shrink-0">NO PRICE</span>
                     )}
                     {noStock && !noPrice && (
                       <span className="text-[10px] font-extrabold text-red-600 bg-red-50 rounded px-1.5 py-0.5 flex-shrink-0">NO STOCK</span>
                     )}
-                    <div className={`text-[14px] font-extrabold flex-shrink-0 ${noPrice ? 'text-gray-400' : 'text-amber-600'}`}>{fmtPrice(item.price, currency)}</div>
-                    {!noPrice && (
+                    <div className={`text-[14px] font-extrabold flex-shrink-0 ${disabled ? 'text-gray-400' : 'text-amber-600'}`}>
+                      {multi && priceMax > priceMin ? `${fmtPrice(priceMin, currency)}–${fmtPrice(priceMax, currency)}` : fmtPrice(multi ? priceMin : item.price, currency)}
+                    </div>
+                    {!multi && !noPrice && (
                       <input
                         type="text"
                         inputMode="numeric"
@@ -618,10 +784,12 @@ export function MenuBrowser({
                     )}
                     {inOrder && (
                       <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0">
-                        {inOrder.quantity}
+                        {inOrderQty}
                       </span>
                     )}
-                    {!noPrice && <Plus className="w-4 h-4 text-gray-400 flex-shrink-0" />}
+                    {multi
+                      ? !disabled && <span className={`text-[10px] font-extrabold border rounded px-1.5 py-0.5 flex-shrink-0 ${isExpanded ? 'text-amber-700 bg-amber-100 border-amber-300' : 'text-purple-700 bg-purple-50 border-purple-200'}`}>{isExpanded ? '▴ SIZES' : '▾ SIZES'}</span>
+                      : !noPrice && <Plus className="w-4 h-4 text-gray-400 flex-shrink-0" />}
                   </div>
                 )
               })}

@@ -1097,9 +1097,9 @@ export function PosScreen() {
   // Mirror the state + handlers the keyboard listener needs (registered once below)
   useEffect(() => {
     kbRef.current = {
-      displayedItems, brandGroups, flatItems, localCart, highlightedIdx, selectedTable, quickBill, showPayModal, generatedBillId, lastAdded, search,
+      displayedItems, brandGroups, flatItems, searchGroups, searchRows, expandedGroup, sizePickStyle, localCart, highlightedIdx, selectedTable, quickBill, showPayModal, generatedBillId, lastAdded, search,
       handleAddToCart, handleUpdateQty, handleSendToKitchenBar, handleGenerateBill, handleCompletePayment, handleHoldOrder,
-      setVariationModal,
+      setVariationModal, toggleExpand,
       ctxSwitcherOpen, setCtxSwitcherOpen,
       // Any modal/overlay open → grid keys stay out (Enter during the
       // bill-complete popup would otherwise add the first search result).
@@ -1155,7 +1155,7 @@ export function PosScreen() {
         case 'ArrowDown': {
           e.preventDefault()
           const cols = getMenuColumnCount()
-          const len = s.brandGroups ? s.brandGroups.length + s.flatItems.length : s.displayedItems.length
+          const len = s.brandGroups ? s.brandGroups.length + s.flatItems.length : (s.searchRows ? s.searchRows.length : s.displayedItems.length)
           // Inside the search box, row 0 is already the armed Enter target —
           // first Down advances past it. Elsewhere, first Down selects row 0.
           setHighlightedIdx(i => {
@@ -1172,7 +1172,7 @@ export function PosScreen() {
         }
         case 'ArrowRight': {
           e.preventDefault()
-          const len = s.brandGroups ? s.brandGroups.length + s.flatItems.length : s.displayedItems.length
+          const len = s.brandGroups ? s.brandGroups.length + s.flatItems.length : (s.searchRows ? s.searchRows.length : s.displayedItems.length)
           setHighlightedIdx(i => {
             const cur = i < 0 ? (e.target === searchInputRef.current ? 0 : -1) : i
             return cur < 0 ? 0 : Math.min(cur + 1, len - 1)
@@ -1186,8 +1186,12 @@ export function PosScreen() {
           // so the operator can type a count and hit Enter — no mouse.
           if (e.target === searchInputRef.current && !s.brandGroups) {
             const idx = s.highlightedIdx < 0 ? 0 : s.highlightedIdx
-            const box = document.querySelector(`input[data-qty-idx="${idx}"]`)
-            if (box) { e.preventDefault(); box.focus(); box.select() }
+            // Multi-size brand rows have no qty box — Tab is a no-op there.
+            const g = s.searchRows?.[idx]
+            if (!g || g.items.length === 1) {
+              const box = document.querySelector(`input[data-qty-idx="${idx}"]`)
+              if (box) { e.preventDefault(); box.focus(); box.select() }
+            }
           }
           break
         }
@@ -1220,14 +1224,30 @@ export function PosScreen() {
               if (item) s.handleAddToCart(item)
             }
           } else {
-            const item = s.displayedItems[idx]
-            if (item) {
+            const g = s.searchRows ? s.searchRows[idx] : null
+            if (g && g.isSizeRow) {
+              // Inline size child — Enter arms its qty box like a normal
+              // single-item row; no box (unpriced) adds straight away.
               e.preventDefault()
-              // Enter on a result arms its qty box first (default 1, text
-              // selected); the box's own Enter adds. No-qty-box rows (no
-              // price) fall back to the normal add path for the toast.
               const box = document.querySelector(`input[data-qty-idx="${idx}"]`)
-              if (box) { box.focus(); box.select() } else s.handleAddToCart(item)
+              if (box) { box.focus(); box.select() } else s.handleAddToCart(g.item)
+            } else if (g && g.items.length > 1) {
+              e.preventDefault()
+              if (s.sizePickStyle === 'inline') {
+                s.toggleExpand(g.key)
+              } else {
+                s.setVariationModal({ brandName: g.label, items: g.items, bottles: g.bottles })
+              }
+            } else {
+              const item = g ? g.items[0] : s.displayedItems[idx]
+              if (item) {
+                e.preventDefault()
+                // Enter on a result arms its qty box first (default 1, text
+                // selected); the box's own Enter adds. No-qty-box rows (no
+                // price) fall back to the normal add path for the toast.
+                const box = document.querySelector(`input[data-qty-idx="${idx}"]`)
+                if (box) { box.focus(); box.select() } else s.handleAddToCart(item)
+              }
             }
           }
           break
@@ -1726,6 +1746,63 @@ export function PosScreen() {
     const grouped = new Set(brandGroups.flatMap(g => g.items.map(i => i.id)))
     return displayedItems.filter(i => !grouped.has(i.id))
   }, [brandGroups, displayedItems])
+
+  // Search rows fold by brand — same keying as the browse board. A brand
+  // hit shows ONE row; multi-size rows open the variation popup instead of
+  // a qty box. Single-item groups pass through unchanged.
+  const searchGroups = useMemo(() => {
+    if (!search.trim()) return null
+    return groupByBrand(displayedItems)
+  }, [search, displayedItems])
+
+  // Multi-size pick style — cashier chooses per machine in the search
+  // options gear: 'inline' expands the brand row inside the results;
+  // 'popup' opens the size-picker modal. Barcode scans are locked to the
+  // popup regardless (a scan is a deliberate pick, not browse speed).
+  const [sizePickStyle, setSizePickStyle] = useState(() => {
+    try { return localStorage.getItem('pos_size_pick_style') === 'popup' ? 'popup' : 'inline' } catch { return 'inline' }
+  })
+  const pickSizeStyle = (v) => {
+    try { localStorage.setItem('pos_size_pick_style', v) } catch {}
+    setSizePickStyle(v)
+  }
+
+  // The brand whose sizes are expanded inline right now (one at a time).
+  const [expandedGroup, setExpandedGroup] = useState(null)
+  const toggleExpand = (key) => {
+    setExpandedGroup(k => {
+      const next = k === key ? null : key
+      const gIdx = searchGroups ? searchGroups.findIndex(g => g.key === key) : -1
+      if (gIdx < 0) return next
+      if (next) {
+        // Arm the 180ml row by default — the workhorse pour. No 180ml →
+        // biggest size wins (same rule the size-picker popup uses).
+        const items = searchGroups[gIdx].items
+        let child = items.findIndex(i => Number(i.peg_size_ml) === 180)
+        if (child < 0) {
+          child = items.reduce((best, i, ix) =>
+            Number(i.peg_size_ml || i.bottle_size_ml || 0) >
+            Number(items[best].peg_size_ml || items[best].bottle_size_ml || 0) ? ix : best, 0)
+        }
+        setHighlightedIdx(gIdx + 1 + child)
+      } else {
+        setHighlightedIdx(gIdx)
+      }
+      return next
+    })
+  }
+  useEffect(() => setExpandedGroup(null), [search, brandGroups])
+
+  // Flat render/nav order — when a brand is expanded its size rows are
+  // spliced in right under it, so arrows + Enter walk them like rows.
+  const searchRows = useMemo(() => {
+    if (!searchGroups) return null
+    if (!expandedGroup) return searchGroups
+    return searchGroups.flatMap(g =>
+      g.key === expandedGroup && g.items.length > 1
+        ? [g, ...g.items.map(item => ({ key: `size-${item.id}`, isSizeRow: true, parent: g, item, items: [item] }))]
+        : [g])
+  }, [searchGroups, expandedGroup])
 
   useEffect(() => {
     if (!isLiquorCategoryActive && activeLiquorFamily !== 'all') {
@@ -3458,6 +3535,12 @@ export function PosScreen() {
                 liquorFamilyCounts={liquorFamilyCounts}
                 displayedItems={displayedItems}
                 brandGroups={brandGroups}
+                searchGroups={searchGroups}
+                searchRows={searchRows}
+                expandedGroup={expandedGroup}
+                onToggleExpand={toggleExpand}
+                sizePickStyle={sizePickStyle}
+                onSizePickStyle={pickSizeStyle}
                 hotBrandKeys={hotBrandKeys}
                 onOpenVariation={setVariationModal}
                 localCart={localCart}

@@ -219,7 +219,10 @@ function registerShiftHandlers() {
     const row = stmt.step() ? stmt.getAsObject() : null;
     stmt.free();
     if (!row) return { carried: 0 };
-    const carried = (row.cash_carried != null && row.cash_carried !== 0)
+    // Only pre-v35 rows (cash_carried never written → NULL) need the
+    // closing−withdrawn fallback. A recorded 0 is a real empty-drawer
+    // carry and must not be disguised as cash on hand.
+    const carried = row.cash_carried != null
       ? Number(row.cash_carried)
       : Math.max(0, Number(row.closing_cash || 0) - Number(row.cash_withdrawn || 0));
     return { carried };

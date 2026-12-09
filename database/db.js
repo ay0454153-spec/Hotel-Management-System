@@ -3287,6 +3287,21 @@ async function initDb() {
           fs.renameSync(localTempPath, localBackupPath)
           console.log('DB: daily auto-backup created in AppData:', fileName)
           createBackupMetadata(localBackupPath, 'auto', db)
+
+          // Cloud outbox — queue the daily snapshot for archive upload.
+          // Lazy require avoids a require-cycle with cloud/outbox; failures
+          // never undo a valid local backup.
+          try {
+            const outbox = require('../electron/cloud/outbox');
+            outbox.enqueueBackup({
+              kind: 'daily_auto',
+              businessDate: new Date().toISOString().slice(0, 10),
+              filePath: localBackupPath,
+            });
+            try { require('../electron/cloud/uploader').kick(); } catch (_) {}
+          } catch (e) {
+            console.warn('DB: cloud outbox enqueue failed:', e.message);
+          }
         } else {
           fs.unlinkSync(localTempPath)
           console.log('DB: daily auto-backup validation failed in AppData, backup not saved')

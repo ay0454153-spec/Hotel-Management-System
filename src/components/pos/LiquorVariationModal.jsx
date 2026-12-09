@@ -28,17 +28,26 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
   const [justAdded, setJustAdded] = useState(null) // row pulse on add
   const [navIdx, setNavIdx] = useState(0)        // arrow-key highlighted row
   const navRowsRef = useRef([])                  // render-order rows for nav
+  // Cashier choice — keep the picker open for back-to-back pours, or
+  // close after every add like the search bar. Sticky per machine.
+  const [stayOpen, setStayOpen] = useState(() => {
+    try { return localStorage.getItem('pos.varModalStayOpen') === '1' } catch { return false }
+  })
+  const toggleStayOpen = () => setStayOpen(v => {
+    const n = !v
+    try { localStorage.setItem('pos.varModalStayOpen', n ? '1' : '0') } catch {}
+    return n
+  })
 
   // Opened by a barcode scan → direct pick: no qty boxes, one click/
   // Enter adds and the popup closes. Tile opens keep the pour workflow.
   const scanMode = !!variationModal?.scan
 
-  // Add to cart + flash the row — the pulse is the cashier's confirmation
-  // that the pour landed (modal stays open for repeat pours; scan mode
-  // closes right away — one scan, one pick, done).
+  // Add to cart — then either close (search-bar flow) or stay open for
+  // repeat pours with a pulse confirming the add (stayOpen toggle).
   const addRow = (item, q = 1) => {
     onAddToCart(item, q)
-    if (scanMode) { onClose(); return }
+    if (!stayOpen) { onClose(); return }
     setJustAdded(item.id)
     setTimeout(() => setJustAdded(v => (v === item.id ? null : v)), 300)
   }
@@ -52,7 +61,34 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
     setHiddenIds(new Set())
     setBrandInv([])
     setJustAdded(null)
-    setNavIdx(0)
+    // Default pick = 180ml (the counter's go-to pour) → open, Enter, done.
+    // Falls back to the largest pour size when no 180ml row exists.
+    {
+      const flat = navRowsRef.current
+      const i180 = flat.findIndex(i => Number(i.peg_size_ml) === 180)
+      if (i180 >= 0) {
+        setNavIdx(i180)
+      } else {
+        let best = 0, bestMl = -1
+        flat.forEach((i, idx) => { const ml = Number(i.peg_size_ml) || 0; if (ml > bestMl) { bestMl = ml; best = idx } })
+        setNavIdx(best)
+      }
+    }
+    // Defocus whatever had focus (usually the search input that opened
+    // us) — arrow/Enter keys must hit the body so the row nav below
+    // hears them instead of dying inside the search box. The shared
+    // Modal re-focuses the first input ~50ms after open, so blur again
+    // after that settles (view mode only — edit mode wants the fields).
+    if (variationModal) {
+      document.activeElement?.blur?.()
+      if (!variationModal?.edit) {
+        const t = setTimeout(() => {
+          if (!document.activeElement?.closest?.('[data-var-modal] input, [data-var-modal] select')) return
+          document.activeElement?.blur?.()
+        }, 80)
+        return () => clearTimeout(t)
+      }
+    }
   }, [variationModal]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load the liquor SKU catalog when edit mode opens — needed for the
@@ -70,7 +106,10 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
     if (!variationModal || editMode) return
     const onKey = (e) => {
       const tag = (e.target?.tagName || '').toLowerCase()
-      if (tag === 'input' || tag === 'textarea' || tag === 'select') return
+      // Qty boxes/edit fields own digits + Enter (their own handlers add
+      // the qty), but arrows do nothing useful inside a numeric input —
+      // they always drive row navigation, wherever focus sits.
+      if ((tag === 'input' || tag === 'textarea' || tag === 'select') && !e.key.startsWith('Arrow')) return
       const flat = navRowsRef.current
       if (!flat.length) return
       if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
@@ -277,7 +316,7 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
       }
       size="sm"
     >
-      <div className="space-y-3 py-1">
+      <div className="space-y-3 py-1" data-var-modal>
         {sections.map(b => {
           const rows = [...b.items, ...extraItems.filter(e => e.inventory_item_id === b.id)]
             .filter(i => !hiddenIds.has(i.id))
@@ -285,12 +324,12 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
             <div key={b.id ?? 'flat'}>
               {/* Source-bottle header — name + live counter stock */}
               {(b.name || b.stock != null) && (
-                <div className="flex items-center justify-between px-1 pb-1">
-                  <span className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-gray-500">
+                <div className="flex items-center justify-between px-1 pb-1.5">
+                  <span className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-gray-500">
                     {b.name ? `From ${b.name}` : 'Pours'}
                   </span>
                   {b.stock != null && (
-                    <span className={`text-[11px] font-extrabold ${b.stock <= 0 ? 'text-red-600' : b.stock <= 5 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                    <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-extrabold ${b.stock <= 0 ? 'bg-red-50 text-red-600' : b.stock <= 5 ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'}`}>
                       {Number(b.stock).toFixed(Number.isInteger(Number(b.stock)) ? 0 : 2)} in stock
                     </span>
                   )}
@@ -388,38 +427,40 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                     onMouseEnter={() => { if (navPos !== navIdx) setNavIdx(navPos) }} // ring follows the mouse — never two "selected" rows
                     onContextMenu={(e) => { e.preventDefault(); onItemRightClick?.(item, e.clientX, e.clientY) }}
                     title={disabled ? 'No price set' : scanMode ? 'Click or Enter: add' : 'Click: add 1 · right-click: options · qty box: Enter adds N'}
-                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg border transition-all select-none ${
+                    className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl border transition-all duration-150 select-none ${
                       disabled
                         ? 'bg-gray-50 border-gray-200 opacity-60 cursor-not-allowed'
-                        : inOrder
-                          ? 'bg-emerald-50 border-emerald-400 hover:bg-emerald-100 cursor-pointer'
-                          : `bg-white border-gray-200 hover:border-amber-300 hover:bg-amber-50 cursor-pointer`
-                    } ${outOfStock && !disabled ? 'border-l-4 border-l-red-400' : ''} ${justAdded === item.id ? 'btn-pulse-active' : ''} ${navPos === navIdx ? 'ring-2 ring-amber-400 border-amber-400' : ''}`}
+                        : navPos === navIdx
+                          ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-400 shadow-md cursor-pointer'
+                          : inOrder
+                            ? 'bg-emerald-50 border-emerald-300 hover:bg-emerald-100 hover:shadow-md cursor-pointer'
+                            : `bg-white border-gray-100 hover:border-amber-300 hover:bg-amber-50/60 hover:shadow-sm active:scale-[0.99] cursor-pointer`
+                    } ${outOfStock && !disabled ? 'border-l-4 border-l-red-400' : ''} ${justAdded === item.id ? 'btn-pulse-active' : ''}`}
                   >
-                      <div className="flex items-center gap-2 text-left">
+                      <div className="flex items-center gap-2.5 text-left">
                         {shortcut && (
-                          <span className="w-4 h-4 flex-shrink-0 rounded bg-gray-100 text-gray-500 text-[10px] font-extrabold flex items-center justify-center">
+                          <span className={`w-5 h-5 flex-shrink-0 rounded-md text-[10.5px] font-extrabold flex items-center justify-center ${navPos === navIdx ? 'bg-amber-500 text-white' : 'bg-gray-100 text-gray-500'}`}>
                             {shortcut}
                           </span>
                         )}
                         <div>
-                          <div className="text-sm font-bold text-gray-900">
+                          <div className="text-[15px] font-extrabold text-gray-900 tracking-tight">
                             {item.peg_size_ml ? `${item.peg_size_ml}ml` : 'Bottle'}
                             {dupMl.has(item.peg_size_ml) && (b.sizeMl || b.name) && (
                               <span className="ml-1.5 text-[10px] font-semibold text-gray-400">· from {b.sizeMl ? `${b.sizeMl}ml` : b.name}</span>
                             )}
                           </div>
                           {noPrice ? (
-                            <div className="text-[11px] font-bold mt-0.5 text-gray-500">NO PRICE</div>
+                            <span className="inline-block mt-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-500">NO PRICE</span>
                           ) : left !== null && (
-                            <div className={`text-[11px] font-bold mt-0.5 ${outOfStock ? 'text-red-600' : left <= 5 ? 'text-amber-600' : 'text-emerald-600'}`}>
-                              {outOfStock ? `NEG ${left} — sells anyway` : `${left} LEFT`}
-                            </div>
+                            <span className={`inline-block mt-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold ${outOfStock ? 'bg-red-50 text-red-600' : left <= 5 ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'}`}>
+                              {outOfStock ? `NEG ${left} — sells anyway` : `${left} left`}
+                            </span>
                           )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className={`text-sm font-extrabold ${noPrice ? 'text-gray-400' : 'text-amber-600'}`}>{fmtPrice(item.price, currency)}</span>
+                      <div className="flex items-center gap-2.5">
+                        <span className={`text-[15px] font-extrabold ${noPrice ? 'text-gray-400' : 'text-amber-600'}`}>{fmtPrice(item.price, currency)}</span>
                         {inOrder && (
                           <span className="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-[11px] font-bold text-white">
                             {inOrder.quantity}
@@ -443,10 +484,12 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
                                 e.stopPropagation(); e.currentTarget.blur()
                               }
                             }}
-                            className="w-9 text-center text-[12px] font-bold text-gray-800 bg-gray-50 border border-gray-300 rounded-md py-0.5 flex-shrink-0 focus:border-amber-500 focus:bg-white outline-none"
+                            className="w-9 text-center text-[12px] font-bold text-gray-800 bg-gray-50 border border-gray-200 rounded-lg py-1 flex-shrink-0 focus:border-amber-500 focus:bg-white focus:ring-2 focus:ring-amber-200 outline-none transition-colors"
                           />
                         )}
-                        <Plus className="w-4 h-4 text-gray-400" />
+                        <span className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 ${inOrder ? 'bg-emerald-500 text-white' : 'bg-amber-100 text-amber-600'}`}>
+                          <Plus className="w-4 h-4" />
+                        </span>
                       </div>
                     </div>
                   )
@@ -485,6 +528,17 @@ export function LiquorVariationModal({ variationModal, onClose, localCart, onAdd
             </div>
           )
         })}
+        {!editMode && navRows.length > 0 && (
+          <div className="pt-1 flex items-center justify-between gap-2">
+            <label className="flex items-center gap-1.5 text-[10.5px] font-semibold text-gray-500 cursor-pointer select-none hover:text-gray-700">
+              <input type="checkbox" checked={stayOpen} onChange={(e) => { toggleStayOpen(); e.currentTarget.blur() }} className="w-3.5 h-3.5 accent-amber-500" />
+              Keep open for repeat pours
+            </label>
+            <span className="text-[10.5px] font-semibold text-gray-400">
+              1–9 quick add · ↑↓ pick · Enter adds
+            </span>
+          </div>
+        )}
       </div>
     </Modal>
   )

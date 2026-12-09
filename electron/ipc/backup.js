@@ -95,6 +95,21 @@ function registerBackupHandlers() {
       // Prevent unbounded backup growth
       rotateBackups(backupDir, 15, 'samindra-')
       rotateBackups(docsBackupDir, 20, 'samindra-')
+
+      // Cloud outbox: same durable queue shift-close snapshots use. Enqueue
+      // after the validated rename; failures never undo a valid backup.
+      try {
+        const outbox = require('../cloud/outbox');
+        outbox.enqueueBackup({
+          kind: 'manual',
+          businessDate: new Date().toISOString().slice(0, 10),
+          filePath: localBackupPath,
+        });
+        try { require('../cloud/uploader').kick(); } catch (_) {}
+      } catch (e) {
+        console.warn('Cloud outbox enqueue failed:', e.message);
+      }
+
       return { success: true, paths: [localBackupPath, docsBackupPath] };
     } catch (e) {
       // Clean up temp files if they exist

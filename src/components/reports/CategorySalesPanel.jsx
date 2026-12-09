@@ -266,12 +266,19 @@ export function CategorySalesPanel({ onBack }) {
           const dec2 = (n) => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
           const tables = detailGroups.map((g) => ({
             head: [{ label: g.category }, { label: 'Qty', right: true }, { label: 'Rate', right: true }, { label: 'Amount', right: true }],
-            rows: g.brands.flatMap((b) =>
-              b.sizes.map((s) => {
+            rows: g.brands.flatMap((b) => {
+              // Collapsed on screen → one brand line in print (same figures the
+              // head row shows). Expanded → the classic per-size rows.
+              const hasMl = b.sizes.some(s => s.ml !== NO_ML)
+              if (hasMl && !openBrands.has(`${g.category}|${b.label}`)) {
+                const eq = btlQty(b)
+                return [[`${b.label}${sizeTag(b)}`, eq !== b.qty ? `${eq.toFixed(2)} btl` : `${b.qty}`, '', dec2(b.revenue)]]
+              }
+              return b.sizes.map((s) => {
                 const name = s.ml !== NO_ML ? `${b.label} ${s.ml}ml` : (s.name || b.label)
                 return [name, Number(s.qty || 0).toFixed(2), dec2(s.qty ? s.revenue / s.qty : 0), dec2(s.revenue)]
               })
-            ),
+            }),
             foot: [['', (g.pieceQty || 0).toFixed(2), '', dec2(g.amount)]],
           }))
           if (tables.length) {

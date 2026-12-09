@@ -2137,10 +2137,15 @@ export function TablesPOS() {
   const handleCloseShift = async () => {
     if (!currentShift) return
     const actualCash = parseFloat(actualClosingCash) || 0
-    const expectedCash = shiftStats
-      ? (currentShift.opening_cash || 0) + (shiftStats.cash_sales || 0) - (shiftStats.cash_expenses || 0)
+    // Re-fetch at confirm — the modal's stats snapshot can be minutes old
+    // while billing continued behind it, and cash_carried freezes into the
+    // next shift's float.
+    let stats = shiftStats
+    try { stats = await window.api.shifts.getStats(currentShift.id) } catch (_) {}
+    const expectedCash = stats
+      ? (currentShift.opening_cash || 0) + (stats.cash_sales || 0) - (stats.cash_expenses || 0)
       : actualCash // Use actual as expected when stats unavailable
-    const variance = shiftStats ? actualCash - expectedCash : 0
+    const variance = stats ? actualCash - expectedCash : 0
 
     try {
       const result = await window.api.shifts.close(currentShift.id, {
@@ -2744,8 +2749,10 @@ export function TablesPOS() {
     weekday: 'short', day: 'numeric', month: 'short'
   })
 
-  // TopBar: Computed values for shift modal
-  const expectedClosingCash = (currentShift?.opening_cash || 0) + (shiftStats?.cash_sales || 0)
+  // TopBar: Computed values for shift modal — must mirror handleCloseShift's
+  // recorded formula (opening + cash sales − cash expenses), or the cashier
+  // counts against an inflated expectation.
+  const expectedClosingCash = (currentShift?.opening_cash || 0) + (shiftStats?.cash_sales || 0) - (shiftStats?.cash_expenses || 0)
   const actualCash = parseFloat(actualClosingCash) || 0
   const variance = actualCash - expectedClosingCash
   const isShortfall = variance < 0

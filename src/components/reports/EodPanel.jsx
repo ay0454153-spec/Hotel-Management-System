@@ -446,9 +446,19 @@ export function EodPanel({ onBack }) {
   }
 
   const doCloseDay = async () => {
-    if (takenTooHigh) { toast.error('Take-home is more than the expected cash'); return }
     setDayBusy(true)
     try {
+      // Settle on LIVE numbers — shiftStats is a load()-time snapshot and
+      // bills/cash-outs recorded while the settle form sat open would
+      // otherwise write a stale cash_carried, freezing a wrong float into
+      // the auto-resumed next shift.
+      let fresh = shiftStats
+      try { fresh = await window.api.shifts.getStats(shiftOpen.id) } catch (_) {}
+      const freshExpected = opening + Number(fresh?.cash_sales || 0) - Number(fresh?.cash_expenses || 0)
+      const freshDrawerTotal = countedN == null ? freshExpected : countedN
+      const freshVariance = countedN == null ? 0 : countedN - freshExpected
+      const freshCarried = freshDrawerTotal - takenN
+      if (taken !== '' && takenN > freshDrawerTotal) { toast.error('Take-home is more than the expected cash'); setDayBusy(false); return }
       // Collection verification — cash/UPI amounts edited in the collections
       // rows that differ from billed ride along in the shift notes.
       let notesOut = sNotes.trim()
@@ -464,16 +474,16 @@ export function EodPanel({ onBack }) {
       if (verifyNotes.length) notesOut = [notesOut, ...verifyNotes].filter(Boolean).join(' · ')
       const r = await window.api.shifts.close(shiftOpen.id, {
         closed_by: user?.id,
-        closing_cash: Math.max(0, drawerTotal),
-        expected_closing_cash: expectedDrawer,
-        cash_variance: varianceN,
+        closing_cash: Math.max(0, freshDrawerTotal),
+        expected_closing_cash: freshExpected,
+        cash_variance: freshVariance,
         cash_withdrawn: takenN,
-        cash_carried: Math.max(0, carried),
+        cash_carried: Math.max(0, freshCarried),
         shift_notes: notesOut,
         cash_denoms: DENOMS.map(d => ({ d, n: parseInt(denoms[d], 10) || 0 })).filter(x => x.n > 0),
       })
       if (!r?.success) { toast.error(r?.error || 'Failed to close the day'); setDayBusy(false); return }
-      toast.success(`Settled · ${fmtC(Math.max(0, carried), currency)} carried into the new shift`)
+      toast.success(`Settled · ${fmtC(Math.max(0, freshCarried), currency)} carried into the new shift`)
       resetSettle()
       load(); window.dispatchEvent(new Event('shift-changed'))
     } catch (e) { toast.error(e.message) }

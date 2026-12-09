@@ -91,25 +91,33 @@ export function ShiftHandover() {
 
   const doTakeover = async () => {
     if (!shift?.id) return
-    if (takenTooHigh) { toast.error('Take-home is more than the counted cash'); return }
     setBusy(true)
+    // Re-fetch at confirm — the takeover prompt may have sat open while
+    // billing continued; the carry freezes into the next shift's float.
+    let fresh = stats
+    try { fresh = await window.api.shifts.getStats(shift.id) } catch (_) {}
+    const freshExpected = opening + Number(fresh?.cash_sales || 0) - Number(fresh?.cash_expenses || 0)
+    const freshCounted = anyCounted ? denomTotal : freshExpected
+    const freshVariance = freshCounted - freshExpected
+    const freshCarried = Math.max(0, freshCounted - takenN)
+    if (taken !== '' && takenN > freshCounted) { toast.error('Take-home is more than the counted cash'); setBusy(false); return }
     const r = await window.api.shifts.close(shift.id, {
       closed_by: user.id,
-      closing_cash: counted,
-      expected_closing_cash: expected,
-      cash_variance: variance,
+      closing_cash: freshCounted,
+      expected_closing_cash: freshExpected,
+      cash_variance: freshVariance,
       cash_withdrawn: takenN,
-      cash_carried: carried,
+      cash_carried: freshCarried,
       shift_notes: notes.trim() || `Handover to ${user.name}`,
       cash_denoms: DENOMS.map(d => ({ d, n: parseInt(denoms[d], 10) || 0 })).filter(x => x.n > 0),
       // The incoming manager owns the successor shift from this second.
       next_opened_by: user.id,
       next_shift_name: autoLabel(),
-      next_opening_cash: carried,
+      next_opening_cash: freshCarried,
     })
     setBusy(false)
     if (!r?.success) { toast.error(r?.error || 'Handover failed'); return }
-    toast.success(`${autoLabel()} shift is yours — ${currency}${carried.toFixed(0)} float in drawer`)
+    toast.success(`${autoLabel()} shift is yours — ${currency}${freshCarried.toFixed(0)} float in drawer`)
     setMode(null); setShift(null)
     window.dispatchEvent(new Event('shift-changed'))
   }

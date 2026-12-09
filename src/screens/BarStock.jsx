@@ -1521,7 +1521,7 @@ export function BarStock() {
     const cv = g.items.map((i) => i.counter_sort).filter((v) => v != null && v !== 0)
     return cv.length ? Math.min(...cv) : null
   }
-  const orderedItems = [...groupByKey.values()]
+  const orderedGroups = [...groupByKey.values()]
     .sort((a, b) => {
       const ao = groupSort(a), bo = groupSort(b)
       if (ao != null || bo != null) {
@@ -1531,7 +1531,7 @@ export function BarStock() {
       }
       return a.label.localeCompare(b.label)
     })
-    .flatMap(g => g.items)
+  const orderedItems = orderedGroups.flatMap(g => g.items)
   const [collapsed, setCollapsed] = useState(() => new Set())
   const toggleGroup = (k) => setCollapsed(s => {
     const n = new Set(s)
@@ -1556,11 +1556,19 @@ export function BarStock() {
       { label: 'Store', right: true }, { label: 'Counter', right: true },
       { label: 'Total', right: true }, { label: 'Min', right: true }, { label: 'Health' },
     ],
-    rows: orderedItems.map(i => [
-      dn(i), i.category, `${i.bottle_size_ml}ml`,
-      Number(i.store_stock).toFixed(2), Number(i.counter_stock).toFixed(2) + (Number(i.counter_par) > 0 ? ` / ${i.counter_par}` : ''),
-      Number(i.current_stock).toFixed(2), i.min_stock_level, healthText(i),
-    ]),
+    rows: orderedGroups.flatMap(g => {
+      // Collapsed on screen → one head line with the group's combined stock,
+      // mirroring the collapsed strip (label + store/counter/total).
+      if (g.items.length > 1 && collapsed.has(g.key)) {
+        return [[`▸ ${g.label} (${g.skuCount} SKU${g.skuCount !== 1 ? 's' : ''})`, '', '',
+          g.totals.store.toFixed(2), g.totals.counter.toFixed(2), g.totals.total.toFixed(2), '', '']]
+      }
+      return g.items.map(i => [
+        dn(i), i.category, `${i.bottle_size_ml}ml`,
+        Number(i.store_stock).toFixed(2), Number(i.counter_stock).toFixed(2) + (Number(i.counter_par) > 0 ? ` / ${i.counter_par}` : ''),
+        Number(i.current_stock).toFixed(2), i.min_stock_level, healthText(i),
+      ])
+    }),
     foot: [[
       'Total', '', '',
       filteredItems.reduce((s, i) => s + (i.store_stock || 0), 0).toFixed(2),

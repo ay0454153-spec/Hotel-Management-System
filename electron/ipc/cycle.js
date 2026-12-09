@@ -162,6 +162,19 @@ function registerCycleHandlers() {
       if (gate.error) return gate.error;
       const { deleted, backupPath } = runCycleReset(db);
       const total = Object.values(deleted).reduce((a, b) => a + b, 0);
+      // Cloud outbox — the pre-wipe snapshot is the most safety-critical
+      // backup there is; queue it for archive like shift-close snapshots.
+      try {
+        const outbox = require('../cloud/outbox');
+        outbox.enqueueBackup({
+          kind: 'cycle_reset',
+          businessDate: new Date().toISOString().slice(0, 10),
+          filePath: backupPath,
+        });
+        try { require('../cloud/uploader').kick(); } catch (_) {}
+      } catch (e) {
+        console.warn('Cloud outbox enqueue failed:', e.message);
+      }
       emitChanged('cycle-changed', readConfig(db));
       return { success: true, deleted, total, backup: backupPath };
     } catch (e) { return { success: false, error: e.message }; }
