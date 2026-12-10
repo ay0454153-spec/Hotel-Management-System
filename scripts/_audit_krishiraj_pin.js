@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const initSqlJs = require('sql.js');
-const B = path.join(process.env.APPDATA, 'samindra', 'clients', 'hotel-krishiraj', 'samindra.db');
+const B = path.join(process.env.APPDATA, 'samindra', 'clients', 'hotel-krishiraj', 'hotel-krishiraj.db');
 (async () => {
   const SQL = await initSqlJs({ locateFile: f => require.resolve(`sql.js/dist/${f}`) });
   const db = new SQL.Database(fs.readFileSync(B));

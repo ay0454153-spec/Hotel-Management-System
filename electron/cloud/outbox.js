@@ -110,7 +110,7 @@ function reconcileOutbox() {
     const backupDir = path.join(path.dirname(getDbFilePath()), 'backups', 'shifts');
     if (fs.existsSync(backupDir)) {
       for (const f of fs.readdirSync(backupDir)) {
-        if (!f.startsWith('samindra-shift-') || !f.endsWith('.db')) continue;
+        if (!f.startsWith('hotel-krishiraj-shift-') || !f.endsWith('.db')) continue;
         const fp = path.join(backupDir, f);
         scanned++;
         const byPath = db.prepare('SELECT upload_id FROM cloud_uploads WHERE local_path = ?');

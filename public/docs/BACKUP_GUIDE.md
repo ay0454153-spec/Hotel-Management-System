@@ -166,7 +166,7 @@ Simply run the new installer (`HotelBarDost Setup 1.0.0.exe`) on your machine. T
 ## Technical Details
 
 ### Database Information
-- **Location:** `C:\Users\[user]\AppData\Roaming\samindra\samindra.db`
+- **Location:** `C:\Users\[user]\AppData\Roaming\samindra\hotel-krishiraj.db`
 - **Format:** SQLite
 - **Size:** Typically 100KB - 10MB depending on data
 - **Tables:** 18 tables (users, categories, menu_items, tables, orders, bills, etc.)

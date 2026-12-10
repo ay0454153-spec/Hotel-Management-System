@@ -1,10 +1,10 @@
-// Build a clean client DB for HOTEL KRISHIRAJ from resources/seed/samindra.db.
+// Build a clean client DB for HOTEL KRISHIRAJ from resources/seed/hotel-krishiraj.db.
 // The seed carries another client's live data — we wipe ALL business rows
 // (transactions, catalog, users, tables, identity) keeping app-seeded config
 // (settings defaults, tax profiles, expense categories, schema_version=104 so
 // first-launch migrations still run). Then we seed the client's rate-card
 // menu, 15 tables, and the owner login.
-// Writes ONLY %APPDATA%\samindra\clients\hotel-krishiraj\samindra.db — the seed
+// Writes ONLY %APPDATA%\samindra\clients\hotel-krishiraj\hotel-krishiraj.db — the seed
 // file and every other client dir are untouched.
 const fs = require('fs');
 const path = require('path');
@@ -12,8 +12,8 @@ const initSqlJs = require('sql.js');
 const bcrypt = require('bcryptjs');
 const XLSX = require('xlsx');
 
-const SEED = path.resolve('resources/seed/samindra.db');
-const OUT = path.join(process.env.APPDATA, 'samindra', 'clients', 'hotel-krishiraj', 'samindra.db');
+const SEED = path.resolve('resources/seed/hotel-krishiraj.db');
+const OUT = path.join(process.env.APPDATA, 'samindra', 'clients', 'hotel-krishiraj', 'hotel-krishiraj.db');
 const CARD = 'C:/Users/sachR/Downloads/New Client Rate Card 01-08-2025.xlsx';
 const CLIENT_NAME = 'HOTEL KRISHIRAJ';
 const OWNER = { name: 'Sachin Nelwade', email: 'sachinnelwade728@gmail.com', password: '252525', pin: '2525' };

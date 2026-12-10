@@ -138,7 +138,7 @@ function registerMaintenanceHandlers() {
       const backupDir = path.join(path.dirname(dbPath), 'backups');
       if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
       const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const backupPath = path.join(backupDir, `samindra-pre-reset-${ts}.db`);
+      const backupPath = path.join(backupDir, `hotel-krishiraj-pre-reset-${ts}.db`);
       fs.copyFileSync(dbPath, backupPath);
 
       const deleted = executeReset(db, picked, restartNumbering);

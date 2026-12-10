@@ -14,8 +14,8 @@ const dbDir = path.join(isoAppData, 'samindra')
 fs.mkdirSync(dbDir, { recursive: true })
 
 // Seed the isolated DB from the real production DB (copy) before redirecting.
-const realDb = path.join(app.getPath('appData'), 'samindra', 'samindra.db')
-const isoDb = path.join(dbDir, 'samindra.db')
+const realDb = path.join(app.getPath('appData'), 'samindra', 'hotel-krishiraj.db')
+const isoDb = path.join(dbDir, 'hotel-krishiraj.db')
 if (fs.existsSync(realDb)) {
   fs.copyFileSync(realDb, isoDb)
   console.log('[smoketest] copied DB ->', isoDb)

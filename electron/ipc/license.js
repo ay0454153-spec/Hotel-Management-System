@@ -58,7 +58,7 @@ function saveSettingsToRegistry(settings) {
 
 // Persist a single trial-related value to the registry.
 // These are stored separately from the user-facing settings so they
-// survive a DB reset (e.g. deleting samindra.db to restart the trial).
+// survive a DB reset (e.g. deleting hotel-krishiraj.db to restart the trial).
 function saveTrialValueToRegistry(name, value) {
   try {
     execFileSync(
@@ -172,7 +172,7 @@ function registerLicenseHandlers() {
 
       // Registry-backed install date — survives a DB reset.
       // If the DB was wiped but the registry still has an install date,
-      // restore it so the trial cannot be restarted by deleting samindra.db.
+      // restore it so the trial cannot be restarted by deleting hotel-krishiraj.db.
       const regInstallDate = getTrialValueFromRegistry('TrialInstallDate')
       if (regInstallDate) {
         if (!installDate || regInstallDate < installDate) {

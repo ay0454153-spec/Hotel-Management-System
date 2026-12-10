@@ -7,7 +7,7 @@ const path = require('path');
 const initSqlJs = require('sql.js');
 const APPLY = process.argv.includes('--apply');
 const A = path.join(process.env.APPDATA, 'samindra', 'clients', 'hotel-sukhsagar', 'samindra.db'); // donor schema
-const B = path.join(process.env.APPDATA, 'samindra', 'clients', 'hotel-krishiraj', 'samindra.db');  // target
+const B = path.join(process.env.APPDATA, 'samindra', 'clients', 'hotel-krishiraj', 'hotel-krishiraj.db');  // target
 (async () => {
   const SQL = await initSqlJs({ locateFile: f => require.resolve(`sql.js/dist/${f}`) });
   const da = new SQL.Database(fs.readFileSync(A));

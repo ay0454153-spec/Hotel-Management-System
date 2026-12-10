@@ -1,10 +1,10 @@
-// Inspect resources/seed/samindra.db — the template for new client DBs.
+// Inspect resources/seed/hotel-krishiraj.db — the template for new client DBs.
 // Lists schema version, table list, row counts, key column shapes. Read-only.
 const fs = require('fs');
 const path = require('path');
 const initSqlJs = require('sql.js');
 const dbArg = process.argv.find(a => a.startsWith('--db='));
-const P = dbArg ? dbArg.slice(5) : path.resolve('resources/seed/samindra.db');
+const P = dbArg ? dbArg.slice(5) : path.resolve('resources/seed/hotel-krishiraj.db');
 (async () => {
   const SQL = await initSqlJs({ locateFile: f => require.resolve(`sql.js/dist/${f}`) });
   const db = new SQL.Database(fs.readFileSync(P));

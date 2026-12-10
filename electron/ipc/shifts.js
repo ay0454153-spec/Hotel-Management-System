@@ -156,8 +156,8 @@ function registerShiftHandlers() {
           console.warn('Shift close backup skipped: database validation failed');
         } else {
           const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-          const tempPath = path.join(backupDir, `samindra-shift-${timestamp}.tmp`);
-          const finalPath = path.join(backupDir, `samindra-shift-${timestamp}.db`);
+          const tempPath = path.join(backupDir, `hotel-krishiraj-shift-${timestamp}.tmp`);
+          const finalPath = path.join(backupDir, `hotel-krishiraj-shift-${timestamp}.db`);
           
           // Atomic backup
           fs.copyFileSync(dbPath, tempPath);
@@ -185,7 +185,7 @@ function registerShiftHandlers() {
             }
 
             // Rotate backups (keep last 90)
-            rotateBackups(backupDir, 90, 'samindra-shift-');
+            rotateBackups(backupDir, 90, 'hotel-krishiraj-shift-');
           } else {
             fs.unlinkSync(tempPath);
             console.warn('Shift close backup validation failed, temp file deleted');

@@ -13,6 +13,11 @@ const { MIGRATIONS: phase7Migrations } = require('./phase7_customer_groups_migra
 const { MIGRATIONS: phase8Migrations } = require('./phase8_excise_exempt_migrations');
 const { MIGRATIONS: phase10Migrations } = require('./phase10_daily_register_migrations');
 
+// Client database file name. Installs made before the rename stored it as
+// samindra.db — getDbPath/listClients adopt that file in place on first run.
+const DB_FILE = 'hotel-krishiraj.db';
+const LEGACY_DB_FILE = 'samindra.db';
+
 let db = null;
 let SQL = null;
 // Session-pinned DB path. initDb resolves client.json ONCE; every flush,
@@ -78,7 +83,7 @@ function reconcileOrderAndTableState() {
 }
 
 // ---- Multi-client database layout --------------------------------------
-// Each client owns a folder: <userData>/clients/<key>/samindra.db. The marker
+// Each client owns a folder: <userData>/clients/<key>/hotel-krishiraj.db. The marker
 // file <userData>/client.json {"active":"<key>"} picks which client this
 // install runs. Client DBs are NEVER swapped into a shared file — the old
 // single samindra.db could silently load the wrong client's data. Backups,
@@ -122,7 +127,8 @@ function listClients() {
   const out = []
   for (const ent of fs.readdirSync(root, { withFileTypes: true })) {
     if (!ent.isDirectory()) continue
-    const dbPath = path.join(root, ent.name, 'samindra.db')
+    let dbPath = path.join(root, ent.name, DB_FILE)
+    if (!fs.existsSync(dbPath)) dbPath = path.join(root, ent.name, LEGACY_DB_FILE)
     if (!fs.existsSync(dbPath)) continue
     let name = null
     try {
@@ -138,7 +144,7 @@ function listClients() {
   return out
 }
 // One-time move for pre-client installs: the single <userData>/samindra.db
-// becomes clients/<restaurant-slug>/samindra.db, its backups follow, and it
+// becomes clients/<restaurant-slug>/hotel-krishiraj.db, its backups follow, and it
 // stays the active client. Skipped once client.json exists.
 function migrateLegacyDbIfNeeded() {
   const legacy = path.join(getUserDataDir(), 'samindra.db')
@@ -156,7 +162,7 @@ function migrateLegacyDbIfNeeded() {
   } catch (_) {}
   const dir = path.join(getClientsRoot(), slug)
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
-  fs.renameSync(legacy, path.join(dir, 'samindra.db'))
+  fs.renameSync(legacy, path.join(dir, DB_FILE))
   const bak = path.join(getUserDataDir(), 'backups')
   const bakTarget = path.join(dir, 'backups')
   if (fs.existsSync(bak) && !fs.existsSync(bakTarget)) {
@@ -171,7 +177,15 @@ function getDbPath() {
   const key = getActiveClientKey() || 'default'
   const dir = path.join(getClientsRoot(), key)
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
-  return path.join(dir, 'samindra.db')
+  const dbPath = path.join(dir, DB_FILE)
+  // Installs made before the file was renamed still hold samindra.db —
+  // adopt it in place so no data is lost on upgrade.
+  const oldPath = path.join(dir, LEGACY_DB_FILE)
+  if (!fs.existsSync(dbPath) && fs.existsSync(oldPath)) {
+    fs.renameSync(oldPath, dbPath)
+    console.log('DB: adopted legacy database file as', DB_FILE)
+  }
+  return dbPath
 }
 
 function getDatabasePath() {
@@ -2870,7 +2884,7 @@ function runAutoSeed() {
 
 async function initDb() {
   const os = require('os');
-  const logPath = path.join(os.homedir(), 'samindra-debug.log');
+  const logPath = path.join(os.homedir(), 'hotel-krishiraj-debug.log');
   const log = (msg) => {
     const timestamp = new Date().toISOString();
     const logMsg = `[${timestamp}] ${msg}\n`;
@@ -2964,7 +2978,7 @@ async function initDb() {
       if (!fs.existsSync(autoBackupDir)) {
         fs.mkdirSync(autoBackupDir, { recursive: true })
       }
-      const postValidationBackupPath = path.join(autoBackupDir, `samindra-post-validation-v${appVersion}-${timestamp}.db`)
+      const postValidationBackupPath = path.join(autoBackupDir, `hotel-krishiraj-post-validation-v${appVersion}-${timestamp}.db`)
       try {
         // Atomic backup write: temp file + rename — flush first so the
         // backup captures in-memory state, not a pre-flush file.
@@ -2998,10 +3012,10 @@ async function initDb() {
     // First launch: if the installer bundled a production seed DB, copy it
     // into userData instead of creating an empty DB that receives the
     // legacy built-in demo seed. Existing userData DBs always take
-    // precedence — this branch only runs when samindra.db is absent.
+    // precedence — this branch only runs when the client db is absent.
     const seedDbPath = app.isPackaged
-      ? path.join(process.resourcesPath, 'seed', 'samindra.db')
-      : path.join(__dirname, '..', 'resources', 'seed', 'samindra.db');
+      ? path.join(process.resourcesPath, 'seed', DB_FILE)
+      : path.join(__dirname, '..', 'resources', 'seed', DB_FILE);
     let seededFromBundle = false;
     try {
       if (fs.existsSync(seedDbPath)) {
@@ -3063,7 +3077,7 @@ async function initDb() {
     if (!fs.existsSync(localUpgradeBackupDir)) fs.mkdirSync(localUpgradeBackupDir, { recursive: true })
 
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-    const fileName = `samindra-pre-upgrade-v${lastVersion}-to-v${appVersion}-${timestamp}.db`
+    const fileName = `hotel-krishiraj-pre-upgrade-v${lastVersion}-to-v${appVersion}-${timestamp}.db`
     try {
       // Atomic backup write with validation for Documents location
       const docsBackupPath = path.join(upgradeBackupDir, fileName)
@@ -3260,7 +3274,7 @@ async function initDb() {
     if (latestBackupTime < oneDayAgo) {
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
       const appVersion = app.getVersion()
-      const fileName = `samindra-auto-v${appVersion}-${timestamp}.db`
+      const fileName = `hotel-krishiraj-auto-v${appVersion}-${timestamp}.db`
       try {
         if (!fs.existsSync(docsBackupDir)) fs.mkdirSync(docsBackupDir, { recursive: true })
         if (!fs.existsSync(autoBackupDir)) fs.mkdirSync(autoBackupDir, { recursive: true })
@@ -3329,9 +3343,9 @@ async function initDb() {
   console.log('DB: cleaning up old restore backups...')
   cleanupOldRestoreBackups(dbPath);
   console.log('DB: rotating local auto-backups...')
-  rotateBackups(autoBackupDir, 10, 'samindra-')
+  rotateBackups(autoBackupDir, 10, 'hotel-krishiraj-')
   console.log('DB: rotating Documents backups...')
-  rotateBackups(docsBackupDir, 15, 'samindra-')
+  rotateBackups(docsBackupDir, 15, 'hotel-krishiraj-')
 
   console.log('DB initialized at:', dbPath);
   console.log('DB: initialization complete at:', dbPath);
@@ -3575,7 +3589,7 @@ function getFreeDiskSpace(folderPath) {
   }
 }
 
-function rotateBackups(backupDir, maxCount, filePattern = 'samindra-') {
+function rotateBackups(backupDir, maxCount, filePattern = 'hotel-krishiraj-') {
   try {
     if (!fs.existsSync(backupDir)) return;
     

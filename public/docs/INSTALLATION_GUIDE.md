@@ -157,7 +157,7 @@ HotelBarDost POS uses SQLite database stored locally:
 
 **Database Path:**
 ```
-C:\Users\[YourName]\AppData\Local\samindra\samindra.db
+C:\Users\[YourName]\AppData\Local\samindra\hotel-krishiraj.db
 ```
 
 **Database Features:**
@@ -181,7 +181,7 @@ C:\Users\[YourName]\AppData\Local\samindra\samindra.db
 **Warning:** This will delete all your data.
 
 1. Navigate to: `C:\Users\[YourName]\AppData\Local\samindra`
-2. Delete the `samindra.db` file
+2. Delete the `hotel-krishiraj.db` file
 3. Delete the entire `samindra` folder
 
 **Note:** If you plan to reinstall, keep the database file to preserve your data.

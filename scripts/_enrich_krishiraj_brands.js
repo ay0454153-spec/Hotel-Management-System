@@ -7,7 +7,7 @@ const path = require('path');
 const initSqlJs = require('sql.js');
 const APPLY = process.argv.includes('--apply');
 
-const KRIS = path.join(process.env.APPDATA, 'samindra', 'clients', 'hotel-krishiraj', 'samindra.db');
+const KRIS = path.join(process.env.APPDATA, 'samindra', 'clients', 'hotel-krishiraj', 'hotel-krishiraj.db');
 const CLIENTS = path.join(process.env.APPDATA, 'samindra', 'clients');
 const FIELDS = ['scm_item_code', 'excise_class', 'origin', 'case_size', 'abv_percent', 'mrp', 'category', 'purchase_unit', 'consumption_unit', 'conversion_qty'];
 const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');

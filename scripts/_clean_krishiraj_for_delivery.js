@@ -5,7 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const initSqlJs = require('sql.js');
-const B = path.join(process.env.APPDATA, 'samindra', 'clients', 'hotel-krishiraj', 'samindra.db');
+const B = path.join(process.env.APPDATA, 'samindra', 'clients', 'hotel-krishiraj', 'hotel-krishiraj.db');
 const WIPE = [
   'audit_events', 'bar_order_items', 'bar_orders', 'bill_items', 'bill_sequences',
   'bills', 'cloud_approvals', 'cloud_uploads', 'commercial_idempotency_keys',

@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const initSqlJs = require('sql.js');
-const P = path.join(process.env.APPDATA, 'samindra', 'clients', 'hotel-krishiraj', 'samindra.db');
+const P = path.join(process.env.APPDATA, 'samindra', 'clients', 'hotel-krishiraj', 'hotel-krishiraj.db');
 (async () => {
   const SQL = await initSqlJs({ locateFile: f => require.resolve(`sql.js/dist/${f}`) });
   fs.copyFileSync(P, `${P}.pre-txnfix-${Date.now()}`);
