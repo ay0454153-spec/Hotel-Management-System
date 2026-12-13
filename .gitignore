@@ -7,7 +7,7 @@ package-lock.json
 *.db-shm
 *.db-wal
 # Exception: production seed DB bundled into the installer via extraResources
-!resources/seed/samindra.db
+!resources/seed/*.db
 
 # Build outputs
 dist/

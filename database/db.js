@@ -15,7 +15,7 @@ const { MIGRATIONS: phase10Migrations } = require('./phase10_daily_register_migr
 
 // Client database file name. Installs made before the rename stored it as
 // samindra.db — getDbPath/listClients adopt that file in place on first run.
-const DB_FILE = 'hotel-krishiraj.db';
+const DB_FILE = 'hotel-vishwa.db';
 const LEGACY_DB_FILE = 'samindra.db';
 
 let db = null;
@@ -83,7 +83,7 @@ function reconcileOrderAndTableState() {
 }
 
 // ---- Multi-client database layout --------------------------------------
-// Each client owns a folder: <userData>/clients/<key>/hotel-krishiraj.db. The marker
+// Each client owns a folder: <userData>/clients/<key>/hotel-vishwa.db. The marker
 // file <userData>/client.json {"active":"<key>"} picks which client this
 // install runs. Client DBs are NEVER swapped into a shared file — the old
 // single samindra.db could silently load the wrong client's data. Backups,
@@ -144,7 +144,7 @@ function listClients() {
   return out
 }
 // One-time move for pre-client installs: the single <userData>/samindra.db
-// becomes clients/<restaurant-slug>/hotel-krishiraj.db, its backups follow, and it
+// becomes clients/<restaurant-slug>/hotel-vishwa.db, its backups follow, and it
 // stays the active client. Skipped once client.json exists.
 function migrateLegacyDbIfNeeded() {
   const legacy = path.join(getUserDataDir(), 'samindra.db')
@@ -2884,7 +2884,7 @@ function runAutoSeed() {
 
 async function initDb() {
   const os = require('os');
-  const logPath = path.join(os.homedir(), 'hotel-krishiraj-debug.log');
+  const logPath = path.join(os.homedir(), 'hotel-vishwa-debug.log');
   const log = (msg) => {
     const timestamp = new Date().toISOString();
     const logMsg = `[${timestamp}] ${msg}\n`;
@@ -2978,7 +2978,7 @@ async function initDb() {
       if (!fs.existsSync(autoBackupDir)) {
         fs.mkdirSync(autoBackupDir, { recursive: true })
       }
-      const postValidationBackupPath = path.join(autoBackupDir, `hotel-krishiraj-post-validation-v${appVersion}-${timestamp}.db`)
+      const postValidationBackupPath = path.join(autoBackupDir, `hotel-vishwa-post-validation-v${appVersion}-${timestamp}.db`)
       try {
         // Atomic backup write: temp file + rename — flush first so the
         // backup captures in-memory state, not a pre-flush file.
@@ -3077,7 +3077,7 @@ async function initDb() {
     if (!fs.existsSync(localUpgradeBackupDir)) fs.mkdirSync(localUpgradeBackupDir, { recursive: true })
 
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-    const fileName = `hotel-krishiraj-pre-upgrade-v${lastVersion}-to-v${appVersion}-${timestamp}.db`
+    const fileName = `hotel-vishwa-pre-upgrade-v${lastVersion}-to-v${appVersion}-${timestamp}.db`
     try {
       // Atomic backup write with validation for Documents location
       const docsBackupPath = path.join(upgradeBackupDir, fileName)
@@ -3274,7 +3274,7 @@ async function initDb() {
     if (latestBackupTime < oneDayAgo) {
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
       const appVersion = app.getVersion()
-      const fileName = `hotel-krishiraj-auto-v${appVersion}-${timestamp}.db`
+      const fileName = `hotel-vishwa-auto-v${appVersion}-${timestamp}.db`
       try {
         if (!fs.existsSync(docsBackupDir)) fs.mkdirSync(docsBackupDir, { recursive: true })
         if (!fs.existsSync(autoBackupDir)) fs.mkdirSync(autoBackupDir, { recursive: true })
@@ -3343,9 +3343,9 @@ async function initDb() {
   console.log('DB: cleaning up old restore backups...')
   cleanupOldRestoreBackups(dbPath);
   console.log('DB: rotating local auto-backups...')
-  rotateBackups(autoBackupDir, 10, 'hotel-krishiraj-')
+  rotateBackups(autoBackupDir, 10, 'hotel-vishwa-')
   console.log('DB: rotating Documents backups...')
-  rotateBackups(docsBackupDir, 15, 'hotel-krishiraj-')
+  rotateBackups(docsBackupDir, 15, 'hotel-vishwa-')
 
   console.log('DB initialized at:', dbPath);
   console.log('DB: initialization complete at:', dbPath);
@@ -3589,7 +3589,7 @@ function getFreeDiskSpace(folderPath) {
   }
 }
 
-function rotateBackups(backupDir, maxCount, filePattern = 'hotel-krishiraj-') {
+function rotateBackups(backupDir, maxCount, filePattern = 'hotel-vishwa-') {
   try {
     if (!fs.existsSync(backupDir)) return;
     

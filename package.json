@@ -75,8 +75,8 @@
         "to": "dist"
       },
       {
-        "from": "resources/seed/hotel-krishiraj.db",
-        "to": "seed/hotel-krishiraj.db"
+        "from": "resources/seed/hotel-vishwa.db",
+        "to": "seed/hotel-vishwa.db"
       }
     ],
     "win": {

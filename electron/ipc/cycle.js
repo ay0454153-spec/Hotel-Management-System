@@ -89,7 +89,7 @@ function runCycleReset(db) {
   const backupDir = path.join(path.dirname(dbPath), 'backups');
   if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
   const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const backupPath = path.join(backupDir, `hotel-krishiraj-cycle-${ts}.db`);
+  const backupPath = path.join(backupDir, `hotel-vishwa-cycle-${ts}.db`);
   fs.copyFileSync(dbPath, backupPath);
 
   const deleted = executeReset(db, cfg.scopes, cfg.restartNumbering);
@@ -101,7 +101,7 @@ function runCycleReset(db) {
   // Rotate: keep only the newest CYCLE_BACKUP_KEEP cycle backups.
   try {
     const cyc = fs.readdirSync(backupDir)
-      .filter(f => f.startsWith('hotel-krishiraj-cycle-') && f.endsWith('.db'))
+      .filter(f => f.startsWith('hotel-vishwa-cycle-') && f.endsWith('.db'))
       .sort(); // ISO timestamp names sort chronologically
     for (const old of cyc.slice(0, Math.max(0, cyc.length - CYCLE_BACKUP_KEEP))) {
       try { fs.unlinkSync(path.join(backupDir, old)); } catch (_) {}

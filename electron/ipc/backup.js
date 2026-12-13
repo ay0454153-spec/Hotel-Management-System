@@ -58,7 +58,7 @@ function registerBackupHandlers() {
     const now = new Date();
     const timestamp = now.toISOString().replace(/[:.]/g, '-').slice(0, 19);
     const appVersion = app.getVersion();
-    const fileName = `hotel-krishiraj-manual-v${appVersion}-${timestamp}.db`;
+    const fileName = `hotel-vishwa-manual-v${appVersion}-${timestamp}.db`;
     const localBackupPath = path.join(backupDir, fileName);
     const docsBackupPath = path.join(docsBackupDir, fileName);
 
@@ -93,8 +93,8 @@ function registerBackupHandlers() {
       }
 
       // Prevent unbounded backup growth
-      rotateBackups(backupDir, 15, 'hotel-krishiraj-')
-      rotateBackups(docsBackupDir, 20, 'hotel-krishiraj-')
+      rotateBackups(backupDir, 15, 'hotel-vishwa-')
+      rotateBackups(docsBackupDir, 20, 'hotel-vishwa-')
 
       // Cloud outbox: same durable queue shift-close snapshots use. Enqueue
       // after the validated rename; failures never undo a valid backup.
